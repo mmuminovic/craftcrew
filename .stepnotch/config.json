@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "squash": false,
+  "claudeBin": "claude",
+  "sequential": true,
+  "checks": [
+    "npm run check"
+  ],
+  "keepDiff": false,
+  "autoAccept": false,
+  "autoNext": false,
+  "checksOptional": false,
+  "changesView": "stats",
+  "hideNoise": false,
+  "noiseGlobs": [
+    "*.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "node_modules/*",
+    "dist/*",
+    "build/*",
+    "*.min.js",
+    "*.map"
+  ],
+  "defaultPriority": "normal",
+  "defaultAcceptance": [],
+  "respectDependencies": true,
+  "strictOrder": true,
+  "newTasksToBacklog": false,
+  "focusPlan": "01-faza-1-jezgro-cli",
+  "autoCommit": false,
+  "autoPush": false,
+  "commitMessage": "{{feature}}: {{unit}}"
+}
