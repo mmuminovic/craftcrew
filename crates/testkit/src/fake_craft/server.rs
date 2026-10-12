@@ -19,6 +19,8 @@ use crate::png::{base64, tiny_png};
 pub const SCREENSHOT_SIZE: (u32, u32) = (8, 6);
 
 pub struct Config {
+    /// `engine.commands`; `None` = the app's fixture.
+    pub commands: Option<Vec<Value>>,
     pub profile: Profile,
     pub port: Option<u16>,
     pub token: Option<String>,
@@ -95,7 +97,7 @@ pub fn run(config: Config) -> Result<(), String> {
     let actual = listener.local_addr().map_err(|e| e.to_string())?.port();
     eprintln!("{app}: control server listening on 127.0.0.1:{actual}");
     let shared = Arc::new(Shared {
-        commands: fixture_commands(app),
+        commands: config.commands.clone().unwrap_or_else(|| fixture_commands(app)),
         config,
         doc: Mutex::new(Document::default()),
         log,

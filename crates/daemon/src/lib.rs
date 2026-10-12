@@ -9,6 +9,7 @@
 //! - The log is `~/.orkestar/logs/daemon.log` ([`init_logging`]).
 
 mod app_calls;
+mod commands;
 mod methods;
 
 use std::collections::{BTreeMap, HashMap};

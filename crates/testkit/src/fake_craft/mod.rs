@@ -16,6 +16,9 @@
 //!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections; `FAKE_CRAFT_LOG` is a
 //!   JSONL file with every request line received.
+//! - `engine.commands` lists the app's fixture, or `Contents/Resources/fake-commands.json` of
+//!   the bundle it was started from (`set_fake_bundle_commands`), so a test can "update" an app to
+//!   a version with other commands.
 //! - Isolation flags the real apps take (`--automation-read-root`, `--library`, `--no-demo`, …)
 //!   are accepted and reported in `ui.inspect` → `args`.
 
@@ -47,6 +50,9 @@ const FIXTURES: [(CraftApp, &str); 6] = [
     (CraftApp::EffectCraft, include_str!("../../fixtures/craft/effectcraft/commands.json")),
     (CraftApp::FilmCraft, include_str!("../../fixtures/craft/filmcraft/commands.json")),
 ];
+
+/// The file in a fake bundle's `Contents/Resources` that replaces the fixture.
+pub const FAKE_COMMANDS_FILE: &str = "fake-commands.json";
 
 /// The `engine.commands` fixture of `app` (`crates/testkit/fixtures/craft/<app>/commands.json`).
 pub fn fixture_commands(app: CraftApp) -> Vec<Value> {
@@ -158,6 +164,12 @@ enum Command {
 fn app_from_exe(exe: &Path) -> Option<CraftApp> {
     let name = exe.file_name()?.to_str()?;
     CraftApp::ALL.iter().copied().find(|a| a.display_name() == name)
+}
+
+/// The bundle's own command list (`Contents/Resources/fake-commands.json`), if it has one.
+fn commands_from_bundle(exe: &Path) -> Option<Vec<Value>> {
+    let file = exe.parent()?.parent()?.join("Resources").join(FAKE_COMMANDS_FILE);
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
 
 /// `CFBundleShortVersionString` from the `Info.plist` next to a bundle executable.
@@ -272,7 +284,10 @@ pub fn main() -> ExitCode {
                 (None, false) => None,
             };
             let idle = std::env::var("FAKE_IDLE_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_IDLE_MS);
+            // A bundle's list only for the app it is named after (not `--app` given by hand).
+            let commands = exe.as_deref().filter(|e| app_from_exe(e) == Some(app)).and_then(commands_from_bundle);
             let config = server::Config {
+                commands,
                 profile,
                 port,
                 token,

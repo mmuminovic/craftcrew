@@ -73,6 +73,8 @@ pub struct ControlClient {
     /// The app's token; `None` for an app that wants one means Orkestar has none.
     token: Option<String>,
     conn: Option<Conn>,
+    /// Connections made so far.
+    connections: u64,
     next_id: u64,
     reply_timeout: Duration,
     job_timeout: Duration,
@@ -80,7 +82,7 @@ pub struct ControlClient {
 
 impl ControlClient {
     pub fn new(app: CraftApp, port: u16, token: Option<String>) -> Self {
-        Self { app, port, token, conn: None, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
+        Self { app, port, token, conn: None, connections: 0, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
     }
 
     pub fn with_reply_timeout(mut self, timeout: Duration) -> Self {
@@ -99,6 +101,12 @@ impl ControlClient {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// How many connections (authenticated, where the app wants it) this client has made. A
+    /// change across a call means the app was reached anew, maybe restarted or updated.
+    pub fn connections(&self) -> u64 {
+        self.connections
     }
 
     /// Drop the connection; the next call connects again.
@@ -183,6 +191,7 @@ impl ControlClient {
         if self.conn.is_none() {
             let conn = self.connect()?;
             self.conn = Some(conn);
+            self.connections += 1;
         }
         self.conn.as_mut().ok_or_else(|| ControlError::NotSent { app: self.app, reason: "nema veze".into() })
     }

@@ -255,6 +255,35 @@ Ovo radi `ork app <app> call|inspect|screenshot` preko daemon-a (`crates/craft/s
   - daemon događaje šalje i pretplatnicima;
   - aplikacija bez kanala odbija se pre toga, bez zapisa.
 
+## Kako Orkestar zna šta koja verzija ume
+
+Ovo radi `ork app <app> commands|diff` (`crates/craft/src/capabilities.rs`, `crates/daemon/src/commands.rs`).
+
+- **Spisak daje aplikacija.** Orkestar čita `engine.commands`:
+  - posle `ork apps start|restart`;
+  - pri svakoj novoj vezi sa aplikacijom, ako za instaliranu verziju spisak još nije sačuvan. Tako se primeti ažuriranje i kad je aplikacija ponovo otvorena mimo Orkestra.
+- **Čuvanje:** spisak se čuva po (aplikacija, verzija) u tabeli `capabilities`, pa se vidi i kad aplikacija ne radi. Verzija je `CFBundleShortVersionString` instaliranog paketa. `--refresh` čita spisak ponovo iz pokrenute aplikacije.
+- **Oblik:** svih šest aplikacija vraća niz `{id, label, menu, shortcut, params, enabled}`, a neke i `ui: true` za UI komande (fixture-i u `crates/testkit/fixtures/craft/`).
+- **Razvrstavanje** za politiku dozvola: čitanje, izmena ili rizično, a za rizične i razlog. Razlozi prate kolone § Rizične radnje: gašenje, odbacivanje izmena, pisanje preko fajla, brisanje ili premeštanje fajlova, kod, trajna podešavanja i izlazak van aplikacije. Prvo važi prvo pravilo koje se poklopi:
+  1. **Komande koje ovaj dokument navodi** u odeljku „Rizične radnje“ svake aplikacije, sa uslovom iz dokumenta (npr. „uz `force: true`“). One se prepisuju u `capabilities.rs`, a test proverava da je svaka navedena u odeljku svoje aplikacije. Tu su i komande koje dokument opisuje kao bezopasne iako im ime zvuči opasno (LightCraft `photo.deletePermanently` briše samo iz kataloga).
+  2. **Pravila po imenu:**
+     - čitanje: poslednji deo počinje sa `inspect`, `list`, `get`, `info`, `query`, `describe`, `count`, `stats`, `status`, `commands` ili `screenshot`, ili se završava na `List`;
+     - rizično:
+       - `*.quit`;
+       - `file|document|project|app.close*` i `.discard*`;
+       - `*.revert`;
+       - `*.save*` i `*.export*`, osim u `ui`, `clipboard`, `select`, `view` i `object` i osim `*Settings`;
+       - brisanje sačuvanih stvari (`<preset|model|librar|template|profile|cache|recovery|script|lut|transcript|font|workspace>….delete|remove`);
+       - `*.uninstall*`, a `clean`/`purge` samo nad sačuvanim stvarima;
+       - `plugin.*`, `script.*`, `*.install*`, `*.download*`, `*.runScript`, `*.executeFile`;
+       - `prefs.set|reset`, `shortcuts.set|reset|import` i uvoz preseta;
+       - `*.print`, `*.reveal`, `*.openUrl`, `*.editIn*`;
+     - otvaranje dijaloga (`*.dialog`, `*Dialog`) nije rizično, rizična je potvrda.
+  3. **Sve ostalo je izmena.** Brisanje sloja, oblika ili swatch-a je izmena dokumenta koja se može poništiti.
+- **Statično razvrstavanje:** ne gleda parametre. Komanda rizična samo uz neke parametre (`force`, `path` van `~/Orkestar`) vodi se kao rizična, a uslov je u napomeni. Proveru parametara radi politika dozvola.
+- **Šta je novo:** `ork app <app> diff <stara> <nova>` poredi dve sačuvane verzije: nove, uklonjene i promenjene komande (parametri, naziv, razvrstavanje). `enabled` se ne poredi, jer zavisi od otvorenog dokumenta.
+- **Provereno 2026-10-12** (`docs/SMOKE.md`): VectorCraft 0.9.0 ima 1007 komandi, od toga 54 za čitanje, 877 izmena i 76 rizičnih. Svih 25 komandi koje ovaj dokument navodi za VectorCraft postoji u 0.9.0.
+
 ## VectorCraft
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), verzija `0.9.0` (`vectorcraft/Cargo.toml:6-7`). Instaliran je `/Applications/VectorCraft.app` 0.9.0, ista verzija kao HEAD.

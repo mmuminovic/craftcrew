@@ -135,6 +135,65 @@ impl CraftApp {
 }
 
 named_enum! {
+    /// What a command of an app does, for the permission policy (`docs/ARHITEKTURA.md`
+    /// § Režimi dozvola).
+    pub enum CommandKind ("vrsta komande") {
+        /// Only looks: inspecting, listing, the command catalog.
+        Read = "read",
+        /// Changes the document or the app's state; the user can undo or redo it in the app.
+        Modify = "modify",
+        /// One of the risky actions (`docs/APLIKACIJE.md` § Rizične radnje).
+        Risky = "risky",
+    }
+}
+
+impl CommandKind {
+    /// For people, in Serbian.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Read => "čitanje",
+            Self::Modify => "izmena",
+            Self::Risky => "rizično",
+        }
+    }
+}
+
+named_enum! {
+    /// Why a command is risky: the columns of `docs/APLIKACIJE.md` § Rizične radnje.
+    pub enum Risk ("rizik") {
+        /// Quits the app.
+        Quit = "quit",
+        /// Closes or replaces a document and drops its unsaved changes.
+        Discard = "discard",
+        /// Writes a file and replaces one that is there.
+        Overwrite = "overwrite",
+        /// Deletes or moves files on disk.
+        Files = "files",
+        /// Installs or runs plug-ins, scripts or downloaded models.
+        Code = "code",
+        /// Changes the user's settings for good.
+        Profile = "profile",
+        /// Reaches outside the app: prints, opens other apps or the browser.
+        Outside = "outside",
+    }
+}
+
+impl Risk {
+    /// For people, in Serbian.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Quit => "gasi aplikaciju",
+            Self::Discard => "odbacuje nesačuvane izmene",
+            Self::Overwrite => "piše preko postojećeg fajla",
+            Self::Files => "briše ili premešta fajlove",
+            Self::Code => "instalira ili pokreće kod",
+            Self::Profile => "trajno menja podešavanja",
+            Self::Outside => "izlazi van aplikacije",
+        }
+    }
+}
+
+named_enum! {
     /// How a prompt is spread over the chosen apps.
     #[derive(Default)]
     pub enum RunMode ("način rada") {

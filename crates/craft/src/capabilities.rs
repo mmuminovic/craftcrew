@@ -1,0 +1,608 @@
+//! What one version of an app can do: its `engine.commands`, read from the app when Orkestar
+//! connects, with every command classified as reading, modifying or risky for the permission
+//! policy (`docs/ARHITEKTURA.md` § Režimi dozvola).
+//!
+//! Orkestar keeps no list of what each version can do: the commands come from the app itself, so
+//! the commands of a new release can be used at once. Only their classification is Orkestar's,
+//! first match wins:
+//! 1. the commands `docs/APLIKACIJE.md` names (§ Rizične radnje of each app), in [`documented`];
+//! 2. name rules: `*.inspect`, `*.list`, `*.get…` read; quitting, closing or reverting a
+//!    document, saving and exporting, deleting stored files, plug-ins and scripts are risky;
+//! 3. anything else modifies.
+//!
+//! Storing the lists per version (`capabilities` table) is the daemon's: this crate sits below
+//! the database.
+
+use std::collections::BTreeMap;
+
+use orkestar_proto::ipc::{CommandChange, CommandInfo, CommandsDiff};
+use orkestar_proto::{CommandKind, CraftApp, Risk};
+use serde_json::{Map, Value, json};
+
+use crate::control::{ControlClient, ControlError};
+
+/// Ask the app for its commands (`engine.commands`; a read, so retried once).
+pub fn fetch(client: &mut ControlClient) -> Result<Value, ControlError> {
+    client.call_read("engine.commands", json!({}))
+}
+
+/// How a command is classified, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Class {
+    pub kind: CommandKind,
+    /// Set for `Risky`.
+    pub risk: Option<Risk>,
+    /// When or why, in Serbian.
+    pub note: Option<&'static str>,
+    /// [`DOC`], the name rule that matched (`*.list`), or [`UNKNOWN`].
+    pub basis: &'static str,
+}
+
+/// The basis of a classification taken from the document.
+pub const DOC: &str = "docs/APLIKACIJE.md";
+/// The basis of the default classification.
+pub const UNKNOWN: &str = "nepoznato → izmena";
+
+/// Classify a command (or control method) of `app` by its id.
+pub fn classify(app: CraftApp, id: &str) -> Class {
+    if let Some(d) = documented(app).iter().find(|d| matches_pattern(d.pattern, id)) {
+        let kind = if d.risk.is_some() { CommandKind::Risky } else { CommandKind::Modify };
+        return Class { kind, risk: d.risk, note: (!d.note.is_empty()).then_some(d.note), basis: DOC };
+    }
+    by_name(id).unwrap_or(Class { kind: CommandKind::Modify, risk: None, note: None, basis: UNKNOWN })
+}
+
+/// `pattern` is an id, or ends in `*` and is a prefix.
+fn matches_pattern(pattern: &str, id: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => id.starts_with(prefix),
+        None => pattern == id,
+    }
+}
+
+// ---- name rules -------------------------------------------------------------------------------
+
+/// Last segments (or their camelCase beginnings: `listLayers`, `getInfo`) of commands that only
+/// read.
+const READ_WORDS: &[&str] = &["inspect", "list", "get", "info", "query", "describe", "count", "stats", "status", "commands", "screenshot"];
+
+/// Word stems of things kept as files (presets, models, libraries, …), matched inside the
+/// segments before the last (`newPresets`, `mediaCache`): deleting one deletes a file, unlike
+/// deleting a layer, a swatch or a shape, which the user can undo.
+const STORED: &[&str] =
+    &["librar", "preset", "template", "model", "profile", "cache", "recovery", "script", "lut", "transcript", "font", "workspace"];
+
+/// First segments where saving or exporting stays inside the app: the clipboard, a saved
+/// selection, objects of the document, the UI (which opens a dialog first).
+const NOT_FILES: &[&str] = &["ui", "clipboard", "select", "selection", "view", "object"];
+
+/// `word` alone, or as the camelCase beginning of `segment` (`close` in `closeAll`).
+fn starts_word(segment: &str, word: &str) -> bool {
+    segment.strip_prefix(word).is_some_and(|rest| rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit()))
+}
+
+fn rule(kind: CommandKind, risk: Option<Risk>, note: Option<&'static str>, basis: &'static str) -> Option<Class> {
+    Some(Class { kind, risk, note, basis })
+}
+
+fn by_name(id: &str) -> Option<Class> {
+    use CommandKind::{Read, Risky};
+    let segments: Vec<&str> = id.split('.').collect();
+    let first = segments.first().copied().unwrap_or_default();
+    let last = segments.last().copied().unwrap_or_default();
+    let earlier = segments.get(..segments.len().saturating_sub(1)).unwrap_or_default();
+    let stored = earlier.iter().any(|s| {
+        let s = s.to_ascii_lowercase();
+        STORED.iter().any(|stem| s.contains(stem))
+    });
+    let document_level = matches!(first, "file" | "document" | "project" | "app");
+
+    if let Some(word) = READ_WORDS.iter().find(|w| starts_word(last, w)) {
+        return rule(Read, None, None, read_basis(word));
+    }
+    if last.ends_with("List") {
+        return rule(Read, None, None, "*List");
+    }
+    // Opening a dialog is not the risky part; confirming it is.
+    if last == "dialog" || last.ends_with("Dialog") {
+        return None;
+    }
+    if last == "quit" {
+        return rule(Risky, Some(Risk::Quit), None, "*.quit");
+    }
+    if document_level && (starts_word(last, "close") || starts_word(last, "discard")) {
+        return rule(Risky, Some(Risk::Discard), Some("može da zatvori bez čuvanja"), "file.close*, file.discard*");
+    }
+    if starts_word(last, "revert") {
+        return rule(Risky, Some(Risk::Discard), None, "*.revert");
+    }
+    if (starts_word(last, "save") || starts_word(last, "export")) && !NOT_FILES.contains(&first) && !last.ends_with("Settings") {
+        return rule(Risky, Some(Risk::Overwrite), Some("piše fajl i bez pitanja zamenjuje postojeći"), "*.save*, *.export*");
+    }
+    if (starts_word(last, "delete") || starts_word(last, "remove") || starts_word(last, "discard")) && stored {
+        return rule(Risky, Some(Risk::Files), Some("briše sačuvan fajl"), "<preset|model|…>.delete");
+    }
+    if starts_word(last, "uninstall") || starts_word(last, "deleteFiles") || ((starts_word(last, "purge") || starts_word(last, "clean")) && stored) {
+        return rule(Risky, Some(Risk::Files), None, "*.uninstall*, <cache|…>.clean, <…>.purge");
+    }
+    if matches!(first, "plugin" | "plugins" | "script" | "scripts")
+        || segments.contains(&"plugins")
+        || ["install", "download", "runScript", "executeFile"].iter().any(|w| starts_word(last, w))
+    {
+        return rule(Risky, Some(Risk::Code), None, "plugin.*, script.*, *.install*, *.download*");
+    }
+    if (first == "prefs" && (starts_word(last, "set") || starts_word(last, "reset")))
+        || (first == "shortcuts" && ["set", "reset", "import"].iter().any(|w| starts_word(last, w)))
+        || (starts_word(last, "import") && earlier.iter().any(|s| s.to_ascii_lowercase().contains("preset")))
+    {
+        return rule(Risky, Some(Risk::Profile), None, "prefs.set, prefs.reset, shortcuts.*, <preset>.import");
+    }
+    if last == "print" || ["reveal", "openUrl", "editIn"].iter().any(|w| starts_word(last, w)) {
+        return rule(Risky, Some(Risk::Outside), None, "*.print, *.reveal, *.openUrl, *.editIn*");
+    }
+    None
+}
+
+fn read_basis(word: &str) -> &'static str {
+    match word {
+        "inspect" => "*.inspect",
+        "list" => "*.list*",
+        "get" => "*.get*",
+        "info" => "*.info*",
+        "query" => "*.query*",
+        "describe" => "*.describe*",
+        "count" => "*.count*",
+        "stats" => "*.stats*",
+        "status" => "*.status*",
+        "commands" => "*.commands",
+        _ => "*.screenshot",
+    }
+}
+
+// ---- commands named by docs/APLIKACIJE.md -----------------------------------------------------
+
+/// A command `docs/APLIKACIJE.md` names (`pattern`: an id, or a prefix ending in `*`). `risk:
+/// None` marks one the document shows to be harmless although its name looks risky.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Documented {
+    pub pattern: &'static str,
+    pub risk: Option<Risk>,
+    /// Empty for none.
+    pub note: &'static str,
+}
+
+const fn r(pattern: &'static str, risk: Risk, note: &'static str) -> Documented {
+    Documented { pattern, risk: Some(risk), note }
+}
+
+const fn safe(pattern: &'static str, note: &'static str) -> Documented {
+    Documented { pattern, risk: None, note }
+}
+
+use Risk::{Code, Discard, Files, Outside, Overwrite, Profile, Quit};
+
+/// `docs/APLIKACIJE.md` › VectorCraft › Rizične radnje.
+const VECTORCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "pita za izmenjene dokumente (saveChanges)"),
+    r("file.close", Discard, "u aplikaciji pita; u headless režimu i u command.batch zatvara bez pitanja"),
+    r("file.closeAll", Discard, "u aplikaciji pita; u headless režimu i u command.batch zatvara bez pitanja"),
+    r("file.revert", Discard, "uz `confirmed: true` bez pitanja"),
+    r("library.delete", Files, "briše fajl biblioteke, bez undo-a"),
+    r("file.recovery.discard", Files, "briše kopije za oporavak"),
+    r("flattener.presets.delete", Files, "briše preset"),
+    r("pdf.preset.delete", Files, "briše preset"),
+    r("print.presets.delete", Files, "briše preset"),
+    r("perspective.presets.delete", Files, "briše preset"),
+    r("plugin.install", Code, "instalira plug-in za ovu sesiju"),
+    r("ui.installPlugin", Code, "instalira plug-in"),
+    r("plugin.remove", Code, ""),
+    r("plugin.run", Code, "može da briše objekte"),
+    r("file.print", Outside, "štampa na pravi štampač bez dijaloga"),
+    r("prefs.set", Profile, ""),
+    r("prefs.reset", Profile, ""),
+    r("text.addFontFiles", Profile, "kopira fontove u Fonts folder aplikacije"),
+    r("file.package", Overwrite, "piše folder"),
+    r("file.reveal", Outside, "otvara Finder"),
+    r("links.editOriginal", Outside, "otvara drugu aplikaciju"),
+    r("links.reveal", Outside, "otvara Finder"),
+    r("attributes.openUrl", Outside, "otvara browser"),
+    r("file.saveForWeb.browser", Outside, "otvara browser"),
+    r("print.printerSetup", Outside, "otvara sistemski dijalog štampača"),
+];
+
+/// `docs/APLIKACIJE.md` › PhotoCraft › Rizične radnje.
+const PHOTOCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "ne pita; nesačuvani dokumenti se gube"),
+    r("file.close", Discard, "preko engine.execute ne pita"),
+    r("file.closeAll", Discard, "preko engine.execute ne pita"),
+    r("file.closeOthers", Discard, "preko engine.execute ne pita"),
+    r("app.save", Overwrite, "uz `path` tiho zamenjuje postojeći fajl"),
+    r("ui.screenshot", Overwrite, "uz `path` tiho zamenjuje postojeći fajl"),
+    r("plugin.install", Code, "sandboxovan WebAssembly, samo za ovaj proces"),
+    r("plugin.remove", Code, ""),
+    r("plugin.run", Code, ""),
+    r("prefs.set", Profile, ""),
+    r("prefs.reset", Profile, "bez `path` resetuje sve"),
+    r("edit.keyboardShortcuts", Profile, "uz `reset: true`"),
+    r("actions.delete", Profile, ""),
+    r("document.presets.delete", Profile, ""),
+];
+
+/// `docs/APLIKACIJE.md` › LightCraft › Rizične radnje.
+const LIGHTCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "pita (quitPrompt) kad ima neupisanih izmena"),
+    r("app.export", Overwrite, "sa tačnim `path` zamenjuje fajl; sa `dir` važi `conflict`"),
+    r("ui.screenshot", Overwrite, "uz `path` zamenjuje fajl"),
+    r("ui.render", Overwrite, "uz `path` zamenjuje fajl"),
+    r("export.contactSheet", Overwrite, "zamenjuje postojeći izlaz"),
+    r("photo.saveMetadataToFile", Overwrite, "piše XMP pored originala"),
+    r("library.import", Files, "uz `mode: \"move\"` briše izvorne fajlove"),
+    r("photo.moveToFolder", Files, "premešta fajl"),
+    r("folder.move", Files, "premešta folder"),
+    r("folder.rename", Files, "preimenuje folder"),
+    r("folder.create", Files, "pravi folder"),
+    r("photo.rename", Files, "preimenuje fajl"),
+    r("photo.convertToDng", Files, "piše novi fajl"),
+    r("photo.duplicate", Files, "piše novi fajl"),
+    r("denoise.clear", Files, "briše fajlove"),
+    r("faces.models.remove", Files, "briše model"),
+    r("denoise.models.remove", Files, "briše model"),
+    r("profile.deleteImported", Files, "briše LUT fajl"),
+    r("faces.models.install", Code, ""),
+    r("faces.models.download", Code, "preuzima model"),
+    r("denoise.models.install", Code, ""),
+    r("denoise.models.download", Code, "preuzima model"),
+    r("segment.model.download", Code, "preuzima model od oko 3,4 GB"),
+    r("preset.import", Code, "uvozi preset"),
+    r("profile.import", Code, "uvozi profil"),
+    r("photo.editInPhotoCraft", Outside, "pokreće drugu aplikaciju"),
+    r("photo.editInExternal", Outside, "pokreće drugu aplikaciju"),
+    r("export.addToPhotos", Outside, "uvozi u Apple Photos"),
+    r("library.xmpPreferences", Profile, "uz `autoWrite` piše XMP pored originala"),
+    r("library.toggleAutoWriteXmp", Profile, "piše XMP pored originala"),
+    r("library.autoImport", Profile, "prati folder"),
+    safe("photo.delete", "premešta u Recently Deleted"),
+    safe("photo.deletePermanently", "briše samo iz kataloga, fajl ostaje"),
+    safe("library.emptyRecentlyDeleted", "briše samo iz kataloga, fajlovi ostaju"),
+    safe("library.removeFolder", "ne dira fajlove"),
+    safe("album.delete", "menja samo katalog"),
+    safe("history.clear", "menja samo katalog"),
+    safe("keyword.purgeUnused", "menja samo katalog"),
+];
+
+/// `docs/APLIKACIJE.md` › DesignCraft › Rizične radnje.
+const DESIGNCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "ne pita; nesačuvano ostaje samo u Recovery"),
+    r("file.close", Discard, "preko engine.execute nikad ne pita"),
+    r("file.revert", Discard, "ne može se poništiti"),
+    r("file.save", Overwrite, "prepisuje bez pitanja"),
+    r("file.saveAs", Overwrite, "prepisuje bez pitanja"),
+    r("file.saveACopy", Overwrite, "prepisuje bez pitanja"),
+    r("file.export*", Overwrite, "prepisuje bez pitanja"),
+    r("file.package", Overwrite, "prepisuje postojeće fajlove"),
+    r("book.paginate", Overwrite, "prepisuje dokumente knjige"),
+    r("book.syncStyles", Overwrite, "prepisuje dokumente knjige"),
+    r("links.copyTo", Overwrite, "piše fajlove i prevezuje linkove"),
+    r("file.recovery.save", Overwrite, "prima proizvoljan folder"),
+    r("file.print", Outside, "stvarno štampa; postoji `dryRun`"),
+    r("help.*", Outside, "otvara browser"),
+    r("script.run", Code, "izvršava niz komandi"),
+    r("prefs.set", Profile, "upisuje se u prefs.json pri izlazu"),
+];
+
+/// `docs/APLIKACIJE.md` › EffectCraft › Rizične radnje.
+const EFFECTCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "uz `force: true` gasi bez pitanja"),
+    r("file.open", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
+    r("file.newProject", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
+    r("file.closeProject", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
+    r("file.revert", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
+    r("file.openDemoProject", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
+    r("file.save", Overwrite, "piše bez provere"),
+    r("file.saveAs", Overwrite, "piše bez provere"),
+    r("file.saveCopy", Overwrite, "piše bez provere"),
+    r("templates.saveAs", Overwrite, "`overwrite` je podrazumevano true"),
+    r("renderQueue.render", Overwrite, "render izlazi se ne proveravaju"),
+    r("roto.model.remove", Files, "briše fajl modela"),
+    r("face.model.remove", Files, "briše fajl modela"),
+    r("file.uninstallScript", Files, "briše skriptu"),
+    r("templates.delete", Files, "briše šablon"),
+    r("renderQueue.deleteTemplate", Files, "briše šablon"),
+    r("edit.purge", Files, "kad `what` dira disk"),
+    r("effect.plugins.load", Code, "učitava WASM"),
+    r("file.installScript", Code, ""),
+    r("file.installScriptUIPanel", Code, ""),
+    r("roto.model.install", Code, ""),
+    r("roto.model.download", Code, "preuzima preko curl-a"),
+    r("face.model.install", Code, ""),
+    r("face.model.download", Code, "preuzima preko curl-a"),
+    r("file.runScript", Code, ""),
+    r("script.run", Code, ""),
+    r("file.executeFile", Code, "traži dozvolu u podešavanjima i potvrdu"),
+    r("prefs.set", Profile, ""),
+    r("prefs.reset", Profile, ""),
+    safe("file.incrementAndSave", "sam bira slobodno ime"),
+];
+
+/// `docs/APLIKACIJE.md` › FilmCraft › Rizične radnje.
+const FILMCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "metoda ne pita; komanda pita"),
+    r("file.closeProject", Discard, "uz `force: true`"),
+    r("file.closeAllProjects", Discard, "uz `force: true`"),
+    r("file.open", Discard, "zamenjuje projekat bez provere"),
+    r("file.newProject", Discard, "zamenjuje projekat bez provere"),
+    r("file.openDemoProject", Discard, "zamenjuje projekat bez provere"),
+    r("file.import", Discard, "uz `replace: true` zamenjuje projekat bez provere"),
+    r("file.revert", Discard, "sa nepraznim parametrima bez provere"),
+    r("file.newProjectFromTemplate", Discard, "uz `force: true`"),
+    r("file.save", Overwrite, "ne pita"),
+    r("file.saveAs", Overwrite, "ne pita"),
+    r("file.exportMedia", Overwrite, "nema `overwrite` i ne proverava postoji li fajl"),
+    r("file.exportFrame", Overwrite, "uz `path` prepisuje"),
+    r("file.projectManager", Overwrite, "uz `overwrite: true`"),
+    r("export.presets.save", Overwrite, "`overwrite` je podrazumevano true"),
+    r("media.makeOffline", Files, "uz `deleteFiles: true` briše medijske fajlove"),
+    r("mediaCache.clean", Files, ""),
+    r("file.discardRecovery", Files, ""),
+    r("presets.delete", Files, ""),
+    r("export.presets.delete", Files, ""),
+    r("graphics.template.remove", Files, ""),
+    r("lut.remove", Files, ""),
+    r("transcript.delete", Files, ""),
+    r("prefs.reset", Profile, ""),
+    r("graphics.template.install", Code, ""),
+    r("transcript.downloadModel", Code, "preuzima model"),
+    r("tts.downloadVoices", Code, "preuzima glasove"),
+];
+
+/// The commands `docs/APLIKACIJE.md` names for `app`.
+pub fn documented(app: CraftApp) -> &'static [Documented] {
+    match app {
+        CraftApp::VectorCraft => VECTORCRAFT,
+        CraftApp::PhotoCraft => PHOTOCRAFT,
+        CraftApp::LightCraft => LIGHTCRAFT,
+        CraftApp::DesignCraft => DESIGNCRAFT,
+        CraftApp::EffectCraft => EFFECTCRAFT,
+        CraftApp::FilmCraft => FILMCRAFT,
+    }
+}
+
+// ---- lists ------------------------------------------------------------------------------------
+
+/// The commands in an `engine.commands` reply, classified, sorted by id and without repeats.
+/// Takes what every app sends today (a list of `{id, label, menu, shortcut, params, enabled,
+/// ui?}`), and also bare ids or `{"commands": […]}`.
+pub fn parse(app: CraftApp, raw: &Value) -> Vec<CommandInfo> {
+    let list = match raw {
+        Value::Array(a) => a.as_slice(),
+        Value::Object(o) => o.get("commands").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
+        _ => &[],
+    };
+    let mut commands: Vec<CommandInfo> = list.iter().filter_map(|c| command(app, c)).collect();
+    commands.sort_by(|a, b| a.id.cmp(&b.id));
+    commands.dedup_by(|a, b| a.id == b.id);
+    commands
+}
+
+fn command(app: CraftApp, raw: &Value) -> Option<CommandInfo> {
+    let empty = Map::new();
+    let (id, fields) = match raw {
+        Value::String(id) => (id.clone(), &empty),
+        Value::Object(o) => (o.get("id")?.as_str()?.to_owned(), o),
+        _ => return None,
+    };
+    let text = |key: &str| fields.get(key).and_then(Value::as_str).map(str::to_owned);
+    let class = classify(app, &id);
+    Some(CommandInfo {
+        label: text("label"),
+        menu: fields
+            .get("menu")
+            .and_then(Value::as_array)
+            .map(|m| m.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
+        shortcut: text("shortcut"),
+        params: fields.get("params").filter(|p| !p.is_null()).cloned(),
+        enabled: fields.get("enabled").and_then(Value::as_bool),
+        ui: fields.get("ui").and_then(Value::as_bool).unwrap_or(false),
+        kind: class.kind,
+        risk: class.risk,
+        note: class.note.map(str::to_owned),
+        basis: class.basis.to_owned(),
+        id,
+    })
+}
+
+/// The commands whose id or label contains `pattern`, ignoring case.
+pub fn filter(commands: Vec<CommandInfo>, pattern: &str) -> Vec<CommandInfo> {
+    let pattern = pattern.to_lowercase();
+    commands
+        .into_iter()
+        .filter(|c| c.id.to_lowercase().contains(&pattern) || c.label.as_deref().is_some_and(|l| l.to_lowercase().contains(&pattern)))
+        .collect()
+}
+
+/// What `new` has that `old` had not, the other way around, and the commands whose parameters,
+/// label or classification changed (`enabled` is left out: it follows the open document).
+pub fn diff(app: CraftApp, old_version: &str, old: &Value, new_version: &str, new: &Value) -> CommandsDiff {
+    let old: BTreeMap<String, CommandInfo> = parse(app, old).into_iter().map(|c| (c.id.clone(), c)).collect();
+    let mut new: BTreeMap<String, CommandInfo> = parse(app, new).into_iter().map(|c| (c.id.clone(), c)).collect();
+    let mut removed = Vec::new();
+    let mut changed = Vec::new();
+    for (id, before) in old {
+        match new.remove(&id) {
+            None => removed.push(before),
+            Some(after) => {
+                let same = (&before.params, &before.label, before.kind, before.risk) == (&after.params, &after.label, after.kind, after.risk);
+                if !same {
+                    changed.push(CommandChange { old: before, new: after });
+                }
+            }
+        }
+    }
+    CommandsDiff { app, old: old_version.to_owned(), new: new_version.to_owned(), added: new.into_values().collect(), removed, changed }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(app: CraftApp, id: &str) -> (CommandKind, Option<Risk>) {
+        let c = classify(app, id);
+        (c.kind, c.risk)
+    }
+
+    #[test]
+    fn documented_commands_come_first() {
+        use CraftApp::*;
+        assert_eq!(kind(VectorCraft, "app.quit"), (CommandKind::Risky, Some(Quit)));
+        assert_eq!(classify(VectorCraft, "app.quit").basis, DOC);
+        assert_eq!(kind(PhotoCraft, "file.closeOthers"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(EffectCraft, "file.open"), (CommandKind::Risky, Some(Discard)), "EffectCraft drops the changed project");
+        assert_eq!(kind(VectorCraft, "file.open"), (CommandKind::Modify, None), "VectorCraft opens another document");
+        assert_eq!(kind(LightCraft, "library.import"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(classify(LightCraft, "library.import").note, Some("uz `mode: \"move\"` briše izvorne fajlove"));
+        assert_eq!(kind(DesignCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(classify(DesignCraft, "file.exportPdf").basis, DOC, "`file.export*`");
+        assert_eq!(kind(DesignCraft, "help.about"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(FilmCraft, "media.makeOffline"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
+        // Harmless although the name looks risky: only the catalog changes.
+        assert_eq!(kind(LightCraft, "photo.deletePermanently"), (CommandKind::Modify, None));
+        assert_eq!(kind(LightCraft, "keyword.purgeUnused"), (CommandKind::Modify, None));
+        assert_eq!(classify(LightCraft, "keyword.purgeUnused").basis, DOC);
+        assert_eq!(kind(EffectCraft, "file.incrementAndSave"), (CommandKind::Modify, None));
+    }
+
+    #[test]
+    fn name_rules() {
+        let app = CraftApp::VectorCraft;
+        let cases: &[(&str, CommandKind, Option<Risk>)] = &[
+            ("document.inspect", CommandKind::Read, None),
+            ("engine.commands", CommandKind::Read, None),
+            ("layer.list", CommandKind::Read, None),
+            ("file.newPresets.list", CommandKind::Read, None),
+            ("export.presets.list", CommandKind::Read, None),
+            ("prefs.get", CommandKind::Read, None),
+            ("selection.getBounds", CommandKind::Read, None),
+            ("document.info", CommandKind::Read, None),
+            ("ui.screenshot", CommandKind::Read, None),
+            ("text.listen", CommandKind::Modify, None),
+            ("shape.rectangle", CommandKind::Modify, None),
+            ("layer.delete", CommandKind::Modify, None),
+            ("edit.clear", CommandKind::Modify, None),
+            ("view.close", CommandKind::Modify, None),
+            ("window.quit", CommandKind::Risky, Some(Quit)),
+            ("document.closeOthers", CommandKind::Risky, Some(Discard)),
+            ("project.revertToSaved", CommandKind::Risky, Some(Discard)),
+            ("document.save", CommandKind::Risky, Some(Overwrite)),
+            ("file.saveACopy", CommandKind::Risky, Some(Overwrite)),
+            ("document.exportPdf", CommandKind::Risky, Some(Overwrite)),
+            ("brushes.presets.delete", CommandKind::Risky, Some(Files)),
+            ("file.newPresets.delete", CommandKind::Risky, Some(Files)),
+            ("window.workspace.delete", CommandKind::Risky, Some(Files)),
+            ("swatch.delete", CommandKind::Modify, None),
+            ("mediaCache.clean", CommandKind::Risky, Some(Files)),
+            ("object.path.cleanUp", CommandKind::Modify, None),
+            ("text.discardEmpty", CommandKind::Modify, None),
+            ("file.discardChanges", CommandKind::Risky, Some(Discard)),
+            ("select.save", CommandKind::Modify, None),
+            ("object.pattern.saveCopy", CommandKind::Modify, None),
+            ("document.exportSettings", CommandKind::Modify, None),
+            ("clipboard.exportPdf", CommandKind::Modify, None),
+            ("ui.savePdfDialog", CommandKind::Modify, None),
+            ("plugin.dialog", CommandKind::Modify, None),
+            ("text.fontList", CommandKind::Read, None),
+            ("select.savedList", CommandKind::Read, None),
+            ("shortcuts.reset", CommandKind::Risky, Some(Profile)),
+            ("pdf.preset.import", CommandKind::Risky, Some(Profile)),
+            ("library.import", CommandKind::Modify, None),
+            ("plugin.load", CommandKind::Risky, Some(Code)),
+            ("effects.plugins.load", CommandKind::Risky, Some(Code)),
+            ("models.download", CommandKind::Risky, Some(Code)),
+            ("prefs.resetAll", CommandKind::Risky, Some(Profile)),
+            ("document.print", CommandKind::Risky, Some(Outside)),
+            ("photo.editInOther", CommandKind::Risky, Some(Outside)),
+        ];
+        for (id, k, risk) in cases {
+            assert_eq!(kind(app, id), (*k, *risk), "{id}");
+        }
+        assert_eq!(classify(app, "shape.rectangle").basis, UNKNOWN);
+        assert_eq!(classify(app, "layer.list").basis, "*.list*");
+    }
+
+    #[test]
+    fn every_documented_command_is_risky_or_marked_harmless_on_purpose() {
+        for app in CraftApp::ALL {
+            for d in documented(*app) {
+                let c = classify(*app, d.pattern.trim_end_matches('*'));
+                assert_eq!(c.basis, DOC, "{app} {}: a pattern earlier in the list hides it", d.pattern);
+                assert_eq!(c.risk, d.risk, "{app} {}", d.pattern);
+            }
+        }
+    }
+
+    /// Each listed command is in its app's section of `docs/APLIKACIJE.md`, so the lists follow
+    /// the document and the document stays the place to change them.
+    #[test]
+    fn documented_commands_are_in_the_document() {
+        let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/APLIKACIJE.md")).unwrap();
+        for app in CraftApp::ALL {
+            let heading = format!("\n## {}\n", app.display_name());
+            let start = doc.find(&heading).unwrap_or_else(|| panic!("{heading:?}"));
+            let rest = &doc[start + heading.len()..];
+            let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
+            for d in documented(*app) {
+                let named = section.contains(&format!("`{}`", d.pattern)) || section.contains(&format!("`{} ", d.pattern));
+                assert!(named, "{app}: `{}` is not in its section of docs/APLIKACIJE.md", d.pattern);
+            }
+        }
+    }
+
+    #[test]
+    fn parsing_and_filtering() {
+        let raw = json!([
+            {"id": "file.new", "label": "New…", "menu": ["File"], "shortcut": "Cmd+N", "params": "{width?}", "enabled": true},
+            {"id": "app.quit", "label": "Quit", "menu": ["VectorCraft"], "shortcut": null, "params": null, "enabled": true, "ui": true},
+            "layer.list",
+            {"label": "no id"},
+            {"id": "file.new"},
+        ]);
+        let cmds = parse(CraftApp::VectorCraft, &raw);
+        let ids: Vec<&str> = cmds.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["app.quit", "file.new", "layer.list"]);
+        let quit = &cmds[0];
+        assert_eq!((quit.kind, quit.risk, quit.ui, quit.params.clone()), (CommandKind::Risky, Some(Quit), true, None));
+        assert_eq!(cmds[1].menu, ["File"]);
+        assert_eq!(cmds[1].shortcut.as_deref(), Some("Cmd+N"));
+        assert_eq!(cmds[2].label, None);
+        assert_eq!(parse(CraftApp::VectorCraft, &json!({"commands": ["a.b"]})).len(), 1);
+        assert!(parse(CraftApp::VectorCraft, &json!("nope")).is_empty());
+
+        assert_eq!(filter(cmds.clone(), "QUIT").len(), 1);
+        assert_eq!(filter(cmds.clone(), "new…").len(), 1, "labels too");
+        assert_eq!(filter(cmds, "").len(), 3);
+    }
+
+    #[test]
+    fn differences_between_versions() {
+        let old = json!([
+            {"id": "file.new", "params": "{width?}"},
+            {"id": "shape.rectangle", "label": "Rectangle"},
+            {"id": "shape.gone"},
+            {"id": "layer.new", "enabled": false},
+        ]);
+        let new = json!([
+            {"id": "file.new", "params": "{width?, height?}"},
+            {"id": "shape.rectangle", "label": "Rectangle"},
+            {"id": "shape.star", "label": "Star"},
+            {"id": "layer.new", "enabled": true},
+        ]);
+        let d = diff(CraftApp::VectorCraft, "0.8.0", &old, "0.9.0", &new);
+        let ids = |v: &[CommandInfo]| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&d.added), ["shape.star"]);
+        assert_eq!(ids(&d.removed), ["shape.gone"]);
+        assert_eq!(d.changed.len(), 1, "`enabled` alone is no change");
+        assert_eq!(d.changed[0].new.params, Some(json!("{width?, height?}")));
+        assert_eq!((d.old.as_str(), d.new.as_str()), ("0.8.0", "0.9.0"));
+    }
+}

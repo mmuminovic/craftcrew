@@ -110,6 +110,7 @@ fn a_connection_the_app_closed_is_replaced_before_sending() {
     let conns: Vec<u64> = fake.log().unwrap().iter().filter_map(|e| e["conn"].as_u64()).collect();
     assert_eq!(conns.len(), 2);
     assert_ne!(conns[0], conns[1]);
+    assert_eq!(c.connections(), 2, "the daemon sees that the app was reached anew");
 }
 
 #[test]

@@ -15,7 +15,7 @@ mod spawn;
 
 use std::path::PathBuf;
 
-pub use bundle::{fake_launchctl, fake_osascript, make_fake_app_bundle};
+pub use bundle::{fake_launchctl, fake_osascript, make_fake_app_bundle, set_fake_bundle_commands};
 pub use fake_craft::fixture_commands;
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_craft_bin, spawn_fake_craft};
 

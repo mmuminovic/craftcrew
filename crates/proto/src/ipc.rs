@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
+use crate::{AgentEvent, AgentKind, CommandKind, CraftApp, PermissionMode, Risk, TaskKind, TaskState};
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -201,6 +201,63 @@ pub struct AppStopped {
     pub app: CraftApp,
     pub was_running: bool,
     pub how: Option<QuitHow>,
+}
+
+/// One command of one app version, as the app lists it (`engine.commands`) and as Orkestar
+/// classifies it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommandInfo {
+    pub id: String,
+    pub label: Option<String>,
+    /// The menu path, e.g. `["File", "New"]`.
+    #[serde(default)]
+    pub menu: Vec<String>,
+    pub shortcut: Option<String>,
+    /// The parameters as the app describes them (usually a short text).
+    pub params: Option<Value>,
+    /// Enabled when the list was read (depends on the open document).
+    pub enabled: Option<bool>,
+    /// A UI command (dialog, panel) rather than an engine command.
+    #[serde(default)]
+    pub ui: bool,
+    pub kind: CommandKind,
+    /// Set for `Risky`.
+    pub risk: Option<Risk>,
+    /// When or why, in Serbian, e.g. „uz `force: true`“.
+    pub note: Option<String>,
+    /// Where the classification comes from: `docs/APLIKACIJE.md`, a name rule such as `*.list`,
+    /// or the default for an unknown command.
+    pub basis: String,
+}
+
+/// `app.commands` result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCommands {
+    pub app: CraftApp,
+    pub version: String,
+    /// When the app was asked (unix ms).
+    pub fetched_at: i64,
+    /// All commands of the version; `commands` may be filtered.
+    pub total: usize,
+    pub commands: Vec<CommandInfo>,
+}
+
+/// A command whose parameters, label or classification changed between two versions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommandChange {
+    pub old: CommandInfo,
+    pub new: CommandInfo,
+}
+
+/// `app.diff` result: what `new` can do that `old` could not, and the other way around.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommandsDiff {
+    pub app: CraftApp,
+    pub old: String,
+    pub new: String,
+    pub added: Vec<CommandInfo>,
+    pub removed: Vec<CommandInfo>,
+    pub changed: Vec<CommandChange>,
 }
 
 /// `apps.always_on` result.

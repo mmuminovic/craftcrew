@@ -13,6 +13,9 @@ use crate::spawn::fake_craft_bin;
 /// `fake-craft`. Started under that name it plays `app` at `version` (read from the plist), so
 /// `<App>.app/Contents/MacOS/<App> --control <port>` behaves like the real app and `ps` shows the
 /// bundle's executable. Returns the bundle path.
+///
+/// Made again with another version over an existing bundle, it stands for an update: a running
+/// fake keeps its old version until it is started again.
 pub fn make_fake_app_bundle(dir: &Path, app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
     let bin = fake_craft_bin()?;
     let name = app.display_name();
@@ -28,8 +31,24 @@ pub fn make_fake_app_bundle(dir: &Path, app: CraftApp, version: &str) -> Result<
     std::fs::write(&plist, info_plist(app, version)).map_err(io(&plist))?;
 
     let exe = macos.join(name);
-    std::os::unix::fs::symlink(&bin, &exe).map_err(io(&exe))?;
+    if std::fs::symlink_metadata(&exe).is_err() {
+        std::os::unix::fs::symlink(&bin, &exe).map_err(io(&exe))?;
+    }
     Ok(bundle)
+}
+
+/// Give a fake bundle its own `engine.commands` (instead of the app's fixture) from the next
+/// start on.
+pub fn set_fake_bundle_commands(bundle: &Path, commands: &[serde_json::Value]) -> Result<(), TestkitError> {
+    let dir = bundle.join("Contents").join("Resources");
+    let file = dir.join(crate::fake_craft::FAKE_COMMANDS_FILE);
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| TestkitError::Io { path, source }
+    };
+    std::fs::create_dir_all(&dir).map_err(io(&dir))?;
+    let text = serde_json::to_string_pretty(commands).map_err(|e| TestkitError::Io { path: file.clone(), source: e.into() })?;
+    std::fs::write(&file, text).map_err(io(&file))
 }
 
 /// A stand-in for `osascript` in `dir`: appends its arguments to `dir/osascript.log` and, for

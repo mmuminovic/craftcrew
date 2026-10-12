@@ -4,10 +4,10 @@ id: 8a65c09d-a85c-4b35-aa5d-56868dcb52d1
 slug: mogucnosti-po-verziji-engine-commands-i-sta-je-novo
 title: Mogućnosti po verziji (engine.commands) i šta je novo
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 9484616ee6a618b31cf493c40f4aef3724c3bc1e
+git_base: 9484616ee6a618b31cf493c40f4aef3724c3bc1e
 acceptance:
   - >-
     Pri povezivanju (ili promeni verzije) daemon čita `engine.commands` i čuva

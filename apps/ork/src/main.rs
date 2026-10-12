@@ -11,6 +11,8 @@
 //! ork app <APP> call <METHOD> [JSON]
 //! ork app <APP> inspect
 //! ork app <APP> screenshot [--out <FILE>] [--focus]
+//! ork app <APP> commands [--filter <TEXT>] [--version <V>] [--refresh] [--json]
+//! ork app <APP> diff <OLD> <NEW> [--json]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -46,8 +48,10 @@ use clap::{ArgAction, CommandFactory, Parser, Subcommand};
 use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, DaemonStatus, QuitHow};
+use orkestar_proto::ipc::{
+    AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, ChannelState, CommandInfo, CommandsDiff, DaemonStatus, QuitHow,
+};
+use orkestar_proto::{CommandKind, CraftApp};
 use serde_json::{Value, json};
 
 /// Help layout with Serbian headings (clap's own are English). Every command repeats it, with
@@ -250,6 +254,48 @@ enum AppsCommand {
 
 #[derive(Debug, Subcommand)]
 enum AppCommand {
+    /// Komande koje instalirana verzija ume, razvrstane na čitanje, izmenu i rizične
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork app <APLIKACIJA> commands [--filter <TEKST>] [--version <VERZIJA>] [--refresh] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Spisak daje sama aplikacija (engine.commands). Orkestar ga čita kad se poveže sa\n\
+                      aplikacijom i čuva po verziji, pa se vidi i kad aplikacija ne radi."
+    )]
+    Commands {
+        /// Samo komande čiji id ili naziv sadrži ovaj tekst
+        #[arg(long, value_name = "TEKST")]
+        filter: Option<String>,
+        /// Druga sačuvana verzija (podrazumevano instalirana)
+        #[arg(long, value_name = "VERZIJA")]
+        version: Option<String>,
+        /// Pročitaj spisak ponovo iz aplikacije (mora da radi sa kanalom)
+        #[arg(long)]
+        refresh: bool,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Šta je novo: komande dodate, uklonjene i promenjene između dve sačuvane verzije
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork app <APLIKACIJA> diff <STARA> <NOVA> [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Diff {
+        /// Starija verzija, npr. 0.8.0
+        #[arg(value_name = "STARA", help_heading = "Argumenti")]
+        old: String,
+        /// Novija verzija, npr. 0.9.0
+        #[arg(value_name = "NOVA", help_heading = "Argumenti")]
+        new: String,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Pošalji metodu kontrolnog kanala (npr. engine.execute, ui.inspect, document.list)
     #[command(help_template = HELP_TEMPLATE, override_usage = "ork app <APLIKACIJA> call <METODA> [JSON] [--read]", disable_help_flag = true, next_help_heading = "Opcije")]
     Call {
@@ -477,6 +523,24 @@ fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
             let result = request(&client, "app.inspect", json!({"app": app}))?;
             outln!("{}", serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?);
         }
+        AppCommand::Commands { filter, version, refresh, json, .. } => {
+            let value = request(&client, "app.commands", json!({"app": app, "version": version, "filter": filter, "refresh": refresh}))?;
+            if json {
+                outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+            } else {
+                let list: AppCommands = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+                out!("{}", describe_commands(&list, filter.as_deref()));
+            }
+        }
+        AppCommand::Diff { old, new, json, .. } => {
+            let value = request(&client, "app.diff", json!({"app": app, "old": old, "new": new}))?;
+            if json {
+                outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+            } else {
+                let diff: CommandsDiff = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+                out!("{}", describe_diff(&diff));
+            }
+        }
         AppCommand::Screenshot { out, focus, .. } => {
             // The daemon has its own working directory.
             let out = match out {
@@ -496,6 +560,90 @@ fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `n` with the Serbian form that goes with it: `forms` for 1, for 2–4 and for the rest
+/// (`1 komanda`, `3 komande`, `12 komandi`).
+fn count(n: usize, forms: [&str; 3]) -> String {
+    let [one, few, many] = forms;
+    let form = match (n % 10, n % 100) {
+        (_, 11..=14) => many,
+        (1, _) => one,
+        (2..=4, _) => few,
+        _ => many,
+    };
+    format!("{n} {form}")
+}
+
+const COMMANDS: [&str; 3] = ["komanda", "komande", "komandi"];
+
+/// One line per command: kind, id, label, and for a risky one what makes it so.
+fn command_lines(commands: &[CommandInfo], mark: &str) -> String {
+    let width = commands.iter().map(|c| c.id.chars().count()).max().unwrap_or(0).min(44);
+    let mut text = String::new();
+    for c in commands {
+        let mut line = format!("{mark}{:<7}  {:<width$}  {}", c.kind.label(), c.id, c.label.as_deref().unwrap_or(""));
+        if let Some(risk) = c.risk {
+            line.push_str(&format!(" — {}", risk.label()));
+            if let Some(note) = &c.note {
+                line.push_str(&format!(": {note}"));
+            }
+        }
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text
+}
+
+fn describe_commands(list: &AppCommands, filter: Option<&str>) -> String {
+    let name = list.app.display_name();
+    let by_kind = |k: CommandKind| list.commands.iter().filter(|c| c.kind == k).count();
+    let kinds = format!("čitanje {}, izmena {}, rizično {}", by_kind(CommandKind::Read), by_kind(CommandKind::Modify), by_kind(CommandKind::Risky));
+    let read_at = orkestar_core::time::utc_minute(list.fetched_at);
+    let head = match filter {
+        Some(f) => format!(
+            "{name} {}: {} od {} (filter „{f}“; {kinds}); pročitano {read_at}",
+            list.version,
+            list.commands.len(),
+            count(list.total, COMMANDS)
+        ),
+        None => format!("{name} {}: {} ({kinds}); pročitano {read_at}", list.version, count(list.total, COMMANDS)),
+    };
+    if list.commands.is_empty() {
+        return format!("{head}\n");
+    }
+    format!("{head}\n\n{}", command_lines(&list.commands, ""))
+}
+
+fn describe_diff(diff: &CommandsDiff) -> String {
+    let name = diff.app.display_name();
+    let head = format!("{name} {} → {}", diff.old, diff.new);
+    if diff.added.is_empty() && diff.removed.is_empty() && diff.changed.is_empty() {
+        return format!("{head}: komande su iste\n");
+    }
+    let mut text = format!(
+        "{head}: {}, {}, {}\n\n",
+        count(diff.added.len(), ["nova", "nove", "novih"]),
+        count(diff.removed.len(), ["uklonjena", "uklonjene", "uklonjenih"]),
+        count(diff.changed.len(), ["promenjena", "promenjene", "promenjenih"]),
+    );
+    text.push_str(&command_lines(&diff.added, "+ "));
+    text.push_str(&command_lines(&diff.removed, "- "));
+    let width = diff.changed.iter().map(|c| c.new.id.chars().count()).max().unwrap_or(0).min(44);
+    for c in &diff.changed {
+        let mut what = Vec::new();
+        if c.old.params != c.new.params {
+            what.push("parametri".to_owned());
+        }
+        if c.old.label != c.new.label {
+            what.push(format!("naziv „{}“ → „{}“", c.old.label.as_deref().unwrap_or(""), c.new.label.as_deref().unwrap_or("")));
+        }
+        if (c.old.kind, c.old.risk) != (c.new.kind, c.new.risk) {
+            what.push(format!("{} → {}", c.old.kind.label(), c.new.kind.label()));
+        }
+        text.push_str(&format!("~ {:<7}  {:<width$}  {}\n", c.new.kind.label(), c.new.id, what.join(", ")));
+    }
+    text
 }
 
 fn call<T: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Value) -> Result<T, String> {

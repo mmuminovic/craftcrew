@@ -52,6 +52,22 @@ struct CallParams {
 }
 
 #[derive(Deserialize)]
+struct CommandsParams {
+    app: CraftApp,
+    version: Option<String>,
+    filter: Option<String>,
+    #[serde(default)]
+    refresh: bool,
+}
+
+#[derive(Deserialize)]
+struct DiffParams {
+    app: CraftApp,
+    old: String,
+    new: String,
+}
+
+#[derive(Deserialize)]
 struct ScreenshotParams {
     app: CraftApp,
     out: Option<std::path::PathBuf>,
@@ -108,6 +124,14 @@ pub fn builtin() -> Registry {
         let CallParams { app, task_id, .. } = params("app.inspect", with_method(p))?;
         crate::app_calls::inspect(d, app, task_id)
     });
+    r.add("app.commands", |d, _, p| {
+        let CommandsParams { app, version, filter, refresh } = params("app.commands", p)?;
+        to_value(crate::commands::commands(d, app, version, refresh, filter.as_deref())?)
+    });
+    r.add("app.diff", |d, _, p| {
+        let DiffParams { app, old, new } = params("app.diff", p)?;
+        to_value(crate::commands::diff_versions(d, app, &old, &new)?)
+    });
     r.add("app.screenshot", |d, _, p| {
         let ScreenshotParams { app, out, focus, task_id } = params("app.screenshot", p)?;
         crate::app_calls::screenshot(d, app, out, focus, task_id)
@@ -124,6 +148,7 @@ pub fn builtin() -> Registry {
             remember_port(d, app, started.port)?;
         }
         log::info!("{app}: {} na portu {}", if started.attached { "prikačen" } else { "pokrenut" }, started.port);
+        crate::commands::after_start(d, app);
         to_value(started)
     });
     r.add("apps.stop", |d, _, p| {
@@ -141,6 +166,7 @@ pub fn builtin() -> Registry {
             remember_port(d, app, started.port)?;
         }
         log::info!("{app}: ponovo pokrenut na portu {}", started.port);
+        crate::commands::after_start(d, app);
         to_value(started)
     });
     r.add("apps.always_on", |d, _, p| {

@@ -72,6 +72,8 @@ fn hello_status_and_permissions() {
         status.methods,
         [
             "app.call",
+            "app.commands",
+            "app.diff",
             "app.inspect",
             "app.screenshot",
             "apps.always_on",

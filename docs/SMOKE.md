@@ -202,3 +202,66 @@ Na kraju:
   dokument nije bio označen kao izmenjen, pa VectorCraft nije pitao za čuvanje;
 - daemon je zaustavljen, port 7979 je slobodan i nema `launchctl` promenljivih;
 - privremeni folder je obrisan.
+
+## 2026-10-12 — VectorCraft 0.9.0: komande instalirane verzije (`ork app vectorcraft commands`)
+
+Okruženje je isto kao gore. Pre provere VectorCraft nije radio, a port 7979 je bio slobodan.
+
+```
+$ ork apps start vectorcraft
+VectorCraft pokrenut sa kanalom na portu 7979 (pid 220)
+$ ork app vectorcraft commands > komande.txt
+$ ork apps stop vectorcraft
+VectorCraft zatvoren (preko kontrolnog kanala)
+```
+
+U `~/.orkestar/logs/daemon.log` daemon je zabeležio
+`VectorCraft 0.9.0: pročitano 1007 komandi`: spisak je pročitan pri pokretanju i sačuvan.
+Sve ispod je urađeno dok VectorCraft **nije radio**, iz sačuvanog spiska:
+
+```
+$ ork app vectorcraft commands
+VectorCraft 0.9.0: 1007 komandi (čitanje 54, izmena 877, rizično 76); pročitano 2026-10-12 13:02 UTC
+
+izmena   app.home                                 Home
+…
+rizično  document.save                            Save Document — piše preko postojećeg fajla: piše fajl i bez pitanja zamenjuje postojeći
+čitanje  file.list                                List Folder
+rizično  file.print                               Print — izlazi van aplikacije: štampa na pravi štampač bez dijaloga
+rizično  library.delete                           Delete Library — briše ili premešta fajlove: briše fajl biblioteke, bez undo-a
+rizično  plugin.install                           Install Plug-in — instalira ili pokreće kod: instalira plug-in za ovu sesiju
+čitanje  prefs.get                                Get Preferences
+rizično  prefs.set                                Set Preference — trajno menja podešavanja
+…
+$ ork app vectorcraft commands --filter quit
+VectorCraft 0.9.0: 1 od 1007 komandi (filter „quit“; čitanje 0, izmena 0, rizično 1); pročitano 2026-10-12 13:02 UTC
+
+rizično  app.quit  Quit VectorCraft — gasi aplikaciju: pita za izmenjene dokumente (saveChanges)
+$ ork app vectorcraft commands --filter file.close
+VectorCraft 0.9.0: 2 od 1007 komandi (filter „file.close“; čitanje 0, izmena 0, rizično 2); pročitano 2026-10-12 13:02 UTC
+
+rizično  file.close     Close — odbacuje nesačuvane izmene: u aplikaciji pita; u headless režimu i u command.batch zatvara bez pitanja
+rizično  file.closeAll  Close All — odbacuje nesačuvane izmene: u aplikaciji pita; u headless režimu i u command.batch zatvara bez pitanja
+```
+
+**Rizične komande po razlogu** (ukupno 76):
+
+| razlog | broj |
+|---|---|
+| pisanje preko fajla | 38 |
+| brisanje ili premeštanje fajlova | 12 |
+| trajna podešavanja | 10 |
+| izlazak van aplikacije | 7 |
+| kod | 5 |
+| odbacivanje izmena | 3 |
+| gašenje | 1 |
+
+- **Iz dokumenta:** 25 rizičnih je razvrstano prema `docs/APLIKACIJE.md`; to je svih 25 komandi koje dokument navodi za VectorCraft, pa sve postoje u 0.9.0.
+- **Ispravke pravila po imenu**, posle pregleda celog spiska:
+  - više nisu rizične: `text.discardEmpty`, `object.path.cleanUp`, `select.save`, `clipboard.export*`, `ui.save*`/`*Dialog`, `plugin.dialog`, `object.pattern.saveCopy` i `document.exportSettings`. To su izmene dokumenta, rad sa clipboard-om ili otvaranje dijaloga; `document.exportSettings` samo vraća podešavanja;
+  - postale su rizične: `file.newPresets.delete`, `stroke.widthProfile.delete`, `shortcuts.set|reset|import` i `*.presets.import`;
+  - prvi ispis, dok je VectorCraft još radio i sa prvom verzijom pravila, imao je čitanje 52, izmena 874 i rizično 81;
+  - posle ispravki spisak je ponovo razvrstan iz baze, bez ponovnog pokretanja aplikacije.
+
+Na kraju: VectorCraft ne radi, daemon je zaustavljen, port 7979 je slobodan, a privremeni
+folder je obrisan.

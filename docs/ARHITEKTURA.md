@@ -75,7 +75,10 @@ Ti → orkestar (prozor) / ork (terminal)
 - **Agenti vide samo Orkestar MCP hub** (jedan MCP server `orkestar`, ograničen na aplikacije
   zadatka). Hub sprovodi režim dozvola, traži odobrenja i beleži svaki poziv.
 - **Nove verzije:** Orkestar ne pamti šta koja verzija ume — pri povezivanju čita
-  `engine.commands` i `tools/list`, pa su nove funkcije odmah dostupne agentima.
+  `engine.commands` i `tools/list`, pa su nove funkcije odmah dostupne agentima. Spisak se
+  čuva po (aplikacija, verzija) i razvrstava na čitanje / izmenu / rizično
+  (`ork app <app> commands`, `ork app <app> diff <stara> <nova>`; `docs/APLIKACIJE.md`
+  § Kako Orkestar zna šta koja verzija ume).
 - **Aplikacija otvorena iz Dock-a** nema kontrolni kanal; Orkestar je ponovo pokreće sa
   kanalom tek uz potvrdu.
 

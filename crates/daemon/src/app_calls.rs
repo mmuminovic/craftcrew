@@ -4,10 +4,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use orkestar_core::db::now_ms;
 use orkestar_core::paths::Dir;
 use orkestar_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_event, insert_task, set_task_state};
+use orkestar_core::time::utc_stamp;
 use orkestar_craft::catalog::entry;
 use orkestar_craft::control::{ControlClient, ControlError, base64_decode, png_size};
 use orkestar_proto::ipc::{AppState, ChannelState, Push};
@@ -53,19 +54,42 @@ fn client(d: &Daemon, app: CraftApp, fresh: bool) -> Result<Arc<Mutex<ControlCli
 /// Run `f` on `app`'s client. A request that was not sent (the app was restarted, maybe on
 /// another port) is tried once more with a client made from the app's current status: nothing
 /// reached the app, so that is safe even for edits. The outer error: the app has no channel.
-fn with_client(
+///
+/// When the call connected anew, the app's commands are read if its version has none stored
+/// (`commands::on_connect`): that is how an update is noticed.
+fn with_client<T>(d: &Daemon, app: CraftApp, f: impl Fn(&mut ControlClient) -> Result<T, ControlError>) -> Result<Result<T, ControlError>, String> {
+    run(d, app, true, f)
+}
+
+/// [`with_client`] without reading the commands on a new connection: for reading them.
+pub fn with_client_quietly<T>(
     d: &Daemon,
     app: CraftApp,
-    f: impl Fn(&mut ControlClient) -> Result<Value, ControlError>,
-) -> Result<Result<Value, ControlError>, String> {
-    let c = client(d, app, false)?;
-    let first = f(&mut c.lock().unwrap_or_else(PoisonError::into_inner));
+    f: impl Fn(&mut ControlClient) -> Result<T, ControlError>,
+) -> Result<Result<T, ControlError>, String> {
+    run(d, app, false, f)
+}
+
+fn run<T>(
+    d: &Daemon,
+    app: CraftApp,
+    remember: bool,
+    f: impl Fn(&mut ControlClient) -> Result<T, ControlError>,
+) -> Result<Result<T, ControlError>, String> {
+    let once = |c: Arc<Mutex<ControlClient>>| {
+        let mut client = c.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = client.connections();
+        let result = f(&mut client);
+        if remember && client.connections() != before {
+            crate::commands::on_connect(d, app, &mut client);
+        }
+        result
+    };
+    let first = once(client(d, app, false)?);
     if !matches!(first, Err(ControlError::NotSent { .. })) {
         return Ok(first);
     }
-    let c = client(d, app, true)?;
-    let second = f(&mut c.lock().unwrap_or_else(PoisonError::into_inner));
-    Ok(second)
+    Ok(once(client(d, app, true)?))
 }
 
 fn text(result: Result<Value, ControlError>) -> Result<Value, String> {
@@ -191,7 +215,7 @@ pub fn inspect(d: &Daemon, app: CraftApp, task_id: Option<String>) -> Result<Val
 /// picture, but the user's work in front is never interrupted.
 pub fn screenshot(d: &Daemon, app: CraftApp, out: Option<PathBuf>, focus: bool, task_id: Option<String>) -> Result<Value, String> {
     let dir = d.paths.ensure(Dir::Screenshots).map_err(|e| e.to_string())?;
-    let target = reserve(&dir, &format!("{app}-{}", utc_stamp()))?;
+    let target = reserve(&dir, &format!("{app}-{}", utc_stamp(now_ms())))?;
     let with_focus = |mut params: Value| {
         if entry(app).screenshot_focus {
             params["focus"] = Value::Bool(focus);
@@ -261,42 +285,9 @@ fn reserve(dir: &Path, stem: &str) -> Result<PathBuf, String> {
     Err(format!("{}: nema slobodnog imena za snimak {stem}", dir.display()))
 }
 
-/// `YYYYMMDD-HHMMSS` in UTC.
-fn utc_stamp() -> String {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let (days, rem) = (secs / 86_400, secs % 86_400);
-    let (y, m, d) = civil_from_days(days as i64);
-    format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
-}
-
-/// Days since 1970-01-01 to (year, month, day) in the proleptic Gregorian calendar
-/// (H. Hinnant's `civil_from_days`).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (yoe + era * 400 + i64::from(month <= 2), month, day)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn dates() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(20_373), (2025, 10, 12));
-        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
-        assert_eq!(civil_from_days(-1), (1969, 12, 31));
-        let stamp = utc_stamp();
-        assert_eq!(stamp.len(), 15);
-        assert_eq!(stamp.as_bytes()[8], b'-');
-    }
 
     #[test]
     fn reserved_names() {
