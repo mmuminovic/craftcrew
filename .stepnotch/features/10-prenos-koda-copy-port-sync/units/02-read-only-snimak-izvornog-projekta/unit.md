@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 318bd144-76b1-4a35-8f34-f12ffaab0eb5
+id: 27c65cbb-110d-4d00-bb43-1130ee615cbf
 slug: read-only-snimak-izvornog-projekta
 title: Read-only snimak izvornog projekta
 order: 2
@@ -10,7 +10,7 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    `createSourceSnapshot(project)` pravi `git worktree add --detach` u
+    `create_source_snapshot(project)` pravi `git worktree add --detach` u
     `~/.orkestar/snapshots/<projekat>/<sha>` i postavlja ga samo za čitanje
   - Pokušaj upisa u snimak pada (test)
   - >-
@@ -29,11 +29,11 @@ checks: []
 Kod `port`/`sync` agent čita izvorni projekat. Čak i u dangerous režimu izvor ne sme da se ošteti — zato agent dobija read-only snimak umesto pravog foldera.
 
 ## What to do
-1. `src/core/snapshot.ts`: kreiranje (`git worktree add --detach`), `chmod -R a-w` (osim `.git` pokazivača), evidencija poslednje upotrebe.
-2. Integracija u `ork gc`.
+1. `orkestar-core::snapshot`: kreiranje (`git worktree add --detach`), uklanjanje prava upisa (`std::fs::set_permissions` rekurzivno, osim `.git` pokazivača), evidencija poslednje upotrebe.
+2. Integracija u `ork gc` (pre brisanja vrati prava upisa).
 
 ## Details
-U snimku nema `target/`, pa agenti ne treba da kompajliraju izvor (read-only to sprečava).
+U snimku nema `target/`, pa agenti ne kompajliraju izvor (read-only to sprečava).
 
 ## Out of scope
 Samo portovanje.

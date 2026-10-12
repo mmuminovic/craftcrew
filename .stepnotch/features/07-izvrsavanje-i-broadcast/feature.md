@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: f684346a-2f82-4bcd-9393-d1fd4ce3700b
+id: 4272dd2e-a3ea-42b4-8033-0dde070103d8
 slug: izvrsavanje-i-broadcast
 title: Izvršavanje i broadcast
 order: 7

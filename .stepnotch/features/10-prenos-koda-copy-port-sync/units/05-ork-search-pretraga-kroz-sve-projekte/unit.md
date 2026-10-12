@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: ce154267-a008-4197-a792-8ea107a4d217
+id: 4d6ae134-ee79-4d4a-bd57-1a73ab3d4ed5
 slug: ork-search-pretraga-kroz-sve-projekte
 title: 'ork search: pretraga kroz sve projekte'
 order: 5
@@ -10,10 +10,10 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    `ork search "<regex>" [selektori] [--glob '*.rs'] [-i] [--max n] [--json]`
-    vraća rezultate grupisane po projektu sa brojevima linija
-  - Pretraga ide paralelno preko `git grep -n -I -E`
-  - '`GET /api/search` vraća iste rezultate'
+    `ork search "<regex>" [ProjectSelectorArgs] [--glob '*.rs'] [-i] [--max n]
+    [--json]` vraća rezultate grupisane po projektu sa brojevima linija
+  - Pretraga ide paralelno (nit po projektu) preko `git grep -n -I -E`
+  - IPC metoda `search` vraća iste rezultate
 priority: normal
 tags:
   - faza-3
@@ -24,10 +24,10 @@ checks: []
 ---
 
 ## Context
-Pretraga kroz svih 6 projekata koriste CLI, UI i MCP alati (agent u jednom projektu pita „kako je ovo urađeno u ostalima?“).
+Pretragu kroz svih 6 projekata koriste CLI, aplikacija i MCP alati (agent u jednom projektu pita „kako je ovo urađeno u ostalima?“).
 
 ## What to do
-`src/core/search.ts` + CLI + API ruta.
+`orkestar-core::search` + CLI + IPC metoda.
 
 ## Details
 `git grep` poštuje `.gitignore` i preskače `target/`.

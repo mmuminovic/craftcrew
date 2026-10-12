@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: f3aeb7f2-ed5a-4a20-86b3-c54538b682d1
+id: 3408b3d9-22f7-405a-883e-dc50dbcaee07
 slug: worktreemanager-kreiranje-diff-spajanje-odbacivanje
 title: 'WorktreeManager: kreiranje, diff, spajanje, odbacivanje'
 order: 1
@@ -12,9 +12,7 @@ acceptance:
   - >-
     Na privremenom repou: create → izmena → autocommit → diff → merge (squash)
     završava u main, a main je netaknut pre merge-a
-  - >-
-    Konflikt pri spajanju se prekida (`git merge --abort`/reset) i main ostaje
-    nepromenjen, uz jasnu poruku
+  - 'Konflikt pri spajanju se prekida i main ostaje nepromenjen, uz jasnu poruku'
   - Odbacivanje briše worktree folder i granu
   - Spajanje odbija da radi ako ciljni projekat ima nesačuvane izmene
 priority: normal
@@ -30,16 +28,16 @@ checks: []
 Izolacija omogućava da više agenata (i oba agenta nad istim zadatkom) rade istovremeno na istom projektu.
 
 ## What to do
-`src/core/worktree.ts`:
-1. `create({ project, taskId, prompt, baseRef = "HEAD" })` → putanja `~/.orkestar/worktrees/<projekat>/<taskId>`, grana `ork/<taskId>-<slug>` (slug iz prompta, ascii kebab ≤ 40), `git worktree add -b <grana> <putanja> <base>`; vrati i base commit.
-2. `autocommit(task)`: `git add -A` + commit „ork: <prva linija prompta>“ sa trailer-om `Orkestar-Task: <id>`; ako nema izmena, ništa.
-3. `diff(task, { stat? })`: `git diff <base>...<grana>` (+ `--numstat` za statistiku).
-4. `merge(task, { strategy: "squash" | "merge" })` (podrazumevano iz `config.mergeStrategy`): u trenutnu granu projekta; pri konfliktu sve vrati i vrati grešku.
+`orkestar-core::worktree`:
+1. `create(project, task_id, prompt, base_ref)` → putanja `~/.orkestar/worktrees/<projekat>/<task_id>`, grana `ork/<task_id>-<slug>` (slug iz prompta, ascii kebab ≤ 40), `git worktree add -b <grana> <putanja> <base>`; vrati base commit.
+2. `autocommit(task)`: `git add -A` + commit „ork: <prva linija prompta>“ sa trailer-om `Orkestar-Task: <id>`; bez izmena — ništa.
+3. `diff(task, stat)`: `git diff <base>...<grana>` (+ `--numstat`).
+4. `merge(task, strategy)` (`squash` | `merge`, podrazumevano iz config-a) u trenutnu granu projekta; pri konfliktu sve vrati (`git merge --abort` / `git reset --merge`) i vrati grešku.
 5. `discard(task)`: `git worktree remove --force` + `git branch -D`.
 6. `list()`, `prune()` (`git worktree prune` u svim projektima).
 
 ## Details
-Sve preko `execFile('git', …)`. Worktree-ovi su van ciljnih repoa, pa u njima ne treba menjati `.gitignore`.
+Git preko `Command`, nikad shell. Worktree-ovi su van ciljnih repoa, pa se njihov `.gitignore` ne menja.
 
 ## Out of scope
 Disk zaštita i sccache (sledeći task); `--in-place`.

@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 728050d3-8b44-43c8-b955-b705a13dae45
+id: 2f4b6bc3-c426-4625-82c8-f607d84b1a69
 slug: automatska-provera-posle-zadatka-cargo-check
 title: Automatska provera posle zadatka (cargo check)
 order: 3
@@ -10,10 +10,9 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    Posle uspešnog zadatka pokreće se `checkCommand` projekta u worktree-u;
-    status `pass`/`fail`/`timeout`/`skipped` i poslednjih 200 linija loga se
-    čuvaju
-  - Poštuju se `checkTimeoutMin` i `concurrency.checks`
+    Posle uspešnog zadatka pokreće se `check_command` projekta u worktree-u;
+    status pass/fail/timeout/skipped i poslednjih 200 linija loga se čuvaju
+  - Poštuju se `check_timeout_min` i `concurrency.checks`
   - >-
     `--fix-on-fail` nastavlja istu sesiju agenta jednom sa porukom „Provera
     pada: <rep loga>. Popravi.“ pa ponovo proverava
@@ -32,12 +31,12 @@ checks: []
 Agent kaže „gotovo“, ali Rust kod mora da se kompajlira. Provera daje pouzdan signal pre spajanja.
 
 ## What to do
-1. `src/core/checks.ts` → `runCheck(task)`: komanda iz `projectSettings` (podrazumevano `cargo check --workspace`), cwd = worktree, okruženje sa `RUSTC_WRAPPER` po uslovu, timeout, rep loga.
-2. Integracija u runner (stanje `checking`).
+1. `orkestar-core::checks::run_check(&task)`: komanda iz `project_settings` (podrazumevano `cargo check --workspace`), cwd = worktree, okruženje sa `RUSTC_WRAPPER` po uslovu, timeout (gašenje grupe procesa), rep loga.
+2. Integracija u runner (stanje `Checking`).
 3. `--fix-on-fail` (najviše 1 pokušaj, podesivo).
 
 ## Details
-Komanda se izvršava preko `sh -c` jer je korisnička; to je jedini dozvoljeni shell poziv.
+Komanda je korisnička, pa se izvršava preko `sh -c` — to je jedini dozvoljeni shell poziv.
 
 ## Out of scope
-UI prikaz loga.
+Prikaz loga u aplikaciji.

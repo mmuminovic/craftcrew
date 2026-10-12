@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 69a224ff-fc50-455d-bf5a-b5f5b61b0b65
+id: 73c8a136-9519-40d0-8db7-7e6f8092c424
 slug: recept-prenos-u-sve-projekte
 title: 'Recept: prenos u sve projekte'
 order: 3
@@ -10,7 +10,7 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    `recipes/prenos-u-sve.yaml` sa `vars.src`, `vars.path`, `vars.targets`
+    `recipes/prenos-u-sve.toml` sa `vars.src`, `vars.path`, `vars.targets`
     (podrazumevano svi osim izvora)
   - >-
     Koraci: analiza izvora (read, JSON opis API-ja) → port (foreach odredište,
@@ -29,11 +29,11 @@ checks: []
 Jedna funkcija iz jednog projekta ide u ostalih N.
 
 ## What to do
-1. `recipes/prenos-u-sve.yaml`: `analiza` (agent iz `vars.agent`, projekat `{{vars.src}}`, read) → `port` (`foreach: {{vars.targets}}`, prompt = šablon iz `src/core/prompts/port.md` + analiza) → `provera` (`foreach`, `kind: run`) → `rezime` (tabela: projekat, stanje, provera, broj izmena).
-2. Ako šablon za port nije izložen motoru recepata, izloži ga kao `{{prompts.port}}`.
+1. Recept: `analiza` (agent iz `vars.agent`, projekat `{{vars.src}}`, read) → `port` (`foreach = "{{vars.targets}}"`, prompt = `{{prompts.port}}` + analiza) → `provera` (foreach, `kind = "run"`) → `rezime`.
+2. Izloži šablon za port motoru recepata kao `{{prompts.port}}` ako to već nije urađeno.
 
 ## Details
-Analiza vraća JSON `{ public_api: [...], dependencies: [...], tests: [...] }` koji se prosleđuje u svaki port korak kao `{{steps.analiza.json}}`. Izvor se čita isključivo iz read-only snimka.
+Analiza vraća JSON `{ public_api, dependencies, tests }`; izvor se čita isključivo iz read-only snimka.
 
 ## Out of scope
-Jednokratni `ork port` (Faza 3) i UI prikaz rezultata (recepti u kontrolnoj tabli).
+Jednokratni `ork port` (Faza 3) i UI.

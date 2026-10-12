@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 769d0e15-c00c-49cb-876d-dd115f2b690c
+id: bbbf2657-a792-4f1b-a6a2-109eda7d2594
 slug: skeniranje-projekata-u-experiments-folderu
 title: Skeniranje projekata u experiments folderu
 order: 1
@@ -18,7 +18,9 @@ acceptance:
   - >-
     `ork projects list` pokazuje da photocraft nema CLAUDE.md i da designcraft,
     lightcraft i vectorcraft imaju MCP crate
-  - Ponovno skeniranje čuva oznake koje je korisnik ručno dodao
+  - >-
+    Ponovno skeniranje čuva oznake koje je korisnik ručno dodao; skeniranje
+    ništa ne menja u ciljnim repoima
 priority: normal
 tags:
   - faza-1
@@ -29,23 +31,23 @@ checks: []
 ---
 
 ## Context
-Ciljni projekti su git repoi direktno u folderima iz `config.projectRoots` (podrazumevano `~/Desktop/experiments`). Crate-ovi istog imena postoje u više projekata, ali su nezavisne implementacije sa paketima `<projekat>-<crate>` (npr. `photocraft-color`) — registar to mora da zna da bi kasnije portovanje radilo.
+Ciljni projekti su git repoi direktno u folderima iz `project_roots`. Crate-ovi istog imena postoje u više projekata, ali su nezavisne implementacije sa paketima `<projekat>-<crate>` (npr. `photocraft-color`) — registar to mora da zna da bi portovanje radilo.
 
 ## What to do
-1. `src/core/registry.ts` → `scanProjects(roots)`: za svaki direktni podfolder sa `.git`:
-   - `name` (ime foldera), `path`, trenutna grana, HEAD commit, `dirty` (`git status --porcelain`)
-   - `hasClaudeMd`, `hasAgentsMd`
-   - `isCargoWorkspace` (`Cargo.toml` sadrži `[workspace]`)
-   - `crates`: za svaki folder u `crates/` → `{ dir, packageName }` (ime iz `crates/<x>/Cargo.toml`, ključ `name` u `[package]`)
+1. `orkestar-core::registry::scan_projects(roots)`: za svaki direktni podfolder sa `.git`:
+   - `name`, `path`, trenutna grana, HEAD commit, `dirty` (`git status --porcelain`)
+   - `has_claude_md`, `has_agents_md`
+   - `is_cargo_workspace` (`Cargo.toml` ima `[workspace]`, parsiraj `toml` crate-om)
+   - `crates`: za svaki folder u `crates/` → `{ dir, package_name }` (iz `crates/<x>/Cargo.toml`, `[package] name`)
    - `apps`: imena foldera u `apps/`
-   - `hasMcpCrate`: postoji `crates/mcp`
+   - `has_mcp_crate`: postoji `crates/mcp`
    - automatske oznake: `rust`, `ima-mcp`, `bez-claude-md`
-2. Preskoči sam Orkestar repo (uporedi realpath sa korenom ovog repoa).
-3. Upis u tabelu `projects` (upsert po putanji); ručne oznake se čuvaju, automatske osvežavaju.
+2. Preskoči sam Orkestar repo (uporedi kanonske putanje).
+3. Upsert u tabelu `projects` po putanji; ručne oznake se čuvaju, automatske osvežavaju.
 4. CLI: `ork projects scan`, `ork projects list [--json]` — tabela: ime, grana, čist/prljav, broj crate-ova, CLAUDE.md, AGENTS.md, MCP, oznake.
 
 ## Details
-- Git pozivi isključivo preko `execFile('git', ['-C', path, ...])`, nikad shell.
+- Git isključivo preko `std::process::Command::new("git").arg("-C").arg(path)…`, nikad shell.
 - Ne čitaj `target/` (20–29 GB) — skeniranje mora biti brzo (< 2 s za 6 projekata).
 
 ## Out of scope

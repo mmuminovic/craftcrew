@@ -4,7 +4,7 @@
   "claudeBin": "claude",
   "sequential": true,
   "checks": [
-    "npm run check"
+    "cargo xtask ci"
   ],
   "keepDiff": false,
   "autoAccept": false,
@@ -21,7 +21,8 @@
     "dist/*",
     "build/*",
     "*.min.js",
-    "*.map"
+    "*.map",
+    "target/*"
   ],
   "defaultPriority": "normal",
   "defaultAcceptance": [],

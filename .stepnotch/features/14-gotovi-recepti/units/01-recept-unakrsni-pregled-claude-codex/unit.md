@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 566ecbd6-7785-4c64-8399-cfd872dd7f4c
+id: 814f27be-e466-421b-b3a4-a8d5a5c32ecd
 slug: recept-unakrsni-pregled-claude-codex
 title: 'Recept: unakrsni pregled (Claude ↔ Codex)'
 order: 1
@@ -10,10 +10,10 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    `recipes/unakrsni-review.yaml`: piše → provera → pregled (drugi agent, read,
+    `recipes/unakrsni-review.toml`: piše → provera → pregled (drugi agent, read,
     JSON nalazi) → popravka (prvi agent, isti worktree) → provera
   - Promenljive `writer` i `reviewer` omogućavaju obrnut smer
-  - '`--dry-run` je ispravan; e2e sa lažnim binarima prolazi'
+  - '`--dry-run` je ispravan; e2e sa `fake-agent` prolazi'
 priority: normal
 tags:
   - faza-4

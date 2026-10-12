@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: b382192e-c45a-431b-bb4e-ccea38852d59
+id: 40816c3c-8168-49ac-8a31-401d9d633780
 slug: ork-sync-prenos-izmene-zavrsenog-zadatka-u-druge-projekte
 title: 'ork sync: prenos izmene završenog zadatka u druge projekte'
 order: 4
@@ -30,10 +30,10 @@ checks: []
 Kad se bug popravi u jednom projektu (npr. konverzija boja u `color`), isti popravak često treba u ostalih 5.
 
 ## What to do
-`ork sync <taskId> --to <selektor> [--agent …] [--always-agent] [opcije dozvola]` po kriterijumima. Prompt: „Primeni ekvivalentnu izmenu u ovom projektu; prilagodi imena i API.“
+`ork sync <task_id> --to <selektor> [--agent …] [--always-agent] [PermissionArgs]` po kriterijumima. Prompt: „Primeni ekvivalentnu izmenu u ovom projektu; prilagodi imena i API.“ IPC metoda `sync`.
 
 ## Details
-Izvorni zadatak mora biti `needs_review` ili `merged`.
+Izvorni zadatak mora biti `NeedsReview` ili `Merged`.
 
 ## Out of scope
 UI.

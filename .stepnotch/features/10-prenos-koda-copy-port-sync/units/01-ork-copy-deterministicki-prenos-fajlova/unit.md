@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: c338f345-ed45-49da-9496-7a0eb90729da
+id: 7816cbe2-6682-4a6e-b84e-87d61fe796a4
 slug: ork-copy-deterministicki-prenos-fajlova
 title: 'ork copy: deterministički prenos fajlova'
 order: 1
@@ -13,8 +13,8 @@ acceptance:
     `ork copy photocraft:assets/icons/*.svg vectorcraft:assets/icons` pravi
     zadatak sa worktree-om odredišta, kopira, commit-uje i čeka pregled
   - >-
-    Uvek se isključuju .git/, target/, node_modules/, .env*, *.pem, *.key, id_*,
-    fajlovi veći od 10 MB i fajlovi koje git ne prati
+    Uvek se isključuju .git/, target/, .env*, *.pem, *.key, id_*, fajlovi veći
+    od 10 MB i fajlovi koje git ne prati
   - >-
     Postojeći fajl u odredištu se preskače osim uz `--overwrite`, i to se navodi
     u izveštaju
@@ -33,10 +33,11 @@ Prenos asseta, fixture-a i dokumentacije ne treba AI — mora biti brz i predvid
 
 ## What to do
 1. Migracija: tabela `transfers(id, task_id, mode, src_project, src_spec, dst_project, dst_spec, details_json, created_at)`.
-2. `ork copy <src>:<putanja|glob> <dst>[:<folder>] [--overwrite] [--rename od=do]`: spisak fajlova preko `git ls-files` u izvoru + glob filter; kopiranje u worktree odredišta; autocommit; zadatak `kind: "copy"` → `needs_review`.
+2. `ork copy <src>:<putanja|glob> <dst>[:<folder>] [--overwrite] [--rename od=do]`: spisak fajlova preko `git ls-files -z` u izvoru + `globset`; kopiranje u worktree odredišta; autocommit; zadatak `kind = copy` → `NeedsReview`.
+3. IPC metoda `copy` za aplikaciju.
 
 ## Details
-Glob preko `picomatch` (ili ugrađenog `path.matchesGlob` ako je stabilan u Node 24).
+Craft repoi imaju pravilo da svaki asset ima red u `ASSETS.md` — u izveštaju zadatka napomeni korisniku da proveri `ASSETS.md` odredišta kada kopira assete.
 
 ## Out of scope
 AI portovanje.

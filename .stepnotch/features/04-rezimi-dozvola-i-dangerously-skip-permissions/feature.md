@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 45b0ed75-91d4-427a-a307-97dad23a11a0
+id: d870df55-0bb8-4505-b3f0-123f07bb7266
 slug: rezimi-dozvola-i-dangerously-skip-permissions
 title: Režimi dozvola i Dangerously skip permissions
 order: 4

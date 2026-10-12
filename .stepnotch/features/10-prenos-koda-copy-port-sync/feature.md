@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 029a541f-0d89-4b48-81b5-54a06cdb5317
+id: 27a36b10-63f1-4e6f-9a79-97e3c8bc39d0
 slug: prenos-koda-copy-port-sync
 title: 'Prenos koda (copy, port, sync)'
 order: 10

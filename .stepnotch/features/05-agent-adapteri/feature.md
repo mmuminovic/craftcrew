@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: f4e23501-b75e-441a-bf50-b76a8136b210
+id: f45e030b-d4e9-494a-bd01-1db9c07ddbc2
 slug: agent-adapteri
 title: Agent adapteri
 order: 5
@@ -10,4 +10,4 @@ plan: 01-faza-1-jezgro-cli
 
 ## Agent adapteri
 
-Jedan interfejs za oba agenta. Adapteri pokreću lokalne CLI procese (`claude -p …`, `codex exec …`) preko `spawnAgentProcess` (očišćeno okruženje — samo pretplata) i prevode njihov JSON izlaz u normalizovane `AgentEvent` događaje iz `docs/ARHITEKTURA.md`. Testovi koriste lažne binare, nikad prave CLI-jeve.
+Jedan trait za oba agenta. Adapteri pokreću lokalne CLI procese (`claude -p …`, `codex exec …`) preko `spawn_agent_process` (očišćeno okruženje — samo pretplata) i prevode njihov JSON izlaz u `AgentEvent` iz `orkestar-proto`. Testovi koriste `fake-agent`, nikad prave CLI-jeve.

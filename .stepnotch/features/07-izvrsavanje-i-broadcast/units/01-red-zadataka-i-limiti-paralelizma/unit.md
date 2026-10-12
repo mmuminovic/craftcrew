@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 8ef96c1f-5c04-4bbc-b67a-d5aef9a0838a
+id: 75b04198-acaf-4fe1-8f64-b450cbdec12a
 slug: red-zadataka-i-limiti-paralelizma
 title: Red zadataka i limiti paralelizma
 order: 1
@@ -10,17 +10,16 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    Sa lažnim binarima: 5 zadataka uz `global=2` — nikad više od 2 istovremeno;
-    `perProject` i `perAgent` se poštuju
+    Sa `fake-agent`: 5 zadataka uz `global = 2` — nikad više od 2 istovremeno;
+    `per_project` i limiti po agentu se poštuju
   - >-
-    Kad jedan agent dobije `limit_reached`, njegovi zadaci prelaze u stanje
-    `limited` i čekaju, a drugi agent nastavlja; posle resetovanja se sami
-    nastavljaju
+    Kad jedan agent dobije `LimitReached`, njegovi zadaci prelaze u `Limited` i
+    čekaju, a drugi agent nastavlja; posle resetovanja se sami nastavljaju
   - >-
-    Pre starta se zove `assertSubscription(agent)`; neuspeh obara zadatak sa
+    Pre starta se zove `assert_subscription(agent)`; neuspeh obara zadatak sa
     porukom o prijavi
   - >-
-    Zadaci zatečeni u `running`/`checking` pri startu procesa prelaze u `failed`
+    Zadaci zatečeni u `Running`/`Checking` pri startu procesa prelaze u `Failed`
     („prekinuto“), a worktree ostaje radi nastavka
 priority: normal
 tags:
@@ -35,16 +34,16 @@ checks: []
 Srce izvršavanja: od specifikacije zadatka do rezultata, sa poštovanjem limita pretplate i paralelizma.
 
 ## What to do
-`src/core/runner.ts` + `src/core/queue.ts`:
-1. `TaskRunner.enqueue(spec)` → red u `tasks` (`queued`); `spec = { projectName, agent, prompt, permission?, inPlace?, maxTurns?, model?, readDirs?, batchId?, kind?, parentTaskId?, depth? }`.
-2. Planer: bira `queued` zadatke po limitima iz `config.concurrency` i `LimitTracker`-u.
-3. Start: `assertSubscription` → worktree (ili in-place) → `resolvePermission` (eksplicitno > projekat > globalno) → `recordDangerousRun` ako treba → `runAdapter` sa `allowedTools` = `standardAllowedTools` + `extraAllowedTools` projekta i `appendSystemPrompt` = uvod („Radiš u projektu <ime> u izolovanom worktree-u. Ne menjaj fajlove van ovog foldera. Na kraju napiši kratak sažetak izmena.“).
-4. Događaje upisuj u `events` i emituj na `EventEmitter` magistralu (`taskEvents`) za CLI/server.
-5. Kraj: autocommit → `checking` (provera iz sledećeg taska) → `needs_review` ili `failed`; čuvaj `session_id`.
-6. `cancel(taskId)`, `cancelAll()`; oporavak posle pada.
+`orkestar-core::runner` + `orkestar-core::queue`:
+1. `TaskRunner::enqueue(TaskSpec)` → red u `tasks` (`Queued`); `TaskSpec { project, agent, prompt, permission, in_place, max_turns, model, read_dirs, batch_id, kind, parent_task_id, depth }`.
+2. Planer (sopstvena nit): bira `Queued` zadatke po limitima iz config-a i `LimitTracker`-u.
+3. Start (nit po zadatku): `assert_subscription` → worktree (ili in-place) → `resolve_permission` → `record_dangerous_run` ako treba → `run_adapter` sa `allowed_tools` = `standard_allowed_tools` + `extra_allowed_tools` projekta i pravilima iz `claude_rules_for`.
+4. Događaje upisuj u `events` i šalji na `EventBus` (lista `mpsc::Sender`-a pretplatnika; mrtvi pretplatnici se uklanjaju).
+5. Kraj: autocommit → `Checking` (provera iz posebnog taska) → `NeedsReview` ili `Failed`; čuvaj `session_id`.
+6. `cancel(task_id)`, `cancel_all()`; oporavak posle pada.
 
 ## Details
-U Fazi 1 runner živi u CLI procesu; u Fazi 2 se seli u server (`ork serve`) bez promene API-ja klase.
+U Fazi 1 runner živi u CLI procesu; u Fazi 2 ga drži `ork daemon` bez promene API-ja.
 
 ## Out of scope
 CLI prikaz (`ork run`).

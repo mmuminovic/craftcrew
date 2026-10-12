@@ -1,13 +1,13 @@
 ---
 schema_version: 1
-id: c365837f-84fc-4107-abcf-e4aaf2edd3fb
+id: 024bda57-bdeb-4589-9c94-c68053466764
 slug: faza-4-recepti-i-kombinacije
 title: Faza 4 — Recepti i kombinacije
 order: 4
 status: planning
-created_at: '2026-10-12T08:52:49.856Z'
+created_at: '2026-10-12T09:48:19.541Z'
 goal: >-
-  YAML recepti (DAG koraka) koji kombinuju Claude i Codex: unakrsni pregled,
+  TOML recepti (DAG koraka) koji kombinuju Claude i Codex: unakrsni pregled,
   bolji od dva sa sudijom, prenos u sve projekte, audit dupliranih crate-ova i
   pipeline kroz aplikacije.
 ---

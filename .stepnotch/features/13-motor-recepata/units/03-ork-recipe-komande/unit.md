@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: 03899070-b766-4533-b90c-2074a779cc37
+id: bfb58c1b-8837-480b-8b80-cc151ecc01d1
 slug: ork-recipe-komande
 title: ork recipe komande
 order: 3
@@ -10,12 +10,12 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    `ork recipe list`, `show`, `run <ime|fajl> [--var k=v]... [opcije dozvola]
+    `ork recipe list`, `show`, `run <ime|fajl> [--var k=v]... [PermissionArgs]
     [--dry-run]`, `runs`, `resume`
   - '`--dry-run` ispisuje razrešene korake, promptove i režime bez pokretanja'
   - >-
-    Opcije dozvola na `ork recipe run` (uklj. `--dangerously-skip-permissions`)
-    zamenjuju režim svih koraka
+    `PermissionArgs` na `ork recipe run` (uklj.
+    `--dangerously-skip-permissions`) zamenjuju režim svih koraka
 priority: normal
 tags:
   - faza-4
@@ -33,7 +33,7 @@ Pokretanje recepata iz terminala.
 Komande po kriterijumima; uživo izlaz kao `ork run`, grupisan po koraku.
 
 ## Details
-Recepti iz `recipes/` (ugrađeni) i `~/.orkestar/recipes/` (korisnički; isto ime zamenjuje ugrađeni).
+Recepti iz `recipes/` (ugrađeni, `include_str!` u binar) i `~/.orkestar/recipes/` (korisnički; isto ime zamenjuje ugrađeni).
 
 ## Out of scope
 UI.
