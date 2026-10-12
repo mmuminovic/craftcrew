@@ -24,6 +24,8 @@ pub enum Action {
     App(CraftApp, AppOp),
     /// Send the prompt: `tasks.enqueue` with these params.
     Run(serde_json::Value),
+    /// `transfer` with these params (Transfer screen).
+    Transfer(serde_json::Value),
     /// `config.set key value` (e.g. „Ne pitaj ponovo“ → `confirm_dangerous = false`).
     SetConfig(String, String),
     /// `approvals.decide`.
@@ -180,6 +182,7 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
             Screen::Apps => return crate::apps_screen::show(ui, state, thumbs, actions),
             Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
             Screen::Updates => return crate::updates_screen::show(ui, state, actions),
+            Screen::Transfer => return crate::transfer_screen::show(ui, state, thumbs, actions),
             Screen::Settings => return crate::settings_screen::show(ui, state, actions),
             Screen::Audit => return crate::audit_screen::show(ui, state, actions),
             _ => {}

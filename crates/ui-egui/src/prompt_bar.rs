@@ -173,12 +173,32 @@ pub(crate) fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, options: &[(T, &
 
 /// The question before a dangerous run.
 fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) {
-    let t = TOKENS;
     if !state.prompt.confirming {
         return;
     }
+    match ask_dangerous(ctx, "orkestar-confirm-dangerous", &mut state.prompt.dont_ask, "Pošalji bez pitanja") {
+        Some(true) => {
+            if state.prompt.dont_ask {
+                state.defaults.confirm_dangerous = false;
+                actions.push(Action::SetConfig("confirm_dangerous".into(), "false".into()));
+            }
+            state.prompt.confirming = false;
+            if let Ok(params) = state.prompt_request() {
+                state.prompt.sending = true;
+                actions.push(Action::Run(params));
+            }
+        }
+        Some(false) => state.prompt.confirming = false,
+        None => {}
+    }
+}
+
+/// „Pokrenuti bez ikakvih pitanja?“ (with „Ne pitaj ponovo“), while it is open: `Some(true)`
+/// go, `Some(false)` cancelled, `None` not answered yet.
+pub(crate) fn ask_dangerous(ctx: &egui::Context, id: &str, dont_ask: &mut bool, go_label: &str) -> Option<bool> {
+    let t = TOKENS;
     let (mut close, mut go) = (false, false);
-    let modal = egui::Modal::new(egui::Id::new("orkestar-confirm-dangerous"))
+    let modal = egui::Modal::new(egui::Id::new(id))
         .frame(Frame::NONE.fill(t.panel).stroke(Stroke::new(2.0, t.danger)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(18)));
     let response = modal.show(ctx, |ui| {
         ui.set_max_width(480.0);
@@ -186,12 +206,10 @@ fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) 
         ui.label(RichText::new("Pokrenuti bez ikakvih pitanja?").heading().strong().color(t.danger));
         ui.label(DANGER_NOTE);
         ui.label(RichText::new(DANGEROUS_TOOLTIP).size(12.0).color(t.muted));
-        ui.checkbox(&mut state.prompt.dont_ask, "Ne pitaj ponovo");
+        ui.checkbox(dont_ask, "Ne pitaj ponovo");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let send = egui::Button::new(RichText::new("Pošalji bez pitanja").strong().color(t.on_accent))
-                .fill(t.danger)
-                .corner_radius(CornerRadius::same(7));
+            let send = egui::Button::new(RichText::new(go_label).strong().color(t.on_accent)).fill(t.danger).corner_radius(CornerRadius::same(7));
             if ui.add(send).clicked() {
                 go = true;
             }
@@ -201,16 +219,10 @@ fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) 
         });
     });
     if go {
-        if state.prompt.dont_ask {
-            state.defaults.confirm_dangerous = false;
-            actions.push(Action::SetConfig("confirm_dangerous".into(), "false".into()));
-        }
-        state.prompt.confirming = false;
-        if let Ok(params) = state.prompt_request() {
-            state.prompt.sending = true;
-            actions.push(Action::Run(params));
-        }
+        Some(true)
     } else if close || response.should_close() {
-        state.prompt.confirming = false;
+        Some(false)
+    } else {
+        None
     }
 }

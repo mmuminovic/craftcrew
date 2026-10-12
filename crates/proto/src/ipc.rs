@@ -619,12 +619,19 @@ pub struct DaemonStatus {
     pub methods: Vec<String>,
 }
 
-/// `transfer` params: the active document of `from` into `to`.
+/// `transfer` params: the active document of `from` (or a `file`) into `to`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransferRequest {
-    pub from: CraftApp,
+    /// The app whose active document is exported; `None` with `file`.
+    #[serde(default)]
+    pub from: Option<CraftApp>,
+    /// A file to move instead (e.g. one a task made): copied into `razmena/`, not exported.
+    #[serde(default)]
+    pub file: Option<String>,
     pub to: CraftApp,
-    /// The export format, as the source app names it (`png`, `svg`, `pdf`, …).
+    /// The export format, as the source app names it (`png`, `svg`, `pdf`, …); with `file`, its
+    /// extension.
+    #[serde(default)]
     pub format: String,
     #[serde(rename = "as")]
     pub as_: TransferAs,
@@ -649,6 +656,40 @@ pub struct TransferStarted {
     /// Why an agent does it (`--with-agent`, or what cannot be done without one).
     #[serde(default)]
     pub agent_reason: Option<String>,
+}
+
+/// One open document of an app, as its `ui.inspect` says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenDocument {
+    pub title: String,
+    /// The one a transfer exports.
+    pub active: bool,
+    #[serde(default)]
+    pub dirty: bool,
+    /// `1200 × 800`, when the app says.
+    #[serde(default)]
+    pub size: Option<String>,
+}
+
+/// `transfer.options {app}`: what a transfer can do with `app` now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferOptions {
+    pub app: CraftApp,
+    /// Its open documents (empty when it does not run with its channel).
+    pub documents: Vec<OpenDocument>,
+    /// Why there are none to show (it does not run, `ui.inspect` failed).
+    #[serde(default)]
+    pub documents_note: Option<String>,
+    /// What it exports without AI.
+    pub formats: Vec<String>,
+    /// Why it cannot place / open a file without AI; `None`: it can.
+    #[serde(default)]
+    pub place_unsupported: Option<String>,
+    #[serde(default)]
+    pub open_unsupported: Option<String>,
+    /// Checked against the commands of its installed version (otherwise the documented ones).
+    #[serde(default)]
+    pub checked: bool,
 }
 
 /// `razmena.clean` result.

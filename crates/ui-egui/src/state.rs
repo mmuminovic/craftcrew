@@ -190,6 +190,10 @@ pub enum LinkEvent {
         task_id: String,
         error: String,
     },
+    /// `transfer.options {app}` (the Transfer screen).
+    TransferOptions(orkestar_proto::ipc::TransferOptions),
+    /// The answer to `transfer`: the task doing it, or why not.
+    TransferStarted(Result<orkestar_proto::ipc::TransferStarted, String>),
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -561,6 +565,8 @@ pub struct UiState {
     /// The audit log, once loaded.
     pub audit: Option<Vec<AuditRecord>>,
     pub audit_filter: crate::audit_screen::AuditFilter,
+    /// The Transfer screen.
+    pub transfer: crate::transfer_screen::TransferState,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -605,6 +611,7 @@ impl UiState {
             LinkEvent::Push(Push::Task(task)) => {
                 // The history and today's numbers change with it.
                 self.history.dirty = true;
+                self.transfer.task_changed(&task);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task.id) {
                     if d.info.summary.state != task.state {
                         d.rescan();
@@ -616,14 +623,21 @@ impl UiState {
                     None => self.tasks.insert(0, task),
                 }
             }
-            LinkEvent::Push(Push::App(app)) => match self.apps.iter_mut().find(|a| a.app == app.app) {
-                Some(a) => *a = app,
-                None => self.apps.push(app),
-            },
+            LinkEvent::Push(Push::App(app)) => {
+                // Started or quit: its open documents are asked for again.
+                if self.app(app.app).state != app.state {
+                    self.transfer.asked.remove(&app.app);
+                }
+                match self.apps.iter_mut().find(|a| a.app == app.app) {
+                    Some(a) => *a = app,
+                    None => self.apps.push(app),
+                }
+            }
             LinkEvent::Push(Push::Event { task_id, event }) => {
                 if let AgentEvent::Screenshot { app, path } = &event {
                     self.shots.insert(*app, path.clone());
                 }
+                self.transfer.task_event(&task_id, &event);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
                     d.push_event(event.clone());
                 }
@@ -739,6 +753,22 @@ impl UiState {
                         }
                     }
                     Err(e) => self.prompt.error = Some(e),
+                }
+            }
+            LinkEvent::TransferOptions(options) => {
+                self.transfer.options.insert(options.app, options);
+            }
+            LinkEvent::TransferStarted(result) => {
+                self.transfer.sending = false;
+                match result {
+                    Ok(started) => {
+                        self.transfer.error = None;
+                        if !self.tasks.iter().any(|t| t.id == started.task.id) {
+                            self.tasks.insert(0, started.task.clone());
+                        }
+                        self.transfer.result = Some(crate::transfer_screen::TransferResult::new(started));
+                    }
+                    Err(e) => self.transfer.error = Some(e),
                 }
             }
             LinkEvent::AppOp { app, op, result } => {

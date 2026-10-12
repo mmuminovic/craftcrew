@@ -111,6 +111,7 @@ fn hello_status_and_permissions() {
             "tasks.resume",
             "tasks.stats",
             "transfer",
+            "transfer.options",
             "updates.apply",
             "updates.list",
             "updates.prepare"

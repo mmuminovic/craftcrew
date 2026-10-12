@@ -211,6 +211,14 @@ fn the_task_screen_end_to_end() {
     expected.sort_unstable();
     assert_eq!(opened, expected);
 
+    // „Prebaci u…“: the Transfer screen, with the file as the source.
+    h.get_by_role_and_label(Role::Button, "Prebaci u…").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.screen, orkestar_ui_egui::state::Screen::Transfer);
+    assert_eq!(h.state().state.transfer.file, Some(workdir.join("logo.svg").display().to_string()));
+    h.state_mut().state.screen = orkestar_ui_egui::state::Screen::Tasks;
+    h.run_steps(2);
+
     // Cancel.
     h.get_by_role_and_label(Role::Button, "Otkaži").click();
     until(&mut h, "cancel", |_| daemon.last("tasks.cancel").is_some());

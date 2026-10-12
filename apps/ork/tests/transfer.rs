@@ -299,3 +299,51 @@ fn cleaning_the_exchange_folder() {
     assert_eq!(audit.len(), 2);
     assert!(!s.ork(&["razmena", "clean", "--older-than", "nedelju"]).status.success());
 }
+
+#[test]
+fn what_the_transfer_screen_is_offered_and_a_file_as_the_source() {
+    use orkestar_proto::ipc::{TaskInfo, TransferOptions, TransferStarted};
+    let s = with_apps();
+    s.ok(&["daemon"]);
+    let c = orkestar_ipc::Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    // Not running: no documents (it is not started for this), what the adapter can do.
+    let pc: TransferOptions = c.call("transfer.options", &json!({"app": "photocraft"})).unwrap();
+    assert!(pc.documents.is_empty() && pc.documents_note.as_deref().unwrap().contains("ne radi"), "{pc:?}");
+    assert!(pc.place_unsupported.is_some() && pc.open_unsupported.is_none() && pc.formats.contains(&"png".to_owned()));
+    assert!(s.app_requests().is_empty(), "nothing was asked of an app");
+    // Running: its documents (`ui.inspect`), checked against its version's commands.
+    s.ok(&["apps", "start", "vectorcraft"]);
+    let vc: TransferOptions = c.call("transfer.options", &json!({"app": "vectorcraft"})).unwrap();
+    assert_eq!(vc.documents.iter().map(|d| (d.title.as_str(), d.active)).collect::<Vec<_>>(), [("Untitled", true)]);
+    assert!(vc.checked && vc.place_unsupported.is_none() && vc.formats.contains(&"svg".to_owned()), "{vc:?}");
+    assert!(tasks(&s).is_empty(), "looking is not a task");
+
+    // A file a task made, into VectorCraft as a new document: copied into razmena first.
+    let made = s.workspace().join("zadaci/abc123/logo.svg");
+    std::fs::create_dir_all(made.parent().unwrap()).unwrap();
+    std::fs::write(&made, "<svg/>").unwrap();
+    let started: TransferStarted = c.call("transfer", &json!({"file": made, "to": "vectorcraft", "as": "open"})).unwrap();
+    assert_eq!((started.task.kind, started.task.apps.as_slice()), (TaskKind::Transfer, [CraftApp::VectorCraft].as_slice()));
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let info = loop {
+        let info: TaskInfo = c.call("tasks.get", &json!({"id": started.task.id})).unwrap();
+        if info.summary.state.is_terminal() {
+            break info;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(info.summary.state, TaskState::Done, "{:?}", info.error);
+    assert_eq!(info.prompt, "Prenos: fajl logo.svg → VectorCraft, otvori kao novi dokument");
+    let files = exchange(&s);
+    assert_eq!(files.len(), 1);
+    assert!(files[0].file_name().unwrap().to_str().unwrap().starts_with("logo-"));
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), "<svg/>");
+    assert!(made.exists(), "the task's file stays");
+    let (what, params) = done_in_apps(&s).pop().unwrap();
+    assert_eq!((what.as_str(), params["path"].as_str()), ("document.open", files[0].to_str()));
+
+    // Both sources, or none: refused.
+    assert!(c.call::<_, TransferStarted>("transfer", &json!({"from": "photocraft", "file": made, "to": "vectorcraft", "as": "open"})).is_err());
+    assert!(c.call::<_, TransferStarted>("transfer", &json!({"to": "vectorcraft", "as": "open"})).is_err());
+}

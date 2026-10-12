@@ -220,6 +220,11 @@ struct DoctorParams {
 }
 
 #[derive(Deserialize)]
+struct AppOnly {
+    app: CraftApp,
+}
+
+#[derive(Deserialize)]
 struct CleanParams {
     older_than_days: u32,
     #[serde(default)]
@@ -394,6 +399,10 @@ pub fn builtin() -> Registry {
         to_value(crate::runner::submit(d, &spec)?)
     });
     r.add("transfer", |d, _, p| to_value(crate::transfer::start(d, params("transfer", p)?)?));
+    r.add("transfer.options", |d, _, p| {
+        let AppOnly { app } = params("transfer.options", p)?;
+        to_value(crate::transfer::options(d, app)?)
+    });
     r.add("razmena.clean", |d, _, p| {
         let CleanParams { older_than_days, dry_run } = params("razmena.clean", p)?;
         to_value(crate::transfer::clean(d, older_than_days, dry_run)?)

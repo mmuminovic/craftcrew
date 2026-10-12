@@ -24,6 +24,7 @@ pub mod task_detail;
 pub mod tasks_screen;
 pub mod theme;
 pub mod thumbs;
+pub mod transfer_screen;
 pub mod updates_screen;
 
 use std::sync::mpsc::{Receiver, Sender};
@@ -249,6 +250,9 @@ impl OrkestarApp {
                 })
             });
         }
+        if self.state.screen == state::Screen::Transfer {
+            self.ask_transfer_options();
+        }
         if self.state.screen == state::Screen::Audit
             && (self.last_screen != state::Screen::Audit || self.state.audit.is_none())
             && self.state.connection.is_connected()
@@ -279,6 +283,12 @@ impl OrkestarApp {
                         })
                     }),
                     None => self.state.notice = Some("Daemon nije povezan.".into()),
+                },
+                Action::Transfer(params) => match &self.link {
+                    Some(link) => link.call("transfer", params, |r| {
+                        Some(LinkEvent::TransferStarted(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                    }),
+                    None => self.state.apply(LinkEvent::TransferStarted(Err(self.offline()))),
                 },
                 Action::Run(params) => match &self.link {
                     Some(link) => link.enqueue(params),
@@ -370,6 +380,23 @@ impl OrkestarApp {
             }
         }
         self.issue_screenshots(&ctx);
+    }
+
+    /// `transfer.options` for the Transfer screen's two apps, once each (again after they change
+    /// or „Osveži“).
+    fn ask_transfer_options(&mut self) {
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        let apps = [transfer_screen::from(&self.state), transfer_screen::to(&self.state)];
+        for app in apps.into_iter().flatten() {
+            if self.state.transfer.asked.insert(app) {
+                link.call("transfer.options", json!({"app": app}), |r| {
+                    Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                        Ok(options) => LinkEvent::TransferOptions(options),
+                        Err(error) => LinkEvent::Failed { method: "transfer.options".into(), error },
+                    })
+                });
+            }
+        }
     }
 
     /// `audit.list` (the newest 500).

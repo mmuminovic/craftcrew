@@ -1,4 +1,4 @@
-//! `transfer` and `razmena.clean`.
+//! `transfer`, `transfer.options` and `razmena.clean`.
 //!
 //! A transfer without AI is a task of its own (`kind = transfer`): made at once and run on a
 //! thread of its own by the scheduler, through the Orkestar hub's backend for that task
@@ -6,6 +6,11 @@
 //! recorded as its events. With `with_agent`, or when an app cannot do a step without AI, an
 //! agent task („jedan agent za sve“, both apps) is enqueued instead, told what to do; one found
 //! out only while running continues the failed transfer task (`parent`).
+//!
+//! `transfer.options {app}` says what the Transfer screen offers for an app: its open documents
+//! (`ui.inspect`, read only while it runs with its channel; it is not started for this, and the
+//! call is not recorded as a task), the formats it exports and whether it places and opens,
+//! checked against its installed version's commands when they are stored.
 //!
 //! `razmena.clean` deletes the files in `~/Orkestar/razmena/` older than a number of days (or
 //! only lists them); nothing else ever deletes them.
@@ -18,8 +23,8 @@ use orkestar_core::paths::Dir;
 use orkestar_core::permissions::{record_dangerous_run, resolve_permission};
 use orkestar_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_audit, insert_task, set_task_state};
 use orkestar_core::runner::TaskSpec;
-use orkestar_core::transfer::{TransferError, agent_prompt, format_name, supported};
-use orkestar_proto::ipc::{ExchangeCleaned, TransferRequest, TransferStarted};
+use orkestar_core::transfer::{TransferError, agent_prompt, apps, format_name, source_sr, supported, validate};
+use orkestar_proto::ipc::{AppState, ExchangeCleaned, TransferOptions, TransferRequest, TransferStarted};
 use orkestar_proto::{AgentEvent, CraftApp, RunMode, TaskKind, TaskState};
 use serde_json::json;
 
@@ -27,15 +32,14 @@ use crate::Daemon;
 
 /// The prompt of a transfer task, as the history shows it.
 fn title(t: &TransferRequest) -> String {
-    let mut text = format!("Prenos {} → {}: {}, {}", t.from.display_name(), t.to.display_name(), format_name(&t.format), t.as_.label_sr());
+    let mut text = match t.from {
+        Some(_) => format!("Prenos {} → {}: {}, {}", source_sr(t), t.to.display_name(), format_name(&t.format), t.as_.label_sr()),
+        None => format!("Prenos: {} → {}, {}", source_sr(t), t.to.display_name(), t.as_.label_sr()),
+    };
     if let Some(name) = &t.name {
         text.push_str(&format!(", ime „{name}“"));
     }
     text
-}
-
-fn apps(t: &TransferRequest) -> Vec<CraftApp> {
-    if t.from == t.to { vec![t.from] } else { vec![t.from, t.to] }
 }
 
 /// The stored commands of `app`'s installed version, when there are any (the app is not
@@ -46,11 +50,13 @@ fn stored_ids(d: &Daemon, app: CraftApp) -> Option<BTreeSet<String>> {
 
 /// `transfer`: start it, without AI or through an agent.
 pub fn start(d: &Daemon, t: TransferRequest) -> Result<TransferStarted, String> {
-    if format_name(&t.format).is_empty() {
-        return Err("prenos traži format (--format png, svg, pdf, …)".into());
-    }
+    validate(&t)?;
     // What the installed versions cannot do is known before anything is asked of them.
-    let unsupported = match (stored_ids(d, t.from), stored_ids(d, t.to)) {
+    let from = match t.from {
+        Some(app) => stored_ids(d, app),
+        None => Some(BTreeSet::new()),
+    };
+    let unsupported = match (from, stored_ids(d, t.to)) {
         (Some(from), Some(to)) => supported(&t, &from, &to).err(),
         _ => None,
     };
@@ -139,6 +145,31 @@ pub fn run_task(d: &Daemon, id: &str, t: &TransferRequest) {
     }
     crate::runner::push_task(d, id);
     log::info!("zadatak {id}: {state}");
+}
+
+/// `transfer.options {app}`.
+pub fn options(d: &Daemon, app: CraftApp) -> Result<TransferOptions, String> {
+    let ids = stored_ids(d, app);
+    let mut options = orkestar_core::transfer::options(app, ids.as_ref());
+    let status = orkestar_craft::status_of(&crate::methods::manage_config(d)?.scan, app);
+    let name = app.display_name();
+    match status.state {
+        AppState::RunningWithChannel => match crate::app_calls::channel_call(d, app, "ui.inspect", json!({}), true) {
+            Ok(inspect) => {
+                options.documents = orkestar_core::transfer::documents(&inspect);
+                if options.documents.is_empty() {
+                    options.documents_note = Some(format!("{name} nema otvorenih dokumenata."));
+                }
+            }
+            Err(e) => options.documents_note = Some(format!("{name} nije rekao šta je otvoreno: {e}")),
+        },
+        AppState::NotInstalled => options.documents_note = Some(format!("{name} nije instaliran.")),
+        AppState::NotRunning => options.documents_note = Some(format!("{name} ne radi; prenos ga pokreće.")),
+        AppState::RunningWithoutChannel => {
+            options.documents_note = Some(format!("{name} radi bez kontrolnog kanala; prenos traži da se ponovo pokrene sa njim."));
+        }
+    }
+    Ok(options)
 }
 
 /// `razmena.clean`: the files in `razmena/` older than `older_than_days`, deleted unless

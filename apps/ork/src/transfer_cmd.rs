@@ -32,7 +32,8 @@ pub fn transfer(client: &Client, a: TransferArgs) -> Result<(), String> {
     // Before the task exists, so nothing it reports is missed.
     let pushes = if a.detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
     let req = TransferRequest {
-        from: a.from,
+        from: Some(a.from),
+        file: None,
         to: a.to,
         format: a.format,
         as_: a.as_,

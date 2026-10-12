@@ -411,7 +411,8 @@ impl Hub {
                 };
                 let as_ = need("as")?.parse::<orkestar_proto::TransferAs>().map_err(|e| e.to_string())?;
                 HubCall::Transfer(orkestar_proto::ipc::TransferRequest {
-                    from: mine("from_app")?,
+                    from: Some(mine("from_app")?),
+                    file: None,
                     to: mine("to_app")?,
                     format: need("format")?,
                     as_,

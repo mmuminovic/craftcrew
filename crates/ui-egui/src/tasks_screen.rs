@@ -376,6 +376,14 @@ fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumb
                 if ui.small_button("Prikaži").on_hover_text("Prikazuje fajl u Finder-u.").clicked() {
                     actions.push(Action::Reveal(f.path.clone()));
                 }
+                if !f.dir
+                    && ui
+                        .small_button("Prebaci u…")
+                        .on_hover_text("Otvara Prenos sa ovim fajlom: postavi ga ili otvori u drugoj aplikaciji.")
+                        .clicked()
+                {
+                    crate::transfer_screen::open_with_file(state, &f.path);
+                }
             });
         });
     }

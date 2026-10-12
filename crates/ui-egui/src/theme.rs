@@ -70,6 +70,7 @@ pub fn apply(ctx: &egui::Context) {
     w.hovered.bg_stroke = Stroke::new(1.0, t.muted);
     w.active.bg_stroke = Stroke::new(1.0, t.accent);
     ctx.set_visuals(v);
+    ctx.set_fonts(fonts());
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(10.0, 4.0);
@@ -84,4 +85,18 @@ pub fn apply(ctx: &egui::Context) {
         .into();
         s.animation_time = 0.08;
     });
+}
+
+/// egui's fonts, with the monospace one behind the proportional: it has the arrows (`→`) and
+/// marks the proportional font lacks, so a task title like „Prenos PhotoCraft → VectorCraft“
+/// reads right.
+pub fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let mono = fonts.families.get(&FontFamily::Monospace).and_then(|f| f.first()).cloned();
+    if let (Some(mono), Some(proportional)) = (mono, fonts.families.get_mut(&FontFamily::Proportional))
+        && !proportional.contains(&mono)
+    {
+        proportional.push(mono);
+    }
+    fonts
 }

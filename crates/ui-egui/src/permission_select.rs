@@ -26,7 +26,8 @@ pub fn permission_select(ui: &mut egui::Ui, id_salt: &str, mode: &mut Permission
     let button = egui::Button::new(label(*mode, &format!("{}  ⏷", mode.label_sr()), 13.0))
         .fill(t.raised)
         .stroke(Stroke::new(1.0, if dangerous { t.danger } else { t.line }))
-        .corner_radius(CornerRadius::same(7));
+        .corner_radius(CornerRadius::same(7))
+        .wrap_mode(egui::TextWrapMode::Extend);
     let mut response = ui.add(button);
     response = if dangerous { response.on_hover_text(DANGEROUS_TOOLTIP) } else { response.on_hover_text(mode.description_sr()) };
     let mut changed = false;

@@ -187,6 +187,55 @@ pub fn state() -> UiState {
             })
             .collect(),
     });
+    // The Transfer screen: PhotoCraft's photo into the VectorCraft poster, as in the sketch, and
+    // the last transfer done.
+    let doc = |title: &str, active: bool, size: &str| orkestar_proto::ipc::OpenDocument {
+        title: title.into(),
+        active,
+        dirty: false,
+        size: Some(size.into()),
+    };
+    let options = |app, documents, formats: &[&str], place: Option<&str>| orkestar_proto::ipc::TransferOptions {
+        app,
+        documents,
+        documents_note: None,
+        formats: formats.iter().map(|f| (*f).to_owned()).collect(),
+        place_unsupported: place.map(str::to_owned),
+        open_unsupported: None,
+        checked: true,
+    };
+    s.transfer.from = Some(PhotoCraft);
+    s.transfer.to = Some(VectorCraft);
+    s.transfer.options.insert(
+        PhotoCraft,
+        options(
+            PhotoCraft,
+            vec![doc("koncert.jpg", true, "2400 × 1600"), doc("portret.psd", false, "1200 × 1800")],
+            &["png", "jpg", "tiff", "psd", "webp"],
+            Some("PhotoCraft automatizacija odbija file.placeEmbedded, file.placeLinked i file.import.*"),
+        ),
+    );
+    s.transfer.options.insert(VectorCraft, options(VectorCraft, vec![doc("poster.svg", true, "1080 × 1350")], &["svg", "pdf", "png", "jpg"], None));
+    s.transfer.asked = [PhotoCraft, VectorCraft].into_iter().collect();
+    s.transfer.result = Some(crate::transfer_screen::TransferResult {
+        task: TaskSummary {
+            kind: TaskKind::Transfer,
+            state: TaskState::Done,
+            apps: vec![PhotoCraft, VectorCraft],
+            agent: None,
+            title: "Prenos PhotoCraft → VectorCraft: png, postavi u aktivni dokument".into(),
+            started_at: Some(now() - 120_000),
+            finished_at: Some(now() - 119_000),
+            ..task("dmo003", PhotoCraft, AgentKind::Claude, PermissionMode::Standard, "")
+        },
+        agent_reason: None,
+        to: VectorCraft,
+        screenshot: Some(VECTORCRAFT_SHOT.into()),
+        text: Some(
+            "PhotoCraft → VectorCraft: „koncert“ izvezen kao png i postavljen u aktivni dokument (~/Orkestar/razmena/koncert-20261012-203110.png)."
+                .into(),
+        ),
+    });
     s.history.stats = Some(orkestar_proto::ipc::TaskStats {
         since: 0,
         total: 3,
