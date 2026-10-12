@@ -1,0 +1,184 @@
+//! The frame every screen sits in, after the sketch: the top bar (Orkestar, the subscription
+//! badges, „Zaustavi sve“), the left menu, the screen, and a status line with the daemon link.
+//! The panels' own separator lines (`widgets.noninteractive.bg_stroke`) border them.
+
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use orkestar_proto::PermissionMode;
+
+use crate::state::{BadgeState, Connection, Screen, UiState};
+use crate::theme::{RADIUS, TOKENS};
+
+pub const TOP_BAR_HEIGHT: f32 = 46.0;
+pub const MENU_WIDTH: f32 = 176.0;
+pub const STATUS_HEIGHT: f32 = 26.0;
+const MENU_ITEM_HEIGHT: f32 = 30.0;
+
+/// What the user asked for this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Cancel every task that runs or waits.
+    StopAll,
+}
+
+/// Draw the frame and the current screen.
+pub fn show(ui: &mut egui::Ui, state: &mut UiState) -> Vec<Action> {
+    let mut actions = Vec::new();
+    egui::Panel::top("orkestar-top-bar")
+        .exact_size(TOP_BAR_HEIGHT)
+        .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(14, 8)))
+        .show(ui, |ui| top_bar(ui, state, &mut actions));
+    egui::Panel::bottom("orkestar-status")
+        .exact_size(STATUS_HEIGHT)
+        .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(12, 4)))
+        .show(ui, |ui| status_line(ui, state));
+    egui::Panel::left("orkestar-menu")
+        .exact_size(MENU_WIDTH)
+        .resizable(false)
+        .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(8, 10)))
+        .show(ui, |ui| menu(ui, state));
+    egui::CentralPanel::default().frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::symmetric(18, 16))).show(ui, |ui| screen(ui, state));
+    actions
+}
+
+/// A rounded pill with an optional dot in front of its text.
+fn pill(ui: &mut egui::Ui, text: &str, color: Color32, border: Color32, dot: Option<Color32>) -> egui::Response {
+    Frame::NONE
+        .stroke(Stroke::new(1.0, border))
+        .corner_radius(CornerRadius::same(255))
+        .inner_margin(Margin::symmetric(9, 3))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.horizontal(|ui| {
+                if let Some(dot) = dot {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 3.5, dot);
+                }
+                ui.label(RichText::new(text).size(12.0).color(color));
+            });
+        })
+        .response
+}
+
+fn top_bar(ui: &mut egui::Ui, state: &UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    ui.horizontal_centered(|ui| {
+        ui.label(RichText::new("Orkestar").size(15.0).strong().color(t.text));
+        ui.add_space(8.0);
+        for badge in state.badges() {
+            let (color, dot) = match badge.state {
+                BadgeState::Unknown => (t.muted, t.muted),
+                BadgeState::Ok => (t.muted, t.ok),
+                BadgeState::Problem => (t.danger, t.danger),
+            };
+            pill(ui, &badge.text, color, t.line, Some(dot)).on_hover_text(&badge.tooltip);
+        }
+        let dangerous = state.tasks.iter().filter(|x| x.permission == PermissionMode::Dangerous && !x.state.is_terminal()).count();
+        if dangerous > 0 {
+            pill(ui, &format!("SKIP PERMISSIONS · {dangerous}"), t.danger, t.danger.gamma_multiply(0.5), None)
+                .on_hover_text("Zadaci koji rade bez ikakvog pitanja (Dangerously skip permissions).");
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let active = state.active_tasks();
+            let enabled = state.connection.is_connected() && active > 0;
+            let button = egui::Button::new(RichText::new("Zaustavi sve").color(if enabled { t.danger } else { t.muted }))
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::new(1.0, if enabled { t.danger.gamma_multiply(0.55) } else { t.line }))
+                .corner_radius(CornerRadius::same(7));
+            let hint = if !state.connection.is_connected() {
+                "Daemon nije povezan.".to_owned()
+            } else if active == 0 {
+                "Nijedan zadatak ne radi niti čeka.".to_owned()
+            } else {
+                format!("Otkaži sve zadatke koji rade ili čekaju ({active}).")
+            };
+            if ui.add_enabled(enabled, button).on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
+                actions.push(Action::StopAll);
+            }
+        });
+    });
+}
+
+fn menu(ui: &mut egui::Ui, state: &mut UiState) {
+    let t = TOKENS;
+    ui.spacing_mut().item_spacing.y = 2.0;
+    let installed = state.apps.iter().filter(|a| a.installed).count();
+    let active = state.active_tasks();
+    for screen in Screen::ALL {
+        if screen == Screen::Settings {
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(6.0);
+        }
+        let count = match screen {
+            Screen::Apps if installed > 0 => Some(installed),
+            Screen::Tasks if active > 0 => Some(active),
+            _ => None,
+        };
+        let selected = state.screen == screen;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), MENU_ITEM_HEIGHT), Sense::hover());
+        let response = craft_ui::tabs::Tab::new(ui.id().with(("menu", screen.id())), screen.label(), selected)
+            .focus_stroke(Stroke::new(1.0, t.accent))
+            .show_at(ui, rect, |ui, response| {
+                let painter = ui.painter();
+                if selected {
+                    painter.rect_filled(response.rect, CornerRadius::same(RADIUS), t.raised);
+                }
+                let color = if selected || response.hovered() { t.text } else { t.muted };
+                let left = response.rect.left_center() + egui::vec2(10.0, 0.0);
+                painter.text(left, egui::Align2::LEFT_CENTER, screen.label(), egui::FontId::proportional(13.0), color);
+                if let Some(n) = count {
+                    let galley = painter.layout_no_wrap(n.to_string(), egui::FontId::monospace(11.0), t.on_accent);
+                    let size = galley.size() + egui::vec2(12.0, 2.0);
+                    let pill = egui::Rect::from_center_size(response.rect.right_center() - egui::vec2(10.0 + size.x / 2.0, 0.0), size);
+                    painter.rect_filled(pill, CornerRadius::same(255), t.accent);
+                    painter.galley(pill.center() - galley.size() / 2.0, galley, t.on_accent);
+                }
+            });
+        if response.clicked() {
+            state.screen = screen;
+        }
+    }
+}
+
+fn screen(ui: &mut egui::Ui, state: &UiState) {
+    let t = TOKENS;
+    ui.label(RichText::new(state.screen.label()).heading().strong());
+    ui.add_space(8.0);
+    match &state.connection {
+        Connection::Connected { .. } => {
+            ui.label(RichText::new("Sadržaj ovog ekrana stiže u sledećim koracima.").color(t.muted));
+        }
+        other => {
+            let (color, title) = match other {
+                Connection::Unavailable(_) => (t.danger, "Orkestar ne radi bez daemon-a"),
+                _ => (t.muted, "Povezivanje sa daemon-om"),
+            };
+            Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(14)).show(
+                ui,
+                |ui| {
+                    ui.set_max_width(560.0);
+                    ui.label(RichText::new(title).strong().color(color));
+                    ui.label(other.describe());
+                    ui.label(RichText::new("Orkestar sam pokušava ponovo. Daemon možeš pokrenuti i ručno: `ork daemon`.").color(t.muted).size(12.0));
+                },
+            );
+        }
+    }
+}
+
+fn status_line(ui: &mut egui::Ui, state: &UiState) {
+    let t = TOKENS;
+    ui.horizontal_centered(|ui| {
+        let dot = match state.connection {
+            Connection::Connected { .. } => t.ok,
+            Connection::Unavailable(_) => t.danger,
+            _ => t.warn,
+        };
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+        ui.painter().circle_filled(rect.center(), 3.5, dot);
+        ui.label(RichText::new(state.connection.describe()).size(11.5).color(t.muted));
+        if let Some(notice) = &state.notice {
+            ui.label(RichText::new(notice).size(11.5).color(t.warn));
+        }
+    });
+}

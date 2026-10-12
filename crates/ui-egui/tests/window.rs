@@ -1,0 +1,98 @@
+//! The main window rendered with `egui_kittest`, without a daemon.
+
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use orkestar_proto::ipc::{AgentLogin, AgentStatus, DoctorReport, HelloReply};
+use orkestar_proto::{AgentKind, PermissionMode, TaskKind, TaskState};
+use orkestar_ui_egui::OrkestarApp;
+use orkestar_ui_egui::state::{LinkEvent, Screen, UiState};
+
+fn harness(state: UiState) -> Harness<'static, OrkestarApp> {
+    let mut h = Harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_ui_state(
+        |ui, app: &mut OrkestarApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        OrkestarApp::new(state),
+    );
+    h.run();
+    h
+}
+
+#[test]
+fn without_a_daemon_the_window_says_why() {
+    let h = harness(UiState::unavailable("ne mogu da se povežem na /tmp/ork.sock"));
+    // The top bar: the name, both badges (not known yet), the place for „Zaustavi sve“.
+    h.get_by_label("Orkestar");
+    h.get_by_label("Claude · …");
+    h.get_by_label("Codex · …");
+    let stop = h.get_by_label("Zaustavi sve");
+    assert!(stop.accesskit_node().is_disabled(), "nothing to stop without a daemon");
+    // The left menu (the first item's text is also the screen's title).
+    for screen in Screen::ALL {
+        h.get_by_role_and_label(Role::Tab, screen.label());
+    }
+    h.get_by_role_and_label(Role::Label, "Aplikacije");
+    // The message, in the screen and in the status line.
+    h.get_by_label("Orkestar ne radi bez daemon-a");
+    assert_eq!(h.query_all_by_label("Daemon nije dostupan: ne mogu da se povežem na /tmp/ork.sock").count(), 2);
+}
+
+#[test]
+fn the_menu_switches_screens() {
+    let mut h = harness(UiState::unavailable("x"));
+    h.get_by_role_and_label(Role::Tab, "Ažuriranja").click();
+    h.run();
+    assert_eq!(h.state().state.screen, Screen::Updates);
+    // The screen's title (the menu item has the same text).
+    assert_eq!(h.query_all_by_label("Ažuriranja").count(), 2);
+}
+
+#[test]
+fn connected_with_badges_and_running_tasks() {
+    let mut state = UiState::default();
+    state.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 42 }));
+    let agent = |agent, login, method: &str| AgentStatus {
+        agent,
+        path: None,
+        version: None,
+        login,
+        auth_method: Some(method.into()),
+        subscription_type: None,
+        problem: (login != AgentLogin::Subscription).then(|| "Prijavi se.".into()),
+    };
+    state.apply(LinkEvent::Doctor(DoctorReport {
+        agents: vec![agent(AgentKind::Claude, AgentLogin::Subscription, "claude.ai"), agent(AgentKind::Codex, AgentLogin::ApiKey, "API key")],
+        apps: vec![],
+        updates: vec![],
+        shell_api_vars: vec![],
+        daemon_api_vars: vec![],
+    }));
+    state.apply(LinkEvent::Tasks(vec![orkestar_proto::ipc::TaskSummary {
+        id: "abc123".into(),
+        kind: TaskKind::Agent,
+        state: TaskState::Running,
+        apps: vec![],
+        agent: Some(AgentKind::Codex),
+        permission: PermissionMode::Dangerous,
+        title: "x".into(),
+        created_at: 0,
+        started_at: Some(0),
+        finished_at: None,
+    }]));
+    let mut h = harness(state);
+    h.get_by_label("Claude · claude.ai");
+    h.get_by_label("Codex · bez pretplate");
+    h.get_by_label("SKIP PERMISSIONS · 1");
+    h.get_by_label("Povezano sa daemon-om 0.1.0 (pid 42)");
+    let stop = h.get_by_label("Zaustavi sve");
+    assert!(!stop.accesskit_node().is_disabled());
+    // Without a link the request cannot go out: the window says so.
+    stop.click();
+    h.run();
+    assert_eq!(h.state().state.notice.as_deref(), Some("Daemon nije povezan."));
+}

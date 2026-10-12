@@ -164,7 +164,8 @@ recipes/     ugrađeni recepti (*.toml)
 ```
 
 `cargo xtask layers`: ništa osim `orkestar-ui-egui` i `apps/orkestar` ne zavisi od
-egui/eframe; `orkestar-ui-egui` ne zavisi od `orkestar-core`. Crate-ovi se dodaju u
+egui/eframe; `orkestar-ui-egui` ne zavisi od `orkestar-core`, a od crate-ova workspace-a
+dostiže samo `orkestar-proto` i `orkestar-ipc`. Crate-ovi se dodaju u
 workspace onda kada ih neki task prvi put treba. CLI je od prvog dana klijent daemon-a
 (`ork` ga sam pokreće ako ne radi), jer daemon drži veze sa aplikacijama.
 

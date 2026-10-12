@@ -1,0 +1,26 @@
+[package]
+name = "orkestar-ui-egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Orkestar's screens and controls (egui + craft-ui); thin: talks to the daemon only, through orkestar-ipc"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Only these two workspace crates (cargo xtask layers): everything else goes through the daemon.
+orkestar-proto = { workspace = true }
+orkestar-ipc = { workspace = true }
+egui = { workspace = true }
+craft-ui = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+png = { workspace = true }
+base64 = { workspace = true }
+
+[dev-dependencies]
+egui = { workspace = true, features = ["default_fonts"] }
+egui_kittest = { workspace = true }
+tempfile = { workspace = true }

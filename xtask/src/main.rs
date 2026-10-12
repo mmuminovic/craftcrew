@@ -17,7 +17,7 @@ upotreba: cargo xtask <komanda>
 komande:
   ci       fmt --check, clippy -D warnings, testovi, layers, no-api (staje na prvoj grešci)
   layers   proveri slojeve: egui/eframe samo u orkestar-ui-egui i orkestar, a
-           orkestar-ui-egui bez orkestar-core (docs/ARHITEKTURA.md)
+           orkestar-ui-egui samo uz orkestar-proto i orkestar-ipc (docs/ARHITEKTURA.md)
   smoke    ceo lanac sa pravim VectorCraft-om, PhotoCraft-om, Claude-om i Codex-om (troši malo
            pretplate; ručno, nije deo ci) → rezultat u docs/SMOKE.md
   record-fixtures

@@ -4,7 +4,7 @@ id: 028494ed-3f64-4f17-a59b-0172aefd42c5
 slug: desktop-aplikacija-egui
 title: Desktop aplikacija (egui)
 order: 11
-status: pending
+status: in_progress
 plan: 03-faza-3-desktop-aplikacija-egui
 ---
 

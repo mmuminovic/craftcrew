@@ -1,7 +1,9 @@
 //! Dependency layering rules (docs/ARHITEKTURA.md › Struktura repoa i slojevi).
 //!
 //! - Only `orkestar-ui-egui` and the desktop app `orkestar` may depend on `egui` / `eframe`.
-//! - `orkestar-ui-egui` must not depend on `orkestar-core`.
+//! - `orkestar-ui-egui` must not depend on `orkestar-core`, and of the workspace's own crates it
+//!   may reach only `orkestar-proto` and `orkestar-ipc` (the UI is thin: everything else goes
+//!   through the daemon).
 //!
 //! Both rules follow the whole resolved graph: a crate that reaches egui through another crate
 //! breaks them as surely as one that names it directly. They hold before the crates they name
@@ -20,6 +22,9 @@ pub const UI_ALLOWED: &[&str] = &["orkestar-ui-egui", "orkestar"];
 
 /// `(crate, dependency)` pairs that must never be connected.
 pub const FORBIDDEN: &[(&str, &str)] = &[("orkestar-ui-egui", "orkestar-core")];
+
+/// `(crate, the only workspace crates it may reach)`.
+pub const ONLY: &[(&str, &[&str])] = &[("orkestar-ui-egui", &["orkestar-proto", "orkestar-ipc"])];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DepKind {
@@ -115,6 +120,8 @@ pub enum Violation {
     Ui { krate: String, path: Vec<String> },
     /// `krate` reaches a dependency it must never have.
     Forbidden { krate: String, path: Vec<String> },
+    /// `krate` reaches a workspace crate outside its [`ONLY`] list.
+    NotOnly { krate: String, path: Vec<String> },
 }
 
 impl std::fmt::Display for Violation {
@@ -126,6 +133,11 @@ impl std::fmt::Display for Violation {
             Violation::Forbidden { krate, path } => {
                 let dep = path.last().map(String::as_str).unwrap_or_default();
                 write!(f, "{krate} ne sme da zavisi od {dep} ({})", path.join(" → "))
+            }
+            Violation::NotOnly { krate, path } => {
+                let dep = path.last().map(String::as_str).unwrap_or_default();
+                let allowed = ONLY.iter().find(|(k, _)| k == krate).map(|(_, a)| a.join(" i ")).unwrap_or_default();
+                write!(f, "{krate} sme da zavisi samo od {allowed}, a zavisi od {dep} ({})", path.join(" → "))
             }
         }
     }
@@ -150,6 +162,15 @@ pub fn check(graph: &Graph) -> Vec<Violation> {
         for (_, dep) in FORBIDDEN.iter().filter(|(k, _)| *k == krate) {
             if let Some(path) = reach.get(dep) {
                 out.push(Violation::Forbidden { krate: krate.to_owned(), path: owned(path) });
+            }
+        }
+        for (_, allowed) in ONLY.iter().filter(|(k, _)| *k == krate) {
+            let members: Vec<&str> = graph.members.iter().filter_map(|m| graph.name(m)).collect();
+            for (dep, path) in &reach {
+                // A forbidden one is already reported as such.
+                if members.contains(dep) && !allowed.contains(dep) && !FORBIDDEN.contains(&(krate, *dep)) {
+                    out.push(Violation::NotOnly { krate: krate.to_owned(), path: owned(path) });
+                }
             }
         }
     }
@@ -310,10 +331,31 @@ mod tests {
             &["orkestar-ui-egui", "orkestar-daemon", "orkestar-core"],
             &[("orkestar-ui-egui", "orkestar-daemon", Normal), ("orkestar-daemon", "orkestar-core", Normal)],
         );
-        assert_eq!(check(&g).len(), 1);
+        // Core is forbidden; the daemon is outside proto + ipc.
+        let v = check(&g);
+        assert_eq!(v.len(), 2, "{v:?}");
+        assert!(v.iter().any(|x| matches!(x, Violation::Forbidden { .. })) && v.iter().any(|x| matches!(x, Violation::NotOnly { .. })));
 
         let g = graph(&["orkestar-ui-egui", "orkestar-core"], &[("orkestar-ui-egui", "orkestar-core", Dev)]);
         assert_eq!(check(&g).len(), 1);
+    }
+
+    #[test]
+    fn ui_egui_reaches_only_proto_and_ipc_of_the_workspace() {
+        let members = ["orkestar-ui-egui", "orkestar-proto", "orkestar-ipc", "orkestar-craft", "orkestar-testkit"];
+        let ok = graph(
+            &members,
+            &[("orkestar-ui-egui", "orkestar-ipc", Normal), ("orkestar-ipc", "orkestar-proto", Normal), ("orkestar-ui-egui", "serde_json", Normal)],
+        );
+        assert!(check(&ok).is_empty(), "{:?}", check(&ok));
+        for kind in [Normal, Dev, Build] {
+            let v = check(&graph(&members, &[("orkestar-ui-egui", "orkestar-testkit", kind)]));
+            assert!(matches!(&v[..], [Violation::NotOnly { krate, .. }] if krate == "orkestar-ui-egui"), "{kind:?}: {v:?}");
+            assert!(v[0].to_string().contains("sme da zavisi samo od orkestar-proto i orkestar-ipc, a zavisi od orkestar-testkit"), "{}", v[0]);
+        }
+        // Through a crate outside the workspace, too.
+        let v = check(&graph(&members, &[("orkestar-ui-egui", "some-lib", Normal), ("some-lib", "orkestar-craft", Normal)]));
+        assert_eq!(v.len(), 1, "{v:?}");
     }
 
     #[test]

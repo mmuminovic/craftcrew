@@ -4,10 +4,10 @@ id: 8bdd3a3d-2ae3-4218-ab4a-98c8aa0c7c16
 slug: eframe-skelet-craft-ui-tema-kontrolni-kanal-i-veza-sa-daemon
 title: 'eframe skelet, craft-ui tema, kontrolni kanal i veza sa daemon-om'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 1e4e5b5b854a880adaea305eac4217580d5b80e0
+git_base: 1e4e5b5b854a880adaea305eac4217580d5b80e0
 acceptance:
   - >-
     `cargo run -p orkestar` otvara prozor u craft-ui temi: gornja traka

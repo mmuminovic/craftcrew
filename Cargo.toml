@@ -17,6 +17,7 @@ orkestar-ipc = { path = "crates/ipc" }
 orkestar-mcp = { path = "crates/mcp" }
 orkestar-daemon = { path = "crates/daemon" }
 orkestar-testkit = { path = "crates/testkit" }
+orkestar-ui-egui = { path = "crates/ui-egui" }
 
 # foundation
 serde = { version = "1", features = ["derive"] }
@@ -39,8 +40,17 @@ plist = "1.10"
 # Reset times of subscription limits: "resets 3pm (Europe/Belgrade)" needs the zone database.
 jiff = "0.2"
 
+# desktop app: the same egui/eframe and craft-ui as the Craft apps (vectorcraft's Cargo.toml)
+egui = "0.36"
+eframe = { version = "0.36", default-features = false }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "5c874d51eeb3de70e735c8ce87a59a7dedd47675" }
+# `ui.screenshot` of the control channel: the window as PNG, and as base64 with `data`.
+png = "0.18"
+base64 = "0.22"
+
 # tests
 tempfile = "3"
+egui_kittest = "0.36"
 escargot = "0.5"
 proptest = "1"
 

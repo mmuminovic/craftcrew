@@ -1,0 +1,207 @@
+//! Programmatic control of the running window (agents, tests), in the format of the Craft apps'
+//! control channel (vectorcraft `crates/ui-egui/src/control.rs`): one JSON object per line,
+//! `{"id", "method", "params"}` in, `{"id", "ok": true, "result"}` or `{"id", "ok": false,
+//! "error"}` out. The desktop app serves it on 127.0.0.1 only with `--control <port>`.
+//!
+//! Methods:
+//! - `ui.state`: the screen, the link to the daemon, the subscription badges, apps and tasks
+//! - `ui.screenshot {path?, data?, focus?}`: the window as PNG, written to `path`; with `data:
+//!   true` (or without a path) also as `pngBase64`. Answered once a frame was presented.
+//! - `ui.set {screen}`: show a screen of the left menu (`apps`, `tasks`, … or its label)
+//! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
+//! - `ui.resize {width, height}`, `ui.focus`
+
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+use crate::OrkestarApp;
+use crate::state::Screen;
+
+pub type ControlResponse = Value;
+
+pub struct ControlRequest {
+    pub method: String,
+    pub params: Value,
+    pub reply: Sender<ControlResponse>,
+}
+
+impl ControlRequest {
+    pub fn new(method: impl Into<String>, params: Value) -> (Self, Receiver<ControlResponse>) {
+        let (tx, rx) = channel();
+        (Self { method: method.into(), params, reply: tx }, rx)
+    }
+}
+
+pub enum Outcome {
+    Done(Value),
+    /// A window capture, answered once a frame was presented: written to `path`, the PNG sent
+    /// back too with `data`.
+    Screenshot {
+        path: Option<String>,
+        data: bool,
+    },
+}
+
+fn ok(v: Value) -> Outcome {
+    Outcome::Done(json!({"ok": true, "result": v}))
+}
+
+pub(crate) fn err(e: impl std::fmt::Display) -> Outcome {
+    Outcome::Done(json!({"ok": false, "error": e.to_string()}))
+}
+
+/// `ui.state`.
+pub fn state(app: &OrkestarApp, ctx: &egui::Context) -> Value {
+    let mut v = app.state.to_json();
+    let r = ctx.content_rect();
+    v["window"] = json!([r.width(), r.height()]);
+    v
+}
+
+pub fn handle(app: &mut OrkestarApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
+    let p = &req.params;
+    let s = |k: &str| p.get(k).and_then(Value::as_str);
+    let f = |k: &str| p.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    match req.method.as_str() {
+        "ui.state" | "ui.inspect" => ok(state(app, ctx)),
+        "ui.set" => {
+            if let Some(name) = s("screen") {
+                let Some(screen) = Screen::parse(name) else { return err(format!("unknown screen `{name}`")) };
+                app.state.screen = screen;
+            }
+            ctx.request_repaint();
+            ok(state(app, ctx))
+        }
+        "ui.move" => {
+            app.synthetic.push(egui::Event::PointerMoved(egui::pos2(f("x"), f("y"))));
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
+        "ui.click" => {
+            let pos = egui::pos2(f("x"), f("y"));
+            let button = match s("button") {
+                Some("right" | "secondary") => egui::PointerButton::Secondary,
+                _ => egui::PointerButton::Primary,
+            };
+            let modifiers = egui::Modifiers::NONE;
+            app.synthetic.push(egui::Event::PointerMoved(pos));
+            app.synthetic.push(egui::Event::PointerButton { pos, button, pressed: true, modifiers });
+            app.synthetic.push(egui::Event::PointerButton { pos, button, pressed: false, modifiers });
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
+        "ui.resize" => {
+            let w = p.get("width").and_then(Value::as_f64).unwrap_or(1280.0) as f32;
+            let h = p.get("height").and_then(Value::as_f64).unwrap_or(800.0) as f32;
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+            ok(Value::Null)
+        }
+        "ui.focus" => {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ok(Value::Null)
+        }
+        "ui.screenshot" => {
+            if p.get("focus").and_then(Value::as_bool).unwrap_or(true) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            ctx.request_repaint();
+            let path = s("path").map(str::to_owned);
+            let data = p.get("data").and_then(Value::as_bool) == Some(true) || path.is_none();
+            Outcome::Screenshot { path, data }
+        }
+        other => err(format!("unknown method `{other}`")),
+    }
+}
+
+/// The PNG of an egui capture.
+pub fn encode_png(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
+    let [w, h] = image.size;
+    let (w, h) = (u32::try_from(w).map_err(|e| e.to_string())?, u32::try_from(h).map_err(|e| e.to_string())?);
+    let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// The reply to `ui.screenshot`: the window capture `image` written to `path`, and sent back as
+/// `pngBase64` with `data`.
+pub fn save_screenshot(image: &egui::ColorImage, path: Option<&str>, data: bool) -> Value {
+    let [w, h] = image.size;
+    let png = match encode_png(image) {
+        Ok(png) => png,
+        Err(e) => return json!({"ok": false, "error": e}),
+    };
+    let mut result = json!({"width": w, "height": h});
+    if let Some(path) = path {
+        if let Err(e) = std::fs::write(path, &png) {
+            return json!({"ok": false, "error": format!("{path}: {e}")});
+        }
+        result["path"] = json!(path);
+    }
+    if data {
+        result["pngBase64"] = json!(base64::engine::general_purpose::STANDARD.encode(&png));
+    }
+    json!({"ok": true, "result": result})
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+    use super::*;
+    use crate::state::UiState;
+
+    fn run(app: &mut OrkestarApp, method: &str, params: Value) -> Value {
+        let (req, _) = ControlRequest::new(method, params);
+        match handle(app, &egui::Context::default(), &req) {
+            Outcome::Done(v) => v,
+            Outcome::Screenshot { .. } => panic!("not done"),
+        }
+    }
+
+    #[test]
+    fn state_and_set_screen() {
+        let mut app = OrkestarApp::new(UiState::unavailable("nema"));
+        let r = run(&mut app, "ui.state", json!({}));
+        assert_eq!((r["ok"].clone(), r["result"]["screen"].clone()), (json!(true), json!("apps")));
+        assert_eq!(r["result"]["daemon"]["state"], "unavailable");
+        let r = run(&mut app, "ui.set", json!({"screen": "Ažuriranja"}));
+        assert_eq!(r["result"]["screen"], "updates");
+        assert_eq!(run(&mut app, "ui.set", json!({"screen": "x"}))["ok"], false);
+        assert!(run(&mut app, "nema.metode", json!({}))["error"].as_str().unwrap().contains("unknown method"));
+    }
+
+    #[test]
+    fn clicks_become_egui_input() {
+        let mut app = OrkestarApp::new(UiState::default());
+        run(&mut app, "ui.click", json!({"x": 10, "y": 20}));
+        let mut raw = egui::RawInput::default();
+        app.raw_input_hook(&mut raw);
+        assert_eq!(raw.events.len(), 3);
+        assert!(matches!(raw.events[1], egui::Event::PointerButton { pressed: true, .. }));
+        app.raw_input_hook(&mut raw);
+        assert_eq!(raw.events.len(), 3, "sent once");
+    }
+
+    #[test]
+    fn screenshot_is_a_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.png");
+        let image = egui::ColorImage::new([3, 2], vec![egui::Color32::RED; 6]);
+        let r = save_screenshot(&image, path.to_str(), true);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!((r["result"]["width"].clone(), r["result"]["height"].clone()), (json!(3), json!(2)));
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG"));
+        let decoded = base64::engine::general_purpose::STANDARD.decode(r["result"]["pngBase64"].as_str().unwrap()).unwrap();
+        assert_eq!(decoded, bytes);
+        let bad = save_screenshot(&image, Some("/nema/takvog/foldera/s.png"), false);
+        assert_eq!(bad["ok"], false);
+    }
+}
