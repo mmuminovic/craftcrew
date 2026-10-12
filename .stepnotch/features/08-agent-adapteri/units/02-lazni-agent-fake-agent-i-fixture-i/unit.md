@@ -4,10 +4,10 @@ id: 64e0f92e-388e-4197-a660-d371df9650d2
 slug: lazni-agent-fake-agent-i-fixture-i
 title: Lažni agent (fake-agent) i fixture-i
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5101fa97a431bff83df652d522648a73f3ce3922
+git_base: 5101fa97a431bff83df652d522648a73f3ce3922
 acceptance:
   - >-
     `fake-agent` (kao `claude` i kao `codex`) reprodukuje JSONL fixture iz

@@ -5,6 +5,7 @@
 
 mod layers;
 mod no_api;
+mod record;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -16,6 +17,9 @@ komande:
   ci       fmt --check, clippy -D warnings, testovi, layers, no-api (staje na prvoj grešci)
   layers   proveri slojeve: egui/eframe samo u orkestar-ui-egui i orkestar, a
            orkestar-ui-egui bez orkestar-core (docs/ARHITEKTURA.md)
+  record-fixtures
+           snimi šta pravi claude i codex ispisuju na jedan read-only prompt (troši malo
+           pretplate; ručno, nije deo ci) → crates/testkit/fixtures/real/
   no-api   samo pretplata: nijedan paket sa `anthropic`/`openai` u imenu, nijedan API host
            u kodu, claude/codex se pokreću samo kroz spawn_agent_process
 ";
@@ -30,6 +34,7 @@ fn main() -> ExitCode {
         Some("ci") => cmd_ci(),
         Some("layers") => cmd_layers(),
         Some("no-api") => cmd_no_api(),
+        Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
             Ok(())

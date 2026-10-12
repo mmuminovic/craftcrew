@@ -14,6 +14,9 @@
 //!   `api` → "Logged in using an API key - sk-fake-***12345", but "Not logged in" (exit 1) with
 //!   `-c forced_login_method="chatgpt"`, as the real one; `none` → "Not logged in", exit 1.
 //!
+//! `claude -p …` and `codex exec …` run a task instead: see [`crate::fake_agent_run`] (fixtures,
+//! the arguments it got, real MCP calls).
+//!
 //! The state comes from `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX`, then `FAKE_AUTH`, then the file
 //! `FAKE_AUTH_FILE` (for a daemon that is already running: a line `<state>` for both, or
 //! `claude=<state>` / `codex=<state>`), and is `subscription` otherwise. With `FAKE_AGENT_LOG`, every call is appended to that file as one
@@ -184,6 +187,9 @@ pub fn main() -> ExitCode {
             // One write per line: the agents may be asked at the same time.
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }
+    }
+    if crate::fake_agent_run::is_run(&agent, &args) {
+        return crate::fake_agent_run::main(&agent, &args);
     }
     let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some() };
     let r = reply(&call);

@@ -1,0 +1,563 @@
+//! `fake-agent` running a task, like `claude -p …` / `codex exec …` (see [`crate::fake_agent`]).
+//!
+//! - Reads the prompt from stdin, and with `FAKE_ARGS_OUT` appends one JSON line: `{agent,
+//!   argv, cwd, stdin, api_vars: {NAME: present}}`.
+//! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
+//!   `success.jsonl`), waiting `FAKE_DELAY_MS` before each line.
+//! - With `FAKE_MCP_CALLS` (a JSON list of `{"tool", "arguments", "server"?}`): starts the MCP
+//!   server from its own configuration (`--mcp-config <file|json>` for Claude, `-c
+//!   mcp_servers.<name>.command=…`, `.args=…`, `.env=…` for Codex), sends `initialize`, then
+//!   `tools/call` for each, and prints the events the real CLI would (Claude `tool_use` /
+//!   `tool_result`, Codex `mcp_tool_call` items) around the results.
+//! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+/// The variables `FAKE_ARGS_OUT` reports on (present or not; never their values).
+pub const API_VARS: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "CODEX_API_KEY",
+];
+
+const CLAUDE_SUCCESS: &str = include_str!("../fixtures/claude/success.jsonl");
+const CODEX_SUCCESS: &str = include_str!("../fixtures/codex/success.jsonl");
+
+/// The session id the generated Claude stream uses.
+pub const FAKE_SESSION_ID: &str = "fa4e0000-0000-4000-8000-000000000001";
+/// The thread id the generated Codex stream uses.
+pub const FAKE_THREAD_ID: &str = "0199fa4e-0000-7000-8000-000000000001";
+
+/// Whether `args` start a task (rather than `--version`, `auth status`, `login status`).
+pub fn is_run(agent: &str, args: &[String]) -> bool {
+    match agent {
+        "claude" => args.iter().any(|a| a == "-p" || a == "--print"),
+        "codex" => skip_globals(args).first().is_some_and(|a| a == "exec" || a == "e"),
+        _ => false,
+    }
+}
+
+/// Codex's arguments after the global `-c key=value` options.
+fn skip_globals(args: &[String]) -> &[String] {
+    let mut rest = args;
+    while let [flag, _, tail @ ..] = rest
+        && (flag == "-c" || flag == "--config")
+    {
+        rest = tail;
+    }
+    rest
+}
+
+/// One MCP server from the agent's configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServer {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+/// One `tools/call` from `FAKE_MCP_CALLS`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct McpCall {
+    /// `None`: the first server.
+    pub server: Option<String>,
+    pub tool: String,
+    pub arguments: Value,
+}
+
+/// What one call gave.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallOutcome {
+    pub server: String,
+    pub tool: String,
+    pub arguments: Value,
+    /// The result's `content` (or a text item with the JSON-RPC error).
+    pub content: Value,
+    pub structured: Value,
+    pub is_error: bool,
+}
+
+/// `FAKE_MCP_CALLS`: `[{"tool": "app_inspect", "arguments": {…}, "server": "orkestar"}]`
+/// (`name` works for `tool`).
+pub fn parse_calls(text: &str) -> Result<Vec<McpCall>, String> {
+    let list: Vec<Value> = serde_json::from_str(text).map_err(|e| format!("FAKE_MCP_CALLS nije JSON lista: {e}"))?;
+    list.iter()
+        .map(|c| {
+            let tool = c.get("tool").or_else(|| c.get("name")).and_then(Value::as_str).ok_or("FAKE_MCP_CALLS: poziv bez `tool`")?;
+            Ok(McpCall {
+                server: c.get("server").and_then(Value::as_str).map(str::to_owned),
+                tool: tool.to_owned(),
+                arguments: c.get("arguments").cloned().unwrap_or_else(|| json!({})),
+            })
+        })
+        .collect()
+}
+
+/// The MCP servers in the agent's arguments.
+pub fn mcp_servers(agent: &str, args: &[String]) -> Result<Vec<McpServer>, String> {
+    match agent {
+        "claude" => claude_servers(args),
+        "codex" => codex_servers(args),
+        other => Err(format!("ne znam agenta {other}")),
+    }
+}
+
+/// `--mcp-config <file|json>…`: `{"mcpServers": {name: {command, args?, env?}}}`.
+fn claude_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
+    let mut servers = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let inline = arg.strip_prefix("--mcp-config=");
+        if arg != "--mcp-config" && inline.is_none() {
+            continue;
+        }
+        let values: Vec<&str> = match inline {
+            Some(v) => vec![v],
+            None => iter.clone().take_while(|a| !a.starts_with('-')).map(String::as_str).collect(),
+        };
+        for value in values {
+            let text = if value.trim_start().starts_with('{') {
+                value.to_owned()
+            } else {
+                std::fs::read_to_string(value).map_err(|e| format!("--mcp-config {value}: {e}"))?
+            };
+            let config: Value = serde_json::from_str(&text).map_err(|e| format!("--mcp-config: neispravan JSON: {e}"))?;
+            if let Some(map) = config.get("mcpServers").and_then(Value::as_object) {
+                for (name, s) in map {
+                    servers.push(server_from_json(name, s)?);
+                }
+            }
+        }
+    }
+    Ok(servers)
+}
+
+fn server_from_json(name: &str, s: &Value) -> Result<McpServer, String> {
+    let command = s.get("command").and_then(Value::as_str).ok_or_else(|| format!("MCP server {name} nema `command`"))?;
+    let strings = |v: Option<&Value>| -> Vec<String> {
+        v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+    };
+    let env = s
+        .get("env")
+        .and_then(Value::as_object)
+        .map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect())
+        .unwrap_or_default();
+    Ok(McpServer { name: name.to_owned(), command: command.to_owned(), args: strings(s.get("args")), env })
+}
+
+/// `-c mcp_servers.<name>.<field>=<toml>` and `-c mcp_servers.<name>={…}` (TOML values, as
+/// Codex reads them; a value that is not TOML is a plain string).
+fn codex_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
+    let mut tables: BTreeMap<String, serde_json::Map<String, Value>> = BTreeMap::new();
+    for pair in args.windows(2) {
+        let [flag, setting] = pair else { continue };
+        if flag != "-c" && flag != "--config" {
+            continue;
+        }
+        let Some((key, raw)) = setting.split_once('=') else { continue };
+        let Some(path) = key.trim().strip_prefix("mcp_servers.") else { continue };
+        let value = toml_value(raw);
+        let (name, field) = match path.split_once('.') {
+            Some((name, field)) => (name.trim_matches('"'), Some(field)),
+            None => (path.trim_matches('"'), None),
+        };
+        let table = tables.entry(name.to_owned()).or_default();
+        match (field, value) {
+            (Some(field), value) => {
+                table.insert(field.to_owned(), value);
+            }
+            (None, Value::Object(map)) => table.extend(map),
+            (None, _) => return Err(format!("-c mcp_servers.{name}: očekivana tabela")),
+        }
+    }
+    tables.iter().map(|(name, t)| server_from_json(name, &Value::Object(t.clone()))).collect()
+}
+
+fn toml_value(raw: &str) -> Value {
+    toml::from_str::<toml::Table>(&format!("v = {raw}"))
+        .ok()
+        .and_then(|mut t| t.remove("v"))
+        .and_then(|v| serde_json::to_value(v).ok())
+        .unwrap_or_else(|| Value::String(raw.to_owned()))
+}
+
+// ---- the generated streams ---------------------------------------------------------------------
+
+/// The Claude stream-json lines around `outcomes`.
+pub fn claude_stream(cwd: &str, servers: &[McpServer], outcomes: &[CallOutcome]) -> Vec<Value> {
+    let mut tools: Vec<String> = ["Read", "Glob", "Grep", "Edit", "Write"].iter().map(|t| (*t).to_owned()).collect();
+    tools.extend(outcomes.iter().map(|o| format!("mcp__{}__{}", o.server, o.tool)));
+    let servers: Vec<Value> = servers.iter().map(|s| json!({"name": s.name, "status": "connected"})).collect();
+    let session = FAKE_SESSION_ID;
+    let message = |content: Value| {
+        json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "id": "msg_fake", "type": "message", "role": "assistant", "content": content,
+            "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 2, "output_tokens": 7}}, "parent_tool_use_id": null, "session_id": session})
+    };
+    let mut lines = vec![json!({"type": "system", "subtype": "init", "cwd": cwd, "session_id": session, "tools": tools, "mcp_servers": servers,
+        "model": "claude-opus-5-5", "permissionMode": "default", "apiKeySource": "none", "claude_code_version": crate::fake_agent::CLAUDE_VERSION})];
+    for (i, o) in outcomes.iter().enumerate() {
+        let id = format!("toolu_fake{}", i + 1);
+        lines.push(message(json!([{"type": "tool_use", "id": id, "name": format!("mcp__{}__{}", o.server, o.tool), "input": o.arguments}])));
+        lines.push(json!({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": id, "type": "tool_result", "content": o.content, "is_error": o.is_error}]},
+            "parent_tool_use_id": null, "session_id": session}));
+    }
+    let text = done_text(outcomes);
+    lines.push(message(json!([{"type": "text", "text": text}])));
+    lines.push(
+        json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 10, "duration_api_ms": 5, "num_turns": outcomes.len() + 1,
+        "result": text, "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0, "usage": {"input_tokens": 2, "output_tokens": 7},
+        "permission_denials": [], "terminal_reason": "completed"}),
+    );
+    lines
+}
+
+/// The Codex `--json` lines around `outcomes`.
+pub fn codex_stream(outcomes: &[CallOutcome]) -> Vec<Value> {
+    let mut lines = vec![json!({"type": "thread.started", "thread_id": FAKE_THREAD_ID}), json!({"type": "turn.started"})];
+    for (i, o) in outcomes.iter().enumerate() {
+        let item = |status: &str, result: Value, error: Value| {
+            json!({"id": format!("item_{i}"), "type": "mcp_tool_call", "server": o.server, "tool": o.tool, "arguments": o.arguments,
+                "result": result, "error": error, "status": status})
+        };
+        lines.push(json!({"type": "item.started", "item": item("in_progress", Value::Null, Value::Null)}));
+        let done = if o.is_error {
+            let message = o.content.get(0).and_then(|c| c.get("text")).and_then(Value::as_str).unwrap_or("greška");
+            item("failed", Value::Null, json!({"message": message}))
+        } else {
+            item("completed", json!({"content": o.content, "structured_content": o.structured}), Value::Null)
+        };
+        lines.push(json!({"type": "item.completed", "item": done}));
+    }
+    lines.push(
+        json!({"type": "item.completed", "item": {"id": format!("item_{}", outcomes.len()), "type": "agent_message", "text": done_text(outcomes)}}),
+    );
+    lines.push(json!({"type": "turn.completed", "usage": {"input_tokens": 120, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 7, "reasoning_output_tokens": 0}}));
+    lines
+}
+
+fn done_text(outcomes: &[CallOutcome]) -> String {
+    let failed = outcomes.iter().filter(|o| o.is_error).count();
+    format!("Pozvao sam {} MCP alat(a), neuspešnih: {failed}.", outcomes.len())
+}
+
+// ---- talking to the MCP server -----------------------------------------------------------------
+
+struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    next_id: u64,
+}
+
+impl Session {
+    fn start(server: &McpServer) -> Result<Self, String> {
+        let mut child = Command::new(&server.command)
+            .args(&server.args)
+            .envs(&server.env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| format!("MCP server {} ({}): {e}", server.name, server.command))?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            return Err("MCP server bez cevi".into());
+        };
+        Ok(Self { child, stdin, stdout: BufReader::new(stdout), next_id: 1 })
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), String> {
+        writeln!(self.stdin, "{message}").and_then(|()| self.stdin.flush()).map_err(|e| format!("MCP server: pisanje: {e}"))
+    }
+
+    /// Send a request and wait for its response (skipping notifications and other ids).
+    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let n = self.stdout.read_line(&mut line).map_err(|e| format!("MCP server: čitanje: {e}"))?;
+            if n == 0 {
+                return Err(format!("MCP server je zatvorio izlaz pre odgovora na {method}"));
+            }
+            let Ok(reply) = serde_json::from_str::<Value>(line.trim()) else { continue };
+            if reply.get("id").and_then(Value::as_u64) == Some(id) {
+                return Ok(reply);
+            }
+        }
+    }
+
+    fn finish(mut self) {
+        drop(self.stdin);
+        for _ in 0..50 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// `initialize`, then every call of `server`'s.
+pub fn call_server(server: &McpServer, calls: &[&McpCall]) -> Result<Vec<CallOutcome>, String> {
+    let mut session = Session::start(server)?;
+    let init = session.request(
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake-agent", "version": env!("CARGO_PKG_VERSION")}}),
+    );
+    let init = match init {
+        Ok(reply) if reply.get("result").is_some() => reply,
+        Ok(reply) => {
+            session.finish();
+            return Err(format!("MCP initialize nije uspeo: {reply}"));
+        }
+        Err(e) => {
+            session.finish();
+            return Err(e);
+        }
+    };
+    log_debug(&format!("MCP {}: {}", server.name, init["result"]["serverInfo"]));
+    if let Err(e) = session.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})) {
+        session.finish();
+        return Err(e);
+    }
+    let mut outcomes = Vec::new();
+    for call in calls {
+        let reply = match session.request("tools/call", json!({"name": call.tool, "arguments": call.arguments})) {
+            Ok(reply) => reply,
+            Err(e) => {
+                session.finish();
+                return Err(e);
+            }
+        };
+        let (content, structured, is_error) = match (reply.get("result"), reply.get("error")) {
+            (Some(r), _) => (
+                r.get("content").cloned().unwrap_or_else(|| json!([])),
+                r.get("structuredContent").cloned().unwrap_or(Value::Null),
+                r.get("isError").and_then(Value::as_bool).unwrap_or(false),
+            ),
+            (None, Some(e)) => {
+                let message = e.get("message").and_then(Value::as_str).unwrap_or("greška");
+                (json!([{"type": "text", "text": message}]), Value::Null, true)
+            }
+            (None, None) => (json!([{"type": "text", "text": "prazan odgovor"}]), Value::Null, true),
+        };
+        outcomes.push(CallOutcome {
+            server: server.name.clone(),
+            tool: call.tool.clone(),
+            arguments: call.arguments.clone(),
+            content,
+            structured,
+            is_error,
+        });
+    }
+    session.finish();
+    Ok(outcomes)
+}
+
+fn log_debug(text: &str) {
+    if std::env::var_os("FAKE_AGENT_DEBUG").is_some() {
+        eprintln!("fake-agent: {text}");
+    }
+}
+
+/// Every call, in the order given, each to its server.
+pub fn run_calls(servers: &[McpServer], calls: &[McpCall]) -> Result<Vec<CallOutcome>, String> {
+    let first = servers.first().ok_or("FAKE_MCP_CALLS: u konfiguraciji agenta nema MCP servera (--mcp-config / -c mcp_servers…)")?;
+    let mut outcomes = Vec::new();
+    // Consecutive calls to the same server share one session.
+    let mut i = 0;
+    while let Some(call) = calls.get(i) {
+        let name = call.server.as_deref().unwrap_or(&first.name);
+        let server = servers.iter().find(|s| s.name == name).ok_or_else(|| format!("MCP server {name} nije u konfiguraciji"))?;
+        let group: Vec<&McpCall> =
+            calls.get(i..).unwrap_or_default().iter().take_while(|c| c.server.as_deref().unwrap_or(&first.name) == name).collect();
+        i += group.len();
+        outcomes.extend(call_server(server, &group)?);
+    }
+    Ok(outcomes)
+}
+
+// ---- the binary --------------------------------------------------------------------------------
+
+/// Run a task as `agent` with `args`.
+pub fn main(agent: &str, args: &[String]) -> ExitCode {
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let mut stdin = Vec::new();
+    let _ = std::io::stdin().read_to_end(&mut stdin);
+    let stdin = String::from_utf8_lossy(&stdin).into_owned();
+    let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
+
+    if let Some(out) = env("FAKE_ARGS_OUT") {
+        let api_vars: serde_json::Map<String, Value> =
+            API_VARS.iter().map(|v| ((*v).to_owned(), Value::Bool(std::env::var_os(v).is_some()))).collect();
+        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars});
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
+            let _ = file.write_all(format!("{line}\n").as_bytes());
+        }
+    }
+
+    let delay = env("FAKE_DELAY_MS").and_then(|v| v.parse::<u64>().ok()).map(Duration::from_millis);
+    let mut exit: u8 = env("FAKE_EXIT").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let lines: Vec<String> = match env("FAKE_MCP_CALLS") {
+        Some(calls) => {
+            let outcomes = parse_calls(&calls).and_then(|calls| {
+                let servers = mcp_servers(agent, args)?;
+                run_calls(&servers, &calls).map(|o| (servers, o))
+            });
+            match outcomes {
+                Ok((servers, outcomes)) => {
+                    let stream = if agent == "codex" { codex_stream(&outcomes) } else { claude_stream(&cwd, &servers, &outcomes) };
+                    stream.iter().map(Value::to_string).collect()
+                }
+                Err(e) => {
+                    eprintln!("fake-agent: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        None => {
+            let text = match env("FAKE_FIXTURE") {
+                Some(path) => match std::fs::read_to_string(&path) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        eprintln!("fake-agent: FAKE_FIXTURE {path}: {e}");
+                        exit = 2;
+                        String::new()
+                    }
+                },
+                None if agent == "codex" => CODEX_SUCCESS.to_owned(),
+                None => CLAUDE_SUCCESS.to_owned(),
+            };
+            text.lines().map(str::to_owned).collect()
+        }
+    };
+
+    let mut stdout = std::io::stdout().lock();
+    for line in lines {
+        if let Some(d) = delay {
+            std::thread::sleep(d);
+        }
+        // The reader may have gone (a cancelled run): stop quietly.
+        if writeln!(stdout, "{line}").and_then(|()| stdout.flush()).is_err() {
+            return ExitCode::from(exit);
+        }
+    }
+    if let Some(text) = env("FAKE_STDERR") {
+        eprintln!("{text}");
+    }
+    ExitCode::from(exit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn what_starts_a_task() {
+        assert!(is_run("claude", &strings(&["-p", "--output-format", "stream-json"])));
+        assert!(!is_run("claude", &strings(&["auth", "status", "--json"])));
+        assert!(is_run("codex", &strings(&["-c", "forced_login_method=\"chatgpt\"", "exec", "--json", "-"])));
+        assert!(!is_run("codex", &strings(&["-c", "forced_login_method=\"chatgpt\"", "login", "status"])));
+    }
+
+    #[test]
+    fn claude_mcp_config_inline_and_from_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mcp.json");
+        std::fs::write(&file, r#"{"mcpServers":{"orkestar":{"command":"/bin/ork","args":["mcp","--task","abc123"],"env":{"X":"1"}}}}"#).unwrap();
+        let servers = mcp_servers("claude", &strings(&["-p", "--mcp-config", file.to_str().unwrap(), "--strict-mcp-config"])).unwrap();
+        assert_eq!(
+            servers,
+            [McpServer {
+                name: "orkestar".into(),
+                command: "/bin/ork".into(),
+                args: strings(&["mcp", "--task", "abc123"]),
+                env: BTreeMap::from([("X".into(), "1".into())])
+            }]
+        );
+        let inline = mcp_servers("claude", &strings(&["--mcp-config", r#"{"mcpServers":{"a":{"command":"x"}}}"#])).unwrap();
+        assert_eq!(inline[0].name, "a");
+        assert!(mcp_servers("claude", &strings(&["-p"])).unwrap().is_empty());
+    }
+
+    #[test]
+    fn codex_mcp_servers_from_config_overrides() {
+        let args = strings(&[
+            "-c",
+            "forced_login_method=\"chatgpt\"",
+            "exec",
+            "-c",
+            "mcp_servers.orkestar.command=\"/bin/ork\"",
+            "-c",
+            r#"mcp_servers.orkestar.args=["mcp", "--task", "abc123"]"#,
+            "-c",
+            r#"mcp_servers.orkestar.env={X = "1"}"#,
+            "-c",
+            r#"mcp_servers.drugi={command = "y", args = []}"#,
+            "--json",
+        ]);
+        let servers = mcp_servers("codex", &args).unwrap();
+        assert_eq!(servers.len(), 2);
+        assert_eq!(
+            servers[1],
+            McpServer {
+                name: "orkestar".into(),
+                command: "/bin/ork".into(),
+                args: strings(&["mcp", "--task", "abc123"]),
+                env: BTreeMap::from([("X".into(), "1".into())])
+            }
+        );
+        assert_eq!(servers[0].command, "y");
+    }
+
+    #[test]
+    fn calls_list() {
+        let calls = parse_calls(r#"[{"tool":"app_inspect","arguments":{"app":"vectorcraft"}},{"name":"x","server":"s"}]"#).unwrap();
+        assert_eq!(calls[0], McpCall { server: None, tool: "app_inspect".into(), arguments: json!({"app": "vectorcraft"}) });
+        assert_eq!((calls[1].server.as_deref(), calls[1].arguments.clone()), (Some("s"), json!({})));
+        assert!(parse_calls("{}").is_err());
+        assert!(parse_calls(r#"[{"arguments":{}}]"#).is_err());
+    }
+
+    #[test]
+    fn streams_carry_the_results() {
+        let ok = CallOutcome {
+            server: "orkestar".into(),
+            tool: "app_inspect".into(),
+            arguments: json!({"app": "vectorcraft"}),
+            content: json!([{"type": "text", "text": "{}"}]),
+            structured: Value::Null,
+            is_error: false,
+        };
+        let bad = CallOutcome { is_error: true, content: json!([{"type": "text", "text": "ne radi"}]), ..ok.clone() };
+        let claude = claude_stream("/tmp", &[], &[ok.clone(), bad.clone()]);
+        assert_eq!(claude[1]["message"]["content"][0]["name"], "mcp__orkestar__app_inspect");
+        assert_eq!(claude[2]["message"]["content"][0]["tool_use_id"], "toolu_fake1");
+        assert_eq!(claude[4]["message"]["content"][0]["is_error"], true);
+        assert_eq!(claude.last().unwrap()["num_turns"], 3);
+        let codex = codex_stream(&[ok, bad]);
+        assert_eq!(codex[3]["item"]["status"], "completed");
+        assert_eq!(codex[5]["item"]["error"]["message"], "ne radi");
+        assert_eq!(codex.last().unwrap()["type"], "turn.completed");
+    }
+}

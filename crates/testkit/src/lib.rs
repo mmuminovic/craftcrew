@@ -13,6 +13,7 @@
 
 mod bundle;
 pub mod fake_agent;
+pub mod fake_agent_run;
 pub mod fake_craft;
 pub mod png;
 mod releases;
@@ -24,6 +25,12 @@ pub use bundle::{fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle
 pub use fake_craft::fixture_commands;
 pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
+
+/// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec
+/// --json` print (`success`, `mcp-tools`, `max-turns` / `error`, `limit`), for `FAKE_FIXTURE`.
+pub fn agent_fixture(agent: orkestar_proto::AgentKind, name: &str) -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures")).join(agent.as_str()).join(format!("{name}.jsonl"))
+}
 
 /// `fixtures/limits/`: what `claude` / `codex` print when a usage limit is reached (and ordinary
 /// errors that are not one), with the expected `detect_limit` results in `cases.json`.

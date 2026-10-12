@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"0199d1a2-7c3e-7f10-9b2a-5e8d4c6f1a20"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"orkestar","tool":"app_execute","arguments":{"app":"vectorcraft","command":"file.new","params":{}},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"mcp_tool_call","server":"orkestar","tool":"app_execute","arguments":{"app":"vectorcraft","command":"file.new","params":{}},"result":null,"error":{"message":"aplikacija VectorCraft ne radi sa kontrolnim kanalom"},"status":"failed"}}
+{"type":"error","message":"stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)"}
+{"type":"turn.failed","error":{"message":"stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)"}}

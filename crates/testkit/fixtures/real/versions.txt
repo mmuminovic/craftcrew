@@ -1,0 +1,2 @@
+claude	2.1.296 (Claude Code)	exit status: 0	-p --output-format stream-json --verbose --permission-mode plan --strict-mcp-config --mcp-config {"mcpServers":{}}
+codex	codex-cli 0.162.1	exit status: 0	exec --json --sandbox read-only --skip-git-repo-check -
