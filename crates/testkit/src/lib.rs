@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 pub use bundle::{fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, set_fake_bundle_commands};
 pub use fake_craft::fixture_commands;
-pub use releases::{release_at, release_fixture, write_releases};
+pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_craft_bin, spawn_fake_craft};
 
 /// Ports for tests come from one counter, so no two calls in a test process get the same one.

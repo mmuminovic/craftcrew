@@ -436,6 +436,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "orkestar-core",
+ "orkestar-craft",
  "orkestar-daemon",
  "orkestar-ipc",
  "orkestar-proto",
@@ -463,6 +464,7 @@ dependencies = [
 name = "orkestar-craft"
 version = "0.1.0"
 dependencies = [
+ "log",
  "orkestar-proto",
  "orkestar-testkit",
  "plist",

@@ -194,6 +194,20 @@ impl Risk {
 }
 
 named_enum! {
+    /// What `ork install|update|install-cli|rollback` does to an app.
+    pub enum InstallAction ("radnja") {
+        /// The latest official release of an app that is not installed, with its `<app>-cli`.
+        Install = "install",
+        /// The installed app (and its `<app>-cli`) to the latest official release.
+        Update = "update",
+        /// The `<app>-cli` of the installed version.
+        InstallCli = "install_cli",
+        /// Back to the previous version kept in `~/.orkestar/stare-verzije`.
+        Rollback = "rollback",
+    }
+}
+
+named_enum! {
     /// How a prompt is spread over the chosen apps.
     #[derive(Default)]
     pub enum RunMode ("način rada") {

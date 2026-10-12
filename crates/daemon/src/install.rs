@@ -1,0 +1,160 @@
+//! `updates.prepare` and `updates.apply`: `ork install|update|install-cli|rollback`. The work is
+//! `orkestar_craft::install`; here are the releases it needs, and the records: every change in
+//! `updates` and `audit`, the app as it is now in `apps`.
+
+use std::path::PathBuf;
+use std::sync::PoisonError;
+
+use orkestar_core::config::load_config;
+use orkestar_core::db::now_ms;
+use orkestar_core::paths::{Dir, expand_tilde, user_home};
+use orkestar_core::repo::{AppRecord, NewUpdate, insert_audit, insert_update, set_update_result, upsert_app};
+use orkestar_craft::install::{Setup, Tools, execute, prepare as plan};
+use orkestar_craft::releases::check;
+use orkestar_craft::status_of;
+use orkestar_proto::ipc::{InstallDone, InstallPlan, Release};
+use orkestar_proto::{CraftApp, InstallAction};
+use serde_json::json;
+
+use crate::Daemon;
+
+fn setup(d: &Daemon) -> Result<Setup, String> {
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let home = user_home().map_err(|e| e.to_string())?;
+    Ok(Setup {
+        manage: crate::methods::manage_config(d)?,
+        tools: Tools { curl: crate::updates::curl(), ..Tools::system() },
+        downloads: d.paths.dir(Dir::Cache).join("downloads"),
+        old_versions: d.paths.dir(Dir::OldVersions),
+        install_dir: expand_tilde(&config.install_dir, &home),
+        keep_old_versions: config.updates.keep_old_versions,
+    })
+}
+
+/// Where `prepare` leaves the release it planned with, for `apply`.
+fn saved_release(setup: &Setup, app: CraftApp, version: &str) -> PathBuf {
+    setup.downloads.join(format!("{app}-{version}")).join("release.json")
+}
+
+/// The release `action` needs: the latest one, asked now; for the CLI, the installed version's
+/// (`updates.release_tag_url`); none for a rollback.
+fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction) -> Result<Option<Release>, String> {
+    match action {
+        InstallAction::Rollback => Ok(None),
+        InstallAction::Install | InstallAction::Update => crate::updates::latest(d, app).map(Some),
+        InstallAction::InstallCli => {
+            let status = status_of(&setup.manage.scan, app);
+            let name = app.display_name();
+            let version = match (status.installed, status.version) {
+                (true, Some(v)) => v,
+                (true, None) => return Err(format!("instalirana verzija aplikacije {name} je nepoznata")),
+                (false, _) => return Err(format!("{name} nije instaliran; `ork install {app}` ga instalira zajedno sa {app}-cli")),
+            };
+            let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+            let url = config.updates.release_tag_url.replace("{app}", app.as_str()).replace("{version}", &version);
+            check(&crate::updates::curl(), app, &url).map(Some).map_err(|e| format!("izdanje {name} {version}: {e}"))
+        }
+    }
+}
+
+/// Download and check what `action` needs and list the steps; nothing is installed.
+pub fn prepare(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<InstallPlan, String> {
+    let setup = setup(d)?;
+    let release = release_for(d, &setup, app, action)?;
+    let planned = plan(&setup, app, action, release.as_ref()).map_err(|e| e.to_string())?;
+    if let Some(release) = &release {
+        let file = saved_release(&setup, app, &planned.to_version);
+        let text = serde_json::to_string_pretty(release).map_err(|e| e.to_string())?;
+        std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    Ok(planned)
+}
+
+/// Do what the user agreed to: the plan is made again from the files checked by `prepare` (and
+/// checked again) and must be the same versions; then it is carried out and recorded.
+pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<String>, to: &str) -> Result<InstallDone, String> {
+    let _busy = d.apps_lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let setup = setup(d)?;
+    let release = match action {
+        InstallAction::Rollback => None,
+        _ => {
+            let file = saved_release(&setup, app, to);
+            let text =
+                std::fs::read_to_string(&file).map_err(|_| format!("{} {to} nije pripremljen; pokrenite komandu ponovo", app.display_name()))?;
+            Some(serde_json::from_str::<Release>(&text).map_err(|e| format!("{}: {e}", file.display()))?)
+        }
+    };
+    let planned = plan(&setup, app, action, release.as_ref()).map_err(|e| e.to_string())?;
+    if planned.from_version != from || planned.to_version != to {
+        return Err(format!(
+            "{}: stanje se promenilo od pripreme ({} → {to}, sada {} → {}); pokrenite komandu ponovo",
+            app.display_name(),
+            from.as_deref().unwrap_or("—"),
+            planned.from_version.as_deref().unwrap_or("—"),
+            planned.to_version
+        ));
+    }
+    let files = json!(planned.files);
+    let record = NewUpdate {
+        app,
+        from_version: planned.from_version.clone(),
+        to_version: planned.to_version.clone(),
+        result: "started".into(),
+        details: json!({"action": action, "files": files}),
+    };
+    let started = d.db.with(|c| insert_update(c, &record)).map_err(|e| e.to_string())?;
+    let result = execute(&setup, &planned);
+    let (outcome, details) = match &result {
+        Ok(done) => ("ok", json!({"action": action, "files": files, "done": done})),
+        Err(e) => ("failed", json!({"action": action, "files": files, "error": e.to_string()})),
+    };
+    let recorded = d.db.transaction(|tx| {
+        set_update_result(tx, started.id, outcome, &details)?;
+        insert_audit(
+            tx,
+            action.as_str(),
+            None,
+            &json!({"app": app, "from": planned.from_version, "to": planned.to_version, "result": outcome, "details": details}),
+        )?;
+        Ok(())
+    });
+    if let Err(e) = recorded {
+        log::warn!("{}: zapis o promeni nije sačuvan: {e}", app.display_name());
+    }
+    let done = result.map_err(|e| e.to_string())?;
+    log::info!("{}: {} {} → {}", app.display_name(), action, planned.from_version.as_deref().unwrap_or("—"), planned.to_version);
+
+    // What is installed now.
+    let status = status_of(&setup.manage.scan, app);
+    if let (true, Some(path)) = (status.installed, &status.path) {
+        let row = AppRecord {
+            name: app,
+            path: path.into(),
+            version: status.version.clone(),
+            cli_version: status.cli_version.clone(),
+            control_port: status.control_port,
+            last_seen: now_ms(),
+        };
+        if let Err(e) = d.db.with(|c| upsert_app(c, &row)) {
+            log::warn!("{}: apps: {e}", app.display_name());
+        }
+    }
+    // Downloads of other versions of the app are not needed any more (a few hundred MB each).
+    if let Ok(entries) = std::fs::read_dir(&setup.downloads) {
+        let keep = format!("{app}-{}", planned.to_version);
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&format!("{app}-")) && name != keep && entry.path().is_dir() {
+                match std::fs::remove_dir_all(entry.path()) {
+                    Ok(()) => log::info!("obrisana preuzimanja {}", entry.path().display()),
+                    Err(e) => log::warn!("{}: {e}", entry.path().display()),
+                }
+            }
+        }
+    }
+    // The new version's commands, now that it runs again; otherwise at the next connection.
+    if done.restarted {
+        crate::commands::after_start(d, app);
+    }
+    Ok(done)
+}

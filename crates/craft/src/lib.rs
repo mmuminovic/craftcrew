@@ -17,6 +17,7 @@ pub mod capabilities;
 pub mod catalog;
 pub mod control;
 pub mod discover;
+pub mod install;
 pub mod manage;
 pub mod probe;
 pub mod process;

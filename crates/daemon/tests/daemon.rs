@@ -88,7 +88,9 @@ fn hello_status_and_permissions() {
             "hello",
             "shutdown",
             "status",
-            "updates.list"
+            "updates.apply",
+            "updates.list",
+            "updates.prepare"
         ]
     );
 

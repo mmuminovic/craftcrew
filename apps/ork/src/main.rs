@@ -14,6 +14,10 @@
 //! ork app <APP> commands [--filter <TEXT>] [--version <V>] [--refresh] [--json]
 //! ork app <APP> diff <OLD> <NEW> [--json]
 //! ork updates [--refresh] [--json]
+//! ork install <APP> [--yes]
+//! ork update <APP> | --all [--yes]
+//! ork install-cli <APP> [--yes]
+//! ork rollback <APP> [--yes]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -50,9 +54,10 @@ use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
 use orkestar_proto::ipc::{
-    AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ChannelState, CommandInfo, CommandsDiff, DaemonStatus, QuitHow,
+    AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ChannelState, CommandInfo, CommandsDiff, DaemonStatus,
+    InstallDone, InstallPlan, QuitHow, UpdateState,
 };
-use orkestar_proto::{CommandKind, CraftApp};
+use orkestar_proto::{CommandKind, CraftApp, InstallAction};
 use serde_json::{Value, json};
 
 /// Help layout with Serbian headings (clap's own are English). Every command repeats it, with
@@ -180,6 +185,80 @@ enum Command {
         /// Ispiši kao JSON
         #[arg(long)]
         json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Instaliraj najnovije zvanično izdanje aplikacije koja nije instalirana (i njen <app>-cli)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork install <APLIKACIJA> [--yes]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = INSTALL_HELP
+    )]
+    Install {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Bez pitanja (za skripte)
+        #[arg(long)]
+        yes: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Ažuriraj instaliranu aplikaciju i njen <app>-cli na najnovije zvanično izdanje
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork update <APLIKACIJA> | --all [--yes]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = INSTALL_HELP
+    )]
+    Update {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti", required_unless_present = "all", conflicts_with = "all")]
+        app: Option<String>,
+        /// Sve instalirane aplikacije za koje ima novo izdanje
+        #[arg(long)]
+        all: bool,
+        /// Bez pitanja (za skripte)
+        #[arg(long)]
+        yes: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Instaliraj <app>-cli iz izdanja instalirane verzije aplikacije
+    #[command(
+        name = "install-cli",
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork install-cli <APLIKACIJA> [--yes]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = INSTALL_HELP
+    )]
+    InstallCli {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Bez pitanja (za skripte)
+        #[arg(long)]
+        yes: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Vrati prethodnu verziju aplikacije iz ~/.orkestar/stare-verzije
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork rollback <APLIKACIJA> [--yes]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Rollback {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Bez pitanja (za skripte)
+        #[arg(long)]
+        yes: bool,
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -414,6 +493,11 @@ fn main() -> ExitCode {
         Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
         Some(Command::App { app, action, .. }) => cmd_app(&app, action),
         Some(Command::Updates { refresh, json, .. }) => cmd_updates(refresh, json),
+        Some(Command::Install { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Install, yes)),
+        Some(Command::Update { app: Some(app), yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Update, yes)),
+        Some(Command::Update { app: None, yes, .. }) => cmd_update_all(yes),
+        Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
+        Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -824,6 +908,128 @@ fn describe_updates(list: &[AppUpdate]) -> String {
         Some(at) => text.push_str(&format!("Iz keša, provereno {}; `ork updates --refresh` proverava odmah.\n", orkestar_core::time::utc_minute(at))),
         None if list.iter().all(|u| u.error.is_none()) => text.push_str("Upravo provereno.\n"),
         None => {}
+    }
+    text
+}
+
+const INSTALL_HELP: &str = "Fajlovi se prvo preuzimaju u ~/.orkestar/cache/downloads i proveravaju prema SHA256SUMS.txt\n\
+                            izdanja; tek posle potvrde se išta menja. Aplikacija koja radi zatvara se regularno (moći\n\
+                            ćete da sačuvate izmene), nikad nasilno. Prethodna verzija ide u ~/.orkestar/stare-verzije\n\
+                            (`ork rollback` je vraća). Bez sudo-a: ako nema prava za install_dir, javlja se greška.";
+
+/// Downloads and installs take long; quitting an app waits up to 30 s for the user.
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+/// `ork update --all`: every installed app with a newer release.
+fn cmd_update_all(yes: bool) -> Result<(), String> {
+    let list: Vec<AppUpdate> = call(&daemon()?, "updates.list", json!({}))?;
+    for u in list.iter().filter(|u| u.installed.is_some()) {
+        if let Some(e) = &u.error {
+            eprintln!("upozorenje: {}: provera izdanja nije uspela: {e}", u.app.display_name());
+        }
+    }
+    let apps: Vec<CraftApp> = list.iter().filter(|u| u.state == UpdateState::UpdateAvailable).map(|u| u.app).collect();
+    if apps.is_empty() {
+        outln!("Sve instalirane aplikacije su na najnovijoj zvaničnoj verziji.");
+        return Ok(());
+    }
+    cmd_install(&apps, InstallAction::Update, yes)
+}
+
+/// Prepare (download and check) every app, show the plans, ask once, then apply them.
+fn cmd_install(apps: &[CraftApp], action: InstallAction, yes: bool) -> Result<(), String> {
+    let client = daemon()?.with_timeout(INSTALL_TIMEOUT);
+    let mut plans = Vec::new();
+    let mut failed = Vec::new();
+    for &app in apps {
+        if action != InstallAction::Rollback {
+            outln!("{}: preuzimam i proveravam izdanje…", app.display_name());
+        }
+        match call::<InstallPlan>(&client, "updates.prepare", json!({"app": app, "action": action})) {
+            Ok(plan) => {
+                out!("{}", describe_plan(&plan));
+                plans.push(plan);
+            }
+            Err(e) if apps.len() > 1 => {
+                eprintln!("greška: {e}");
+                failed.push(app);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if plans.is_empty() {
+        return Err("ništa nije pripremljeno".into());
+    }
+    if !yes && !confirm("Nastaviti?")? {
+        return Err("otkazano; ništa nije promenjeno".into());
+    }
+    for plan in &plans {
+        let params = json!({"app": plan.app, "action": plan.action, "from_version": plan.from_version, "to_version": plan.to_version});
+        match call::<InstallDone>(&client, "updates.apply", params) {
+            Ok(done) => out!("{}", describe_done(&done)),
+            Err(e) if plans.len() > 1 => {
+                eprintln!("greška: {e}");
+                failed.push(plan.app);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("nije uspelo za: {}", failed.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", ")))
+    }
+}
+
+fn describe_plan(plan: &InstallPlan) -> String {
+    let name = plan.app.display_name();
+    let from = plan.from_version.as_deref().unwrap_or("?");
+    let to = &plan.to_version;
+    let what = match plan.action {
+        InstallAction::Install => format!("{name}: instalacija {to}"),
+        InstallAction::Update => format!("{name}: ažuriranje {from} → {to}"),
+        InstallAction::InstallCli => format!("{name}: {}-cli {to}", plan.app),
+        InstallAction::Rollback => format!("{name}: vraćanje {from} → {to}"),
+    };
+    let mut text = format!("{what}\n");
+    if !plan.files.is_empty() {
+        text.push_str("  Preuzeto i provereno prema SHA256SUMS.txt:\n");
+        for f in &plan.files {
+            text.push_str(&format!("    {} ({:.1} MB, sha256 {})\n", f.name, f.size as f64 / 1_000_000.0, f.sha256));
+        }
+    }
+    text.push_str("  Koraci:\n");
+    for (i, step) in plan.steps.iter().enumerate() {
+        text.push_str(&format!("    {}. {step}\n", i + 1));
+    }
+    for w in &plan.warnings {
+        text.push_str(&format!("  upozorenje: {w}\n"));
+    }
+    text
+}
+
+fn describe_done(done: &InstallDone) -> String {
+    let name = done.app.display_name();
+    let to = &done.to_version;
+    let from = done.from_version.as_deref().unwrap_or("?");
+    let mut text = match done.action {
+        InstallAction::Install => format!("{name} {to} je instaliran: {}\n", done.app_path.as_deref().unwrap_or("?")),
+        InstallAction::Update => format!("{name} je ažuriran: {from} → {to}\n"),
+        InstallAction::InstallCli => format!("{}-cli {to} je instaliran\n", done.app),
+        InstallAction::Rollback => format!("{name} je vraćen: {from} → {to}\n"),
+    };
+    if let Some(old) = &done.old_path {
+        text.push_str(&format!("  Prethodna verzija je sačuvana u {old}; `ork rollback {}` je vraća.\n", done.app));
+    }
+    if let Some(cli) = &done.cli_path {
+        let says = done.cli_version.as_deref().map(|v| format!(" („{v}“)")).unwrap_or_default();
+        text.push_str(&format!("  {}-cli: {cli}{says}\n", done.app));
+    }
+    if done.restarted {
+        text.push_str(&format!("  {name} je ponovo pokrenut sa kontrolnim kanalom.\n"));
+    }
+    for w in &done.warnings {
+        text.push_str(&format!("  upozorenje: {w}\n"));
     }
     text
 }

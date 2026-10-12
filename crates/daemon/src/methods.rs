@@ -6,8 +6,8 @@ use orkestar_core::paths::{Dir, expand_tilde, user_home};
 use orkestar_core::repo::{AppRecord, delete_app, upsert_app};
 use orkestar_craft::manage::{self, CHANNEL_TIMEOUT, ManageConfig, STOP_TIMEOUT};
 use orkestar_craft::{AppSettings, ScanConfig};
-use orkestar_proto::CraftApp;
 use orkestar_proto::ipc::{AppStatus, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION};
+use orkestar_proto::{CraftApp, InstallAction};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -49,6 +49,14 @@ struct CallParams {
     #[serde(default)]
     read: bool,
     task_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct InstallParams {
+    app: CraftApp,
+    action: InstallAction,
+    from_version: Option<String>,
+    to_version: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -133,6 +141,15 @@ pub fn builtin() -> Registry {
     r.add("updates.list", |d, _, p| {
         let UpdatesParams { refresh } = if p.is_null() { UpdatesParams::default() } else { params("updates.list", p)? };
         to_value(crate::updates::list(d, refresh)?)
+    });
+    r.add("updates.prepare", |d, _, p| {
+        let InstallParams { app, action, .. } = params("updates.prepare", p)?;
+        to_value(crate::install::prepare(d, app, action)?)
+    });
+    r.add("updates.apply", |d, _, p| {
+        let InstallParams { app, action, from_version, to_version } = params("updates.apply", p)?;
+        let to = to_version.ok_or("updates.apply: nedostaje `to_version`")?;
+        to_value(crate::install::apply(d, app, action, from_version, &to)?)
     });
     r.add("app.commands", |d, _, p| {
         let CommandsParams { app, version, filter, refresh } = params("app.commands", p)?;

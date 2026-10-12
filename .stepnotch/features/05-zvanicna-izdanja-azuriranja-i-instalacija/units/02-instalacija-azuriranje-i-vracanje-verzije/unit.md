@@ -4,10 +4,10 @@ id: be770174-ab9a-4b49-9a89-641c3ba30cfe
 slug: instalacija-azuriranje-i-vracanje-verzije
 title: 'Instalacija, ažuriranje i vraćanje verzije'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: f580fd1317f0e03ae01537d6193f003b19cc170a
+git_base: f580fd1317f0e03ae01537d6193f003b19cc170a
 acceptance:
   - >-
     `ork install <app>`, `ork update <app>|--all` i `ork install-cli <app>`

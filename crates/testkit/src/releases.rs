@@ -1,13 +1,17 @@
 //! Release fixtures: real `/releases/latest` answers from `api.github.com` (2026-10-11), trimmed
 //! to the fields Orkestar reads (`fixtures/releases/<app>.json`), served as `file://` URLs so
-//! tests never reach the network.
+//! tests never reach the network; and whole fake releases to install ([`make_fake_release`]).
 
-use std::path::Path;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use orkestar_proto::CraftApp;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::TestkitError;
+use crate::spawn::fake_craft_bin;
 
 const FIXTURES: &[(CraftApp, &str)] = &[
     (CraftApp::VectorCraft, include_str!("../fixtures/releases/vectorcraft.json")),
@@ -43,6 +47,94 @@ pub fn release_at(app: CraftApp, version: &str) -> Value {
     serde_json::from_str(&fixture.to_string().replace(&old, version)).unwrap_or(Value::Null)
 }
 
+/// A fake official release of `app` at `version` in `dir`, laid out like the real ones:
+/// - `<app>-<v>-macos-universal.dmg`, a real disk image with `<App>.app` (a fake bundle,
+///   `make_fake_app_bundle`), so installing goes through `hdiutil` and `ditto`;
+/// - `<app>-cli-<v>-macos-universal.zip` (`ditto -c -k --keepParent`) with
+///   `<app>-cli-<v>-macos-universal/<app>-cli`, a script answering `--version` with
+///   `<app>-cli <v>`, and a README;
+/// - `SHA256SUMS.txt` for both.
+///
+/// Returns the GitHub answer describing it, with `file://` download URLs.
+pub fn make_fake_release(dir: &Path, app: CraftApp, version: &str) -> Result<Value, TestkitError> {
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| TestkitError::Io { path, source }
+    };
+    std::fs::create_dir_all(dir).map_err(io(dir))?;
+    let dmg_name = format!("{app}-{version}-macos-universal.dmg");
+    let zip_name = format!("{app}-cli-{version}-macos-universal.zip");
+    let dmg = dir.join(&dmg_name);
+    std::fs::copy(cached_dmg(app, version)?, &dmg).map_err(io(&dmg))?;
+
+    let work = tempfile::tempdir().map_err(io(dir))?;
+    let cli_dir = work.path().join(format!("{app}-cli-{version}-macos-universal"));
+    std::fs::create_dir_all(&cli_dir).map_err(io(&cli_dir))?;
+    let cli = cli_dir.join(format!("{app}-cli"));
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in -V|--version) echo \"{app}-cli {version}\" ;; *) echo \"{app}-cli {version}: lažni CLI za testove\" >&2; exit 2 ;; esac\n"
+    );
+    std::fs::write(&cli, script).map_err(io(&cli))?;
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).map_err(io(&cli))?;
+    std::fs::write(cli_dir.join("README.md"), "lažni CLI\n").map_err(io(&cli_dir))?;
+    let zip = dir.join(&zip_name);
+    tool("ditto", Command::new("/usr/bin/ditto").args(["-c", "-k", "--keepParent"]).arg(&cli_dir).arg(&zip))?;
+
+    let sums = tool("shasum", Command::new("/usr/bin/shasum").args(["-a", "256", &dmg_name, &zip_name]).current_dir(dir))?;
+    let sums_path = dir.join("SHA256SUMS.txt");
+    std::fs::write(&sums_path, sums).map_err(io(&sums_path))?;
+
+    let asset = |name: &str| {
+        let path = dir.join(name);
+        json!({"name": name, "size": std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0), "browser_download_url": format!("file://{}", path.display())})
+    };
+    Ok(json!({
+        "tag_name": format!("v{version}"),
+        "name": format!("{} v{version}", app.display_name()),
+        "draft": false,
+        "prerelease": false,
+        "published_at": "2026-10-12T00:00:00Z",
+        "html_url": format!("https://github.com/storytold/{app}/releases/tag/v{version}"),
+        "assets": [asset(&dmg_name), asset(&zip_name), asset("SHA256SUMS.txt")],
+    }))
+}
+
+/// Run a tool for a fixture; its stdout.
+fn tool(name: &str, cmd: &mut Command) -> Result<String, TestkitError> {
+    let out = cmd.output().map_err(|e| TestkitError::Build(format!("{name}: {e}")))?;
+    if !out.status.success() {
+        return Err(TestkitError::Build(format!("{name}: {}", String::from_utf8_lossy(&out.stderr).trim())));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// A DMG with the fake `<App>.app` at `version`. `hdiutil create` takes seconds, so the images
+/// are kept in the temp folder (`orkestar-testkit-dmg/`) for every later test run on this machine.
+fn cached_dmg(app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
+    let bin = fake_craft_bin()?;
+    let mut hasher = DefaultHasher::new();
+    bin.hash(&mut hasher);
+    let cache = std::env::temp_dir().join("orkestar-testkit-dmg");
+    std::fs::create_dir_all(&cache).map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
+    let dmg = cache.join(format!("{app}-{version}-{:016x}.dmg", hasher.finish()));
+    if dmg.is_file() {
+        return Ok(dmg);
+    }
+    let stage = tempfile::tempdir().map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
+    crate::make_fake_app_bundle(stage.path(), app, version)?;
+    // Built aside, then renamed: other test processes may be building the same one.
+    let part = cache.join(format!("{}.{}.part.dmg", dmg.display(), std::process::id()));
+    tool(
+        "hdiutil create",
+        Command::new("/usr/bin/hdiutil")
+            .args(["create", "-quiet", "-format", "UDRO", "-ov", "-volname", app.display_name(), "-srcfolder"])
+            .arg(stage.path())
+            .arg(&part),
+    )?;
+    std::fs::rename(&part, &dmg).map_err(|source| TestkitError::Io { path: dmg.clone(), source })?;
+    Ok(dmg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,6 +152,19 @@ mod tests {
         let moved = release_at(CraftApp::VectorCraft, "0.10.0");
         assert_eq!(moved["tag_name"], "v0.10.0");
         assert!(moved.to_string().contains("vectorcraft-cli-0.10.0-macos-universal.zip"));
+    }
+
+    #[test]
+    fn a_fake_release_to_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let release = make_fake_release(tmp.path(), CraftApp::LightCraft, "0.6.1").unwrap();
+        assert_eq!(release["tag_name"], "v0.6.1");
+        let names: Vec<&str> = release["assets"].as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
+        assert_eq!(names, ["lightcraft-0.6.1-macos-universal.dmg", "lightcraft-cli-0.6.1-macos-universal.zip", "SHA256SUMS.txt"]);
+        let sums = std::fs::read_to_string(tmp.path().join("SHA256SUMS.txt")).unwrap();
+        assert!(sums.contains("  lightcraft-0.6.1-macos-universal.dmg\n") && sums.contains("  lightcraft-cli-0.6.1-macos-universal.zip\n"), "{sums}");
+        let zip = Command::new("/usr/bin/unzip").arg("-l").arg(tmp.path().join(names[1])).output().unwrap();
+        assert!(String::from_utf8_lossy(&zip.stdout).contains("lightcraft-cli-0.6.1-macos-universal/lightcraft-cli"));
     }
 
     #[test]

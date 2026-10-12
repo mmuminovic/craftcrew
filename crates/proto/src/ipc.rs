@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AgentEvent, AgentKind, CommandKind, CraftApp, PermissionMode, Risk, TaskKind, TaskState};
+use crate::{AgentEvent, AgentKind, CommandKind, CraftApp, InstallAction, PermissionMode, Risk, TaskKind, TaskState};
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -335,6 +335,53 @@ pub struct AppUpdate {
     pub error: Option<String>,
     /// Answered from the cache, without asking for the release.
     pub cached: bool,
+}
+
+/// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifiedFile {
+    pub name: String,
+    /// In `~/.orkestar/cache/downloads/<app>-<version>/`.
+    pub path: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// `updates.prepare` result: the files are downloaded and checked; nothing is changed until the
+/// user agrees to `steps` (`updates.apply`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallPlan {
+    pub app: CraftApp,
+    pub action: InstallAction,
+    /// The installed version (`None` for a first install).
+    pub from_version: Option<String>,
+    pub to_version: String,
+    /// What will happen, in order, in Serbian.
+    pub steps: Vec<String>,
+    pub files: Vec<VerifiedFile>,
+    /// Worth knowing before agreeing, in Serbian.
+    pub warnings: Vec<String>,
+}
+
+/// `updates.apply` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallDone {
+    pub app: CraftApp,
+    pub action: InstallAction,
+    pub from_version: Option<String>,
+    pub to_version: String,
+    /// The `.app` now in place.
+    pub app_path: Option<String>,
+    /// Where the replaced `.app` went (`~/.orkestar/stare-verzije/<App>-<version>.app`).
+    pub old_path: Option<String>,
+    /// The `<app>-cli` now `current`.
+    pub cli_path: Option<String>,
+    /// What `<app>-cli --version` said.
+    pub cli_version: Option<String>,
+    /// The app ran before and was started again with its channel.
+    pub restarted: bool,
+    /// E.g. Gatekeeper's verdict, in Serbian.
+    pub warnings: Vec<String>,
 }
 
 /// `apps.always_on` result.

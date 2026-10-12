@@ -88,16 +88,24 @@ pub fn read_bundle(app: CraftApp, bundle: &Path) -> Installed {
     Installed { app, bundle: bundle.to_owned(), executable, version, bundle_id, problem: (!problems.is_empty()).then(|| problems.join("; ")) }
 }
 
-/// The newest `<app>-cli` Orkestar installed: `<bin_dir>/<app>/<version>/<app>-cli`.
+/// The `<app>-cli` Orkestar installed: `<bin_dir>/<app>/<version>/<app>-cli`, the one
+/// `<bin_dir>/<app>/current` points to, else the newest.
 pub fn installed_cli(app: CraftApp, bin_dir: &Path) -> Option<(String, PathBuf)> {
     let cli = entry(app).cli;
-    std::fs::read_dir(bin_dir.join(app.as_str()))
+    let dir = bin_dir.join(app.as_str());
+    if let Ok(target) = std::fs::read_link(dir.join("current"))
+        && let Some(version) = target.file_name().and_then(|v| v.to_str())
+        && dir.join(version).join(cli).is_file()
+    {
+        return Some((version.to_owned(), dir.join(version).join(cli)));
+    }
+    std::fs::read_dir(&dir)
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|e| {
             let version = e.file_name().to_str()?.to_owned();
             let path = e.path().join(cli);
-            path.is_file().then_some((version, path))
+            (looks_like_version(&version) && path.is_file()).then_some((version, path))
         })
         .max_by(|a, b| version_key(&a.0).cmp(&version_key(&b.0)))
 }
@@ -151,6 +159,11 @@ mod tests {
         let (version, path) = installed_cli(CraftApp::VectorCraft, tmp.path()).unwrap();
         assert_eq!(version, "0.10.0");
         assert!(path.ends_with("vectorcraft/0.10.0/vectorcraft-cli"));
+        // `current` wins (`ork install-cli`, `ork rollback`).
+        std::os::unix::fs::symlink("0.9.0", tmp.path().join("vectorcraft/current")).unwrap();
+        let (version, path) = installed_cli(CraftApp::VectorCraft, tmp.path()).unwrap();
+        assert_eq!(version, "0.9.0");
+        assert!(path.ends_with("vectorcraft/0.9.0/vectorcraft-cli"));
     }
 
     #[test]

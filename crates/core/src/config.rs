@@ -114,13 +114,21 @@ pub struct Updates {
     pub check_every_hours: u32,
     /// Latest release of an app; `{app}` is replaced by its name. Tests use a local `file://`.
     pub release_url: String,
+    /// The release of one version (`ork install-cli` takes the installed one); `{app}` and
+    /// `{version}` are replaced.
+    pub release_tag_url: String,
     /// Previous `.app` versions kept in `~/.orkestar/stare-verzije` for rolling back.
     pub keep_old_versions: u32,
 }
 
 impl Default for Updates {
     fn default() -> Self {
-        Self { check_every_hours: 6, release_url: "https://api.github.com/repos/storytold/{app}/releases/latest".into(), keep_old_versions: 2 }
+        Self {
+            check_every_hours: 6,
+            release_url: "https://api.github.com/repos/storytold/{app}/releases/latest".into(),
+            release_tag_url: "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}".into(),
+            keep_old_versions: 2,
+        }
     }
 }
 
@@ -190,6 +198,8 @@ codex = 2
 check_every_hours = 6
 # Odakle se čita poslednje izdanje; {app} je ime aplikacije.
 release_url = "https://api.github.com/repos/storytold/{app}/releases/latest"
+# Izdanje jedne verzije (ork install-cli uzima instaliranu); {version} je verzija.
+release_tag_url = "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}"
 # Koliko prethodnih verzija aplikacije se čuva za vraćanje (~/.orkestar/stare-verzije).
 keep_old_versions = 2
 
@@ -260,6 +270,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("apps.*.always_on", Kind::Bool),
     ("updates.check_every_hours", COUNT),
     ("updates.release_url", Kind::Text),
+    ("updates.release_tag_url", Kind::Text),
     ("updates.keep_old_versions", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.control_port", PORT),
 ];

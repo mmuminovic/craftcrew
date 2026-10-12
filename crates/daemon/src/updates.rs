@@ -13,7 +13,7 @@ use orkestar_core::repo::{ReleaseCheck, get_release_check, put_release, put_rele
 use orkestar_craft::discover::{Found, find};
 use orkestar_craft::releases::{check, release_url, update_state};
 use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::AppUpdate;
+use orkestar_proto::ipc::{AppUpdate, Release};
 
 use crate::Daemon;
 
@@ -21,7 +21,7 @@ use crate::Daemon;
 pub const RETRY_AFTER_ERROR_MS: i64 = 15 * 60 * 1000;
 
 /// The `curl` Orkestar runs: `/usr/bin/curl`, or `ORKESTAR_CURL` (tests).
-fn curl() -> PathBuf {
+pub(crate) fn curl() -> PathBuf {
     std::env::var_os("ORKESTAR_CURL").filter(|v| !v.is_empty()).map_or_else(|| "/usr/bin/curl".into(), Into::into)
 }
 
@@ -31,6 +31,24 @@ fn due(cached: Option<&ReleaseCheck>, url: &str, now: i64, every_ms: i64, refres
     let fresh = c.source == url && c.checked_at.is_some_and(|t| now - t < every_ms);
     let waiting_after_error = c.error.is_some() && now - c.attempted_at < RETRY_AFTER_ERROR_MS;
     refresh || !(fresh || waiting_after_error)
+}
+
+/// The latest release of `app`, asked now (installing goes by the newest one); kept in the cache
+/// like any check.
+pub fn latest(d: &Daemon, app: CraftApp) -> Result<Release, String> {
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let url = release_url(&config.updates.release_url, app);
+    let now = now_ms();
+    match check(&curl(), app, &url) {
+        Ok(release) => {
+            d.db.with(|c| put_release(c, app, &url, &release, now)).map_err(|e| e.to_string())?;
+            Ok(release)
+        }
+        Err(e) => {
+            d.db.with(|c| put_release_error(c, app, &url, &e.to_string(), now)).map_err(|e| e.to_string())?;
+            Err(format!("{}: provera izdanja nije uspela: {e}", app.display_name()))
+        }
+    }
 }
 
 pub fn list(d: &Daemon, refresh: bool) -> Result<Vec<AppUpdate>, String> {

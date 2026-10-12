@@ -320,6 +320,51 @@ Ovo radi `ork updates [--refresh] [--json]` (`crates/craft/src/releases.rs`, `cr
   - Svako izdanje ima 24 fajla, među njima DMG, CLI zip i `SHA256SUMS.txt` za macOS, kao i pakete za Linux, Windows, FreeBSD i web.
   - Ime izdanja je `<App> v<v>`, što za DesignCraft potvrđuje ono što se iz repoa nije videlo (§ Paketi i izdanja).
 
+## Kako Orkestar instalira, ažurira i vraća verziju
+
+Ovo radi `ork install <app>`, `ork update <app>|--all`, `ork install-cli <app>` i `ork rollback <app>`, uvek uz `--yes` ili potvrdu u terminalu (`crates/craft/src/install.rs`, `crates/daemon/src/install.rs`).
+
+1. **Preuzimanje i provera, pre bilo kakve izmene:**
+   - `install` i `update` uzimaju najnovije izdanje, pitano odmah;
+   - `install-cli` uzima izdanje instalirane verzije (`updates.release_tag_url`, podrazumevano `…/releases/tags/v{version}`), pa su aplikacija i CLI uvek iz istog izdanja;
+   - fajlovi idu u `~/.orkestar/cache/downloads/<app>-<v>/` (`curl -fL`) i proveravaju se sa `shasum -a 256` prema `SHA256SUMS.txt` istog izdanja;
+   - fajl koji se ne slaže briše se, a sve se prekida bez izmena; fajl koga nema u `SHA256SUMS.txt` se ne instalira;
+   - zatim se prikazuju fajlovi, njihovi SHA256 i numerisani koraci;
+   - posle potvrde Orkestar ponovo pravi plan iz istih fajlova (ponovo ih proverava) i radi samo ako su verzije iste kao u prikazanom planu.
+2. **Aplikacija koja radi** zatvara se regularno (§ Regularno zatvaranje), pa korisnik može da sačuva izmene.
+   - Ako se ne zatvori za 30 s, sve se prekida bez izmena; SIGTERM se ne šalje.
+   - Posle zamene se ponovo pokreće sa kanalom, a daemon čita komande nove verzije.
+3. **`.app` iz DMG-a:**
+   - `hdiutil attach -nobrowse -readonly -noautoopen -mountpoint <naš folder>`;
+   - `ditto <App>.app` u skriveni folder `.orkestar-<app>-<v>` pored odredišta;
+   - `hdiutil detach`, i kad nešto ne uspe (uz `-force` ako treba);
+   - provera da je kopija baš ta aplikacija i verzija (`Info.plist`).
+   - **Zamena:**
+     - stara `.app` ide u `~/.orkestar/stare-verzije/<App>-<v>.app`, a nova na njeno mesto;
+     - ako nova ne može da se postavi, stara se vraća;
+     - čuva se najnovijih `updates.keep_old_versions` (podrazumevano 2), starije se brišu.
+   - Odredište je mesto instalirane aplikacije, a za novu instalaciju `install_dir` (podrazumevano `/Applications`; treba da bude i u `app_dirs`).
+4. **Gatekeeper:**
+   - `spctl -a -vv` nove `.app` je samo informacija;
+   - kad je odbije, korisnik dobija upozorenje, a Orkestar ne menja podešavanja Gatekeeper-a;
+   - preuzimanje preko `curl`-a ne dodaje `com.apple.quarantine`, pa macOS pri prvom otvaranju ne pita kao za fajl iz browser-a. Zato Orkestar sam pita `spctl`.
+5. **CLI:**
+   - `ditto -x -k` u privremeni folder;
+   - sadržaj foldera `<app>-cli-<v>-macos-universal/` (izvršni fajl i licence) postaje `~/.orkestar/bin/<app>/<v>/`;
+   - `~/.orkestar/bin/<app>/current` pokazuje na verziju u upotrebi (`ork apps status` je prikazuje), a starije verzije CLI-ja ostaju.
+6. **Vraćanje:**
+   - `ork rollback` vraća najnoviju sačuvanu verziju iz `stare-verzije`, a trenutna odlazi tamo;
+   - `current` za CLI se vraća na tu verziju ako je sačuvana.
+7. **Prava:** ništa ne ide preko `sudo`-a. Kad Orkestar nema prava za pisanje u folder, poruka predlaže `install_dir` u koji sme da piše (npr. `~/Applications`) ili ručnu instalaciju iz DMG-a.
+8. **Zapis:**
+   - svaka promena je red u `updates` (`started` → `ok`/`failed`) i zapis u `audit` (`install`, `update`, `install_cli`, `rollback`);
+   - red u `apps` se osvežava;
+   - posle uspešne promene brišu se preuzimanja drugih verzija te aplikacije (svako izdanje ima nekoliko stotina MB).
+- **Provereno 2026-10-12** sa pravim izdanjima (`docs/SMOKE.md`):
+  - `vectorcraft-cli` 0.9.0 je instaliran i `--version` radi;
+  - LightCraft 0.6.0 je instaliran iz pravog DMG-a u privremeni `install_dir`: `LightCraft.app` je u korenu DMG-a, a `spctl` kaže „accepted, source=Notarized Developer ID“;
+  - CLI zip sadrži izvršni fajl, `README.md` i licence.
+
 ## VectorCraft
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), verzija `0.9.0` (`vectorcraft/Cargo.toml:6-7`). Instaliran je `/Applications/VectorCraft.app` 0.9.0, ista verzija kao HEAD.

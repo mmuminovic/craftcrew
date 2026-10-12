@@ -49,7 +49,7 @@ pub fn fetch(curl: &Path, url: &str) -> Result<Value, ReleaseError> {
 }
 
 /// What a failed `curl` means, in Serbian (exit codes from `man curl`).
-fn curl_failure(code: Option<i32>, stderr: &str, url: &str) -> String {
+pub(crate) fn curl_failure(code: Option<i32>, stderr: &str, url: &str) -> String {
     let http = stderr.split("error: ").nth(1).and_then(|rest| rest.get(..3)).and_then(|c| c.parse::<u16>().ok());
     match (code, http) {
         (Some(22), Some(403 | 429)) => {

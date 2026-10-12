@@ -292,3 +292,70 @@ Iz keša, provereno 2026-10-12 13:14 UTC; `ork updates --refresh` proverava odma
 - **Drugi poziv:** odgovor je iz keša, bez upita.
 - **Ukupno upita prema GitHub-u ove sesije:** 12 od 60 dozvoljenih na sat (6 pri pregledu odgovora pre izrade i 6 ovde). Zaglavlje `x-ratelimit-remaining` je posle prvog upita pokazalo 59.
 - **Na kraju:** daemon je zaustavljen, a privremeni folder obrisan.
+
+## 2026-10-12 — `ork install-cli vectorcraft` i `ork install lightcraft` sa pravim izdanjima
+
+Okruženje:
+- pravi `HOME`, pa je VectorCraft 0.9.0 nađen u `/Applications`;
+- `ORKESTAR_HOME`/`ORKESTAR_WORKSPACE` u privremenom folderu, pa se ništa ne instalira u pravi `~/.orkestar`.
+
+### 1. `vectorcraft-cli` instalirane verzije
+
+```
+$ ork install-cli vectorcraft < /dev/null
+VectorCraft: preuzimam i proveravam izdanje…
+VectorCraft: vectorcraft-cli 0.9.0
+  Preuzeto i provereno prema SHA256SUMS.txt:
+    vectorcraft-cli-0.9.0-macos-universal.zip (69.8 MB, sha256 0e6fc38dd1ec432fb4a133ee1b1efe935d739f0fcb376b1925ee89473d55a61b)
+  Koraci:
+    1. Raspakovaću vectorcraft-cli 0.9.0 u <H>/bin/vectorcraft/0.9.0 i postaviti ga kao trenutni (<H>/bin/vectorcraft/current).
+greška: Nastaviti?
+potrebna je potvrda: pokrenite u terminalu ili dodajte --yes
+$ ork install-cli vectorcraft --yes
+…
+vectorcraft-cli 0.9.0 je instaliran
+  vectorcraft-cli: <H>/bin/vectorcraft/0.9.0/vectorcraft-cli („vectorcraft-cli 0.9.0“)
+$ <H>/bin/vectorcraft/current/vectorcraft-cli --version
+vectorcraft-cli 0.9.0
+$ ork apps status vectorcraft
+  verzija:  0.9.0
+  vectorcraft-cli: 0.9.0
+```
+
+- **Izdanje:** `releases/tags/v0.9.0`. SHA256 zip-a je isti kao u zvaničnom `SHA256SUMS.txt`.
+- **Šta je u `0.9.0/`:** `vectorcraft-cli` (potpis „valid on disk“, `TeamIdentifier=DJ6XS33FX8`), `README.md` i licence. `current` pokazuje na `0.9.0`.
+- **Zapis:** red u `updates` (`0.9.0`, `ok`) i zapis `install_cli` u `audit`.
+- **Prvi poziv** bez `--yes` je samo preuzeo i proverio zip. Drugi ga je uzeo iz keša (`cache/downloads/vectorcraft-0.9.0/`).
+
+### 2. Pravi DMG, ali ne u `/Applications`
+
+LightCraft nije instaliran na ovoj mašini. `app_dirs` i `install_dir` su postavljeni na privremeni
+folder `<S>/Apps`.
+
+```
+$ ork install lightcraft --yes
+LightCraft: preuzimam i proveravam izdanje…
+LightCraft: instalacija 0.6.0
+  Preuzeto i provereno prema SHA256SUMS.txt:
+    lightcraft-0.6.0-macos-universal.dmg (101.2 MB, sha256 73021243e351d7a5ea78f0c8aad7a7e9abba471b7be32e8fcd4d03e98078b50a)
+    lightcraft-cli-0.6.0-macos-universal.zip (97.4 MB, sha256 e87014d49d4dbf00851f5ff3005ecd0d5418ccd77af4f72aa750374e3f4803ce)
+  Koraci:
+    1. Kopiraću LightCraft 0.6.0 iz DMG-a u <S>/Apps/LightCraft.app.
+    2. Raspakovaću lightcraft-cli 0.6.0 u <H>/bin/lightcraft/0.6.0 i postaviti ga kao trenutni (<H>/bin/lightcraft/current).
+LightCraft 0.6.0 je instaliran: <S>/Apps/LightCraft.app
+  lightcraft-cli: <H>/bin/lightcraft/0.6.0/lightcraft-cli („lightcraft-cli 0.6.0“)
+$ spctl -a -vv <S>/Apps/LightCraft.app
+<S>/Apps/LightCraft.app: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: Learning Machines LLC (DJ6XS33FX8)
+```
+
+- **Instalirana aplikacija:** verzija u `Info.plist` je 0.6.0, a `ork apps status lightcraft` je vidi zajedno sa `lightcraft-cli: 0.6.0`.
+- **Upozorenja:** Gatekeeper je prihvatio aplikaciju, pa ih nije bilo.
+- **Disk-slika:** posle instalacije nije ostala nijedna montirana.
+- **Aplikacija nije pokretana.** Privremeni folderi su obrisani, a daemon je zaustavljen.
+
+### Šta nije provereno
+
+- **Ažuriranje i vraćanje prave aplikacije** u `/Applications`: na ovoj mašini su instalirane samo najnovije verzije, a korisnikove aplikacije se ne diraju. Ta putanja je pokrivena testovima sa pravim DMG-ovima i lažnim paketima: zatvaranje, `stare-verzije`, `keep_old_versions`, vraćanje i pogrešan SHA256.
+- **Pisanje u pravi `/Applications`:** proverava se tek pri pravom ažuriranju. Bez prava za pisanje Orkestar javlja grešku i ne koristi `sudo`; to pokriva test.
