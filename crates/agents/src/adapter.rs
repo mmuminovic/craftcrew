@@ -22,8 +22,13 @@ pub struct AgentRunOptions {
     pub resume_session_id: Option<String>,
     pub max_turns: Option<u32>,
     pub model: Option<String>,
-    /// The MCP configuration with the Orkestar hub as the only server.
+    /// The MCP configuration with the Orkestar hub as the only server (Claude: a file).
     pub mcp_config_path: Option<PathBuf>,
+    /// The Orkestar hub as an MCP server (Codex: `-c mcp_servers.orkestar…`).
+    pub mcp_hub: Option<McpHub>,
+    /// Orkestar's instructions as text, for a CLI without a system prompt file (Codex: at the
+    /// start of the prompt of a new session).
+    pub instructions: Option<String>,
     /// Use only that configuration, none of the user's own MCP servers (config `isolate_mcp`).
     pub isolate_mcp: bool,
     pub append_system_prompt_file: Option<PathBuf>,
@@ -48,12 +53,28 @@ impl AgentRunOptions {
             max_turns: None,
             model: None,
             mcp_config_path: None,
+            mcp_hub: None,
+            instructions: None,
             isolate_mcp: true,
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,
             extra_env: Vec::new(),
         }
+    }
+}
+
+/// The Orkestar MCP hub for one task: `<ork> mcp --task <id>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpHub {
+    /// The `ork` binary, absolute.
+    pub ork: PathBuf,
+    pub task_id: String,
+}
+
+impl McpHub {
+    pub fn args(&self) -> [String; 3] {
+        ["mcp".to_owned(), "--task".to_owned(), self.task_id.clone()]
     }
 }
 
@@ -73,14 +94,20 @@ pub trait AgentAdapter: Send + Sync {
     fn kind(&self) -> AgentKind;
     /// The command for `opts`. Pure: no I/O, the same options give the same command.
     fn build_command(&self, opts: &AgentRunOptions) -> CommandSpec;
-    /// A parser for one run's stdout.
-    fn new_parser(&self) -> Box<dyn LineParser>;
+    /// A parser for one run's stdout (`opts`: e.g. `max_turns` for a CLI without such a flag).
+    fn new_parser(&self, opts: &AgentRunOptions) -> Box<dyn LineParser>;
 }
 
 /// Turns the CLI's stdout, one line at a time, into events. A line it cannot use gives none
 /// (and goes to `log::debug!`).
 pub trait LineParser: Send {
     fn parse_line(&mut self, line: &str) -> Vec<AgentEvent>;
+
+    /// `Some(why)` once the run must be stopped (e.g. too many steps); the runner then stops the
+    /// process group as `AgentRun::cancel` does.
+    fn stop_reason(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// The adapter for `kind`.

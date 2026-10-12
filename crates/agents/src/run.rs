@@ -122,26 +122,8 @@ impl AgentRun {
         if self.cancelled.swap(true, Ordering::SeqCst) {
             return;
         }
-        let Some(group) = i32::try_from(self.pid).ok().and_then(Pid::from_raw) else { return };
         log::info!("{}: prekid (grupa {})", agent_name(self.agent), self.pid);
-        let escalate = move || {
-            for (signal, wait) in [(Signal::INT, timings.term_after), (Signal::TERM, timings.kill_after), (Signal::KILL, Duration::ZERO)] {
-                if rustix::process::kill_process_group(group, signal).is_err() {
-                    return; // the group is gone
-                }
-                let started = Instant::now();
-                while started.elapsed() < wait {
-                    if rustix::process::test_kill_process_group(group).is_err() {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-            }
-        };
-        if let Err(e) = std::thread::Builder::new().name("agent-cancel".into()).spawn(escalate) {
-            log::warn!("prekid: nit nije pokrenuta ({e}); šaljem SIGKILL odmah");
-            let _ = rustix::process::kill_process_group(group, Signal::KILL);
-        }
+        stop_group(self.pid, timings);
     }
 
     /// Wait for the run to end. Read [`Self::events`] first (or from another thread): they are
@@ -163,6 +145,30 @@ impl AgentRun {
     }
 }
 
+/// Stop the process group `pid` on a thread of its own: SIGINT, then SIGTERM and SIGKILL after
+/// `timings`, until the group is gone.
+fn stop_group(pid: u32, timings: CancelTimings) {
+    let Some(group) = i32::try_from(pid).ok().and_then(Pid::from_raw) else { return };
+    let escalate = move || {
+        for (signal, wait) in [(Signal::INT, timings.term_after), (Signal::TERM, timings.kill_after), (Signal::KILL, Duration::ZERO)] {
+            if rustix::process::kill_process_group(group, signal).is_err() {
+                return; // the group is gone
+            }
+            let started = Instant::now();
+            while started.elapsed() < wait {
+                if rustix::process::test_kill_process_group(group).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("agent-stop".into()).spawn(escalate) {
+        log::warn!("zaustavljanje: nit nije pokrenuta ({e}); šaljem SIGKILL odmah");
+        let _ = rustix::process::kill_process_group(group, Signal::KILL);
+    }
+}
+
 /// Start `adapter` with `opts`.
 pub fn run_adapter(adapter: &dyn AgentAdapter, opts: &AgentRunOptions) -> Result<AgentRun, RunError> {
     let agent = adapter.kind();
@@ -179,9 +185,9 @@ pub fn run_adapter(adapter: &dyn AgentAdapter, opts: &AgentRunOptions) -> Result
     let spawn = |name: &str, f: Box<dyn FnOnce() -> Summary + Send>| std::thread::Builder::new().name(name.into()).spawn(f);
     let stdout_thread = {
         let stdout = process.child.stdout.take();
-        let parser = adapter.new_parser();
+        let parser = adapter.new_parser(opts);
         let tx = tx.clone();
-        spawn("agent-stdout", Box::new(move || read_stdout(agent, stdout, parser, &tx)))
+        spawn("agent-stdout", Box::new(move || read_stdout(agent, pid, stdout, parser, &tx)))
     };
     let stderr_thread = {
         let stderr = process.child.stderr.take();
@@ -262,8 +268,9 @@ impl Summary {
     }
 }
 
-fn read_stdout(agent: AgentKind, stdout: Option<impl Read>, mut parser: Box<dyn LineParser>, tx: &Sender<AgentEvent>) -> Summary {
+fn read_stdout(agent: AgentKind, pid: u32, stdout: Option<impl Read>, mut parser: Box<dyn LineParser>, tx: &Sender<AgentEvent>) -> Summary {
     let mut summary = Summary::default();
+    let mut stopping = false;
     let Some(stdout) = stdout else { return summary };
     let mut reader = BufReader::new(stdout);
     let mut buf = Vec::new();
@@ -295,6 +302,11 @@ fn read_stdout(agent: AgentKind, stdout: Option<impl Read>, mut parser: Box<dyn 
             if let Some(extra) = extra {
                 let _ = tx.send(extra);
             }
+        }
+        if !stopping && let Some(why) = parser.stop_reason() {
+            stopping = true;
+            log::info!("{agent}: zaustavljam (grupa {pid}): {why}");
+            stop_group(pid, CancelTimings::default());
         }
     }
     summary

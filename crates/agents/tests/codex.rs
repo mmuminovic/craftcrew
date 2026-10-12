@@ -1,0 +1,222 @@
+//! The Codex adapter end to end with `fake-agent` as `codex`: fixtures through the runner, what
+//! the process gets, the step limit; and the installed `codex` accepting every combination of
+//! flags the adapter makes.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+use orkestar_agents::adapter::{AgentAdapter, AgentRunOptions, McpHub};
+use orkestar_agents::codex::CodexAdapter;
+use orkestar_agents::run::{AgentResult, run_adapter};
+use orkestar_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
+use orkestar_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
+use orkestar_testkit::{agent_fixture, fake_bin_dir};
+use serde_json::{Value, json};
+
+const THREAD: &str = "0199d1a2-7c3e-7f10-9b2a-5e8d4c6f1a20";
+
+struct Lab {
+    bins: tempfile::TempDir,
+    work: tempfile::TempDir,
+}
+
+impl Lab {
+    fn new() -> Self {
+        Self { bins: fake_bin_dir().unwrap(), work: tempfile::tempdir().unwrap() }
+    }
+
+    fn task_dir(&self) -> PathBuf {
+        let dir = self.work.path().join("Orkestar/zadaci/abc123");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn opts(&self, env: &[(&str, String)]) -> AgentRunOptions {
+        let mut o = AgentRunOptions::new(self.task_dir(), self.work.path().join("Orkestar"), "Napravi nov dokument", PermissionMode::Standard);
+        o.bin = Some(self.bins.path().join("codex"));
+        o.mcp_hub = Some(McpHub { ork: "/usr/local/bin/ork".into(), task_id: "abc123".into() });
+        o.instructions = Some("Ti si Orkestar agent.".into());
+        o.extra_env = env.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect();
+        o
+    }
+
+    fn run_with(&self, opts: &AgentRunOptions) -> (Vec<AgentEvent>, AgentResult) {
+        let run = run_adapter(&CodexAdapter, opts).unwrap();
+        let events = run.events.iter().collect();
+        (events, run.wait())
+    }
+
+    fn run(&self, env: &[(&str, String)]) -> (Vec<AgentEvent>, AgentResult) {
+        self.run_with(&self.opts(env))
+    }
+}
+
+fn fixture(name: &str) -> String {
+    agent_fixture(AgentKind::Codex, name).display().to_string()
+}
+
+#[test]
+fn success() {
+    let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("success"))]);
+    assert_eq!(
+        events,
+        [
+            AgentEvent::SessionStarted { session_id: THREAD.into() },
+            AgentEvent::Text { text: "OK".into() },
+            AgentEvent::Usage { input_tokens: Some(14_259), output_tokens: Some(5), turns: Some(1) },
+            AgentEvent::Done { ok: true, final_text: Some("OK".into()) },
+        ]
+    );
+    assert!(result.ok);
+    assert_eq!(result.session_id.as_deref(), Some(THREAD));
+}
+
+#[test]
+fn mcp_tools_and_a_screenshot() {
+    let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("mcp-tools"))]);
+    let execute = json!({"app": "vectorcraft", "command": "file.new", "params": {}});
+    let shot = "/Users/ana/Orkestar/zadaci/abc123/vectorcraft-20261012-144240.png";
+    assert_eq!(
+        events,
+        [
+            AgentEvent::SessionStarted { session_id: THREAD.into() },
+            AgentEvent::ToolCall { name: "mcp__orkestar__app_execute".into(), input: execute },
+            AgentEvent::ToolResult {
+                name: Some("mcp__orkestar__app_execute".into()),
+                ok: true,
+                summary: r#"{"ok":true,"result":{"document":"Untitled-1"}}"#.into()
+            },
+            AgentEvent::ToolCall { name: "mcp__orkestar__app_screenshot".into(), input: json!({"app": "vectorcraft"}) },
+            AgentEvent::ToolResult { name: Some("mcp__orkestar__app_screenshot".into()), ok: true, summary: format!(r#"{{"path":"{shot}"}}"#) },
+            AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: shot.into() },
+            AgentEvent::Text { text: "Napravio sam nov dokument i snimak ekrana.".into() },
+            AgentEvent::Usage { input_tokens: Some(31_877), output_tokens: Some(212), turns: Some(3) },
+            AgentEvent::Done { ok: true, final_text: Some("Napravio sam nov dokument i snimak ekrana.".into()) },
+        ]
+    );
+    assert!(result.ok);
+}
+
+#[test]
+fn error() {
+    let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("error")), ("FAKE_EXIT", "1".into())]);
+    let msg = "stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)";
+    assert_eq!(
+        events[1..],
+        [
+            AgentEvent::ToolCall {
+                name: "mcp__orkestar__app_execute".into(),
+                input: json!({"app": "vectorcraft", "command": "file.new", "params": {}})
+            },
+            AgentEvent::ToolResult {
+                name: Some("mcp__orkestar__app_execute".into()),
+                ok: false,
+                summary: "aplikacija VectorCraft ne radi sa kontrolnim kanalom".into()
+            },
+            AgentEvent::Error { message: msg.into() },
+            AgentEvent::Done { ok: false, final_text: Some(msg.into()) },
+        ]
+    );
+    assert!(!result.ok);
+    assert_eq!(result.limit, None);
+}
+
+#[test]
+fn limit() {
+    let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("limit")), ("FAKE_EXIT", "1".into())]);
+    let limits: Vec<&AgentEvent> = events.iter().filter(|e| matches!(e, AgentEvent::LimitReached { .. })).collect();
+    assert_eq!(limits.len(), 1, "{events:?}");
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Error { .. })), "{events:?}");
+    assert!(matches!(events.last(), Some(AgentEvent::Done { ok: false, .. })));
+    // "try again at Oct 14th, 2026 3:05 PM", in the Mac's own time zone.
+    assert!(result.limit.and_then(|l| l.resets_at_ms).is_some());
+}
+
+#[test]
+fn what_the_process_gets() {
+    let lab = Lab::new();
+    let out = lab.work.path().join("args.jsonl");
+    let mut env: Vec<(&str, String)> = vec![("FAKE_ARGS_OUT", out.display().to_string())];
+    for var in orkestar_agents::env::REMOVED_VARS {
+        env.push((var, "tajna".into()));
+    }
+    let opts = lab.opts(&env);
+    let (_, result) = lab.run_with(&opts);
+    assert!(result.ok);
+
+    let mut resumed = opts.clone();
+    resumed.resume_session_id = Some(THREAD.into());
+    let (_, result) = lab.run_with(&resumed);
+    assert!(result.ok);
+
+    let recorded: Vec<Value> = std::fs::read_to_string(&out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    for (r, o) in recorded.iter().zip([&opts, &resumed]) {
+        let present: Vec<&String> = r["api_vars"].as_object().unwrap().iter().filter(|(_, v)| **v == true).map(|(k, _)| k).collect();
+        assert!(present.is_empty(), "API promenljive su stigle do agenta: {present:?}");
+        let argv: Vec<String> = serde_json::from_value(r["argv"].clone()).unwrap();
+        assert_eq!(argv, CodexAdapter.build_command(o).args);
+        // A resumed run has no -C: the process itself starts in the task folder.
+        assert_eq!(Path::new(r["cwd"].as_str().unwrap()).canonicalize().unwrap(), lab.task_dir().canonicalize().unwrap());
+    }
+    assert_eq!(recorded[0]["stdin"], "Ti si Orkestar agent.\n\n---\n\nNapravi nov dokument");
+    assert_eq!(recorded[1]["stdin"], "Napravi nov dokument");
+    let resumed_argv = recorded[1]["argv"].as_array().unwrap();
+    assert_eq!(resumed_argv.get(2..5), Some(&[json!("exec"), json!("resume"), json!(THREAD)][..]));
+    assert!(resumed_argv.contains(&json!(r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#)));
+}
+
+#[test]
+fn too_many_steps_stop_the_process() {
+    let lab = Lab::new();
+    let mut opts = lab.opts(&[("FAKE_FIXTURE", fixture("mcp-tools")), ("FAKE_DELAY_MS", "150".into())]);
+    opts.max_turns = Some(1);
+    let (events, result) = lab.run_with(&opts);
+    assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some("Prekoračen je najveći broj koraka (1)".into()) }));
+    // The second finished step went over the limit: nothing after it (no final message, no usage).
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::Text { .. } | AgentEvent::Usage { .. })), "{events:?}");
+    assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::ToolResult { .. })).count(), 2, "{events:?}");
+    assert!(!result.ok);
+    assert!(result.signal.is_some() || result.exit_code != Some(0), "{result:?}");
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+/// Every combination the adapter makes (4 modes × new/resumed, model, output schema) passes the
+/// installed `codex`'s argument parser: with an empty prompt it stops at "No prompt provided",
+/// before asking the model.
+#[test]
+fn the_installed_codex_accepts_every_combination() {
+    let Some(codex) = on_path("codex") else {
+        eprintln!("codex nije na PATH-u: test preskočen");
+        return;
+    };
+    let lab = Lab::new();
+    let schema = lab.work.path().join("schema.json");
+    std::fs::write(&schema, r#"{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}"#).unwrap();
+    std::fs::create_dir_all(lab.work.path().join("Orkestar/razmena")).unwrap();
+    for mode in PermissionMode::ALL {
+        for resume in [false, true] {
+            let mut opts = lab.opts(&[]);
+            opts.bin = None;
+            opts.permission = *mode;
+            opts.model = Some("gpt-5.5-codex".into());
+            opts.output_schema = Some(schema.clone());
+            opts.resume_session_id = resume.then(|| "00000000-0000-7000-8000-000000000000".into());
+            let args = CodexAdapter.build_command(&opts).args;
+            let extra_env = path_with_bin_dir(&codex).into_iter().collect();
+            let mut p =
+                spawn_agent_process(&codex, &args, SpawnOptions { cwd: Some(lab.task_dir()), stdin: AgentStdin::Bytes(Vec::new()), extra_env })
+                    .unwrap();
+            let mut out = String::new();
+            p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+            p.child.stderr.take().unwrap().read_to_string(&mut out).unwrap();
+            p.child.wait().unwrap();
+            assert!(out.contains("No prompt provided via stdin."), "{mode} resume={resume}: {args:?}\n{out}");
+        }
+    }
+}

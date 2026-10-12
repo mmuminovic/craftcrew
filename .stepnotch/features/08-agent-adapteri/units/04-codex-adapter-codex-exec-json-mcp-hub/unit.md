@@ -4,10 +4,10 @@ id: 8b9318ee-e723-4f04-b81a-35e2f84c4295
 slug: codex-adapter-codex-exec-json-mcp-hub
 title: 'Codex adapter (codex exec --json, MCP hub)'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 2dac2b7fc3db7b7a63125d0dcba8129caf894531
+git_base: 2dac2b7fc3db7b7a63125d0dcba8129caf894531
 acceptance:
   - >-
     argv: `exec --json -C <folder zadatka> --add-dir ~/Orkestar/razmena` +

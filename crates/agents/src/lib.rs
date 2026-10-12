@@ -27,7 +27,7 @@ pub mod permissions;
 pub mod run;
 pub mod spawn;
 
-pub use adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser, get_adapter};
+pub use adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser, McpHub, get_adapter};
 pub use auth::{assert_subscription, check_claude_auth, check_codex_auth};
 pub use env::build_agent_env;
 pub use limits::{LimitInfo, LimitTracker, detect_limit};

@@ -45,7 +45,7 @@ impl AgentAdapter for ScriptAdapter {
         CommandSpec { bin: self.bin.clone(), args: vec!["--json".into()], stdin: Some(opts.prompt.clone()) }
     }
 
-    fn new_parser(&self) -> Box<dyn LineParser> {
+    fn new_parser(&self, _opts: &AgentRunOptions) -> Box<dyn LineParser> {
         Box::new(JsonParser { lines: Arc::clone(&self.lines) })
     }
 }

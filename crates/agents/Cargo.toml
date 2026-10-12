@@ -18,5 +18,6 @@ thiserror = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
+toml = { workspace = true }
 orkestar-testkit = { workspace = true }
 tempfile = { workspace = true }

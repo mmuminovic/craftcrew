@@ -82,7 +82,7 @@ impl AgentAdapter for ClaudeAdapter {
         CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(opts.prompt.clone()) }
     }
 
-    fn new_parser(&self) -> Box<dyn LineParser> {
+    fn new_parser(&self, _opts: &AgentRunOptions) -> Box<dyn LineParser> {
         Box::new(ClaudeParser::default())
     }
 }

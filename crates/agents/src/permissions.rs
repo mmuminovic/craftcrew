@@ -4,7 +4,7 @@
 //! |---|---|---|---|
 //! | `read` | `--permission-mode plan` | `--sandbox read-only` | `-c sandbox_mode="read-only"` |
 //! | `standard` | `--permission-mode acceptEdits --permission-prompts none --allowedTools Read Glob Grep Edit(//<ws>/**) Write(//<ws>/**) mcp__orkestar` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
-//! | `auto` | `--permission-mode auto` | `--sandbox workspace-write --approve-for-me` | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
+//! | `auto` | `--permission-mode auto` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` |
 //!
 //! Agents in Orkestar drive the apps through MCP tools rather than code, so the standard mode
@@ -51,13 +51,10 @@ pub fn permission_args(agent: AgentKind, mode: PermissionMode, opts: &Permission
             }
             args
         }
-        AgentKind::Codex => {
-            let mut args = vec!["--sandbox".into(), codex_sandbox(mode).into()];
-            if mode == PermissionMode::Auto {
-                args.push("--approve-for-me".into());
-            }
-            args
-        }
+        // `--approve-for-me` brings the workspace-write sandbox itself and refuses `--sandbox`
+        // beside it ("cannot be used with", codex-cli 0.162.1).
+        AgentKind::Codex if mode == PermissionMode::Auto => vec!["--approve-for-me".into()],
+        AgentKind::Codex => vec!["--sandbox".into(), codex_sandbox(mode).into()],
     }
 }
 
@@ -139,7 +136,7 @@ mod tests {
             (Codex, Read, true, &["-c", "sandbox_mode=\"read-only\""]),
             (Codex, Standard, false, &["--sandbox", "workspace-write"]),
             (Codex, Standard, true, &["-c", "sandbox_mode=\"workspace-write\""]),
-            (Codex, Auto, false, &["--sandbox", "workspace-write", "--approve-for-me"]),
+            (Codex, Auto, false, &["--approve-for-me"]),
             (Codex, Auto, true, &["-c", "sandbox_mode=\"workspace-write\"", "-c", "approvals_reviewer=\"auto_review\""]),
             (Codex, Dangerous, false, &["--dangerously-bypass-approvals-and-sandbox"]),
             (Codex, Dangerous, true, &["--dangerously-bypass-approvals-and-sandbox"]),

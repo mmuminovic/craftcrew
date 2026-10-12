@@ -1,15 +1,49 @@
-//! Codex: `codex exec --json -` (the prompt on stdin), `codex exec resume <id> --json -`.
+//! Codex: `codex exec --json`, the prompt on stdin (`-`).
 //!
-//! The skeleton the runner needs: the base command and the permission flags (after `exec` /
-//! `exec resume <id>`). The other options and parsing `--json` come with the Codex adapter.
-//! `forced_login_method="chatgpt"` is added by `spawn_agent_process` itself.
+//! ```text
+//! codex -c forced_login_method="chatgpt" exec --json --skip-git-repo-check -C <task folder>
+//!       --add-dir ~/Orkestar/razmena [--add-dir …] <mode flags>
+//!       -c mcp_servers.orkestar.command="<ork>" -c mcp_servers.orkestar.args=["mcp","--task","<id>"]
+//!       [-m <model>] [--output-schema <file>] -
+//! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
+//!       <-c sandbox_mode=… | dangerous flag> <the same -c mcp_servers…> [-m <model>] [--output-schema <file>] -
+//! ```
+//!
+//! - The MCP hub is given with `-c`, so the user's `~/.codex/config.toml` stays untouched. Checked
+//!   on codex-cli 0.162.1: `codex -c 'mcp_servers.orkestar.command="/usr/local/bin/ork"' -c
+//!   'mcp_servers.orkestar.args=["mcp","--task","abc123"]' mcp list` lists `orkestar
+//!   /usr/local/bin/ork mcp --task abc123 enabled` (and `mcp get orkestar` the same), so no
+//!   temporary `CODEX_HOME` is needed. The values are TOML; a path is written as a JSON string,
+//!   which is also a valid TOML basic string.
+//! - Unlike Claude there is no "only these servers": `-c mcp_servers={…}` is merged into the
+//!   user's table, not put in its place. A user's own server can be turned off with `-c
+//!   mcp_servers.<name>.enabled=false` (checked with `mcp list`: `disabled`), or the whole user
+//!   config left out with `--ignore-user-config`; neither is done here (see `isolate_mcp`).
+//! - `exec resume` has no `-C` or `--add-dir`: a resumed run gets the task folder as the process's
+//!   working directory (the runner always starts it there) and keeps the session's folders.
+//! - `--skip-git-repo-check`: the task folder is not a git repository, and Codex refuses to run
+//!   in one that is not without it.
+//! - Orkestar's instructions go at the start of the prompt of a new session (Codex has no system
+//!   prompt file); a resumed session already has them.
+//! - Codex has no `--max-turns`: the parser counts the finished items (all but reasoning) and asks
+//!   the runner to stop the process when there are more than `max_turns`.
+//!
+//! Parser: `thread.started` → `SessionStarted`; `agent_message` → `Text`; `mcp_tool_call` →
+//! `ToolCall` / `ToolResult` (+ `Screenshot` for the hub's `app_screenshot`); `turn.completed`
+//! → `Usage` + `Done` with the last message; `error` / `turn.failed` → `LimitReached` when it is
+//! the usage limit ([`detect_limit`]), `Error` otherwise, and `turn.failed` → `Done { ok: false }`.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
-use orkestar_proto::AgentKind;
+use orkestar_proto::{AgentEvent, AgentKind, CraftApp};
+use serde_json::Value;
 
-use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser, LogOnlyParser};
+use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
+use crate::claude::{EXCHANGE_DIR, SCREENSHOT_TOOL, summarize};
+use crate::limits::detect_limit;
 use crate::permissions::{PermissionArgsOpts, permission_args};
+use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CodexAdapter;
@@ -20,17 +54,307 @@ impl AgentAdapter for CodexAdapter {
     }
 
     fn build_command(&self, opts: &AgentRunOptions) -> CommandSpec {
-        let mut args = vec!["exec".to_owned()];
-        if let Some(id) = &opts.resume_session_id {
-            args.extend(["resume".to_owned(), id.clone()]);
-        }
+        let mut args: Vec<String> = CODEX_FORCE_CHATGPT_ARGS.iter().map(|a| (*a).to_owned()).collect();
+        args.push("exec".to_owned());
         let is_resume = opts.resume_session_id.is_some();
+        if let Some(thread) = &opts.resume_session_id {
+            args.extend(["resume".to_owned(), thread.clone()]);
+        }
+        args.extend(["--json".to_owned(), "--skip-git-repo-check".to_owned()]);
+        if !is_resume {
+            args.extend(["-C".to_owned(), opts.cwd.display().to_string()]);
+            for dir in std::iter::once(opts.workspace_dir.join(EXCHANGE_DIR)).chain(opts.extra_dirs.iter().cloned()) {
+                args.extend(["--add-dir".to_owned(), dir.display().to_string()]);
+            }
+        }
         args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
-        args.extend(["--json".to_owned(), "-".to_owned()]);
-        CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("codex")), args, stdin: Some(opts.prompt.clone()) }
+        if let Some(hub) = &opts.mcp_hub {
+            args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.command={}", toml_string(&hub.ork.display().to_string()))]);
+            let list: Vec<String> = hub.args().iter().map(|a| toml_string(a)).collect();
+            args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.args=[{}]", list.join(","))]);
+        }
+        if let Some(model) = &opts.model {
+            args.extend(["-m".to_owned(), model.clone()]);
+        }
+        if let Some(schema) = &opts.output_schema {
+            args.extend(["--output-schema".to_owned(), schema.display().to_string()]);
+        }
+        args.push("-".to_owned());
+        let prompt = match (&opts.instructions, is_resume) {
+            (Some(instructions), false) => format!("{}\n\n---\n\n{}", instructions.trim_end(), opts.prompt),
+            _ => opts.prompt.clone(),
+        };
+        CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("codex")), args, stdin: Some(prompt) }
     }
 
-    fn new_parser(&self) -> Box<dyn LineParser> {
-        Box::new(LogOnlyParser { agent: Some(AgentKind::Codex) })
+    fn new_parser(&self, opts: &AgentRunOptions) -> Box<dyn LineParser> {
+        Box::new(CodexParser::new(opts.max_turns))
+    }
+}
+
+/// A TOML basic string: a JSON string is one (`"`, `\\`, `\n`, `\uXXXX` escapes).
+fn toml_string(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s.replace(['"', '\\'], "")))
+}
+
+/// `codex exec --json` → events.
+#[derive(Debug, Default)]
+pub struct CodexParser {
+    max_turns: Option<u32>,
+    /// Finished items that count as steps.
+    steps: u32,
+    started: HashSet<String>,
+    last_message: Option<String>,
+    last_error: Option<String>,
+    turns: u32,
+    stop: Option<String>,
+}
+
+impl CodexParser {
+    pub fn new(max_turns: Option<u32>) -> Self {
+        Self { max_turns, ..Self::default() }
+    }
+
+    fn tool_name(item: &Value) -> String {
+        format!("mcp__{}__{}", item["server"].as_str().unwrap_or("?"), item["tool"].as_str().unwrap_or("?"))
+    }
+
+    fn item_started(&mut self, item: &Value) -> Vec<AgentEvent> {
+        if item["type"] != "mcp_tool_call" {
+            return Vec::new();
+        }
+        if let Some(id) = item["id"].as_str() {
+            self.started.insert(id.to_owned());
+        }
+        vec![AgentEvent::ToolCall { name: Self::tool_name(item), input: item["arguments"].clone() }]
+    }
+
+    fn item_completed(&mut self, item: &Value) -> Vec<AgentEvent> {
+        let kind = item["type"].as_str().unwrap_or_default();
+        if kind != "reasoning" {
+            self.steps += 1;
+        }
+        let mut events = match kind {
+            "agent_message" => match item["text"].as_str().filter(|t| !t.trim().is_empty()) {
+                Some(text) => {
+                    self.last_message = Some(text.to_owned());
+                    vec![AgentEvent::Text { text: text.to_owned() }]
+                }
+                None => Vec::new(),
+            },
+            "mcp_tool_call" => {
+                let mut events = Vec::new();
+                let id = item["id"].as_str().unwrap_or_default();
+                if !self.started.remove(id) {
+                    events.push(AgentEvent::ToolCall { name: Self::tool_name(item), input: item["arguments"].clone() });
+                }
+                let ok = item["status"] == "completed" && item["error"].is_null();
+                let text = if ok { result_text(&item["result"]) } else { item["error"]["message"].as_str().unwrap_or("greška").to_owned() };
+                events.push(AgentEvent::ToolResult { name: Some(Self::tool_name(item)), ok, summary: summarize(&text) });
+                if ok && item["tool"] == SCREENSHOT_TOOL {
+                    events.extend(screenshot(&item["arguments"], &text));
+                }
+                events
+            }
+            _ => Vec::new(),
+        };
+        if let Some(max) = self.max_turns
+            && self.steps > max
+            && self.stop.is_none()
+        {
+            let why = format!("Prekoračen je najveći broj koraka ({max})");
+            self.stop = Some(why.clone());
+            events.push(AgentEvent::Done { ok: false, final_text: Some(why) });
+        }
+        events
+    }
+
+    /// An `error` or `turn.failed` message: the usage limit, or an error (each message once).
+    fn failure(&mut self, message: &str) -> Vec<AgentEvent> {
+        if self.last_error.as_deref() == Some(message) {
+            return Vec::new();
+        }
+        self.last_error = Some(message.to_owned());
+        match detect_limit(AgentKind::Codex, message) {
+            Some(limit) => vec![limit.event()],
+            None => vec![AgentEvent::Error { message: message.to_owned() }],
+        }
+    }
+}
+
+impl LineParser for CodexParser {
+    fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
+        // Stopped for too many steps: what follows is the process going down.
+        if self.stop.is_some() {
+            return Vec::new();
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            log::debug!("codex: nije JSON: {line}");
+            return Vec::new();
+        };
+        match v["type"].as_str() {
+            Some("thread.started") => {
+                v["thread_id"].as_str().map(|id| AgentEvent::SessionStarted { session_id: id.to_owned() }).into_iter().collect()
+            }
+            Some("item.started") => self.item_started(&v["item"]),
+            Some("item.completed") => self.item_completed(&v["item"]),
+            Some("turn.completed") => {
+                self.turns += 1;
+                let usage = &v["usage"];
+                vec![
+                    AgentEvent::Usage {
+                        input_tokens: usage["input_tokens"].as_u64(),
+                        output_tokens: usage["output_tokens"].as_u64(),
+                        turns: Some(self.steps.max(self.turns)),
+                    },
+                    AgentEvent::Done { ok: true, final_text: self.last_message.clone() },
+                ]
+            }
+            Some("error") => self.failure(v["message"].as_str().unwrap_or("greška")),
+            Some("turn.failed") => {
+                let message = v["error"]["message"].as_str().unwrap_or("Codex nije završio zadatak").to_owned();
+                let mut events = self.failure(&message);
+                events.push(AgentEvent::Done { ok: false, final_text: Some(message) });
+                events
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn stop_reason(&self) -> Option<&str> {
+        self.stop.as_deref()
+    }
+}
+
+/// The text of an MCP result: its text items (`[slika]` for an image).
+fn result_text(result: &Value) -> String {
+    let Some(content) = result["content"].as_array() else { return String::new() };
+    content
+        .iter()
+        .map(|c| match c["type"].as_str() {
+            Some("text") => c["text"].as_str().unwrap_or_default().to_owned(),
+            Some("image") => "[slika]".to_owned(),
+            _ => String::new(),
+        })
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn screenshot(arguments: &Value, result: &str) -> Option<AgentEvent> {
+    let app: CraftApp = arguments["app"].as_str()?.parse().ok()?;
+    let parsed: Value = serde_json::from_str(result).ok()?;
+    Some(AgentEvent::Screenshot { app, path: parsed["path"].as_str()?.to_owned() })
+}
+
+#[cfg(test)]
+mod tests {
+    use orkestar_proto::PermissionMode;
+
+    use super::*;
+    use crate::adapter::McpHub;
+
+    fn opts() -> AgentRunOptions {
+        let mut o = AgentRunOptions::new("/Users/ana/Orkestar/zadaci/abc123", "/Users/ana/Orkestar", "Nacrtaj logo", PermissionMode::Standard);
+        o.mcp_hub = Some(McpHub { ork: "/Applications/Orkestar.app/Contents/MacOS/ork".into(), task_id: "abc123".into() });
+        o.instructions = Some("Ti si Orkestar agent. Radi samo kroz alate aplikacija.\n".into());
+        o
+    }
+
+    fn strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_new_session() {
+        let spec = CodexAdapter.build_command(&opts());
+        assert_eq!(spec.bin, PathBuf::from("codex"));
+        assert_eq!(
+            spec.args,
+            strings(&[
+                "-c",
+                "forced_login_method=\"chatgpt\"",
+                "exec",
+                "--json",
+                "--skip-git-repo-check",
+                "-C",
+                "/Users/ana/Orkestar/zadaci/abc123",
+                "--add-dir",
+                "/Users/ana/Orkestar/razmena",
+                "--sandbox",
+                "workspace-write",
+                "-c",
+                r#"mcp_servers.orkestar.command="/Applications/Orkestar.app/Contents/MacOS/ork""#,
+                "-c",
+                r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#,
+                "-",
+            ])
+        );
+        // Orkestar's instructions first, then the user's prompt.
+        assert_eq!(spec.stdin.as_deref(), Some("Ti si Orkestar agent. Radi samo kroz alate aplikacija.\n\n---\n\nNacrtaj logo"));
+    }
+
+    #[test]
+    fn a_resumed_session() {
+        let mut o = opts();
+        o.resume_session_id = Some("0199d1a2-7c3e-7f10-9b2a-5e8d4c6f1a20".into());
+        o.model = Some("gpt-5.5-codex".into());
+        let spec = CodexAdapter.build_command(&o);
+        assert_eq!(
+            spec.args,
+            strings(&[
+                "-c",
+                "forced_login_method=\"chatgpt\"",
+                "exec",
+                "resume",
+                "0199d1a2-7c3e-7f10-9b2a-5e8d4c6f1a20",
+                "--json",
+                "--skip-git-repo-check",
+                "-c",
+                "sandbox_mode=\"workspace-write\"",
+                "-c",
+                r#"mcp_servers.orkestar.command="/Applications/Orkestar.app/Contents/MacOS/ork""#,
+                "-c",
+                r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#,
+                "-m",
+                "gpt-5.5-codex",
+                "-",
+            ])
+        );
+        assert_eq!(spec.stdin.as_deref(), Some("Nacrtaj logo"), "the session keeps the instructions");
+        o.permission = PermissionMode::Dangerous;
+        assert!(CodexAdapter.build_command(&o).args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
+    }
+
+    #[test]
+    fn paths_are_toml_strings() {
+        assert_eq!(toml_string(r#"/Volumes/Moj "disk"/ork"#), r#""/Volumes/Moj \"disk\"/ork""#);
+        let v: toml::Table = toml::from_str(&format!("v = {}", toml_string(r#"C:\a "b""#))).unwrap();
+        assert_eq!(v["v"].as_str(), Some(r#"C:\a "b""#));
+    }
+
+    #[test]
+    fn errors_once_and_limits() {
+        let mut p = CodexParser::new(None);
+        assert!(matches!(p.parse_line(r#"{"type":"error","message":"Reconnecting... 1/5"}"#)[..], [AgentEvent::Error { .. }]));
+        let failed = p.parse_line(r#"{"type":"turn.failed","error":{"message":"Reconnecting... 1/5"}}"#);
+        assert_eq!(failed, [AgentEvent::Done { ok: false, final_text: Some("Reconnecting... 1/5".into()) }]);
+        let mut p = CodexParser::new(None);
+        let limit = p.parse_line(r#"{"type":"error","message":"You've hit your usage limit. Upgrade to Plus, or try again in 2 hours."}"#);
+        assert!(matches!(limit[..], [AgentEvent::LimitReached { resets_at_ms: Some(_), .. }]), "{limit:?}");
+        assert!(p.parse_line("nije json").is_empty());
+        assert!(p.parse_line(r#"{"type":"item.completed","item":{"type":"reasoning","text":"x"}}"#).is_empty());
+    }
+
+    #[test]
+    fn too_many_steps_stop_the_run() {
+        let mut p = CodexParser::new(Some(1));
+        let msg = |i: u32| format!(r#"{{"type":"item.completed","item":{{"id":"item_{i}","type":"agent_message","text":"korak {i}"}}}}"#);
+        assert_eq!(p.parse_line(&msg(0)).len(), 1);
+        assert_eq!(p.stop_reason(), None);
+        let over = p.parse_line(&msg(1));
+        assert_eq!(over.last(), Some(&AgentEvent::Done { ok: false, final_text: Some("Prekoračen je najveći broj koraka (1)".into()) }));
+        assert_eq!(p.stop_reason(), Some("Prekoračen je najveći broj koraka (1)"));
+        assert!(p.parse_line(&msg(2)).is_empty(), "nothing after the stop");
     }
 }
