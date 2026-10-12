@@ -1,0 +1,339 @@
+//! The control channel: TCP on 127.0.0.1, one JSON object per line each way
+//! (`docs/APLIKACIJE.md` › Zajednički protokol).
+
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use orkestar_proto::CraftApp;
+use serde_json::{Value, json};
+
+use super::{MAX_CONNECTIONS, Profile, fixture_commands};
+use crate::png::{base64, tiny_png};
+
+/// Size of `ui.screenshot` PNGs.
+pub const SCREENSHOT_SIZE: (u32, u32) = (8, 6);
+
+pub struct Config {
+    pub profile: Profile,
+    pub port: Option<u16>,
+    pub token: Option<String>,
+    pub version: String,
+    pub idle: Option<Duration>,
+    pub log: Option<PathBuf>,
+    pub args: Vec<String>,
+}
+
+/// The in-memory "document": what the app was asked to do.
+#[derive(Debug, Default)]
+struct Document {
+    path: Option<String>,
+    dirty: bool,
+    commands: Vec<Value>,
+    ui_events: Vec<Value>,
+    screenshots: u64,
+}
+
+struct Shared {
+    config: Config,
+    commands: Vec<Value>,
+    doc: Mutex<Document>,
+    log: Option<Mutex<File>>,
+    active: AtomicUsize,
+    next_conn: AtomicU64,
+}
+
+impl Shared {
+    fn app(&self) -> CraftApp {
+        self.config.profile.app
+    }
+
+    fn doc(&self) -> std::sync::MutexGuard<'_, Document> {
+        self.doc.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One JSONL entry per request line received.
+    fn log(&self, conn: u64, entry: Value) {
+        let Some(log) = &self.log else { return };
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        let mut line = json!({ "ts_ms": ts, "conn": conn });
+        if let (Some(obj), Value::Object(extra)) = (line.as_object_mut(), entry) {
+            obj.extend(extra);
+        }
+        let mut file = log.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// Serve until the process is killed (or `app.quit`). Without a port there is no channel, but
+/// the "app" keeps running, as the real ones do.
+pub fn run(config: Config) -> Result<(), String> {
+    let app = config.profile.app;
+    let log = match &config.log {
+        Some(path) => Some(Mutex::new(
+            OpenOptions::new().create(true).append(true).open(path).map_err(|e| format!("ne mogu da otvorim {}: {e}", path.display()))?,
+        )),
+        None => None,
+    };
+    let Some(port) = config.port else {
+        park();
+    };
+    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(l) => l,
+        Err(e) => {
+            // The real apps keep running without the channel and only say so on stderr.
+            eprintln!("{app}: control server failed to bind 127.0.0.1:{port}: {e}");
+            park();
+        }
+    };
+    let actual = listener.local_addr().map_err(|e| e.to_string())?.port();
+    eprintln!("{app}: control server listening on 127.0.0.1:{actual}");
+    let shared = Arc::new(Shared {
+        commands: fixture_commands(app),
+        config,
+        doc: Mutex::new(Document::default()),
+        log,
+        active: AtomicUsize::new(0),
+        next_conn: AtomicU64::new(1),
+    });
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        if shared.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            shared.active.fetch_sub(1, Ordering::SeqCst);
+            let reply = if app == CraftApp::PhotoCraft {
+                json!({"id": null, "ok": false, "error": "connection limit reached"})
+            } else {
+                json!({"ok": false, "error": "too many control connections"})
+            };
+            let _ = writeln!(stream, "{reply}");
+            continue;
+        }
+        let shared = Arc::clone(&shared);
+        std::thread::spawn(move || {
+            let conn = shared.next_conn.fetch_add(1, Ordering::SeqCst);
+            let _ = serve_connection(&shared, conn, stream);
+            shared.active.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+    Ok(())
+}
+
+fn park() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
+enum Line {
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    /// Not a request: what is wrong with it.
+    Bad(String),
+}
+
+fn classify(text: &str) -> Line {
+    let value: Value = match serde_json::from_str(text) {
+        Ok(v) => v,
+        Err(e) => return Line::Bad(format!("request is not JSON: {e}")),
+    };
+    let Some(obj) = value.as_object() else {
+        return Line::Bad("request is not a JSON object".into());
+    };
+    let Some(method) = obj.get("method").and_then(Value::as_str) else {
+        return Line::Bad("request has no string `method`".into());
+    };
+    Line::Request {
+        id: obj.get("id").cloned().unwrap_or(Value::Null),
+        method: method.to_owned(),
+        params: obj.get("params").cloned().unwrap_or_else(|| json!({})),
+    }
+}
+
+fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::Result<()> {
+    let profile = shared.config.profile;
+    stream.set_read_timeout(shared.config.idle)?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut out = stream;
+    let mut send = |reply: Value| -> std::io::Result<()> { writeln!(out, "{reply}") };
+    let mut authenticated = shared.config.token.is_none();
+    // With the newline counted or not, the most bytes a valid line can take.
+    let max_total = if profile.max_line_includes_newline { profile.max_line } else { profile.max_line + 1 };
+    let max_content = if profile.max_line_includes_newline { profile.max_line - 1 } else { profile.max_line };
+    let photocraft = profile.app == CraftApp::PhotoCraft;
+    loop {
+        let mut buf = Vec::new();
+        match (&mut reader).take(max_total as u64 + 1).read_until(b'\n', &mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            // Idle for too long: closed without a word, as PhotoCraft does.
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Ok(()),
+            Err(e) => return Err(e),
+        }
+        let content = buf.strip_suffix(b"\n").unwrap_or(&buf);
+        let content = content.strip_suffix(b"\r").unwrap_or(content);
+        if buf.len() > max_total || content.len() > max_content {
+            shared.log(conn, json!({"invalid": format!("<{} bytes>", buf.len()), "error": "line too long"}));
+            return send(if photocraft {
+                json!({"id": null, "ok": false, "error": format!("request exceeds {} bytes", profile.max_line)})
+            } else {
+                json!({"ok": false, "error": format!("request line longer than {} bytes; closing the connection", profile.max_line)})
+            });
+        }
+        let Ok(text) = std::str::from_utf8(content) else {
+            shared.log(conn, json!({"invalid": String::from_utf8_lossy(content).chars().take(200).collect::<String>(), "error": "not UTF-8"}));
+            return send(if photocraft {
+                json!({"id": null, "ok": false, "error": "request is not valid UTF-8"})
+            } else {
+                json!({"ok": false, "error": "request is not valid UTF-8; closing the connection"})
+            });
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let (id, method, params) = match classify(text) {
+            Line::Request { id, method, params } => (id, method, params),
+            Line::Bad(reason) => {
+                shared.log(conn, json!({"invalid": text.chars().take(200).collect::<String>(), "error": reason}));
+                if profile.bad_json_keeps_open {
+                    send(json!({"id": null, "ok": false, "error": format!("bad JSON: {reason}")}))?;
+                    continue;
+                }
+                return send(json!({"ok": false, "error": format!("{reason}; closing the connection")}));
+            }
+        };
+        shared.log(conn, json!({"request": {"id": id, "method": method, "params": params}}));
+        if !authenticated {
+            let given = params.get("token").and_then(Value::as_str).map(str::to_ascii_lowercase);
+            if method == "auth" && given.is_some() && given.as_deref() == shared.config.token.as_deref() {
+                authenticated = true;
+                send(json!({"id": id, "ok": true, "result": {"authenticated": true}}))?;
+                continue;
+            }
+            return send(json!({"id": id, "ok": false, "error": "authentication required"}));
+        }
+        if method == "app.quit" {
+            send(json!({"id": id, "ok": true, "result": null}))?;
+            std::process::exit(0);
+        }
+        let reply = match dispatch(shared, &method, &params) {
+            Ok(result) => json!({"id": id, "ok": true, "result": result}),
+            Err(error) => json!({"id": id, "ok": false, "error": error}),
+        };
+        send(reply)?;
+    }
+}
+
+fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, String> {
+    match method {
+        "auth" => Ok(json!({"authenticated": true})),
+        "engine.commands" => {
+            let filter = params.get("filter").and_then(Value::as_str).unwrap_or("");
+            let enabled_only = params.get("enabledOnly").and_then(Value::as_bool).unwrap_or(false);
+            Ok(Value::Array(
+                shared
+                    .commands
+                    .iter()
+                    .filter(|c| c["id"].as_str().is_some_and(|id| id.contains(filter)))
+                    .filter(|c| !enabled_only || c["enabled"].as_bool().unwrap_or(false))
+                    .cloned()
+                    .collect(),
+            ))
+        }
+        "engine.execute" | "ui.menu.invoke" | "command" => {
+            let command = params.get("command").or_else(|| params.get("id")).and_then(Value::as_str).ok_or("missing `command`")?;
+            let command_params = params.get("params").cloned().unwrap_or_else(|| json!({}));
+            execute(shared, command, &command_params)
+        }
+        "ui.inspect" => Ok(inspect(shared)),
+        "ui.screenshot" => screenshot(shared, params),
+        "ui.click" | "ui.move" | "ui.key" | "ui.type" | "ui.text" => {
+            shared.doc().ui_events.push(json!({"method": method, "params": params}));
+            Ok(Value::Null)
+        }
+        other => Err(format!("unknown method `{other}`")),
+    }
+}
+
+/// Run a command from the fixture. Open/save/export-like commands move or write the document;
+/// everything else just marks it changed.
+fn execute(shared: &Shared, command: &str, params: &Value) -> Result<Value, String> {
+    if !shared.commands.iter().any(|c| c["id"].as_str() == Some(command)) {
+        return Err(format!("unknown command `{command}`"));
+    }
+    let path = params.get("path").and_then(Value::as_str).map(str::to_owned);
+    let lower = command.to_ascii_lowercase();
+    let writes = ["save", "export", "render"].iter().any(|w| lower.contains(w));
+    let mut written = None;
+    if let (true, Some(path)) = (writes, &path) {
+        let bytes = if path.to_ascii_lowercase().ends_with(".png") {
+            tiny_png(SCREENSHOT_SIZE.0, SCREENSHOT_SIZE.1, [0, 120, 255, 255])
+        } else {
+            format!("fake-craft {} {command}\n", shared.app()).into_bytes()
+        };
+        std::fs::write(path, bytes).map_err(|e| format!("cannot write {path}: {e}"))?;
+        written = Some(path.clone());
+    }
+    let mut doc = shared.doc();
+    doc.commands.push(json!({"command": command, "params": params}));
+    if lower.contains("save") && !lower.contains("copy") {
+        if path.is_some() {
+            doc.path = path.clone();
+        }
+        doc.dirty = false;
+    } else if lower.contains("open") {
+        doc.path = path.clone().or_else(|| doc.path.clone());
+        doc.dirty = false;
+    } else if lower.contains(".new") || lower.contains("close") {
+        doc.path = None;
+        doc.dirty = false;
+    } else if !writes {
+        doc.dirty = true;
+    }
+    let mut result = json!({"command": command, "executed": doc.commands.len()});
+    if let (Some(obj), Some(p)) = (result.as_object_mut(), written.or(path)) {
+        obj.insert("path".into(), Value::String(p));
+    }
+    Ok(result)
+}
+
+fn inspect(shared: &Shared) -> Value {
+    let doc = shared.doc();
+    let title = doc
+        .path
+        .as_deref()
+        .and_then(|p| std::path::Path::new(p).file_name())
+        .map_or_else(|| "Untitled".to_owned(), |n| n.to_string_lossy().into_owned());
+    json!({
+        "app": shared.app(),
+        "version": shared.config.version,
+        "fake": true,
+        "pid": std::process::id(),
+        "args": shared.config.args,
+        "documents": [{"title": title, "dirty": doc.dirty, "path": doc.path}],
+        "activeDocument": 0,
+        "document": {"path": doc.path, "dirty": doc.dirty, "commands": doc.commands},
+        "uiEvents": doc.ui_events,
+        "screenshots": doc.screenshots,
+    })
+}
+
+/// A small PNG: written to `path`, or returned as base64 without one.
+fn screenshot(shared: &Shared, params: &Value) -> Result<Value, String> {
+    let (w, h) = SCREENSHOT_SIZE;
+    let png = tiny_png(w, h, [40, 40, 40, 255]);
+    shared.doc().screenshots += 1;
+    match params.get("path").and_then(Value::as_str) {
+        Some(path) => {
+            std::fs::write(path, &png).map_err(|e| format!("cannot write {path}: {e}"))?;
+            Ok(json!({"path": path, "width": w, "height": h}))
+        }
+        None => Ok(json!({"base64": base64(&png), "mime": "image/png", "width": w, "height": h})),
+    }
+}

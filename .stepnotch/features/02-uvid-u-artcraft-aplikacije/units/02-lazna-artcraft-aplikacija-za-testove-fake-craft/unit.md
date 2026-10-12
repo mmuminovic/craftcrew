@@ -4,10 +4,10 @@ id: 5e374c4d-9751-4eb7-81ff-b22d263384a5
 slug: lazna-artcraft-aplikacija-za-testove-fake-craft
 title: Lažna ArtCraft aplikacija za testove (fake-craft)
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 1d82fdcdccb40d6a62a83c69d7a067c34613789a
+git_base: 1d82fdcdccb40d6a62a83c69d7a067c34613789a
 acceptance:
   - >-
     Binar `fake-craft` u `orkestar-testkit` emulira kontrolni kanal po

@@ -1,0 +1,115 @@
+[
+  {
+    "id": "library.import",
+    "label": "Import Photos",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+I",
+    "params": "{paths: [file or folder (recursive)], mode?: add|copy|move (add = reference the files in place; copy = into the library's Originals/YYYY/YYYY-MM-DD/; move = as copy, then each original and its XMP sidecars are removed from the source — only after the copy is verified (a hard link on the same volume, else copied, synced and compared byte for byte) and its catalog record is saved; failed, duplicate and unchecked files keep their sources; a taken name gets -1, -2…; undo removes the photos from the library but leaves the files at the destination), destination?: folder for copies / moves, organize?: date (YYYY/YYYY-MM-DD) | month (YYYY/YYYY-MM) | flat | a folder template, e.g. `{date:%Y}/{date:%Y%m%d}` → 2026/20260114 (the template's `/` make the folders, each level expanded with the rename tokens and made a safe folder name: never outside the destination; must be relative, no `..`; a level with missing metadata is `unknown`) — dated by capture time, else the import time, rename?: file-name template for copies, original extension added (tokens: {name} {num} {seq} {seq:N} {date} {date:%Y%m%d} {folder} {camera} {lens} {iso} {rating} {title} {creator} {ext}; photo.renameTokens explains each; blank = keep names), renameStart?: 1, metadataPreset?: name, dng?: bool (copy raws as DNG; copy only), local?: bool (browsing: the photos stay out of the library, like library.browse; not with move), album?: albumId, albumName?: new album, preset?: presetId, keywords?: [..], onDeleted?: restore|skip|fresh (a file that is in Recently Deleted: restore (default) = bring the photo back with its edits — relinked to the file when its own is gone, skip = leave it there and say so, fresh = delete the trashed record and import the file as new)} → {imported, duplicates: [{path, existing, reason, existingDeleted?}], restored?: [photoId], failed, warnings?: [{path, code: cameraProfile|uprightGeometry|unmappedXmp, profile?, mode?: off|auto|level|vertical|full|guided|unknown, fields?}], moved?: [{from, to, sidecars?}], kept?: [{path, reason}] (move: sources left in place and why), album?}",
+    "enabled": true
+  },
+  {
+    "id": "library.importPreview",
+    "label": "Review Import",
+    "menu": [],
+    "shortcut": null,
+    "params": "{paths: [file or folder (recursive)]} → {candidates: [{path, name, format, kind, width, height, fileSize, captured, duplicate?: path|content, existing?, error?, previewOnly?: why a raw can only be shown from its embedded preview}], duplicates, scanned} — nothing is added",
+    "enabled": true
+  },
+  {
+    "id": "library.browse",
+    "label": "Browse Folder",
+    "menu": [],
+    "shortcut": null,
+    "params": "{path, subfolders?: bool} — show a folder's photos without adding them to the library (they're read in place; edits go to XMP sidecars) → {path, photos, new}",
+    "enabled": true
+  },
+  {
+    "id": "photo.rate",
+    "label": "Set Rating",
+    "menu": [
+      "Photo",
+      "Set Rating"
+    ],
+    "shortcut": null,
+    "params": "{rating: 0..5, ids?, advance?: bool}",
+    "enabled": true
+  },
+  {
+    "id": "photo.delete",
+    "label": "Delete Photo",
+    "menu": [
+      "Photo"
+    ],
+    "shortcut": "Delete",
+    "params": "{ids?} — moves to Recently Deleted",
+    "enabled": true
+  },
+  {
+    "id": "photo.saveMetadataToFile",
+    "label": "Save Metadata to File",
+    "menu": [
+      "Photo"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{ids?} — writes each photo's XMP sidecar (metadata + develop settings) next to the original, merged into an existing one (other apps' data kept; an unreadable one is backed up first) → {written: [path], merged: [path], backups: [{path, backup}], failed}",
+    "enabled": true
+  },
+  {
+    "id": "export.contactSheet",
+    "label": "Export Contact Sheet PDF",
+    "menu": [],
+    "shortcut": null,
+    "params": "{path, ids?: photo ids (default selection), paper?: a4|letter, landscape?: bool, columns?: 1..8, rows?: 1..10, captions?: bool} → {path, pages, photos, bytes}; replaces an existing output, never an original",
+    "enabled": true
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "shortcut": "Cmd+Z",
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "library.compact",
+    "label": "Optimize Library",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "activity.list",
+    "label": "Background Tasks",
+    "menu": [],
+    "shortcut": null,
+    "params": "{} → {tasks: [{id, kind, label, done, total, unit: count|bytes|percent, detail, cancellable, cancelling, ageMs}]} — the long-running tasks in flight (imports, exports, preview builds, downloads, the face scan…), oldest first; total 0 = not known yet",
+    "enabled": true
+  },
+  {
+    "id": "app.openLibrary",
+    "label": "Open Library…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path?} — opens or creates a library; without path a native dialog",
+    "enabled": true,
+    "ui": true
+  },
+  {
+    "id": "app.export",
+    "label": "Export Now",
+    "menu": [],
+    "shortcut": null,
+    "params": "{preset?, dir? | path?, ids?, background?: bool, format?: jpeg|png|tiff|psd|webp|avif|jxl|original|dng, conflict?: unique|overwrite|skip}",
+    "enabled": true,
+    "ui": true
+  }
+]

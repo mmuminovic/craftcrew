@@ -1,0 +1,100 @@
+# Fixture-i za `fake-craft`
+
+`<app>/commands.json` je odgovor na `engine.commands` koji vraća `fake-craft --app <app>`: desetak pravih komandi te aplikacije, uključujući otvaranje i izvoz. Oblik je kao kod pravih aplikacija: `{id, label, menu, shortcut, params, enabled}`, a komande iz UI tabele imaju i `"ui": true` (`vectorcraft/crates/engine/src/cmd/mod.rs:115-124`; `vectorcraft/crates/ui-egui/src/control.rs:73-79`).
+
+Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u `docs/APLIKACIJE.md`). Tamo gde tabela UI komandi nema opis parametara, `params` je preuzet iz `docs/APLIKACIJE.md`.
+
+## vectorcraft
+
+| id | izvor |
+|---|---|
+| `file.new` | `vectorcraft/crates/engine/src/cmd/edit.rs:16` |
+| `document.open` | `vectorcraft/crates/engine/src/cmd/fileio/mod.rs:81` |
+| `document.save` | `vectorcraft/crates/engine/src/cmd/fileio/save.rs:594` |
+| `file.saveAs` | `vectorcraft/crates/engine/src/cmd/fileio/save.rs:603` |
+| `document.export` | `vectorcraft/crates/engine/src/cmd/fileio/mod.rs:108` |
+| `document.exportPdf` | `vectorcraft/crates/engine/src/cmd/fileio/pdf.rs:107` |
+| `file.place` | `vectorcraft/crates/engine/src/cmd/place/mod.rs:55` |
+| `file.close` | `vectorcraft/crates/engine/src/cmd/edit.rs:25` |
+| `edit.undo` | `vectorcraft/crates/engine/src/cmd/edit.rs:40` |
+| `shape.rectangle` | `vectorcraft/crates/engine/src/cmd/create.rs:12` |
+| `file.revert` | `vectorcraft/crates/engine/src/cmd/fileio/save.rs:639` |
+
+## photocraft
+
+| id | izvor |
+|---|---|
+| `file.new` | `photocraft/crates/engine/src/commands.rs:342` |
+| `file.open` | `photocraft/crates/ui-egui/src/menus.rs:35` |
+| `file.save` | `photocraft/crates/ui-egui/src/menus.rs:36` |
+| `file.saveAs` | `photocraft/crates/ui-egui/src/menus.rs:37` |
+| `file.saveACopy` | `photocraft/crates/engine/src/file_cmds.rs:1358` |
+| `file.close` | `photocraft/crates/engine/src/commands.rs:387` |
+| `file.closeAll` | `photocraft/crates/engine/src/file_cmds.rs:1330` |
+| `file.closeOthers` | `photocraft/crates/engine/src/file_cmds.rs:1331` |
+| `file.placeEmbedded` | `photocraft/crates/engine/src/file_cmds.rs:1376` |
+| `file.openAs` | `photocraft/crates/engine/src/file_cmds.rs:1367` |
+| `file.export.layersToFiles` | `photocraft/crates/engine/src/file_cmds.rs:1458` |
+| `layer.duplicate` | `photocraft/crates/engine/src/commands.rs:532` |
+
+## lightcraft
+
+| id | izvor |
+|---|---|
+| `library.import` | `lightcraft/crates/engine/src/cmd/library.rs:1367` |
+| `library.importPreview` | `lightcraft/crates/engine/src/cmd/library.rs:1350` |
+| `library.browse` | `lightcraft/crates/engine/src/cmd/browse.rs:218` |
+| `photo.rate` | `lightcraft/crates/engine/src/cmd/library.rs:645` |
+| `photo.delete` | `lightcraft/crates/engine/src/cmd/library.rs:756` |
+| `photo.saveMetadataToFile` | `lightcraft/crates/engine/src/cmd/xmp.rs:79` |
+| `export.contactSheet` | `lightcraft/crates/engine/src/cmd/export.rs:151` |
+| `edit.undo` | `lightcraft/crates/engine/src/cmd/edit.rs:7` |
+| `library.compact` | `lightcraft/crates/engine/src/cmd/library.rs:1447` |
+| `activity.list` | `lightcraft/crates/engine/src/cmd/activity.rs:9` |
+| `app.openLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:194 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
+| `app.export` | `lightcraft/crates/ui-egui/src/menus.rs:213 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
+
+## designcraft
+
+| id | izvor |
+|---|---|
+| `file.new` | `designcraft/crates/engine/src/cmd/file.rs:15` |
+| `file.open` | `designcraft/crates/engine/src/cmd/file.rs:20` |
+| `file.save` | `designcraft/crates/engine/src/cmd/file.rs:24` |
+| `file.saveAs` | `designcraft/crates/engine/src/cmd/file.rs:25` |
+| `file.close` | `designcraft/crates/engine/src/cmd/file.rs:53` |
+| `file.exportPdf` | `designcraft/crates/engine/src/cmd/export.rs:11` |
+| `file.exportIdml` | `designcraft/crates/engine/src/cmd/interchange.rs:12` |
+| `file.place` | `designcraft/crates/engine/src/cmd/file.rs:98` |
+| `frame.create` | `designcraft/crates/engine/src/cmd/object.rs:30` |
+| `file.revert` | `designcraft/crates/engine/src/cmd/file.rs:33` |
+
+## effectcraft
+
+| id | izvor |
+|---|---|
+| `file.newProject` | `effectcraft/crates/engine/src/commands/file.rs:710` |
+| `file.open` | `effectcraft/crates/engine/src/commands/file.rs:712` |
+| `file.save` | `effectcraft/crates/engine/src/commands/file.rs:713` |
+| `file.saveAs` | `effectcraft/crates/engine/src/commands/file.rs:714` |
+| `file.import` | `effectcraft/crates/engine/src/commands/file.rs:717` |
+| `comp.new` | `effectcraft/crates/engine/src/commands/comp.rs:281` |
+| `renderQueue.add` | `effectcraft/crates/engine/src/commands/render_queue.rs:997` |
+| `renderQueue.render` | `effectcraft/crates/engine/src/commands/render_queue.rs:1048` |
+| `file.closeProject` | `effectcraft/crates/engine/src/commands/file_more.rs:936` |
+| `comp.saveFrameAs` | `effectcraft/crates/engine/src/commands/comp_more.rs:171` |
+
+## filmcraft
+
+| id | izvor |
+|---|---|
+| `file.newProject` | `filmcraft/crates/engine/src/commands.rs:844` |
+| `file.open` | `filmcraft/crates/engine/src/commands.rs:1200` |
+| `file.save` | `filmcraft/crates/engine/src/commands.rs:1178` |
+| `file.saveAs` | `filmcraft/crates/engine/src/commands.rs:1182` |
+| `file.import` | `filmcraft/crates/engine/src/commands.rs:1017` |
+| `file.newSequence` | `filmcraft/crates/engine/src/commands.rs:873` |
+| `file.exportMedia` | `filmcraft/crates/engine/src/commands.rs:1283` |
+| `file.exportFrame` | `filmcraft/crates/engine/src/keyboard.rs:798` |
+| `file.closeProject` | `filmcraft/crates/engine/src/clip_ops.rs:80` |
+| `sequence.addEdit` | `filmcraft/crates/engine/src/commands.rs:1683` |

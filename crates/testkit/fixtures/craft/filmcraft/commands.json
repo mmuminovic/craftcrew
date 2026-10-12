@@ -1,0 +1,103 @@
+[
+  {
+    "id": "file.newProject",
+    "label": "Project…",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": "Cmd+Alt+N",
+    "params": "{\"name\":str}",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open Project…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{\"path\":str}",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{\"path\":str?}",
+    "enabled": true
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save As…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{\"path\":str}",
+    "enabled": true
+  },
+  {
+    "id": "file.import",
+    "label": "Import…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+I",
+    "params": "{\"paths\":[str],\"bin\":binId?,\"imageSequence\":bool?,\"replace\":bool?}",
+    "enabled": true
+  },
+  {
+    "id": "file.newSequence",
+    "label": "Sequence…",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{\"name\":str,\"width\":u32=1920,\"height\":u32=1080,\"fps\":f64=23.976,\"sampleRate\":u32=48000,\"video\":n=3,\"audio\":n=3,\"mix\":\"Stereo|Mono|5.1|Adaptive\"?,\"trackType\":\"Standard|Mono|5.1|Adaptive\"?,\"fromItem\":itemId?}",
+    "enabled": true
+  },
+  {
+    "id": "file.exportMedia",
+    "label": "Media…",
+    "menu": [
+      "File",
+      "Export"
+    ],
+    "shortcut": null,
+    "params": "{\"path\":str,\"preset\":str?,\"settings\":ExportSettings?,\"format\":\"h264|hevc|prores|dnxhr|apv|mjpeg|mxf-op1a|mxf-opatom|png|tiff|bmp|jpg|tga|dpx|exr|gif|wav|aiff|aac\"?,\"width\":u32?,\"height\":u32?,\"fps\":f64?,\"bitrateKbps\":u32?,\"bitrateMode\":\"cbr|vbr1Pass|vbr2Pass|crf\"?,\"crf\":0..51=23,\"hardwareEncoding\":\"off|auto\"?,\"scale\":f32=1,\"audio\":bool=true,\"quality\":0..100,\"burnCaptions\":bool=false,\"alpha\":bool=false,\"captionSidecar\":\"srt|vtt\"?,\"loudnessLufs\":f64?,\"proresProfile\":\"proxy|lt|standard|hq|4444|4444xq\"?,\"dnxProfile\":\"lb|sq|hq|hqx\"?,\"apvProfile\":\"422-10|422-12|444-10|444-12\"?,\"mxfVideoCodec\":\"dnxhr|proRes|h264\"?,\"sequence\":id?,\"range\":\"entire|inOut|workArea|custom\"?,\"startSeconds\":f64?,\"endSeconds\":f64?,\"wait\":bool=false}",
+    "enabled": true
+  },
+  {
+    "id": "file.exportFrame",
+    "label": "Export Frame",
+    "menu": [],
+    "shortcut": null,
+    "params": "{\"path\":str?,\"format\":\"png|jpeg|tiff|bmp\"?,\"depth\":8|16?,\"import\":bool?,\"target\":\"source|program\"?,\"item\":id?,\"sequence\":id?,\"time\":ticks?}",
+    "enabled": true
+  },
+  {
+    "id": "file.closeProject",
+    "label": "Close Project",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+W",
+    "params": "{\"force\":bool?}",
+    "enabled": true
+  },
+  {
+    "id": "sequence.addEdit",
+    "label": "Add Edit",
+    "menu": [
+      "Sequence"
+    ],
+    "shortcut": "Cmd+K",
+    "params": "{\"time\":ticks?}",
+    "enabled": true
+  }
+]

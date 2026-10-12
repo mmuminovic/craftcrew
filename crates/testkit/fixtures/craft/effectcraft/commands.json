@@ -1,0 +1,104 @@
+[
+  {
+    "id": "file.newProject",
+    "label": "New Project",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": "Cmd+Alt+N",
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open Project...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{path?}",
+    "enabled": true
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save As...",
+    "menu": [
+      "File",
+      "Save As"
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.import",
+    "label": "File...",
+    "menu": [
+      "File",
+      "Import"
+    ],
+    "shortcut": "Cmd+I",
+    "params": "{paths: [string] (files or folders), sequence?: bool (the Sequence checkbox: true imports numbered stills of one run as one image sequence, one picked file bringing its whole run and several picked files that range; default: a numbered still brings its run, except dropped files (drag), which import as stills as in After Effects; folders' runs import as sequences; false imports stills and a folder's files individually), alphabetical?: bool (Force Alphabetical Order: every image of that type in the folder, by name), frameRate?: fps (image sequences; default Settings ▸ Import ▸ Sequence Footage), importAs?: footage|composition|compositionLayerSizes (Photoshop, PDF, Illustrator and EPS files), layer?: name|index (footage of one Photoshop layer), page?: number from 1 (PDF / Illustrator page), drag?: bool (dropped files: Settings ▸ Import ▸ Default Drag Import As; files import as stills unless sequence), addToComp?: bool (also add them to the active comp, at time?, index?, position? as in layer.addItem), background?: bool (probe the files in a background job, jobs.list / jobs.wait; returns {job})}",
+    "enabled": true
+  },
+  {
+    "id": "comp.new",
+    "label": "New Composition...",
+    "menu": [
+      "Composition"
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{name?, width?, height?, frameRate?, duration? (s), startTime? (s) | startTimecode?, background? [r,g,b]|#hex, pixelAspect?, shutterAngle?, shutterPhase?, motionBlurSamples?, adaptiveSampleLimit? (16–256), preserveFrameRate?: bool, preserveResolution?: bool, renderer?: classic3D|advanced3D, anchor?, open?}",
+    "enabled": true
+  },
+  {
+    "id": "renderQueue.add",
+    "label": "Add to Render Queue",
+    "menu": [
+      "Composition"
+    ],
+    "shortcut": "Cmd+M",
+    "params": "{comp?: id|name, template?: Render Settings template, format?: h264|hevc|av1|prores|uncompressed|webm|png|jpeg|tiff|exr|gif|wav|aiff, output?: path|template, log?: errorsOnly|plusSettings|plusPerFrameInfo, quality?: best|draft|1-100 (jpeg, webm), resolution?: full|half|third|quarter|scale, proxyUse?, effects?, solo?, guideLayers?, colorDepth?, frameBlending?, fieldRender?, pulldown?, motionBlur?, timeSpan?: workArea|comp|custom, start?: s, end?: s, duration?: s, frameRate?: fps|null, skipExisting?: bool, storageOverflow?: bool, channels?: rgb|rgba|alpha, color?, bitrate?: kbps, webmBitrate?, keyframeInterval?, proresProfile?, profile?, level?, rateControl?, webmCodec?, audioBitrate?, opusApplication?, crop?, resize?, includeProjectLink?, audio?: auto|on|off, sampleRate?, audioChannels?, audioFormat?, loop?: bool (values as in setRenderSettings / setOutputModule)}",
+    "enabled": true
+  },
+  {
+    "id": "renderQueue.render",
+    "label": "Render",
+    "menu": [],
+    "shortcut": null,
+    "params": "{wait?: bool (default true; the UI renders in the background)}",
+    "enabled": true
+  },
+  {
+    "id": "file.closeProject",
+    "label": "Close Project",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "comp.saveFrameAs",
+    "label": "File...",
+    "menu": [
+      "Composition",
+      "Save Frame As"
+    ],
+    "shortcut": "Cmd+Alt+S",
+    "params": "{path (.png; with queue: an output path or template), time?, scale?, queue?: bool (add a Render Queue item from the Frame Default templates instead of writing now)}",
+    "enabled": true
+  }
+]

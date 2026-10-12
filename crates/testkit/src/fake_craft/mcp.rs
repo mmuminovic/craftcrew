@@ -1,0 +1,173 @@
+//! `fake-craft mcp --connect <addr>`: an MCP server on stdio (JSON-RPC 2.0) that drives a running
+//! app over its control channel, like `<app>-cli mcp --connect` (`docs/APLIKACIJE.md`). It offers
+//! a few tools, enough to test forwarding the official MCP.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::path::Path;
+use std::time::Duration;
+
+use orkestar_proto::CraftApp;
+use serde_json::{Value, json};
+
+const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
+pub fn run(app: CraftApp, connect: &str, token_file: Option<&Path>) -> Result<(), String> {
+    let token = match token_file {
+        Some(path) => Some(std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?.trim().to_ascii_lowercase()),
+        None => None,
+    };
+    let channel = Channel { addr: connect.to_owned(), token };
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Err(e) => Some(error(Value::Null, -32700, &format!("Parse error: {e}"))),
+            Ok(msg) => handle(app, &channel, &msg),
+        };
+        if let Some(reply) = reply {
+            writeln!(stdout, "{reply}").map_err(|e| e.to_string())?;
+            stdout.flush().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// The reply to one message; notifications (no `id`) get none.
+fn handle(app: CraftApp, channel: &Channel, msg: &Value) -> Option<Value> {
+    let id = msg.get("id").cloned()?;
+    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+    let ok = |result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result});
+    Some(match method {
+        "initialize" => {
+            let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
+            let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
+            ok(json!({
+                "protocolVersion": version,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": format!("{app}-cli"), "version": "fake-craft"},
+            }))
+        }
+        "ping" => ok(json!({})),
+        "tools/list" => ok(json!({"tools": tools()})),
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match call_tool(channel, name, &args) {
+                Some(result) => ok(result),
+                None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
+            }
+        }
+        _ => error(id.clone(), -32601, &format!("Method not found: {method}")),
+    })
+}
+
+fn tools() -> Value {
+    let object = |props: Value, required: &[&str]| json!({"type": "object", "properties": props, "required": required});
+    json!([
+        {"name": "command_list", "description": "List the app's commands (engine.commands).",
+         "inputSchema": object(json!({"filter": {"type": "string"}}), &[]), "annotations": {"readOnlyHint": true}},
+        {"name": "command_run", "description": "Run one command by id (engine.execute).",
+         "inputSchema": object(json!({"id": {"type": "string"}, "params": {"type": "object"}}), &["id"]), "annotations": {"destructiveHint": true}},
+        {"name": "ui_inspect", "description": "The app's UI state (ui.inspect).",
+         "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}},
+        {"name": "ui_screenshot", "description": "A PNG of the app window (ui.screenshot).",
+         "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}},
+    ])
+}
+
+/// `None` for an unknown tool.
+fn call_tool(channel: &Channel, name: &str, args: &Value) -> Option<Value> {
+    let (method, params) = match name {
+        "command_list" => ("engine.commands", json!({"filter": args.get("filter").cloned().unwrap_or(json!(""))})),
+        "command_run" => (
+            "engine.execute",
+            json!({"command": args.get("id").cloned().unwrap_or(Value::Null), "params": args.get("params").cloned().unwrap_or(json!({}))}),
+        ),
+        "ui_inspect" => ("ui.inspect", json!({})),
+        "ui_screenshot" => ("ui.screenshot", json!({})),
+        _ => return None,
+    };
+    Some(match channel.call(method, params) {
+        Ok(result) if name == "ui_screenshot" => json!({
+            "content": [{"type": "image", "data": result.get("base64").cloned().unwrap_or(Value::Null), "mimeType": "image/png"}],
+            "isError": false,
+        }),
+        Ok(result) => json!({"content": [{"type": "text", "text": result.to_string()}], "isError": false}),
+        Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
+    })
+}
+
+/// One control-channel connection per call (authenticated when there is a token).
+struct Channel {
+    addr: String,
+    token: Option<String>,
+}
+
+impl Channel {
+    fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        let stream = TcpStream::connect(&self.addr).map_err(|e| format!("cannot connect to {}: {e}", self.addr))?;
+        stream.set_read_timeout(Some(Duration::from_secs(90))).map_err(|e| e.to_string())?;
+        let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
+        let mut out = stream;
+        let mut round_trip = |request: Value| -> Result<Value, String> {
+            writeln!(out, "{request}").map_err(|e| e.to_string())?;
+            let mut line = String::new();
+            reader.read_line(&mut line).map_err(|e| e.to_string())?;
+            let reply: Value = serde_json::from_str(&line).map_err(|e| format!("bad reply: {e}"))?;
+            if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+                Ok(reply.get("result").cloned().unwrap_or(Value::Null))
+            } else {
+                Err(reply.get("error").and_then(Value::as_str).unwrap_or("error").to_owned())
+            }
+        };
+        if let Some(token) = &self.token {
+            round_trip(json!({"id": "auth", "method": "auth", "params": {"token": token}}))?;
+        }
+        round_trip(json!({"id": 1, "method": method, "params": params}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offline() -> Channel {
+        Channel { addr: "127.0.0.1:1".into(), token: None }
+    }
+
+    #[test]
+    fn handshake_and_listing() {
+        let ch = offline();
+        let init =
+            handle(CraftApp::DesignCraft, &ch, &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}))
+                .unwrap();
+        assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(init["result"]["serverInfo"]["name"], "designcraft-cli");
+        assert!(handle(CraftApp::DesignCraft, &ch, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
+        let list = handle(CraftApp::DesignCraft, &ch, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, ["command_list", "command_run", "ui_inspect", "ui_screenshot"]);
+    }
+
+    #[test]
+    fn errors() {
+        let ch = offline();
+        let r = handle(CraftApp::VectorCraft, &ch, &json!({"jsonrpc":"2.0","id":3,"method":"nope"})).unwrap();
+        assert_eq!(r["error"]["code"], -32601);
+        let r = handle(CraftApp::VectorCraft, &ch, &json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope"}})).unwrap();
+        assert_eq!(r["error"]["code"], -32602);
+        // Nothing listens on port 1: the tool reports the error instead of failing the call.
+        let r = handle(CraftApp::VectorCraft, &ch, &json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"ui_inspect"}})).unwrap();
+        assert_eq!(r["result"]["isError"], true);
+    }
+}

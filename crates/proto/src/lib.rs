@@ -117,6 +117,21 @@ named_enum! {
     }
 }
 
+impl CraftApp {
+    /// The product name: the `.app` bundle and its executable are named after it
+    /// (`VectorCraft.app/Contents/MacOS/VectorCraft`).
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::VectorCraft => "VectorCraft",
+            Self::PhotoCraft => "PhotoCraft",
+            Self::LightCraft => "LightCraft",
+            Self::DesignCraft => "DesignCraft",
+            Self::EffectCraft => "EffectCraft",
+            Self::FilmCraft => "FilmCraft",
+        }
+    }
+}
+
 named_enum! {
     /// How a prompt is spread over the chosen apps.
     #[derive(Default)]
@@ -204,6 +219,13 @@ mod tests {
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);
         round_trips(ApprovalDecision::ALL, &["approved", "denied", "always", "timed_out"]);
+    }
+
+    #[test]
+    fn display_names_match_ids() {
+        for app in CraftApp::ALL {
+            assert_eq!(app.display_name().to_ascii_lowercase(), app.as_str());
+        }
     }
 
     #[test]

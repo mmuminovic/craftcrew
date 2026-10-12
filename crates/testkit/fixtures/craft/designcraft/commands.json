@@ -1,0 +1,99 @@
+[
+  {
+    "id": "file.new",
+    "label": "Document…",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{preset?: \"Letter\"|\"A4\"|…, width?, height?, pages?, facingPages?, columns?, gutter?, margins?: number|{top,bottom,inside,outside}, bleed?, title?}",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{path} — .designcraft or .idml; the fonts in a `Document Fonts` folder beside it load first → {index, documentFonts: faces loaded, warnings: font files skipped (and, for .idml, package parts missing)}",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{path?}",
+    "enabled": true
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save As…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.close",
+    "label": "Close",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+W",
+    "params": "{index?}",
+    "enabled": true
+  },
+  {
+    "id": "file.exportPdf",
+    "label": "Export PDF…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path?, pages?: \"1-3,5\" | [1,3] (1-based positions; default all), flatten?: high|medium|low|ppi (Transparency Flattener: spreads with transparency are rasterised), spreads?: bool, fullScreen?: bool, bookmarksPanel?: bool, pageLayout?: single|continuous|twoUp|twoUpCover|twoUpContinuous, view?: fitPage|fitWidth|actual, advanceSeconds?: number (interactive PDF), bleed?: bool (document bleed), marks?: bool | {crop?, bleed?, pageInfo?, weight?, offset?}, standard?: \"none\"|\"x4\"|\"a2b\", compressImages?: bool, tagged?: bool (structure tree: stories as paragraphs, figures with alt text), media?: bool (interactive: embed placed video and sound), title?, author?} → {path, bytes, pages, warnings} (no path: {base64, …})",
+    "enabled": true
+  },
+  {
+    "id": "file.exportIdml",
+    "label": "Export IDML…",
+    "menu": [],
+    "shortcut": null,
+    "params": "{path?, embedImages?: true} — writes an IDML package to `path`, or returns {base64} without a path",
+    "enabled": true
+  },
+  {
+    "id": "file.place",
+    "label": "Place…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+D",
+    "params": "{path?|base64?, name?, frame?: id (place into), spread?, x?, y?, width?, pdfPage?: n (1-based, Image Import Options), pdfCrop?: crop|trim|bleed|art|media, layoutPage?: n (IDML / .designcraft: that page's objects as a group)} — places an image (into the selected empty frame if any); text files (.txt, .docx, .rtf, .md) and Excel workbooks (.xlsx, as a table) go into the insertion point, the selected frame or a new frame on `page`/`rect` — {autoflow?: adds pages with threaded frames until the text fits, removeStyles?, styleMap?: {imported name: document style}, styleConflicts?: useExisting|redefine|autoRename}",
+    "enabled": true
+  },
+  {
+    "id": "frame.create",
+    "label": "Create Frame",
+    "menu": [],
+    "shortcut": null,
+    "params": "{spread?, rect: [x0,y0,x1,y1] (spread coords), shape?: rectangle|ellipse|polygon, content?: graphic|text|unassigned, sides?: 6, text?: string, caret?: bool, vertical?: bool (text: a new vertical story)}",
+    "enabled": true
+  },
+  {
+    "id": "file.revert",
+    "label": "Revert",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{} — back to the last saved version (not undoable)",
+    "enabled": true
+  }
+]
