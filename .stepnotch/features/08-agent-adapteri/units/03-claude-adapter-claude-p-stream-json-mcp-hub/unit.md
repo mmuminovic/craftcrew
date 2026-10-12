@@ -4,10 +4,10 @@ id: fa131a25-eaf9-444e-9d90-eec4e85a9a37
 slug: claude-adapter-claude-p-stream-json-mcp-hub
 title: 'Claude adapter (claude -p, stream-json, MCP hub)'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: f48e73ed8378e5b6ddb8cb75530fd7b6db3e7f03
+git_base: f48e73ed8378e5b6ddb8cb75530fd7b6db3e7f03
 acceptance:
   - >-
     argv: `-p --output-format stream-json --verbose` + flagovi režima +

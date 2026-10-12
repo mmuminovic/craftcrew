@@ -1,14 +1,45 @@
-//! Claude Code: `claude -p --output-format stream-json`.
+//! Claude Code: `claude -p --output-format stream-json --verbose`, the prompt on stdin.
 //!
-//! The skeleton the runner needs: the base command and the permission flags. The other options
-//! (MCP hub, resume, model, turns, …) and parsing `stream-json` come with the Claude adapter.
+//! ```text
+//! claude -p --output-format stream-json --verbose [--resume <session>]
+//!        <mode flags> --mcp-config <task>.mcp.json --strict-mcp-config
+//!        [--append-system-prompt-file <file>] --add-dir ~/Orkestar/razmena [--add-dir …]
+//!        [--max-turns <n>] [--model <model>]
+//! ```
+//!
+//! - The only MCP server is the Orkestar hub (`ork mcp --task <id>`, [`write_mcp_config`]);
+//!   `--strict-mcp-config` keeps the user's other servers out (`isolate_mcp`).
+//! - A resumed session keeps its system prompt, so `--append-system-prompt-file` goes only with
+//!   a new one.
+//! - `--max-turns` and `--append-system-prompt-file` are hidden from `--help` but accepted by
+//!   Claude Code 2.1.296 (the option table has `--max-turns <turns>` with `.hideHelp()`;
+//!   `claude -p --max-turns 2` with no prompt says "Input must be provided…", while
+//!   `--max-turnz` is an unknown option), so turns are limited by the CLI itself.
+//! - Without `model`, the CLI's own default.
+//!
+//! The parser turns `stream-json` into events: `system/init` → `SessionStarted`; `assistant`
+//! text → `Text`, `tool_use` → `ToolCall`; `user` `tool_result` → `ToolResult` (and
+//! `Screenshot` for the hub's `app_screenshot`); `rate_limit_event` `rejected` →
+//! `LimitReached`; `result` → `Usage` + `Done`. Anything else is ignored. A usage limit in a
+//! failed result is also found by the runner (`detect_limit`).
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
-use orkestar_proto::AgentKind;
+use orkestar_proto::{AgentEvent, AgentKind, CraftApp};
+use serde_json::{Value, json};
 
-use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser, LogOnlyParser};
+use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
 use crate::permissions::{PermissionArgsOpts, permission_args};
+
+/// The exchange folder every agent may use besides its task folder: `~/Orkestar/razmena`.
+pub const EXCHANGE_DIR: &str = "razmena";
+
+/// The Orkestar hub's tool that takes a screenshot (`mcp__orkestar__app_screenshot`).
+pub const SCREENSHOT_TOOL: &str = "app_screenshot";
+
+/// A tool result's summary is at most this many characters.
+pub const SUMMARY_CHARS: usize = 300;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClaudeAdapter;
@@ -20,12 +51,305 @@ impl AgentAdapter for ClaudeAdapter {
 
     fn build_command(&self, opts: &AgentRunOptions) -> CommandSpec {
         let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose"].iter().map(|a| (*a).to_owned()).collect();
+        let mut push = |flag: &str, value: String| {
+            args.push(flag.to_owned());
+            args.push(value);
+        };
+        if let Some(session) = &opts.resume_session_id {
+            push("--resume", session.clone());
+        }
         let is_resume = opts.resume_session_id.is_some();
+        if let Some(config) = &opts.mcp_config_path {
+            push("--mcp-config", config.display().to_string());
+        }
+        if !is_resume && let Some(file) = &opts.append_system_prompt_file {
+            push("--append-system-prompt-file", file.display().to_string());
+        }
+        for dir in std::iter::once(opts.workspace_dir.join(EXCHANGE_DIR)).chain(opts.extra_dirs.iter().cloned()) {
+            push("--add-dir", dir.display().to_string());
+        }
+        if let Some(turns) = opts.max_turns {
+            push("--max-turns", turns.to_string());
+        }
+        if let Some(model) = &opts.model {
+            push("--model", model.clone());
+        }
+        if opts.isolate_mcp {
+            args.push("--strict-mcp-config".to_owned());
+        }
+        // Last: `--allowedTools` takes every word after it.
         args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
         CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(opts.prompt.clone()) }
     }
 
     fn new_parser(&self) -> Box<dyn LineParser> {
-        Box::new(LogOnlyParser { agent: Some(AgentKind::Claude) })
+        Box::new(ClaudeParser::default())
+    }
+}
+
+/// The MCP configuration with the Orkestar hub as the only server: `ork mcp --task <id>`.
+pub fn mcp_config(ork: &Path, task_id: &str) -> Value {
+    json!({"mcpServers": {"orkestar": {"command": ork.display().to_string(), "args": ["mcp", "--task", task_id]}}})
+}
+
+/// Write [`mcp_config`] to `<prompts_dir>/<task>.mcp.json` (only the user may read it) and
+/// return its path, for [`AgentRunOptions::mcp_config_path`].
+pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, ork: &Path) -> std::io::Result<PathBuf> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    std::fs::create_dir_all(prompts_dir)?;
+    let path = prompts_dir.join(format!("{task_id}.mcp.json"));
+    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
+    file.write_all(format!("{:#}\n", mcp_config(ork, task_id)).as_bytes())?;
+    Ok(path)
+}
+
+/// `claude -p --output-format stream-json` → events.
+#[derive(Debug, Default)]
+pub struct ClaudeParser {
+    /// `tool_use` id → (tool name, its input), for naming results and finding screenshots.
+    tools: HashMap<String, (String, Value)>,
+}
+
+impl LineParser for ClaudeParser {
+    fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            log::debug!("claude: nije JSON: {line}");
+            return Vec::new();
+        };
+        let text = |v: &Value| v.as_str().map(str::to_owned);
+        match v["type"].as_str() {
+            Some("system") if v["subtype"] == "init" => {
+                text(&v["session_id"]).map(|session_id| AgentEvent::SessionStarted { session_id }).into_iter().collect()
+            }
+            Some("assistant") => self.assistant(&v),
+            Some("user") => self.tool_results(&v),
+            Some("rate_limit_event") if v["rate_limit_info"]["status"] == "rejected" => {
+                let info = &v["rate_limit_info"];
+                vec![AgentEvent::LimitReached { resets_at_ms: info["resetsAt"].as_i64().map(|s| s.saturating_mul(1000)), raw: info.to_string() }]
+            }
+            Some("result") => result(&v),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl ClaudeParser {
+    fn assistant(&mut self, v: &Value) -> Vec<AgentEvent> {
+        // An API error Claude Code shows as its own message; the result repeats it.
+        if v["message"]["model"] == "<synthetic>" || v["isApiErrorMessage"] == true {
+            return Vec::new();
+        }
+        let Some(content) = v["message"]["content"].as_array() else { return Vec::new() };
+        let mut events = Vec::new();
+        for item in content {
+            match item["type"].as_str() {
+                Some("text") => {
+                    if let Some(text) = item["text"].as_str().filter(|t| !t.trim().is_empty()) {
+                        events.push(AgentEvent::Text { text: text.to_owned() });
+                    }
+                }
+                Some("tool_use") => {
+                    let name = item["name"].as_str().unwrap_or_default().to_owned();
+                    let input = item["input"].clone();
+                    if let Some(id) = item["id"].as_str() {
+                        self.tools.insert(id.to_owned(), (name.clone(), input.clone()));
+                    }
+                    events.push(AgentEvent::ToolCall { name, input });
+                }
+                _ => {}
+            }
+        }
+        events
+    }
+
+    fn tool_results(&mut self, v: &Value) -> Vec<AgentEvent> {
+        let Some(content) = v["message"]["content"].as_array() else { return Vec::new() };
+        let mut events = Vec::new();
+        for item in content.iter().filter(|i| i["type"] == "tool_result") {
+            let tool = item["tool_use_id"].as_str().and_then(|id| self.tools.remove(id));
+            let ok = item["is_error"] != true;
+            let full = result_text(&item["content"]);
+            let shot = tool.as_ref().filter(|_| ok).and_then(|(name, input)| screenshot(name, input, &full));
+            events.push(AgentEvent::ToolResult { name: tool.map(|(name, _)| name), ok, summary: summarize(&full) });
+            events.extend(shot);
+        }
+        events
+    }
+}
+
+/// The screenshot a successful `app_screenshot` produced (`{"path": …}`), for the app it was
+/// asked of.
+fn screenshot(name: &str, input: &Value, result: &str) -> Option<AgentEvent> {
+    if !name.ends_with(&format!("__{SCREENSHOT_TOOL}")) {
+        return None;
+    }
+    let app: CraftApp = input["app"].as_str()?.parse().ok()?;
+    let parsed: Value = serde_json::from_str(result).ok()?;
+    let path = parsed["path"].as_str()?.to_owned();
+    Some(AgentEvent::Screenshot { app, path })
+}
+
+/// The text of a tool result: a string, or the text items of a list (`[slika]` for an image).
+fn result_text(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|i| match i["type"].as_str() {
+                Some("text") => i["text"].as_str().unwrap_or_default().to_owned(),
+                Some("image") => "[slika]".to_owned(),
+                _ => String::new(),
+            })
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// At most [`SUMMARY_CHARS`] characters (cut on a character, with `…`), on one line.
+pub fn summarize(text: &str) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() <= SUMMARY_CHARS {
+        return one_line;
+    }
+    let mut cut: String = one_line.chars().take(SUMMARY_CHARS - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// `result` → `Usage` + `Done`.
+fn result(v: &Value) -> Vec<AgentEvent> {
+    let usage = &v["usage"];
+    let tokens = |keys: &[&str]| -> Option<u64> {
+        let found: Vec<u64> = keys.iter().filter_map(|k| usage[*k].as_u64()).collect();
+        (!found.is_empty()).then(|| found.iter().sum())
+    };
+    let ok = v["subtype"] == "success" && v["is_error"] != true;
+    let final_text = v["result"].as_str().map(str::to_owned).or_else(|| {
+        let errors: Vec<&str> = v["errors"].as_array()?.iter().filter_map(Value::as_str).collect();
+        (!errors.is_empty()).then(|| errors.join("; "))
+    });
+    vec![
+        AgentEvent::Usage {
+            // Everything read, cached or not.
+            input_tokens: tokens(&["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]),
+            output_tokens: tokens(&["output_tokens"]),
+            turns: v["num_turns"].as_u64().and_then(|n| u32::try_from(n).ok()),
+        },
+        AgentEvent::Done { ok, final_text },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use orkestar_proto::PermissionMode;
+
+    use super::*;
+
+    fn opts() -> AgentRunOptions {
+        let mut o = AgentRunOptions::new("/Users/ana/Orkestar/zadaci/abc123", "/Users/ana/Orkestar", "Nacrtaj logo", PermissionMode::Standard);
+        o.mcp_config_path = Some("/Users/ana/.orkestar/prompts/abc123.mcp.json".into());
+        o.append_system_prompt_file = Some("/Users/ana/.orkestar/prompts/abc123.system.md".into());
+        o.max_turns = Some(40);
+        o
+    }
+
+    fn strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_new_session() {
+        let spec = ClaudeAdapter.build_command(&opts());
+        assert_eq!(spec.bin, PathBuf::from("claude"));
+        assert_eq!(spec.stdin.as_deref(), Some("Nacrtaj logo"));
+        assert_eq!(
+            spec.args,
+            strings(&[
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--mcp-config",
+                "/Users/ana/.orkestar/prompts/abc123.mcp.json",
+                "--append-system-prompt-file",
+                "/Users/ana/.orkestar/prompts/abc123.system.md",
+                "--add-dir",
+                "/Users/ana/Orkestar/razmena",
+                "--max-turns",
+                "40",
+                "--strict-mcp-config",
+                "--permission-mode",
+                "acceptEdits",
+                "--permission-prompts",
+                "none",
+                "--allowedTools",
+                "Read",
+                "Glob",
+                "Grep",
+                "Edit(//Users/ana/Orkestar/**)",
+                "Write(//Users/ana/Orkestar/**)",
+                "mcp__orkestar",
+            ])
+        );
+    }
+
+    #[test]
+    fn resuming_keeps_the_system_prompt_out() {
+        let mut o = opts();
+        o.resume_session_id = Some("5f0c2a8e".into());
+        o.model = Some("claude-sonnet-5-5".into());
+        o.extra_dirs = vec!["/Volumes/Projekat".into()];
+        o.permission = PermissionMode::Dangerous;
+        o.isolate_mcp = false;
+        let args = ClaudeAdapter.build_command(&o).args;
+        assert_eq!(args.get(4..6), Some(&strings(&["--resume", "5f0c2a8e"])[..]));
+        assert!(!args.iter().any(|a| a == "--append-system-prompt-file"), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--strict-mcp-config"), "{args:?}");
+        let pairs: Vec<(&str, &str)> = args.windows(2).filter_map(|w| Some((w.first()?.as_str(), w.get(1)?.as_str()))).collect();
+        assert!(pairs.contains(&("--add-dir", "/Users/ana/Orkestar/razmena")));
+        assert!(pairs.contains(&("--add-dir", "/Volumes/Projekat")));
+        assert!(pairs.contains(&("--model", "claude-sonnet-5-5")));
+        assert_eq!(args.last().map(String::as_str), Some("--dangerously-skip-permissions"));
+    }
+
+    #[test]
+    fn no_model_means_the_clis_own() {
+        assert!(!ClaudeAdapter.build_command(&opts()).args.iter().any(|a| a == "--model"));
+    }
+
+    #[test]
+    fn the_hub_is_the_only_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_mcp_config(&dir.path().join("prompts"), "abc123", Path::new("/Applications/Orkestar.app/Contents/MacOS/ork")).unwrap();
+        assert_eq!(path, dir.path().join("prompts/abc123.mcp.json"));
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            v,
+            json!({"mcpServers": {"orkestar": {"command": "/Applications/Orkestar.app/Contents/MacOS/ork", "args": ["mcp", "--task", "abc123"]}}})
+        );
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn summaries_are_cut_on_a_character() {
+        let long = "ž".repeat(400);
+        let s = summarize(&long);
+        assert_eq!(s.chars().count(), SUMMARY_CHARS);
+        assert!(s.ends_with('…'));
+        assert_eq!(summarize("  dva\n reda  "), "dva reda");
+    }
+
+    #[test]
+    fn unknown_and_broken_lines_give_nothing() {
+        let mut p = ClaudeParser::default();
+        assert!(p.parse_line("nije json").is_empty());
+        assert!(p.parse_line(r#"{"type":"system","subtype":"thinking_tokens"}"#).is_empty());
+        assert!(p.parse_line(r#"{"type":"stream_event","event":{}}"#).is_empty());
+        assert!(p.parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning"}}"#).is_empty());
     }
 }

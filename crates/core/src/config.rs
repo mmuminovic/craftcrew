@@ -33,6 +33,9 @@ pub struct Config {
     pub max_turns: u32,
     /// Seconds to wait for the user to approve a risky action before refusing it.
     pub approval_timeout_s: u64,
+    /// Agents get only the Orkestar MCP hub, none of the user's own MCP servers
+    /// (`claude --strict-mcp-config`).
+    pub isolate_mcp: bool,
     pub concurrency: Concurrency,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub apps: BTreeMap<CraftApp, AppConfig>,
@@ -51,6 +54,7 @@ impl Default for Config {
             confirm_dangerous: true,
             max_turns: 40,
             approval_timeout_s: 300,
+            isolate_mcp: true,
             concurrency: Concurrency::default(),
             apps: BTreeMap::new(),
             updates: Updates::default(),
@@ -167,6 +171,8 @@ confirm_dangerous = true
 max_turns = 40
 # Koliko sekundi se čeka da odobriš rizičnu radnju pre nego što se odbije.
 approval_timeout_s = 300
+# Agenti dobijaju samo Orkestar MCP hub, bez tvojih drugih MCP servera.
+isolate_mcp = true
 
 # Koliko zadataka sme da radi u isto vreme.
 [concurrency]
@@ -256,6 +262,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("confirm_dangerous", Kind::Bool),
     ("max_turns", COUNT),
     ("approval_timeout_s", COUNT),
+    ("isolate_mcp", Kind::Bool),
     ("concurrency.global", COUNT),
     ("concurrency.per_app", COUNT),
     ("concurrency.claude", COUNT),

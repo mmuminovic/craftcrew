@@ -24,6 +24,8 @@ pub struct AgentRunOptions {
     pub model: Option<String>,
     /// The MCP configuration with the Orkestar hub as the only server.
     pub mcp_config_path: Option<PathBuf>,
+    /// Use only that configuration, none of the user's own MCP servers (config `isolate_mcp`).
+    pub isolate_mcp: bool,
     pub append_system_prompt_file: Option<PathBuf>,
     /// A JSON Schema file the final answer must follow.
     pub output_schema: Option<PathBuf>,
@@ -46,6 +48,7 @@ impl AgentRunOptions {
             max_turns: None,
             model: None,
             mcp_config_path: None,
+            isolate_mcp: true,
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,
