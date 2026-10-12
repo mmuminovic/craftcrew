@@ -60,7 +60,11 @@ pub fn record_dangerous_run(conn: &Connection, task: &Task) -> Result<Option<i64
 
 /// The red line shown while tasks run in dangerous mode: `None` when none does.
 pub fn danger_banner(tasks: &[Task]) -> Option<String> {
-    let n = tasks.iter().filter(|t| t.permission.is_dangerous() && !t.state.is_terminal()).count();
+    danger_line(tasks.iter().filter(|t| t.permission.is_dangerous() && !t.state.is_terminal()).count())
+}
+
+/// The red line for `n` tasks running in dangerous mode; `None` for none.
+pub fn danger_line(n: usize) -> Option<String> {
     (n > 0).then(|| format!("⚠ {}: agent radi u aplikacijama bez ikakvog pitanja ({})", PermissionMode::Dangerous.label_sr(), tasks_count(n)))
 }
 

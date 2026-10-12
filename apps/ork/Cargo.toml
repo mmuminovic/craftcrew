@@ -15,6 +15,9 @@ workspace = true
 
 [dependencies]
 clap = { workspace = true }
+anstream = { workspace = true }
+anstyle = { workspace = true }
+ctrlc = { workspace = true }
 orkestar-core = { workspace = true }
 orkestar-daemon = { workspace = true }
 orkestar-ipc = { workspace = true }

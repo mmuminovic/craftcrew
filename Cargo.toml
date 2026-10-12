@@ -25,6 +25,11 @@ thiserror = "2"
 log = "0.4"
 env_logger = "0.11"
 clap = { version = "4.6", features = ["derive"] }
+# Colors that turn themselves off when the output is not a terminal (`ork run`).
+anstream = "1"
+anstyle = "1"
+# Ctrl+C in `ork run` cancels the batch.
+ctrlc = "3"
 toml = "1.1"
 toml_edit = "0.25"
 rusqlite = { version = "0.40", features = ["bundled"] }

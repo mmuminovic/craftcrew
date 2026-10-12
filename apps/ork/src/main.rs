@@ -1,6 +1,7 @@
 //! `ork`: Orkestar from the terminal.
 //!
 //! ```text
+//! ork run "<prompt>" [--apps a,b | --all] [--mode per_app|single] [--agent claude|codex] [--permissions … | --read-only | --dangerously-skip-permissions] [--max-turns n] [--model m] [--detach] [-f prompt.md]
 //! ork daemon [--foreground | --stop | --status]
 //! ork apps [--json]
 //! ork apps status <APP> [--json]
@@ -53,6 +54,7 @@ mod approval_prompt;
 mod daemon_client;
 mod mcp_bridge;
 mod permission_args;
+mod run;
 
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -103,6 +105,48 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Pokreni agenta: jedan prompt u jednu ili više aplikacija
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex] [IZBOR REŽIMA] [--max-turns <N>] [--model <M>] [--detach] [-f <FAJL>]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = RUN_HELP
+    )]
+    Run {
+        /// Šta agent treba da uradi (ili -f FAJL, ili preko stdin-a)
+        #[arg(value_name = "PROMPT", help_heading = "Argumenti")]
+        prompt: Option<String>,
+        /// Prompt iz fajla
+        #[arg(short = 'f', long = "file", value_name = "FAJL")]
+        file: Option<std::path::PathBuf>,
+        /// Aplikacije, odvojene zarezom (vectorcraft,photocraft)
+        #[arg(long, value_name = "A,B", value_delimiter = ',', conflicts_with = "all")]
+        apps: Vec<String>,
+        /// Sve instalirane aplikacije
+        #[arg(long)]
+        all: bool,
+        /// per_app (agent po aplikaciji, istovremeno) ili single (jedan agent za sve)
+        #[arg(long, value_name = "NAČIN")]
+        mode: Option<String>,
+        /// claude ili codex (podrazumevano default_agent)
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
+        #[command(flatten)]
+        permission: permission_args::PermissionArgs,
+        /// Najviše koraka agenta
+        #[arg(long, value_name = "N")]
+        max_turns: Option<u32>,
+        /// Model (za Claude `--model`, za Codex `-m`); podrazumevano model CLI-ja
+        #[arg(long, value_name = "MODEL")]
+        model: Option<String>,
+        /// Samo pokreni i vrati ID serije
+        #[arg(long)]
+        detach: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Pozadinski proces koji drži veze sa aplikacijama (pokreće se sam kad zatreba)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -608,6 +652,9 @@ enum ConfigCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
+        Some(Command::Run { prompt, file, apps, all, mode, agent, permission, max_turns, model, detach, .. }) => {
+            cmd_run(prompt, file, apps, all, mode, agent, &permission, max_turns, model, detach)
+        }
         Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
         Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
         Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
@@ -1259,6 +1306,37 @@ fn describe_doctor(r: &DoctorReport) -> String {
         ));
     }
     text
+}
+
+const RUN_HELP: &str = "Primeri:\n  ork run \"Nacrtaj logo i izvezi PNG\" --apps vectorcraft\n  \
+                        ork run \"Pripremi kampanju\" --apps vectorcraft,photocraft --mode per_app\n  \
+                        ork run -f zadatak.md --all --mode single --agent codex\n\n\
+                        Izlaz je uživo; pitanja za odobrenje se postavljaju u terminalu (d/n/u). Ctrl+C otkazuje seriju.\n\
+                        Rezultati, snimci i sažetak su u ~/Orkestar/zadaci/<id>/.";
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_run(
+    prompt: Option<String>,
+    file: Option<std::path::PathBuf>,
+    apps: Vec<String>,
+    all: bool,
+    mode: Option<String>,
+    agent: Option<String>,
+    permission: &permission_args::PermissionArgs,
+    max_turns: Option<u32>,
+    model: Option<String>,
+    detach: bool,
+) -> Result<(), String> {
+    let agent = match agent {
+        Some(a) => run::parse_agent(&a)?,
+        None => None,
+    };
+    let mode =
+        mode.map(|m| m.trim().to_ascii_lowercase().replace('-', "_").parse::<orkestar_proto::RunMode>().map_err(|e| e.to_string())).transpose()?;
+    let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
+    let prompt = run::read_prompt(prompt, file.as_deref())?;
+    let req = run::RunRequest { prompt, apps, all, mode, agent, permission: permission.explicit(), max_turns, model, detach };
+    run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
 }
 
 const PERMISSIONS_HELP: &str = "Redosled: izbor za zadatak > korak recepta > [apps.<aplikacija>].default_permission > default_permission.\n\

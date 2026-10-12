@@ -4,10 +4,10 @@ id: da6b43bf-11ab-40d5-8a9e-9438ce5bf20b
 slug: komanda-ork-run
 title: Komanda ork run
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 45dbf30935cb657df3c5f2d6aca969c4921b2e76
+git_base: 45dbf30935cb657df3c5f2d6aca969c4921b2e76
 acceptance:
   - >-
     `ork run "<prompt>" --apps vectorcraft,photocraft --mode per_app` pravi 2

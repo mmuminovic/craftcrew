@@ -80,15 +80,15 @@ fn ask(client: &Client, a: &ApprovalInfo, input: &mut impl BufRead) -> bool {
     }
 }
 
-/// Answer the waiting requests (of `task` only, if given), and new ones as they come, until
+/// Answer the waiting requests (of `tasks` only, if given), and new ones as they come, until
 /// stdin closes or the daemon goes away.
-pub fn watch(client: &Client, task: Option<&str>) -> Result<(), String> {
+pub fn watch(client: &Client, tasks: Option<&[String]>) -> Result<(), String> {
     let pushes = client.subscribe().map_err(|e| e.to_string())?;
     let interactive = std::io::stdin().is_terminal();
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
-    let mine = |a: &ApprovalInfo| task.is_none_or(|t| a.task_id == t);
-    let waiting: Vec<ApprovalInfo> = client.call("approvals.list", &json!({"task_id": task})).map_err(|e| e.to_string())?;
+    let mine = |a: &ApprovalInfo| tasks.is_none_or(|t| t.contains(&a.task_id));
+    let waiting: Vec<ApprovalInfo> = client.call("approvals.list", &json!({})).map_err(|e| e.to_string())?;
     let mut handle = |a: ApprovalInfo| -> bool {
         if !mine(&a) || a.decision.is_some() {
             return true;
