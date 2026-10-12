@@ -284,6 +284,28 @@ Ovo radi `ork app <app> commands|diff` (`crates/craft/src/capabilities.rs`, `cra
 - **Šta je novo:** `ork app <app> diff <stara> <nova>` poredi dve sačuvane verzije: nove, uklonjene i promenjene komande (parametri, naziv, razvrstavanje). `enabled` se ne poredi, jer zavisi od otvorenog dokumenta.
 - **Provereno 2026-10-12** (`docs/SMOKE.md`): VectorCraft 0.9.0 ima 1007 komandi, od toga 54 za čitanje, 877 izmena i 76 rizičnih. Svih 25 komandi koje ovaj dokument navodi za VectorCraft postoji u 0.9.0.
 
+## Kako politika dozvola gleda parametre
+
+Ovo radi `crates/core/src/policy.rs`; tabela režima je u `docs/ARHITEKTURA.md` § Režimi dozvola.
+
+- **Uslovi iz odeljaka „Rizične radnje“:** komanda rizična samo uz parametar bez njega je izmena:
+  - VectorCraft: `file.revert {confirmed:true}`;
+  - PhotoCraft: `edit.keyboardShortcuts {reset:true}`;
+  - LightCraft: `library.import {mode:"move"}`, `library.xmpPreferences {autoWrite}`;
+  - FilmCraft: `file.closeProject`/`file.closeAllProjects`/`file.newProjectFromTemplate {force:true}`, `file.import {replace:true}`, `media.makeOffline {deleteFiles:true}`, `file.projectManager {overwrite:true}`, `file.exportFrame {path}`.
+
+  PhotoCraft i LightCraft `ui.screenshot` (i LightCraft `ui.render`) bez `path` ostaju čitanje.
+- **Pozivi koji su rizični samo zbog parametara:** VectorCraft `ui.dialog.set {field:"discard", value:true}`, LightCraft `ui.clickWidget {id:"button:quitAnyway"|"button:libraryTemporary"}`.
+- **Putanje:**
+  - ključevi `path`, `file`, `filePath`, `filename`, `out`, `output`, `outPath`, `outputPath`, `outFile`, `outputFile`, `dest`, `destination`, `destPath`, `saveTo`, `dir`, `directory`, `folder`, `outDir`, `outputDir` (velika i mala slova svejedno; lista putanja daje svaku);
+  - kod pisanja (rizik „pisanje preko fajla“, ili save/export/screenshot/render/write/package/copyTo po imenu) gledaju se svi, a kod ostalih komandi samo izlazni (`out…`, `dest…`, `saveTo`), pa `file.open {path}` ostaje izmena;
+  - postojeći fajl van `~/Orkestar` je rizično pisanje preko fajla. Putanja se proverava posle `..` i simboličkih linkova;
+  - folder van `~/Orkestar` je rizičan samo uz `conflict:"overwrite"` ili `overwrite:true`;
+  - u `~/Orkestar` ili nov fajl bilo gde: izmena;
+  - bez putanje, sa relativnom putanjom ili sa referencom tipa `$1.path` ne može se proveriti, pa komanda ostaje rizična kakva je razvrstana (npr. `file.save` u mestu).
+- **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`): svaki korak se odlučuje posebno, važi najstroža odluka. VectorCraft koraci batch-a idu direktno u engine i zatvaraju bez pitanja.
+- **Klik po koordinatama** (`ui.click {x, y}`) politika ne može da proveri: to je izmena.
+
 ## Kako Orkestar proverava zvanična izdanja
 
 Ovo radi `ork updates [--refresh] [--json]` (`crates/craft/src/releases.rs`, `crates/daemon/src/updates.rs`).

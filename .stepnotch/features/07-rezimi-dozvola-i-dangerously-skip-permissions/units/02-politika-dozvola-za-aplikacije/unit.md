@@ -4,10 +4,10 @@ id: cd9bb800-d1df-40cf-b8ce-b48a6e0ef906
 slug: politika-dozvola-za-aplikacije
 title: Politika dozvola za aplikacije
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 4ebb42c30a27d260f2999a6e8a16cedd29b1dfca
+git_base: 4ebb42c30a27d260f2999a6e8a16cedd29b1dfca
 acceptance:
   - >-
     `decide(mode, app, poziv, razvrstavanje)` vraća `Allow`, `NeedsApproval {

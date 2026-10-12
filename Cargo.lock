@@ -481,6 +481,7 @@ dependencies = [
 name = "orkestar-core"
 version = "0.1.0"
 dependencies = [
+ "orkestar-craft",
  "orkestar-proto",
  "rusqlite",
  "serde",

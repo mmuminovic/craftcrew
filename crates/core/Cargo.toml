@@ -10,6 +10,7 @@ description = "Orkestar core: configuration, storage, task runner, app permissio
 workspace = true
 
 [dependencies]
+orkestar-craft = { workspace = true }
 orkestar-proto = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }

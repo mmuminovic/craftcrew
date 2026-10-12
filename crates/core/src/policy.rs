@@ -1,0 +1,496 @@
+//! The permission policy for the apps: may an agent's call to an app go through, must the user
+//! approve it, or is it refused? (docs/ARHITEKTURA.md › Režimi dozvola)
+//!
+//! | Mode | Reading | Changing | Risky | Unknown command |
+//! |---|---|---|---|---|
+//! | `read` | allowed | refused | refused | refused |
+//! | `standard` | allowed | allowed | the user approves | by its name |
+//! | `auto` | allowed | allowed | refused | by its name |
+//! | `dangerous` | allowed | allowed | allowed | allowed |
+//!
+//! A call is a control-channel method (`ui.inspect`, `app.quit`, …) or a command
+//! (`engine.execute` / `ui.menu.invoke` with `command`). Its classification comes from the
+//! app's command list (`capabilities`); without one it is classified by its name
+//! (`orkestar_craft::capabilities::classify`). That classification ignores parameters, so here:
+//!
+//! 1. **Parameter conditions** from `docs/APLIKACIJE.md`: a command risky only with a parameter
+//!    (`file.revert {confirmed: true}`, `file.closeProject {force: true}`, …) is not risky
+//!    without it, and a harmless-looking call is risky with one (`ui.dialog.set {field:
+//!    "discard", value: true}`).
+//! 2. **Paths**: a call that writes a file is risky (overwrite) when it writes over an existing
+//!    file outside `~/Orkestar`. Writing inside `~/Orkestar`, or a new file anywhere, is a change.
+//!    A write whose target cannot be checked (no path, a relative one, `$1.path`) stays as
+//!    classified.
+//! 3. **Batches** (`command.batch {commands: [{command, params}]}` and `steps: [{id, params}]`):
+//!    every step is decided, and the strictest decision wins.
+//!
+//! Decisions are made per call and never cached; an approval "always for this task" is the
+//! task's to remember.
+
+use std::path::{Component, Path, PathBuf};
+
+use orkestar_craft::capabilities::classify;
+use orkestar_proto::ipc::CommandInfo;
+use orkestar_proto::{CommandKind, CraftApp, PermissionMode, Risk};
+use serde_json::Value;
+
+use crate::config::Config;
+
+/// What the policy says about one call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Allow,
+    /// Only after the user says yes (`standard`).
+    NeedsApproval {
+        reason: String,
+    },
+    Deny {
+        reason: String,
+    },
+}
+
+impl Decision {
+    /// How strict: allow < approval < deny.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Allow => 0,
+            Self::NeedsApproval { .. } => 1,
+            Self::Deny { .. } => 2,
+        }
+    }
+}
+
+/// One call to an app's control channel.
+#[derive(Debug, Clone, Copy)]
+pub struct AppCall<'a> {
+    pub method: &'a str,
+    pub params: &'a Value,
+}
+
+impl<'a> AppCall<'a> {
+    pub fn new(method: &'a str, params: &'a Value) -> Self {
+        Self { method, params }
+    }
+
+    /// `engine.execute` / `ui.menu.invoke`: the command id and its parameters.
+    pub fn command(&self) -> Option<(&'a str, &'a Value)> {
+        if !matches!(self.method, "engine.execute" | "ui.menu.invoke") {
+            return None;
+        }
+        let id = self.params.get("command").and_then(Value::as_str)?;
+        Some((id, self.params.get("params").unwrap_or(&Value::Null)))
+    }
+
+    /// What is called (the command id, or the method) and with which parameters.
+    fn target(&self) -> (&'a str, &'a Value) {
+        self.command().unwrap_or((self.method, self.params))
+    }
+}
+
+/// How a call is classified: from the app's command list, or by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Classification {
+    pub kind: CommandKind,
+    /// Set for `Risky`.
+    pub risk: Option<Risk>,
+    /// When or why, in Serbian.
+    pub note: Option<String>,
+}
+
+impl From<&CommandInfo> for Classification {
+    fn from(c: &CommandInfo) -> Self {
+        Self { kind: c.kind, risk: c.risk, note: c.note.clone() }
+    }
+}
+
+impl From<orkestar_craft::capabilities::Class> for Classification {
+    fn from(c: orkestar_craft::capabilities::Class) -> Self {
+        Self { kind: c.kind, risk: c.risk, note: c.note.map(str::to_owned) }
+    }
+}
+
+/// The mode for `app` in a task: the task's own mode applies to every app; without one, the
+/// app's `default_permission`, then the global one.
+pub fn effective_mode(task: Option<PermissionMode>, app: CraftApp, config: &Config) -> PermissionMode {
+    task.or_else(|| config.apps.get(&app).and_then(|a| a.default_permission)).unwrap_or(config.default_permission)
+}
+
+/// The policy for one workspace (`~/Orkestar`, absolute).
+#[derive(Debug, Clone)]
+pub struct Policy {
+    workspace: PathBuf,
+}
+
+impl Policy {
+    pub fn new(workspace: impl Into<PathBuf>) -> Self {
+        Self { workspace: workspace.into() }
+    }
+
+    /// Decide `call` to `app` in `mode`. `class` is the call's classification from the app's
+    /// command list; `None` means the list does not have it (an unknown command, or a method).
+    pub fn decide(&self, mode: PermissionMode, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) -> Decision {
+        if mode == PermissionMode::Dangerous {
+            return Decision::Allow;
+        }
+        let (id, params) = call.target();
+        let name = app.display_name();
+        let class = match class {
+            Some(c) => c.clone(),
+            None if mode == PermissionMode::Read && call.command().is_some() => {
+                return Decision::Deny {
+                    reason: format!(
+                        "{name}: komanda `{id}` nije u spisku komandi ove verzije, a režim Samo čitanje dozvoljava samo poznate komande za čitanje"
+                    ),
+                };
+            }
+            None => classify(app, id).into(),
+        };
+        let mut decision = self.decide_one(mode, app, id, params, class);
+        for (step, step_params) in batch_steps(params) {
+            let step_decision = self.decide_one(mode, app, step, step_params, classify(app, step).into());
+            if step_decision.rank() > decision.rank() {
+                decision = step_decision;
+            }
+        }
+        decision
+    }
+
+    fn decide_one(&self, mode: PermissionMode, app: CraftApp, id: &str, params: &Value, class: Classification) -> Decision {
+        let name = app.display_name();
+        let (class, why) = self.with_params(app, id, params, class);
+        match (mode, class.kind) {
+            (PermissionMode::Dangerous, _) | (_, CommandKind::Read) => Decision::Allow,
+            (PermissionMode::Read, kind) => {
+                Decision::Deny { reason: format!("{name}: `{id}` je {}, a režim Samo čitanje dozvoljava samo čitanje", kind.label()) }
+            }
+            (PermissionMode::Standard | PermissionMode::Auto, CommandKind::Modify) => Decision::Allow,
+            (PermissionMode::Standard, CommandKind::Risky) => Decision::NeedsApproval { reason: risky_reason(name, id, &class, why.as_deref()) },
+            (PermissionMode::Auto, CommandKind::Risky) => Decision::Deny {
+                reason: format!("{} — u režimu Automatski rizične radnje se odbijaju bez pitanja", risky_reason(name, id, &class, why.as_deref())),
+            },
+        }
+    }
+
+    /// The classification after the parameter conditions and the path check, with why it
+    /// changed.
+    fn with_params(&self, app: CraftApp, id: &str, params: &Value, mut class: Classification) -> (Classification, Option<String>) {
+        // What the call is when it turns out harmless (a snapshot into ~/Orkestar still reads).
+        let mut harmless = CommandKind::Modify;
+        if let Some(rule) = PARAM_RULES.iter().find(|r| r.app.is_none_or(|a| a == app) && r.command == id) {
+            if let Effect::OnlyRiskyWhen(otherwise) = rule.effect {
+                harmless = otherwise;
+            }
+            match ((rule.risky_when)(params), rule.effect) {
+                (true, Effect::RiskyWhen(risk)) => class = risky(risk, rule.note),
+                (false, Effect::OnlyRiskyWhen(otherwise)) if class.kind == CommandKind::Risky => {
+                    class = Classification { kind: otherwise, risk: None, note: None };
+                }
+                _ => {}
+            }
+        }
+
+        let writes = write_targets(id, params, class.risk == Some(Risk::Overwrite));
+        let overwrite_existing =
+            params.get("conflict").and_then(Value::as_str) == Some("overwrite") || params.get("overwrite").and_then(Value::as_bool) == Some(true);
+        let mut unverifiable = writes.is_empty();
+        for target in &writes {
+            match self.check_write(target, overwrite_existing) {
+                Write::Safe => {}
+                Write::Unverifiable => unverifiable = true,
+                Write::OverExisting(path) => {
+                    let why = format!("{} već postoji van {}", path.display(), self.workspace.display());
+                    return (risky(Risk::Overwrite, ""), Some(why));
+                }
+            }
+        }
+        // Every target checked and none overwrites a file outside the workspace: a change.
+        if class.risk == Some(Risk::Overwrite) && !unverifiable {
+            class = Classification { kind: harmless, risk: None, note: None };
+        }
+        (class, None)
+    }
+
+    fn check_write(&self, target: &Target<'_>, overwrite_existing: bool) -> Write {
+        let Some(text) = target.value.as_str() else { return Write::Unverifiable };
+        let path = Path::new(text);
+        if !path.is_absolute() {
+            return Write::Unverifiable;
+        }
+        let path = normalize(path);
+        if resolve(&path).starts_with(resolve(&self.workspace)) {
+            return Write::Safe;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { return Write::Safe };
+        // A folder outside the workspace only matters when files in it may be replaced.
+        if target.folder && meta.is_dir() && !overwrite_existing { Write::Safe } else { Write::OverExisting(path) }
+    }
+}
+
+enum Write {
+    Safe,
+    Unverifiable,
+    OverExisting(PathBuf),
+}
+
+fn risky(risk: Risk, note: &'static str) -> Classification {
+    Classification { kind: CommandKind::Risky, risk: Some(risk), note: (!note.is_empty()).then(|| note.to_owned()) }
+}
+
+fn risky_reason(name: &str, id: &str, class: &Classification, why: Option<&str>) -> String {
+    let what = class.risk.map_or("rizična radnja", Risk::label);
+    match why.or(class.note.as_deref()) {
+        Some(detail) => format!("{name}: `{id}` {what} ({detail})"),
+        None => format!("{name}: `{id}` {what}"),
+    }
+}
+
+// ---- parameters -------------------------------------------------------------------------------
+
+/// What a parameter rule does.
+#[derive(Debug, Clone, Copy)]
+enum Effect {
+    /// Risky (for this reason) when the condition holds, whatever the classification.
+    RiskyWhen(Risk),
+    /// Risky only when the condition holds; otherwise this kind.
+    OnlyRiskyWhen(CommandKind),
+}
+
+struct ParamRule {
+    app: Option<CraftApp>,
+    command: &'static str,
+    risky_when: fn(&Value) -> bool,
+    effect: Effect,
+    note: &'static str,
+}
+
+fn flag(params: &Value, key: &str) -> bool {
+    params.get(key).and_then(Value::as_bool) == Some(true)
+}
+
+fn has(params: &Value, key: &str) -> bool {
+    params.get(key).is_some_and(|v| !v.is_null())
+}
+
+/// Conditions from `docs/APLIKACIJE.md` › Rizične radnje ("uz `force: true`", …).
+const PARAM_RULES: &[ParamRule] = {
+    use CommandKind::{Modify, Read};
+    use CraftApp::{FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+    use Effect::{OnlyRiskyWhen, RiskyWhen};
+    &[
+        ParamRule {
+            app: Some(VectorCraft),
+            command: "ui.dialog.set",
+            risky_when: |p| p.get("field").and_then(Value::as_str) == Some("discard") && flag(p, "value"),
+            effect: RiskyWhen(Risk::Discard),
+            note: "dijalog će odbaciti nesačuvane izmene",
+        },
+        ParamRule { app: Some(VectorCraft), command: "file.revert", risky_when: |p| flag(p, "confirmed"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule {
+            app: Some(LightCraft),
+            command: "ui.clickWidget",
+            risky_when: |p| matches!(p.get("id").and_then(Value::as_str), Some("button:quitAnyway" | "button:libraryTemporary")),
+            effect: RiskyWhen(Risk::Discard),
+            note: "dugme gubi neupisane izmene",
+        },
+        ParamRule {
+            app: Some(LightCraft),
+            command: "library.import",
+            risky_when: |p| p.get("mode").and_then(Value::as_str) == Some("move"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule {
+            app: Some(LightCraft),
+            command: "library.xmpPreferences",
+            risky_when: |p| flag(p, "autoWrite"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule { app: Some(LightCraft), command: "ui.screenshot", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(LightCraft), command: "ui.render", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(PhotoCraft), command: "ui.screenshot", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule {
+            app: Some(PhotoCraft),
+            command: "edit.keyboardShortcuts",
+            risky_when: |p| flag(p, "reset"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule { app: Some(FilmCraft), command: "file.closeProject", risky_when: |p| flag(p, "force"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "file.closeAllProjects",
+            risky_when: |p| flag(p, "force"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "file.newProjectFromTemplate",
+            risky_when: |p| flag(p, "force"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule { app: Some(FilmCraft), command: "file.import", risky_when: |p| flag(p, "replace"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "media.makeOffline",
+            risky_when: |p| flag(p, "deleteFiles"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "file.projectManager",
+            risky_when: |p| flag(p, "overwrite"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule { app: Some(FilmCraft), command: "file.exportFrame", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+    ]
+};
+
+/// Parameter names that hold a path (compared without case).
+pub const PATH_KEYS: &[&str] = &[
+    "path",
+    "file",
+    "filepath",
+    "filename",
+    "out",
+    "output",
+    "outpath",
+    "outputpath",
+    "outfile",
+    "outputfile",
+    "dest",
+    "destination",
+    "destpath",
+    "saveto",
+    "dir",
+    "directory",
+    "folder",
+    "outdir",
+    "outputdir",
+];
+
+/// Of [`PATH_KEYS`], those that always name what is written, whatever the command.
+const OUTPUT_KEYS: &[&str] =
+    &["out", "output", "outpath", "outputpath", "outfile", "outputfile", "dest", "destination", "destpath", "saveto", "outdir", "outputdir"];
+
+/// Of [`PATH_KEYS`], those that name a folder.
+const FOLDER_KEYS: &[&str] = &["dir", "directory", "folder", "outdir", "outputdir"];
+
+/// Commands whose `path` is what they write, by the beginning of their last segment.
+const WRITING_WORDS: &[&str] = &["save", "export", "screenshot", "render", "write", "package", "copyTo"];
+
+struct Target<'a> {
+    value: &'a Value,
+    folder: bool,
+}
+
+/// The paths `id` writes: every path parameter when it writes files (an overwrite, or a
+/// save/export/screenshot/render by name), only the output ones otherwise. A list of paths
+/// gives each.
+fn write_targets<'a>(id: &str, params: &'a Value, overwrite: bool) -> Vec<Target<'a>> {
+    let last = id.rsplit('.').next().unwrap_or(id);
+    let writes_files = overwrite || WRITING_WORDS.iter().any(|w| last.starts_with(w));
+    let Some(map) = params.as_object() else { return Vec::new() };
+    let mut out = Vec::new();
+    for (key, value) in map {
+        let key = key.to_ascii_lowercase();
+        if !(PATH_KEYS.contains(&key.as_str()) && (writes_files || OUTPUT_KEYS.contains(&key.as_str()))) {
+            continue;
+        }
+        let folder = FOLDER_KEYS.contains(&key.as_str());
+        match value {
+            Value::Array(items) => out.extend(items.iter().map(|value| Target { value, folder })),
+            Value::Null => {}
+            value => out.push(Target { value, folder }),
+        }
+    }
+    out
+}
+
+/// The steps of a batch: `commands: [{command, params}]` (VectorCraft `command.batch`) or
+/// `steps: [{id, params}]`.
+fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
+    ["commands", "steps"]
+        .iter()
+        .filter_map(|key| params.get(key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(|step| {
+            let id = step.get("command").or_else(|| step.get("id")).and_then(Value::as_str)?;
+            Some((id, step.get("params").unwrap_or(&Value::Null)))
+        })
+        .collect()
+}
+
+// ---- paths ------------------------------------------------------------------------------------
+
+/// `path` without `.` and `..` (lexically; `..` at the root stays at the root).
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// `path` with symlinks resolved as far as it exists (`/var` → `/private/var`, a link inside
+/// the workspace that leads out of it), the rest appended.
+fn resolve(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(&existing) {
+            return rest.iter().rev().fold(real, |p, part| p.join(part));
+        }
+        match (existing.file_name().map(ToOwned::to_owned), existing.parent().map(Path::to_path_buf)) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn paths_are_normalized_and_resolved() {
+        assert_eq!(normalize(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
+        assert_eq!(normalize(Path::new("/../a")), PathBuf::from("/a"));
+        let tmp = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(tmp.path()).unwrap();
+        assert_eq!(resolve(&tmp.path().join("nema/x.png")), real.join("nema/x.png"));
+    }
+
+    #[test]
+    fn write_targets_by_command_and_key() {
+        let p = json!({"path": "/a.svg", "out": "/b.png", "dir": "/c", "name": "x", "paths": ["/d"]});
+        let keys = |t: Vec<Target<'_>>| t.iter().filter_map(|t| t.value.as_str()).map(str::to_owned).collect::<Vec<_>>();
+        // Opening reads `path`; only the output key is a write.
+        assert_eq!(keys(write_targets("file.open", &p, false)), ["/b.png"]);
+        let mut all = keys(write_targets("document.export", &p, false));
+        all.sort();
+        assert_eq!(all, ["/a.svg", "/b.png", "/c"]);
+        assert_eq!(write_targets("file.save", &json!({"PATH": ["/x", "/y"]}), false).len(), 2);
+    }
+
+    #[test]
+    fn batch_steps_both_shapes() {
+        let p = json!({"commands": [{"command": "file.close"}, {"command": "shape.rect", "params": {"w": 1}}], "steps": [{"id": "app.quit"}]});
+        let ids: Vec<&str> = batch_steps(&p).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["file.close", "shape.rect", "app.quit"]);
+    }
+}
