@@ -4,10 +4,10 @@ id: 2c9cf5f7-e43f-462f-a571-50eed9b26232
 slug: dokument-o-aplikacijama-docs-aplikacije-md
 title: Dokument o aplikacijama (docs/APLIKACIJE.md)
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 93a8ab6e8fa40e1727020c8dba84cc302d8f7719
+git_base: 93a8ab6e8fa40e1727020c8dba84cc302d8f7719
 acceptance:
   - >-
     `docs/APLIKACIJE.md` za svih 6 aplikacija opisuje: `.app` i izvršni fajl,

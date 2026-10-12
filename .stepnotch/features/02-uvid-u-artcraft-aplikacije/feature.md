@@ -4,7 +4,7 @@ id: dd9991af-0ccf-4d81-953b-546b690ee4bb
 slug: uvid-u-artcraft-aplikacije
 title: Uvid u ArtCraft aplikacije
 order: 2
-status: pending
+status: in_progress
 plan: 01-faza-1-temelj-i-aplikacije-cli
 ---
 
