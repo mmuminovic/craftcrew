@@ -4,6 +4,7 @@
 //! `std::process::Command`.
 
 mod layers;
+mod no_api;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -12,12 +13,14 @@ const USAGE: &str = "\
 upotreba: cargo xtask <komanda>
 
 komande:
-  ci       fmt --check, clippy -D warnings, testovi, layers (staje na prvoj grešci)
+  ci       fmt --check, clippy -D warnings, testovi, layers, no-api (staje na prvoj grešci)
   layers   proveri slojeve: egui/eframe samo u orkestar-ui-egui i orkestar, a
            orkestar-ui-egui bez orkestar-core (docs/ARHITEKTURA.md)
+  no-api   samo pretplata: nijedan paket sa `anthropic`/`openai` u imenu, nijedan API host
+           u kodu, claude/codex se pokreću samo kroz spawn_agent_process
 ";
 
-/// `cargo xtask ci` steps run before `layers`.
+/// `cargo xtask ci` steps run before `layers` and `no-api`.
 const CI_STEPS: &[&[&str]] =
     &[&["fmt", "--all", "--check"], &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &["test", "--workspace"]];
 
@@ -26,6 +29,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("ci") => cmd_ci(),
         Some("layers") => cmd_layers(),
+        Some("no-api") => cmd_no_api(),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
             Ok(())
@@ -66,6 +70,8 @@ fn cmd_ci() -> Result<(), String> {
     }
     eprintln!("$ cargo xtask layers");
     cmd_layers()?;
+    eprintln!("$ cargo xtask no-api");
+    cmd_no_api()?;
     eprintln!("\nci: sve provere su prošle");
     Ok(())
 }
@@ -116,5 +122,28 @@ fn cmd_layers() -> Result<(), String> {
             println!("  - {v}");
         }
         Err(format!("{} prekršaj(a) slojeva", violations.len()))
+    }
+}
+
+fn cmd_no_api() -> Result<(), String> {
+    let meta = metadata()?;
+    let packages = no_api::packages_from_metadata(&meta)?;
+    let mut violations = no_api::package_violations(packages.iter().copied());
+    let root = root()?;
+    let files = no_api::code_files(&root)?;
+    for rel in &files {
+        let text = std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
+        violations.extend(no_api::scan_source(rel, &String::from_utf8_lossy(&text)));
+    }
+    println!("Samo pretplata (docs/ARHITEKTURA.md › Tvrda pravila, pravilo 2)\n");
+    if violations.is_empty() {
+        println!("OK: {} paketa i {} fajlova koda, nema API zavisnosti.", packages.len(), files.len());
+        Ok(())
+    } else {
+        println!("Prekršaji ({}):", violations.len());
+        for v in &violations {
+            println!("  - {v}");
+        }
+        Err(format!("{} prekršaj(a) pravila „samo pretplata“", violations.len()))
     }
 }

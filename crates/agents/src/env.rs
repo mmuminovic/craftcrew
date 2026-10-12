@@ -1,0 +1,147 @@
+//! The environment an agent process gets: the user's, minus everything that would bill an API
+//! instead of the subscription.
+//!
+//! Removed (docs/ARHITEKTURA.md › Tvrda pravila, rule 2):
+//! - every name in [`REMOVED_VARS`];
+//! - every name matching `^(ANTHROPIC|OPENAI|CODEX)_.*(KEY|TOKEN|BASE_URL)$`;
+//! - every name starting with `CLAUDE_CODE_USE_` (Bedrock, Vertex, Foundry, …).
+//!
+//! Variables that do not change billing, such as `ANTHROPIC_MODEL`, stay.
+
+use std::collections::BTreeMap;
+
+/// Variables named in the architecture's hard rule. All of them also match the patterns below;
+/// the list keeps the rule readable and tested by name.
+pub const REMOVED_VARS: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "CODEX_API_KEY",
+];
+
+const PROVIDER_PREFIXES: &[&str] = &["ANTHROPIC_", "OPENAI_", "CODEX_"];
+const BILLING_SUFFIXES: &[&str] = &["KEY", "TOKEN", "BASE_URL"];
+const CLAUDE_PROVIDER_SWITCH: &str = "CLAUDE_CODE_USE_";
+
+/// Whether an agent must never see the variable `name`.
+pub fn is_removed(name: &str) -> bool {
+    if REMOVED_VARS.contains(&name) || name.starts_with(CLAUDE_PROVIDER_SWITCH) {
+        return true;
+    }
+    PROVIDER_PREFIXES.iter().filter_map(|prefix| name.strip_prefix(prefix)).any(|rest| BILLING_SUFFIXES.iter().any(|suffix| rest.ends_with(suffix)))
+}
+
+/// The environment for an agent: `base` (usually [`process_env`]) with `extra` laid over it,
+/// without the removed variables. `extra` cannot bring a removed variable back.
+///
+/// Returns the variables sorted by name, and the names that were removed (sorted, each once).
+pub fn build_agent_env(base: impl IntoIterator<Item = (String, String)>, extra: &[(String, String)]) -> (Vec<(String, String)>, Vec<String>) {
+    let mut kept = BTreeMap::new();
+    let mut removed = Vec::new();
+    for (name, value) in base.into_iter().chain(extra.iter().cloned()) {
+        if is_removed(&name) {
+            kept.remove(&name);
+            removed.push(name);
+        } else {
+            kept.insert(name, value);
+        }
+    }
+    removed.sort_unstable();
+    removed.dedup();
+    (kept.into_iter().collect(), removed)
+}
+
+/// This process's environment. Variables whose name or value is not UTF-8 are left out (an agent
+/// CLI could not use them sensibly either); `std::env::vars` would panic on them.
+pub fn process_env() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| match (name.into_string(), value.into_string()) {
+            (Ok(name), Ok(value)) => Some((name, value)),
+            (Ok(name), Err(_)) => {
+                log::warn!("agent okruženje: promenljiva {name} nije UTF-8, izostavljena");
+                None
+            }
+            (Err(name), _) => {
+                log::warn!("agent okruženje: ime promenljive {} nije UTF-8, izostavljena", name.to_string_lossy());
+                None
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    #[test]
+    fn removes_billing_variables_and_keeps_the_rest() {
+        let mut base = vars(&[("PATH", "/usr/bin:/bin"), ("HOME", "/Users/x"), ("ANTHROPIC_MODEL", "opus"), ("LANG", "sr_RS.UTF-8")]);
+        base.extend(REMOVED_VARS.iter().map(|name| ((*name).to_owned(), "secret".to_owned())));
+        let (env, removed) = build_agent_env(base, &[]);
+        assert_eq!(env, vars(&[("ANTHROPIC_MODEL", "opus"), ("HOME", "/Users/x"), ("LANG", "sr_RS.UTF-8"), ("PATH", "/usr/bin:/bin")]));
+        let mut expected: Vec<String> = REMOVED_VARS.iter().map(|s| (*s).to_owned()).collect();
+        expected.sort_unstable();
+        assert_eq!(removed, expected);
+    }
+
+    #[test]
+    fn patterns_cover_more_than_the_list() {
+        for name in [
+            "ANTHROPIC_KEY",
+            "ANTHROPIC_FOO_API_KEY",
+            "OPENAI_ACCESS_TOKEN",
+            "OPENAI_ADMIN_KEY",
+            "CODEX_BASE_URL",
+            "CODEX_ACCESS_TOKEN",
+            "CLAUDE_CODE_USE_FOUNDRY",
+            "CLAUDE_CODE_USE_ANYTHING",
+        ] {
+            assert!(is_removed(name), "{name}");
+        }
+        for name in [
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "OPENAI_ORG_ID",
+            "CODEX_HOME",
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS_X",
+            "CLAUDE_CONFIG_DIR",
+            "MY_ANTHROPIC_API_KEY",
+            "anthropic_api_key",
+            "ANTHROPIC_API_KEY_FILE",
+            "PATH",
+            "HOME",
+        ] {
+            assert!(!is_removed(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn extra_overrides_base_but_cannot_add_a_key() {
+        let base = vars(&[("PATH", "/bin"), ("TERM", "xterm")]);
+        let extra = vars(&[("TERM", "dumb"), ("OPENAI_API_KEY", "sk-x"), ("ORKESTAR_TASK", "7")]);
+        let (env, removed) = build_agent_env(base, &extra);
+        assert_eq!(env, vars(&[("ORKESTAR_TASK", "7"), ("PATH", "/bin"), ("TERM", "dumb")]));
+        assert_eq!(removed, ["OPENAI_API_KEY"]);
+    }
+
+    #[test]
+    fn a_name_removed_twice_is_reported_once() {
+        let (env, removed) = build_agent_env(vars(&[("CODEX_API_KEY", "a")]), &vars(&[("CODEX_API_KEY", "b")]));
+        assert!(env.is_empty());
+        assert_eq!(removed, ["CODEX_API_KEY"]);
+    }
+
+    #[test]
+    fn the_process_environment_reads() {
+        assert!(process_env().iter().any(|(name, _)| name == "PATH"));
+    }
+}

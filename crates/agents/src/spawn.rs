@@ -1,0 +1,267 @@
+//! Starting an agent process: the one place where `claude` / `codex` are spawned.
+//!
+//! - No shell: the binary is executed directly with its arguments.
+//! - `env_clear()`, then exactly the environment from [`build_agent_env`] (the user's minus API
+//!   keys, plus [`SpawnOptions::extra_env`]).
+//! - Its own process group (`process_group(0)`), so the agent and everything it starts (MCP
+//!   servers, tools) can be stopped together with [`AgentProcess::signal_group`].
+//! - stdout and stderr are pipes; stdin as [`AgentStdin`] says.
+//! - A binary named `codex` always gets [`CODEX_FORCE_CHATGPT_ARGS`] first.
+
+use std::io::Write as _;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+use crate::env::{build_agent_env, process_env};
+
+/// Global Codex options that refuse any login except ChatGPT, so an API key can never be used
+/// even if one reached Codex some other way.
+///
+/// Checked against the installed Codex (codex-cli 0.162.1, 2026-10-12), without spending the
+/// subscription:
+/// - `codex -c forced_login_method="chatgpt" login status` → "Logged in using ChatGPT", exit 0;
+/// - `codex -c forced_login_method="api" login status` → "Not logged in", exit 1 (the option is
+///   honoured);
+/// - `codex -c forced_login_method="bogus" login status` → "unknown variant `bogus`, expected
+///   `chatgpt` or `api` in `forced_login_method`", exit 1 (the key is known to this version);
+/// - `codex --strict-config … login status` → "`--strict-config` is not supported for `codex
+///   login`" (`--strict-config` exists only on `codex exec`, so it is not part of these args).
+///
+/// The value is TOML (`-c` parses it), hence the quotes inside the argument.
+pub const CODEX_FORCE_CHATGPT_ARGS: [&str; 2] = ["-c", "forced_login_method=\"chatgpt\""];
+
+const CODEX_FORCE_CHATGPT_KEY: &str = "forced_login_method=";
+
+/// What the agent reads on stdin.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AgentStdin {
+    /// Nothing (`/dev/null`).
+    #[default]
+    Null,
+    /// A pipe the caller writes to: [`AgentProcess::child`]`.stdin`.
+    Piped,
+    /// These bytes, written by a background thread; then stdin is closed.
+    Bytes(Vec<u8>),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SpawnOptions {
+    /// Working directory (`~/Orkestar/zadaci/<id>/`); `None` keeps Orkestar's.
+    pub cwd: Option<PathBuf>,
+    pub stdin: AgentStdin,
+    /// Laid over the user's environment; removed variables stay removed.
+    pub extra_env: Vec<(String, String)>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SpawnError {
+    #[error("ne mogu da pokrenem agenta {}: {source}", bin.display())]
+    Spawn { bin: PathBuf, source: std::io::Error },
+    #[error("ne mogu da pokrenem nit za ulaz agenta: {0}")]
+    StdinThread(std::io::Error),
+}
+
+/// A running agent. Its pid is also its process group id.
+#[derive(Debug)]
+pub struct AgentProcess {
+    pub child: Child,
+    /// The arguments it was started with (after [`CODEX_FORCE_CHATGPT_ARGS`] were added).
+    pub args: Vec<String>,
+    /// Names of the variables left out of its environment (never their values).
+    pub removed_env: Vec<String>,
+}
+
+impl AgentProcess {
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Sends `signal` to the agent's whole process group (the agent and everything it started).
+    pub fn signal_group(&self, signal: rustix::process::Signal) -> std::io::Result<()> {
+        let pgid = i32::try_from(self.pid())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "neispravan pid agenta"))?;
+        rustix::process::kill_process_group(pgid, signal).map_err(std::io::Error::from)
+    }
+}
+
+/// Starts the agent `bin` with `args` (see the module docs for how).
+pub fn spawn_agent_process(bin: &Path, args: &[String], options: SpawnOptions) -> Result<AgentProcess, SpawnError> {
+    spawn_with_base(bin, args, options, process_env())
+}
+
+/// [`spawn_agent_process`] with an explicit base environment instead of this process's.
+fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec<(String, String)>) -> Result<AgentProcess, SpawnError> {
+    let (env, removed_env) = build_agent_env(base, &options.extra_env);
+    if !removed_env.is_empty() {
+        log::warn!("agent {}: iz okruženja uklonjeno (naplata ide preko pretplate): {}", bin.display(), removed_env.join(", "));
+    }
+    let args = agent_args(bin, args);
+
+    let mut command = Command::new(bin);
+    command.args(&args).env_clear().envs(env).process_group(0).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.stdin(match options.stdin {
+        AgentStdin::Null => Stdio::null(),
+        AgentStdin::Piped | AgentStdin::Bytes(_) => Stdio::piped(),
+    });
+    if let Some(cwd) = &options.cwd {
+        command.current_dir(cwd);
+    }
+    let mut child = command.spawn().map_err(|source| SpawnError::Spawn { bin: bin.to_owned(), source })?;
+
+    if let AgentStdin::Bytes(bytes) = options.stdin
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        let writer = std::thread::Builder::new().name("agent-stdin".into()).spawn(move || {
+            // The agent may exit before reading everything; that shows up in its exit status.
+            if let Err(e) = stdin.write_all(&bytes) {
+                log::debug!("ulaz agenta nije ceo upisan: {e}");
+            }
+        });
+        if let Err(e) = writer {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(SpawnError::StdinThread(e));
+        }
+    }
+    Ok(AgentProcess { child, args, removed_env })
+}
+
+/// `args` as Codex must get them: [`CODEX_FORCE_CHATGPT_ARGS`] first, and any other
+/// `forced_login_method` setting dropped (`-c`/`--config <v>`, `--config=<v>`). Other binaries'
+/// arguments are returned unchanged.
+pub fn agent_args(bin: &Path, args: &[String]) -> Vec<String> {
+    if !bin.file_name().is_some_and(|name| name == "codex") {
+        return args.to_vec();
+    }
+    let sets_login = |value: &str| value.trim_start().starts_with(CODEX_FORCE_CHATGPT_KEY);
+    let mut out: Vec<String> = CODEX_FORCE_CHATGPT_ARGS.iter().map(|s| (*s).to_owned()).collect();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if (arg == "-c" || arg == "--config") && iter.as_slice().first().is_some_and(|v| sets_login(v)) {
+            iter.next();
+        } else if !arg.strip_prefix("--config=").is_some_and(sets_login) {
+            out.push(arg.clone());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn output(mut p: AgentProcess) -> String {
+        let mut out = String::new();
+        p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        assert!(p.child.wait().unwrap().success());
+        out
+    }
+
+    #[test]
+    fn the_agent_sees_only_the_cleaned_environment() {
+        let base = strings(&["PATH", "/usr/bin:/bin", "HOME", "/Users/x", "ANTHROPIC_API_KEY", "sk-ant", "ANTHROPIC_MODEL", "opus"])
+            .chunks(2)
+            .map(|kv| (kv[0].clone(), kv[1].clone()))
+            .collect();
+        let opts =
+            SpawnOptions { extra_env: vec![("OPENAI_API_KEY".into(), "sk".into()), ("ORKESTAR_TASK".into(), "7".into())], ..Default::default() };
+        let p = spawn_with_base(Path::new("/usr/bin/env"), &[], opts, base).unwrap();
+        assert_eq!(p.removed_env, ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
+        let mut lines: Vec<String> = output(p).lines().map(str::to_owned).collect();
+        lines.sort();
+        // Nothing of this test process's own environment (e.g. CARGO, USER) leaks through.
+        assert_eq!(lines, ["ANTHROPIC_MODEL=opus", "HOME=/Users/x", "ORKESTAR_TASK=7", "PATH=/usr/bin:/bin"]);
+    }
+
+    #[test]
+    fn the_real_environment_is_cleaned_too() {
+        let p = spawn_agent_process(Path::new("/usr/bin/env"), &[], SpawnOptions::default()).unwrap();
+        let out = output(p);
+        assert!(out.lines().any(|l| l.starts_with("PATH=")));
+        assert!(!out.lines().any(|l| l.split('=').next().is_some_and(crate::env::is_removed)));
+    }
+
+    #[test]
+    fn runs_in_its_own_process_group_without_a_shell() {
+        let p = spawn_agent_process(Path::new("/bin/sleep"), &strings(&["30"]), SpawnOptions::default()).unwrap();
+        let pid = rustix::process::Pid::from_raw(i32::try_from(p.pid()).unwrap()).unwrap();
+        assert_eq!(rustix::process::getpgid(Some(pid)).unwrap(), pid);
+        assert_ne!(rustix::process::getpgid(None).unwrap(), pid);
+        p.signal_group(rustix::process::Signal::KILL).unwrap();
+        let mut child = p.child;
+        let started = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(started.elapsed() < Duration::from_secs(5), "the group was not killed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn arguments_are_not_interpreted_by_a_shell() {
+        let p = spawn_agent_process(Path::new("/bin/echo"), &strings(&["$HOME", "a;b", "*"]), SpawnOptions::default()).unwrap();
+        assert_eq!(output(p), "$HOME a;b *\n");
+    }
+
+    #[test]
+    fn stdin_bytes_and_cwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = SpawnOptions { stdin: AgentStdin::Bytes(b"zdravo".to_vec()), ..Default::default() };
+        assert_eq!(output(spawn_agent_process(Path::new("/bin/cat"), &[], opts).unwrap()), "zdravo");
+        let opts = SpawnOptions { cwd: Some(dir.path().to_owned()), ..Default::default() };
+        let out = output(spawn_agent_process(Path::new("/bin/pwd"), &strings(&["-P"]), opts).unwrap());
+        assert_eq!(Path::new(out.trim()), dir.path().canonicalize().unwrap());
+    }
+
+    #[test]
+    fn a_missing_binary_is_an_error() {
+        let err = spawn_agent_process(Path::new("/nonexistent/claude"), &[], SpawnOptions::default()).unwrap_err();
+        assert!(err.to_string().contains("/nonexistent/claude"), "{err}");
+    }
+
+    #[test]
+    fn codex_always_gets_the_chatgpt_login() {
+        let codex = Path::new("/opt/bin/codex");
+        let forced = ["-c", "forced_login_method=\"chatgpt\""];
+        assert_eq!(agent_args(codex, &strings(&["exec", "hi"])), strings(&[forced[0], forced[1], "exec", "hi"]));
+        // Already there: not repeated.
+        assert_eq!(agent_args(codex, &strings(&["exec", "-c", forced[1], "hi"])), strings(&[forced[0], forced[1], "exec", "hi"]));
+        // Any other login method is dropped, in every spelling.
+        assert_eq!(
+            agent_args(
+                codex,
+                &strings(&[
+                    "-c",
+                    "forced_login_method=\"api\"",
+                    "-c",
+                    "model=\"o3\"",
+                    "--config",
+                    "forced_login_method=api",
+                    "--config=forced_login_method=api",
+                    "exec"
+                ])
+            ),
+            strings(&[forced[0], forced[1], "-c", "model=\"o3\"", "exec"])
+        );
+        // Claude is left alone.
+        assert_eq!(agent_args(Path::new("/x/claude"), &strings(&["-p", "hi"])), strings(&["-p", "hi"]));
+    }
+
+    #[test]
+    fn a_binary_named_codex_is_started_with_the_chatgpt_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let codex = dir.path().join("codex");
+        std::os::unix::fs::symlink("/bin/echo", &codex).unwrap();
+        let p = spawn_agent_process(&codex, &strings(&["login", "status"]), SpawnOptions::default()).unwrap();
+        assert_eq!(output(p), "-c forced_login_method=\"chatgpt\" login status\n");
+    }
+}

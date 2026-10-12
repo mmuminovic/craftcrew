@@ -447,6 +447,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orkestar-agents"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "rustix",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "orkestar-core"
 version = "0.1.0"
 dependencies = [

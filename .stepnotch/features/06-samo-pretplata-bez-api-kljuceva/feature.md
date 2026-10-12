@@ -4,7 +4,7 @@ id: 7298d446-4a40-48d0-8bce-b0ce5d5e2a96
 slug: samo-pretplata-bez-api-kljuceva
 title: Samo pretplata (bez API ključeva)
 order: 6
-status: pending
+status: in_progress
 plan: 02-faza-2-ai-agenti
 ---
 

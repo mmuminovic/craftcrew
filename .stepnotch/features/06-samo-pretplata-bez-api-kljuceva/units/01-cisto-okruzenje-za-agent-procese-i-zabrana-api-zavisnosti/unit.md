@@ -4,10 +4,10 @@ id: c00ccb8c-d605-41ef-af14-d61d0fc492d7
 slug: cisto-okruzenje-za-agent-procese-i-zabrana-api-zavisnosti
 title: Čisto okruženje za agent procese i zabrana API zavisnosti
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 99c0d13deff6aed6d8d410b69764ebe441b57a9c
+git_base: 99c0d13deff6aed6d8d410b69764ebe441b57a9c
 acceptance:
   - >-
     `build_agent_env` uklanja ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,

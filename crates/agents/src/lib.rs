@@ -1,0 +1,17 @@
+//! `orkestar-agents`: Orkestar's side of the agent CLIs, `claude` and `codex`.
+//!
+//! Orkestar runs agents only through the user's monthly subscription (docs/ARHITEKTURA.md ›
+//! Tvrda pravila, rule 2). Both CLIs silently switch to paid API billing when they find an API
+//! key in their environment, so:
+//!
+//! - [`env::build_agent_env`] builds an agent's environment without any variable that would
+//!   change how it is billed (API keys, auth tokens, base URLs, Bedrock / Vertex switches).
+//! - [`spawn::spawn_agent_process`] is the only way an agent process is started: no shell, a
+//!   cleared environment rebuilt from [`env::build_agent_env`], its own process group, pipes.
+//!   A `codex` binary always gets [`spawn::CODEX_FORCE_CHATGPT_ARGS`].
+
+pub mod env;
+pub mod spawn;
+
+pub use env::build_agent_env;
+pub use spawn::{AgentProcess, AgentStdin, CODEX_FORCE_CHATGPT_ARGS, SpawnError, SpawnOptions, spawn_agent_process};

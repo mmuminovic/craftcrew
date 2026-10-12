@@ -11,6 +11,7 @@ rust-version = "1.95"
 # internal
 orkestar-proto = { path = "crates/proto" }
 orkestar-craft = { path = "crates/craft" }
+orkestar-agents = { path = "crates/agents" }
 orkestar-core = { path = "crates/core" }
 orkestar-ipc = { path = "crates/ipc" }
 orkestar-daemon = { path = "crates/daemon" }
