@@ -13,13 +13,16 @@
 //!   start only on the subscription.
 //! - [`limits`] recognizes a reached usage limit in an agent's output and remembers until when
 //!   the agent must wait ([`limits::LimitTracker`]).
+//! - [`permissions::permission_args`] turns a permission mode into the CLI's own flags.
 
 pub mod auth;
 pub mod env;
 pub mod limits;
+pub mod permissions;
 pub mod spawn;
 
 pub use auth::{assert_subscription, check_claude_auth, check_codex_auth};
 pub use env::build_agent_env;
 pub use limits::{LimitInfo, LimitTracker, detect_limit};
+pub use permissions::{PermissionArgsOpts, permission_args};
 pub use spawn::{AgentProcess, AgentStdin, CODEX_FORCE_CHATGPT_ARGS, SpawnError, SpawnOptions, spawn_agent_process};

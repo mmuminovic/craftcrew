@@ -4,10 +4,10 @@ id: 5d433ab8-85f4-4668-bb67-f7577e5eb1ee
 slug: mapiranje-rezima-na-flagove-za-claude-i-codex
 title: Mapiranje režima na flagove za Claude i Codex
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 9061440fe3578a2f7e36d81ad99373479409b00b
+git_base: 9061440fe3578a2f7e36d81ad99373479409b00b
 acceptance:
   - >-
     Tabelarni testovi pokrivaju 4 režima × 2 agenta × (novo pokretanje /

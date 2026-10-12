@@ -107,6 +107,35 @@ named_enum! {
     }
 }
 
+impl PermissionMode {
+    /// The name people see, in Serbian; `dangerous` keeps the name users know from the CLIs.
+    pub const fn label_sr(self) -> &'static str {
+        match self {
+            Self::Read => "Samo čitanje",
+            Self::Standard => "Standardno",
+            Self::Auto => "Automatski",
+            Self::Dangerous => "Dangerously skip permissions",
+        }
+    }
+
+    /// One sentence on what the mode allows, for the agent and in the apps.
+    pub const fn description_sr(self) -> &'static str {
+        match self {
+            Self::Read => "Agent samo gleda: čita fajlove i stanje aplikacija, pravi snimke ekrana, ništa ne menja.",
+            Self::Standard => {
+                "Agent menja fajlove samo u ~/Orkestar i koristi alate aplikacija, bez shell-a; rizične radnje u aplikacijama traže tvoje odobrenje."
+            }
+            Self::Auto => "Agent radi sam, bez pitanja; rizične radnje u aplikacijama se odbijaju umesto da te pitaju.",
+            Self::Dangerous => "Sve je dozvoljeno i ništa se ne pita: agent radi bez sandbox-a i bez odobrenja. Svaki zadatak se upisuje u audit.",
+        }
+    }
+
+    /// "Dangerously skip permissions": shown with a red badge and written to the audit log.
+    pub const fn is_dangerous(self) -> bool {
+        matches!(self, Self::Dangerous)
+    }
+}
+
 named_enum! {
     /// An official ArtCraft app.
     pub enum CraftApp ("aplikacija") {
@@ -327,6 +356,17 @@ mod tests {
         for app in CraftApp::ALL {
             assert_eq!(app.display_name().to_ascii_lowercase(), app.as_str());
         }
+    }
+
+    #[test]
+    fn permission_mode_labels() {
+        assert_eq!(PermissionMode::Dangerous.label_sr(), "Dangerously skip permissions");
+        assert_eq!(
+            PermissionMode::ALL.iter().map(|m| m.label_sr()).collect::<Vec<_>>(),
+            ["Samo čitanje", "Standardno", "Automatski", "Dangerously skip permissions"]
+        );
+        assert_eq!(PermissionMode::ALL.iter().filter(|m| m.is_dangerous()).count(), 1);
+        assert!(PermissionMode::ALL.iter().all(|m| !m.description_sr().is_empty()));
     }
 
     #[test]

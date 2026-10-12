@@ -96,7 +96,8 @@ Ti → orkestar (prozor) / ork (terminal)
 - **Rizične radnje u aplikacijama:** gašenje aplikacije, zatvaranje dokumenta bez čuvanja,
   snimanje preko postojećeg fajla van `~/Orkestar`, brisanje fajlova, instalacija
   plug-in-ova. Tačna lista komandi po aplikaciji je u `docs/APLIKACIJE.md`.
-- `codex exec resume` nema `--sandbox`; tada se šalje `-c sandbox_mode="…"`.
+- `codex exec resume` nema `--sandbox` ni `--approve-for-me`; tada se šalje `-c sandbox_mode="…"`, a u
+  auto režimu i `-c approvals_reviewer="auto_review"` (isto što postavlja `--approve-for-me`).
 
 ## Načini rada
 

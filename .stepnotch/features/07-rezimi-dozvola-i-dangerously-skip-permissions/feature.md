@@ -4,7 +4,7 @@ id: 6b8f4c81-5c2f-421a-a6f9-33aff51559fd
 slug: rezimi-dozvola-i-dangerously-skip-permissions
 title: Režimi dozvola i Dangerously skip permissions
 order: 7
-status: pending
+status: in_progress
 plan: 02-faza-2-ai-agenti
 ---
 
