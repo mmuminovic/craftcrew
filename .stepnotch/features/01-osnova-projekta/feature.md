@@ -4,7 +4,7 @@ id: 1b212181-260f-4395-9a57-16b6779fbf66
 slug: osnova-projekta
 title: Osnova projekta
 order: 1
-status: pending
+status: in_progress
 plan: 01-faza-1-temelj-i-aplikacije-cli
 ---
 

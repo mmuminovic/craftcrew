@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# internal
+orkestar-proto = { path = "crates/proto" }
+orkestar-craft = { path = "crates/craft" }
+orkestar-core = { path = "crates/core" }
+orkestar-testkit = { path = "crates/testkit" }
+
+# foundation
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+log = "0.4"
+env_logger = "0.11"
+clap = { version = "4.6", features = ["derive"] }
+toml = "1.1"
+toml_edit = "0.25"
+rusqlite = { version = "0.40", features = ["bundled"] }
+# Safe wrappers for process groups (killpg) and statvfs: the workspace denies `unsafe_code`.
+rustix = { version = "1.1", features = ["process", "fs"] }
+plist = "1.10"
+
+# tests
+tempfile = "3"
+escargot = "0.5"
+proptest = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+# Orkestar never crashes: shipped code returns `Result`/`Option` instead of panicking (see
+# AGENTS.md › Pravila). Tests may unwrap (clippy.toml).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"

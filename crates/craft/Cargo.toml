@@ -1,0 +1,10 @@
+[package]
+name = "orkestar-craft"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Orkestar's side of the official ArtCraft apps: discovery, launching, control channel, releases and installation"
+
+[lints]
+workspace = true

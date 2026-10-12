@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "squash": false,
-  "claudeBin": "claude",
+  "claudeBin": "claude --dangerously-skip-permissions",
   "sequential": true,
   "checks": [
     "cargo xtask ci"
   ],
   "keepDiff": false,
-  "autoAccept": false,
-  "autoNext": false,
+  "autoAccept": true,
+  "autoNext": true,
   "checksOptional": false,
   "changesView": "stats",
   "hideNoise": false,
@@ -30,7 +30,7 @@
   "strictOrder": true,
   "newTasksToBacklog": false,
   "focusPlan": "01-faza-1-temelj-i-aplikacije-cli",
-  "autoCommit": false,
+  "autoCommit": true,
   "autoPush": false,
   "commitMessage": "{{feature}}: {{unit}}"
 }

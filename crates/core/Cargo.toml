@@ -1,0 +1,10 @@
+[package]
+name = "orkestar-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Orkestar core: configuration, storage, task runner, app permission policy, MCP hub, transfers and audit"
+
+[lints]
+workspace = true

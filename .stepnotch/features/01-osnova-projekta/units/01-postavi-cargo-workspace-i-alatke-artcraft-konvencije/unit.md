@@ -4,10 +4,10 @@ id: 8845b64d-367e-4f58-b8be-41e4db3e0264
 slug: postavi-cargo-workspace-i-alatke-artcraft-konvencije
 title: Postavi Cargo workspace i alatke (ArtCraft konvencije)
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 06a3e0fb37d138039fdcd603e108f6502a8cba86
+git_base: 06a3e0fb37d138039fdcd603e108f6502a8cba86
 acceptance:
   - '`cargo xtask ci` prolazi (fmt --check, clippy -D warnings, testovi, layers)'
   - >-

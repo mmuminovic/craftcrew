@@ -1,0 +1,10 @@
+[package]
+name = "orkestar-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Orkestar test helpers: fake agents, fake ArtCraft apps and fixtures"
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "ork"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Orkestar command line: drive the official ArtCraft apps with Claude Code and Codex"
+
+[[bin]]
+name = "ork"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { workspace = true }
