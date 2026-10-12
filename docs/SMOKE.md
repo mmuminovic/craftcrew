@@ -265,3 +265,30 @@ rizično  file.closeAll  Close All — odbacuje nesačuvane izmene: u aplikaciji
 
 Na kraju: VectorCraft ne radi, daemon je zaustavljen, port 7979 je slobodan, a privremeni
 folder je obrisan.
+
+## 2026-10-12 — `ork updates` sa pravim GitHub izdanjima
+
+Okruženje:
+- pravi `HOME`, pa se aplikacije traže u `/Applications`, gde su VectorCraft 0.9.0 i PhotoCraft 0.7.0;
+- `ORKESTAR_HOME` i `ORKESTAR_WORKSPACE` u privremenom folderu, pa je keš prazan;
+- podrazumevani `updates.release_url` (`api.github.com`).
+
+```
+$ ork updates
+aplikacija   instalirano  najnovija  izdata      DMG  CLI zip  SHA256SUMS  stanje
+VectorCraft  0.9.0        0.9.0      2026-10-11  da   da       da          najnovija
+PhotoCraft   0.7.0        0.7.0      2026-10-11  da   da       da          najnovija
+LightCraft   —            0.6.0      2026-10-11  da   da       da          dostupna, nije instalirana
+DesignCraft  —            0.6.0      2026-10-11  da   da       da          dostupna, nije instalirana
+EffectCraft  —            0.8.0      2026-10-11  da   da       da          dostupna, nije instalirana
+FilmCraft    —            0.6.0      2026-10-11  da   da       da          dostupna, nije instalirana
+
+Upravo provereno.
+$ ork updates | tail -1
+Iz keša, provereno 2026-10-12 13:14 UTC; `ork updates --refresh` proverava odmah.
+```
+
+- **Prvi poziv:** šest upita istovremeno. Daemon je zabeležio `VectorCraft: najnovije zvanično izdanje 0.9.0` i isto za ostalih pet.
+- **Drugi poziv:** odgovor je iz keša, bez upita.
+- **Ukupno upita prema GitHub-u ove sesije:** 12 od 60 dozvoljenih na sat (6 pri pregledu odgovora pre izrade i 6 ovde). Zaglavlje `x-ratelimit-remaining` je posle prvog upita pokazalo 59.
+- **Na kraju:** daemon je zaustavljen, a privremeni folder obrisan.

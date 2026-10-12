@@ -4,7 +4,7 @@ id: 01b14724-8fdb-438e-a6a0-20ee668f64ef
 slug: zvanicna-izdanja-azuriranja-i-instalacija
 title: 'Zvanična izdanja: ažuriranja i instalacija'
 order: 5
-status: pending
+status: in_progress
 plan: 01-faza-1-temelj-i-aplikacije-cli
 ---
 

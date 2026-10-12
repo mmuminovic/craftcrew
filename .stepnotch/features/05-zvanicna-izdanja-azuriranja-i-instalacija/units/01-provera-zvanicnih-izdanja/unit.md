@@ -4,10 +4,10 @@ id: 0537d2f1-98c4-4e98-aa28-cc4aac9b473c
 slug: provera-zvanicnih-izdanja
 title: Provera zvaničnih izdanja
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 866e4931e5b236ad2f8d4b20a13e1e792a5e603e
+git_base: 866e4931e5b236ad2f8d4b20a13e1e792a5e603e
 acceptance:
   - >-
     `ork updates [--refresh]` prikazuje za svih 6: instalirano, najnovije

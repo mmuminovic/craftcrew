@@ -1,0 +1,42 @@
+{
+  "url": "https://api.github.com/repos/storytold/photocraft/releases/409339821",
+  "html_url": "https://github.com/storytold/photocraft/releases/tag/v0.7.0",
+  "tag_name": "v0.7.0",
+  "name": "PhotoCraft v0.7.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-10-11T01:36:30Z",
+  "published_at": "2026-10-11T02:12:31Z",
+  "assets": [
+    {
+      "name": "photocraft-0.7.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 76259298,
+      "browser_download_url": "https://github.com/storytold/photocraft/releases/download/v0.7.0/photocraft-0.7.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "photocraft-0.7.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 84113310,
+      "browser_download_url": "https://github.com/storytold/photocraft/releases/download/v0.7.0/photocraft-0.7.0-macos-universal.dmg"
+    },
+    {
+      "name": "photocraft-0.7.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 64626688,
+      "browser_download_url": "https://github.com/storytold/photocraft/releases/download/v0.7.0/photocraft-0.7.0-windows-x64.msi"
+    },
+    {
+      "name": "photocraft-cli-0.7.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 64701365,
+      "browser_download_url": "https://github.com/storytold/photocraft/releases/download/v0.7.0/photocraft-cli-0.7.0-macos-universal.zip"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 2387,
+      "browser_download_url": "https://github.com/storytold/photocraft/releases/download/v0.7.0/SHA256SUMS.txt"
+    }
+  ]
+}

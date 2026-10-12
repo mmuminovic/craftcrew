@@ -18,7 +18,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Schema changes, numbered from 1 and applied in order. One that has shipped is never edited:
 /// a change is a new migration.
-const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("migrations/001_initial.sql"))];
+const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("migrations/001_initial.sql")), (2, include_str!("migrations/002_releases.sql"))];
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -178,7 +178,7 @@ mod tests {
                 .query_map([], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             tables.sort();
-            assert_eq!(tables, ["approvals", "apps", "audit", "capabilities", "events", "schema_migrations", "tasks", "updates"]);
+            assert_eq!(tables, ["approvals", "apps", "audit", "capabilities", "events", "releases", "schema_migrations", "tasks", "updates"]);
             Ok(())
         })
         .unwrap();

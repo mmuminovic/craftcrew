@@ -81,6 +81,14 @@ pub fn fake_launchctl(dir: &Path) -> Result<PathBuf, TestkitError> {
     write_script(&dir.join("fake-launchctl"), &script)
 }
 
+/// A `curl` in `dir` that appends its arguments to `dir/curl.log` and runs `/usr/bin/curl`: tests
+/// see how often Orkestar asked (with `file://` URLs, never the network).
+pub fn fake_curl(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let log = dir.join("curl.log");
+    let script = format!("#!/bin/sh\necho \"$*\" >> {}\nexec /usr/bin/curl \"$@\"\n", sh_quote(&log.to_string_lossy()));
+    write_script(&dir.join("fake-curl"), &script)
+}
+
 fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
     use std::os::unix::fs::PermissionsExt;
     let io = |source| TestkitError::Io { path: path.to_owned(), source };

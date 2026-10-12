@@ -13,6 +13,7 @@
 //! ork app <APP> screenshot [--out <FILE>] [--focus]
 //! ork app <APP> commands [--filter <TEXT>] [--version <V>] [--refresh] [--json]
 //! ork app <APP> diff <OLD> <NEW> [--json]
+//! ork updates [--refresh] [--json]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -49,7 +50,7 @@ use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
 use orkestar_proto::ipc::{
-    AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, ChannelState, CommandInfo, CommandsDiff, DaemonStatus, QuitHow,
+    AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ChannelState, CommandInfo, CommandsDiff, DaemonStatus, QuitHow,
 };
 use orkestar_proto::{CommandKind, CraftApp};
 use serde_json::{Value, json};
@@ -161,6 +162,27 @@ enum Command {
 
         #[command(subcommand)]
         action: AppCommand,
+    },
+    /// Zvanična izdanja: instalirana i najnovija verzija svih 6 aplikacija
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork updates [--refresh] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Izdanja su na github.com/storytold/<aplikacija>/releases. Orkestar ih proverava najviše na\n\
+                      `updates.check_every_hours` sati (GitHub bez prijave dozvoljava 60 upita na sat), a ako\n\
+                      provera ne uspe, prikazuje poslednje poznato stanje."
+    )]
+    Updates {
+        /// Proveri odmah, bez keša
+        #[arg(long)]
+        refresh: bool,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
     },
     /// Podešavanja (~/.orkestar/config.toml)
     #[command(
@@ -391,6 +413,7 @@ fn main() -> ExitCode {
         Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
         Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
         Some(Command::App { app, action, .. }) => cmd_app(&app, action),
+        Some(Command::Updates { refresh, json, .. }) => cmd_updates(refresh, json),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -748,6 +771,61 @@ fn describe_app(s: &AppStatus) -> String {
         out.push_str(&format!("{INDENT}⚠ {problem}\n"));
     }
     out
+}
+
+fn cmd_updates(refresh: bool, json: bool) -> Result<(), String> {
+    let value = request(&daemon()?, "updates.list", json!({"refresh": refresh}))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let list: Vec<AppUpdate> = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+    out!("{}", describe_updates(&list));
+    Ok(())
+}
+
+/// A table of the apps' versions, then what went wrong and how old the answer is.
+fn describe_updates(list: &[AppUpdate]) -> String {
+    let yes_no = |present: bool| if present { "da" } else { "ne" };
+    let mut rows = vec![["aplikacija", "instalirano", "najnovija", "izdata", "DMG", "CLI zip", "SHA256SUMS", "stanje"].map(str::to_owned)];
+    for u in list {
+        let latest = u.latest.as_ref();
+        let has = |f: fn(&orkestar_proto::ipc::Release) -> bool| latest.map_or("?", |r| yes_no(f(r))).to_owned();
+        rows.push([
+            u.app.display_name().to_owned(),
+            u.installed.clone().unwrap_or_else(|| "—".into()),
+            latest.map_or_else(|| "?".into(), |r| r.version.clone()),
+            latest.and_then(|r| r.published_at.as_deref()).and_then(|d| d.get(..10)).unwrap_or("?").to_owned(),
+            has(|r| r.dmg.is_some()),
+            has(|r| r.cli_zip.is_some()),
+            has(|r| r.sums.is_some()),
+            u.state.label().to_owned(),
+        ]);
+    }
+    let widths: Vec<usize> = (0..8).map(|i| rows.iter().filter_map(|r| r.get(i)).map(|c| c.chars().count()).max().unwrap_or(0)).collect();
+    let mut text = String::new();
+    for row in &rows {
+        let line: Vec<String> = row.iter().zip(&widths).map(|(cell, w)| format!("{cell:<w$}")).collect();
+        text.push_str(line.join("  ").trim_end());
+        text.push('\n');
+    }
+    text.push('\n');
+    for u in list {
+        if let Some(e) = &u.error {
+            let known = match (&u.latest, u.checked_at) {
+                (Some(_), Some(at)) => format!("; prikazano je poslednje poznato izdanje (provereno {})", orkestar_core::time::utc_minute(at)),
+                _ => String::new(),
+            };
+            text.push_str(&format!("{}: provera nije uspela: {e}{known}\n", u.app.display_name()));
+        }
+    }
+    let oldest = list.iter().filter(|u| u.cached).filter_map(|u| u.checked_at).min();
+    match oldest {
+        Some(at) => text.push_str(&format!("Iz keša, provereno {}; `ork updates --refresh` proverava odmah.\n", orkestar_core::time::utc_minute(at))),
+        None if list.iter().all(|u| u.error.is_none()) => text.push_str("Upravo provereno.\n"),
+        None => {}
+    }
+    text
 }
 
 fn cmd_config(action: ConfigCommand) -> Result<(), String> {

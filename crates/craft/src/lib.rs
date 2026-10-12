@@ -20,6 +20,7 @@ pub mod discover;
 pub mod manage;
 pub mod probe;
 pub mod process;
+pub mod releases;
 mod scan;
 
 pub use scan::{AppSettings, ScanConfig, scan, status_of};

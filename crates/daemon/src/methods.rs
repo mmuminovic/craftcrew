@@ -51,6 +51,12 @@ struct CallParams {
     task_id: Option<String>,
 }
 
+#[derive(Deserialize, Default)]
+struct UpdatesParams {
+    #[serde(default)]
+    refresh: bool,
+}
+
 #[derive(Deserialize)]
 struct CommandsParams {
     app: CraftApp,
@@ -123,6 +129,10 @@ pub fn builtin() -> Registry {
     r.add("app.inspect", |d, _, p| {
         let CallParams { app, task_id, .. } = params("app.inspect", with_method(p))?;
         crate::app_calls::inspect(d, app, task_id)
+    });
+    r.add("updates.list", |d, _, p| {
+        let UpdatesParams { refresh } = if p.is_null() { UpdatesParams::default() } else { params("updates.list", p)? };
+        to_value(crate::updates::list(d, refresh)?)
     });
     r.add("app.commands", |d, _, p| {
         let CommandsParams { app, version, filter, refresh } = params("app.commands", p)?;

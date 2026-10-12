@@ -284,6 +284,42 @@ Ovo radi `ork app <app> commands|diff` (`crates/craft/src/capabilities.rs`, `cra
 - **Šta je novo:** `ork app <app> diff <stara> <nova>` poredi dve sačuvane verzije: nove, uklonjene i promenjene komande (parametri, naziv, razvrstavanje). `enabled` se ne poredi, jer zavisi od otvorenog dokumenta.
 - **Provereno 2026-10-12** (`docs/SMOKE.md`): VectorCraft 0.9.0 ima 1007 komandi, od toga 54 za čitanje, 877 izmena i 76 rizičnih. Svih 25 komandi koje ovaj dokument navodi za VectorCraft postoji u 0.9.0.
 
+## Kako Orkestar proverava zvanična izdanja
+
+Ovo radi `ork updates [--refresh] [--json]` (`crates/craft/src/releases.rs`, `crates/daemon/src/updates.rs`).
+
+- **Upit:** `curl -fsSL --max-time 20 -H "User-Agent: orkestar" <updates.release_url>`, sa sistemskim `curl`-om (bez TLS crate-ova).
+  - Podrazumevani `release_url` je `https://api.github.com/repos/storytold/{app}/releases/latest`; `{app}` je ime aplikacije.
+  - Testovi umesto toga koriste lokalne `file://` fixture-e (`crates/testkit/fixtures/releases/`, pravi odgovori od 2026-10-11, skraćeni).
+  - Svih šest aplikacija se proverava istovremeno.
+- **Iz odgovora:**
+  - čitaju se `tag_name` (verzija je tag bez `v`), `name`, `published_at`, `html_url` i `assets[].name`/`browser_download_url`/`size`;
+  - fajlovi se prepoznaju po tačnom imenu (§ Paketi i izdanja): `<app>-<v>-macos-universal.dmg`, `<app>-cli-<v>-macos-universal.zip` i `SHA256SUMS.txt`;
+  - CLI zip druge verzije se ne računa, jer aplikacija i CLI uvek dolaze iz istog izdanja.
+- **Poređenje:** semver (`0.9.0 < 0.10.0`; pre-release je pre izdanja; `+build` se ne gleda). Stanja su:
+  - „najnovija“;
+  - „dostupno ažuriranje“;
+  - „dostupna, nije instalirana“;
+  - „instalirana je novija od zvanične“;
+  - „nepoznato“, kad izdanje nije poznato ili se verzije ne mogu porediti.
+- **Keš** (tabela `releases`):
+  - GitHub bez prijave dozvoljava 60 upita na sat, pa se izdanje ponovo čita tek posle `updates.check_every_hours` sati (podrazumevano 6) ili kad se promeni `release_url`;
+  - `--refresh` čita odmah;
+  - kad provera ne uspe (nema mreže, 403 zbog ograničenja, nema izdanja), prikazuje se poslednje poznato izdanje uz grešku na srpskom, a nova provera ide tek posle 15 minuta, osim uz `--refresh`.
+- **Provereno 2026-10-12** sa pravim GitHub-om (`docs/SMOKE.md`):
+
+  | aplikacija | tag | objavljeno (UTC) |
+  |---|---|---|
+  | VectorCraft | `v0.9.0` | 2026-10-11 00:56 |
+  | PhotoCraft | `v0.7.0` | 2026-10-11 02:12 |
+  | LightCraft | `v0.6.0` | 2026-10-11 00:54 |
+  | DesignCraft | `v0.6.0` | 2026-10-11 00:51 |
+  | EffectCraft | `v0.8.0` | 2026-10-11 02:10 |
+  | FilmCraft | `v0.6.0` | 2026-10-11 00:28 |
+
+  - Svako izdanje ima 24 fajla, među njima DMG, CLI zip i `SHA256SUMS.txt` za macOS, kao i pakete za Linux, Windows, FreeBSD i web.
+  - Ime izdanja je `<App> v<v>`, što za DesignCraft potvrđuje ono što se iz repoa nije videlo (§ Paketi i izdanja).
+
 ## VectorCraft
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), verzija `0.9.0` (`vectorcraft/Cargo.toml:6-7`). Instaliran je `/Applications/VectorCraft.app` 0.9.0, ista verzija kao HEAD.

@@ -8,12 +8,14 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_ork");
 
 /// `ork` with `HOME`, `ORKESTAR_HOME` and `ORKESTAR_WORKSPACE` in a temporary folder: never
 /// the user's real `~/.orkestar` or `~/Orkestar`. `osascript` and `launchctl` are stand-ins
-/// that only record (and quit fake apps), so no test touches a real app or the session. On drop
-/// the daemon is stopped and fake apps started from the sandbox are killed.
+/// that only record (and quit fake apps), so no test touches a real app or the session; `curl`
+/// records its calls. On drop the daemon is stopped and fake apps started from the sandbox are
+/// killed.
 pub struct Sandbox {
     pub tmp: tempfile::TempDir,
     osascript: PathBuf,
     launchctl: PathBuf,
+    curl: PathBuf,
 }
 
 impl Sandbox {
@@ -21,12 +23,18 @@ impl Sandbox {
         let tmp = tempfile::tempdir().unwrap();
         let osascript = orkestar_testkit::fake_osascript(tmp.path()).unwrap();
         let launchctl = orkestar_testkit::fake_launchctl(tmp.path()).unwrap();
-        Self { tmp, osascript, launchctl }
+        let curl = orkestar_testkit::fake_curl(tmp.path()).unwrap();
+        Self { tmp, osascript, launchctl, curl }
     }
 
     /// What the stand-in `osascript` / `launchctl` were asked.
     pub fn osascript_log(&self) -> String {
         fs::read_to_string(self.tmp.path().join("osascript.log")).unwrap_or_default()
+    }
+
+    /// One line per `curl` run.
+    pub fn curl_log(&self) -> String {
+        fs::read_to_string(self.tmp.path().join("curl.log")).unwrap_or_default()
     }
 
     pub fn launchctl_log(&self) -> String {
@@ -56,7 +64,8 @@ impl Sandbox {
             .env("ORKESTAR_HOME", self.home())
             .env("ORKESTAR_WORKSPACE", self.workspace())
             .env("ORKESTAR_OSASCRIPT", &self.osascript)
-            .env("ORKESTAR_LAUNCHCTL", &self.launchctl);
+            .env("ORKESTAR_LAUNCHCTL", &self.launchctl)
+            .env("ORKESTAR_CURL", &self.curl);
         cmd
     }
 

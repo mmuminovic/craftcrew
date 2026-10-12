@@ -11,6 +11,7 @@
 mod app_calls;
 mod commands;
 mod methods;
+mod updates;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};

@@ -87,7 +87,8 @@ fn hello_status_and_permissions() {
             "config.set",
             "hello",
             "shutdown",
-            "status"
+            "status",
+            "updates.list"
         ]
     );
 

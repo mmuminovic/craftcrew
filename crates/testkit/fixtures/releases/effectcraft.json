@@ -1,0 +1,42 @@
+{
+  "url": "https://api.github.com/repos/storytold/effectcraft/releases/409339052",
+  "html_url": "https://github.com/storytold/effectcraft/releases/tag/v0.8.0",
+  "tag_name": "v0.8.0",
+  "name": "EffectCraft v0.8.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-10-11T01:08:18Z",
+  "published_at": "2026-10-11T02:10:32Z",
+  "assets": [
+    {
+      "name": "effectcraft-0.8.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 61045164,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/effectcraft-0.8.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "effectcraft-0.8.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 61713610,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/effectcraft-0.8.0-macos-universal.dmg"
+    },
+    {
+      "name": "effectcraft-0.8.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 48336896,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/effectcraft-0.8.0-windows-x64.msi"
+    },
+    {
+      "name": "effectcraft-cli-0.8.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 57515867,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/effectcraft-cli-0.8.0-macos-universal.zip"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 2410,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/SHA256SUMS.txt"
+    }
+  ]
+}

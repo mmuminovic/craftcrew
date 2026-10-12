@@ -7,6 +7,7 @@ mod apps;
 mod audit;
 mod capabilities;
 mod events;
+mod releases;
 mod tasks;
 mod updates;
 
@@ -15,6 +16,7 @@ pub use apps::{AppRecord, delete_app, get_app, list_apps, upsert_app};
 pub use audit::{AuditEntry, insert_audit, list_audit};
 pub use capabilities::{Capabilities, delete_capabilities, get_capabilities, list_capabilities, put_capabilities};
 pub use events::{Event, count_events, delete_events, insert_event, list_events};
+pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, resolve_task_id, set_task_session,
     set_task_state,

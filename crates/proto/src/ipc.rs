@@ -260,6 +260,83 @@ pub struct CommandsDiff {
     pub changed: Vec<CommandChange>,
 }
 
+/// A file of an official release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseAsset {
+    pub name: String,
+    /// `browser_download_url`.
+    pub url: String,
+    pub size: Option<u64>,
+}
+
+/// The latest official release of an app (`github.com/storytold/<app>/releases`), with the
+/// files Orkestar uses on macOS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    /// `v0.9.0`.
+    pub tag: String,
+    /// The tag without its `v`: `0.9.0`.
+    pub version: String,
+    /// `VectorCraft v0.9.0`.
+    pub name: Option<String>,
+    /// As GitHub gives it (RFC 3339, UTC).
+    pub published_at: Option<String>,
+    /// The release page.
+    pub url: Option<String>,
+    /// `<app>-<version>-macos-universal.dmg`.
+    pub dmg: Option<ReleaseAsset>,
+    /// `<app>-cli-<version>-macos-universal.zip`.
+    pub cli_zip: Option<ReleaseAsset>,
+    /// `SHA256SUMS.txt`.
+    pub sums: Option<ReleaseAsset>,
+}
+
+/// The installed version against the latest official release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateState {
+    /// The installed version is the latest.
+    UpToDate,
+    /// A newer official version is out.
+    UpdateAvailable,
+    /// Not installed; the official release can be.
+    Available,
+    /// The installed version is newer than the latest official release.
+    NewerInstalled,
+    /// No release known yet, or versions that cannot be compared.
+    Unknown,
+}
+
+impl UpdateState {
+    /// For people, in Serbian.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::UpToDate => "najnovija",
+            Self::UpdateAvailable => "dostupno ažuriranje",
+            Self::Available => "dostupna, nije instalirana",
+            Self::NewerInstalled => "instalirana je novija od zvanične",
+            Self::Unknown => "nepoznato",
+        }
+    }
+}
+
+/// One app in `updates.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppUpdate {
+    pub app: CraftApp,
+    /// The installed version (`None`: not installed).
+    pub installed: Option<String>,
+    /// The latest official release known.
+    pub latest: Option<Release>,
+    pub state: UpdateState,
+    /// When `latest` was fetched (unix ms); `None` before the first successful check.
+    pub checked_at: Option<i64>,
+    /// Why the last check failed, in Serbian; `latest` is then the last one known.
+    pub error: Option<String>,
+    /// Answered from the cache, without asking for the release.
+    pub cached: bool,
+}
+
 /// `apps.always_on` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlwaysOn {
