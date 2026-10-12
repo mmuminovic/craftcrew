@@ -60,7 +60,7 @@ fn the_demo_shows_every_app_like_the_sketch() {
     h.get_by_role_and_label(Role::Label, "Claude");
     h.get_by_role_and_label(Role::Label, "Standardno");
     h.get_by_role_and_label(Role::Label, "Codex");
-    h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
+    h.get_by_label("SKIP PERMISSIONS");
     h.get_by_label("→ engine.execute shape.rectangle");
     h.get_by_label("Logo je spreman, sad podešavam tipografiju.");
     // The buttons the states allow.
@@ -243,7 +243,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     until(&mut h, "stream", |a| a.state.stream_tail("t2", 4).len() == 2 && a.state.shots.contains_key(&CraftApp::PhotoCraft));
     h.get_by_label("→ document.inspect");
     h.get_by_label("Podižem kontrast.");
-    h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
+    h.get_by_label("SKIP PERMISSIONS");
     assert!(!h.get_by_role_and_label(Role::Button, "Zaustavi sve").accesskit_node().is_disabled());
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();

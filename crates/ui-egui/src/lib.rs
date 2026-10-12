@@ -8,9 +8,12 @@
 //! - [`control`]: the control channel's methods (`ui.state`, `ui.screenshot`, …).
 
 pub mod apps_screen;
+pub mod audit_screen;
 pub mod control;
+pub mod danger_badge;
 pub mod demo;
 pub mod link;
+pub mod notify;
 pub mod permission_select;
 pub mod prompt_bar;
 pub mod settings_screen;
@@ -43,6 +46,9 @@ struct PendingScreenshot {
     deadline: Instant,
 }
 
+/// How often the releases are asked for while notifications are on.
+const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
+
 /// How long a screenshot may wait for a presented frame.
 const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(8);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
@@ -71,8 +77,15 @@ pub struct OrkestarApp {
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
     settings_asked: bool,
+    /// The screen shown last frame: the Audit screen loads anew each time it is opened.
+    last_screen: state::Screen,
     /// What shows files in Finder: `open`, or `ORKESTAR_OPEN` / [`Self::with_opener`].
     opener: std::path::PathBuf,
+    /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
+    notifier: Option<notify::Notifier>,
+    told: notify::Told,
+    /// When the releases were last asked for, for the „novo izdanje“ notification.
+    releases_checked: Option<Instant>,
 }
 
 impl OrkestarApp {
@@ -94,6 +107,10 @@ impl OrkestarApp {
             loaded_task: None,
             updates_asked: false,
             settings_asked: false,
+            last_screen: state::Screen::Apps,
+            notifier: None,
+            told: notify::Told::default(),
+            releases_checked: None,
             opener: std::env::var_os("ORKESTAR_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
         }
     }
@@ -103,6 +120,12 @@ impl OrkestarApp {
         let mut app = Self::new(demo::state());
         app.images = demo::images();
         app
+    }
+
+    /// Show the notifications through `notify` (when `ui.notifications` is on).
+    pub fn with_notifier(mut self, notify: impl FnMut(&notify::Notice) + 'static) -> Self {
+        self.notifier = Some(Box::new(notify));
+        self
     }
 
     /// Show files with `tool` instead of `open` (tests).
@@ -154,6 +177,13 @@ impl OrkestarApp {
                     }
                     _ => {}
                 }
+                if self.state.defaults.notifications
+                    && let Some(notify) = self.notifier.as_mut()
+                {
+                    for notice in notify::notices(&self.state, &event, &mut self.told) {
+                        notify(&notice);
+                    }
+                }
                 self.state.apply(event);
             }
         }
@@ -183,6 +213,24 @@ impl OrkestarApp {
             self.updates_asked = true;
             link.updates(false);
         }
+        // With notifications on, the releases are asked for now and then (GitHub only when
+        // `check_every_hours` says), for „Novo zvanično izdanje“.
+        if self.state.defaults.notifications
+            && self.state.connection.is_connected()
+            && self.releases_checked.is_none_or(|at| at.elapsed() > RELEASES_EVERY)
+            && let Some(link) = &self.link
+        {
+            self.releases_checked = Some(Instant::now());
+            link.updates(false);
+        }
+        if self.state.screen == state::Screen::Audit
+            && (self.last_screen != state::Screen::Audit || self.state.audit.is_none())
+            && self.state.connection.is_connected()
+        {
+            self.state.audit.get_or_insert_with(Vec::new);
+            self.load_audit();
+        }
+        self.last_screen = self.state.screen;
         if self.state.screen == state::Screen::Settings
             && !self.settings_asked
             && self.state.connection.is_connected()
@@ -198,7 +246,12 @@ impl OrkestarApp {
         for action in actions {
             match action {
                 Action::StopAll => match &self.link {
-                    Some(link) => link.request("tasks.cancel_all", json!({})),
+                    Some(link) => link.call("tasks.cancel_all", json!({}), |r| {
+                        Some(match r {
+                            Ok(v) => LinkEvent::Notice(format!("Zaustavljeno zadataka: {}.", v.as_array().map_or(0, Vec::len))),
+                            Err(e) => LinkEvent::Failed { method: "tasks.cancel_all".into(), error: e },
+                        })
+                    }),
                     None => self.state.notice = Some("Daemon nije povezan.".into()),
                 },
                 Action::Run(params) => match &self.link {
@@ -231,6 +284,7 @@ impl OrkestarApp {
                 },
                 Action::Reveal(path) => open_in_finder(&self.opener, &["-R", &path], &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
+                Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {
                     Some(link) => link.updates(true),
                     None => self.state.checking_updates = false,
@@ -290,6 +344,18 @@ impl OrkestarApp {
             }
         }
         self.issue_screenshots(&ctx);
+    }
+
+    /// `audit.list` (the newest 500).
+    fn load_audit(&self) {
+        if let Some(link) = &self.link {
+            link.call("audit.list", json!({"limit": 500}), |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(records) => LinkEvent::Audit(records),
+                    Err(error) => LinkEvent::Failed { method: "audit.list".into(), error },
+                })
+            });
+        }
     }
 
     /// Why nothing reaches a daemon.

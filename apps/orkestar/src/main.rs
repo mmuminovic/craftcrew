@@ -105,6 +105,15 @@ fn main() -> std::process::ExitCode {
                 }
                 Err(e) => OrkestarApp::new(UiState::unavailable(e.to_string())),
             };
+            // Shown on a thread of its own: delivering one may take a moment.
+            app = app.with_notifier(|notice: &orkestar_ui_egui::notify::Notice| {
+                let (title, body) = (notice.title.clone(), notice.body.clone());
+                std::thread::spawn(move || {
+                    if let Err(e) = notify_rust::Notification::new().summary(&title).body(&body).appname("Orkestar").show() {
+                        log::warn!("obaveštenje nije prikazano: {e}");
+                    }
+                });
+            });
             if let Some(port) = args.control {
                 app = app.with_control(control_server::start(port, cc.egui_ctx.clone()));
             }

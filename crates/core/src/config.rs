@@ -142,11 +142,14 @@ impl Default for Updates {
 pub struct Ui {
     /// Port of the desktop app's own control channel (`ui.screenshot`, …).
     pub control_port: u16,
+    /// macOS notifications from the desktop app: a task done, failed, waiting for an approval,
+    /// a subscription limit, a new official release. Off until turned on.
+    pub notifications: bool,
 }
 
 impl Default for Ui {
     fn default() -> Self {
-        Self { control_port: 7990 }
+        Self { control_port: 7990, notifications: false }
     }
 }
 
@@ -213,6 +216,8 @@ keep_old_versions = 2
 [ui]
 # Port kontrolnog kanala same aplikacije.
 control_port = 7990
+# macOS obaveštenja (zadatak završen, pao, čeka odobrenje, limit pretplate, novo izdanje).
+notifications = false
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -280,6 +285,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("updates.release_tag_url", Kind::Text),
     ("updates.keep_old_versions", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.control_port", PORT),
+    ("ui.notifications", Kind::Bool),
 ];
 
 fn known_keys() -> String {

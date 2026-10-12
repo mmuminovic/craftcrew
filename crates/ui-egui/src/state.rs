@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use orkestar_proto::ipc::{
-    AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, DoctorReport, HelloReply, InstallPlan, InstallProgress, Push, TaskSummary,
+    AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, InstallPlan, InstallProgress, Push,
+    TaskSummary,
 };
 use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
 use serde_json::{Value, json};
@@ -146,6 +147,10 @@ pub enum LinkEvent {
     },
     /// The defaults of `config.toml` the prompt bar starts from.
     Config(Defaults),
+    /// Something to say in the status line (not an error).
+    Notice(String),
+    /// `audit.list`, newest first.
+    Audit(Vec<AuditRecord>),
     /// The daemon's answer to the prompt bar's `tasks.enqueue`.
     Sent(Result<Vec<TaskSummary>, String>),
     /// `updates.list`: installed and latest official versions.
@@ -191,11 +196,13 @@ pub struct Defaults {
     pub permission: PermissionMode,
     /// Ask before sending in dangerous mode.
     pub confirm_dangerous: bool,
+    /// macOS notifications (`ui.notifications`).
+    pub notifications: bool,
 }
 
 impl Default for Defaults {
     fn default() -> Self {
-        Self { agent: AgentKind::Claude, mode: RunMode::PerApp, permission: PermissionMode::Standard, confirm_dangerous: true }
+        Self { agent: AgentKind::Claude, mode: RunMode::PerApp, permission: PermissionMode::Standard, confirm_dangerous: true, notifications: false }
     }
 }
 
@@ -346,6 +353,8 @@ pub enum Dialog {
     Restart(CraftApp),
     /// Install what this plan says.
     Install(InstallPlan),
+    /// „Zaustavi sve“: cancel every task that runs or waits.
+    StopAll,
 }
 
 /// One line of a task's stream on a card.
@@ -437,6 +446,9 @@ pub struct UiState {
     pub detail: Option<TaskDetail>,
     /// The screenshot shown large (Tasks screen).
     pub zoom: Option<String>,
+    /// The audit log, once loaded.
+    pub audit: Option<Vec<AuditRecord>>,
+    pub audit_filter: crate::audit_screen::AuditFilter,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -561,6 +573,8 @@ impl UiState {
                 self.shots.entry(app).or_insert(path);
             }
             LinkEvent::Config(defaults) => self.defaults = defaults,
+            LinkEvent::Notice(text) => self.notice = Some(text),
+            LinkEvent::Audit(records) => self.audit = Some(records),
             LinkEvent::Settings { path, config, limits } => {
                 self.settings.path = Some(path);
                 self.settings.config = Some(config);
@@ -573,6 +587,7 @@ impl UiState {
                     mode: s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.mode),
                     permission: s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
                     confirm_dangerous: s.flag("confirm_dangerous").unwrap_or(d.confirm_dangerous),
+                    notifications: s.flag("ui.notifications").unwrap_or(d.notifications),
                 };
             }
             LinkEvent::Saved { key, result } => {

@@ -416,6 +416,7 @@ fn defaults(client: &Client) -> Defaults {
         mode: get("default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.mode),
         permission: get("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
         confirm_dangerous: get("confirm_dangerous").and_then(|v| v.parse().ok()).unwrap_or(d.confirm_dangerous),
+        notifications: get("ui.notifications").and_then(|v| v.parse().ok()).unwrap_or(d.notifications),
     }
 }
 

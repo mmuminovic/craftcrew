@@ -44,6 +44,8 @@ pub enum Action {
     AlwaysOn(CraftApp, bool),
     /// `apps.new_token {app}` (PhotoCraft).
     NewToken(CraftApp),
+    /// `audit.list`.
+    LoadAudit,
 }
 
 /// Draw the frame and the current screen.
@@ -89,7 +91,7 @@ fn pill(ui: &mut egui::Ui, text: &str, color: Color32, border: Color32, dot: Opt
         .response
 }
 
-fn top_bar(ui: &mut egui::Ui, state: &UiState, actions: &mut Vec<Action>) {
+fn top_bar(ui: &mut egui::Ui, state: &mut UiState, _actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.horizontal_centered(|ui| {
         ui.label(RichText::new("Orkestar").size(15.0).strong().color(t.text));
@@ -104,25 +106,24 @@ fn top_bar(ui: &mut egui::Ui, state: &UiState, actions: &mut Vec<Action>) {
         }
         let dangerous = state.tasks.iter().filter(|x| x.permission == PermissionMode::Dangerous && !x.state.is_terminal()).count();
         if dangerous > 0 {
-            pill(ui, &format!("SKIP PERMISSIONS · {dangerous}"), t.danger, t.danger.gamma_multiply(0.5), None)
-                .on_hover_text("Zadaci koji rade bez ikakvog pitanja (Dangerously skip permissions).");
+            crate::danger_badge::danger_badge(ui, Some(dangerous));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let active = state.active_tasks();
-            let enabled = state.connection.is_connected() && active > 0;
+            let enabled = state.connection.shows_content() && active > 0;
             let button = egui::Button::new(RichText::new("Zaustavi sve").color(if enabled { t.danger } else { t.muted }))
                 .fill(Color32::TRANSPARENT)
                 .stroke(Stroke::new(1.0, if enabled { t.danger.gamma_multiply(0.55) } else { t.line }))
                 .corner_radius(CornerRadius::same(7));
-            let hint = if !state.connection.is_connected() {
+            let hint = if !state.connection.shows_content() {
                 "Daemon nije povezan.".to_owned()
             } else if active == 0 {
                 "Nijedan zadatak ne radi niti čeka.".to_owned()
             } else {
-                format!("Otkaži sve zadatke koji rade ili čekaju ({active}).")
+                format!("Otkaži sve zadatke koji rade ili čekaju ({active}); prvo pita.")
             };
             if ui.add_enabled(enabled, button).on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
-                actions.push(Action::StopAll);
+                state.dialog = Some(crate::state::Dialog::StopAll);
             }
         });
     });
@@ -180,6 +181,7 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
             Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
             Screen::Updates => return crate::updates_screen::show(ui, state, actions),
             Screen::Settings => return crate::settings_screen::show(ui, state, actions),
+            Screen::Audit => return crate::audit_screen::show(ui, state, actions),
             _ => {}
         }
     }

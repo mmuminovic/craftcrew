@@ -91,8 +91,19 @@ fn connected_with_badges_and_running_tasks() {
     h.get_by_label("Povezano sa daemon-om 0.1.0 (pid 42)");
     let stop = h.get_by_label("Zaustavi sve");
     assert!(!stop.accesskit_node().is_disabled());
-    // Without a link the request cannot go out: the window says so.
+    // First the question, with the tasks it stops; nothing before the answer.
     stop.click();
+    h.run();
+    assert_eq!(h.state().state.dialog, Some(orkestar_ui_egui::state::Dialog::StopAll));
+    h.get_by_label("Zaustaviti sve zadatke (1)?");
+    assert_eq!(h.state().state.notice, None);
+    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.run();
+    assert_eq!(h.state().state.dialog, None);
+    // Answered: without a link the request cannot go out, and the window says so.
+    h.get_by_label("Zaustavi sve").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Zaustavi sve (1)").click();
     h.run();
     assert_eq!(h.state().state.notice.as_deref(), Some("Daemon nije povezan."));
 }

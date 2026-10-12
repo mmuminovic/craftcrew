@@ -159,6 +159,21 @@ pub fn state() -> UiState {
         "ui": {"control_port": 7990},
     }));
     s.settings.limits = vec![(AgentKind::Claude, None), (AgentKind::Codex, Some(now() + 2 * 3_600_000 + 5 * 60_000))];
+    let record = |id: i64, ago_min: i64, action: &str, task: Option<&str>, details: serde_json::Value| orkestar_proto::ipc::AuditRecord {
+        id,
+        ts: now() - ago_min * 60_000,
+        action: action.into(),
+        task_id: task.map(str::to_owned),
+        details,
+    };
+    s.audit = Some(vec![
+        record(6, 2, "dangerous_run", Some("dmo002"), json!({"agent": "codex", "apps": ["photocraft"], "source": "explicit"})),
+        record(5, 9, "approval", Some("dmo001"), json!({"app": "vectorcraft", "action": "file.close", "decision": "denied", "by": "desktop"})),
+        record(4, 31, "approval", Some("dmo000"), json!({"app": "photocraft", "action": "file.place", "decision": "always", "by": "desktop"})),
+        record(3, 75, "update", None, json!({"app": "vectorcraft", "from": "0.8.2", "to": "0.9.0", "result": "ok"})),
+        record(2, 1440, "install", None, json!({"app": "photocraft", "from": null, "to": "0.7.0", "result": "ok"})),
+        record(1, 1500, "dangerous_run", Some("dmo-old"), json!({"agent": "claude", "apps": ["vectorcraft"], "source": "global"})),
+    ]);
     s.prompt.text = "Napravi poster za koncert „Sarajevo Jazz“: logo u VectorCraft-u, obradi fotografiju u PhotoCraft-u, pa ih složi \
 zajedno i izvezi PNG."
         .into();

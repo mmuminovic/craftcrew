@@ -236,8 +236,11 @@ fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
             });
         }
         let dangerous = task.permission == PermissionMode::Dangerous;
-        let mode = RichText::new(task.permission.label_sr()).size(11.5);
-        ui.label(if dangerous { mode.color(t.danger).strong() } else { mode.color(t.muted) });
+        if dangerous {
+            crate::danger_badge::danger_badge(ui, None);
+        } else {
+            ui.label(RichText::new(task.permission.label_sr()).size(11.5).color(t.muted));
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new(task.state.label_sr()).size(11.5).color(t.muted));
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
@@ -325,6 +328,37 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
         ui.set_max_width(460.0);
         ui.spacing_mut().item_spacing.y = 8.0;
         match &dialog {
+            Dialog::StopAll => {
+                let active: Vec<_> = state.tasks.iter().filter(|t| !t.state.is_terminal()).cloned().collect();
+                ui.label(RichText::new(format!("Zaustaviti sve zadatke ({})?", active.len())).heading().strong());
+                ui.label("Svaki agent dobija Ctrl+C, pa SIGTERM ako ne stane; zadaci koji čekaju se otkazuju. Izmene koje su već napravili ostaju.");
+                for task in active.iter().take(8) {
+                    ui.horizontal(|ui| {
+                        let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
+                        let title: String = task.title.lines().next().unwrap_or_default().chars().take(48).collect();
+                        ui.label(RichText::new(format!("{title} · {} · {}", apps.join(" + "), task.state.label_sr())).size(12.0));
+                        if task.permission.is_dangerous() {
+                            crate::danger_badge::danger_badge(ui, None);
+                        }
+                    });
+                }
+                if active.len() > 8 {
+                    ui.label(RichText::new(format!("… i još {}", active.len() - 8)).size(12.0).color(t.muted));
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let stop = egui::Button::new(RichText::new(format!("Zaustavi sve ({})", active.len())).strong().color(t.on_accent))
+                        .fill(t.danger)
+                        .corner_radius(CornerRadius::same(7));
+                    if ui.add(stop).clicked() {
+                        actions.push(Action::StopAll);
+                        close = true;
+                    }
+                    if ui.add(button("Otkaži", false)).clicked() {
+                        close = true;
+                    }
+                });
+            }
             Dialog::Restart(app) => {
                 let name = app.display_name();
                 ui.label(RichText::new(format!("Ponovo pokrenuti {name} sa kanalom?")).heading().strong());

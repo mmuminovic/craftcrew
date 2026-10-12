@@ -127,7 +127,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
             let dot = rect.right_center() - Vec2::new(12.0, 0.0);
             painter.circle_filled(dot, 3.5, state_color(task.state));
             if task.permission.is_dangerous() {
-                painter.text(dot - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, "SKIP", FontId::proportional(10.0), t.danger);
+                crate::danger_badge::paint(painter, dot - Vec2::new(10.0, 0.0));
             }
             if response.clicked() {
                 open = Some(task.id.clone());
@@ -169,6 +169,9 @@ fn detail_view(
                     });
             }
             mode_badge(ui, task.permission);
+            if task.permission.is_dangerous() {
+                crate::danger_badge::danger_badge(ui, None);
+            }
             for app in &task.apps {
                 pill(ui, app.display_name(), t.text, false);
             }

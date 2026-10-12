@@ -4,10 +4,10 @@ id: d63191f7-70cd-4002-809f-8389609a8d31
 slug: bezbednosni-indikatori-zaustavi-sve-obavestenja-i-audit
 title: 'Bezbednosni indikatori, Zaustavi sve, obaveštenja i Audit'
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: ea81b110c435456f363e4987415b4c4b6a6ea505
+git_base: ea81b110c435456f363e4987415b4c4b6a6ea505
 acceptance:
   - >-
     Crveni bedž „SKIP PERMISSIONS“ na svakoj kartici/zadatku u dangerous režimu

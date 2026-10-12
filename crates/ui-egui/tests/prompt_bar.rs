@@ -189,7 +189,7 @@ fn sending_standard_then_dangerous_with_its_question() {
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 4);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 5);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
     write(&mut h, "Nacrtaj logo");

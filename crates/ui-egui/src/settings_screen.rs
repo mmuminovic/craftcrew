@@ -232,6 +232,18 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
             ui.end_row();
 
+            ui.label("Obaveštenja");
+            ui.horizontal(|ui| {
+                let mut on = s.flag("ui.notifications").unwrap_or(false);
+                let check = ui.checkbox(&mut on, "macOS obaveštenja");
+                let hint = "Zadatak završen ili pao, čeka odobrenje, limit pretplate, novo zvanično izdanje. Samo imena aplikacije i zadatka, nikad sadržaj dokumenata.";
+                if check.on_hover_text(hint).changed() {
+                    actions.push(Action::SetConfig("ui.notifications".into(), on.to_string()));
+                }
+                result(ui, s, "ui.notifications");
+            });
+            ui.end_row();
+
             ui.label("MCP serveri agenata");
             ui.horizontal(|ui| {
                 let mut on = s.flag("isolate_mcp").unwrap_or(true);

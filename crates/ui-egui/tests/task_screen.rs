@@ -237,8 +237,9 @@ fn the_demo_tasks_the_dangerous_badge_and_markdown() {
     h.state_mut().state.screen = Screen::Tasks;
     h.state_mut().state.open_task = Some("dmo002".into());
     h.run_steps(4);
-    // Dangerous: a red badge in the header (and the bar on top), whatever else is shown.
+    // Dangerous: the mode and the red badge in the header (and the count on top).
     h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
+    h.get_by_label("SKIP PERMISSIONS");
     h.get_by_label("SKIP PERMISSIONS · 1");
     // A finished task: the final text as markdown, its files, and „Nastavi“.
     h.state_mut().state.open_task = Some("dmo000".into());
