@@ -87,7 +87,7 @@ Ti → orkestar (prozor) / ork (terminal)
 | Režim | Agent (Claude / Codex) | Aplikacije (Orkestar MCP hub) |
 |---|---|---|
 | `read` — Samo čitanje | `--permission-mode plan` / `--sandbox read-only` | samo čitanje: `ui.inspect`, snimci, spisak komandi, pregled dokumenta |
-| `standard` (podrazumevano) | `--permission-mode acceptEdits --permission-prompts none --allowedTools <lista>` / `--sandbox workspace-write` | sve komande; rizične traže odobrenje korisnika |
+| `standard` (podrazumevano) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <lista>` / `--sandbox workspace-write` | sve komande; rizične traže odobrenje korisnika |
 | `auto` — Automatski | `--permission-mode auto` / `--approve-for-me` (sam uključuje workspace-write sandbox; uz `--sandbox` Codex ga odbija) | sve komande; rizične se odbijaju bez pitanja |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | sve dozvoljeno, ništa se ne pita |
 

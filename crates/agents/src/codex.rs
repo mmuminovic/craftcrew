@@ -4,6 +4,7 @@
 //! codex -c forced_login_method="chatgpt" exec --json --skip-git-repo-check -C <task folder>
 //!       --add-dir ~/Orkestar/razmena [--add-dir …] <mode flags>
 //!       -c mcp_servers.orkestar.command="<ork>" -c mcp_servers.orkestar.args=["mcp","--task","<id>"]
+//!       -c mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]
 //!       [-m <model>] [--output-schema <file>] -
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
 //!       <-c sandbox_mode=… | dangerous flag> <the same -c mcp_servers…> [-m <model>] [--output-schema <file>] -
@@ -15,6 +16,10 @@
 //!   /usr/local/bin/ork mcp --task abc123 enabled` (and `mcp get orkestar` the same), so no
 //!   temporary `CODEX_HOME` is needed. The values are TOML; a path is written as a JSON string,
 //!   which is also a valid TOML basic string.
+//! - Codex starts a stdio MCP server with only a few of its own variables (`HOME`, `PATH`,
+//!   `LANG`, … — on 0.162.1 a server that dumps `env` saw no `ORKESTAR_HOME`), so `ork mcp` would
+//!   look for the daemon of the default home. `env_vars` passes [`HUB_ENV_VARS`] on by name (a
+//!   variable that is not set is left out); their values never land in the arguments.
 //! - Unlike Claude there is no "only these servers": `-c mcp_servers={…}` is merged into the
 //!   user's table, not put in its place. A user's own server can be turned off with `-c
 //!   mcp_servers.<name>.enabled=false` (checked with `mcp list`: `disabled`), or the whole user
@@ -45,6 +50,9 @@ use crate::limits::detect_limit;
 use crate::permissions::{PermissionArgsOpts, permission_args};
 use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 
+/// What `ork mcp` needs of the agent's environment to reach the right daemon.
+pub const HUB_ENV_VARS: &[&str] = &["ORKESTAR_HOME", "ORKESTAR_WORKSPACE"];
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CodexAdapter;
 
@@ -72,6 +80,8 @@ impl AgentAdapter for CodexAdapter {
             args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.command={}", toml_string(&hub.ork.display().to_string()))]);
             let list: Vec<String> = hub.args().iter().map(|a| toml_string(a)).collect();
             args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.args=[{}]", list.join(","))]);
+            let vars: Vec<String> = HUB_ENV_VARS.iter().map(|v| toml_string(v)).collect();
+            args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.env_vars=[{}]", vars.join(","))]);
         }
         if let Some(model) = &opts.model {
             args.extend(["-m".to_owned(), model.clone()]);
@@ -287,6 +297,8 @@ mod tests {
                 r#"mcp_servers.orkestar.command="/Applications/Orkestar.app/Contents/MacOS/ork""#,
                 "-c",
                 r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#,
+                "-c",
+                r#"mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]"#,
                 "-",
             ])
         );
@@ -316,6 +328,8 @@ mod tests {
                 r#"mcp_servers.orkestar.command="/Applications/Orkestar.app/Contents/MacOS/ork""#,
                 "-c",
                 r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#,
+                "-c",
+                r#"mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]"#,
                 "-m",
                 "gpt-5.5-codex",
                 "-",

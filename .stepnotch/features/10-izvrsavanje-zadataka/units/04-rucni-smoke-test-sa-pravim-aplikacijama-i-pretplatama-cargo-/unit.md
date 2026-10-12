@@ -4,10 +4,10 @@ id: f92ffd9d-e8ff-4513-904a-2f5a571d0fc6
 slug: rucni-smoke-test-sa-pravim-aplikacijama-i-pretplatama-cargo-
 title: Ručni smoke test sa pravim aplikacijama i pretplatama (cargo xtask smoke)
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 50ba23d87425270b6dbdb80d263db69b1815a600
+git_base: 50ba23d87425270b6dbdb80d263db69b1815a600
 acceptance:
   - >-
     `cargo xtask smoke`: doctor → VectorCraft i PhotoCraft sa kanalom →

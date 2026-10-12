@@ -67,7 +67,14 @@ pub struct McpServer {
     pub command: String,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// `None`: the server gets the agent's whole environment (Claude). `Some`: only these
+    /// variables of it (Codex: [`CODEX_MCP_ENV`] and the server's `env_vars`), then `env`.
+    pub inherit: Option<Vec<String>>,
 }
+
+/// What Codex passes on to a stdio MCP server of the agent's environment without `env_vars`
+/// (seen on codex-cli 0.162.1: a server that dumps `env` got only these, no `ORKESTAR_HOME`).
+pub const CODEX_MCP_ENV: &[&str] = &["HOME", "LOGNAME", "PATH", "SHELL", "USER", "__CF_USER_TEXT_ENCODING", "LANG", "LC_ALL", "TERM", "TMPDIR", "TZ"];
 
 /// One `tools/call` from `FAKE_MCP_CALLS`.
 #[derive(Debug, Clone, PartialEq)]
@@ -137,7 +144,7 @@ fn claude_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
             let config: Value = serde_json::from_str(&text).map_err(|e| format!("--mcp-config: neispravan JSON: {e}"))?;
             if let Some(map) = config.get("mcpServers").and_then(Value::as_object) {
                 for (name, s) in map {
-                    servers.push(server_from_json(name, s)?);
+                    servers.push(server_from_json(name, s, false)?);
                 }
             }
         }
@@ -145,7 +152,7 @@ fn claude_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
     Ok(servers)
 }
 
-fn server_from_json(name: &str, s: &Value) -> Result<McpServer, String> {
+fn server_from_json(name: &str, s: &Value, codex: bool) -> Result<McpServer, String> {
     let command = s.get("command").and_then(Value::as_str).ok_or_else(|| format!("MCP server {name} nema `command`"))?;
     let strings = |v: Option<&Value>| -> Vec<String> {
         v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
@@ -155,7 +162,8 @@ fn server_from_json(name: &str, s: &Value) -> Result<McpServer, String> {
         .and_then(Value::as_object)
         .map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect())
         .unwrap_or_default();
-    Ok(McpServer { name: name.to_owned(), command: command.to_owned(), args: strings(s.get("args")), env })
+    let inherit = codex.then(|| CODEX_MCP_ENV.iter().map(|v| (*v).to_owned()).chain(strings(s.get("env_vars"))).collect());
+    Ok(McpServer { name: name.to_owned(), command: command.to_owned(), args: strings(s.get("args")), env, inherit })
 }
 
 /// `-c mcp_servers.<name>.<field>=<toml>` and `-c mcp_servers.<name>={…}` (TOML values, as
@@ -183,7 +191,7 @@ fn codex_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
             (None, _) => return Err(format!("-c mcp_servers.{name}: očekivana tabela")),
         }
     }
-    tables.iter().map(|(name, t)| server_from_json(name, &Value::Object(t.clone()))).collect()
+    tables.iter().map(|(name, t)| server_from_json(name, &Value::Object(t.clone()), true)).collect()
 }
 
 fn toml_value(raw: &str) -> Value {
@@ -264,7 +272,11 @@ struct Session {
 
 impl Session {
     fn start(server: &McpServer) -> Result<Self, String> {
-        let mut child = Command::new(&server.command)
+        let mut command = Command::new(&server.command);
+        if let Some(names) = &server.inherit {
+            command.env_clear().envs(names.iter().filter_map(|n| Some((n, std::env::var_os(n)?))));
+        }
+        let mut child = command
             .args(&server.args)
             .envs(&server.env)
             .stdin(Stdio::piped())
@@ -498,7 +510,8 @@ mod tests {
                 name: "orkestar".into(),
                 command: "/bin/ork".into(),
                 args: strings(&["mcp", "--task", "abc123"]),
-                env: BTreeMap::from([("X".into(), "1".into())])
+                env: BTreeMap::from([("X".into(), "1".into())]),
+                inherit: None,
             }]
         );
         let inline = mcp_servers("claude", &strings(&["--mcp-config", r#"{"mcpServers":{"a":{"command":"x"}}}"#])).unwrap();
@@ -519,6 +532,8 @@ mod tests {
             "-c",
             r#"mcp_servers.orkestar.env={X = "1"}"#,
             "-c",
+            r#"mcp_servers.orkestar.env_vars=["ORKESTAR_HOME"]"#,
+            "-c",
             r#"mcp_servers.drugi={command = "y", args = []}"#,
             "--json",
         ]);
@@ -530,10 +545,12 @@ mod tests {
                 name: "orkestar".into(),
                 command: "/bin/ork".into(),
                 args: strings(&["mcp", "--task", "abc123"]),
-                env: BTreeMap::from([("X".into(), "1".into())])
+                env: BTreeMap::from([("X".into(), "1".into())]),
+                inherit: Some(CODEX_MCP_ENV.iter().map(|v| (*v).to_owned()).chain(["ORKESTAR_HOME".to_owned()]).collect()),
             }
         );
         assert_eq!(servers[0].command, "y");
+        assert_eq!(servers[0].inherit.as_ref().map(Vec::len), Some(CODEX_MCP_ENV.len()));
     }
 
     #[test]

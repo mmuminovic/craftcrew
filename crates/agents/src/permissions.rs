@@ -3,12 +3,15 @@
 //! | Mode | Claude Code | Codex (`exec`) | Codex (`exec resume`) |
 //! |---|---|---|---|
 //! | `read` | `--permission-mode plan` | `--sandbox read-only` | `-c sandbox_mode="read-only"` |
-//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --allowedTools Read Glob Grep Edit(//<ws>/**) Write(//<ws>/**) mcp__orkestar` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
+//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Edit(//<ws>/**) Write(//<ws>/**) mcp__orkestar` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
 //! | `auto` | `--permission-mode auto` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` |
 //!
 //! Agents in Orkestar drive the apps through MCP tools rather than code, so the standard mode
 //! gives Claude no shell: only reading, editing inside `~/Orkestar` and the `orkestar` MCP server.
+//! Leaving `Bash` out of `--allowedTools` is not enough: Claude Code runs a read-only command
+//! (`ls`, `file`, …) without asking in any mode (seen in `cargo xtask smoke`), so it is denied
+//! outright with `--disallowedTools Bash`.
 //!
 //! Every argument stands alone (one tool rule per argument). `--allowedTools` takes all the
 //! words that follow it, so the prompt goes on stdin, never after these arguments. Codex's go
@@ -73,7 +76,7 @@ fn claude_args(mode: PermissionMode, workspace: &Path) -> Vec<String> {
         PermissionMode::Auto => strs(&["--permission-mode", "auto"]),
         PermissionMode::Dangerous => strs(&["--dangerously-skip-permissions"]),
         PermissionMode::Standard => {
-            let mut args = strs(&["--permission-mode", "acceptEdits", "--permission-prompts", "none", "--allowedTools"]);
+            let mut args = strs(&["--permission-mode", "acceptEdits", "--permission-prompts", "none", "--disallowedTools", "Bash", "--allowedTools"]);
             args.extend(strs(CLAUDE_STANDARD_TOOLS));
             args.extend(workspace_rules(workspace));
             args.push(ORKESTAR_MCP_TOOLS.to_owned());
@@ -115,6 +118,8 @@ mod tests {
             "acceptEdits",
             "--permission-prompts",
             "none",
+            "--disallowedTools",
+            "Bash",
             "--allowedTools",
             "Read",
             "Glob",
@@ -160,7 +165,8 @@ mod tests {
         let a = args(AgentKind::Claude, PermissionMode::Standard, false);
         let tools: Vec<&str> = a.iter().skip_while(|x| *x != "--allowedTools").skip(1).map(String::as_str).collect();
         assert_eq!(tools, ["Read", "Glob", "Grep", "Edit(//Users/ana/Orkestar/**)", "Write(//Users/ana/Orkestar/**)", "mcp__orkestar"]);
-        assert!(!a.iter().any(|x| x.contains("Bash")));
+        assert_eq!(a.iter().filter(|x| x.contains("Bash")).collect::<Vec<_>>(), ["Bash"]);
+        assert_eq!(a.iter().skip_while(|x| *x != "--disallowedTools").nth(1).map(String::as_str), Some("Bash"));
         // A trailing slash makes no difference.
         let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/Orkestar/"), is_resume: false };
         assert_eq!(permission_args(AgentKind::Claude, PermissionMode::Standard, &opts), a);

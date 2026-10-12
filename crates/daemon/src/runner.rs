@@ -9,7 +9,8 @@
 //!    (`~/.orkestar/prompts/<id>.system.md`, from `prompts/agent.md`) and the MCP configuration
 //!    with the Orkestar hub as the only server (`~/.orkestar/prompts/<id>.mcp.json` for Claude,
 //!    `-c mcp_servers.orkestar…` for Codex);
-//! 4. runs the agent (`run_adapter`), storing and pushing every event;
+//! 4. runs the agent (`run_adapter`), storing and pushing every event; a dangerous run is written
+//!    to the audit log first (`record_dangerous_run`), every time it starts;
 //! 5. ends the task `Done`, `Failed`, `Cancelled` or `Limited`. A `Limited` task goes on by itself
 //!    (resuming its session) once its agent's limit resets; the other agent works meanwhile.
 //!
@@ -29,6 +30,7 @@ use orkestar_agents::run::{CancelTimings, Canceller, run_adapter};
 use orkestar_core::config::load_config;
 use orkestar_core::hub::ApprovalAsk;
 use orkestar_core::paths::Dir;
+use orkestar_core::permissions::record_dangerous_run;
 use orkestar_core::repo::{
     NewTask, Task, TaskFilter, TaskOutcome, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
     set_task_options, set_task_session, set_task_state,
@@ -318,6 +320,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.append_system_prompt_file = Some(system_file);
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;
+    // A dangerous run is in the audit log before the agent starts, or it does not start.
+    if let Err(e) = d.db.with(|c| record_dangerous_run(c, task)) {
+        return fail(format!("audit: {e}"));
+    }
     let adapter = get_adapter(agent);
     let run = match run_adapter(adapter.as_ref(), &opts) {
         Ok(run) => run,

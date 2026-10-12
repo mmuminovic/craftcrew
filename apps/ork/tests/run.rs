@@ -94,6 +94,24 @@ fn dangerously_skip_permissions() {
     assert!(executed(&s).contains(&"file.close".to_owned()), "{:?}", executed(&s));
     assert!(s.ok(&["approvals", "--all"]).contains("Nema zahteva"));
     assert!(shown.contains("[vectorcraft·claude] → vectorcraft engine.execute file.close"), "{shown}");
+    // In the audit log, with the task.
+    let audit: Vec<Value> = serde_json::from_str(&s.ok(&["audit", "--dangerous", "--json"])).unwrap();
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!(audit[0]["task_id"], json!(tasks(&s)[0].id));
+}
+
+#[test]
+fn codex_reaches_the_hub_of_this_orkestar_home() {
+    // Codex hands an MCP server only a few of its variables (fake-agent does the same); the hub
+    // must still find this sandbox's daemon, not the one of the default home.
+    let s = lab(|_| vec![calls(json!([{"tool": "app_execute", "arguments": {"app": "vectorcraft", "command": "file.close"}}]))]);
+    let out = s.ork(&["run", "Zatvori dokument", "--apps", "vectorcraft", "--agent", "codex", "--dangerously-skip-permissions"]);
+    let shown = text(&out);
+    assert!(out.status.success(), "{shown}");
+    assert!(executed(&s).contains(&"file.close".to_owned()), "{shown}");
+    assert!(shown.contains("[vectorcraft·codex] Pozvao sam 1 MCP alat(a), neuspešnih: 0."), "{shown}");
+    let audit: Vec<Value> = serde_json::from_str(&s.ok(&["audit", "--dangerous", "--json"])).unwrap();
+    assert_eq!(audit.iter().map(|r| r["task_id"].clone()).collect::<Vec<_>>(), [json!(tasks(&s)[0].id)]);
 }
 
 #[test]

@@ -286,6 +286,8 @@ mod tests {
                 "acceptEdits",
                 "--permission-prompts",
                 "none",
+                "--disallowedTools",
+                "Bash",
                 "--allowedTools",
                 "Read",
                 "Glob",

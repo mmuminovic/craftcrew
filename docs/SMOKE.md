@@ -359,3 +359,86 @@ origin=Developer ID Application: Learning Machines LLC (DJ6XS33FX8)
 
 - **Ažuriranje i vraćanje prave aplikacije** u `/Applications`: na ovoj mašini su instalirane samo najnovije verzije, a korisnikove aplikacije se ne diraju. Ta putanja je pokrivena testovima sa pravim DMG-ovima i lažnim paketima: zatvaranje, `stare-verzije`, `keep_old_versions`, vraćanje i pogrešan SHA256.
 - **Pisanje u pravi `/Applications`:** proverava se tek pri pravom ažuriranju. Bez prava za pisanje Orkestar javlja grešku i ne koristi `sudo`; to pokriva test.
+
+## 2026-10-12 17:07 UTC — `cargo xtask smoke`: ceo lanac sa pravim aplikacijama i pretplatama
+
+Privremeni folder: `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-23854` (`ORKESTAR_HOME`, `ORKESTAR_WORKSPACE`, izolovani profili aplikacija).
+
+| korak | rezultat | trajanje | detalji |
+|---|---|---|---|
+| ork doctor: pretplate i aplikacije | OK | 0 s | claude 2.1.296 (claude.ai), codex 0.162.1 (ChatGPT), vectorcraft 0.9.0, photocraft 0.7.0 |
+| VectorCraft i PhotoCraft sa kanalom (izolovan profil) | OK | 1 s | VectorCraft pokrenut sa kanalom na portu 7979 (pid 23908); PhotoCraft pokrenut sa kanalom na portu 7878 (pid 23944) |
+| read-only, obe aplikacije, Claude | OK | 11 s | ndgexn: U VectorCraft-u 0.9.0 trenutno nije otvoren nijedan dokument (nema aktivnog dokumenta ni otvorenog dijaloga), a aplikacija je pokrenuta i prazna, sa radnim prostorom „Essentials“ i izabranim alatom za selekciju.  **Sažetak:** Pozvao sam `apps_list`, gde je VectorCraft jedina aplikacija, u režimu samo za čitanje. Zatim sam pozvao `app_inspect` za VectorCraft. Ništa nisam menjao i nisam pravio fajlove. \| uvdh2p: U PhotoCraftu 0.7.0 trenutno nije otvoren nijedan dokument: aplikacija radi, sa aktivnim alatom Brush, vidljivim panelima Layers, Color i Properties i bez otvorenih dijaloga.  P |
+| read-only, obe aplikacije, Codex | OK | 11 s | 60um38: Ne mogu da proverim šta je otvoreno u VectorCraftu: alati Orkestar `apps_list` i `app_inspect` nisu dostupni u ovoj sesiji, pa ništa nisam menjao. \| hq10sg: Nisam uspeo da pregledam PhotoCraft: alati `apps_list` i `app_inspect` za Orkestar nisu dostupni u ovom okruženju, pa ne mogu da kažem šta je otvoreno; ništa nisam menjao. |
+| standard: nov VectorCraft dokument, pravougaonik, PNG (Claude) | OK | 29 s | izvezeno: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-23854/w/zadaci/dta0xx/pravougaonik.png; snimci: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-23854/w/zadaci/dta0xx/snimci/01-vectorcraft.png |
+| dangerously skip permissions: isto (Codex) | **NE** | 20 s | u /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-23854/w/zadaci/ymk297 nema izvezenog PNG-a |
+| korisnikovi profili aplikacija nisu dirani | OK | 0 s | 13 fajlova u profilima, nijedan promenjen |
+
+Zadaci: `ndgexn`, `uvdh2p`, `60um38`, `hq10sg`, `dta0xx`, `ymk297`.
+
+## 2026-10-12 17:14 UTC — `cargo xtask smoke`: ceo lanac sa pravim aplikacijama i pretplatama
+
+Privremeni folder: `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-29692` (`ORKESTAR_HOME`, `ORKESTAR_WORKSPACE`, izolovani profili aplikacija).
+
+| korak | rezultat | trajanje | detalji |
+|---|---|---|---|
+| ork doctor: pretplate i aplikacije | OK | 0 s | claude 2.1.296 (claude.ai), codex 0.162.1 (ChatGPT), vectorcraft 0.9.0, photocraft 0.7.0 |
+| VectorCraft i PhotoCraft sa kanalom (izolovan profil) | OK | 1 s | VectorCraft pokrenut sa kanalom na portu 7979 (pid 29757); PhotoCraft pokrenut sa kanalom na portu 7878 (pid 29792) |
+| read-only, obe aplikacije, Claude | OK | 10 s | s4m7ny: U VectorCraft-u (verzija 0.9.0, pokrenut, režim samo za čitanje) trenutno nije otvoren nijedan dokument: nema aktivnog dokumenta, otvoren je samo prazan radni prostor „Essentials“, a izabran je alat za selekciju.  Pozvao sam samo `apps_list` i `app_inspect`. Ništa nisam promenio niti sačuvao. \| 38uawz: U PhotoCraftu (verzija 0.7.0, pokrenut, režim samo za čitanje) trenutno nije otvoren nijedan dokument: lista dokumenata je prazna, a otvoreni su samo glavni prozor (1440×900), aktivna je četkica (Brush), a vidljivi su paneli Color, Layers i Properties, traka sa alatima, traka sa opcijam |
+| read-only, obe aplikacije, Codex | OK | 13 s | si5okk: U VectorCraft-u (verzija 0.9.0) trenutno nije otvoren nijedan dokument. \| lygkat: U PhotoCraft-u je otvoren prazan radni prostor: nema otvorenog dokumenta ni aktivnog platna. ništa nisam menjao. |
+| standard: nov VectorCraft dokument, pravougaonik, PNG (Claude) | OK | 31 s | izvezeno: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-29692/w/zadaci/sb65gy/pravougaonik.png; snimci: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-29692/w/zadaci/sb65gy/snimci/01-vectorcraft.png, /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-29692/w/zadaci/sb65gy/snimci/02-vectorcraft.png |
+| dangerously skip permissions: isto (Codex) | **NE** | 30 s | nema dangerous_run zapisa za 5wm91f u audit-u |
+| korisnikovi profili aplikacija nisu dirani | OK | 0 s | 13 fajlova u profilima, nijedan promenjen |
+
+Zadaci: `s4m7ny`, `38uawz`, `si5okk`, `lygkat`, `sb65gy`, `5wm91f`.
+
+## 2026-10-12 17:19 UTC — `cargo xtask smoke`: ceo lanac sa pravim aplikacijama i pretplatama
+
+Privremeni folder: `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-38436` (`ORKESTAR_HOME`, `ORKESTAR_WORKSPACE`, izolovani profili aplikacija).
+
+| korak | rezultat | trajanje | detalji |
+|---|---|---|---|
+| ork doctor: pretplate i aplikacije | OK | 0 s | claude 2.1.296 (claude.ai), codex 0.162.1 (ChatGPT), vectorcraft 0.9.0, photocraft 0.7.0 |
+| VectorCraft i PhotoCraft sa kanalom (izolovan profil) | OK | 1 s | VectorCraft pokrenut sa kanalom na portu 7979 (pid 38489); PhotoCraft pokrenut sa kanalom na portu 7878 (pid 38522) |
+| read-only, obe aplikacije, Claude | OK | 10 s | e85h13: U VectorCraftu 0.9.0 trenutno nije otvoren nijedan dokument: aplikacija radi, prazna je, aktivan je alat za selekciju i radni prostor „Essentials“.  **Sažetak:** Pozvao sam samo `apps_list` i `app_inspect` za VectorCraft, a oba samo čitaju stanje. Ništa nisam promenio, nisam pravio snimke ekrana niti fajlove. Sve je prošlo bez greške. \| 9cf3t0: U PhotoCraftu 0.7.0 trenutno nije otvoren nijedan dokument: aplikacija radi, ali je prazna, sa izabranom alatkom Brush i vidljivim panelima Layers, Color i Properties.  Uradio sam samo `apps_list` i `app_inspect` i ništa nisam menjao. |
+| read-only, obe aplikacije, Codex | OK | 9 s | oiml5r: U VectorCraftu (verzija 0.9.0) nema otvorenih dokumenata; aplikacija je pokrenuta. \| 0rk98e: U PhotoCraftu je otvoren prazan radni prostor: nema otvorenih dokumenata ni dijaloga. |
+| standard: nov VectorCraft dokument, pravougaonik, PNG (Claude) | OK | 26 s | izvezeno: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-38436/w/zadaci/80dmgh/pravougaonik.png; snimci: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-38436/w/zadaci/80dmgh/snimci/01-vectorcraft.png |
+| dangerously skip permissions: isto (Codex) | OK | 35 s | izvezeno: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-38436/w/zadaci/xrfwr7/pravougaonik.png; snimci: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-38436/w/zadaci/xrfwr7/snimci/01-vectorcraft.png, /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/ork-smoke-38436/w/zadaci/xrfwr7/snimci/02-vectorcraft.png; audit: dangerous_run za xrfwr7 |
+| korisnikovi profili aplikacija nisu dirani | OK | 0 s | 13 fajlova u profilima, nijedan promenjen |
+
+Zadaci: `e85h13`, `9cf3t0`, `oiml5r`, `0rk98e`, `80dmgh`, `xrfwr7`.
+
+### Šta su smoke prolazi otkrili i šta je ispravljeno
+
+Prva dva prolaza nisu uspela. Sve tri greške su ispravljene, a treći prolaz je čist.
+
+1. **Codex nije video Orkestrov MCP server** (prolaz 17:07: read-only Codex je „uspeo“ sa
+   odgovorom da alati nisu dostupni, a dangerous zadatak nije ništa nacrtao). Codex pokreće
+   stdio MCP server samo sa nekoliko svojih promenljivih (`HOME`, `PATH`, `LANG`, `TMPDIR`, …;
+   provereno server-skriptom koja ispisuje `env`), pa `ork mcp` nije dobio `ORKESTAR_HOME` i
+   tražio je daemon podrazumevanog doma. Ispravka: Codex adapter dodaje
+   `-c mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]`. `fake-agent` sada
+   isto filtrira okruženje MCP servera za Codex, a novi test
+   `codex_reaches_the_hub_of_this_orkestar_home` bi ovu grešku uhvatio. U podrazumevanoj
+   instalaciji (bez `ORKESTAR_HOME`) greška se ne bi videla, ali bi svaki drugi dom
+   (testovi, smoke, korisnik sa svojim `ORKESTAR_HOME`) ostao bez alata.
+2. **Standardni režim je pustio Bash Claude-u** (prolaz 17:07, zadatak `dta0xx`:
+   `ls -l …; file …pravougaonik.png`). Claude Code bez pitanja pokreće komande koje samo čitaju,
+   iako Bash nije u `--allowedTools`. Ispravka: standardni režim dodaje
+   `--disallowedTools Bash`. Ručna provera sa Claude Code 2.1.296: Bash više nije među alatima
+   sesije.
+3. **`dangerous_run` nije upisivan u audit** (prolaz 17:14: `ork audit --dangerous` je bio
+   prazan). `record_dangerous_run` postoji od 07/03, ali ga runner nije pozivao. Ispravka: runner
+   upisuje zapis pre nego što pokrene agenta; ako upis ne uspe, zadatak ne počinje. Testovi
+   `dangerously_skip_permissions` (Claude) i `codex_reaches_the_hub_of_this_orkestar_home`
+   (Codex) proveravaju audit.
+
+Smoke je u međuvremenu postao stroži: svaki zadatak mora stvarno da stigne do svoje aplikacije
+preko Orkestra (linija `[app·agent] → app …`), a standardni korak pada ako se pojavi Bash.
+
+Usput primećeno, nije ispravljeno:
+- `app_commands` bez filtera vraća ceo spisak komandi VectorCraft-a (~350 000 znakova). Claude
+  ga ne prima („exceeds maximum allowed tokens“), pa ponovi poziv sa filterom.
+- Proveru „aplikacija otvorena bez kanala → smoke staje“ smoke izvodi pre svega ostalog (svaka
+  pokrenuta VectorCraft/PhotoCraft instanca ga zaustavlja), ali nije izvedena sa korisnikovom
+  otvorenom aplikacijom: korisnikove aplikacije se ne diraju.
