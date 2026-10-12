@@ -95,7 +95,7 @@ fn apps(client: &Client, req: &RunRequest) -> Result<Vec<CraftApp>, String> {
 }
 
 /// `[vectorcraft·claude]`.
-fn prefix(t: &TaskSummary) -> String {
+pub fn prefix(t: &TaskSummary) -> String {
     let apps: Vec<&str> = t.apps.iter().map(|a| a.as_str()).collect();
     format!("[{}·{}]", apps.join("+"), t.agent.map_or("?", AgentKind::as_str))
 }
@@ -133,7 +133,7 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
     })
 }
 
-fn state_label(state: TaskState) -> &'static str {
+pub fn state_label(state: TaskState) -> &'static str {
     match state {
         TaskState::Queued => "u redu",
         TaskState::Running => "radi",
@@ -146,11 +146,12 @@ fn state_label(state: TaskState) -> &'static str {
 }
 
 /// Over for good (a `Limited` task goes on by itself later).
-fn finished(state: TaskState) -> bool {
+pub fn finished(state: TaskState) -> bool {
     state.is_terminal() && state != TaskState::Limited
 }
 
 /// Run `req` and show it until every task of the batch is over.
+/// Enqueue `req` and follow the batch.
 pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
     let apps = apps(client, req)?;
     // Before the tasks exist, so nothing they report is missed.
@@ -170,7 +171,15 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
         println!("Prati: `ork tasks`; odobrenja: `ork approvals`.");
         return Ok(());
     }
-    for t in &tasks {
+    let pushes = pushes.ok_or("nema push veze")?;
+    follow(client, &pushes, &tasks)
+}
+
+/// Show `tasks` live until each is over (a `Limited` one goes on by itself, so it is waited
+/// for), then the table. `pushes` must have been subscribed before the tasks could report
+/// anything worth showing.
+pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[TaskSummary]) -> Result<(), String> {
+    for t in tasks {
         out(DIM, &format!("{} zadatak {} ({}, režim {})", prefix(t), t.id, state_label(t.state), t.permission));
     }
     let ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
@@ -209,7 +218,6 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
     let mut states: HashMap<String, TaskState> = tasks.iter().map(|t| (t.id.clone(), t.state)).collect();
     let cancelling = AtomicBool::new(false);
     let mut last_poll = Instant::now();
-    let pushes = pushes.ok_or("nema push veze")?;
     loop {
         if stop_rx.try_recv().is_ok() && !cancelling.swap(true, Ordering::SeqCst) {
             out(YELLOW, "Ctrl+C: otkazujem seriju (još jednom za izlaz odmah)…");
@@ -301,13 +309,13 @@ fn show_event(t: &TaskSummary, event: &AgentEvent, interactive: bool) {
 }
 
 /// `1 min 05 s`, `12 s`.
-fn duration(ms: i64) -> String {
+pub fn duration(ms: i64) -> String {
     let s = ms.max(0) / 1000;
     if s >= 60 { format!("{} min {:02} s", s / 60, s % 60) } else { format!("{s} s") }
 }
 
 /// Files in a task folder (`snimci` apart): `(screenshots, other files)`.
-fn files(dir: &Path) -> (usize, Vec<String>) {
+pub fn files(dir: &Path) -> (usize, Vec<String>) {
     let count = |d: &PathBuf| std::fs::read_dir(d).map(|r| r.filter_map(Result::ok).filter(|e| e.path().is_file()).count()).unwrap_or(0);
     let shots = count(&dir.join("snimci"));
     let mut names: Vec<String> = std::fs::read_dir(dir)

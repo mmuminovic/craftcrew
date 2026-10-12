@@ -4,10 +4,10 @@ id: 919648f5-ff3a-48da-a937-304e47f74a10
 slug: pregled-nastavak-i-otkazivanje-zadataka
 title: 'Pregled, nastavak i otkazivanje zadataka'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 88e848f1a2f04e497a2e9af4eb27bfcdcae7e2dc
+git_base: 88e848f1a2f04e497a2e9af4eb27bfcdcae7e2dc
 acceptance:
   - >-
     `ork tasks [--state …] [--app …]`, `ork show <id>` (prompt, aplikacije,

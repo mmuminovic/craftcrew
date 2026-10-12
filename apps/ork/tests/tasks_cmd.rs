@@ -1,0 +1,214 @@
+//! `ork tasks`, `show`, `attach`, `continue`, `cancel`, `open` against the daemon running
+//! `fake-agent` tasks in fake apps.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::time::{Duration, Instant};
+
+use common::{Sandbox, sandbox_with_apps};
+use orkestar_core::db::Db;
+use orkestar_core::repo::{Task, TaskFilter, list_tasks};
+use orkestar_proto::{CraftApp, TaskState};
+use orkestar_testkit::make_fake_app_bundle;
+use serde_json::{Value, json};
+
+fn lab(env: impl Fn(&Sandbox) -> Vec<(&'static str, String)>) -> Sandbox {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    s.ork(&["daemon", "--stop"]);
+    let vars = env(&s);
+    assert!(s.command(&["daemon"]).envs(vars.iter().map(|(k, v)| (*k, v.as_str()))).output().unwrap().status.success());
+    s
+}
+
+fn text(out: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+fn tasks(s: &Sandbox) -> Vec<Task> {
+    let mut all = Db::open(s.home().join("orkestar.db")).unwrap().with(|c| list_tasks(c, &TaskFilter::default())).unwrap();
+    all.reverse();
+    all
+}
+
+fn wait(s: &Sandbox, id: &str, state: TaskState) -> Task {
+    let started = Instant::now();
+    loop {
+        if let Some(t) = tasks(s).into_iter().find(|t| t.id == id && t.state == state) {
+            return t;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{id} not {state}: {:?}", tasks(s).iter().map(|t| (&t.id, t.state)).collect::<Vec<_>>());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn args_out(s: &Sandbox) -> (&'static str, String) {
+    ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())
+}
+
+fn runs(s: &Sandbox) -> Vec<Value> {
+    std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn after(argv: &Value, flag: &str) -> Option<String> {
+    let argv = argv.as_array()?;
+    let i = argv.iter().position(|a| a == flag)?;
+    argv.get(i + 1)?.as_str().map(str::to_owned)
+}
+
+fn same_dir(a: &str, b: &Path) -> bool {
+    Path::new(a).canonicalize().unwrap() == b.canonicalize().unwrap()
+}
+
+#[test]
+fn tasks_show_and_attach() {
+    let s = lab(|_| vec![("FAKE_DELAY_MS", "300".into())]);
+    let out = s.ok(&["run", "Nacrtaj logo", "--apps", "vectorcraft,photocraft", "--mode", "per_app", "--agent", "claude", "--detach"]);
+    let batch = out.split_whitespace().nth(1).unwrap().trim_end_matches(':').to_owned();
+    assert!(batch.starts_with('r'), "{out}");
+
+    // Attach to the batch by a prefix of its id: both tasks live, then the table.
+    let attached = s.ork(&["attach", &batch[..batch.len() - 2]]);
+    let shown = text(&attached);
+    assert!(attached.status.success(), "{shown}");
+    assert!(shown.contains("[vectorcraft·claude]") && shown.contains("[photocraft·claude]"), "{shown}");
+    assert!(shown.lines().any(|l| l.starts_with("aplikacija")), "{shown}");
+
+    let all = tasks(&s);
+    assert_eq!(all.len(), 2);
+    let listed = s.ok(&["tasks"]);
+    assert!(listed.lines().next().unwrap().starts_with("id"), "{listed}");
+    assert_eq!(listed.lines().count(), 3, "{listed}");
+    assert_eq!(s.ok(&["tasks", "--app", "photocraft"]).lines().count(), 2);
+    assert_eq!(s.ok(&["tasks", "--state", "done"]).lines().count(), 3);
+    assert_eq!(s.ok(&["tasks", "--state", "running"]), "Nema zadataka.\n");
+    let as_json: Vec<Value> = serde_json::from_str(&s.ok(&["tasks", "--json"])).unwrap();
+    assert_eq!(as_json.len(), 2);
+
+    // Show by a prefix of the id, with a file the agent left in the folder.
+    let vc = &all[0];
+    let folder = s.workspace().join("zadaci").join(&vc.id);
+    std::fs::write(folder.join("logo.svg"), "<svg/>").unwrap();
+    std::fs::write(folder.join("snimci/01-vectorcraft.png"), "png").unwrap();
+    let shown = s.ok(&["show", &vc.id[..4]]);
+    for part in [
+        format!("Zadatak {} — gotovo", vc.id),
+        "prompt:     Nacrtaj logo".into(),
+        "aplikacije: VectorCraft".into(),
+        "agent:      claude".into(),
+        "režim:      Standardno (standard) — globalno podrazumevano".into(),
+        format!("folder:     {}", folder.display()),
+        "snimci (1):".into(),
+        format!("{}", folder.join("snimci/01-vectorcraft.png").display()),
+        format!("{}", folder.join("logo.svg").display()),
+        "Završni tekst:".into(),
+        format!("Nastavak iste sesije: `ork continue {} \"…\"`", vc.id),
+    ] {
+        assert!(shown.contains(&part), "{part}\n---\n{shown}");
+    }
+    let info: Value = serde_json::from_str(&s.ok(&["show", &vc.id, "--json"])).unwrap();
+    assert_eq!(info["state"], "done");
+
+    // Attach to a finished task: its table right away.
+    let again = s.ok(&["attach", &vc.id]);
+    assert!(again.contains("gotovo"), "{again}");
+
+    let missing = s.ork(&["show", "zzzz"]);
+    assert!(!missing.status.success() && text(&missing).contains("zzzz"), "{}", text(&missing));
+}
+
+#[test]
+fn continue_resumes_the_same_session_in_the_same_folder() {
+    let s = lab(|s| vec![args_out(s)]);
+    s.ok(&["run", "Nacrtaj logo", "--apps", "vectorcraft", "--agent", "claude"]);
+    s.ok(&["run", "Pojačaj kontrast", "--apps", "photocraft", "--agent", "codex"]);
+    let (claude, codex) = (tasks(&s)[0].clone(), tasks(&s)[1].clone());
+    let claude_dir = s.workspace().join("zadaci").join(&claude.id);
+    let codex_dir = s.workspace().join("zadaci").join(&codex.id);
+
+    let out = s.ork(&["continue", &claude.id[..4], "Dodaj senku"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("[vectorcraft·claude] OK"), "{}", text(&out));
+    let out = s.ork(&["continue", &codex.id, "Još malo"]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 4);
+    // Claude: --resume <session>, the new prompt, the same folder; no system prompt again.
+    let c = &runs[2];
+    assert_eq!(after(&c["argv"], "--resume").as_deref(), claude.session_id.as_deref());
+    assert_eq!(c["stdin"], "Dodaj senku");
+    assert!(same_dir(c["cwd"].as_str().unwrap(), &claude_dir));
+    assert!(!c["argv"].as_array().unwrap().contains(&json!("--append-system-prompt-file")));
+    // Codex: exec resume <thread>, the new prompt alone, the same folder.
+    let x = &runs[3];
+    let argv: Vec<&str> = x["argv"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let resume = argv.iter().position(|a| *a == "resume").unwrap();
+    assert_eq!((argv[resume - 1], argv[resume + 1]), ("exec", codex.session_id.as_deref().unwrap()));
+    assert_eq!(x["stdin"], "Još malo");
+    assert!(same_dir(x["cwd"].as_str().unwrap(), &codex_dir));
+
+    let all = tasks(&s);
+    assert_eq!(all.len(), 4);
+    assert_eq!(all[2].parent_task_id.as_deref(), Some(claude.id.as_str()));
+    assert_eq!(all[2].workdir.as_deref(), Some(claude_dir.as_path()));
+    assert!(s.ok(&["show", &claude.id]).contains(&format!("nastavci:   {} (gotovo)", all[2].id)));
+    assert!(s.ok(&["show", &all[2].id]).contains(&format!("nastavak:   zadatka {}", claude.id)));
+}
+
+#[test]
+fn continue_needs_a_finished_task_with_a_session() {
+    let s = lab(|_| vec![("FAKE_DELAY_MS", "3000".into())]);
+    s.ok(&["run", "Dugo", "--apps", "vectorcraft", "--agent", "claude", "--detach"]);
+    let id = tasks(&s)[0].id.clone();
+    wait(&s, &id, TaskState::Running);
+    let out = s.ork(&["continue", &id, "x"]);
+    assert!(text(&out).contains("još radi"), "{}", text(&out));
+    s.ok(&["cancel", "--all"]);
+}
+
+#[test]
+fn cancel_and_open() {
+    let s = lab(|_| vec![("FAKE_DELAY_MS", "3000".into())]);
+    s.ok(&["run", "Dugo", "--apps", "vectorcraft", "--agent", "claude", "--detach"]);
+    s.ok(&["run", "Čeka", "--apps", "vectorcraft", "--agent", "codex", "--detach"]);
+    let (first, second) = (tasks(&s)[0].id.clone(), tasks(&s)[1].id.clone());
+    wait(&s, &first, TaskState::Running);
+    // The folder is made once the task's apps are up.
+    let folder = s.workspace().join("zadaci").join(&first);
+    let started = Instant::now();
+    while !folder.is_dir() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Open: the folder of the running task; the waiting one has none yet.
+    let log = s.tmp.path().join("open.log");
+    let tool = s.tmp.path().join("open");
+    std::fs::write(&tool, format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display())).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = s.command(&["open", &first[..4]]).env("ORKESTAR_OPEN", &tool).output().unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let opened = PathBuf::from(std::fs::read_to_string(&log).unwrap().trim());
+    assert_eq!(opened, s.workspace().join("zadaci").join(&first));
+    let out = s.command(&["open", &second]).env("ORKESTAR_OPEN", &tool).output().unwrap();
+    assert!(!out.status.success() && text(&out).contains("još ne postoji"), "{}", text(&out));
+
+    // Cancel one by a prefix, then all.
+    let out = s.ok(&["cancel", &first[..4]]);
+    assert!(out.contains(&first), "{out}");
+    wait(&s, &first, TaskState::Cancelled);
+    wait(&s, &second, TaskState::Running);
+    let out = s.ok(&["cancel", "--all"]);
+    assert!(out.contains(&second), "{out}");
+    wait(&s, &second, TaskState::Cancelled);
+    assert_eq!(s.ok(&["cancel", "--all"]), "Nijedan zadatak ne radi niti čeka.\n");
+    let done = s.ork(&["cancel", &first]);
+    assert!(text(&done).contains("već završen"), "{}", text(&done));
+}

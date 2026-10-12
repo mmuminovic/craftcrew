@@ -120,7 +120,18 @@ struct TaskParams {
 #[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<orkestar_proto::TaskState>,
+    app: Option<CraftApp>,
+    /// A batch id or its prefix.
+    batch: Option<String>,
+    /// Continuations of this task.
+    parent: Option<String>,
     limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct ContinueParams {
+    id: String,
+    prompt: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -295,23 +306,36 @@ pub fn builtin() -> Registry {
     });
     r.add("tasks.get", |d, _, p| {
         let TaskParams { id } = params("tasks.get", p)?;
+        let id = crate::runner::resolve(d, &id)?;
         let task = d.db.with(|c| orkestar_core::repo::get_task(c, &id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
         to_value(crate::runner::info(d, &task))
     });
     r.add("tasks.list", |d, _, p| {
-        let ListParams { state, limit } = if p.is_null() { ListParams::default() } else { params("tasks.list", p)? };
-        let filter = orkestar_core::repo::TaskFilter { state, limit: Some(limit.unwrap_or(100)), ..Default::default() };
+        let ListParams { state, app, batch, parent, limit } = if p.is_null() { ListParams::default() } else { params("tasks.list", p)? };
+        let parent = parent.map(|p| crate::runner::resolve(d, &p)).transpose()?;
+        let filter = orkestar_core::repo::TaskFilter { state, parent_task_id: parent, ..Default::default() };
         let tasks = d.db.with(|c| orkestar_core::repo::list_tasks(c, &filter)).map_err(|e| e.to_string())?;
-        to_value(tasks.iter().map(crate::runner::summary).collect::<Vec<_>>())
+        let shown: Vec<_> = tasks
+            .iter()
+            .filter(|t| app.is_none_or(|a| t.apps.contains(&a)))
+            .filter(|t| batch.as_deref().is_none_or(|b| t.batch_id.as_deref().is_some_and(|x| x.starts_with(b))))
+            .take(limit.unwrap_or(100) as usize)
+            .map(crate::runner::summary)
+            .collect();
+        to_value(shown)
     });
     r.add("tasks.cancel", |d, _, p| {
         let TaskParams { id } = params("tasks.cancel", p)?;
-        to_value(crate::runner::cancel(d, &id)?)
+        to_value(crate::runner::cancel(d, &crate::runner::resolve(d, &id)?)?)
     });
     r.add("tasks.cancel_all", |d, _, _| to_value(crate::runner::cancel_all(d)?));
     r.add("tasks.resume", |d, _, p| {
         let TaskParams { id } = params("tasks.resume", p)?;
-        to_value(crate::runner::resume(d, &id)?)
+        to_value(crate::runner::resume(d, &crate::runner::resolve(d, &id)?)?)
+    });
+    r.add("tasks.continue", |d, _, p| {
+        let ContinueParams { id, prompt } = params("tasks.continue", p)?;
+        to_value(crate::runner::continue_task(d, &crate::runner::resolve(d, &id)?, &prompt)?)
     });
     r.add("approvals.list", |d, _, p| {
         let ApprovalsParams { all, task_id, .. } = if p.is_null() { ApprovalsParams::default() } else { params("approvals.list", p)? };

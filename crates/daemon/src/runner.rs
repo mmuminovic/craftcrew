@@ -30,7 +30,8 @@ use orkestar_core::config::load_config;
 use orkestar_core::hub::ApprovalAsk;
 use orkestar_core::paths::Dir;
 use orkestar_core::repo::{
-    Task, TaskFilter, TaskOutcome, finish_task, get_task, list_events, list_tasks, requeue_task, set_task_session, set_task_state,
+    NewTask, Task, TaskFilter, TaskOutcome, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
+    set_task_options, set_task_session, set_task_state,
 };
 use orkestar_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
 use orkestar_proto::ipc::{AppState, Push, TaskInfo, TaskSummary};
@@ -103,6 +104,7 @@ pub fn info(d: &Daemon, t: &Task) -> TaskInfo {
         usage: t.usage.clone(),
         model: t.model.clone(),
         max_turns: t.max_turns,
+        parent: t.parent_task_id.clone(),
     }
 }
 
@@ -303,8 +305,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Err(e) => return fail(format!("MCP konfiguracija: {e}")),
     };
     // 4. The agent.
-    let resuming = task.session_id.is_some();
-    let prompt = if resuming { RESUME_PROMPT.to_owned() } else { task.prompt.clone() };
+    // A task that ran before (limit, interrupted: it has events) is told to go on; a
+    // continuation (`ork continue`: a new task with its parent's session) brings its own prompt.
+    let ran_before = d.db.with(|c| list_events(c, &task.id, 0, Some(1))).is_ok_and(|e| !e.is_empty());
+    let prompt = if task.session_id.is_some() && ran_before { RESUME_PROMPT.to_owned() } else { task.prompt.clone() };
     let mut opts = AgentRunOptions::new(&dir, &workspace, prompt, task.permission);
     opts.resume_session_id = task.session_id.clone();
     opts.max_turns = task.max_turns.or(Some(config.max_turns));
@@ -395,6 +399,50 @@ fn ready(d: &Daemon, task: &Task, app: orkestar_proto::CraftApp) -> Result<(), S
             }
         }
     }
+}
+
+/// The full id of the task `id` is a unique prefix of.
+pub fn resolve(d: &Daemon, id: &str) -> Result<String, String> {
+    d.db.with(|c| resolve_task_id(c, id)).map_err(|e| e.to_string())
+}
+
+/// `tasks.continue`: the same agent session goes on with `prompt`, in the same task folder, as a
+/// new task (its parent is the task continued).
+pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, String> {
+    if prompt.trim().is_empty() {
+        return Err("prompt je prazan".into());
+    }
+    let parent = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+    if !parent.state.is_terminal() {
+        return Err(format!("zadatak {id} još radi ({}); sačekaj ga ili ga otkaži", parent.state));
+    }
+    let session =
+        parent.session_id.clone().ok_or_else(|| format!("zadatak {id} nema sesiju agenta (agent nije ni počeo), pa se ne može nastaviti"))?;
+    let workdir = task_dir(&parent, d.paths.workspace());
+    let child =
+        d.db.transaction(|tx| {
+            let new = NewTask {
+                batch_id: None,
+                kind: TaskKind::Agent,
+                mode: parent.mode,
+                apps: parent.apps.clone(),
+                agent: parent.agent,
+                permission: parent.permission,
+                permission_source: parent.permission_source.clone(),
+                prompt: prompt.to_owned(),
+                workdir: Some(workdir.clone()),
+                parent_task_id: Some(parent.id.clone()),
+            };
+            let child = insert_task(tx, &new)?;
+            set_task_session(tx, &child.id, &session)?;
+            set_task_options(tx, &child.id, parent.model.as_deref(), parent.max_turns)?;
+            get_task(tx, &child.id)?.ok_or_else(|| orkestar_core::db::DbError::TaskNotFound(child.id.clone()))
+        })
+        .map_err(|e| e.to_string())?;
+    log::info!("zadatak {}: nastavak zadatka {} (sesija {session})", child.id, parent.id);
+    d.server.push(&Push::Task(summary(&child)));
+    d.runner.wake();
+    Ok(summary(&child))
 }
 
 /// `tasks.cancel`: a waiting task ends at once, a running one stops its agent (and every approval

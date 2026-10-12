@@ -2,6 +2,12 @@
 //!
 //! ```text
 //! ork run "<prompt>" [--apps a,b | --all] [--mode per_app|single] [--agent claude|codex] [--permissions … | --read-only | --dangerously-skip-permissions] [--max-turns n] [--model m] [--detach] [-f prompt.md]
+//! ork tasks [--state <STANJE>] [--app <APLIKACIJA>] [--limit <N>] [--json]
+//! ork show <ID> [--json]
+//! ork attach <ID|SERIJA>
+//! ork continue <ID> "<prompt>" [-f <FAJL>] [--detach]
+//! ork cancel <ID> | --all
+//! ork open <ID>
 //! ork daemon [--foreground | --stop | --status]
 //! ork apps [--json]
 //! ork apps status <APP> [--json]
@@ -55,6 +61,7 @@ mod daemon_client;
 mod mcp_bridge;
 mod permission_args;
 mod run;
+mod tasks_cmd;
 
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -143,6 +150,97 @@ enum Command {
         /// Samo pokreni i vrati ID serije
         #[arg(long)]
         detach: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Zadaci, najnoviji prvi
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork tasks [--state <STANJE>] [--app <APLIKACIJA>] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Tasks {
+        /// queued, running, waiting_approval, done, failed, limited ili cancelled
+        #[arg(long, value_name = "STANJE")]
+        state: Option<String>,
+        /// Samo zadaci ove aplikacije
+        #[arg(long, value_name = "APLIKACIJA")]
+        app: Option<String>,
+        /// Najviše ovoliko zadataka
+        #[arg(long, value_name = "N", default_value_t = 30)]
+        limit: u32,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Sve o jednom zadatku: prompt, aplikacije, agent, režim, stanje, završni tekst, snimci, fajlovi
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork show <ID> [--json]", disable_help_flag = true, next_help_heading = "Opcije", after_help = TASK_ID_HELP)]
+    Show {
+        /// ID zadatka (dovoljan je jedinstven početak)
+        #[arg(value_name = "ID", help_heading = "Argumenti")]
+        id: String,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Prati zadatak ili celu seriju uživo
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork attach <ID|SERIJA>", disable_help_flag = true, next_help_heading = "Opcije", after_help = TASK_ID_HELP)]
+    Attach {
+        /// ID zadatka ili serije (`ork run --detach` ispisuje seriju)
+        #[arg(value_name = "ID|SERIJA", help_heading = "Argumenti")]
+        what: String,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Nastavi razgovor sa istim agentom: ista sesija, isti folder zadatka
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork continue <ID> \"<PROMPT>\" [-f <FAJL>] [--detach]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Claude nastavlja sa --resume <sesija>, Codex sa exec resume <sesija>. Nastavak je nov zadatak\n\
+                      (`ork show` prikazuje oba), u istom folderu ~/Orkestar/zadaci/<ID>/."
+    )]
+    Continue {
+        /// ID zadatka koji se nastavlja (dovoljan je jedinstven početak)
+        #[arg(value_name = "ID", help_heading = "Argumenti")]
+        id: String,
+        /// Šta dalje (ili -f FAJL, ili preko stdin-a)
+        #[arg(value_name = "PROMPT", help_heading = "Argumenti")]
+        prompt: Option<String>,
+        /// Prompt iz fajla
+        #[arg(short = 'f', long = "file", value_name = "FAJL")]
+        file: Option<std::path::PathBuf>,
+        /// Samo pokreni i vrati ID
+        #[arg(long)]
+        detach: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Otkaži zadatak (ili sve sa --all); agent koji radi se zaustavlja
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork cancel <ID> | --all", disable_help_flag = true, next_help_heading = "Opcije", after_help = TASK_ID_HELP)]
+    Cancel {
+        /// ID zadatka (dovoljan je jedinstven početak)
+        #[arg(value_name = "ID", help_heading = "Argumenti", required_unless_present = "all", conflicts_with = "all")]
+        id: Option<String>,
+        /// Svi zadaci koji rade ili čekaju
+        #[arg(long)]
+        all: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Otvori folder zadatka u Finder-u
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork open <ID>", disable_help_flag = true, next_help_heading = "Opcije", after_help = TASK_ID_HELP)]
+    Open {
+        /// ID zadatka (dovoljan je jedinstven početak)
+        #[arg(value_name = "ID", help_heading = "Argumenti")]
+        id: String,
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -666,6 +764,13 @@ fn main() -> ExitCode {
         Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
+        Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
+        Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
+        Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),
+        Some(Command::Continue { id, prompt, file, detach, .. }) => run::read_prompt(prompt, file.as_deref())
+            .and_then(|prompt| daemon().and_then(|c| tasks_cmd::continue_task(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, &prompt, detach))),
+        Some(Command::Cancel { id, .. }) => daemon().and_then(|c| tasks_cmd::cancel(&c, id.as_deref())),
+        Some(Command::Open { id, .. }) => daemon().and_then(|c| tasks_cmd::open(&c, &id)),
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, .. }) => cmd_approve(id, deny, always),
@@ -1306,6 +1411,14 @@ fn describe_doctor(r: &DoctorReport) -> String {
         ));
     }
     text
+}
+
+const TASK_ID_HELP: &str = "ID zadatka može da se skrati na jedinstven početak (npr. `ork show ab` za ab12cd).";
+
+fn cmd_tasks(state: Option<String>, app: Option<String>, limit: u32, json: bool) -> Result<(), String> {
+    let state = state.map(|s| s.trim().to_ascii_lowercase().parse::<orkestar_proto::TaskState>().map_err(|e| e.to_string())).transpose()?;
+    let app = app.map(|a| parse_app(&a)).transpose()?;
+    tasks_cmd::list(&daemon()?, state, app, limit, json)
 }
 
 const RUN_HELP: &str = "Primeri:\n  ork run \"Nacrtaj logo i izvezi PNG\" --apps vectorcraft\n  \

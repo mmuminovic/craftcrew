@@ -286,7 +286,9 @@ mod tests {
     #[test]
     fn ids_are_six_lowercase_alphanumerics() {
         let ids: HashSet<String> = (0..10_000).map(|_| new_task_id()).collect();
-        assert_eq!(ids.len(), 10_000);
+        // Random over 36^6: about one repeat in 50 runs of 10 000 is expected (and `insert_task`
+        // simply tries another); far more would mean the IDs are not random.
+        assert!(ids.len() >= 9_995, "{} unique of 10 000", ids.len());
         for id in &ids {
             assert_eq!(id.len(), ID_LEN, "{id}");
             assert!(id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{id}");

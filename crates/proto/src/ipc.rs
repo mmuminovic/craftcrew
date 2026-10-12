@@ -118,6 +118,9 @@ pub struct TaskInfo {
     pub usage: Option<Value>,
     pub model: Option<String>,
     pub max_turns: Option<u32>,
+    /// The task this one continues (`ork continue`).
+    #[serde(default)]
+    pub parent: Option<String>,
 }
 
 /// One official app on this Mac (`apps.list`).
