@@ -137,6 +137,32 @@ impl PermissionMode {
 }
 
 named_enum! {
+    /// Where a task's permission mode came from, strongest first.
+    pub enum PermissionSource ("izvor režima") {
+        /// Chosen for this task (`--permissions`, `--dangerously-skip-permissions`, the prompt bar).
+        Explicit = "explicit",
+        /// The recipe step's own mode.
+        RecipeStep = "recipe_step",
+        /// `[apps.<app>].default_permission`.
+        AppDefault = "app_default",
+        /// The global `default_permission`.
+        Global = "global",
+    }
+}
+
+impl PermissionSource {
+    /// For people, in Serbian.
+    pub const fn label_sr(self) -> &'static str {
+        match self {
+            Self::Explicit => "izabrano za zadatak",
+            Self::RecipeStep => "korak recepta",
+            Self::AppDefault => "podrazumevano za aplikaciju",
+            Self::Global => "globalno podrazumevano",
+        }
+    }
+}
+
+named_enum! {
     /// An official ArtCraft app.
     pub enum CraftApp ("aplikacija") {
         VectorCraft = "vectorcraft",
@@ -336,6 +362,7 @@ mod tests {
     fn names_round_trip() {
         round_trips(AgentKind::ALL, &["claude", "codex"]);
         round_trips(PermissionMode::ALL, &["read", "standard", "auto", "dangerous"]);
+        round_trips(PermissionSource::ALL, &["explicit", "recipe_step", "app_default", "global"]);
         round_trips(CraftApp::ALL, &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft"]);
         round_trips(RunMode::ALL, &["per_app", "single"]);
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);

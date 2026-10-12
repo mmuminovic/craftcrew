@@ -112,7 +112,7 @@ impl From<orkestar_craft::capabilities::Class> for Classification {
 /// The mode for `app` in a task: the task's own mode applies to every app; without one, the
 /// app's `default_permission`, then the global one.
 pub fn effective_mode(task: Option<PermissionMode>, app: CraftApp, config: &Config) -> PermissionMode {
-    task.or_else(|| config.apps.get(&app).and_then(|a| a.default_permission)).unwrap_or(config.default_permission)
+    crate::permissions::resolve_permission(task, None, &[app], config).0
 }
 
 /// The policy for one workspace (`~/Orkestar`, absolute).

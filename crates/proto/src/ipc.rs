@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AgentEvent, AgentKind, CommandKind, CraftApp, InstallAction, PermissionMode, Risk, TaskKind, TaskState};
+use crate::{AgentEvent, AgentKind, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, Risk, TaskKind, TaskState};
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -335,6 +335,35 @@ pub struct AppUpdate {
     pub error: Option<String>,
     /// Answered from the cache, without asking for the release.
     pub cached: bool,
+}
+
+/// `permissions.resolve`: the mode a task would run in, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedPermission {
+    /// The agent's mode.
+    pub mode: PermissionMode,
+    pub source: PermissionSource,
+    /// The mode the Orkestar MCP hub applies in each app.
+    pub apps: Vec<AppPermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppPermission {
+    pub app: CraftApp,
+    pub mode: PermissionMode,
+    pub source: PermissionSource,
+}
+
+/// One record of the append-only audit log (`audit.list`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AuditRecord {
+    pub id: i64,
+    /// Unix ms.
+    pub ts: i64,
+    /// `dangerous_run`, `install`, `update`, `rollback`, …
+    pub action: String,
+    pub task_id: Option<String>,
+    pub details: Value,
 }
 
 /// How an agent CLI is signed in. Orkestar runs an agent only on `Subscription`.

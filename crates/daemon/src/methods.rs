@@ -3,11 +3,12 @@
 use orkestar_core::config::{self, Config};
 use orkestar_core::db::now_ms;
 use orkestar_core::paths::{Dir, expand_tilde, user_home};
-use orkestar_core::repo::{AppRecord, delete_app, upsert_app};
+use orkestar_core::permissions::resolve_permission;
+use orkestar_core::repo::{AppRecord, delete_app, list_audit, upsert_app};
 use orkestar_craft::manage::{self, CHANNEL_TIMEOUT, ManageConfig, STOP_TIMEOUT};
 use orkestar_craft::{AppSettings, ScanConfig};
-use orkestar_proto::ipc::{AppStatus, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION};
-use orkestar_proto::{CraftApp, InstallAction};
+use orkestar_proto::ipc::{AppPermission, AppStatus, AuditRecord, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION, ResolvedPermission};
+use orkestar_proto::{CraftApp, InstallAction, PermissionMode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -90,6 +91,20 @@ struct ScreenshotParams {
     task_id: Option<String>,
 }
 
+#[derive(Deserialize, Default)]
+struct AuditParams {
+    /// Only this action (`dangerous_run`, `install`, …).
+    action: Option<String>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
+struct ResolveParams {
+    explicit: Option<PermissionMode>,
+    #[serde(default)]
+    apps: Vec<CraftApp>,
+}
+
 /// `doctor` params: the names (never values) of the client's environment variables.
 #[derive(Deserialize, Default)]
 struct DoctorParams {
@@ -103,7 +118,7 @@ struct KeyValue {
     value: String,
 }
 
-/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `apps.list`, `apps.status|start|stop|restart|always_on`.
+/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
     r.add(HELLO, |_, ctx, p| {
@@ -136,6 +151,26 @@ pub fn builtin() -> Registry {
         Ok(json!({"value": shown}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
+    r.add("audit.list", |d, _, p| {
+        let AuditParams { action, limit } = if p.is_null() { AuditParams::default() } else { params("audit.list", p)? };
+        let entries = d.db.with(|c| list_audit(c, action.as_deref(), limit)).map_err(|e| e.to_string())?;
+        let records: Vec<AuditRecord> =
+            entries.into_iter().map(|e| AuditRecord { id: e.id, ts: e.ts, action: e.action, task_id: e.task_id, details: e.details }).collect();
+        to_value(records)
+    });
+    r.add("permissions.resolve", |d, _, p| {
+        let ResolveParams { explicit, apps } = if p.is_null() { ResolveParams::default() } else { params("permissions.resolve", p)? };
+        let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
+        let (mode, source) = resolve_permission(explicit, None, &apps, &config);
+        let apps = apps
+            .iter()
+            .map(|app| {
+                let (mode, source) = resolve_permission(explicit, None, &[*app], &config);
+                AppPermission { app: *app, mode, source }
+            })
+            .collect();
+        to_value(ResolvedPermission { mode, source, apps })
+    });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };
         to_value(crate::doctor::report(d, &env)?)

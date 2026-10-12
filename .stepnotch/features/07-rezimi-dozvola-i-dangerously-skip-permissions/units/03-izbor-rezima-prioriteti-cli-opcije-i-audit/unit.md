@@ -4,10 +4,10 @@ id: d5a72852-57b3-4ae5-a1bb-3422abbb9f7d
 slug: izbor-rezima-prioriteti-cli-opcije-i-audit
 title: 'Izbor režima: prioriteti, CLI opcije i audit'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 90c9d0c3205b64cf76d4c009473f3bae5e16a4b2
+git_base: 90c9d0c3205b64cf76d4c009473f3bae5e16a4b2
 acceptance:
   - >-
     Prioritet: eksplicitni izbor > korak recepta > podrazumevani za aplikaciju >

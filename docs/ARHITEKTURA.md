@@ -96,6 +96,11 @@ Ti → orkestar (prozor) / ork (terminal)
 - **Rizične radnje u aplikacijama:** gašenje aplikacije, zatvaranje dokumenta bez čuvanja,
   snimanje preko postojećeg fajla van `~/Orkestar`, brisanje fajlova, instalacija
   plug-in-ova. Tačna lista komandi po aplikaciji je u `docs/APLIKACIJE.md`.
+- **Izbor režima:** izbor za zadatak (`--permissions`, `--read-only`, `--dangerously-skip-permissions`
+  / `--yolo`) > korak recepta > `[apps.<app>].default_permission` > `default_permission`. Agent koji
+  radi u više aplikacija bez izbora za zadatak dobija najstroži od njihovih režima, a hub u svakoj
+  aplikaciji primenjuje njen. CLI ne traži potvrdu za dangerous (`confirm_dangerous` važi za
+  desktop aplikaciju); svako pokretanje u tom režimu upisuje se u audit (`ork audit --dangerous`).
 - `codex exec resume` nema `--sandbox` ni `--approve-for-me`; tada se šalje `-c sandbox_mode="…"`, a u
   auto režimu i `-c approvals_reviewer="auto_review"` (isto što postavlja `--approve-for-me`).
 

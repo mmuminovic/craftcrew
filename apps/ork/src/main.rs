@@ -19,6 +19,8 @@
 //! ork install-cli <APP> [--yes]
 //! ork rollback <APP> [--yes]
 //! ork doctor [--json]
+//! ork permissions [--app <APP>]… [--permissions <REŽIM> | --read-only | --dangerously-skip-permissions] [--json]
+//! ork audit [--dangerous] [--limit <N>] [--json]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -45,6 +47,7 @@ macro_rules! out {
 }
 
 mod daemon_client;
+mod permission_args;
 
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -55,8 +58,8 @@ use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
 use orkestar_proto::ipc::{
-    AgentLogin, AgentStatus, AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ChannelState, CommandInfo, CommandsDiff,
-    DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, UpdateState,
+    AgentLogin, AgentStatus, AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, AuditRecord, ChannelState, CommandInfo,
+    CommandsDiff, DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, ResolvedPermission, UpdateState,
 };
 use orkestar_proto::{CommandKind, CraftApp, InstallAction};
 use serde_json::{Value, json};
@@ -275,6 +278,43 @@ enum Command {
                       ponovo). Izlazni kod je 1 ako neki agent ne može da radi preko pretplate."
     )]
     Doctor {
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Koji režim dozvola bi važio za zadatak i odakle dolazi
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork permissions [--app <APLIKACIJA>]… [--permissions <REŽIM> | --read-only | --dangerously-skip-permissions] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = PERMISSIONS_HELP
+    )]
+    Permissions {
+        /// Aplikacija zadatka (može više puta)
+        #[arg(long = "app", value_name = "APLIKACIJA")]
+        apps: Vec<String>,
+        #[command(flatten)]
+        choice: permission_args::PermissionArgs,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Audit: rad u dangerous režimu, instalacije, ažuriranja i vraćanja verzija
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork audit [--dangerous] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Audit {
+        /// Samo pokretanja u režimu Dangerously skip permissions
+        #[arg(long)]
+        dangerous: bool,
+        /// Najviše ovoliko zapisa, najnoviji prvi
+        #[arg(long, value_name = "N", default_value_t = 50)]
+        limit: u32,
         /// Ispiši kao JSON
         #[arg(long)]
         json: bool,
@@ -518,6 +558,8 @@ fn main() -> ExitCode {
         Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
+        Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
+        Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -1152,6 +1194,106 @@ fn describe_doctor(r: &DoctorReport) -> String {
         ));
     }
     text
+}
+
+const PERMISSIONS_HELP: &str = "Redosled: izbor za zadatak > korak recepta > [apps.<aplikacija>].default_permission > default_permission.\n\
+                                Režim „Dangerously skip permissions“ se bira sa --dangerously-skip-permissions (--yolo) ili\n\
+                                `ork config set default_permission dangerous` / `ork config set apps.<aplikacija>.default_permission dangerous`.\n\
+                                CLI ne traži potvrdu; svako pokretanje u tom režimu upisuje se u audit (`ork audit --dangerous`).";
+
+/// `text` in red when stdout is a terminal.
+fn red(text: &str) -> String {
+    if std::io::stdout().is_terminal() { format!("\x1b[1;31m{text}\x1b[0m") } else { text.to_owned() }
+}
+
+fn cmd_permissions(apps: &[String], choice: &permission_args::PermissionArgs, json: bool) -> Result<(), String> {
+    let apps: Vec<CraftApp> = apps.iter().map(|a| parse_app(a)).collect::<Result<_, _>>()?;
+    let value = request(&daemon()?, "permissions.resolve", json!({"explicit": choice.explicit(), "apps": apps}))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let r: ResolvedPermission = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+    out!("{}", describe_permission(&r, std::io::stdout().is_terminal()));
+    Ok(())
+}
+
+fn describe_permission(r: &ResolvedPermission, color: bool) -> String {
+    let mut text = format!("Režim: {} ({}) — {}\n", r.mode.label_sr(), r.mode, r.source.label_sr());
+    text.push_str(&format!("  {}\n", r.mode.description_sr()));
+    if !r.apps.is_empty() {
+        text.push_str("Aplikacije:\n");
+        for a in &r.apps {
+            text.push_str(&format!("  {:<12} {} ({})\n", a.app.display_name(), a.mode.label_sr(), a.source.label_sr()));
+        }
+    }
+    if r.mode.is_dangerous() || r.apps.iter().any(|a| a.mode.is_dangerous()) {
+        let line = "⚠ Dangerously skip permissions: agent radi u aplikacijama bez ikakvog pitanja; svako pokretanje se upisuje u audit.";
+        text.push_str(&format!("{}\n", if color { red(line) } else { line.to_owned() }));
+    }
+    text
+}
+
+fn cmd_audit(dangerous: bool, limit: u32, json: bool) -> Result<(), String> {
+    let action = dangerous.then_some(orkestar_core::permissions::DANGEROUS_RUN);
+    let value = request(&daemon()?, "audit.list", json!({"action": action, "limit": limit}))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let records: Vec<AuditRecord> = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+    out!("{}", describe_audit(&records, dangerous, std::io::stdout().is_terminal()));
+    Ok(())
+}
+
+/// One line per record, newest first: time, action, task, what.
+fn describe_audit(records: &[AuditRecord], dangerous_only: bool, color: bool) -> String {
+    if records.is_empty() {
+        return if dangerous_only { "Nema pokretanja u režimu Dangerously skip permissions.\n".into() } else { "Audit je prazan.\n".into() };
+    }
+    let rows: Vec<[String; 4]> = records
+        .iter()
+        .map(|r| {
+            [
+                orkestar_core::time::utc_minute(r.ts).trim_end_matches(" UTC").to_owned(),
+                r.action.clone(),
+                r.task_id.clone().unwrap_or_else(|| "—".into()),
+                audit_details(r),
+            ]
+        })
+        .collect();
+    let header = ["vreme (UTC)", "radnja", "zadatak", "šta"].map(str::to_owned);
+    let widths: Vec<usize> =
+        (0..3).map(|i| rows.iter().chain(std::iter::once(&header)).filter_map(|r| r.get(i)).map(|c| c.chars().count()).max().unwrap_or(0)).collect();
+    let line = |row: &[String; 4]| {
+        let cells: Vec<String> = row.iter().zip(widths.iter().chain(std::iter::once(&0))).map(|(c, w)| format!("{c:<w$}")).collect();
+        format!("{}\n", cells.join("  ").trim_end())
+    };
+    let mut text = line(&header);
+    for (row, record) in rows.iter().zip(records) {
+        let l = line(row);
+        text.push_str(&if color && record.action == orkestar_core::permissions::DANGEROUS_RUN { format!("{}\n", red(l.trim_end())) } else { l });
+    }
+    text
+}
+
+/// What a record says, in a few words.
+fn audit_details(r: &AuditRecord) -> String {
+    let d = &r.details;
+    let text = |key: &str| d.get(key).and_then(Value::as_str);
+    if r.action == orkestar_core::permissions::DANGEROUS_RUN {
+        let apps: Vec<&str> = d.get("apps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let source = text("source").and_then(|s| s.parse::<orkestar_proto::PermissionSource>().ok()).map_or("?", |s| s.label_sr());
+        return format!(
+            "{} · {} · {source}",
+            text("agent").unwrap_or("bez agenta"),
+            if apps.is_empty() { "bez aplikacija".to_owned() } else { apps.join(", ") }
+        );
+    }
+    if let Some(app) = text("app") {
+        return format!("{app} {} → {} ({})", text("from").unwrap_or("—"), text("to").unwrap_or("?"), text("result").unwrap_or("?"));
+    }
+    d.to_string()
 }
 
 fn cmd_config(action: ConfigCommand) -> Result<(), String> {
