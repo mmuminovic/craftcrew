@@ -29,7 +29,7 @@
   "respectDependencies": true,
   "strictOrder": true,
   "newTasksToBacklog": false,
-  "focusPlan": "01-faza-1-jezgro-cli",
+  "focusPlan": "01-faza-1-temelj-i-aplikacije-cli",
   "autoCommit": false,
   "autoPush": false,
   "commitMessage": "{{feature}}: {{unit}}"

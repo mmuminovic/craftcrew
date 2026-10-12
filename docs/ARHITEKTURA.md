@@ -1,126 +1,176 @@
 # Orkestar — arhitektura
 
-Lokalni orkestrator, napisan u **Rustu**, koji upravlja **Claude Code** i **Codex** agentima
-nad više projekata odjednom: jedan prompt u N projekata, izolacija u git worktree-ovima,
-prenos/portovanje koda između projekata, recepti (kombinacije Claude + Codex) i upravljanje
-pokrenutim aplikacijama preko njihovog MCP-a. Interfejsi: CLI `ork`, nativna egui aplikacija
-`orkestar` i MCP server (`ork mcp`). Orkestar je „sedma Craft aplikacija“: isti stack i
-konvencije kao ArtCraft repoi (edition 2024, egui/eframe 0.36, `craft-ui`, `cargo xtask ci`).
+Orkestar je lokalni program, napisan u **Rustu**, iz kog korisnik upravlja **zvaničnim
+ArtCraft aplikacijama** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft,
+FilmCraft) instaliranim iz DMG-a. Korisnik piše prompt, a **Claude Code** i **Codex**, preko
+korisnikove mesečne pretplate, rade direktno u aplikacijama: pokreću komande, klikću, prave
+snimke ekrana, prebacuju fajlove iz jedne aplikacije u drugu i izvršavaju recepte
+(kombinacije kroz više aplikacija). Orkestar prati nova zvanična izdanja i instalira ih.
+
+Interfejsi: nativna egui aplikacija `orkestar`, CLI `ork` i pozadinski proces `ork daemon`.
+Orkestar je „sedma Craft aplikacija“: isti stack i konvencije kao ArtCraft repoi
+(edition 2024, egui/eframe 0.36, `craft-ui`, `cargo xtask ci`).
 
 ## Tvrda pravila (ne krše se ni u jednom tasku)
 
-1. **Samo mesečne pretplate, nikad API.** Agenti se pokreću isključivo kao lokalni
-   CLI procesi `claude` (prijava `claude.ai` — Pro/Max) i `codex` (prijava „ChatGPT“ —
-   Plus/Pro). Zabranjeni su crate-ovi za Anthropic/OpenAI API i bilo kakav HTTP poziv ka
-   njihovim API-jima. Svaki child proces dobija okruženje **bez** `ANTHROPIC_API_KEY`,
+1. **Kod ArtCraft aplikacija se ne menja.** Orkestar radi isključivo sa zvaničnim izdanjima
+   (`github.com/storytold/<app>`) i kroz vrata koja ona već imaju: kontrolni kanal i MCP
+   (`<app>-cli mcp`). Repoi u `~/Desktop/experiments/*craft` služe **samo kao dokumentacija**
+   dok se Orkestar pravi (čitaju se, nikad ne menjaju); gotov Orkestar ih ne koristi.
+2. **Samo mesečne pretplate, nikad API.** Agenti se pokreću isključivo kao lokalni CLI
+   procesi `claude` (prijava `claude.ai` — Pro/Max) i `codex` (prijava „ChatGPT“ — Plus/Pro).
+   Zabranjeni su crate-ovi za Anthropic/OpenAI API i bilo kakav HTTP poziv ka njihovim
+   API-jima. Svaki agent proces dobija okruženje **bez** `ANTHROPIC_API_KEY`,
    `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`,
    `CLAUDE_CODE_USE_VERTEX`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`. Pre
    pokretanja se proverava: `claude auth status --json` → `loggedIn: true` i
    `authMethod: "claude.ai"`; `codex login status` → „Logged in using ChatGPT“.
-2. **Ciljni repoi se ne menjaju bez korisnika.** Orkestar ništa ne dodaje u ciljne projekte
-   (ni `CLAUDE.md`, ni `.gitignore`). Sav rad ide u worktree van repoa na grani
-   `ork/<id>-<slug>`; spajanje u `main` je uvek eksplicitna akcija korisnika (izuzetak:
-   zadatak koji je korisnik pokrenuo sa `--in-place`).
-3. **Korisnik bira dozvole, uključujući „Dangerously skip permissions“.** Režim se bira
-   po zadatku, kao podrazumevani po projektu i globalno. Dangerous režim je potpuno
-   podržan i nije zaključan — samo je jasno označen (crveni bedž) i upisan u audit log.
-4. **Testovi nikad ne troše pretplatu.** Adapteri se testiraju lažnim agentom (`fake-agent`
-   binar iz `orkestar-testkit`) koji reprodukuje snimljene JSONL fixture-e.
-5. **Nikad panic u isporučenom kodu** (kao u ArtCraft repoima): workspace lints zabranjuju
+3. **Korisnik bira dozvole, uključujući „Dangerously skip permissions“.** Režim se bira po
+   zadatku, po aplikaciji i globalno. Dangerous režim je potpuno podržan i nije zaključan —
+   samo je jasno označen (crveni bedž) i upisan u audit log.
+4. **Ništa se ne radi iza leđa korisniku.** Instalacija/ažuriranje aplikacije, ponovno
+   pokretanje aplikacije koja je već otvorena (moguće nesačuvane izmene) i brisanje fajlova
+   uvek traže potvrdu.
+5. **Testovi ne troše pretplatu i ne diraju prave aplikacije.** Koriste `fake-agent` (lažni
+   `claude`/`codex`) i `fake-craft` (lažna ArtCraft aplikacija sa kontrolnim kanalom) iz
+   `orkestar-testkit`. Pravi pozivi samo u ručnom `cargo xtask smoke`.
+6. **Nikad panic u isporučenom kodu** (kao u ArtCraft repoima): workspace lints zabranjuju
    `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!` van testova;
    `unsafe_code = "deny"`.
 
+## Kako Orkestar razgovara sa ArtCraft aplikacijama
+
+```
+Ti → orkestar (prozor) / ork (terminal)
+       │ Unix socket ~/.orkestar/ork.sock (0600)
+       ▼
+   ork daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
+       │ pokreće: claude -p / codex exec (pretplata), cwd = ~/Orkestar/zadaci/<id>/
+       ▼
+   agent ── MCP (stdio) ──► ork mcp --task <id>  (tanak most ka daemon-u)
+                               │
+                  Orkestar MCP hub u daemon-u: dozvole, odobrenja, audit
+                     │                                  │
+     kontrolni kanal (JSON linije, 127.0.0.1)   zvanični <app>-cli mcp --connect (ako je instaliran)
+                     ▼                                  ▼
+          /Applications/<App>.app pokrenut sa --control <port>
+```
+
+- **Kontrolni kanal** postoji u svih 6 zvaničnih aplikacija: `<App>.app/Contents/MacOS/<exe>
+  --control <port>` (ili `<APP>_CONTROL_PORT`), JSON linije na `127.0.0.1`:
+  `{"id","method","params"}` → `{"id","ok","result"|"error"}`. Ključne metode:
+  `engine.commands` (sve komande te verzije sa parametrima), `engine.execute`
+  (pokreni komandu), `ui.inspect`, `ui.screenshot`, `ui.click`, `ui.key`, `ui.menu.invoke`.
+  PhotoCraft traži token (`--control-token-file`, prvi zahtev `auth`). Neki zatvaraju
+  neaktivnu vezu posle 30 s. Detalji po aplikaciji: `docs/APLIKACIJE.md`.
+- **Podrazumevani portovi:** vectorcraft 7979, designcraft 7979 (sudar — Orkestar dodeljuje
+  drugi), lightcraft 7980, photocraft 7878, filmcraft 9876, effectcraft 9877.
+- **Zvanični MCP** (`<app>-cli mcp --connect <port>` / `--bridge`) nije deo macOS `.app`;
+  dolazi kao poseban `<app>-cli-<ver>-macos-universal.zip` u istom izdanju. Orkestar ga
+  instalira u `~/.orkestar/bin/<app>/<ver>/` i prosleđuje njegove bogatije alate.
+- **Agenti vide samo Orkestar MCP hub** (jedan MCP server `orkestar`, ograničen na aplikacije
+  zadatka). Hub sprovodi režim dozvola, traži odobrenja i beleži svaki poziv.
+- **Nove verzije:** Orkestar ne pamti šta koja verzija ume — pri povezivanju čita
+  `engine.commands` i `tools/list`, pa su nove funkcije odmah dostupne agentima.
+- **Aplikacija otvorena iz Dock-a** nema kontrolni kanal; Orkestar je ponovo pokreće sa
+  kanalom tek uz potvrdu.
+
 ## Režimi dozvola
 
-| Režim | Claude (`claude -p …`) | Codex (`codex exec …`) |
+| Režim | Agent (Claude / Codex) | Aplikacije (Orkestar MCP hub) |
 |---|---|---|
-| `read` — samo čitanje | `--permission-mode plan` | `--sandbox read-only` |
-| `standard` (podrazumevano) | `--permission-mode acceptEdits --permission-prompts none --allowedTools <lista>` | `--sandbox workspace-write` |
-| `auto` | `--permission-mode auto` | `--sandbox workspace-write --approve-for-me` |
-| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
+| `read` — Samo čitanje | `--permission-mode plan` / `--sandbox read-only` | samo čitanje: `ui.inspect`, snimci, spisak komandi, pregled dokumenta |
+| `standard` (podrazumevano) | `--permission-mode acceptEdits --permission-prompts none --allowedTools <lista>` / `--sandbox workspace-write` | sve komande; rizične traže odobrenje korisnika |
+| `auto` — Automatski | `--permission-mode auto` / `--sandbox workspace-write --approve-for-me` | sve komande; rizične se odbijaju bez pitanja |
+| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | sve dozvoljeno, ništa se ne pita |
 
-`<lista>` za standard: `Read Edit Write Glob Grep Bash(cargo check:*) Bash(cargo test:*)
-Bash(cargo clippy:*) Bash(cargo fmt:*) Bash(cargo build:*) Bash(git status:*)
-Bash(git diff:*) Bash(git log:*)` + dodatno po projektu iz konfiguracije.
-`codex exec resume` nema `--sandbox`; tada se šalje `-c sandbox_mode="…"`.
+- `<lista>` za Claude u standard režimu: `Read Glob Grep Edit(//<home>/Orkestar/**)
+  Write(//<home>/Orkestar/**) mcp__orkestar` (bez Bash-a).
+- **Rizične radnje u aplikacijama:** gašenje aplikacije, zatvaranje dokumenta bez čuvanja,
+  snimanje preko postojećeg fajla van `~/Orkestar`, brisanje fajlova, instalacija
+  plug-in-ova. Tačna lista komandi po aplikaciji je u `docs/APLIKACIJE.md`.
+- `codex exec resume` nema `--sandbox`; tada se šalje `-c sandbox_mode="…"`.
 
-## Pravila projekta za Claude bez CLAUDE.md
+## Načini rada
 
-Codex sam čita `AGENTS.md`, a Claude Code čita `CLAUDE.md`. Za projekat koji ima
-`AGENTS.md` a nema `CLAUDE.md` (trenutno `photocraft`), Claude adapter prosleđuje sadržaj
-`AGENTS.md` preko `--append-system-prompt-file` — ciljni repo se ne dira. Claude čuva
-dodati system prompt u sesiji, pa se pri `--resume` ne šalje ponovo.
+- **Agent po aplikaciji:** isti prompt ide u svaku izabranu aplikaciju; svaka dobija svog
+  agenta, rade istovremeno.
+- **Jedan agent za sve:** jedan agent dobija alate svih izabranih aplikacija i sam ih
+  kombinuje.
+- **Recept:** sačuvan niz koraka (agent, komanda aplikacije, prenos) kroz više aplikacija.
+- U jednoj aplikaciji sa prozorom radi jedan zadatak u isto vreme (`concurrency.per_app = 1`),
+  jer dele isti prozor i dokument. Paralelno poređenje dva agenta („Oba“) koristi
+  headless sesije zvaničnog CLI-ja (bez prozora) i dolazi u Fazi 4.
+
+## Folderi
+
+- `~/Orkestar/` — korisnikov radni prostor: `zadaci/<id>/` (radni folder agenta, rezultati,
+  snimci), `razmena/` (fajlovi koji se prebacuju između aplikacija).
+- `~/.orkestar/` — interno: `config.toml`, `orkestar.db`, `ork.sock`, `bin/` (zvanični
+  `<app>-cli`), `tokens/` (0600), `stare-verzije/` (prethodne `.app` za vraćanje), `logs/`,
+  `prompts/`. Za testove koren menja `ORKESTAR_HOME` (i `ORKESTAR_WORKSPACE` za `~/Orkestar`).
 
 ## Stack (Rust, edition 2024, rust-version 1.95, resolver 3)
 
 - CLI: `clap` (derive). Greške: `thiserror`. Log: `log` + `env_logger`.
-- Serijalizacija: `serde`, `serde_json`; konfiguracija i recepti u **TOML** (`toml`,
-  `toml_edit` za izmene koje čuvaju komentare).
-- Skladište: `rusqlite` (feature `bundled`), fajl `~/.orkestar/orkestar.db`, WAL.
-- Paralelizam: `std::thread` + kanali (bez tokio), kao u Craft aplikacijama.
+- `serde`, `serde_json`; konfiguracija i recepti u **TOML** (`toml`, `toml_edit`).
+- Skladište: `rusqlite` (feature `bundled`). Paralelizam: `std::thread` + kanali (bez tokio).
 - Procesi: `std::process::Command` + `process_group(0)`; gašenje grupe i `statvfs` preko
-  `rustix` (sigurni API, jer je `unsafe_code` zabranjen).
-- IPC: Unix socket `~/.orkestar/ork.sock` (prava 0600), JSON linije. Bez HTTP-a, bez tokena.
+  `rustix` (sigurni API). `Info.plist` preko `plist`.
+- Mreža: kontrolni kanal preko `std::net::TcpStream` (samo loopback); GitHub izdanja i
+  preuzimanja preko sistemskog `curl` (bez TLS crate-ova); DMG preko `hdiutil`.
+- IPC: Unix socket JSON linije. MCP: ručno pisan JSON-RPC 2.0 preko stdio, po uzoru na
+  `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (git rev isti kao u vectorcraft-u), `egui_extras`,
-  `egui_kittest` za UI testove; kontrolni kanal `--control <port>` sa `ui.screenshot`
-  po uzoru na `vectorcraft/crates/ui-egui/src/control.rs` (podrazumevani port 7990, da se
-  ne sudara sa Craft aplikacijama na 7979).
-- MCP: ručno napisan JSON-RPC 2.0 preko stdio, po uzoru na `vectorcraft/crates/mcp`
-  (samo `serde_json` + `log`).
-- Ostalo: `globset`, `escargot` (gradi `fake-agent` u testovima), `tempfile`, `proptest`.
-- Provera kvaliteta: `cargo xtask ci` = `cargo fmt --check` + `cargo clippy --workspace
-  --all-targets -- -D warnings` + `cargo test --workspace` + `cargo xtask layers` + test
-  da nema API zavisnosti.
+  `egui_kittest`; kontrolni kanal same Orkestar aplikacije `--control 7990` sa
+  `ui.screenshot`, po uzoru na Craft aplikacije.
+- Provera kvaliteta: `cargo xtask ci` = fmt + clippy `-D warnings` + testovi + `layers` +
+  `no-api`.
 
 ## Struktura repoa i slojevi
 
 ```
 crates/
   proto/     orkestar-proto    L0  tipovi: AgentKind, PermissionMode, TaskState, AgentEvent, IPC poruke
-  agents/    orkestar-agents   L1  adapteri (claude, codex), env, spawn, auth, limits, dozvole → flagovi
-  core/      orkestar-core     L2  config, db, registry, selektori, worktree, snapshot, runner, red, provere, prenos, pretraga, audit
+  craft/     orkestar-craft    L1  ArtCraft: otkrivanje .app, pokretanje, ControlClient, mogućnosti, izdanja i instalacija
+  agents/    orkestar-agents   L1  claude/codex adapteri, env, auth, limiti, dozvole → flagovi
+  ipc/       orkestar-ipc      L1  Unix socket okvir, klijent, server
+  mcp/       orkestar-mcp      L1  MCP JSON-RPC: stdio server i klijent
+  core/      orkestar-core     L2  config, db, runner i red, politika dozvola za aplikacije, MCP hub, prenos, audit
   recipes/   orkestar-recipes  L3  TOML recepti, DAG izvršavanje
-  ipc/       orkestar-ipc      L1  Unix socket okvir, klijent i server (zavisi samo od proto)
-  daemon/    orkestar-daemon   L4  ork daemon: drži runner, služi IPC
-  mcp/       orkestar-mcp      L4  MCP server (ork mcp) + MCP klijent ka aplikacijama
-  ui-egui/   orkestar-ui-egui  L5  ekrani i kontrole; zavisi SAMO od proto + ipc (tanak UI)
-  testkit/   orkestar-testkit      fake-agent binar, privremeni git repoi, fixture-i
+  daemon/    orkestar-daemon   L4  ork daemon: drži sve veze sa aplikacijama i runner
+  ui-egui/   orkestar-ui-egui  L5  ekrani i kontrole; zavisi SAMO od proto + ipc
+  testkit/   orkestar-testkit      fake-agent, fake-craft, fixture-i
 apps/
   ork/       CLI `ork` (uklj. `ork daemon`, `ork mcp`)
   orkestar/  desktop aplikacija (eframe)
-xtask/       ci, layers, record-fixtures, smoke, bundle
+xtask/       ci, layers, no-api, record-fixtures, smoke, bundle
 recipes/     ugrađeni recepti (*.toml)
 ```
 
-`cargo xtask layers` proverava da ništa ispod L5 ne zavisi od egui/eframe i da `ui-egui`
-ne zavisi od `core`. Crate-ovi se dodaju u workspace onda kada ih neki task prvi put treba.
-
-Podaci korisnika: `~/.orkestar/` (`config.toml`, `orkestar.db`, `ork.sock`, `worktrees/`,
-`snapshots/`, `patches/`, `recipes/`, `reports/`, `logs/`). Za testove koren menja
-promenljiva `ORKESTAR_HOME`.
-
-## Ko izvršava zadatke
-
-- **Faza 1:** `ork` pokreće runner u svom procesu.
-- **Od Faze 2:** runner živi u pozadinskom procesu `ork daemon` (zadaci rade i kad se
-  prozor zatvori). CLI, desktop aplikacija i `ork mcp` su klijenti preko Unix socket-a;
-  aplikacija i CLI pokreću daemon ako ne radi.
+`cargo xtask layers`: ništa osim `orkestar-ui-egui` i `apps/orkestar` ne zavisi od
+egui/eframe; `orkestar-ui-egui` ne zavisi od `orkestar-core`. Crate-ovi se dodaju u
+workspace onda kada ih neki task prvi put treba. CLI je od prvog dana klijent daemon-a
+(`ork` ga sam pokreće ako ne radi), jer daemon drži veze sa aplikacijama.
 
 ## Ključni tipovi (orkestar-proto)
 
 ```rust
 pub enum AgentKind { Claude, Codex }
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
-pub enum TaskState { Queued, Running, Checking, NeedsReview, Merged, Discarded, Failed, Limited, Cancelled }
+pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft }
 
 pub enum AgentEvent {
     SessionStarted { session_id: String },
     Text { text: String },
     ToolCall { name: String, input: serde_json::Value },
     ToolResult { name: Option<String>, ok: bool, summary: String },
-    FileChange { path: String, kind: FileChangeKind },
+    Screenshot { app: CraftApp, path: String },
+    FileWritten { path: String },
     Usage { input_tokens: Option<u64>, output_tokens: Option<u64>, turns: Option<u32> },
     LimitReached { resets_at_ms: Option<i64>, raw: String },
+    ApprovalNeeded { request_id: String, app: CraftApp, action: String },
     Error { message: String },
     Done { ok: bool, final_text: Option<String> },
 }
@@ -128,40 +178,12 @@ pub enum AgentEvent {
 
 Vreme se čuva kao unix milisekunde (`i64`).
 
-## Ciljni projekti
-
-`~/Desktop/experiments/{designcraft,effectcraft,filmcraft,lightcraft,photocraft,vectorcraft}`
-— ArtCraft paket, Rust Cargo workspace-ovi (`crates/`, `apps/`, `xtask/`), svi na `main`.
-
-- Imaju crate-ove istog imena (`color`, `geom`, `engine`, `render`, `ui-egui`, `gpu`,
-  `text`, `psd`, `pdf`, `svg`…) ali su to **nezavisne implementacije** (npr. `color`
-  889 linija u lightcraft-u, 7358 u vectorcraft-u). Paketi se zovu `<projekat>-<crate>`
-  (`photocraft-color`). Prenos zato znači **portovanje**, ne kopiranje.
-- `target/` ima 20–29 GB po projektu → sccache, `cargo check`, brisanje `target/`
-  napuštenih worktree-ova, limit paralelnih zadataka po projektu.
-- Svi imaju `AGENTS.md`; `photocraft` nema `CLAUDE.md` (rešava se bez diranja repoa, gore).
-- Svih 6 aplikacija ima kontrolni kanal (JSON linije na `127.0.0.1:<port>`, opisan u
-  `docs/control-protocol.md`; uključuje se sa `--control <port>` ili `<APP>_CONTROL_PORT`) i
-  `<app>-cli mcp` (headless ili povezan na pokrenutu aplikaciju). Podrazumevani portovi:
-  vectorcraft 7979, designcraft 7979 (sudar), lightcraft 7980, photocraft 7878 (traži token,
-  `--control-token-file`), filmcraft 9876, effectcraft 9877.
-
-## Instalirane aplikacije (DMG)
-
-Orkestar upravlja aplikacijama primarno kao **instaliranim `.app` paketima** iz
-`/Applications` (ili `~/Applications`), bez koda i bez `cargo`-a: pokreće
-`<App>.app/Contents/MacOS/<exe> --control <port>` sa jedinstvenim portom (i token fajlom za
-PhotoCraft) i razgovara direktno preko kontrolnog protokola. macOS `.app` ne sadrži
-`<app>-cli`; ako ga korisnik raspakuje iz release zip-a, Orkestar nudi i njegove MCP alate.
-Aplikacija pokrenuta iz Dock-a nema kontrolni kanal, pa je Orkestar ponovo pokreće sa kanalom
-tek uz potvrdu korisnika. Rad agenata na kodu (Faze 1–3) i dalje koristi izvorne repoe —
-instalirana aplikacija dobija nove izmene tek sa novim release-om.
-
 ## Faze
 
-1. **Jezgro (CLI)** — registar, samo-pretplata, dozvole, adapteri, worktree, `ork run`.
-2. **Desktop aplikacija (egui)** — `ork daemon`, Unix socket, aplikacija sa uživo tokom,
-   prompt barom i izborom dozvola, pregledom izmena i spajanjem.
-3. **Prenos i MCP hub** — copy/port/sync, pretraga, Orkestar MCP, upravljanje instaliranim
-   aplikacijama preko kontrolnog kanala.
-4. **Recepti** — TOML DAG, unakrsni pregled, bolji od dva, prenos u sve, audit dupliranja.
+1. **Temelj i aplikacije (CLI)** — workspace, daemon, dokumentacija aplikacija, otkrivanje,
+   pokretanje i upravljanje zvaničnim aplikacijama, ažuriranja.
+2. **AI agenti** — samo pretplata, režimi dozvola, adapteri, Orkestar MCP hub, `ork run`.
+3. **Desktop aplikacija (egui)** — ekrani iz skice: Aplikacije, Zadaci, Ažuriranja,
+   Podešavanja, Audit, prompt bar.
+4. **Prenos i kombinacije** — prebacivanje fajlova između aplikacija, TOML recepti, gotovi
+   recepti, „Oba“ preko headless sesija.

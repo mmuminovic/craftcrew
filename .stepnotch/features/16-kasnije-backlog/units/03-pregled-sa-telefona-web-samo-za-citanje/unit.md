@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-id: bba3dc80-17ff-4ef0-9330-7fe82aefb138
+id: 877a5265-3902-4e09-bdce-0d85e4b059c4
 slug: pregled-sa-telefona-web-samo-za-citanje
 title: Pregled sa telefona (web samo za čitanje)
 order: 3
@@ -10,10 +10,10 @@ unit_base: null
 git_base: null
 acceptance:
   - >-
-    Opcioni mali HTTP server u daemonu (isključen podrazumevano) prikazuje
-    stanje zadataka samo za čitanje
+    Opcioni mali HTTP server u daemon-u (isključen podrazumevano) prikazuje
+    stanje zadataka i aplikacija samo za čitanje
   - >-
-    Sluša samo na 127.0.0.1 i zahteva token; pristup sa telefona ide preko SSH
+    Sluša samo na 127.0.0.1 i zahteva token; pristup sa telefona preko SSH
     tunela ili Tailscale-a (opisano u README)
 priority: normal
 tags:
@@ -25,14 +25,13 @@ checks: []
 ---
 
 ## Context
-Desktop aplikacija ne može da se otvori sa telefona; ponekad je dovoljno samo videti da li su zadaci gotovi.
+Ponekad je dovoljno sa telefona videti da li su zadaci gotovi.
 
 ## What to do
-1. `ork daemon --web <port>`: jedna HTML stranica (server-side render, bez JS frameworka) sa listom zadataka i stanjima; osvežavanje na 10 s.
-2. Token u `~/.orkestar/web-token`, prosleđuje se kao `?token=`.
+`ork daemon --web <port>`: jedna HTML stranica (server-side) sa listom zadataka; token u `~/.orkestar/web-token`.
 
 ## Details
-Samo čitanje — nema pokretanja, spajanja ni odbacivanja preko weba.
+Samo čitanje — bez pokretanja i odobravanja preko weba.
 
 ## Out of scope
-Upravljanje zadacima sa telefona.
+Upravljanje sa telefona.

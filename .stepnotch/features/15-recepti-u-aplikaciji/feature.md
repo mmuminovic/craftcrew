@@ -1,11 +1,11 @@
 ---
 schema_version: 1
-id: 00a6b640-f1dd-496f-9544-18a9fd796a8f
+id: 22f5a336-fee8-4257-81c1-a2f81eaa68da
 slug: recepti-u-aplikaciji
 title: Recepti u aplikaciji
 order: 15
 status: pending
-plan: 04-faza-4-recepti-i-kombinacije
+plan: 04-faza-4-prenos-i-kombinacije
 ---
 
 ## Recepti u aplikaciji

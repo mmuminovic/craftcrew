@@ -1,21 +1,21 @@
 ---
 schema_version: 1
 total_features: 16
-total_units: 57
+total_units: 53
 completed_units: 0
-updated_at: '2026-10-12T09:48:21.297Z'
+updated_at: '2026-10-12T10:31:53.854Z'
 ---
 
-# Orkestar — plan (Rust)
+# Orkestar — plan (samo Orkestar, zvanične ArtCraft aplikacije)
 
-Detaljna arhitektura i tvrda pravila: `docs/ARHITEKTURA.md`. Pravila za agente: `AGENTS.md`.
+Orkestar upravlja zvaničnim ArtCraft aplikacijama iz DMG-a preko njihovog kontrolnog kanala i MCP-a; kod ArtCraft aplikacija se ne menja. Arhitektura: `docs/ARHITEKTURA.md`. Skica: https://claude.ai/artifact/HN8PgRUxtcBiDSzCi9NHeB
 
 | Faza | Šta donosi | Taskova |
 |---|---|---|
-| 1 — Jezgro (CLI) | Cargo workspace po ArtCraft konvencijama, registar projekata, samo pretplata, režimi dozvola (uklj. Dangerously skip permissions), adapteri za Claude i Codex, AGENTS.md za Claude bez diranja repoa, worktree izolacija, `ork run` | 23 |
-| 2 — Desktop aplikacija (egui) | `ork daemon` + Unix socket, egui/craft-ui aplikacija sa uživo tokom, prompt bar sa izborom dozvola, diff i spajanje | 9 |
-| 3 — Prenos koda i MCP hub | `ork copy/port/sync/search`, Orkestar MCP server, upravljanje instaliranim aplikacijama (DMG) preko kontrolnog kanala | 12 |
-| 4 — Recepti i kombinacije | TOML recepti, unakrsni pregled, bolji od dva, prenos u sve, audit dupliranja, pipeline kroz aplikacije | 10 |
-| Kasnije (backlog) | macOS .app, launchd, pregled sa telefona | 3 |
+| 1 — Temelj i aplikacije (CLI) | workspace, daemon, `docs/APLIKACIJE.md`, otkrivanje i pokretanje zvaničnih aplikacija sa kontrolnim kanalom, `ork app` komande, spisak komandi po verziji, ažuriranja i instalacija | 12 |
+| 2 — AI agenti | samo pretplata, režimi dozvola (uklj. Dangerously skip permissions) za agente i aplikacije, adapteri, Orkestar MCP hub, odobrenja, `ork run` | 17 |
+| 3 — Desktop aplikacija (egui) | ekrani iz skice: Aplikacije, prompt bar, Zadaci, Ažuriranja, Podešavanja, Audit, Istorija | 8 |
+| 4 — Prenos i kombinacije | prebacivanje fajlova između aplikacija, TOML recepti, gotovi recepti, „Oba“ preko headless sesija | 12 |
+| Kasnije (backlog) | Orkestar kao .app/DMG, launchd, pregled sa telefona, panel u EffectCraft-u | 4 |
 
 Red je fokusiran na Fazu 1 — sledeća faza se otključava sa `stepnotch plan focus <plan>`.

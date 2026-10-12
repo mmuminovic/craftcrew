@@ -1,13 +1,13 @@
 ---
 schema_version: 1
-id: 2bf0ac77-3ea6-4ffb-a47f-8f56ee340dd9
+id: 974fe8eb-ad74-4d5c-92ce-71c38740aaa9
 slug: motor-recepata
 title: Motor recepata
 order: 13
 status: pending
-plan: 04-faza-4-recepti-i-kombinacije
+plan: 04-faza-4-prenos-i-kombinacije
 ---
 
 ## Motor recepata
 
-Recept je TOML fajl sa koracima (agent, projekat, režim dozvola — uključujući „Dangerously skip permissions“ po koraku, prompt ili shell komanda), zavisnostima i prosleđivanjem izlaza između koraka. Ugrađeni recepti su u `recipes/`, korisnički u `~/.orkestar/recipes/`. Izvršava ih `orkestar-recipes` u daemonu.
+Recept je TOML fajl sa koracima (agent u jednoj ili više aplikacija, komanda aplikacije bez AI, prenos), zavisnostima i prosleđivanjem izlaza, sa režimom dozvola po koraku (uključujući „Dangerously skip permissions“). Ugrađeni recepti su u `recipes/`, korisnički u `~/.orkestar/recipes/`. Izvršava ih daemon.
