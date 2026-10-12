@@ -218,7 +218,16 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
             }
             return send(json!({"id": id, "ok": false, "error": "authentication required"}));
         }
-        if method == "app.quit" {
+        let quit_command = matches!(method.as_str(), "engine.execute" | "ui.menu.invoke")
+            && params.get("command").or_else(|| params.get("id")).and_then(Value::as_str) == Some("app.quit");
+        if method == "app.quit" || quit_command {
+            let asks = quit_command || profile.quit_method_asks;
+            if asks && shared.doc().dirty {
+                // A real app now shows its save dialog and waits for the user.
+                shared.doc().ui_events.push(json!({"dialog": "saveChanges"}));
+                send(json!({"id": id, "ok": true, "result": {"pending": "saveChanges"}}))?;
+                continue;
+            }
             send(json!({"id": id, "ok": true, "result": null}))?;
             std::process::exit(0);
         }

@@ -12,7 +12,9 @@ workspace = true
 [dependencies]
 orkestar-proto = { workspace = true }
 plist = { workspace = true }
+rustix = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 orkestar-testkit = { workspace = true }

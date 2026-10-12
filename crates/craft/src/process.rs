@@ -45,11 +45,24 @@ pub fn executable_forms(bundle: &Path, executable: &Path) -> Vec<String> {
 
 /// The first process started from one of `forms` (the command line is the executable, maybe
 /// followed by arguments).
-pub fn find_running(processes: &[Process], forms: &[String]) -> Option<u32> {
-    processes
-        .iter()
-        .find(|p| forms.iter().any(|f| p.command == *f || p.command.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with(' '))))
-        .map(|p| p.pid)
+pub fn find_running<'a>(processes: &'a [Process], forms: &[String]) -> Option<&'a Process> {
+    processes.iter().find(|p| forms.iter().any(|f| p.command == *f || p.command.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with(' '))))
+}
+
+/// The port of `--control <port>` on a command line (`0`, "any free port", says nothing).
+pub fn control_port_from_command(command: &str) -> Option<u16> {
+    let mut words = command.split_whitespace();
+    while let Some(w) = words.next() {
+        if w == "--control" {
+            return words.next()?.parse().ok().filter(|p| *p != 0);
+        }
+    }
+    None
+}
+
+/// Whether a process with `pid` exists (`kill(pid, 0)`).
+pub fn is_alive(pid: u32) -> bool {
+    i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).is_some_and(|p| rustix::process::test_kill_process(p).is_ok())
 }
 
 #[cfg(test)]
@@ -77,9 +90,9 @@ mod tests {
              13 /Applications/My Apps/PhotoCraft.app/Contents/MacOS/PhotoCraft -psn_0_1\n",
         );
         let vc = ["/Applications/VectorCraft.app/Contents/MacOS/VectorCraft".to_owned()];
-        assert_eq!(find_running(&ps, &vc), Some(12));
+        assert_eq!(find_running(&ps, &vc).map(|p| p.pid), Some(12));
         let pc = ["/Applications/My Apps/PhotoCraft.app/Contents/MacOS/PhotoCraft".to_owned()];
-        assert_eq!(find_running(&ps, &pc), Some(13));
+        assert_eq!(find_running(&ps, &pc).map(|p| p.pid), Some(13));
         assert_eq!(find_running(&ps, &["/Applications/FilmCraft.app/Contents/MacOS/FilmCraft".to_owned()]), None);
     }
 
@@ -87,5 +100,15 @@ mod tests {
     fn the_real_process_list_has_this_test() {
         let me = std::process::id();
         assert!(list().unwrap().iter().any(|p| p.pid == me));
+        assert!(is_alive(me));
+        assert!(!is_alive(u32::MAX));
+    }
+
+    #[test]
+    fn control_port_on_the_command_line() {
+        assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A --control 7979 x.svg"), Some(7979));
+        assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A --control=7979"), None, "VectorCraft treats this as a file");
+        assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A"), None);
+        assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A --control 0"), None);
     }
 }

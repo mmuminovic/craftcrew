@@ -75,6 +75,9 @@ pub struct Profile {
     pub token_by_default: bool,
     /// A line that is not a request gets an error but the connection stays open (PhotoCraft).
     pub bad_json_keeps_open: bool,
+    /// The method `app.quit` asks about a changed document instead of quitting (VectorCraft,
+    /// LightCraft, EffectCraft); the others quit at once. `engine.execute app.quit` always asks.
+    pub quit_method_asks: bool,
 }
 
 impl Profile {
@@ -86,6 +89,7 @@ impl Profile {
             max_line_includes_newline: photocraft,
             token_by_default: photocraft,
             bad_json_keeps_open: photocraft,
+            quit_method_asks: matches!(app, CraftApp::VectorCraft | CraftApp::LightCraft | CraftApp::EffectCraft),
         }
     }
 }

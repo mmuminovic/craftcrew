@@ -6,20 +6,22 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AppStatus, ChannelState};
+use orkestar_proto::ipc::{AppState, AppStatus, ChannelState};
 
 use crate::catalog::entry;
 use crate::discover::{Found, cli_version_from_path, find, installed_cli};
 use crate::probe::{PROBE_TIMEOUT, probe};
-use crate::process::{self, executable_forms, find_running};
+use crate::process::{self, Process, control_port_from_command, executable_forms, find_running};
 
-/// Per-app settings (`[apps.<app>]` in `config.toml`).
+/// Per-app settings (`[apps.<app>]` in `config.toml`), paths with `~` expanded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AppSettings {
     pub path: Option<PathBuf>,
     pub control_port: Option<u16>,
     pub token_file: Option<PathBuf>,
     pub cli_path: Option<PathBuf>,
+    pub automation_read_roots: Vec<PathBuf>,
+    pub automation_write_roots: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,68 +31,105 @@ pub struct ScanConfig {
     pub apps: BTreeMap<CraftApp, AppSettings>,
     /// `~/.orkestar/bin`: `<app>/<version>/<app>-cli`.
     pub bin_dir: PathBuf,
-    /// `~/.orkestar/tokens`: `<app>`, the token file when none is configured.
+    /// `~/.orkestar/tokens`: `<app>.token`, the token file when none is configured.
     pub tokens_dir: PathBuf,
     /// How long each channel probe may take; `None` = [`PROBE_TIMEOUT`].
     pub probe_timeout: Option<Duration>,
 }
 
+impl ScanConfig {
+    pub fn settings(&self, app: CraftApp) -> AppSettings {
+        self.apps.get(&app).cloned().unwrap_or_default()
+    }
+
+    /// The port Orkestar uses for `app`: configured, else the catalog's.
+    pub fn port(&self, app: CraftApp) -> u16 {
+        self.settings(app).control_port.unwrap_or(entry(app).default_port)
+    }
+
+    /// The token file of an app that wants one: configured, else `<tokens_dir>/<app>.token`.
+    pub fn token_file(&self, app: CraftApp) -> Option<PathBuf> {
+        entry(app).token.then(|| self.settings(app).token_file.unwrap_or_else(|| self.tokens_dir.join(format!("{app}.token"))))
+    }
+
+    /// The token of an app that wants one: `Some(None)` when its file is missing or empty.
+    pub fn token(&self, app: CraftApp) -> Option<Option<String>> {
+        self.token_file(app).map(|f| std::fs::read_to_string(f).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()))
+    }
+
+    fn timeout(&self) -> Duration {
+        self.probe_timeout.unwrap_or(PROBE_TIMEOUT)
+    }
+}
+
 /// The status of all six apps, in catalog order.
 pub fn scan(config: &ScanConfig) -> Vec<AppStatus> {
-    let (processes, ps_problem) = match process::list() {
+    let (processes, ps_problem) = processes();
+    CraftApp::ALL.iter().map(|&app| status(config, app, &processes, ps_problem.as_deref())).collect()
+}
+
+/// The status of one app.
+pub fn status_of(config: &ScanConfig, app: CraftApp) -> AppStatus {
+    let (processes, ps_problem) = processes();
+    status(config, app, &processes, ps_problem.as_deref())
+}
+
+fn processes() -> (Vec<Process>, Option<String>) {
+    match process::list() {
         Ok(p) => (p, None),
         Err(e) => (Vec::new(), Some(e)),
+    }
+}
+
+fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem: Option<&str>) -> AppStatus {
+    let settings = config.settings(app);
+    let cli_version = match &settings.cli_path {
+        Some(path) => path.is_file().then(|| cli_version_from_path(path).unwrap_or_else(|| "nepoznata".to_owned())),
+        None => installed_cli(app, &config.bin_dir).map(|(version, _)| version),
     };
-    let timeout = config.probe_timeout.unwrap_or(PROBE_TIMEOUT);
-    CraftApp::ALL
-        .iter()
-        .map(|&app| {
-            let settings = config.apps.get(&app).cloned().unwrap_or_default();
-            let cli_version = match &settings.cli_path {
-                Some(path) => path.is_file().then(|| cli_version_from_path(path).unwrap_or_else(|| "nepoznata".to_owned())),
-                None => installed_cli(app, &config.bin_dir).map(|(version, _)| version),
-            };
-            let installed = match find(app, &config.app_dirs, settings.path.as_deref()) {
-                Found::Installed(i) => i,
-                Found::Missing { problem } => {
-                    return AppStatus {
-                        app,
-                        installed: false,
-                        path: None,
-                        version: None,
-                        running: false,
-                        pid: None,
-                        control_port: None,
-                        channel: ChannelState::NoAnswer,
-                        cli_version,
-                        problem,
-                    };
-                }
-            };
-            let catalog = entry(app);
-            let pid = find_running(&processes, &executable_forms(&installed.bundle, &installed.executable));
-            let port = settings.control_port.unwrap_or(catalog.default_port);
-            let token = catalog.token.then(|| {
-                let file = settings.token_file.clone().unwrap_or_else(|| config.tokens_dir.join(app.as_str()));
-                std::fs::read_to_string(file).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
-            });
-            let channel = probe(port, token.as_ref().map(Option::as_deref), timeout);
-            let mut problems: Vec<String> = installed.problem.iter().cloned().chain(ps_problem.clone()).collect();
-            if pid.is_none() && channel != ChannelState::NoAnswer {
-                problems.push(format!("port {port} odgovara, a aplikacija ne radi: koristi ga nešto drugo"));
-            }
-            AppStatus {
+    let installed = match find(app, &config.app_dirs, settings.path.as_deref()) {
+        Found::Installed(i) => i,
+        Found::Missing { problem } => {
+            return AppStatus {
                 app,
-                installed: true,
-                path: Some(installed.bundle.display().to_string()),
-                version: installed.version,
-                running: pid.is_some(),
-                pid,
-                control_port: Some(port),
-                channel,
+                state: AppState::NotInstalled,
+                installed: false,
+                path: None,
+                version: None,
+                running: false,
+                pid: None,
+                control_port: None,
+                channel: ChannelState::NoAnswer,
                 cli_version,
-                problem: (!problems.is_empty()).then(|| problems.join("; ")),
-            }
-        })
-        .collect()
+                problem,
+            };
+        }
+    };
+    let running = find_running(processes, &executable_forms(&installed.bundle, &installed.executable));
+    // An app started with `--control <port>` by hand listens there, whatever Orkestar would use.
+    let port = running.and_then(|p| control_port_from_command(&p.command)).unwrap_or_else(|| config.port(app));
+    let token = config.token(app);
+    let channel = probe(port, token.as_ref().map(Option::as_deref), config.timeout());
+    let state = match (running.is_some(), channel) {
+        (false, _) => AppState::NotRunning,
+        (true, ChannelState::NoAnswer) => AppState::RunningWithoutChannel,
+        (true, _) => AppState::RunningWithChannel,
+    };
+    let mut problems: Vec<String> = installed.problem.iter().cloned().chain(ps_problem.map(str::to_owned)).collect();
+    if running.is_none() && channel != ChannelState::NoAnswer {
+        problems.push(format!("port {port} odgovara, a aplikacija ne radi: koristi ga nešto drugo"));
+    }
+    AppStatus {
+        app,
+        state,
+        installed: true,
+        path: Some(installed.bundle.display().to_string()),
+        version: installed.version,
+        running: running.is_some(),
+        pid: running.map(|p| p.pid),
+        control_port: Some(port),
+        channel,
+        cli_version,
+        problem: (!problems.is_empty()).then(|| problems.join("; ")),
+    }
 }

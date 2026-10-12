@@ -32,6 +32,47 @@ pub fn make_fake_app_bundle(dir: &Path, app: CraftApp, version: &str) -> Result<
     Ok(bundle)
 }
 
+/// A stand-in for `osascript` in `dir`: appends its arguments to `dir/osascript.log` and, for
+/// a script that names an application by path (`tell application "/…/X.app" to quit`), sends
+/// SIGTERM to the processes started from that bundle, as a real app quitting would end. It
+/// matches the exact bundle path, so it never touches a real app.
+pub fn fake_osascript(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let log = dir.join("osascript.log");
+    let script = format!(
+        r#"#!/bin/sh
+echo "$*" >> {log}
+bundle=$(printf '%s\n' "$@" | sed -n 's/.*tell application "\([^"]*\)".*/\1/p' | head -1)
+if [ -n "$bundle" ]; then
+  ps -axww -o pid=,command= | grep -F "$bundle/Contents/MacOS/" | grep -v grep | awk '{{print $1}}' | xargs kill 2>/dev/null
+fi
+exit 0
+"#,
+        log = sh_quote(&log.to_string_lossy())
+    );
+    write_script(&dir.join("fake-osascript"), &script)
+}
+
+/// A stand-in for `launchctl` in `dir`: appends its arguments to `dir/launchctl.log` and does
+/// nothing else, so tests never change the user's session environment.
+pub fn fake_launchctl(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let log = dir.join("launchctl.log");
+    let script = format!("#!/bin/sh\necho \"$*\" >> {}\nexit 0\n", sh_quote(&log.to_string_lossy()));
+    write_script(&dir.join("fake-launchctl"), &script)
+}
+
+fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
+    use std::os::unix::fs::PermissionsExt;
+    let io = |source| TestkitError::Io { path: path.to_owned(), source };
+    std::fs::write(path, text).map_err(io)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(io)?;
+    Ok(path.to_owned())
+}
+
+/// `'…'` for /bin/sh.
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
 /// The keys the real bundles have (`<app>/packaging/macos/Info.plist.in`).
 fn info_plist(app: CraftApp, version: &str) -> String {
     let name = app.display_name();
@@ -75,6 +116,16 @@ mod tests {
     #[test]
     fn escaping() {
         assert_eq!(xml_escape("1.0<rc&1>"), "1.0&lt;rc&amp;1&gt;");
+        assert_eq!(sh_quote("/a b/it's"), r"'/a b/it'\''s'");
+    }
+
+    #[test]
+    fn fake_launchctl_only_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = fake_launchctl(tmp.path()).unwrap();
+        let out = std::process::Command::new(&bin).args(["setenv", "X_CONTROL_PORT", "1"]).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(std::fs::read_to_string(tmp.path().join("launchctl.log")).unwrap(), "setenv X_CONTROL_PORT 1\n");
     }
 
     #[test]

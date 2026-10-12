@@ -1,5 +1,6 @@
-//! Does an app's control channel answer? One short connection: `auth` when the app wants a
-//! token, then `ui.inspect`, which only reads (`docs/APLIKACIJE.md` › Zajednički protokol).
+//! Short control-channel calls: does an app's channel answer, and one-off requests such as
+//! `app.quit`. One connection per call: `auth` when the app wants a token, then the request
+//! (`docs/APLIKACIJE.md` › Zajednički protokol). The full client comes with sending commands.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -11,18 +12,25 @@ use serde_json::{Value, json};
 /// How long the probe waits to connect and for each answer.
 pub const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 
-/// Ask whether a control channel listens on `127.0.0.1:port`. `token`: `None` for apps without
-/// one, `Some(None)` when the app wants one and Orkestar has none.
-pub fn probe(port: u16, token: Option<Option<&str>>, timeout: Duration) -> ChannelState {
+/// Why a call did not get a result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallError {
+    /// Nothing answered in the protocol.
+    NoAnswer,
+    TokenMissing,
+    TokenRejected,
+    /// The app answered with an error.
+    Refused(String),
+}
+
+/// Send `method` to the channel on `127.0.0.1:port` and return its result. `token`: `None` for
+/// apps without one, `Some(None)` when the app wants one and Orkestar has none.
+pub fn call(port: u16, token: Option<Option<&str>>, method: &str, params: Value, timeout: Duration) -> Result<Value, CallError> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let Ok(stream) = TcpStream::connect_timeout(&addr, timeout) else {
-        return ChannelState::NoAnswer;
-    };
-    if stream.set_read_timeout(Some(timeout)).is_err() || stream.set_write_timeout(Some(timeout)).is_err() {
-        return ChannelState::NoAnswer;
-    }
-    let Ok(read_half) = stream.try_clone() else { return ChannelState::NoAnswer };
-    let mut reader = BufReader::new(read_half);
+    let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|_| CallError::NoAnswer)?;
+    stream.set_read_timeout(Some(timeout)).map_err(|_| CallError::NoAnswer)?;
+    stream.set_write_timeout(Some(timeout)).map_err(|_| CallError::NoAnswer)?;
+    let mut reader = BufReader::new(stream.try_clone().map_err(|_| CallError::NoAnswer)?);
     let mut out = stream;
     let mut ask = |request: Value| -> Option<Value> {
         writeln!(out, "{request}").ok()?;
@@ -31,17 +39,29 @@ pub fn probe(port: u16, token: Option<Option<&str>>, timeout: Duration) -> Chann
         serde_json::from_str(&line).ok()
     };
     match token {
-        Some(None) => return ChannelState::TokenMissing,
+        Some(None) => return Err(CallError::TokenMissing),
         Some(Some(token)) => match ask(json!({"id": "auth", "method": "auth", "params": {"token": token}})) {
             Some(reply) if reply.get("ok") == Some(&Value::Bool(true)) => {}
-            Some(_) => return ChannelState::TokenRejected,
-            None => return ChannelState::NoAnswer,
+            Some(_) => return Err(CallError::TokenRejected),
+            None => return Err(CallError::NoAnswer),
         },
         None => {}
     }
-    match ask(json!({"id": 1, "method": "ui.inspect", "params": {}})) {
-        Some(reply) if reply.get("ok").is_some_and(Value::is_boolean) => ChannelState::Responds,
-        _ => ChannelState::NoAnswer,
+    let reply = ask(json!({"id": 1, "method": method, "params": params})).ok_or(CallError::NoAnswer)?;
+    match reply.get("ok") {
+        Some(Value::Bool(true)) => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
+        Some(Value::Bool(false)) => Err(CallError::Refused(reply.get("error").and_then(Value::as_str).unwrap_or("greška").to_owned())),
+        _ => Err(CallError::NoAnswer),
+    }
+}
+
+/// Whether a control channel listens on `127.0.0.1:port`: a harmless `ui.inspect`.
+pub fn probe(port: u16, token: Option<Option<&str>>, timeout: Duration) -> ChannelState {
+    match call(port, token, "ui.inspect", json!({}), timeout) {
+        Ok(_) | Err(CallError::Refused(_)) => ChannelState::Responds,
+        Err(CallError::NoAnswer) => ChannelState::NoAnswer,
+        Err(CallError::TokenMissing) => ChannelState::TokenMissing,
+        Err(CallError::TokenRejected) => ChannelState::TokenRejected,
     }
 }
 
@@ -63,6 +83,8 @@ mod tests {
         // The probe only reads.
         let methods: Vec<String> = fake.requests().unwrap().iter().filter_map(|r| r["method"].as_str().map(str::to_owned)).collect();
         assert_eq!(methods, ["ui.inspect"]);
+        assert_eq!(call(fake.port(), None, "ui.inspect", json!({}), T).unwrap()["app"], "vectorcraft");
+        assert_eq!(call(fake.port(), None, "nope", json!({}), T), Err(CallError::Refused("unknown method `nope`".into())));
     }
 
     #[test]

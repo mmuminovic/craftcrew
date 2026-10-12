@@ -68,7 +68,23 @@ fn hello_status_and_permissions() {
     assert_eq!(status.pid, std::process::id());
     assert_eq!(status.socket, d.paths.socket().display().to_string());
     assert!(status.connections >= 1 && status.uptime_ms >= 0);
-    assert_eq!(status.methods, ["apps.list", "config.get", "config.path", "config.set", "hello", "shutdown", "status"]);
+    assert_eq!(
+        status.methods,
+        [
+            "apps.always_on",
+            "apps.list",
+            "apps.restart",
+            "apps.start",
+            "apps.status",
+            "apps.stop",
+            "config.get",
+            "config.path",
+            "config.set",
+            "hello",
+            "shutdown",
+            "status"
+        ]
+    );
 
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&d.paths.socket()), 0o600);
@@ -186,6 +202,7 @@ fn pushes_reach_subscribed_clients() {
     registry.add("test.announce", |d, _, _| {
         d.server.push(&Push::App(AppStatus {
             app: orkestar_proto::CraftApp::LightCraft,
+            state: orkestar_proto::ipc::AppState::NotRunning,
             installed: true,
             path: None,
             version: Some("0.6.0".into()),
@@ -231,7 +248,7 @@ fn apps_list_scans_and_records_the_installed_apps() {
     // Only fake bundles, and no default port is probed (a real app may listen there).
     c.request("config.set", json!({"key": "app_dirs", "value": apps_dir.to_str().unwrap()})).unwrap();
     for app in CraftApp::ALL {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = orkestar_testkit::unused_port();
         c.request("config.set", json!({"key": format!("apps.{app}.control_port"), "value": port.to_string()})).unwrap();
     }
     let vc = orkestar_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap();

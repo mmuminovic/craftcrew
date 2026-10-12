@@ -10,11 +10,13 @@
 //! - [`process`]: which apps are running.
 //! - [`probe`]: does an app's control channel answer.
 //! - [`scan`]: all of the above for every app, as `AppStatus`. Nothing is started or stopped.
+//! - [`manage`]: start an app with its channel, quit it the regular way, restart, always-on.
 
 pub mod catalog;
 pub mod discover;
+pub mod manage;
 pub mod probe;
 pub mod process;
 mod scan;
 
-pub use scan::{AppSettings, ScanConfig, scan};
+pub use scan::{AppSettings, ScanConfig, scan, status_of};

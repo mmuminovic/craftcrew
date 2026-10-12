@@ -101,6 +101,10 @@ pub struct AppConfig {
     /// The official `<app>-cli`, instead of the one Orkestar installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cli_path: Option<PathBuf>,
+    /// Turn the control channel on even when the app is opened from the Dock or Finder
+    /// (`launchctl setenv`, applied again by the daemon at start).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub always_on: bool,
 }
 
 /// Official releases and updates.
@@ -178,6 +182,7 @@ codex = 2
 # automation_write_roots = ["~/Orkestar"]  # gde aplikacija sme da upisuje fajlove
 # default_permission = "read"              # režim dozvola samo za ovu aplikaciju
 # cli_path = "/putanja/do/photocraft-cli"  # zvanični <app>-cli
+# always_on = true                         # kanal i kad se otvori iz Dock-a (ork apps always-on)
 
 # Zvanična izdanja i ažuriranja.
 [updates]
@@ -252,6 +257,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("apps.*.automation_write_roots", Kind::TextList),
     ("apps.*.default_permission", Kind::Choice(PermissionMode::NAMES)),
     ("apps.*.cli_path", Kind::Text),
+    ("apps.*.always_on", Kind::Bool),
     ("updates.check_every_hours", COUNT),
     ("updates.release_url", Kind::Text),
     ("updates.keep_old_versions", Kind::Int { min: 0, max: 4_294_967_295 }),
@@ -825,6 +831,7 @@ mod tests {
                 default_permission: Some(PermissionMode::Read),
                 cli_path: Some("/c".into()),
                 path: Some("/p.app".into()),
+                always_on: true,
             },
         );
         let doc: DocumentMut = toml::to_string(&config).unwrap().parse().unwrap();

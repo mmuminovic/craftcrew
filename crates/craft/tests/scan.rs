@@ -40,16 +40,14 @@ impl Drop for Started {
     }
 }
 
-/// A port nothing listens on.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
 /// Every app on a free port: a test never probes the default ports, where a real app may listen.
 fn config(dirs: &[PathBuf], tmp: &Path) -> ScanConfig {
     ScanConfig {
         app_dirs: dirs.to_vec(),
-        apps: CraftApp::ALL.iter().map(|app| (*app, AppSettings { control_port: Some(free_port()), ..AppSettings::default() })).collect(),
+        apps: CraftApp::ALL
+            .iter()
+            .map(|app| (*app, AppSettings { control_port: Some(orkestar_testkit::unused_port()), ..AppSettings::default() }))
+            .collect(),
         bin_dir: tmp.join("bin"),
         tokens_dir: tmp.join("tokens"),
         probe_timeout: Some(Duration::from_secs(2)),
@@ -95,11 +93,11 @@ fn installed_running_and_answering() {
     let v = status(&all, CraftApp::VectorCraft);
     assert_eq!((v.running, v.pid, v.control_port, v.channel), (true, Some(running_vc.child.id()), Some(running_vc.port), ChannelState::Responds));
     let p = status(&all, CraftApp::PhotoCraft);
-    assert_eq!((p.running, p.channel), (true, ChannelState::TokenMissing), "no token in tokens/photocraft yet");
+    assert_eq!((p.running, p.channel), (true, ChannelState::TokenMissing), "no token in tokens/photocraft.token yet");
 
     // The token from the default place, then from a configured file.
     std::fs::create_dir_all(tmp.path().join("tokens")).unwrap();
-    std::fs::write(tmp.path().join("tokens/photocraft"), "0".repeat(64)).unwrap();
+    std::fs::write(tmp.path().join("tokens/photocraft.token"), "0".repeat(64)).unwrap();
     assert_eq!(status(&scan(&cfg), CraftApp::PhotoCraft).channel, ChannelState::TokenRejected);
     cfg.apps.get_mut(&CraftApp::PhotoCraft).unwrap().token_file = Some(token_file);
     assert_eq!(status(&scan(&cfg), CraftApp::PhotoCraft).channel, ChannelState::Responds);

@@ -102,6 +102,8 @@ pub struct Daemon {
     pub server: ServerHandle,
     /// Serializes read-modify-write of `config.toml` between clients.
     pub config_lock: Mutex<()>,
+    /// One start/stop/restart at a time.
+    pub apps_lock: Mutex<()>,
     methods: Vec<String>,
 }
 
@@ -172,7 +174,17 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     spawn_watchdog(socket.clone(), inode, server.handle());
 
     let db = Db::open(paths.db_file())?;
-    let daemon = Daemon { paths, db, started_at: now_ms(), server: server.handle(), config_lock: Mutex::new(()), methods: registry.names() };
+    let daemon = Daemon {
+        paths,
+        db,
+        started_at: now_ms(),
+        server: server.handle(),
+        config_lock: Mutex::new(()),
+        apps_lock: Mutex::new(()),
+        methods: registry.names(),
+    };
+    // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
+    methods::reapply_always_on(&daemon);
     log::info!("daemon pokrenut: pid {}, verzija {VERSION}, socket {}", std::process::id(), socket.display());
     server.run(Service { daemon, registry })?;
 

@@ -103,6 +103,7 @@ pub struct TaskSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppStatus {
     pub app: CraftApp,
+    pub state: AppState,
     pub installed: bool,
     /// The `.app` bundle.
     pub path: Option<String>,
@@ -116,6 +117,17 @@ pub struct AppStatus {
     pub cli_version: Option<String>,
     /// Something wrong with the installation, in Serbian.
     pub problem: Option<String>,
+}
+
+/// What Orkestar can do with an app right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppState {
+    NotInstalled,
+    NotRunning,
+    /// Opened from the Dock or Finder: no control channel until it is restarted with one.
+    RunningWithoutChannel,
+    RunningWithChannel,
 }
 
 /// Whether the control channel answered on the app's port.
@@ -158,6 +170,48 @@ pub struct HelloReply {
     /// The daemon's version.
     pub version: String,
     pub pid: u32,
+}
+
+/// `apps.start` / `apps.restart` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppStarted {
+    pub status: AppStatus,
+    /// The app already ran with its channel; Orkestar only connected.
+    pub attached: bool,
+    pub port: u16,
+    /// The configured port was taken, so the app got another one (now in `config.toml`).
+    pub port_changed: bool,
+}
+
+/// How an app was asked to quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuitHow {
+    /// Its own quit command over the control channel.
+    Channel,
+    /// macOS (`osascript … quit`).
+    Os,
+    /// SIGTERM (`--force`).
+    Signal,
+}
+
+/// `apps.stop` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppStopped {
+    pub app: CraftApp,
+    pub was_running: bool,
+    pub how: Option<QuitHow>,
+}
+
+/// `apps.always_on` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlwaysOn {
+    pub app: CraftApp,
+    pub on: bool,
+    pub port: Option<u16>,
+    pub port_changed: bool,
+    /// The `launchctl setenv` variables (on) or the ones removed (off, empty values).
+    pub vars: Vec<(String, String)>,
 }
 
 /// `status` result.
@@ -225,6 +279,7 @@ mod tests {
             }),
             Push::App(AppStatus {
                 app: CraftApp::PhotoCraft,
+                state: AppState::RunningWithChannel,
                 installed: true,
                 path: Some("/Applications/PhotoCraft.app".into()),
                 version: Some("0.7.0".into()),

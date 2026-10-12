@@ -4,10 +4,10 @@ id: aa486b85-d0a5-439a-911d-b28db613a39c
 slug: pokretanje-aplikacija-sa-kontrolnim-kanalom
 title: Pokretanje aplikacija sa kontrolnim kanalom
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 14782960ae58d2e82dabc143f9a6361f3bdc772c
+git_base: 14782960ae58d2e82dabc143f9a6361f3bdc772c
 acceptance:
   - >-
     `ork apps start <app>` pokreće INSTALIRANU aplikaciju

@@ -163,6 +163,62 @@ Ovo pokazuje kod na HEAD-u i treba ga uzeti u obzir u taskovima koji slede:
 9. **Izolovan profil po aplikaciji.**
    - Pri pokretanju se zadaje env iz zbirne tabele, kod LightCraft-a i `--library` + `--no-demo`.
    - Bez toga se otvara korisnikov profil i oporavak: DesignCraft sam otvara dokumente iz Recovery, a LightCraft može otvoriti korisnikovu biblioteku.
+## Kako Orkestar pokreće i zatvara aplikacije
+
+Ovo je ono što radi `ork apps start|stop|restart|always-on` (`crates/craft/src/manage.rs`).
+
+### Pokretanje
+
+- **Komanda:** `<App>.app/Contents/MacOS/<exe> --control <port>`. Pokreće se u novoj grupi procesa, a izlaz ide u `~/.orkestar/logs/apps/<app>.log`. Orkestar zatim čeka najviše 20 s da kanal odgovori na `ui.inspect` (zbirna tabela; § Zajednički protokol).
+- **Port:**
+  - Uzima se iz `apps.<app>.control_port`, a ako ga nema, iz kataloga: vectorcraft 7979, photocraft 7878, lightcraft 7980, designcraft **7981**, effectcraft 9877, filmcraft 9876. Nijedna aplikacija nema svoj podrazumevani port (§ Gde se kod razlikuje); DesignCraft-ov dokumentovani 7979 je i VectorCraft-ov.
+  - Ako je port zauzet ili pripada drugoj aplikaciji, uzima se sledeći slobodan i upisuje u config.
+- **Okruženje:** iz okruženja se uklanjaju `<APP>_CONTROL_PORT`, `PHOTOCRAFT_CONTROL_TOKEN`/`_FILE` i `<APP>_AUTOMATION_*_ROOT`, da ne protivreče flagovima. PhotoCraft odbija token i token fajl zajedno (§ PhotoCraft › Napomene).
+- **PhotoCraft:**
+  - dobija `--control-token-file ~/.orkestar/tokens/photocraft.token`; Orkestar sam pravi fajl (0600, 64 heks znaka iz `/dev/urandom`) ako ne postoji;
+  - prvi zahtev na svakoj vezi je `auth` (§ PhotoCraft › Kontrolni kanal).
+- **Automation roots:**
+  - VectorCraft i PhotoCraft dobijaju `--automation-read-root` i `--automation-write-root`. Vrednosti su prvi koren iz `apps.<app>.automation_*_roots`, a podrazumevano `~` za čitanje i `~/Orkestar` za pisanje.
+  - Uzima se po jedan koren, jer VectorCraft odbija ponovljen flag.
+  - Koreni moraju postojati, inače VectorCraft ne startuje, pa ih Orkestar pravi (§ VectorCraft › Kontrolni kanal).
+- **Aplikacija koja već radi:**
+  - sa kanalom: Orkestar se samo prikači; port čita iz `--control <port>` na komandnoj liniji procesa ako ga ima, inače iz config-a;
+  - bez kanala: Orkestar samo javi stanje. Tek `ork apps restart` je zatvara regularno i pokreće sa kanalom, uz potvrdu (`--yes` za skripte).
+
+### Regularno zatvaranje
+
+Orkestar bira način koji korisniku ostavlja mogućnost da sačuva izmene. SIGTERM šalje samo uz `--force`. Posle zahteva čeka najviše 30 s; ako aplikacija i dalje radi (pita korisnika), javlja to i ništa ne prekida.
+
+| aplikacija | kako | zašto | izvor |
+|---|---|---|---|
+| VectorCraft | metoda `app.quit` | za izmenjen dokument otvara `saveChanges` i čeka | `vectorcraft/crates/ui-egui/src/unsaved.rs:37-50` |
+| PhotoCraft | macOS (`osascript … quit`) | metoda `app.quit` zatvara **bez pitanja** (`allow_close = true`); zatvaranje prozora iz OS-a ide kroz `guard_window_close`, koji pita | `photocraft/crates/ui-egui/src/control.rs:1152-1156`; `photocraft/crates/ui-egui/src/discard_ui.rs:111-136` |
+| LightCraft | metoda `app.quit` | prolazi kroz `may_close` i, ako treba, `quitPrompt` | `lightcraft/crates/ui-egui/src/panels/notices.rs:20-57` |
+| DesignCraft | metoda `app.quit` ako nijedan dokument nije izmenjen (`ui.inspect` → `documents[].dirty`), inače macOS | ne pita ni na jedan način; nesačuvano se upisuje u Recovery (najviše 30 s unazad) i vraća pri sledećem startu | `designcraft/crates/ui-egui/src/control.rs:355-358`; `designcraft/crates/ui-egui/src/lib.rs:975`; `designcraft/apps/designcraft/src/main.rs:293-303` |
+| EffectCraft | metoda `app.quit` (bez `force`) | za izmenjen projekat pita Save / Don't Save / Cancel | `effectcraft/crates/ui-egui/src/control.rs:438-445` |
+| FilmCraft | `engine.execute {"command": "app.quit"}` | metoda `app.quit` zatvara bez pitanja, a komanda iz menija pita (`quit.save`/`quit.dontSave`/`quit.cancel`) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:216-219` |
+
+- **Bez kanala** (otvorena iz Dock-a) svaka aplikacija se zatvara preko macOS-a:
+  `osascript -e 'if application "<putanja .app>" is running then' -e 'ignoring application responses' -e 'tell application "<putanja .app>" to quit' -e 'end ignoring' -e 'end if'`
+  - Aplikacija se adresira putanjom, pa ne može da se pogodi neka druga kopija.
+  - `ignoring application responses` je potreban jer aplikacija može da čeka korisnika.
+  - `is running` sprečava da se ugašena aplikacija pokrene.
+  - Provereno sa VectorCraft-om 0.9.0 (`docs/SMOKE.md` § 2026-10-12, korak 2).
+- **Neprovereno:** ponašanje PhotoCraft-a pri zatvaranju preko macOS-a je izvedeno iz koda, ne iz provere.
+
+### Kanal i kad se aplikacija otvori iz Dock-a (`launchctl setenv`)
+
+**Provereno 2026-10-12** (macOS 27.0.1, VectorCraft 0.9.0; `docs/SMOKE.md` § 2026-10-12, korak 3): `launchctl setenv VECTORCRAFT_CONTROL_PORT 7979` uključuje kanal i kad se aplikacija otvori preko LaunchServices. Primer je `open -a`, kao Dock i Finder: proces nema argumente, a kanal na 7979 odgovara posle oko 2 s. Sve aplikacije čitaju port i iz `<APP>_CONTROL_PORT` (zbirna tabela).
+
+- **Komanda:** `ork apps always-on <app>` postavlja:
+  - `<APP>_CONTROL_PORT=<port>`;
+  - za PhotoCraft i `PHOTOCRAFT_CONTROL_TOKEN_FILE`;
+  - za VectorCraft i PhotoCraft i `<APP>_AUTOMATION_READ_ROOT` / `_WRITE_ROOT`.
+
+  Upisuje i `apps.<app>.always_on = true`. `--off` radi `launchctl unsetenv`.
+- **Trajanje:** promenljive važe za aplikacije pokrenute posle `setenv`, sve do odjave ili restarta računara. Aplikacija koja već radi mora da se ponovo pokrene. Zato daemon pri svakom startu ponovo primenjuje `always_on`.
+- **Opseg:** promenljive vide svi procesi koje u toj sesiji pokreće launchd, ali `<APP>_*` čita samo ta aplikacija.
+
 ## VectorCraft
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), verzija `0.9.0` (`vectorcraft/Cargo.toml:6-7`). Instaliran je `/Applications/VectorCraft.app` 0.9.0, ista verzija kao HEAD.

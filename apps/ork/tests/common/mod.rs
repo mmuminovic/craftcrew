@@ -7,14 +7,30 @@ use std::process::{Command, Output};
 pub const BIN: &str = env!("CARGO_BIN_EXE_ork");
 
 /// `ork` with `HOME`, `ORKESTAR_HOME` and `ORKESTAR_WORKSPACE` in a temporary folder: never
-/// the user's real `~/.orkestar` or `~/Orkestar`. The daemon it starts is stopped on drop.
+/// the user's real `~/.orkestar` or `~/Orkestar`. `osascript` and `launchctl` are stand-ins
+/// that only record (and quit fake apps), so no test touches a real app or the session. On drop
+/// the daemon is stopped and fake apps started from the sandbox are killed.
 pub struct Sandbox {
     pub tmp: tempfile::TempDir,
+    osascript: PathBuf,
+    launchctl: PathBuf,
 }
 
 impl Sandbox {
     pub fn new() -> Self {
-        Self { tmp: tempfile::tempdir().unwrap() }
+        let tmp = tempfile::tempdir().unwrap();
+        let osascript = orkestar_testkit::fake_osascript(tmp.path()).unwrap();
+        let launchctl = orkestar_testkit::fake_launchctl(tmp.path()).unwrap();
+        Self { tmp, osascript, launchctl }
+    }
+
+    /// What the stand-in `osascript` / `launchctl` were asked.
+    pub fn osascript_log(&self) -> String {
+        fs::read_to_string(self.tmp.path().join("osascript.log")).unwrap_or_default()
+    }
+
+    pub fn launchctl_log(&self) -> String {
+        fs::read_to_string(self.tmp.path().join("launchctl.log")).unwrap_or_default()
     }
 
     pub fn home(&self) -> PathBuf {
@@ -35,7 +51,12 @@ impl Sandbox {
 
     pub fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(BIN);
-        cmd.args(args).env("HOME", self.tmp.path()).env("ORKESTAR_HOME", self.home()).env("ORKESTAR_WORKSPACE", self.workspace());
+        cmd.args(args)
+            .env("HOME", self.tmp.path())
+            .env("ORKESTAR_HOME", self.home())
+            .env("ORKESTAR_WORKSPACE", self.workspace())
+            .env("ORKESTAR_OSASCRIPT", &self.osascript)
+            .env("ORKESTAR_LAUNCHCTL", &self.launchctl);
         cmd
     }
 
@@ -61,5 +82,15 @@ impl Sandbox {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = self.ork(&["daemon", "--stop"]);
+        let mine = self.tmp.path().to_string_lossy().into_owned();
+        let ps = Command::new("ps").args(["-axww", "-o", "pid=,command="]).output().unwrap();
+        for line in String::from_utf8_lossy(&ps.stdout).lines() {
+            let line = line.trim_start();
+            if let Some((pid, command)) = line.split_once(' ')
+                && command.starts_with(&mine)
+            {
+                let _ = Command::new("kill").args(["-9", pid]).status();
+            }
+        }
     }
 }

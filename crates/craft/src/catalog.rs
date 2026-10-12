@@ -12,6 +12,23 @@ pub enum McpMode {
     Bridge,
 }
 
+/// How Orkestar asks a running app to quit so the user can still save
+/// (`docs/APLIKACIJE.md` › Rizične radnje). Without a channel it is always [`Quit::Os`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quit {
+    /// The channel method `app.quit`, which asks about unsaved changes.
+    Method,
+    /// `engine.execute {"command": "app.quit"}`: the menu command asks; the method would not
+    /// (FilmCraft).
+    Command,
+    /// The method `app.quit` does not ask: use it only when no document is changed
+    /// (`ui.inspect` → `documents[].dirty`), else quit through macOS (DesignCraft).
+    MethodIfClean,
+    /// Through macOS (`osascript … quit`), whose quit asks; the method `app.quit` would drop
+    /// unsaved work (PhotoCraft).
+    Os,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CatalogEntry {
     pub app: CraftApp,
@@ -42,6 +59,7 @@ pub struct CatalogEntry {
     /// Env for an isolated settings / recovery folder.
     pub profile_env: &'static str,
     pub mcp: McpMode,
+    pub quit: Quit,
 }
 
 pub const CATALOG: [CatalogEntry; 6] = [
@@ -60,6 +78,7 @@ pub const CATALOG: [CatalogEntry; 6] = [
         automation_root_env: Some(("VECTORCRAFT_AUTOMATION_READ_ROOT", "VECTORCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "VECTORCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        quit: Quit::Method,
     },
     CatalogEntry {
         app: CraftApp::PhotoCraft,
@@ -76,6 +95,7 @@ pub const CATALOG: [CatalogEntry; 6] = [
         automation_root_env: Some(("PHOTOCRAFT_AUTOMATION_READ_ROOT", "PHOTOCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "PHOTOCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
+        quit: Quit::Os,
     },
     CatalogEntry {
         app: CraftApp::LightCraft,
@@ -92,6 +112,7 @@ pub const CATALOG: [CatalogEntry; 6] = [
         automation_root_env: None,
         profile_env: "LIGHTCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        quit: Quit::Method,
     },
     CatalogEntry {
         app: CraftApp::DesignCraft,
@@ -108,6 +129,7 @@ pub const CATALOG: [CatalogEntry; 6] = [
         automation_root_env: None,
         profile_env: "DESIGNCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        quit: Quit::MethodIfClean,
     },
     CatalogEntry {
         app: CraftApp::EffectCraft,
@@ -125,6 +147,7 @@ pub const CATALOG: [CatalogEntry; 6] = [
         automation_root_env: None,
         profile_env: "EFFECTCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
+        quit: Quit::Method,
     },
     CatalogEntry {
         app: CraftApp::FilmCraft,
@@ -142,6 +165,7 @@ pub const CATALOG: [CatalogEntry; 6] = [
         // `--data-dir` leaves the speech models out; the env covers everything.
         profile_env: "FILMCRAFT_DATA_DIR",
         mcp: McpMode::Bridge,
+        quit: Quit::Command,
     },
 ];
 
@@ -184,6 +208,12 @@ mod tests {
         ports.dedup();
         assert_eq!(ports.len(), CATALOG.len());
         assert_eq!(entry(CraftApp::DesignCraft).documented_port, entry(CraftApp::VectorCraft).default_port);
+    }
+
+    #[test]
+    fn quitting_never_drops_unsaved_work_silently() {
+        let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
+        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command]);
     }
 
     #[test]

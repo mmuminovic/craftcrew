@@ -3,6 +3,11 @@
 //! ```text
 //! ork daemon [--foreground | --stop | --status]
 //! ork apps [--json]
+//! ork apps status <APP> [--json]
+//! ork apps start <APP>
+//! ork apps stop <APP> [--force]
+//! ork apps restart <APP> [--yes] [--force]
+//! ork apps always-on <APP> [--off]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -13,6 +18,7 @@
 
 mod daemon_client;
 
+use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -20,7 +26,8 @@ use clap::{ArgAction, CommandFactory, Parser, Subcommand};
 use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
-use orkestar_proto::ipc::{AppStatus, ChannelState, DaemonStatus};
+use orkestar_proto::CraftApp;
+use orkestar_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, DaemonStatus, QuitHow};
 use serde_json::{Value, json};
 
 /// Help layout with Serbian headings (clap's own are English). Every command repeats it, with
@@ -82,8 +89,17 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
-    /// Zvanične ArtCraft aplikacije: gde su, koja verzija, da li rade i da li kanal odgovara
-    #[command(help_template = HELP_TEMPLATE, override_usage = "ork apps [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    /// Zvanične ArtCraft aplikacije: spisak, pokretanje sa kanalom, zatvaranje
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork apps [--json] | ork apps <KOMANDA> <APLIKACIJA>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Komande",
+        subcommand_value_name = "KOMANDA",
+        next_help_heading = "Opcije",
+        after_help = "Bez komande prikazuje svih 6 aplikacija. Aplikacije: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft."
+    )]
     Apps {
         /// Ispiši kao JSON
         #[arg(long)]
@@ -92,6 +108,9 @@ enum Command {
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
+
+        #[command(subcommand)]
+        action: Option<AppsCommand>,
     },
     /// Podešavanja (~/.orkestar/config.toml)
     #[command(
@@ -111,6 +130,75 @@ enum Command {
 
         #[command(subcommand)]
         action: ConfigCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AppsCommand {
+    /// Stanje jedne aplikacije
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork apps status <APLIKACIJA> [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Status {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Pokreni instaliranu aplikaciju sa kontrolnim kanalom (ili se prikači ako ga već ima)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork apps start <APLIKACIJA>", disable_help_flag = true, next_help_heading = "Opcije")]
+    Start {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Zatvori aplikaciju regularno (ona pita za čuvanje izmena)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork apps stop <APLIKACIJA> [--force]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Stop {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Pošalji SIGTERM umesto regularnog zatvaranja (nesačuvane izmene se gube)
+        #[arg(long)]
+        force: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Zatvori aplikaciju regularno i pokreni je sa kontrolnim kanalom (traži potvrdu)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork apps restart <APLIKACIJA> [--yes] [--force]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Restart {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Bez pitanja (za skripte)
+        #[arg(long)]
+        yes: bool,
+        /// Zatvori sa SIGTERM umesto regularno
+        #[arg(long)]
+        force: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Uključi kanal i kad se aplikacija otvori iz Dock-a ili Finder-a (launchctl setenv)
+    #[command(name = "always-on", help_template = HELP_TEMPLATE, override_usage = "ork apps always-on <APLIKACIJA> [--off]", disable_help_flag = true, next_help_heading = "Opcije")]
+    AlwaysOn {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+        /// Isključi
+        #[arg(long)]
+        off: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
     },
 }
 
@@ -162,7 +250,8 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
-        Some(Command::Apps { json, .. }) => cmd_apps(json),
+        Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
+        Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -201,6 +290,158 @@ fn cmd_apps(json: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn parse_app(name: &str) -> Result<CraftApp, String> {
+    name.trim().to_ascii_lowercase().parse::<CraftApp>().map_err(|e| e.to_string())
+}
+
+fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
+    match action {
+        AppsCommand::Status { app, json, .. } => {
+            let app = parse_app(&app)?;
+            let value = request(&daemon()?, "apps.status", json!({"app": app}))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+            } else {
+                let s: AppStatus = serde_json::from_value(value).map_err(|e| e.to_string())?;
+                print!("{}", describe_status(&s));
+            }
+        }
+        AppsCommand::Start { app, .. } => {
+            let app = parse_app(&app)?;
+            let started: AppStarted = call(&daemon()?, "apps.start", json!({"app": app}))?;
+            print!("{}", describe_started(&started, false));
+        }
+        AppsCommand::Stop { app, force, .. } => {
+            let app = parse_app(&app)?;
+            let stopped: AppStopped = call(&daemon()?, "apps.stop", json!({"app": app, "force": force}))?;
+            println!("{}", describe_stopped(&stopped));
+        }
+        AppsCommand::Restart { app, yes, force, .. } => {
+            let app = parse_app(&app)?;
+            let client = daemon()?;
+            let status: AppStatus = call(&client, "apps.status", json!({"app": app}))?;
+            let name = app.display_name();
+            let pid = status.pid.unwrap_or(0);
+            let question = match status.state {
+                AppState::NotInstalled => return Err(format!("{name} nije instaliran")),
+                AppState::NotRunning => None,
+                AppState::RunningWithoutChannel => Some(format!(
+                    "{name} radi bez kontrolnog kanala (pid {pid}). Zatvoriću ga regularno (moći ćete da sačuvate izmene) i pokrenuti sa kanalom. Nastaviti?"
+                )),
+                AppState::RunningWithChannel => {
+                    Some(format!("{name} radi (pid {pid}). Zatvoriću ga regularno (moći ćete da sačuvate izmene) i ponovo pokrenuti. Nastaviti?"))
+                }
+            };
+            if let (Some(q), false) = (question, yes)
+                && !confirm(&q)?
+            {
+                return Err("otkazano".into());
+            }
+            let started: AppStarted = call(&client, "apps.restart", json!({"app": app, "confirmed": true, "force": force}))?;
+            print!("{}", describe_started(&started, true));
+        }
+        AppsCommand::AlwaysOn { app, off, .. } => {
+            let app = parse_app(&app)?;
+            let result: AlwaysOn = call(&daemon()?, "apps.always_on", json!({"app": app, "on": !off}))?;
+            let name = app.display_name();
+            if result.on {
+                println!(
+                    "{name}: kanal se uključuje i kad se aplikacija otvori iz Dock-a ili Finder-a (port {}).",
+                    result.port.map_or_else(|| "?".to_owned(), |p| p.to_string())
+                );
+                println!(
+                    "Važi od sledećeg otvaranja; aplikacija koja već radi mora da se ponovo pokrene. Daemon to obnavlja posle restarta računara."
+                );
+                for (k, v) in &result.vars {
+                    println!("  launchctl setenv {k} {v}");
+                }
+            } else {
+                println!("{name}: kanal se više ne uključuje pri otvaranju iz Dock-a ili Finder-a.");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn call<T: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Value) -> Result<T, String> {
+    serde_json::from_value(request(client, method, params)?).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))
+}
+
+/// Ask the user in the terminal; scripts must pass `--yes`.
+fn confirm(question: &str) -> Result<bool, String> {
+    if !std::io::stdin().is_terminal() {
+        return Err(format!("{question}\npotrebna je potvrda: pokrenite u terminalu ili dodajte --yes"));
+    }
+    print!("{question} [d/N] ");
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "d" | "da" | "y" | "yes"))
+}
+
+fn describe_started(s: &AppStarted, restarted: bool) -> String {
+    let name = s.status.app.display_name();
+    let pid = s.status.pid.map_or_else(|| "?".to_owned(), |p| p.to_string());
+    let mut out = String::new();
+    if s.port_changed {
+        out.push_str(&format!("{name} dobija port {} (željeni je bio zauzet ili pripada drugoj aplikaciji; upisano u podešavanja)\n", s.port));
+    }
+    if s.attached {
+        out.push_str(&format!("{name} već radi sa kanalom na portu {} (pid {pid}); Orkestar ga koristi\n", s.port));
+    } else {
+        let verb = if restarted { "ponovo pokrenut" } else { "pokrenut" };
+        out.push_str(&format!("{name} {verb} sa kanalom na portu {} (pid {pid})\n", s.port));
+    }
+    out
+}
+
+fn describe_stopped(s: &AppStopped) -> String {
+    let name = s.app.display_name();
+    match s.how {
+        None => format!("{name} ne radi"),
+        Some(QuitHow::Channel) => format!("{name} zatvoren (preko kontrolnog kanala)"),
+        Some(QuitHow::Os) => format!("{name} zatvoren (preko macOS-a)"),
+        Some(QuitHow::Signal) => format!("{name} zaustavljen (SIGTERM)"),
+    }
+}
+
+fn describe_status(s: &AppStatus) -> String {
+    let name = s.app.display_name();
+    let state = match s.state {
+        AppState::NotInstalled => "nije instaliran".to_owned(),
+        AppState::NotRunning => "ne radi".to_owned(),
+        AppState::RunningWithoutChannel => format!("radi bez kontrolnog kanala (`ork apps restart {}` ga pokreće sa kanalom)", s.app),
+        AppState::RunningWithChannel => "radi sa kanalom".to_owned(),
+    };
+    let mut out = format!("{name}: {state}\n");
+    if let Some(v) = &s.version {
+        out.push_str(&format!("  verzija:  {v}\n"));
+    }
+    if let Some(p) = &s.path {
+        out.push_str(&format!("  putanja:  {p}\n"));
+    }
+    if let Some(pid) = s.pid {
+        out.push_str(&format!("  pid:      {pid}\n"));
+    }
+    if let Some(port) = s.control_port {
+        out.push_str(&format!("  kanal:    {port} ({})\n", channel_text(s.channel)));
+    }
+    out.push_str(&format!("  {}-cli: {}\n", s.app, s.cli_version.as_deref().unwrap_or("nije instaliran")));
+    if let Some(problem) = &s.problem {
+        out.push_str(&format!("  ⚠ {problem}\n"));
+    }
+    out
+}
+
+fn channel_text(channel: ChannelState) -> &'static str {
+    match channel {
+        ChannelState::Responds => "odgovara",
+        ChannelState::NoAnswer => "ne odgovara",
+        ChannelState::TokenMissing => "traži token, a Orkestar ga nema",
+        ChannelState::TokenRejected => "odbija token",
+    }
+}
+
 /// Two lines for an installed app (where, which version; running, channel, cli), one otherwise.
 fn describe_app(s: &AppStatus) -> String {
     const INDENT: &str = "             ";
@@ -208,12 +449,7 @@ fn describe_app(s: &AppStatus) -> String {
     let cli = format!("{}-cli: {}", s.app, s.cli_version.as_deref().unwrap_or("nije instaliran"));
     let mut out = if s.installed {
         let running = s.pid.map_or_else(|| "ne".to_owned(), |pid| format!("da (pid {pid})"));
-        let channel = match s.channel {
-            ChannelState::Responds => "odgovara",
-            ChannelState::NoAnswer => "ne odgovara",
-            ChannelState::TokenMissing => "traži token, a Orkestar ga nema",
-            ChannelState::TokenRejected => "odbija token",
-        };
+        let channel = channel_text(s.channel);
         let port = s.control_port.map_or_else(|| "?".to_owned(), |p| p.to_string());
         format!(
             "{name:<12} {}  {}\n{INDENT}radi: {running} · kanal {port}: {channel} · {cli}\n",

@@ -4,7 +4,9 @@ use orkestar_core::config::{self, Config};
 use orkestar_core::db::now_ms;
 use orkestar_core::paths::{Dir, expand_tilde, user_home};
 use orkestar_core::repo::{AppRecord, delete_app, upsert_app};
+use orkestar_craft::manage::{self, CHANNEL_TIMEOUT, ManageConfig, STOP_TIMEOUT};
 use orkestar_craft::{AppSettings, ScanConfig};
+use orkestar_proto::CraftApp;
 use orkestar_proto::ipc::{AppStatus, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -24,12 +26,27 @@ struct Key {
 }
 
 #[derive(Deserialize)]
+struct AppParams {
+    app: CraftApp,
+    #[serde(default)]
+    force: bool,
+    #[serde(default)]
+    confirmed: bool,
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
 struct KeyValue {
     key: String,
     value: String,
 }
 
-/// `hello`, `status`, `config.path`, `config.get`, `config.set`, `shutdown`, `apps.list`.
+/// `hello`, `status`, `config.*`, `shutdown`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
     r.add(HELLO, |_, ctx, p| {
@@ -62,12 +79,102 @@ pub fn builtin() -> Registry {
         Ok(json!({"value": shown}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
+    r.add("apps.status", |d, _, p| {
+        let AppParams { app, .. } = params("apps.status", p)?;
+        to_value(orkestar_craft::status_of(&manage_config(d)?.scan, app))
+    });
+    r.add("apps.start", |d, _, p| {
+        let AppParams { app, .. } = params("apps.start", p)?;
+        let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string())?;
+        if started.port_changed {
+            remember_port(d, app, started.port)?;
+        }
+        log::info!("{app}: {} na portu {}", if started.attached { "prikačen" } else { "pokrenut" }, started.port);
+        to_value(started)
+    });
+    r.add("apps.stop", |d, _, p| {
+        let AppParams { app, force, .. } = params("apps.stop", p)?;
+        let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string())?;
+        log::info!("{app}: zaustavljen ({:?})", stopped.how);
+        to_value(stopped)
+    });
+    r.add("apps.restart", |d, _, p| {
+        let AppParams { app, force, confirmed, .. } = params("apps.restart", p)?;
+        let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string())?;
+        if started.port_changed {
+            remember_port(d, app, started.port)?;
+        }
+        log::info!("{app}: ponovo pokrenut na portu {}", started.port);
+        to_value(started)
+    });
+    r.add("apps.always_on", |d, _, p| {
+        let AppParams { app, on, .. } = params("apps.always_on", p)?;
+        let result = manage::always_on(&manage_config(d)?, app, on).map_err(|e| e.to_string())?;
+        if let (true, Some(port)) = (result.port_changed, result.port) {
+            remember_port(d, app, port)?;
+        }
+        set_config(d, &format!("apps.{app}.always_on"), if on { "true" } else { "false" })?;
+        log::info!("{app}: always-on {}", if on { "uključen" } else { "isključen" });
+        to_value(result)
+    });
     r.add("shutdown", |_, ctx, _| {
         log::info!("zaustavljanje na zahtev (veza {})", ctx.connection);
         ctx.stop_after_reply();
         Ok(json!({"stopping": true}))
     });
     r
+}
+
+fn set_config(d: &Daemon, key: &str, value: &str) -> Result<(), String> {
+    let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    config::set(&d.paths, key, value).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A port that had to change is kept in `config.toml`, so it stays unique next time.
+fn remember_port(d: &Daemon, app: CraftApp, port: u16) -> Result<(), String> {
+    log::info!("{app}: port {port} upisan u podešavanja");
+    set_config(d, &format!("apps.{app}.control_port"), &port.to_string())
+}
+
+/// Start/stop settings: the scan settings, logs, default automation roots (`~` to read,
+/// `~/Orkestar` to write) and the macOS tools (`ORKESTAR_OSASCRIPT` / `ORKESTAR_LAUNCHCTL`
+/// replace them in tests).
+fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
+    let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
+    let tool = |env: &str, default: &str| std::env::var_os(env).filter(|v| !v.is_empty()).map_or_else(|| default.into(), Into::into);
+    Ok(ManageConfig {
+        scan: scan_config(d, &config)?,
+        logs_dir: d.paths.dir(Dir::Logs).join("apps"),
+        default_read_root: user_home().map_err(|e| e.to_string())?,
+        default_write_root: d.paths.workspace().to_owned(),
+        osascript: tool("ORKESTAR_OSASCRIPT", "/usr/bin/osascript"),
+        launchctl: tool("ORKESTAR_LAUNCHCTL", "/bin/launchctl"),
+        channel_timeout: CHANNEL_TIMEOUT,
+        stop_timeout: STOP_TIMEOUT,
+    })
+}
+
+/// At daemon start: `launchctl setenv` again for every app with `always_on`.
+pub fn reapply_always_on(d: &Daemon) {
+    let Ok(config) = config::load_config(&d.paths) else { return };
+    let apps: Vec<CraftApp> = config.apps.iter().filter(|(_, a)| a.always_on).map(|(app, _)| *app).collect();
+    if apps.is_empty() {
+        return;
+    }
+    match manage_config(d) {
+        Ok(cfg) => {
+            for app in apps {
+                match manage::always_on(&cfg, app, true) {
+                    Ok(_) => log::info!("{app}: always-on ponovo primenjen"),
+                    Err(e) => log::warn!("{app}: always-on: {e}"),
+                }
+            }
+        }
+        Err(e) => log::warn!("always-on: {e}"),
+    }
 }
 
 /// The scan settings from `config.toml`: `app_dirs` with `~` expanded, `[apps.<app>]`.
@@ -85,6 +192,8 @@ fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
                     control_port: a.control_port,
                     token_file: a.token_file.as_deref().map(expand),
                     cli_path: a.cli_path.as_deref().map(expand),
+                    automation_read_roots: a.automation_read_roots.iter().map(|p| expand(p)).collect(),
+                    automation_write_roots: a.automation_write_roots.iter().map(|p| expand(p)).collect(),
                 };
                 (*app, settings)
             })

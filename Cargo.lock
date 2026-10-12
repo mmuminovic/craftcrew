@@ -440,6 +440,7 @@ dependencies = [
  "orkestar-ipc",
  "orkestar-proto",
  "orkestar-testkit",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -465,8 +466,10 @@ dependencies = [
  "orkestar-proto",
  "orkestar-testkit",
  "plist",
+ "rustix",
  "serde_json",
  "tempfile",
+ "thiserror",
 ]
 
 [[package]]

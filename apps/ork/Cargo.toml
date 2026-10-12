@@ -19,6 +19,7 @@ orkestar-core = { workspace = true }
 orkestar-daemon = { workspace = true }
 orkestar-ipc = { workspace = true }
 orkestar-proto = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
