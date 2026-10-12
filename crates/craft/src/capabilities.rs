@@ -159,6 +159,78 @@ fn read_basis(word: &str) -> &'static str {
     }
 }
 
+// ---- tools of the official `<app>-cli mcp` ------------------------------------------------------
+
+/// Tools of the official MCP servers that only read (`docs/APLIKACIJE.md` › `<app>-cli mcp`, e.g.
+/// PhotoCraft's read-only list): used when a tool has no `readOnlyHint`.
+pub const READ_TOOLS: &[&str] = &[
+    "command_list",
+    "list_commands",
+    "commands",
+    "controls",
+    "doc_inspect",
+    "inspect_document",
+    "session_list",
+    "render_preview",
+    "doc_render_preview",
+    "ui_inspect",
+    "inspect_ui",
+    "ui_screenshot",
+    "screenshot",
+    "describe",
+    "probe",
+];
+
+/// Classify a tool of an official MCP server for the permission policy, from its definition
+/// (`{name, annotations}`):
+/// 1. a risky word in its name (quit, close, discard, revert, delete, remove, save, export,
+///    plugin, script, install, print, …), as for commands;
+/// 2. `readOnlyHint: true`, or a name in [`READ_TOOLS`] or like `list_*`, `*_inspect`,
+///    `*_info`, `*_preview`: reading;
+/// 3. anything else, `destructiveHint` included, changes the document. The official servers
+///    mark nearly every tool that changes something as destructive (`ui_click`, `command_run`),
+///    so the hint alone does not make a tool risky.
+///
+/// Tools that run a command by id (`command_run`, `ui_control`, …) are decided by that command
+/// (`orkestar_core::hub`), not by this.
+pub fn classify_tool(definition: &Value) -> Class {
+    let name = definition.get("name").and_then(Value::as_str).unwrap_or_default();
+    let words: Vec<&str> = name.split(['_', '.', '-']).collect();
+    let has = |w: &[&str]| words.iter().any(|x| w.contains(x));
+    let risky = |risk: Risk| Class { kind: CommandKind::Risky, risk: Some(risk), note: Some("zvanični MCP alat"), basis: "<app>-cli mcp" };
+    if has(&["quit"]) {
+        return risky(Risk::Quit);
+    }
+    if has(&["close", "discard", "revert"]) {
+        return risky(Risk::Discard);
+    }
+    if has(&["delete", "remove", "uninstall", "purge", "clean"]) {
+        return risky(Risk::Files);
+    }
+    if has(&["plugin", "plugins", "script", "install", "download"]) {
+        return risky(Risk::Code);
+    }
+    if has(&["print", "reveal"]) || name.contains("open_url") {
+        return risky(Risk::Outside);
+    }
+    if has(&["prefs", "preferences"]) {
+        return risky(Risk::Profile);
+    }
+    if has(&["save", "export", "package"]) {
+        // Writing to a new file or into ~/Orkestar is a change: the policy checks the path.
+        return risky(Risk::Overwrite);
+    }
+    let annotations = definition.get("annotations");
+    let read_hint = annotations.and_then(|a| a.get("readOnlyHint")).and_then(Value::as_bool) == Some(true);
+    let read_name = READ_TOOLS.contains(&name)
+        || ["list_", "inspect_", "get_", "describe_"].iter().any(|p| name.starts_with(p))
+        || ["_list", "_inspect", "_info", "_preview"].iter().any(|s| name.ends_with(s));
+    if read_hint || read_name {
+        return Class { kind: CommandKind::Read, risk: None, note: None, basis: "<app>-cli mcp" };
+    }
+    Class { kind: CommandKind::Modify, risk: None, note: None, basis: "<app>-cli mcp" }
+}
+
 // ---- commands named by docs/APLIKACIJE.md -----------------------------------------------------
 
 /// A command `docs/APLIKACIJE.md` names (`pattern`: an id, or a prefix ending in `*`). `risk:
@@ -445,6 +517,23 @@ pub fn diff(app: CraftApp, old_version: &str, old: &Value, new_version: &str, ne
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn official_tools() {
+        let kind = |def: Value| classify_tool(&def).kind;
+        let risk = |def: Value| classify_tool(&def).risk;
+        assert_eq!(kind(json!({"name": "command_list", "annotations": {"readOnlyHint": true}})), CommandKind::Read);
+        assert_eq!(kind(json!({"name": "doc_inspect"})), CommandKind::Read, "the document's read-only list");
+        assert_eq!(kind(json!({"name": "render_preview"})), CommandKind::Read);
+        assert_eq!(kind(json!({"name": "ui_click", "annotations": {"destructiveHint": true}})), CommandKind::Modify);
+        assert_eq!(kind(json!({"name": "draw_shape"})), CommandKind::Modify);
+        assert_eq!(risk(json!({"name": "save_file"})), Some(Risk::Overwrite));
+        assert_eq!(risk(json!({"name": "export"})), Some(Risk::Overwrite));
+        assert_eq!(risk(json!({"name": "doc_close", "annotations": {"readOnlyHint": true}})), Some(Risk::Discard), "a risky name beats the hint");
+        assert_eq!(risk(json!({"name": "plugin_install"})), Some(Risk::Code));
+        assert_eq!(risk(json!({"name": "presets_delete"})), Some(Risk::Files));
+        assert_eq!(risk(json!({"name": "app_quit"})), Some(Risk::Quit));
+    }
 
     fn kind(app: CraftApp, id: &str) -> (CommandKind, Option<Risk>) {
         let c = classify(app, id);

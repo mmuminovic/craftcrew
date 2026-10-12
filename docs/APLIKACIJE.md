@@ -306,6 +306,20 @@ Ovo radi `crates/core/src/policy.rs`; tabela režima je u `docs/ARHITEKTURA.md` 
 - **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`): svaki korak se odlučuje posebno, važi najstroža odluka. VectorCraft koraci batch-a idu direktno u engine i zatvaraju bez pitanja.
 - **Klik po koordinatama** (`ui.click {x, y}`) politika ne može da proveri: to je izmena.
 
+## Kako Orkestar prosleđuje zvanični MCP
+
+Ovo radi Orkestar MCP hub (`crates/daemon/src/official.rs`, `crates/core/src/hub.rs`).
+
+- `<app>-cli` se koristi samo ako je iz istog izdanja kao instalirana aplikacija. Inače hub kaže agentu i u logu „nije iz izdanja aplikacije“ i predlaže `ork install-cli <app>`.
+- Pokretanje: `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft, DesignCraft) ili `--bridge 127.0.0.1:<port>` (EffectCraft, FilmCraft, a PhotoCraft i sa `--control-token-file`), ka aplikaciji koja radi sa Orkestrovim kanalom.
+- Jedan proces po aplikaciji, zajednički za sve njene zadatke; posle pada se ponovo pokreće pre sledećeg poziva. Poziv tokom kog je proces pao se ne ponavlja.
+- Alati se nude kao `<app>__<alat>` i čuvaju po verziji u `capabilities.tools_json`, sa razvrstavanjem:
+  - rizična reč u imenu (quit, close, delete, save, export, plugin, script, install, print…) daje rizično; save/export politika proverava i po putanji;
+  - `readOnlyHint` ili alat sa liste za čitanje (`command_list`, `doc_inspect`, `render_preview`, `ui_inspect`, `ui_screenshot`, …) daje čitanje;
+  - sve ostalo je izmena. CLI-jevi označavaju skoro sve kao `destructive` (i `ui_click`), pa sam `destructiveHint` ne znači rizično;
+  - `command_run`/`run_command`/`invoke_menu` se odlučuju kao komanda koju pokreću, `command_batch` korak po korak, `ui_control` kao metoda kanala.
+- **Provereno 2026-10-12:** pravi `vectorcraft-cli` 0.9.0 daje 32 alata (isto kao tabela gore), svi su u `tools/list` hub-a, a `doc_inspect` stiže do aplikacije.
+
 ## Kako Orkestar proverava zvanična izdanja
 
 Ovo radi `ork updates [--refresh] [--json]` (`crates/craft/src/releases.rs`, `crates/daemon/src/updates.rs`).

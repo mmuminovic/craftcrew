@@ -49,7 +49,46 @@ pub trait HubBackend {
     fn request_approval(&mut self, app: CraftApp, action: &str, params: &Value, reason: &str) -> Result<i64, String>;
     /// Record an event of the task (stored and pushed to subscribers).
     fn event(&mut self, event: AgentEvent);
+    /// The tools of `app`'s official MCP server (`<app>-cli mcp`), or why there are none.
+    fn official_tools(&mut self, app: CraftApp) -> Official;
+    /// A call to one of them (already allowed by the policy).
+    fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String>;
 }
+
+/// The official MCP server of an app (`<app>-cli mcp`), as the hub sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Official {
+    /// Its tool definitions, as the server gives them.
+    Tools(Vec<Value>),
+    /// No `<app>-cli` is installed.
+    NoCli,
+    /// The CLI is not from the app's release: it is not used.
+    VersionMismatch { app_version: String, cli_version: String },
+    /// It could not be used now (the app has no channel, the server failed, …).
+    Unavailable(String),
+}
+
+impl Official {
+    /// For `apps_list`, in English (the model reads it).
+    pub fn describe(&self, app: CraftApp) -> String {
+        match self {
+            Self::Tools(tools) => format!("{} tools as {app}__<tool>", tools.len()),
+            Self::NoCli => format!("{app}-cli is not installed (`ork install-cli {app}` installs it)"),
+            Self::VersionMismatch { app_version, cli_version } => format!(
+                "not used: {app}-cli {cli_version} is not from the release of {} {app_version} (`ork install-cli {app}` installs the matching one)",
+                app.display_name()
+            ),
+            Self::Unavailable(why) => format!("not available now: {why}"),
+        }
+    }
+}
+
+/// Official tools that run a command of the app by id: decided as that command.
+const COMMAND_TOOLS: &[&str] = &["command_run", "run_command", "invoke_menu", "command", "exec"];
+/// Official tools that run several commands: decided step by step.
+const BATCH_TOOLS: &[&str] = &["command_batch", "batch"];
+/// Official tools that call any channel method: decided as that method.
+const CHANNEL_TOOLS: &[&str] = &["ui_control"];
 
 /// The task the hub serves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +107,8 @@ Before working in an app, call app_commands to learn what its installed version 
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
 give file paths: files go in the task folder or ~/Orkestar/razmena (see workspace_info). Risky actions (quitting, \
 closing without saving, overwriting files outside ~/Orkestar, deleting files, plug-ins) may need the user's approval \
-or be refused, depending on the permission mode; a refusal says why.";
+or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
+richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model).
 pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
@@ -118,13 +158,19 @@ enum HubCall {
     Screenshot {
         app: CraftApp,
     },
+    /// A tool of the app's official MCP server.
+    Official {
+        app: CraftApp,
+        tool: String,
+        arguments: Value,
+    },
 }
 
 impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
             Self::AppsList | Self::WorkspaceInfo => None,
-            Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } => Some(*app),
+            Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
 }
@@ -140,8 +186,16 @@ impl Hub {
         Self { task, policy }
     }
 
-    pub fn tools(&self) -> Vec<Value> {
-        tool_definitions(&self.task.apps)
+    /// Orkestar's tools, then each app's official ones as `<app>__<tool>`.
+    pub fn tools(&self, backend: &mut dyn HubBackend) -> Vec<Value> {
+        let mut tools = tool_definitions(&self.task.apps);
+        for app in &self.task.apps {
+            match backend.official_tools(*app) {
+                Official::Tools(list) => tools.extend(list.iter().filter_map(|t| official_definition(*app, t))),
+                other => log::info!("hub: {}: zvanični MCP: {}", app.display_name(), other.describe(*app)),
+            }
+        }
+        tools
     }
 
     /// Run tool `name`: checked, decided, done and recorded.
@@ -173,7 +227,8 @@ impl Hub {
                     .iter()
                     .map(|app| match backend.app_status(*app) {
                         Ok(s) => json!({"app": app, "installed": s.installed, "version": s.version, "running": s.running,
-                            "channel": s.state == AppState::RunningWithChannel, "mode": backend.mode(*app)}),
+                            "channel": s.state == AppState::RunningWithChannel, "mode": backend.mode(*app),
+                            "official_mcp": backend.official_tools(*app).describe(*app)}),
                         Err(e) => json!({"app": app, "error": e}),
                     })
                     .collect();
@@ -217,6 +272,33 @@ impl Hub {
                 let read_only = self.allowed(backend, app, &method, &params, class.as_ref())?;
                 let reply = backend.call(app, &method, params, read_only)?;
                 Ok(json_text(&reply))
+            }
+            HubCall::Official { app, tool, arguments } => {
+                let Official::Tools(tools) = backend.official_tools(app) else {
+                    return Err(format!("{app}__{tool}: {}", backend.official_tools(app).describe(app)));
+                };
+                let definition = tools.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(tool.as_str()));
+                let Some(definition) = definition else {
+                    return Err(format!("{}'s official MCP server has no tool `{tool}`", app.display_name()));
+                };
+                // Decided as what it does on the channel, where that is known.
+                let (method, params, class) = if COMMAND_TOOLS.contains(&tool.as_str()) {
+                    let id =
+                        ["id", "command", "command_id"].iter().find_map(|k| arguments.get(*k).and_then(Value::as_str)).unwrap_or_default().to_owned();
+                    let params = json!({"command": id, "params": arguments.get("params").cloned().unwrap_or_else(|| json!({}))});
+                    let class = self.classification(backend, app, &id);
+                    ("engine.execute".to_owned(), params, class)
+                } else if BATCH_TOOLS.contains(&tool.as_str()) {
+                    ("command.batch".to_owned(), arguments.clone(), Some(Classification { kind: CommandKind::Modify, risk: None, note: None }))
+                } else if CHANNEL_TOOLS.contains(&tool.as_str())
+                    && let Some(method) = arguments.get("method").and_then(Value::as_str)
+                {
+                    (method.to_owned(), arguments.get("params").cloned().unwrap_or_else(|| json!({})), None)
+                } else {
+                    (tool.clone(), arguments.clone(), Some(orkestar_craft::capabilities::classify_tool(definition).into()))
+                };
+                self.allowed(backend, app, &method, &params, class.as_ref())?;
+                backend.official_call(app, &tool, &arguments)
             }
             HubCall::Screenshot { app } => {
                 let dir = self.task.workdir.join("snimci");
@@ -296,7 +378,16 @@ impl Hub {
                 };
                 HubCall::Channel { app, method: method.into(), params }
             }
-            other => return Err(format!("unknown tool `{other}`")),
+            other => match other.split_once("__") {
+                Some((prefix, tool)) if prefix.parse::<CraftApp>().is_ok() => {
+                    let app = prefix.parse::<CraftApp>().map_err(|e| e.to_string())?;
+                    if !self.task.apps.contains(&app) {
+                        return Err(format!("{} is not one of this task's apps; its tools cannot be used.", app.display_name()));
+                    }
+                    HubCall::Official { app, tool: tool.to_owned(), arguments: args.clone() }
+                }
+                _ => return Err(format!("unknown tool `{other}`")),
+            },
         })
     }
 
@@ -363,6 +454,19 @@ impl Hub {
             }
         }
     }
+}
+
+/// An official tool as the hub offers it: `<app>__<tool>`, its description marked.
+fn official_definition(app: CraftApp, tool: &Value) -> Option<Value> {
+    let name = tool.get("name").and_then(Value::as_str)?;
+    let mut t = tool.clone();
+    if let Some(map) = t.as_object_mut() {
+        map.remove("orkestar");
+    }
+    t["name"] = json!(format!("{app}__{name}"));
+    let description = tool.get("description").and_then(Value::as_str).unwrap_or_default();
+    t["description"] = json!(format!("[{}, official {app}-cli] {description}", app.display_name()));
+    Some(t)
 }
 
 fn read() -> Classification {

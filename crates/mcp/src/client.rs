@@ -162,3 +162,94 @@ fn read_lines(stdout: ChildStdout) -> Receiver<String> {
     });
     rx
 }
+
+/// How to start an MCP server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerSpec {
+    pub command: std::path::PathBuf,
+    pub args: Vec<String>,
+    pub envs: Vec<(String, String)>,
+    pub timeout: Duration,
+}
+
+/// An MCP server process kept running: started on first use, and started again when it has
+/// died. A server that dies while a call is under way is not asked again (the call may have
+/// been done): that call fails, the next one starts it anew. Listing tools is retried once.
+#[derive(Debug)]
+pub struct McpProcess {
+    spec: ServerSpec,
+    client: Option<StdioClient>,
+    /// How many times it was started.
+    pub starts: u32,
+}
+
+impl McpProcess {
+    pub fn new(spec: ServerSpec) -> Self {
+        Self { spec, client: None, starts: 0 }
+    }
+
+    pub fn spec(&self) -> &ServerSpec {
+        &self.spec
+    }
+
+    /// The running client, started (again) if there is none or it has exited.
+    fn client(&mut self) -> Result<&mut StdioClient, McpError> {
+        let alive = self.client.as_mut().is_some_and(|c| matches!(c.child.try_wait(), Ok(None)));
+        if !alive {
+            if let Some(dead) = self.client.take() {
+                log::warn!("MCP server {} je pao; pokrećem ga ponovo", self.spec.command.display());
+                dead.close();
+            }
+            let started = StdioClient::start(&self.spec.command, &self.spec.args, &self.spec.envs, self.spec.timeout)?;
+            self.starts += 1;
+            self.client = Some(started);
+        }
+        self.client.as_mut().ok_or(McpError::Closed)
+    }
+
+    fn lost(&mut self, e: &McpError) {
+        if matches!(e, McpError::Closed | McpError::Io(_) | McpError::Timeout(_))
+            && let Some(c) = self.client.take()
+        {
+            c.close();
+        }
+    }
+
+    /// `tools/list`, once more on a fresh process if the server was lost meanwhile.
+    pub fn list_tools(&mut self) -> Result<Vec<Value>, McpError> {
+        match self.client()?.list_tools() {
+            Ok(tools) => Ok(tools),
+            Err(e @ McpError::Rpc { .. }) => Err(e),
+            Err(e) => {
+                self.lost(&e);
+                self.client()?.list_tools()
+            }
+        }
+    }
+
+    /// `tools/call`. A server lost during the call is not asked again.
+    pub fn call_tool(&mut self, name: &str, arguments: Value) -> Result<ToolResult, McpError> {
+        let result = self.client()?.call_tool(name, arguments);
+        if let Err(e) = &result {
+            self.lost(e);
+        }
+        result
+    }
+
+    /// The server's process id, while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.client.as_ref().map(|c| c.child.id())
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(c) = self.client.take() {
+            c.close();
+        }
+    }
+}
+
+impl Drop for McpProcess {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

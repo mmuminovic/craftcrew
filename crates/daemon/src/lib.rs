@@ -14,6 +14,7 @@ mod doctor;
 mod hub;
 mod install;
 mod methods;
+mod official;
 mod updates;
 
 use std::collections::{BTreeMap, HashMap};
@@ -114,6 +115,8 @@ pub struct Daemon {
     pub apps_lock: Mutex<()>,
     /// One control-channel connection per running app; requests to one app go one at a time.
     pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
+    /// One official MCP server (`<app>-cli mcp`) per app, shared by its tasks.
+    official: Mutex<official::Servers>,
     methods: Vec<String>,
 }
 
@@ -192,6 +195,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         config_lock: Mutex::new(()),
         apps_lock: Mutex::new(()),
         clients: Mutex::new(HashMap::new()),
+        official: Mutex::new(HashMap::new()),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.

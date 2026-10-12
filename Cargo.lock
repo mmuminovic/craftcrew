@@ -623,6 +623,7 @@ dependencies = [
  "orkestar-core",
  "orkestar-craft",
  "orkestar-ipc",
+ "orkestar-mcp",
  "orkestar-proto",
  "orkestar-testkit",
  "rustix",

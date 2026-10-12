@@ -14,6 +14,7 @@ orkestar-agents = { workspace = true }
 orkestar-core = { workspace = true }
 orkestar-craft = { workspace = true }
 orkestar-ipc = { workspace = true }
+orkestar-mcp = { workspace = true }
 orkestar-proto = { workspace = true }
 env_logger = { workspace = true }
 log = { workspace = true }

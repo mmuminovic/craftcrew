@@ -4,10 +4,10 @@ id: 864288d6-5166-4dd1-8154-7883add172bd
 slug: prosle-ivanje-zvanicnog-mcp-a-aplikacija-app-cli
 title: Prosleđivanje zvaničnog MCP-a aplikacija (<app>-cli)
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 00b46d22a520db2d7d4ddd760635f08f5854a07e
+git_base: 00b46d22a520db2d7d4ddd760635f08f5854a07e
 acceptance:
   - >-
     Ako je instaliran `<app>-cli` iste verzije kao aplikacija, hub pokreće

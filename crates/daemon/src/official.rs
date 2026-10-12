@@ -1,0 +1,189 @@
+//! The official MCP servers of the apps (`<app>-cli mcp`), for the hub.
+//!
+//! - Used only when the installed `<app>-cli` is from the app's own release (same version, as
+//!   `docs/APLIKACIJE.md` requires); otherwise the hub says so and suggests `ork install-cli`.
+//! - Started as `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft,
+//!   DesignCraft) or `--bridge 127.0.0.1:<port>` (PhotoCraft with `--control-token-file`,
+//!   EffectCraft, FilmCraft), to the app running with Orkestar's channel.
+//! - One process per app, shared by every task of that app; a new one when the port, the CLI or
+//!   its version changes, and again after a crash ([`McpProcess`]).
+//! - Its tools are stored per app version in `capabilities.tools_json`, each with Orkestar's
+//!   classification (`"orkestar": {"kind", "risk"}`), so `tools/list` needs no process once
+//!   they are known.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use orkestar_core::hub::Official;
+use orkestar_core::repo::{get_capabilities, put_tools};
+use orkestar_craft::capabilities::classify_tool;
+use orkestar_craft::catalog::{McpMode, entry};
+use orkestar_craft::discover::{cli_version_from_path, installed_cli};
+use orkestar_mcp::{McpProcess, ServerSpec, ToolResult};
+use orkestar_proto::CraftApp;
+use orkestar_proto::ipc::AppState;
+use serde_json::{Value, json};
+
+use crate::Daemon;
+
+/// How long one official tool call may take (a long export, a PhotoCraft job).
+const CALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// What [`Daemon`] keeps per app: the spec a server was made for, and the server.
+pub type Servers = std::collections::HashMap<CraftApp, (ServerSpec, Arc<Mutex<OfficialServer>>)>;
+
+/// A running (or startable) official server.
+pub struct OfficialServer {
+    process: McpProcess,
+}
+
+/// The CLI to use for `app`, or why there is none: `(cli, cli version, app version)`.
+fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official> {
+    let scan = crate::methods::manage_config(d).map_err(Official::Unavailable)?.scan;
+    let status = orkestar_craft::status_of(&scan, app);
+    let Some(app_version) = status.version.filter(|_| status.installed) else {
+        return Err(Official::Unavailable(format!("{} is not installed", app.display_name())));
+    };
+    let (cli_version, path) = match scan.settings(app).cli_path {
+        Some(path) if path.is_file() => (cli_version_from_path(&path).unwrap_or_else(|| "?".into()), path),
+        Some(_) => return Err(Official::NoCli),
+        None => installed_cli(app, &scan.bin_dir).ok_or(Official::NoCli)?,
+    };
+    if cli_version != app_version {
+        log::warn!(
+            "{}: {}-cli {cli_version} nije iz izdanja aplikacije {app_version}; zvanični MCP se ne koristi (`ork install-cli {app}`)",
+            app.display_name(),
+            app
+        );
+        return Err(Official::VersionMismatch { app_version, cli_version });
+    }
+    Ok((path, cli_version, app_version))
+}
+
+/// `<app>-cli mcp` arguments for the app's channel on `port`.
+pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<String> {
+    let addr = format!("127.0.0.1:{port}");
+    let mut args = match entry(app).mcp {
+        McpMode::Connect => vec!["mcp".to_owned(), "--connect".to_owned(), addr],
+        McpMode::Bridge => vec!["mcp".to_owned(), "--bridge".to_owned(), addr],
+    };
+    if let Some(file) = token_file {
+        args.extend(["--control-token-file".to_owned(), file.display().to_string()]);
+    }
+    args
+}
+
+/// The shared server for `app`, made (again) for the current CLI and port.
+fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialServer>>, String> {
+    let scan = crate::methods::manage_config(d)?.scan;
+    let status = orkestar_craft::status_of(&scan, app);
+    if status.state != AppState::RunningWithChannel {
+        return Err(format!("{} does not run with Orkestar's control channel", app.display_name()));
+    }
+    let port = status.control_port.unwrap_or_else(|| scan.port(app));
+    let spec = ServerSpec { command: cli, args: mcp_args(app, port, scan.token_file(app)), envs: Vec::new(), timeout: CALL_TIMEOUT };
+    let mut servers = d.official.lock().unwrap_or_else(PoisonError::into_inner);
+    // The map holds the spec next to the server, so checking it never waits for a call.
+    if let Some((started_for, s)) = servers.get(&app)
+        && started_for == &spec
+    {
+        return Ok(Arc::clone(s));
+    }
+    log::info!("{}: zvanični MCP: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
+    let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec.clone()) }));
+    servers.insert(app, (spec, Arc::clone(&fresh)));
+    Ok(fresh)
+}
+
+/// The official tools of `app`: stored for its version, else asked from its server (starting the
+/// app with its channel if it does not run) and stored.
+pub fn tools(d: &Daemon, app: CraftApp) -> Official {
+    let (cli, _, version) = match cli(d, app) {
+        Ok(found) => found,
+        Err(why) => return why,
+    };
+    if let Ok(Some(caps)) = d.db.with(|c| get_capabilities(c, app, &version))
+        && let Some(Value::Array(tools)) = caps.tools
+    {
+        return Official::Tools(tools.into_iter().map(strip).collect());
+    }
+    match ask_tools(d, app, cli, &version) {
+        Ok(tools) => Official::Tools(tools),
+        Err(e) => {
+            log::warn!("{}: zvanični MCP: {e}", app.display_name());
+            Official::Unavailable(e)
+        }
+    }
+}
+
+fn ask_tools(d: &Daemon, app: CraftApp, cli: PathBuf, version: &str) -> Result<Vec<Value>, String> {
+    let scan = crate::methods::manage_config(d)?.scan;
+    match orkestar_craft::status_of(&scan, app).state {
+        AppState::NotRunning => crate::methods::start_app(d, app).map(drop)?,
+        AppState::RunningWithoutChannel => return Err(format!("{} is open without Orkestar's control channel", app.display_name())),
+        AppState::NotInstalled => return Err(format!("{} is not installed", app.display_name())),
+        AppState::RunningWithChannel => {}
+    }
+    let server = server(d, app, cli)?;
+    let tools = server.lock().unwrap_or_else(PoisonError::into_inner).process.list_tools().map_err(|e| e.to_string())?;
+    // Stored next to the version's commands (read first if they are not stored yet).
+    let classified: Vec<Value> = tools.iter().map(classified).collect();
+    let mut stored = d.db.with(|c| put_tools(c, app, version, &Value::Array(classified.clone()))).map_err(|e| e.to_string())?;
+    if !stored {
+        crate::commands::commands(d, app, None, false, None)?;
+        stored = d.db.with(|c| put_tools(c, app, version, &Value::Array(classified))).map_err(|e| e.to_string())?;
+    }
+    if !stored {
+        log::warn!("{} {version}: alati zvaničnog MCP-a nisu sačuvani (nema spiska komandi)", app.display_name());
+    }
+    log::info!("{} {version}: zvanični MCP nudi {} alata", app.display_name(), tools.len());
+    Ok(tools)
+}
+
+/// A tool definition with Orkestar's classification, as stored.
+fn classified(tool: &Value) -> Value {
+    let class = classify_tool(tool);
+    let mut t = tool.clone();
+    t["orkestar"] = json!({"kind": class.kind, "risk": class.risk});
+    t
+}
+
+/// The definition as the server gave it.
+fn strip(mut tool: Value) -> Value {
+    if let Some(map) = tool.as_object_mut() {
+        map.remove("orkestar");
+    }
+    tool
+}
+
+/// One call to `app`'s official server.
+pub fn call(d: &Daemon, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+    let (cli, _, _) = cli(d, app).map_err(|why| why.describe(app))?;
+    let server = server(d, app, cli)?;
+    let mut server = server.lock().unwrap_or_else(PoisonError::into_inner);
+    server.process.call_tool(tool, arguments.clone()).map_err(|e| format!("{}-cli: {e} (the call may have been made; check before retrying)", app))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_arguments_per_app() {
+        let args = |app, token: Option<&str>| mcp_args(app, 7000, token.map(PathBuf::from)).join(" ");
+        assert_eq!(args(CraftApp::VectorCraft, None), "mcp --connect 127.0.0.1:7000");
+        assert_eq!(args(CraftApp::LightCraft, None), "mcp --connect 127.0.0.1:7000");
+        assert_eq!(args(CraftApp::DesignCraft, None), "mcp --connect 127.0.0.1:7000");
+        assert_eq!(args(CraftApp::PhotoCraft, Some("/t/photocraft.token")), "mcp --bridge 127.0.0.1:7000 --control-token-file /t/photocraft.token");
+        assert_eq!(args(CraftApp::EffectCraft, None), "mcp --bridge 127.0.0.1:7000");
+        assert_eq!(args(CraftApp::FilmCraft, None), "mcp --bridge 127.0.0.1:7000");
+    }
+
+    #[test]
+    fn stored_tools_carry_the_classification_and_are_given_without_it() {
+        let t = classified(&json!({"name": "doc_inspect", "description": "x"}));
+        assert_eq!(t["orkestar"], json!({"kind": "read", "risk": null}));
+        assert_eq!(strip(t), json!({"name": "doc_inspect", "description": "x"}));
+    }
+}

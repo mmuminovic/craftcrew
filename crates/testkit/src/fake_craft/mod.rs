@@ -182,7 +182,9 @@ fn version_from_bundle(exe: &Path) -> Option<String> {
 
 fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Result<Command, String> {
     if args.first().map(String::as_str) == Some("mcp") {
-        return parse_mcp(args.get(1..).unwrap_or_default());
+        // As `<app>-cli` (a stand-in for an official CLI), the app is in the name.
+        let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
+        return parse_mcp(args.get(1..).unwrap_or_default(), cli_app);
     }
     let mut app = None;
     let mut port = None;
@@ -230,8 +232,10 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
     Ok(Command::Serve { app, port, token_file, version, args: args.to_vec() })
 }
 
-fn parse_mcp(args: &[String]) -> Result<Command, String> {
-    let mut app = CraftApp::VectorCraft;
+/// `mcp --connect <port|host:port>` or, like PhotoCraft, EffectCraft and FilmCraft,
+/// `mcp --bridge <host:port>`.
+fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, String> {
+    let mut app = cli_app.unwrap_or(CraftApp::VectorCraft);
     let mut connect = None;
     let mut token_file = None;
     let mut it = args.iter();
@@ -239,12 +243,12 @@ fn parse_mcp(args: &[String]) -> Result<Command, String> {
         let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} traži vrednost"));
         match arg.as_str() {
             "--app" => app = value("--app")?.parse::<CraftApp>().map_err(|e| e.to_string())?,
-            "--connect" => connect = Some(value("--connect")?),
+            "--connect" | "--bridge" => connect = Some(value(arg)?),
             "--control-token-file" => token_file = Some(PathBuf::from(value("--control-token-file")?)),
             other => return Err(format!("nepoznata opcija za mcp: {other}")),
         }
     }
-    let connect = connect.ok_or("mcp traži --connect <port|host:port>")?;
+    let connect = connect.ok_or("mcp traži --connect <port|host:port> ili --bridge <host:port>")?;
     let connect = if connect.parse::<u16>().is_ok() { format!("127.0.0.1:{connect}") } else { connect };
     Ok(Command::Mcp { app, connect, token_file })
 }

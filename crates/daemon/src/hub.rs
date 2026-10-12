@@ -4,10 +4,11 @@
 use std::path::Path;
 
 use orkestar_core::config::{Config, load_config};
-use orkestar_core::hub::{Hub, HubBackend, HubTask, INSTRUCTIONS};
+use orkestar_core::hub::{Hub, HubBackend, HubTask, INSTRUCTIONS, Official};
 use orkestar_core::paths::Dir;
 use orkestar_core::permissions::resolve_permission;
 use orkestar_core::repo::{NewApproval, Task, get_task, insert_approval, list_approvals};
+use orkestar_mcp::ToolResult;
 use orkestar_proto::ipc::{AppCommands, AppStatus, ApprovalRequest, Push};
 use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, PermissionSource};
 use serde_json::{Value, json};
@@ -27,7 +28,10 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
 /// `hub.list`: the tools for the task's apps and the instructions.
 pub fn list(d: &Daemon, task_id: &str) -> Result<Value, String> {
     let task = task(d, task_id)?;
-    Ok(json!({"tools": Hub::new(hub_task(d, &task)).tools(), "instructions": INSTRUCTIONS}))
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let hub = Hub::new(hub_task(d, &task));
+    let mut backend = DaemonHub { d, task, config };
+    Ok(json!({"tools": hub.tools(&mut backend), "instructions": INSTRUCTIONS}))
 }
 
 /// `hub.call`: one tool call, as an MCP `{content, isError}` result.
@@ -105,5 +109,13 @@ impl HubBackend for DaemonHub<'_> {
 
     fn event(&mut self, event: AgentEvent) {
         crate::app_calls::record_event(self.d, &self.task.id, event);
+    }
+
+    fn official_tools(&mut self, app: CraftApp) -> Official {
+        crate::official::tools(self.d, app)
+    }
+
+    fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+        crate::official::call(self.d, app, tool, arguments)
     }
 }

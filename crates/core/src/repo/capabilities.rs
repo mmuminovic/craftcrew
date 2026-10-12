@@ -37,6 +37,17 @@ pub fn put_capabilities(conn: &Connection, caps: &Capabilities) -> Result<(), Db
     Ok(())
 }
 
+/// Store the official MCP tools of `(app, version)` next to its commands; `false` when the
+/// commands of that version are not stored yet (then nothing is written).
+pub fn put_tools(conn: &Connection, app: CraftApp, version: &str, tools: &Value) -> Result<bool, DbError> {
+    let changed = conn.prepare_cached("UPDATE capabilities SET tools_json = ?3 WHERE app = ?1 AND version = ?2")?.execute(params![
+        app.as_str(),
+        version,
+        to_json(tools)?
+    ])?;
+    Ok(changed > 0)
+}
+
 pub fn get_capabilities(conn: &Connection, app: CraftApp, version: &str) -> Result<Option<Capabilities>, DbError> {
     let mut stmt = conn.prepare_cached(&format!("SELECT {COLUMNS} FROM capabilities WHERE app = ?1 AND version = ?2"))?;
     Ok(stmt.query_row(params![app.as_str(), version], from_row).optional()?)
@@ -87,6 +98,11 @@ mod tests {
             let refreshed = Capabilities { commands: json!([]), fetched_at: 30, ..old.clone() };
             put_capabilities(c, &refreshed)?;
             assert_eq!(list_capabilities(c, CraftApp::PhotoCraft)?, [refreshed, new]);
+
+            // Tools go next to stored commands only.
+            assert!(put_tools(c, CraftApp::PhotoCraft, "0.6.0", &json!([{"name": "command_list"}]))?);
+            assert_eq!(get_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?.unwrap().tools, Some(json!([{"name": "command_list"}])));
+            assert!(!put_tools(c, CraftApp::PhotoCraft, "9.9.9", &json!([]))?);
 
             assert!(delete_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?);
             assert!(!delete_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?);
