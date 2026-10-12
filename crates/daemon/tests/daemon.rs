@@ -76,6 +76,8 @@ fn hello_status_and_permissions() {
             "app.diff",
             "app.inspect",
             "app.screenshot",
+            "approvals.decide",
+            "approvals.list",
             "apps.always_on",
             "apps.list",
             "apps.restart",

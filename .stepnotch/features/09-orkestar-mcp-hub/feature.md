@@ -4,7 +4,7 @@ id: 5b9b91dd-ca95-49dc-8407-44b92d9147c4
 slug: orkestar-mcp-hub
 title: Orkestar MCP hub
 order: 9
-status: in_progress
+status: done
 plan: 02-faza-2-ai-agenti
 ---
 

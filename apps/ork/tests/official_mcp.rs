@@ -106,6 +106,7 @@ fn vectorcraft_cli_tools_through_the_hub() {
     let r = c.call_tool("vectorcraft__command_run", json!({"id": "file.new"})).unwrap();
     assert!(!r.is_error, "{}", text(&r));
     // command_run is decided as the command it runs: closing without saving asks first.
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
     let r = c.call_tool("vectorcraft__command_run", json!({"id": "file.close"})).unwrap();
     assert!(r.is_error && text(&r).contains("needs the user's approval"), "{}", text(&r));
     let r = c.call_tool("vectorcraft__nema", json!({})).unwrap();

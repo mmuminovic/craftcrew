@@ -4,13 +4,13 @@
 use std::path::Path;
 
 use orkestar_core::config::{Config, load_config};
-use orkestar_core::hub::{Hub, HubBackend, HubTask, INSTRUCTIONS, Official};
+use orkestar_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, Official};
 use orkestar_core::paths::Dir;
 use orkestar_core::permissions::resolve_permission;
-use orkestar_core::repo::{NewApproval, Task, get_task, insert_approval, list_approvals};
+use orkestar_core::repo::{Task, get_task};
 use orkestar_mcp::ToolResult;
-use orkestar_proto::ipc::{AppCommands, AppStatus, ApprovalRequest, Push};
-use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, PermissionSource};
+use orkestar_proto::ipc::{AppCommands, AppStatus};
+use orkestar_proto::{AgentEvent, ApprovalDecision, CraftApp, PermissionMode, PermissionSource};
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -80,31 +80,12 @@ impl HubBackend for DaemonHub<'_> {
         crate::app_calls::shoot(self.d, app, out, false)
     }
 
-    fn request_approval(&mut self, app: CraftApp, action: &str, params: &Value, reason: &str) -> Result<i64, String> {
-        let task_id = self.task.id.clone();
-        let existing = self
-            .d
-            .db
-            .with(|c| list_approvals(c, &task_id))
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .find(|a| a.decision.is_none() && a.app == app && a.action == action && a.params == *params);
-        if let Some(a) = existing {
-            return Ok(a.id);
-        }
-        let new = NewApproval { task_id, app, action: action.to_owned(), params: params.clone(), reason: Some(reason.to_owned()) };
-        let a = self.d.db.with(|c| insert_approval(c, &new)).map_err(|e| e.to_string())?;
-        log::info!("odobrenje #{} za zadatak {}: {} {action}", a.id, a.task_id, app.display_name());
-        self.d.server.push(&Push::Approval(ApprovalRequest {
-            id: a.id,
-            task_id: a.task_id.clone(),
-            app,
-            action: a.action.clone(),
-            params: a.params.clone(),
-            reason: a.reason.clone(),
-            created_at: a.created_at,
-        }));
-        Ok(a.id)
+    fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+        crate::approvals::ask(self.d, &self.task.id, ask)
+    }
+
+    fn restart_app(&mut self, app: CraftApp) -> Result<(), String> {
+        crate::methods::restart_app(self.d, app).map(drop)
     }
 
     fn event(&mut self, event: AgentEvent) {

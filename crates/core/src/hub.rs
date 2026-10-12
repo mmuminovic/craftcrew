@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use orkestar_mcp::ToolResult;
 use orkestar_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState};
-use orkestar_proto::{AgentEvent, CommandKind, CraftApp, PermissionMode};
+use orkestar_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, PermissionMode};
 use serde_json::{Value, json};
 
 use crate::policy::{AppCall, Classification, Decision, Policy};
@@ -44,15 +44,32 @@ pub trait HubBackend {
     /// A PNG of `app`'s window written to `out` (an empty file made for it):
     /// `{path, width, height, bytes}`.
     fn screenshot(&mut self, app: CraftApp, out: &Path) -> Result<Value, String>;
-    /// Ask the user to approve `action` (an approval request); returns its number. A request
-    /// still waiting for the same thing is reused.
-    fn request_approval(&mut self, app: CraftApp, action: &str, params: &Value, reason: &str) -> Result<i64, String>;
+    /// Ask the user to approve an action and wait for the answer (or `approval_timeout_s`):
+    /// returns the request's number and the decision. The task waits (`WaitingApproval`)
+    /// meanwhile; an earlier "always for this task" for the same action in the same app answers
+    /// at once.
+    fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String>;
+    /// Quit `app` (it asks about unsaved changes) and start it again with its channel: after the
+    /// user approved it.
+    fn restart_app(&mut self, app: CraftApp) -> Result<(), String>;
     /// Record an event of the task (stored and pushed to subscribers).
     fn event(&mut self, event: AgentEvent);
     /// The tools of `app`'s official MCP server (`<app>-cli mcp`), or why there are none.
     fn official_tools(&mut self, app: CraftApp) -> Official;
     /// A call to one of them (already allowed by the policy).
     fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String>;
+}
+
+/// One approval to ask for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApprovalAsk {
+    pub app: CraftApp,
+    /// The kind of action: the command id or method (`file.close`, `app.quit`, `apps.restart`).
+    /// "Always for this task" covers the same kind in the same app.
+    pub action: String,
+    pub params: Value,
+    /// What the agent wants, for the user, in Serbian: „zatvori dokument bez čuvanja (`file.close`)“.
+    pub question: String,
 }
 
 /// The official MCP server of an app (`<app>-cli mcp`), as the hub sees it.
@@ -403,15 +420,26 @@ impl Hub {
                 backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))
             }
             AppState::RunningWithoutChannel => {
-                let reason = format!(
-                    "{name} je otvoren bez kontrolnog kanala (iz Dock-a ili Finder-a); da bi agent radio u njemu, mora se zatvoriti (moguće nesačuvane izmene) i pokrenuti sa kanalom"
-                );
-                let id = backend.request_approval(app, "apps.restart", &json!({"app": app}), &reason)?;
-                Err(format!(
-                    "{name} is open without Orkestar's control channel (it was opened from the Dock or Finder), so it cannot be used yet. \
-                     Restarting it could lose unsaved work, so Orkestar asked the user to approve the restart (request #{id}). \
-                     Do not retry until the user has approved it; tell the user if you need the app now."
-                ))
+                let ask = ApprovalAsk {
+                    app,
+                    action: "apps.restart".into(),
+                    params: json!({"app": app}),
+                    question:
+                        "ponovo pokreni aplikaciju sa kontrolnim kanalom (otvorena je bez njega; zatvara se regularno, pa pita za nesačuvane izmene)"
+                            .into(),
+                };
+                let (id, decision) = backend.ask_approval(&ask)?;
+                match decision {
+                    ApprovalDecision::Approved | ApprovalDecision::Always => {
+                        backend.restart_app(app).map_err(|e| format!("{name} could not be restarted with Orkestar's control channel: {e}"))
+                    }
+                    ApprovalDecision::Denied => Err(format!(
+                        "{name} is open without Orkestar's control channel, and the user did not allow restarting it (request #{id}). It cannot be used in this task; tell the user."
+                    )),
+                    ApprovalDecision::TimedOut => Err(format!(
+                        "{name} is open without Orkestar's control channel; restarting it needs the user's approval, and none came in time (request #{id}). It was not restarted."
+                    )),
+                }
             }
             AppState::RunningWithChannel => match status.channel {
                 ChannelState::TokenMissing => Err(format!("{name} requires a control token that Orkestar does not have.")),
@@ -445,12 +473,20 @@ impl Hub {
                 Ok(kind == CommandKind::Read)
             }
             Decision::Deny { reason } => Err(format!("Not allowed in mode „{}“: {reason}", mode.label_sr())),
-            Decision::NeedsApproval { reason } => {
-                let id = backend.request_approval(app, method, params, &reason)?;
-                backend.event(AgentEvent::ApprovalNeeded { request_id: id.to_string(), app, action: method.to_owned() });
-                Err(format!(
-                    "This needs the user's approval: {reason}. Request #{id} was sent and the call was NOT made. Do not retry it until the user approves; continue with other work or explain what you need."
-                ))
+            Decision::NeedsApproval { reason, risk } => {
+                let (key, _) = call.command().unwrap_or((method, params));
+                let wish = risk.map_or("izvrši rizičnu radnju", orkestar_proto::Risk::wish_sr);
+                let ask = ApprovalAsk { app, action: key.to_owned(), params: params.clone(), question: format!("{wish} (`{key}`)") };
+                let (id, decision) = backend.ask_approval(&ask)?;
+                match decision {
+                    ApprovalDecision::Approved | ApprovalDecision::Always => Ok(false),
+                    ApprovalDecision::Denied => {
+                        Err(format!("The user did not allow this ({reason}; request #{id}). It was NOT done; do not try it again in another way."))
+                    }
+                    ApprovalDecision::TimedOut => Err(format!(
+                        "This needs the user's approval ({reason}), and no answer came in time (request #{id}). It was NOT done. Continue with other work or tell the user what you need."
+                    )),
+                }
             }
         }
     }

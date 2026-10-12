@@ -100,6 +100,15 @@ struct HubParams {
 }
 
 #[derive(Deserialize, Default)]
+struct ApprovalsParams {
+    #[serde(default)]
+    all: bool,
+    task_id: Option<String>,
+    id: Option<i64>,
+    decision: Option<orkestar_proto::ApprovalDecision>,
+}
+
+#[derive(Deserialize, Default)]
 struct AuditParams {
     /// Only this action (`dangerous_run`, `install`, …).
     action: Option<String>,
@@ -242,14 +251,17 @@ pub fn builtin() -> Registry {
     });
     r.add("apps.restart", |d, _, p| {
         let AppParams { app, force, confirmed, .. } = params("apps.restart", p)?;
-        let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string())?;
-        if started.port_changed {
-            remember_port(d, app, started.port)?;
-        }
-        log::info!("{app}: ponovo pokrenut na portu {}", started.port);
-        crate::commands::after_start(d, app);
-        to_value(started)
+        to_value(restart(d, app, confirmed, force)?)
+    });
+    r.add("approvals.list", |d, _, p| {
+        let ApprovalsParams { all, task_id, .. } = if p.is_null() { ApprovalsParams::default() } else { params("approvals.list", p)? };
+        to_value(crate::approvals::list(d, all, task_id.as_deref())?)
+    });
+    r.add("approvals.decide", |d, _, p| {
+        let ApprovalsParams { id, decision, .. } = params("approvals.decide", p)?;
+        let id = id.ok_or("approvals.decide: nedostaje `id`")?;
+        let decision = decision.ok_or("approvals.decide: nedostaje `decision` (approved, denied, always)")?;
+        to_value(crate::approvals::decide(d, id, decision)?)
     });
     r.add("apps.always_on", |d, _, p| {
         let AppParams { app, on, .. } = params("apps.always_on", p)?;
@@ -267,6 +279,22 @@ pub fn builtin() -> Registry {
         Ok(json!({"stopping": true}))
     });
     r
+}
+
+fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<orkestar_proto::ipc::AppStarted, String> {
+    let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string())?;
+    if started.port_changed {
+        remember_port(d, app, started.port)?;
+    }
+    log::info!("{app}: ponovo pokrenut na portu {}", started.port);
+    crate::commands::after_start(d, app);
+    Ok(started)
+}
+
+/// Quit `app` regularly and start it with its channel, the user having approved it.
+pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::ipc::AppStarted, String> {
+    restart(d, app, true, false)
 }
 
 /// Start `app` with its control channel (or attach to it), remember a changed port and read its

@@ -234,6 +234,20 @@ named_enum! {
 }
 
 impl Risk {
+    /// What the agent wants to do, as an imperative for the approval question
+    /// („PhotoCraft želi: zatvori dokument bez čuvanja“).
+    pub const fn wish_sr(self) -> &'static str {
+        match self {
+            Self::Quit => "ugasi aplikaciju",
+            Self::Discard => "zatvori dokument bez čuvanja",
+            Self::Overwrite => "snimi preko postojećeg fajla",
+            Self::Files => "obriši ili premesti fajlove",
+            Self::Code => "instaliraj ili pokreni kod",
+            Self::Profile => "trajno promeni podešavanja",
+            Self::Outside => "izađi van aplikacije",
+        }
+    }
+
     /// For people, in Serbian.
     pub const fn label(self) -> &'static str {
         match self {

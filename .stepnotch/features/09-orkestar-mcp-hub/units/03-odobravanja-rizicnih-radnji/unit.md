@@ -4,10 +4,10 @@ id: bf8f88c7-0d77-41a0-b3f4-af978a98780d
 slug: odobravanja-rizicnih-radnji
 title: Odobravanja rizičnih radnji
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: c7e0427c922108808f036ed82b1b66f251e2884f
+git_base: c7e0427c922108808f036ed82b1b66f251e2884f
 acceptance:
   - >-
     `NeedsApproval` zaustavlja poziv alata, pravi red u `approvals`, šalje push

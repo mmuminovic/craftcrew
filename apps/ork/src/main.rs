@@ -20,6 +20,8 @@
 //! ork rollback <APP> [--yes]
 //! ork doctor [--json]
 //! ork mcp --task <ID>
+//! ork approvals [--all] [--watch] [--json]
+//! ork approve <ID> [--deny | --always]
 //! ork permissions [--app <APP>]… [--permissions <REŽIM> | --read-only | --dangerously-skip-permissions] [--json]
 //! ork audit [--dangerous] [--limit <N>] [--json]
 //! ork config path
@@ -47,6 +49,7 @@ macro_rules! out {
     }};
 }
 
+mod approval_prompt;
 mod daemon_client;
 mod mcp_bridge;
 mod permission_args;
@@ -299,6 +302,46 @@ enum Command {
         /// Zadatak čijem agentu se služi
         #[arg(long = "task", value_name = "ID")]
         task: String,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Zahtevi za odobrenje rizičnih radnji (gašenje, zatvaranje bez čuvanja, snimanje preko fajla, brisanje…)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork approvals [--all] [--watch] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Agent čeka odgovor do `approval_timeout_s` sekundi, pa se radnja odbija.\n\
+                      Odgovor: `ork approve <ID>` (dozvoli), `--deny` (odbij), `--always` (dozvoli istu radnju u istoj aplikaciji do kraja zadatka).\n\
+                      Sa --watch u terminalu pita za svaki zahtev: d (dozvoli), n (odbij), u (uvek za ovaj zadatak)."
+    )]
+    Approvals {
+        /// I rešeni zahtevi, ne samo oni koji čekaju
+        #[arg(long)]
+        all: bool,
+        /// Prati nove zahteve; u terminalu pita za svaki
+        #[arg(long, conflicts_with_all = ["all", "json"])]
+        watch: bool,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Odgovori na zahtev za odobrenje: dozvoli (podrazumevano), odbij ili dozvoli do kraja zadatka
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork approve <ID> [--deny | --always]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Approve {
+        /// Broj zahteva (`ork approvals`)
+        #[arg(value_name = "ID", help_heading = "Argumenti")]
+        id: i64,
+        /// Odbij
+        #[arg(long, conflicts_with = "always")]
+        deny: bool,
+        /// Dozvoli istu radnju u istoj aplikaciji do kraja zadatka
+        #[arg(long)]
+        always: bool,
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -576,6 +619,9 @@ fn main() -> ExitCode {
         Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
+        Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
+        Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
+        Some(Command::Approve { id, deny, always, .. }) => cmd_approve(id, deny, always),
         Some(Command::Mcp { task, .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
@@ -1313,6 +1359,47 @@ fn audit_details(r: &AuditRecord) -> String {
         return format!("{app} {} → {} ({})", text("from").unwrap_or("—"), text("to").unwrap_or("?"), text("result").unwrap_or("?"));
     }
     d.to_string()
+}
+
+fn cmd_approvals(all: bool, json: bool) -> Result<(), String> {
+    let value = request(&daemon()?, "approvals.list", json!({"all": all}))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let list: Vec<orkestar_proto::ipc::ApprovalInfo> = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+    if list.is_empty() {
+        outln!("{}", if all { "Nema zahteva za odobrenje." } else { "Nijedan zahtev ne čeka odobrenje." });
+        return Ok(());
+    }
+    for a in &list {
+        let when = orkestar_core::time::utc_minute(a.created_at);
+        let state = a.decision.map_or("čeka", approval_prompt::decision_label);
+        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.app.display_name(), a.reason.as_deref().unwrap_or(&a.action), state);
+    }
+    if list.iter().any(|a| a.decision.is_none()) {
+        outln!("\nOdgovor: `ork approve <ID>` (dozvoli), `--deny` (odbij), `--always` (uvek za ovaj zadatak).");
+    }
+    Ok(())
+}
+
+fn cmd_approve(id: i64, deny: bool, always: bool) -> Result<(), String> {
+    let decision = if deny {
+        orkestar_proto::ApprovalDecision::Denied
+    } else if always {
+        orkestar_proto::ApprovalDecision::Always
+    } else {
+        orkestar_proto::ApprovalDecision::Approved
+    };
+    let done = approval_prompt::decide(&daemon()?, id, decision)?;
+    outln!(
+        "#{}: {} — {}: {}",
+        done.id,
+        done.decision.map_or("?", approval_prompt::decision_label),
+        done.app.display_name(),
+        done.reason.as_deref().unwrap_or(&done.action)
+    );
+    Ok(())
 }
 
 fn cmd_config(action: ConfigCommand) -> Result<(), String> {

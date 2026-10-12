@@ -1,0 +1,178 @@
+//! Approvals of risky actions: the hub asks and waits, the user answers (`ork run` in a terminal,
+//! `ork approve`, later the desktop app).
+//!
+//! - [`ask`]: an earlier "always for this task" for the same kind of action in the same app
+//!   answers at once. Otherwise the request is stored (or the same one still waiting is reused),
+//!   pushed to every client (`Push::Approval`) and recorded as the task's `ApprovalNeeded`
+//!   event; the task is `WaitingApproval` until the answer, or until `approval_timeout_s`, when
+//!   it is refused (`timed_out`).
+//! - [`decide`]: `approvals.decide`; wakes the waiting call.
+//! - Every decision (the user's, a timeout, a reused "always") is written to the audit log.
+
+use std::sync::PoisonError;
+use std::time::{Duration, Instant};
+
+use orkestar_core::config::load_config;
+use orkestar_core::hub::ApprovalAsk;
+use orkestar_core::repo::{
+    Approval, NewApproval, decide_approval, get_approval, get_task, insert_approval, insert_audit, list_approvals, pending_approvals, set_task_state,
+};
+use orkestar_proto::ipc::{ApprovalInfo, ApprovalRequest, Push};
+use orkestar_proto::{AgentEvent, ApprovalDecision, TaskState};
+use serde_json::json;
+
+use crate::Daemon;
+
+/// The audit action of every approval decision.
+pub const AUDIT_ACTION: &str = "approval";
+
+pub fn info(a: Approval) -> ApprovalInfo {
+    ApprovalInfo {
+        id: a.id,
+        task_id: a.task_id,
+        app: a.app,
+        action: a.action,
+        params: a.params,
+        reason: a.reason,
+        created_at: a.created_at,
+        decision: a.decision,
+        decided_at: a.decided_at,
+    }
+}
+
+fn audit(d: &Daemon, a: &Approval, decision: ApprovalDecision, by: &str) {
+    let details = json!({"id": a.id, "app": a.app, "action": a.action, "params": a.params, "reason": a.reason, "decision": decision, "by": by});
+    if let Err(e) = d.db.with(|c| insert_audit(c, AUDIT_ACTION, Some(&a.task_id), &details)) {
+        log::warn!("audit odobrenja #{}: {e}", a.id);
+    }
+}
+
+/// Ask and wait. `Err` only when the request could not be made at all.
+pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+    let mine = d.db.with(|c| list_approvals(c, task_id)).map_err(|e| e.to_string())?;
+    if let Some(always) = mine.iter().find(|a| a.decision == Some(ApprovalDecision::Always) && a.app == ask.app && a.action == ask.action) {
+        log::info!("odobrenje #{}: „uvek za ovaj zadatak“ važi i za {} {}", always.id, ask.app, ask.action);
+        audit(d, always, ApprovalDecision::Always, "ranije „uvek za ovaj zadatak“");
+        return Ok((always.id, ApprovalDecision::Always));
+    }
+    let approval = match mine.into_iter().find(|a| a.decision.is_none() && a.app == ask.app && a.action == ask.action && a.params == ask.params) {
+        Some(waiting) => waiting,
+        None => {
+            let new = NewApproval {
+                task_id: task_id.to_owned(),
+                app: ask.app,
+                action: ask.action.clone(),
+                params: ask.params.clone(),
+                reason: Some(ask.question.clone()),
+            };
+            let a = d.db.with(|c| insert_approval(c, &new)).map_err(|e| e.to_string())?;
+            log::info!("odobrenje #{} za zadatak {task_id}: {} {}", a.id, ask.app.display_name(), ask.question);
+            d.server.push(&Push::Approval(ApprovalRequest {
+                id: a.id,
+                task_id: a.task_id.clone(),
+                app: a.app,
+                action: a.action.clone(),
+                params: a.params.clone(),
+                reason: a.reason.clone(),
+                created_at: a.created_at,
+            }));
+            crate::app_calls::record_event(
+                d,
+                task_id,
+                AgentEvent::ApprovalNeeded { request_id: a.id.to_string(), app: a.app, action: a.action.clone() },
+            );
+            a
+        }
+    };
+
+    let before = d.db.with(|c| get_task(c, task_id)).ok().flatten().map(|t| t.state);
+    set_state(d, task_id, TaskState::WaitingApproval);
+    let timeout = Duration::from_secs(load_config(&d.paths).map_or(300, |c| c.approval_timeout_s));
+    let decision = wait(d, approval.id, timeout);
+    let decision = match decision {
+        Some(decision) => decision,
+        None => {
+            // Nobody answered: refused, unless an answer came in just now.
+            let decided = d.db.with(|c| decide_approval(c, approval.id, ApprovalDecision::TimedOut)).unwrap_or(false);
+            if decided {
+                log::info!("odobrenje #{}: isteklo vreme ({} s), odbijeno", approval.id, timeout.as_secs());
+                audit(d, &approval, ApprovalDecision::TimedOut, "isteklo vreme");
+            }
+            current(d, approval.id).unwrap_or(ApprovalDecision::TimedOut)
+        }
+    };
+    // Back to where it was, unless the task waits for another approval too.
+    let still_waiting = d.db.with(pending_approvals).map(|p| p.iter().any(|a| a.task_id == task_id)).unwrap_or(false);
+    if !still_waiting {
+        set_state(d, task_id, before.filter(|s| *s != TaskState::WaitingApproval).unwrap_or(TaskState::Running));
+    }
+    Ok((approval.id, decision))
+}
+
+fn set_state(d: &Daemon, task_id: &str, state: TaskState) {
+    if let Err(e) = d.db.with(|c| set_task_state(c, task_id, state)) {
+        log::warn!("zadatak {task_id}: stanje {state}: {e}");
+    }
+}
+
+fn current(d: &Daemon, id: i64) -> Option<ApprovalDecision> {
+    d.db.with(|c| get_approval(c, id)).ok().flatten().and_then(|a| a.decision)
+}
+
+/// The decision of `id`, waiting for it at most `timeout`.
+fn wait(d: &Daemon, id: i64, timeout: Duration) -> Option<ApprovalDecision> {
+    let deadline = Instant::now() + timeout;
+    let (lock, cv) = &d.approvals;
+    let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        if let Some(decision) = current(d, id) {
+            return Some(decision);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        // Woken by a decision; the timeout also catches one made by another process.
+        guard = cv.wait_timeout(guard, left.min(Duration::from_secs(1))).map_or_else(|e| e.into_inner().0, |(g, _)| g);
+    }
+}
+
+/// `approvals.decide`: the user's answer to a waiting request.
+pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision) -> Result<ApprovalInfo, String> {
+    if decision == ApprovalDecision::TimedOut {
+        return Err("odluka mora biti approved, denied ili always".into());
+    }
+    let approval = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema odobrenja #{id}"))?;
+    if let Some(done) = approval.decision {
+        return Err(format!("odobrenje #{id} je već rešeno ({done})"));
+    }
+    let decided = d.db.with(|c| decide_approval(c, id, decision)).map_err(|e| e.to_string())?;
+    if !decided {
+        return Err(format!("odobrenje #{id} je u međuvremenu rešeno"));
+    }
+    audit(d, &approval, decision, "korisnik");
+    log::info!("odobrenje #{id}: {decision}");
+    let (lock, cv) = &d.approvals;
+    drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+    cv.notify_all();
+    let after = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema odobrenja #{id}"))?;
+    Ok(info(after))
+}
+
+/// `approvals.list`: the waiting ones, or all (of one task, if given).
+pub fn list(d: &Daemon, all: bool, task_id: Option<&str>) -> Result<Vec<ApprovalInfo>, String> {
+    let approvals = match (all, task_id) {
+        (_, Some(task)) => d.db.with(|c| list_approvals(c, task)),
+        (false, None) => d.db.with(pending_approvals),
+        (true, None) => d.db.with(|c| {
+            let mut all = Vec::new();
+            for t in orkestar_core::repo::list_tasks(c, &orkestar_core::repo::TaskFilter::default())? {
+                all.extend(list_approvals(c, &t.id)?);
+            }
+            all.sort_by_key(|a| a.id);
+            Ok(all)
+        }),
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(approvals.into_iter().filter(|a| all || a.decision.is_none()).map(info).collect())
+}

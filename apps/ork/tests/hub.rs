@@ -141,19 +141,21 @@ fn every_call_goes_through_the_policy() {
     let (s, apps, _) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
 
-    // Standard: quitting needs the user's approval; the app keeps running.
+    // Standard: quitting needs the user's approval; nobody answers, so it is refused and the app
+    // keeps running (answering: tests/approvals.rs).
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
     let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
     let mut c = mcp(&s, &task);
     let quit = c.call_tool("app_execute", json!({"app": "vectorcraft", "command": "app.quit"})).unwrap();
-    assert!(quit.is_error && text(&quit).contains("needs the user's approval") && text(&quit).contains("NOT made"), "{}", text(&quit));
+    assert!(quit.is_error && text(&quit).contains("needs the user's approval") && text(&quit).contains("NOT done"), "{}", text(&quit));
     let again = c.call_tool("app_call", json!({"app": "vectorcraft", "method": "app.quit"})).unwrap();
     assert!(again.is_error);
     assert_eq!(json_of(&c.call_tool("apps_list", json!({})).unwrap())["apps"][0]["running"], true, "not quit");
     c.close();
     let db = Db::open(s.home().join("orkestar.db")).unwrap();
     let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
-    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["engine.execute", "app.quit"]);
-    assert!(approvals.iter().all(|a| a.decision.is_none()));
+    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["app.quit", "app.quit"]);
+    assert!(approvals.iter().all(|a| a.decision == Some(orkestar_proto::ApprovalDecision::TimedOut)));
     assert!(events(&s, &task).iter().any(|e| e["type"] == "approval_needed"));
 
     // Read only: a change is refused, reading works.
@@ -179,12 +181,11 @@ fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     // Opened from the Dock: no channel.
     let mut child = Command::new(vc.join("Contents/MacOS/VectorCraft")).stderr(Stdio::null()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(200));
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
     let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Dangerous);
     let mut c = mcp(&s, &task);
     let r = c.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap();
-    assert!(r.is_error && text(&r).contains("without Orkestar's control channel") && text(&r).contains("approve the restart"), "{}", text(&r));
-    // Asking again reuses the same request.
-    assert!(c.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap().is_error);
+    assert!(r.is_error && text(&r).contains("without Orkestar's control channel") && text(&r).contains("none came in time"), "{}", text(&r));
     c.close();
     assert!(child.try_wait().unwrap().is_none(), "still running");
     assert!(s.osascript_log().is_empty(), "nothing was quit");
@@ -192,6 +193,7 @@ fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
     assert_eq!(approvals.len(), 1);
     assert_eq!((approvals[0].action.as_str(), approvals[0].app), ("apps.restart", CraftApp::VectorCraft));
+    assert_eq!(approvals[0].decision, Some(orkestar_proto::ApprovalDecision::TimedOut));
     let _ = child.kill();
     let _ = child.wait();
 }

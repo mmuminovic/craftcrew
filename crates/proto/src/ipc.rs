@@ -11,7 +11,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AgentEvent, AgentKind, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, Risk, TaskKind, TaskState};
+use crate::{
+    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, Risk, TaskKind, TaskState,
+};
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -153,6 +155,23 @@ pub struct ApprovalRequest {
     pub params: Value,
     pub reason: Option<String>,
     pub created_at: i64,
+}
+
+/// An approval with its decision (`approvals.list`, `approvals.decide`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalInfo {
+    pub id: i64,
+    pub task_id: String,
+    pub app: CraftApp,
+    /// The kind of action (`file.close`, `app.quit`, `apps.restart`, …).
+    pub action: String,
+    pub params: Value,
+    /// What the agent wants, for the user (Serbian).
+    pub reason: Option<String>,
+    pub created_at: i64,
+    /// `None` while it waits.
+    pub decision: Option<ApprovalDecision>,
+    pub decided_at: Option<i64>,
 }
 
 /// `hello` params.

@@ -43,6 +43,8 @@ pub enum Decision {
     /// Only after the user says yes (`standard`).
     NeedsApproval {
         reason: String,
+        /// What makes it risky, when known.
+        risk: Option<Risk>,
     },
     Deny {
         reason: String,
@@ -164,7 +166,9 @@ impl Policy {
                 Decision::Deny { reason: format!("{name}: `{id}` je {}, a režim Samo čitanje dozvoljava samo čitanje", kind.label()) }
             }
             (PermissionMode::Standard | PermissionMode::Auto, CommandKind::Modify) => Decision::Allow,
-            (PermissionMode::Standard, CommandKind::Risky) => Decision::NeedsApproval { reason: risky_reason(name, id, &class, why.as_deref()) },
+            (PermissionMode::Standard, CommandKind::Risky) => {
+                Decision::NeedsApproval { reason: risky_reason(name, id, &class, why.as_deref()), risk: class.risk }
+            }
             (PermissionMode::Auto, CommandKind::Risky) => Decision::Deny {
                 reason: format!("{} — u režimu Automatski rizične radnje se odbijaju bez pitanja", risky_reason(name, id, &class, why.as_deref())),
             },

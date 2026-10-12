@@ -171,7 +171,7 @@ fn reasons_say_what_and_why_in_serbian() {
     let params = json!({"command": "file.saveAs", "params": {"path": path}});
     let call = AppCall::new("engine.execute", &params);
     let class: Classification = classify(DesignCraft, "file.saveAs").into();
-    let Decision::NeedsApproval { reason } = policy.decide(PermissionMode::Standard, DesignCraft, &call, Some(&class)) else { panic!() };
+    let Decision::NeedsApproval { reason, .. } = policy.decide(PermissionMode::Standard, DesignCraft, &call, Some(&class)) else { panic!() };
     assert_eq!(reason, format!("DesignCraft: `file.saveAs` piše preko postojećeg fajla ({path} već postoji van {})", lab.workspace.display()));
     let Decision::Deny { reason } = policy.decide(PermissionMode::Auto, DesignCraft, &call, Some(&class)) else { panic!() };
     assert!(reason.ends_with("u režimu Automatski rizične radnje se odbijaju bez pitanja"), "{reason}");
@@ -181,7 +181,10 @@ fn reasons_say_what_and_why_in_serbian() {
     let class: Classification = classify(PhotoCraft, "app.quit").into();
     assert_eq!(
         policy.decide(PermissionMode::Standard, PhotoCraft, &quit, Some(&class)),
-        Decision::NeedsApproval { reason: "PhotoCraft: `app.quit` gasi aplikaciju (ne pita; nesačuvani dokumenti se gube)".into() }
+        Decision::NeedsApproval {
+            reason: "PhotoCraft: `app.quit` gasi aplikaciju (ne pita; nesačuvani dokumenti se gube)".into(),
+            risk: Some(orkestar_proto::Risk::Quit)
+        }
     );
     let Decision::Deny { reason } = policy.decide(PermissionMode::Read, PhotoCraft, &quit, Some(&class)) else { panic!() };
     assert_eq!(reason, "PhotoCraft: `app.quit` je rizično, a režim Samo čitanje dozvoljava samo čitanje");
