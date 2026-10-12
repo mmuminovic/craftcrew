@@ -4,7 +4,7 @@ id: 40a5b6c1-f4ef-4487-b060-bd6bdd7c7eaa
 slug: izvrsavanje-zadataka
 title: Izvršavanje zadataka
 order: 10
-status: pending
+status: in_progress
 plan: 02-faza-2-ai-agenti
 ---
 

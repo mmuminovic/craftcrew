@@ -58,6 +58,8 @@ fn lab() -> (Sandbox, String) {
     let (s, apps, _) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
     s.ok(&["daemon", "--stop"]); // the next start gets FAKE_CRAFT_LOG
+    // Started before the task is added: a daemon starting marks running tasks as interrupted.
+    s.ok(&["daemon"]);
     let task = new_task(&s);
     (s, task)
 }

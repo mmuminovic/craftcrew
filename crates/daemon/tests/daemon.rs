@@ -95,6 +95,12 @@ fn hello_status_and_permissions() {
             "permissions.resolve",
             "shutdown",
             "status",
+            "tasks.cancel",
+            "tasks.cancel_all",
+            "tasks.enqueue",
+            "tasks.get",
+            "tasks.list",
+            "tasks.resume",
             "updates.apply",
             "updates.list",
             "updates.prepare"

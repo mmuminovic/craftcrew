@@ -10,6 +10,8 @@
 //!   `tools/call` for each, and prints the events the real CLI would (Claude `tool_use` /
 //!   `tool_result`, Codex `mcp_tool_call` items) around the results.
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
+//!
+//! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`, …
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -397,7 +399,11 @@ pub fn run_calls(servers: &[McpServer], calls: &[McpCall]) -> Result<Vec<CallOut
 
 /// Run a task as `agent` with `args`.
 pub fn main(agent: &str, args: &[String]) -> ExitCode {
-    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    // `FAKE_FIXTURE_CLAUDE` before `FAKE_FIXTURE`, and so on: one agent can be told apart.
+    let env = |name: &str| {
+        let get = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
+        get(&format!("{name}_{}", agent.to_ascii_uppercase())).or_else(|| get(name))
+    };
     let mut stdin = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut stdin);
     let stdin = String::from_utf8_lossy(&stdin).into_owned();

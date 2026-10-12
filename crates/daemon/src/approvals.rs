@@ -103,7 +103,9 @@ pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, Approva
     };
     // Back to where it was, unless the task waits for another approval too.
     let still_waiting = d.db.with(pending_approvals).map(|p| p.iter().any(|a| a.task_id == task_id)).unwrap_or(false);
-    if !still_waiting {
+    // (A task cancelled meanwhile stays cancelled.)
+    let now_waiting = d.db.with(|c| get_task(c, task_id)).ok().flatten().is_some_and(|t| t.state == TaskState::WaitingApproval);
+    if !still_waiting && now_waiting {
         set_state(d, task_id, before.filter(|s| *s != TaskState::WaitingApproval).unwrap_or(TaskState::Running));
     }
     Ok((approval.id, decision))
@@ -157,6 +159,19 @@ pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision) -> Result<Approva
     cv.notify_all();
     let after = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema odobrenja #{id}"))?;
     Ok(info(after))
+}
+
+/// A cancelled task's waiting approvals are refused, so nothing it asked for happens later.
+pub fn deny_for_cancelled(d: &Daemon, task_id: &str) {
+    let waiting = d.db.with(|c| list_approvals(c, task_id)).unwrap_or_default();
+    for a in waiting.into_iter().filter(|a| a.decision.is_none()) {
+        if d.db.with(|c| decide_approval(c, a.id, ApprovalDecision::Denied)).unwrap_or(false) {
+            audit(d, &a, ApprovalDecision::Denied, "zadatak je otkazan");
+        }
+    }
+    let (lock, cv) = &d.approvals;
+    drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+    cv.notify_all();
 }
 
 /// `approvals.list`: the waiting ones, or all (of one task, if given).

@@ -99,6 +99,30 @@ struct HubParams {
     arguments: Value,
 }
 
+#[derive(Deserialize)]
+struct EnqueueParams {
+    mode: Option<orkestar_proto::RunMode>,
+    apps: Vec<CraftApp>,
+    agent: Option<orkestar_proto::AgentKind>,
+    prompt: String,
+    permission: Option<PermissionMode>,
+    max_turns: Option<u32>,
+    model: Option<String>,
+    batch_id: Option<String>,
+    parent: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TaskParams {
+    id: String,
+}
+
+#[derive(Deserialize, Default)]
+struct ListParams {
+    state: Option<orkestar_proto::TaskState>,
+    limit: Option<u32>,
+}
+
 #[derive(Deserialize, Default)]
 struct ApprovalsParams {
     #[serde(default)]
@@ -252,6 +276,42 @@ pub fn builtin() -> Registry {
     r.add("apps.restart", |d, _, p| {
         let AppParams { app, force, confirmed, .. } = params("apps.restart", p)?;
         to_value(restart(d, app, confirmed, force)?)
+    });
+    r.add("tasks.enqueue", |d, _, p| {
+        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent } = params("tasks.enqueue", p)?;
+        let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
+        let spec = orkestar_core::runner::TaskSpec {
+            mode: mode.unwrap_or(config.default_mode),
+            apps,
+            agent: agent.unwrap_or(config.default_agent),
+            prompt,
+            permission,
+            max_turns,
+            model,
+            batch_id,
+            parent,
+        };
+        to_value(crate::runner::submit(d, &spec)?)
+    });
+    r.add("tasks.get", |d, _, p| {
+        let TaskParams { id } = params("tasks.get", p)?;
+        let task = d.db.with(|c| orkestar_core::repo::get_task(c, &id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+        to_value(crate::runner::info(d, &task))
+    });
+    r.add("tasks.list", |d, _, p| {
+        let ListParams { state, limit } = if p.is_null() { ListParams::default() } else { params("tasks.list", p)? };
+        let filter = orkestar_core::repo::TaskFilter { state, limit: Some(limit.unwrap_or(100)), ..Default::default() };
+        let tasks = d.db.with(|c| orkestar_core::repo::list_tasks(c, &filter)).map_err(|e| e.to_string())?;
+        to_value(tasks.iter().map(crate::runner::summary).collect::<Vec<_>>())
+    });
+    r.add("tasks.cancel", |d, _, p| {
+        let TaskParams { id } = params("tasks.cancel", p)?;
+        to_value(crate::runner::cancel(d, &id)?)
+    });
+    r.add("tasks.cancel_all", |d, _, _| to_value(crate::runner::cancel_all(d)?));
+    r.add("tasks.resume", |d, _, p| {
+        let TaskParams { id } = params("tasks.resume", p)?;
+        to_value(crate::runner::resume(d, &id)?)
     });
     r.add("approvals.list", |d, _, p| {
         let ApprovalsParams { all, task_id, .. } = if p.is_null() { ApprovalsParams::default() } else { params("approvals.list", p)? };

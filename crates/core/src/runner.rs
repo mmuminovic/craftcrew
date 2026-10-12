@@ -1,0 +1,296 @@
+//! The task queue's rules (the daemon runs them, `orkestar_daemon::runner`): what a prompt turns
+//! into ([`enqueue`]), which waiting task may start now ([`pick`]) and what the agent is told
+//! ([`instructions`]).
+//!
+//! - `per_app`: one task (and agent) per app, working at the same time; `single`: one task, one
+//!   agent with all the apps.
+//! - At most `concurrency.global` tasks run, at most `concurrency.claude` / `concurrency.codex` of
+//!   one agent, and at most `concurrency.per_app` in one app (an app's window and document are
+//!   shared): a task whose app is busy waits.
+//! - An agent that hit its usage limit starts nothing until the limit resets; its `Limited` tasks
+//!   then go on by themselves, the other agent's tasks meanwhile run as usual.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
+use rusqlite::Connection;
+
+use crate::config::{Concurrency, Config};
+use crate::db::{DbError, now_ms};
+use crate::permissions::resolve_permission;
+use crate::repo::{NewTask, Task, insert_task, set_task_options};
+
+/// The agent's instructions, filled in by [`instructions`].
+pub const AGENT_PROMPT: &str = include_str!("prompts/agent.md");
+
+/// The prompt that resumes a task stopped by the usage limit (or the daemon going down).
+pub const RESUME_PROMPT: &str = "Nastavi zadatak tamo gde si stao. Na kraju napiši kratak sažetak.";
+
+/// What a prompt is to become.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskSpec {
+    pub mode: RunMode,
+    pub apps: Vec<CraftApp>,
+    pub agent: AgentKind,
+    pub prompt: String,
+    /// Chosen for this run (`--permissions`, …); `None`: each app's default, then the global one.
+    pub permission: Option<PermissionMode>,
+    pub max_turns: Option<u32>,
+    pub model: Option<String>,
+    pub batch_id: Option<String>,
+    pub parent: Option<String>,
+}
+
+/// Add the tasks for `spec` (`Queued`), one per app or one for all.
+pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Vec<Task>, String> {
+    if spec.prompt.trim().is_empty() {
+        return Err("prompt je prazan".into());
+    }
+    if spec.apps.is_empty() {
+        return Err("zadatak mora imati bar jednu aplikaciju".into());
+    }
+    let groups: Vec<Vec<CraftApp>> = match spec.mode {
+        RunMode::PerApp => spec.apps.iter().map(|a| vec![*a]).collect(),
+        RunMode::Single => vec![spec.apps.clone()],
+    };
+    // Tasks started together share a batch.
+    let batch_id = spec.batch_id.clone().or_else(|| (groups.len() > 1).then(|| format!("b{:x}", now_ms())));
+    let mut tasks = Vec::new();
+    for apps in groups {
+        let (permission, source) = resolve_permission(spec.permission, None, &apps, config);
+        let new = NewTask {
+            batch_id: batch_id.clone(),
+            kind: TaskKind::Agent,
+            mode: Some(spec.mode),
+            apps,
+            agent: Some(spec.agent),
+            permission,
+            permission_source: Some(source.as_str().to_owned()),
+            prompt: spec.prompt.clone(),
+            workdir: None,
+            parent_task_id: spec.parent.clone(),
+        };
+        let task = insert_task(conn, &new).map_err(|e| e.to_string())?;
+        set_task_options(conn, &task.id, spec.model.as_deref(), spec.max_turns).map_err(|e: DbError| e.to_string())?;
+        tasks.push(crate::repo::get_task(conn, &task.id).map_err(|e| e.to_string())?.unwrap_or(task));
+    }
+    Ok(tasks)
+}
+
+/// The concurrency limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub global: u32,
+    pub per_app: u32,
+    pub claude: u32,
+    pub codex: u32,
+}
+
+impl From<&Concurrency> for Limits {
+    fn from(c: &Concurrency) -> Self {
+        Self { global: c.global, per_app: c.per_app, claude: c.claude, codex: c.codex }
+    }
+}
+
+impl Limits {
+    fn agent(&self, agent: AgentKind) -> u32 {
+        match agent {
+            AgentKind::Claude => self.claude,
+            AgentKind::Codex => self.codex,
+        }
+    }
+}
+
+/// Whether a task takes up its apps and its agent: running, or waiting for an approval mid-run.
+pub fn is_active(state: TaskState) -> bool {
+    matches!(state, TaskState::Running | TaskState::WaitingApproval)
+}
+
+/// The ids of the waiting tasks that may start now, oldest first (ties in the order given).
+/// `waiting`: `Queued` tasks, and
+/// `Limited` ones to resume; `active`: the tasks running now; `limited`: whether an agent is
+/// still over its usage limit.
+pub fn pick(waiting: &[&Task], active: &[&Task], limits: Limits, limited: &dyn Fn(AgentKind) -> bool) -> Vec<String> {
+    let mut total = active.len() as u64;
+    let mut per_agent: HashMap<AgentKind, u32> = HashMap::new();
+    let mut per_app: HashMap<CraftApp, u32> = HashMap::new();
+    for t in active {
+        if let Some(a) = t.agent {
+            *per_agent.entry(a).or_default() += 1;
+        }
+        for app in &t.apps {
+            *per_app.entry(*app).or_default() += 1;
+        }
+    }
+    // Oldest first; tasks made at the same moment keep the order given (the order they were added).
+    let mut ordered: Vec<&&Task> = waiting.iter().collect();
+    ordered.sort_by_key(|t| t.created_at);
+    let mut picked = Vec::new();
+    for t in ordered {
+        if total >= u64::from(limits.global) {
+            break;
+        }
+        let Some(agent) = t.agent else { continue };
+        if limited(agent) || per_agent.get(&agent).copied().unwrap_or(0) >= limits.agent(agent) {
+            continue;
+        }
+        if t.apps.iter().any(|app| per_app.get(app).copied().unwrap_or(0) >= limits.per_app) {
+            continue;
+        }
+        total += 1;
+        *per_agent.entry(agent).or_default() += 1;
+        for app in &t.apps {
+            *per_app.entry(*app).or_default() += 1;
+        }
+        picked.push(t.id.clone());
+    }
+    picked
+}
+
+/// `~/Orkestar/zadaci/<id>/`.
+pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
+    task.workdir.clone().unwrap_or_else(|| workspace.join("zadaci").join(&task.id))
+}
+
+/// The agent's instructions for `task`.
+pub fn instructions(task: &Task, workspace: &Path) -> String {
+    let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
+    let dir = task_dir(task, workspace);
+    AGENT_PROMPT
+        .replace("{apps}", &apps.join(", "))
+        .replace("{task_folder}", &dir.display().to_string())
+        .replace("{exchange}", &workspace.join("razmena").display().to_string())
+        .replace("{mode}", &format!("{} ({})", task.permission.label_sr(), task.permission))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repo::testing::temp_db;
+
+    fn spec(mode: RunMode, apps: &[CraftApp], agent: AgentKind) -> TaskSpec {
+        TaskSpec {
+            mode,
+            apps: apps.to_vec(),
+            agent,
+            prompt: "Nacrtaj logo".into(),
+            permission: None,
+            max_turns: Some(12),
+            model: Some("sonnet".into()),
+            batch_id: None,
+            parent: None,
+        }
+    }
+
+    #[test]
+    fn per_app_and_single() {
+        let (_tmp, db) = temp_db();
+        let config = Config::default();
+        db.with(|c| {
+            let per_app = enqueue(c, &spec(RunMode::PerApp, &[CraftApp::VectorCraft, CraftApp::PhotoCraft], AgentKind::Claude), &config).unwrap();
+            assert_eq!(per_app.len(), 2);
+            assert_eq!(per_app.iter().map(|t| t.apps.clone()).collect::<Vec<_>>(), [vec![CraftApp::VectorCraft], vec![CraftApp::PhotoCraft]]);
+            assert!(per_app[0].batch_id.is_some() && per_app[0].batch_id == per_app[1].batch_id);
+            assert!(per_app.iter().all(|t| t.state == TaskState::Queued && t.model.as_deref() == Some("sonnet") && t.max_turns == Some(12)));
+            assert_eq!(per_app[0].permission_source.as_deref(), Some("global"));
+            let single = enqueue(
+                c,
+                &TaskSpec {
+                    permission: Some(PermissionMode::Dangerous),
+                    ..spec(RunMode::Single, &[CraftApp::VectorCraft, CraftApp::PhotoCraft], AgentKind::Codex)
+                },
+                &config,
+            )
+            .unwrap();
+            assert_eq!(single.len(), 1);
+            assert_eq!((single[0].permission, single[0].permission_source.as_deref()), (PermissionMode::Dangerous, Some("explicit")));
+            assert_eq!(single[0].batch_id, None);
+            assert!(
+                enqueue(c, &TaskSpec { prompt: " ".into(), ..spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Codex) }, &config).is_err()
+            );
+            assert!(enqueue(c, &spec(RunMode::Single, &[], AgentKind::Codex), &config).is_err());
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn task(id: &str, agent: AgentKind, apps: &[CraftApp], created_at: i64) -> Task {
+        Task {
+            id: id.into(),
+            batch_id: None,
+            kind: TaskKind::Agent,
+            mode: None,
+            apps: apps.to_vec(),
+            agent: Some(agent),
+            permission: PermissionMode::Standard,
+            permission_source: None,
+            prompt: String::new(),
+            state: TaskState::Queued,
+            session_id: None,
+            workdir: None,
+            parent_task_id: None,
+            created_at,
+            started_at: None,
+            finished_at: None,
+            final_text: None,
+            error: None,
+            usage: None,
+            model: None,
+            max_turns: None,
+        }
+    }
+
+    use AgentKind::{Claude, Codex};
+    use CraftApp::{PhotoCraft, VectorCraft};
+
+    const LIMITS: Limits = Limits { global: 3, per_app: 1, claude: 2, codex: 2 };
+
+    #[test]
+    fn one_task_per_app() {
+        let a = task("a", Claude, &[VectorCraft], 1);
+        let b = task("b", Codex, &[VectorCraft], 2);
+        let c = task("c", Codex, &[PhotoCraft], 3);
+        assert_eq!(pick(&[&a, &b, &c], &[], LIMITS, &|_| false), ["a", "c"], "b waits for VectorCraft");
+        assert_eq!(pick(&[&b, &c], &[&a], LIMITS, &|_| false), ["c"]);
+        // Oldest first, whatever the order given.
+        assert_eq!(pick(&[&c, &b], &[], LIMITS, &|_| false), ["b", "c"]);
+        // A task with two apps needs both free.
+        let both = task("d", Claude, &[VectorCraft, PhotoCraft], 0);
+        assert_eq!(pick(&[&both], &[&c], LIMITS, &|_| false), Vec::<String>::new());
+    }
+
+    #[test]
+    fn global_and_per_agent() {
+        let apps = [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::LightCraft, CraftApp::DesignCraft];
+        let tasks: Vec<Task> = apps.iter().enumerate().map(|(i, app)| task(&format!("t{i}"), Claude, &[*app], i as i64)).collect();
+        let refs: Vec<&Task> = tasks.iter().collect();
+        assert_eq!(pick(&refs, &[], LIMITS, &|_| false), ["t0", "t1"], "two Claude at most");
+        assert_eq!(pick(&refs, &[], Limits { claude: 9, ..LIMITS }, &|_| false), ["t0", "t1", "t2"], "three in all");
+        let running = task("r", Codex, &[CraftApp::FilmCraft], 0);
+        assert_eq!(pick(&refs, &[&running], Limits { claude: 9, ..LIMITS }, &|_| false), ["t0", "t1"]);
+    }
+
+    #[test]
+    fn a_limited_agent_waits_and_the_other_goes_on() {
+        let a = task("a", Claude, &[VectorCraft], 1);
+        let b = task("b", Codex, &[PhotoCraft], 2);
+        assert_eq!(pick(&[&a, &b], &[], LIMITS, &|agent| agent == Claude), ["b"]);
+    }
+
+    #[test]
+    fn the_instructions() {
+        let mut t = task("abc123", Claude, &[VectorCraft, PhotoCraft], 0);
+        t.permission = PermissionMode::Dangerous;
+        let text = instructions(&t, Path::new("/Users/ana/Orkestar"));
+        assert!(text.contains("aplikacijama (VectorCraft, PhotoCraft) preko alata MCP servera\n`orkestar`"), "{text}");
+        assert!(text.contains("`apps_list`, pa `app_commands`"));
+        assert!(text.contains("`app_screenshot`"));
+        assert!(text.contains("Ne gasi aplikacije i ne zatvaraj dokumente bez čuvanja"));
+        assert!(text.contains("`/Users/ana/Orkestar/zadaci/abc123`"));
+        assert!(text.contains("`/Users/ana/Orkestar/razmena`"));
+        assert!(text.contains("Dangerously skip permissions (dangerous)"));
+        assert!(text.contains("kratak sažetak"));
+        assert!(!text.contains('{'), "every placeholder filled: {text}");
+    }
+}

@@ -18,6 +18,8 @@ use orkestar_testkit::make_fake_app_bundle;
 use serde_json::{Value, json};
 
 fn new_task(s: &Sandbox, apps: &[CraftApp], permission: PermissionMode) -> String {
+    // The daemon first: one starting later would take the running task for an interrupted one.
+    s.ok(&["daemon"]);
     let db = Db::open(s.home().join("orkestar.db")).unwrap();
     db.with(|c| {
         let t = insert_task(
@@ -35,6 +37,8 @@ fn new_task(s: &Sandbox, apps: &[CraftApp], permission: PermissionMode) -> Strin
                 parent_task_id: None,
             },
         )?;
+        // Its agent "runs": the queue leaves it alone.
+        orkestar_core::repo::set_task_state(c, &t.id, orkestar_proto::TaskState::Running)?;
         Ok(t.id)
     })
     .unwrap()

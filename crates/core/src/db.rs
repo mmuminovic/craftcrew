@@ -18,7 +18,11 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Schema changes, numbered from 1 and applied in order. One that has shipped is never edited:
 /// a change is a new migration.
-const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("migrations/001_initial.sql")), (2, include_str!("migrations/002_releases.sql"))];
+const MIGRATIONS: &[(u32, &str)] = &[
+    (1, include_str!("migrations/001_initial.sql")),
+    (2, include_str!("migrations/002_releases.sql")),
+    (3, include_str!("migrations/003_task_options.sql")),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {

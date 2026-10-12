@@ -58,6 +58,10 @@ pub struct Task {
     pub final_text: Option<String>,
     pub error: Option<String>,
     pub usage: Option<Value>,
+    /// The model asked for; `None`: the CLI's own.
+    pub model: Option<String>,
+    /// Most turns; `None`: the config's `max_turns`.
+    pub max_turns: Option<u32>,
 }
 
 /// How a task ended.
@@ -79,7 +83,7 @@ pub struct TaskFilter {
 }
 
 const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
-                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json";
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -102,6 +106,8 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         final_text: row.get("final_text")?,
         error: row.get("error")?,
         usage: json_opt(row, "usage_json")?,
+        model: row.get("model")?,
+        max_turns: row.get("max_turns")?,
     })
 }
 
@@ -194,6 +200,20 @@ pub fn set_task_state(conn: &Connection, id: &str, state: TaskState) -> Result<(
              WHERE id = ?1",
         )?
         .execute(params![id, state.as_str(), state == TaskState::Running, state.is_terminal(), now_ms()])?;
+    found(changed, id)
+}
+
+/// The model and the most turns an agent task asked for.
+pub fn set_task_options(conn: &Connection, id: &str, model: Option<&str>, max_turns: Option<u32>) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET model = ?2, max_turns = ?3 WHERE id = ?1")?.execute(params![id, model, max_turns])?;
+    found(changed, id)
+}
+
+/// Back in the queue: started anew by the runner, resuming its session if it has one.
+pub fn requeue_task(conn: &Connection, id: &str) -> Result<(), DbError> {
+    let changed = conn
+        .prepare_cached("UPDATE tasks SET state = ?2, finished_at = NULL, error = NULL WHERE id = ?1")?
+        .execute(params![id, TaskState::Queued.as_str()])?;
     found(changed, id)
 }
 

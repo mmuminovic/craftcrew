@@ -106,7 +106,33 @@ impl std::fmt::Debug for AgentRun {
     }
 }
 
+/// Cancels a run from another thread (the one reading its events keeps the [`AgentRun`]).
+#[derive(Debug, Clone)]
+pub struct Canceller {
+    agent: AgentKind,
+    pid: u32,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Canceller {
+    pub fn cancel(&self) {
+        self.cancel_with(CancelTimings::default());
+    }
+
+    pub fn cancel_with(&self, timings: CancelTimings) {
+        if self.cancelled.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        log::info!("{}: prekid (grupa {})", agent_name(self.agent), self.pid);
+        stop_group(self.pid, timings);
+    }
+}
+
 impl AgentRun {
+    pub fn canceller(&self) -> Canceller {
+        Canceller { agent: self.agent, pid: self.pid, cancelled: Arc::clone(&self.cancelled) }
+    }
+
     /// The agent's pid, which is also its process group.
     pub fn pid(&self) -> u32 {
         self.pid
@@ -119,11 +145,7 @@ impl AgentRun {
     }
 
     pub fn cancel_with(&self, timings: CancelTimings) {
-        if self.cancelled.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        log::info!("{}: prekid (grupa {})", agent_name(self.agent), self.pid);
-        stop_group(self.pid, timings);
+        self.canceller().cancel_with(timings);
     }
 
     /// Wait for the run to end. Read [`Self::events`] first (or from another thread): they are

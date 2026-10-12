@@ -16,6 +16,7 @@ mod hub;
 mod install;
 mod methods;
 mod official;
+mod runner;
 mod updates;
 
 use std::collections::{BTreeMap, HashMap};
@@ -118,6 +119,8 @@ pub struct Daemon {
     pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
     /// Wakes calls waiting for an approval when one is decided.
     approvals: (Mutex<()>, std::sync::Condvar),
+    /// The task queue.
+    runner: runner::Runner,
     /// One official MCP server (`<app>-cli mcp`) per app, shared by its tasks.
     official: Mutex<official::Servers>,
     methods: Vec<String>,
@@ -155,7 +158,7 @@ impl Registry {
 }
 
 struct Service {
-    daemon: Daemon,
+    daemon: Arc<Daemon>,
     registry: Registry,
 }
 
@@ -200,12 +203,22 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         clients: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),
+        runner: runner::Runner::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
     methods::reapply_always_on(&daemon);
+    // Tasks the daemon went down under; then the queue.
+    runner::recover(&daemon);
+    let daemon = Arc::new(daemon);
+    let scheduler = runner::spawn_scheduler(Arc::clone(&daemon));
     log::info!("daemon pokrenut: pid {}, verzija {VERSION}, socket {}", std::process::id(), socket.display());
-    server.run(Service { daemon, registry })?;
+    let served = server.run(Service { daemon: Arc::clone(&daemon), registry });
+    daemon.runner.wake();
+    if let Some(s) = scheduler {
+        let _ = s.join();
+    }
+    served?;
 
     if std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
         let _ = std::fs::remove_file(&socket);

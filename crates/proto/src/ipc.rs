@@ -101,6 +101,25 @@ pub struct TaskSummary {
     pub finished_at: Option<i64>,
 }
 
+/// A task in full (`tasks.get`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskInfo {
+    #[serde(flatten)]
+    pub summary: TaskSummary,
+    pub batch_id: Option<String>,
+    pub prompt: String,
+    pub permission_source: Option<String>,
+    /// The agent's session, for resuming.
+    pub session_id: Option<String>,
+    /// `~/Orkestar/zadaci/<id>/`.
+    pub workdir: String,
+    pub final_text: Option<String>,
+    pub error: Option<String>,
+    pub usage: Option<Value>,
+    pub model: Option<String>,
+    pub max_turns: Option<u32>,
+}
+
 /// One official app on this Mac (`apps.list`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppStatus {

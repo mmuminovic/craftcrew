@@ -4,10 +4,10 @@ id: bdbbcd69-ba4d-44fb-b674-669aa2707f80
 slug: red-zadataka-i-pokretanje-agenata
 title: Red zadataka i pokretanje agenata
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 6247ce11cd24de3dead88e240f6cafa2ff783743
+git_base: 6247ce11cd24de3dead88e240f6cafa2ff783743
 acceptance:
   - >-
     Sa `fake-agent` i `fake-craft`: poštuju se `global`, `per_app = 1` i limiti
