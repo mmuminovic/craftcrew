@@ -1,0 +1,127 @@
+{
+  "_doc": "Expected results of orkestar_agents::limits::detect_limit_at for every file here, at now_ms with local_tz as the Mac's zone. resets_at_ms null: the text gives no reset time.",
+  "now_ms": 1791799200000,
+  "local_tz": "Europe/Belgrade",
+  "cases": [
+    {
+      "file": "claude-epoch.jsonl",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": 1791817200000
+    },
+    {
+      "file": "claude-session-limit.jsonl",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": 1791810000000
+    },
+    {
+      "file": "claude-session-limit-escaped.jsonl",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": 1791811800000
+    },
+    {
+      "file": "claude-weekly-limit.txt",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": 1792047600000
+    },
+    {
+      "file": "claude-5-hour-limit.txt",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": 1791810000000
+    },
+    {
+      "file": "claude-will-reset.txt",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": 1791846000000
+    },
+    {
+      "file": "claude-usage-limit-no-time.txt",
+      "agent": "claude",
+      "limited": true,
+      "resets_at_ms": null
+    },
+    {
+      "file": "codex-usage-limit.txt",
+      "agent": "codex",
+      "limited": true,
+      "resets_at_ms": 1791983100000
+    },
+    {
+      "file": "codex-usage-limit.jsonl",
+      "agent": "codex",
+      "limited": true,
+      "resets_at_ms": 1791987180000
+    },
+    {
+      "file": "codex-usage-limit-reached.json",
+      "agent": "codex",
+      "limited": true,
+      "resets_at_ms": 1791817200000
+    },
+    {
+      "file": "codex-rate-limit.txt",
+      "agent": "codex",
+      "limited": true,
+      "resets_at_ms": 1791800430000
+    },
+    {
+      "file": "codex-model-limit.txt",
+      "agent": "codex",
+      "limited": true,
+      "resets_at_ms": 1791810300000
+    },
+    {
+      "file": "claude-tool-error.jsonl",
+      "agent": "claude",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "claude-max-turns.jsonl",
+      "agent": "claude",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "claude-api-error.txt",
+      "agent": "claude",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "claude-approaching-limit.txt",
+      "agent": "claude",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "claude-subagent-nesting.txt",
+      "agent": "claude",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "codex-stream-error.txt",
+      "agent": "codex",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "codex-context-window.txt",
+      "agent": "codex",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "codex-tool-error.jsonl",
+      "agent": "codex",
+      "limited": false,
+      "resets_at_ms": null
+    }
+  ]
+}

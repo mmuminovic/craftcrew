@@ -10,6 +10,7 @@ description = "Orkestar's side of the agent CLIs (claude, codex): subscription-o
 workspace = true
 
 [dependencies]
+jiff = { workspace = true }
 orkestar-proto = { workspace = true }
 serde_json = { workspace = true }
 rustix = { workspace = true }

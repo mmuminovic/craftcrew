@@ -11,11 +11,15 @@
 //!   A `codex` binary always gets [`spawn::CODEX_FORCE_CHATGPT_ARGS`].
 //! - [`auth`] asks each CLI how it is signed in; [`auth::assert_subscription`] lets an agent
 //!   start only on the subscription.
+//! - [`limits`] recognizes a reached usage limit in an agent's output and remembers until when
+//!   the agent must wait ([`limits::LimitTracker`]).
 
 pub mod auth;
 pub mod env;
+pub mod limits;
 pub mod spawn;
 
 pub use auth::{assert_subscription, check_claude_auth, check_codex_auth};
 pub use env::build_agent_env;
+pub use limits::{LimitInfo, LimitTracker, detect_limit};
 pub use spawn::{AgentProcess, AgentStdin, CODEX_FORCE_CHATGPT_ARGS, SpawnError, SpawnOptions, spawn_agent_process};

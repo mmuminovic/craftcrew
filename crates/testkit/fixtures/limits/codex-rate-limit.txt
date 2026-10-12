@@ -1,0 +1,1 @@
+ERROR: exceeded retry limit, last status: 429 Too Many Requests; Rate limit reached for gpt-5.5-codex. Please try again in 20m 30s.

@@ -122,6 +122,8 @@ Ti → orkestar (prozor) / ork (terminal)
 - CLI: `clap` (derive). Greške: `thiserror`. Log: `log` + `env_logger`.
 - `serde`, `serde_json`; konfiguracija i recepti u **TOML** (`toml`, `toml_edit`).
 - Skladište: `rusqlite` (feature `bundled`). Paralelizam: `std::thread` + kanali (bez tokio).
+- Vreme: unix ms bez date crate-a; jedino čitanje vremena resetovanja limita pretplate
+  („resets 3pm (Europe/Belgrade)“) koristi `jiff` zbog baze vremenskih zona.
 - Procesi: `std::process::Command` + `process_group(0)`; gašenje grupe i `statvfs` preko
   `rustix` (sigurni API). `Info.plist` preko `plist`.
 - Mreža: kontrolni kanal preko `std::net::TcpStream` (samo loopback); GitHub izdanja i

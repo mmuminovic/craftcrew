@@ -1,0 +1,2 @@
+{"type": "item.completed", "item": {"id": "item_3", "type": "command_execution", "command": "cargo test", "aggregated_output": "error[E0425]: cannot find value `x` in this scope", "exit_code": 101, "status": "failed"}}
+{"type": "turn.completed", "usage": {"input_tokens": 1200, "output_tokens": 340}}

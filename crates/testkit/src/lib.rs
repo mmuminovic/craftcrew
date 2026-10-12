@@ -7,6 +7,8 @@
 //! - [`spawn_fake_craft`] starts a fake app on a free port and records every request.
 //! - [`make_fake_app_bundle`] makes a `<App>.app` whose executable is `fake-craft`.
 //! - [`fake_bin_dir`] makes a folder with `claude` and `codex` that are `fake-agent`, for `PATH`.
+//! - [`limit_fixtures_dir`] holds agent outputs with and without a usage limit
+//!   (`fixtures/limits/`, expected results in `cases.json`).
 //! - [`fixture_commands`] is an app's `engine.commands` (`fixtures/craft/<app>/commands.json`).
 
 mod bundle;
@@ -22,6 +24,12 @@ pub use bundle::{fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle
 pub use fake_craft::fixture_commands;
 pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
+
+/// `fixtures/limits/`: what `claude` / `codex` print when a usage limit is reached (and ordinary
+/// errors that are not one), with the expected `detect_limit` results in `cases.json`.
+pub fn limit_fixtures_dir() -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/limits"))
+}
 
 /// Ports for tests come from one counter, so no two calls in a test process get the same one.
 static NEXT_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);

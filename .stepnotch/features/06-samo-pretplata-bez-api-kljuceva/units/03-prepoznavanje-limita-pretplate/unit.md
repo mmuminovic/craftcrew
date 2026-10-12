@@ -4,10 +4,10 @@ id: 714ac331-dc34-49c8-aea7-454ce0cd98de
 slug: prepoznavanje-limita-pretplate
 title: Prepoznavanje limita pretplate
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: fa30c5ed06e0ee33a753f3765f3e0711a5f702be
+git_base: fa30c5ed06e0ee33a753f3765f3e0711a5f702be
 acceptance:
   - >-
     Fixture sa Claude porukom o dostignutom limitu daje `LimitReached` sa
