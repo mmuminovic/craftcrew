@@ -15,6 +15,8 @@ pub mod permission_select;
 pub mod prompt_bar;
 pub mod shell;
 pub mod state;
+pub mod task_detail;
+pub mod tasks_screen;
 pub mod theme;
 pub mod thumbs;
 
@@ -60,6 +62,11 @@ pub struct OrkestarApp {
     images: Vec<(String, egui::ColorImage)>,
     /// `ui.prompt {send: true}`: send the prompt bar in this frame.
     prompt_send: bool,
+    pub markdown: egui_commonmark::CommonMarkCache,
+    /// The task whose detail was last asked for.
+    loaded_task: Option<String>,
+    /// What shows files in Finder: `open`, or `ORKESTAR_OPEN` / [`Self::with_opener`].
+    opener: std::path::PathBuf,
 }
 
 impl OrkestarApp {
@@ -77,6 +84,9 @@ impl OrkestarApp {
             thumbs: Thumbnails::default(),
             images: Vec::new(),
             prompt_send: false,
+            markdown: egui_commonmark::CommonMarkCache::default(),
+            loaded_task: None,
+            opener: std::env::var_os("ORKESTAR_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
         }
     }
 
@@ -85,6 +95,12 @@ impl OrkestarApp {
         let mut app = Self::new(demo::state());
         app.images = demo::images();
         app
+    }
+
+    /// Show files with `tool` instead of `open` (tests).
+    pub fn with_opener(mut self, tool: impl Into<std::path::PathBuf>) -> Self {
+        self.opener = tool.into();
+        self
     }
 
     pub fn with_link(mut self, link: DaemonLink) -> Self {
@@ -109,6 +125,23 @@ impl OrkestarApp {
     pub fn logic(&mut self, ctx: &egui::Context) {
         if let Some(link) = &self.link {
             for event in link.drain() {
+                match &event {
+                    // (Again) connected: the open task is loaded anew.
+                    LinkEvent::Connected(_) => self.loaded_task = None,
+                    // The open task changed state: a push has only its summary. Finished: its
+                    // final text, error and session; otherwise the approvals may have been
+                    // answered elsewhere (`ork approve`, a timeout).
+                    LinkEvent::Push(orkestar_proto::ipc::Push::Task(t)) => {
+                        if let Some(d) = self.state.detail.as_ref().filter(|d| d.id() == t.id && d.info.summary.state != t.state) {
+                            if t.state.is_terminal() {
+                                link.load_task(d.id());
+                            } else {
+                                link.load_approvals(d.id());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
                 self.state.apply(event);
             }
         }
@@ -127,7 +160,8 @@ impl OrkestarApp {
             self.thumbs.insert(&ctx, &key, image);
         }
         self.collect_screenshots(&ctx);
-        let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs);
+        self.load_open_task();
+        let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs, &mut self.markdown);
         if std::mem::take(&mut self.prompt_send) {
             prompt_bar::submit(&mut self.state, &mut actions);
         }
@@ -145,6 +179,28 @@ impl OrkestarApp {
                         self.state.apply(LinkEvent::Sent(Err(why.into())));
                     }
                 },
+                Action::Decide(id, decision) => match &self.link {
+                    Some(link) => link.call("approvals.decide", json!({"id": id, "decision": decision}), move |r| {
+                        Some(LinkEvent::Decided { id, result: r.map(|_| ()) })
+                    }),
+                    None => self.state.apply(LinkEvent::Decided { id, result: Err(self.offline()) }),
+                },
+                Action::Continue(id, prompt) => match &self.link {
+                    Some(link) => link.call("tasks.continue", json!({"id": id, "prompt": prompt}), |r| {
+                        Some(LinkEvent::Continued(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                    }),
+                    None => self.state.apply(LinkEvent::Continued(Err(self.offline()))),
+                },
+                Action::Cancel(id) => match &self.link {
+                    Some(link) => {
+                        let task_id = id.clone();
+                        // The new state comes as a push.
+                        link.call("tasks.cancel", json!({"id": id}), move |r| r.err().map(|error| LinkEvent::TaskError { task_id, error }));
+                    }
+                    None => self.state.apply(LinkEvent::TaskError { task_id: id, error: self.offline() }),
+                },
+                Action::Reveal(path) => open_in_finder(&self.opener, &["-R", &path], &mut self.state),
+                Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::SetConfig(key, value) => {
                     if let Some(link) = &self.link {
                         link.request("config.set", json!({"key": key, "value": value}));
@@ -165,6 +221,36 @@ impl OrkestarApp {
             }
         }
         self.issue_screenshots(&ctx);
+    }
+
+    /// Why nothing reaches a daemon.
+    fn offline(&self) -> String {
+        if self.state.connection == Connection::Demo { "primer stanja: ništa se ne pokreće".into() } else { "daemon nije povezan".into() }
+    }
+
+    /// The open task changed (or the link came back): ask for it in full, once.
+    fn load_open_task(&mut self) {
+        if self.state.open_task == self.loaded_task {
+            return;
+        }
+        // Another task: nothing of the last one stays; the same one again (reconnected) is
+        // shown until it is loaded anew.
+        if self.state.detail.as_ref().map(|d| d.id()) != self.state.open_task.as_deref() {
+            self.state.detail = None;
+            self.state.zoom = None;
+        }
+        let Some(id) = self.state.open_task.clone() else {
+            self.loaded_task = None;
+            return;
+        };
+        match &self.link {
+            Some(link) if self.state.connection.is_connected() => link.load_task(&id),
+            // Asked for once connected.
+            Some(_) => return,
+            None if self.state.connection == Connection::Demo => self.state.detail = demo::detail(&id),
+            None => {}
+        }
+        self.loaded_task = Some(id);
     }
 
     fn drain_control(&mut self, ctx: &egui::Context) {
@@ -235,5 +321,12 @@ impl OrkestarApp {
             let _ = p.reply.send(json!({"ok": false, "error": "no frame was presented (screen locked, window minimized or fully covered)"}));
             false
         });
+    }
+}
+
+/// `tool` (`open`) with `args`; a failure goes to the status line.
+fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
+    if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
+        state.notice = Some(format!("{}: {e}", tool.display()));
     }
 }

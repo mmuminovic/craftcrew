@@ -101,6 +101,16 @@ pub struct TaskSummary {
     pub finished_at: Option<i64>,
 }
 
+/// One stored event of a task (`tasks.events`), oldest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskEvent {
+    /// Grows with every event: `after` this one gives the next ones.
+    pub id: i64,
+    /// When it happened (unix ms).
+    pub ts: i64,
+    pub event: AgentEvent,
+}
+
 /// A task in full (`tasks.get`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskInfo {

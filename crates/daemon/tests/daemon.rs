@@ -99,6 +99,7 @@ fn hello_status_and_permissions() {
             "tasks.cancel_all",
             "tasks.continue",
             "tasks.enqueue",
+            "tasks.events",
             "tasks.get",
             "tasks.list",
             "tasks.resume",

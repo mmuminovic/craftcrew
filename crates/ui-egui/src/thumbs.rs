@@ -32,6 +32,19 @@ impl Default for Thumbnails {
 impl Thumbnails {
     /// The thumbnail of `path`, once loaded; the first ask starts loading it.
     pub fn get(&mut self, ctx: &egui::Context, path: &str) -> Option<&TextureHandle> {
+        self.get_sized(ctx, path, MAX_WIDTH)
+    }
+
+    /// `path` at most `max_width` wide (a screenshot shown large), loaded as [`Self::get`] does.
+    pub fn get_sized(&mut self, ctx: &egui::Context, path: &str, max_width: usize) -> Option<&TextureHandle> {
+        let key = if max_width == MAX_WIDTH { path.to_owned() } else { format!("{max_width}|{path}") };
+        // An image made in memory (no file) has only its one size.
+        if key != path && matches!(self.entries.get(path), Some(Entry::Ready(_))) && !Path::new(path).is_file() {
+            return match self.entries.get(path) {
+                Some(Entry::Ready(texture)) => Some(texture),
+                _ => None,
+            };
+        }
         while let Ok((key, image)) = self.rx.try_recv() {
             let entry = match image {
                 Ok(image) => Entry::Ready(ctx.load_texture(format!("thumb:{key}"), image, TextureOptions::LINEAR)),
@@ -42,16 +55,16 @@ impl Thumbnails {
             };
             self.entries.insert(key, entry);
         }
-        if !self.entries.contains_key(path) {
-            self.entries.insert(path.to_owned(), Entry::Loading);
-            let (tx, ctx, key) = (self.tx.clone(), ctx.clone(), path.to_owned());
+        if !self.entries.contains_key(&key) {
+            self.entries.insert(key.clone(), Entry::Loading);
+            let (tx, ctx, key, file) = (self.tx.clone(), ctx.clone(), key.clone(), path.to_owned());
             std::thread::spawn(move || {
-                let image = load(Path::new(&key));
+                let image = load(Path::new(&file), max_width);
                 let _ = tx.send((key, image));
                 ctx.request_repaint();
             });
         }
-        match self.entries.get(path) {
+        match self.entries.get(&key) {
             Some(Entry::Ready(texture)) => Some(texture),
             _ => None,
         }
@@ -67,6 +80,11 @@ impl Thumbnails {
         matches!(self.entries.get(path), Some(Entry::Failed))
     }
 
+    /// Whether `path` could not be read at `max_width`.
+    pub fn failed_sized(&self, path: &str, max_width: usize) -> bool {
+        if max_width == MAX_WIDTH { self.failed(path) } else { matches!(self.entries.get(&format!("{max_width}|{path}")), Some(Entry::Failed)) }
+    }
+
     /// An image made in memory, under `key` (the demo's screenshots).
     pub fn insert(&mut self, ctx: &egui::Context, key: &str, image: ColorImage) {
         let texture = ctx.load_texture(format!("thumb:{key}"), image, TextureOptions::LINEAR);
@@ -74,11 +92,11 @@ impl Thumbnails {
     }
 }
 
-/// A PNG file as a thumbnail at most [`MAX_WIDTH`] wide.
-pub fn load(path: &Path) -> Result<ColorImage, String> {
+/// A PNG file at most `max_width` wide.
+pub fn load(path: &Path, max_width: usize) -> Result<ColorImage, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let image = decode_png(std::io::BufReader::new(file))?;
-    Ok(shrink(&image, MAX_WIDTH))
+    Ok(shrink(&image, max_width))
 }
 
 /// Any 8- or 16-bit PNG (gray, gray + alpha, RGB, RGBA, palette) as RGBA.

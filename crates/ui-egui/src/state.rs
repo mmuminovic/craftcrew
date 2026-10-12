@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use orkestar_proto::ipc::{AgentStatus, AppStarted, AppStatus, AppUpdate, DoctorReport, HelloReply, InstallPlan, Push, TaskSummary};
+use orkestar_proto::ipc::{AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, DoctorReport, HelloReply, InstallPlan, Push, TaskSummary};
 use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
 use serde_json::{Value, json};
+
+use crate::task_detail::TaskDetail;
 
 /// Lines of a task's stream the window keeps.
 pub const STREAM_LINES: usize = 40;
@@ -144,6 +146,25 @@ pub enum LinkEvent {
     Config(Defaults),
     /// The daemon's answer to the prompt bar's `tasks.enqueue`.
     Sent(Result<Vec<TaskSummary>, String>),
+    /// The open task, loaded (`tasks.get`, `tasks.events`, `approvals.list`).
+    TaskLoaded(Box<TaskDetail>),
+    /// The approvals still waiting for a task.
+    Approvals {
+        task_id: String,
+        list: Vec<ApprovalInfo>,
+    },
+    /// The answer to `approvals.decide`.
+    Decided {
+        id: i64,
+        result: Result<(), String>,
+    },
+    /// The answer to `tasks.continue`: the new task going on with the same session.
+    Continued(Result<TaskSummary, String>),
+    /// Something asked for a task failed (`tasks.cancel`, loading it).
+    TaskError {
+        task_id: String,
+        error: String,
+    },
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -334,6 +355,10 @@ pub struct UiState {
     pub prompt: PromptState,
     /// The task the window was asked to show (after sending a prompt).
     pub open_task: Option<String>,
+    /// The open task, once loaded.
+    pub detail: Option<TaskDetail>,
+    /// The screenshot shown large (Tasks screen).
+    pub zoom: Option<String>,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -369,10 +394,18 @@ impl UiState {
                 self.seed_prompt_apps();
             }
             LinkEvent::Tasks(tasks) => self.tasks = tasks,
-            LinkEvent::Push(Push::Task(task)) => match self.tasks.iter_mut().find(|t| t.id == task.id) {
-                Some(t) => *t = task,
-                None => self.tasks.insert(0, task),
-            },
+            LinkEvent::Push(Push::Task(task)) => {
+                if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task.id) {
+                    if d.info.summary.state != task.state {
+                        d.rescan();
+                    }
+                    d.info.summary = task.clone();
+                }
+                match self.tasks.iter_mut().find(|t| t.id == task.id) {
+                    Some(t) => *t = task,
+                    None => self.tasks.insert(0, task),
+                }
+            }
             LinkEvent::Push(Push::App(app)) => match self.apps.iter_mut().find(|a| a.app == app.app) {
                 Some(a) => *a = app,
                 None => self.apps.push(app),
@@ -380,6 +413,9 @@ impl UiState {
             LinkEvent::Push(Push::Event { task_id, event }) => {
                 if let AgentEvent::Screenshot { app, path } = &event {
                     self.shots.insert(*app, path.clone());
+                }
+                if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
+                    d.push_event(event.clone());
                 }
                 let lines = stream_lines(&event);
                 if !lines.is_empty() {
@@ -391,7 +427,51 @@ impl UiState {
                 }
             }
             // Shown by the screens that come later.
-            LinkEvent::Push(Push::Approval(_)) => {}
+            LinkEvent::Push(Push::Approval(a)) => {
+                if let Some(d) = self.detail.as_mut().filter(|d| d.id() == a.task_id) {
+                    d.push_approval(a);
+                }
+            }
+            LinkEvent::TaskLoaded(detail) => {
+                if self.open_task.as_deref() == Some(detail.id()) {
+                    let mut detail = *detail;
+                    // Loaded again (finished, reconnected): what was being typed stays.
+                    if let Some(old) = self.detail.take().filter(|d| d.id() == detail.id()) {
+                        detail.continue_text = old.continue_text;
+                    }
+                    self.detail = Some(detail);
+                }
+            }
+            LinkEvent::Approvals { task_id, list } => {
+                if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
+                    d.approvals = list;
+                }
+            }
+            LinkEvent::Decided { id, result } => {
+                if let Some(d) = self.detail.as_mut() {
+                    match result {
+                        Ok(()) => d.approvals.retain(|a| a.id != id),
+                        Err(e) => d.message = Some((false, e)),
+                    }
+                }
+            }
+            LinkEvent::Continued(result) => match result {
+                Ok(child) => {
+                    self.open_task = Some(child.id.clone());
+                    if !self.tasks.iter().any(|t| t.id == child.id) {
+                        self.tasks.insert(0, child);
+                    }
+                }
+                Err(e) => {
+                    if let Some(d) = self.detail.as_mut() {
+                        d.message = Some((false, e));
+                    }
+                }
+            },
+            LinkEvent::TaskError { task_id, error } => match self.detail.as_mut().filter(|d| d.id() == task_id) {
+                Some(d) => d.message = Some((false, error)),
+                None => self.notice = Some(error),
+            },
             LinkEvent::Failed { method, error } => self.notice = Some(format!("{method}: {error}")),
             LinkEvent::Shot { app, path } => {
                 self.shots.entry(app).or_insert(path);

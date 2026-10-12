@@ -131,6 +131,15 @@ struct ListParams {
 }
 
 #[derive(Deserialize)]
+struct EventsParams {
+    id: String,
+    /// Only the events after this id (0: all).
+    #[serde(default)]
+    after: i64,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
 struct ContinueParams {
     id: String,
     prompt: String,
@@ -329,6 +338,17 @@ pub fn builtin() -> Registry {
             .map(crate::runner::summary)
             .collect();
         to_value(shown)
+    });
+    r.add("tasks.events", |d, _, p| {
+        let EventsParams { id, after, limit } = params("tasks.events", p)?;
+        let id = crate::runner::resolve(d, &id)?;
+        let events = d.db.with(|c| orkestar_core::repo::list_events(c, &id, after, limit)).map_err(|e| e.to_string())?;
+        // An event this version cannot read (written by a newer one) is left out.
+        let events: Vec<orkestar_proto::ipc::TaskEvent> = events
+            .into_iter()
+            .filter_map(|e| Some(orkestar_proto::ipc::TaskEvent { id: e.id, ts: e.ts, event: serde_json::from_value(e.payload).ok()? }))
+            .collect();
+        to_value(events)
     });
     r.add("tasks.cancel", |d, _, p| {
         let TaskParams { id } = params("tasks.cancel", p)?;

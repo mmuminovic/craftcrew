@@ -5,10 +5,14 @@
 use std::collections::VecDeque;
 
 use egui::{Color32, ColorImage};
-use orkestar_proto::ipc::{AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ChannelState, Release, TaskSummary, UpdateState};
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
+use orkestar_proto::ipc::{
+    AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ApprovalInfo, ChannelState, Release, TaskInfo, TaskSummary, UpdateState,
+};
+use orkestar_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
+use serde_json::json;
 
 use crate::state::{Connection, StreamLine, UiState};
+use crate::task_detail::{FileEntry, TaskDetail};
 
 /// The demo's screenshots, as [`UiState::shots`] names them.
 pub const VECTORCRAFT_SHOT: &str = "demo:vectorcraft.png";
@@ -64,7 +68,12 @@ fn agent(agent: AgentKind, method: &str) -> AgentStatus {
     }
 }
 
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+}
+
 fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, title: &str) -> TaskSummary {
+    let started = now() - 134_000;
     TaskSummary {
         id: id.to_owned(),
         kind: TaskKind::Agent,
@@ -73,8 +82,8 @@ fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, t
         agent: Some(agent),
         permission,
         title: title.to_owned(),
-        created_at: 0,
-        started_at: Some(0),
+        created_at: started,
+        started_at: Some(started),
         finished_at: None,
     }
 }
@@ -106,7 +115,17 @@ pub fn state() -> UiState {
     s.tasks = vec![
         task("dmo001", VectorCraft, AgentKind::Claude, PermissionMode::Standard, "Logo za Sarajevo Jazz"),
         task("dmo002", PhotoCraft, AgentKind::Codex, PermissionMode::Dangerous, "Kontrast i svetla bine"),
+        TaskSummary {
+            state: TaskState::Done,
+            apps: vec![VectorCraft, PhotoCraft],
+            finished_at: Some(now() - 600_000),
+            started_at: Some(now() - 731_000),
+            ..task("dmo000", VectorCraft, AgentKind::Claude, PermissionMode::Standard, POSTER)
+        },
     ];
+    if let Some(t) = s.tasks.first_mut() {
+        t.state = TaskState::WaitingApproval;
+    }
     s.streams.insert(
         "dmo001".into(),
         stream(&[
@@ -134,6 +153,101 @@ zajedno i izvezi PNG."
     s.shots.insert(VectorCraft, VECTORCRAFT_SHOT.into());
     s.shots.insert(PhotoCraft, PHOTOCRAFT_SHOT.into());
     s
+}
+
+const POSTER: &str = "Poster „Sarajevo Jazz“: logo u VectorCraft-u, fotografija u PhotoCraft-u, PNG";
+
+fn tool(app: &str, command: &str) -> AgentEvent {
+    AgentEvent::ToolCall { name: "app_execute".into(), input: json!({"app": app, "command": command}) }
+}
+
+fn say(text: &str) -> AgentEvent {
+    AgentEvent::Text { text: text.into() }
+}
+
+/// The demo's tasks in full (Tasks screen).
+pub fn detail(id: &str) -> Option<TaskDetail> {
+    let state = state();
+    let summary = state.tasks.iter().find(|t| t.id == id)?.clone();
+    let workdir = format!("~/Orkestar/zadaci/{id}");
+    let mut info = TaskInfo {
+        summary,
+        batch_id: None,
+        prompt: String::new(),
+        permission_source: Some("explicit".into()),
+        session_id: Some("0199d1a2-demo".into()),
+        workdir: workdir.clone(),
+        final_text: None,
+        error: None,
+        usage: None,
+        model: None,
+        max_turns: None,
+        parent: None,
+    };
+    let (events, approvals, shots, files) = match id {
+        "dmo000" => {
+            info.prompt = POSTER.into();
+            info.final_text = Some(
+                "## Poster je gotov\n\nNapravio sam **logo** u VectorCraft-u i obradio fotografiju u PhotoCraft-u, pa ih složio zajedno.\n\n\
+                 - `logo.svg` — logo, vektorski\n- `poster.png` — poster 1080×1350\n\nSledeće: možeš da tražiš drugu boju slova sa **Nastavi**."
+                    .into(),
+            );
+            let events = vec![
+                say("Pravim logo u VectorCraft-u i obrađujem fotografiju u PhotoCraft-u, pa ih spajam."),
+                tool("vectorcraft", "file.new"),
+                tool("vectorcraft", "shape.ellipse"),
+                AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
+                say("Logo izgleda dobro. Izvozim ga kao SVG."),
+                tool("vectorcraft", "file.export.svg"),
+                AgentEvent::ToolCall { name: "app_call".into(), input: json!({"app": "photocraft", "method": "document.inspect"}) },
+                tool("photocraft", "image.levels"),
+                say("Podesio sam nivoe. Sad postavljam logo preko fotografije."),
+                tool("photocraft", "file.place"),
+                AgentEvent::Screenshot { app: CraftApp::PhotoCraft, path: PHOTOCRAFT_SHOT.into() },
+                tool("photocraft", "file.export.png"),
+            ];
+            let files = [("logo.svg", 18_204), ("poster.png", 2_412_550)]
+                .iter()
+                .map(|(name, size)| FileEntry { name: (*name).into(), path: format!("{workdir}/{name}"), size: *size, dir: false })
+                .collect();
+            (events, Vec::new(), vec![VECTORCRAFT_SHOT.to_owned(), PHOTOCRAFT_SHOT.to_owned()], files)
+        }
+        "dmo001" => {
+            info.prompt = "Logo za Sarajevo Jazz: krug i dva reda slova, pa zatvori stari nacrt.".into();
+            let events = vec![
+                AgentEvent::ToolCall { name: "app_commands".into(), input: json!({"app": "vectorcraft"}) },
+                tool("vectorcraft", "shape.rectangle"),
+                AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
+                say("Logo je spreman, sad podešavam tipografiju."),
+                AgentEvent::ApprovalNeeded { request_id: "7".into(), app: CraftApp::VectorCraft, action: "file.close".into() },
+            ];
+            let approval = ApprovalInfo {
+                id: 7,
+                task_id: id.into(),
+                app: CraftApp::VectorCraft,
+                action: "file.close".into(),
+                params: json!({"document": "stari-nacrt.svg", "discard": true}),
+                reason: Some("Zatvara dokument „stari-nacrt.svg“ bez čuvanja izmena.".into()),
+                created_at: now(),
+                decision: None,
+                decided_at: None,
+            };
+            (events, vec![approval], vec![VECTORCRAFT_SHOT.to_owned()], Vec::new())
+        }
+        _ => {
+            info.prompt = "Podigni kontrast i istakni svetla bine.".into();
+            let events = vec![
+                AgentEvent::ToolCall { name: "app_call".into(), input: json!({"app": "photocraft", "method": "auth"}) },
+                AgentEvent::ToolCall { name: "app_call".into(), input: json!({"app": "photocraft", "method": "document.inspect"}) },
+                say("Podižem kontrast i ističem bine svetla."),
+            ];
+            (events, Vec::new(), vec![PHOTOCRAFT_SHOT.to_owned()], Vec::new())
+        }
+    };
+    let mut d = TaskDetail::new(info, events, approvals);
+    d.shots = shots;
+    d.files = files;
+    Some(d)
 }
 
 const W: usize = 640;

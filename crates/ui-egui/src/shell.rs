@@ -3,7 +3,8 @@
 //! The panels' own separator lines (`widgets.noninteractive.bg_stroke`) border them.
 
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
-use orkestar_proto::{CraftApp, PermissionMode};
+use egui_commonmark::CommonMarkCache;
+use orkestar_proto::{ApprovalDecision, CraftApp, PermissionMode};
 
 use crate::state::{AppOp, BadgeState, Connection, Screen, UiState};
 use crate::theme::{RADIUS, TOKENS};
@@ -25,10 +26,20 @@ pub enum Action {
     Run(serde_json::Value),
     /// `config.set key value` (e.g. „Ne pitaj ponovo“ → `confirm_dangerous = false`).
     SetConfig(String, String),
+    /// `approvals.decide`.
+    Decide(i64, ApprovalDecision),
+    /// `tasks.continue {id, prompt}`.
+    Continue(String, String),
+    /// `tasks.cancel {id}`.
+    Cancel(String),
+    /// Show a file in Finder (`open -R`).
+    Reveal(String),
+    /// Open a folder in Finder (`open`).
+    OpenFolder(String),
 }
 
 /// Draw the frame and the current screen.
-pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) -> Vec<Action> {
+pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache) -> Vec<Action> {
     let mut actions = Vec::new();
     egui::Panel::top("orkestar-top-bar")
         .exact_size(TOP_BAR_HEIGHT)
@@ -46,7 +57,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) -> 
         .show(ui, |ui| menu(ui, state));
     egui::CentralPanel::default()
         .frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::symmetric(18, 16)))
-        .show(ui, |ui| screen(ui, state, thumbs, &mut actions));
+        .show(ui, |ui| screen(ui, state, thumbs, markdown, &mut actions));
     crate::apps_screen::dialog(ui.ctx(), state, &mut actions);
     actions
 }
@@ -151,19 +162,19 @@ fn menu(ui: &mut egui::Ui, state: &mut UiState) {
     }
 }
 
-fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
+fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    if state.connection.shows_content() && state.screen == Screen::Apps {
-        crate::apps_screen::show(ui, state, thumbs, actions);
-        return;
+    if state.connection.shows_content() {
+        match state.screen {
+            Screen::Apps => return crate::apps_screen::show(ui, state, thumbs, actions),
+            Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
+            _ => {}
+        }
     }
     ui.label(RichText::new(state.screen.label()).heading().strong());
     ui.add_space(8.0);
     match &state.connection {
         Connection::Connected { .. } | Connection::Demo => {
-            if let (Screen::Tasks, Some(id)) = (state.screen, &state.open_task) {
-                ui.label(RichText::new(format!("Otvoren zadatak {id}.")).strong());
-            }
             ui.label(RichText::new("Sadržaj ovog ekrana stiže u sledećim koracima.").color(t.muted));
         }
         other => {

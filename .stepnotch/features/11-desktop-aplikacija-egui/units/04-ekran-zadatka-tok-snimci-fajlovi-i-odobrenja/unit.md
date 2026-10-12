@@ -4,10 +4,10 @@ id: 5963de95-b839-4946-b202-ec35a20bcb8d
 slug: ekran-zadatka-tok-snimci-fajlovi-i-odobrenja
 title: 'Ekran zadatka: tok, snimci, fajlovi i odobrenja'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5fcf0c2e41050b4e92a3e7dd5481da421547194e
+git_base: 5fcf0c2e41050b4e92a3e7dd5481da421547194e
 acceptance:
   - >-
     Tok rada grupisan po aplikaciji (tekst agenta + pozivi alata, mogu se

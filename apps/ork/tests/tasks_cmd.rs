@@ -212,3 +212,19 @@ fn cancel_and_open() {
     let done = s.ork(&["cancel", &first]);
     assert!(text(&done).contains("već završen"), "{}", text(&done));
 }
+
+#[test]
+fn the_events_of_a_task_in_order_and_after_one() {
+    let s = lab(|_| vec![]);
+    s.ok(&["run", "Nacrtaj logo", "--apps", "vectorcraft", "--agent", "claude"]);
+    let id = tasks(&s)[0].id.clone();
+    let client = orkestar_ipc::Client::connect(&s.socket()).unwrap();
+    let all: Vec<orkestar_proto::ipc::TaskEvent> = client.call("tasks.events", &json!({"id": &id[..4]})).unwrap();
+    assert!(all.len() > 2, "{all:?}");
+    assert!(all.windows(2).all(|w| w[0].id < w[1].id));
+    assert!(matches!(all.first().map(|e| &e.event), Some(orkestar_proto::AgentEvent::SessionStarted { .. })), "{all:?}");
+    assert!(matches!(all.last().map(|e| &e.event), Some(orkestar_proto::AgentEvent::Done { ok: true, .. })), "{all:?}");
+    let rest: Vec<orkestar_proto::ipc::TaskEvent> = client.call("tasks.events", &json!({"id": id, "after": all[0].id, "limit": 1})).unwrap();
+    assert_eq!(rest, all[1..2]);
+    assert!(client.request("tasks.events", json!({"id": "zzzz"})).is_err());
+}

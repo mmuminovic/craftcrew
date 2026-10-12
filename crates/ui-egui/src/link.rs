@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use orkestar_ipc::{Client, IpcError};
 use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{HelloReply, TaskInfo, TaskSummary};
+use orkestar_proto::ipc::{ApprovalInfo, HelloReply, TaskEvent, TaskInfo, TaskSummary};
 use serde_json::{Value, json};
 
 use crate::state::{AppOp, Defaults, LinkEvent};
+use crate::task_detail::TaskDetail;
 
 /// How long a hello may take.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -100,6 +101,60 @@ impl DaemonLink {
 }
 
 impl DaemonLink {
+    /// Send `method` on a thread; `done` makes the answer (or the error) a [`LinkEvent`], or
+    /// nothing (when a push says it anyway).
+    pub fn call(&self, method: &str, params: Value, done: impl FnOnce(Result<Value, String>) -> Option<LinkEvent> + Send + 'static) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx, method) = (self.sender.clone(), self.ctx.clone(), method.to_owned());
+        let Some(client) = client else {
+            if let Some(event) = done(Err("daemon nije povezan".into())) {
+                send(&tx, &ctx, event);
+            }
+            return;
+        };
+        std::thread::spawn(move || {
+            let result = client.request(&method, params).map_err(|e| e.to_string());
+            if let Some(event) = done(result) {
+                send(&tx, &ctx, event);
+            }
+        });
+    }
+
+    /// Load task `id` in full (its info, every event, the approvals still waiting):
+    /// [`LinkEvent::TaskLoaded`], or [`LinkEvent::TaskError`].
+    pub fn load_task(&self, id: &str) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx, id) = (self.sender.clone(), self.ctx.clone(), id.to_owned());
+        let Some(client) = client else {
+            send(&tx, &ctx, LinkEvent::TaskError { task_id: id, error: "daemon nije povezan".into() });
+            return;
+        };
+        std::thread::spawn(move || {
+            let loaded = (|| -> Result<TaskDetail, IpcError> {
+                let info: TaskInfo = client.call("tasks.get", &json!({"id": id}))?;
+                let events: Vec<TaskEvent> = client.call("tasks.events", &json!({"id": id}))?;
+                let approvals: Vec<ApprovalInfo> = client.call("approvals.list", &json!({"task_id": id}))?;
+                Ok(TaskDetail::new(info, events.into_iter().map(|e| e.event).collect(), approvals))
+            })();
+            let event = match loaded {
+                Ok(detail) => LinkEvent::TaskLoaded(Box::new(detail)),
+                Err(e) => LinkEvent::TaskError { task_id: id, error: e.to_string() },
+            };
+            send(&tx, &ctx, event);
+        });
+    }
+
+    /// The approvals of `task_id` still waiting: [`LinkEvent::Approvals`].
+    pub fn load_approvals(&self, task_id: &str) {
+        let task = task_id.to_owned();
+        self.call("approvals.list", json!({"task_id": task_id}), move |r| {
+            Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                Ok(list) => LinkEvent::Approvals { task_id: task, list },
+                Err(error) => LinkEvent::TaskError { task_id: task, error },
+            })
+        });
+    }
+
     /// Send the prompt bar's prompt (`tasks.enqueue` params); the answer comes back as
     /// [`LinkEvent::Sent`].
     pub fn enqueue(&self, params: Value) {

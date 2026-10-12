@@ -47,6 +47,9 @@ craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "5c874d51eeb
 # `ui.screenshot` of the control channel: the window as PNG, and as base64 with `data`.
 png = "0.18"
 base64 = "0.22"
+# The final text of a task (markdown); 0.25 is the release for egui 0.36. Without its image and
+# HTTP loading: an agent's text never fetches anything.
+egui_commonmark = { version = "0.25", default-features = false, features = ["pulldown_cmark"] }
 
 # tests
 tempfile = "3"
