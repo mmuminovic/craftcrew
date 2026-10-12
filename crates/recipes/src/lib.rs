@@ -1,0 +1,50 @@
+//! `orkestar-recipes` (L3): recipes, the „combinations“ across apps. A recipe is a TOML file of
+//! steps (an agent in one or more apps, one command of an app without AI, a transfer), their
+//! dependencies (`needs`) and what they pass on (templates), with a permission mode per step,
+//! „Dangerously skip permissions“ included. Built-in recipes are in `recipes/`, the user's in
+//! `~/.orkestar/recipes/`; the daemon runs them (later).
+//!
+//! ```toml
+//! #:schema ./schema.json
+//! name = "RAW do PDF-a"
+//! description = "Razvij RAW u LightCraft-u, retuširaj u PhotoCraft-u, prelomi u DesignCraft-u."
+//! permission = "standard"
+//!
+//! [vars.foto]
+//! description = "RAW fotografija"
+//!
+//! [[steps]]
+//! id = "razvij"
+//! kind = "agent"
+//! apps = ["lightcraft"]
+//! prompt = "Razvij {{vars.foto}} i izvezi JPG u razmenu."
+//!
+//! [[steps]]
+//! id = "retus"
+//! kind = "agent"
+//! apps = ["photocraft"]
+//! needs = ["razvij"]
+//! permission = "dangerous"
+//! prompt = "Retuširaj {{steps.razvij.files}}."
+//! ```
+//!
+//! - [`model`]: the serde structures (and their JSON Schema, [`schema_json`]);
+//! - [`template`]: `{{vars.x}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`;
+//! - [`validate`]: errors and warnings with line and column ([`check`], [`load`]).
+
+pub mod model;
+pub mod template;
+pub mod validate;
+
+pub use model::{Foreach, OnFail, Recipe, Step, StepKind, Var};
+pub use validate::{Checked, Problem, Skip, check, foreach_apps, load, skips};
+
+/// The JSON Schema of a recipe, as `recipes/schema.json` holds it (`cargo xtask recipe-schema`
+/// writes it): editors complete and check recipes with it (`#:schema ./schema.json` at the top
+/// of a recipe, or the editor's TOML schema settings).
+pub fn schema_json() -> String {
+    let schema = schemars::schema_for!(Recipe);
+    let mut text = serde_json::to_string_pretty(&schema).unwrap_or_default();
+    text.push('\n');
+    text
+}

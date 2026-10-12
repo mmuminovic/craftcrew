@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Orkestar recept",
+  "description": "Kombinacija koraka kroz više ArtCraft aplikacija (docs/ARHITEKTURA.md › Recepti).",
+  "type": "object",
+  "properties": {
+    "description": {
+      "description": "Šta recept radi, jednom ili dve rečenice.",
+      "type": "string"
+    },
+    "name": {
+      "description": "Ime recepta (`ork recipe run <ime>`).",
+      "type": "string"
+    },
+    "permission": {
+      "description": "Režim dozvola za sve korake koji nemaju svoj.",
+      "type": "string",
+      "enum": [
+        "read",
+        "standard",
+        "auto",
+        "dangerous"
+      ]
+    },
+    "steps": {
+      "description": "Koraci, `[[steps]]`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Step"
+      }
+    },
+    "vars": {
+      "description": "Promenljive: `[vars.<ime>]`, u šablonima `{{vars.<ime>}}`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Var"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "steps"
+  ],
+  "$defs": {
+    "Foreach": {
+      "description": "Korak se izvršava jednom za svaku aplikaciju (`{{app}}`): lista aplikacija ili \"installed\" (sve instalirane). Neinstalirane se preskaču.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "vectorcraft",
+              "photocraft",
+              "lightcraft",
+              "designcraft",
+              "effectcraft",
+              "filmcraft"
+            ]
+          },
+          "uniqueItems": true
+        },
+        {
+          "const": "installed"
+        }
+      ]
+    },
+    "OnFail": {
+      "description": "What a failed step means for the rest.",
+      "oneOf": [
+        {
+          "description": "Koraci koji zavise od njega se preskaču, a recept završava kao neuspeh (podrazumevano).",
+          "type": "string",
+          "const": "stop"
+        },
+        {
+          "description": "Zavisni koraci ipak rade (njegov izlaz je prazan); recept može da uspe.",
+          "type": "string",
+          "const": "continue"
+        }
+      ]
+    },
+    "Step": {
+      "description": "One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,\n`{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`) work in every text.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "[agent] `claude` ili `codex` (podrazumevano `default_agent`).",
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex"
+          ]
+        },
+        "app": {
+          "description": "[app] Aplikacija (uz `foreach` podrazumevano `{{app}}`).",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "vectorcraft",
+                "photocraft",
+                "lightcraft",
+                "designcraft",
+                "effectcraft",
+                "filmcraft"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\{\\{.*\\}\\}"
+            }
+          ]
+        },
+        "apps": {
+          "description": "[agent] Aplikacije agenta (uz `foreach` podrazumevano `[\"{{app}}\"]`).",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "vectorcraft",
+                  "photocraft",
+                  "lightcraft",
+                  "designcraft",
+                  "effectcraft",
+                  "filmcraft"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "\\{\\{.*\\}\\}"
+              }
+            ]
+          }
+        },
+        "as": {
+          "description": "[transfer] `place` (postavi u dokument) ili `open` (otvori kao novi).",
+          "type": "string",
+          "enum": [
+            "place",
+            "open"
+          ]
+        },
+        "command": {
+          "description": "[app] Komanda iz `engine.commands` te aplikacije, npr. `file.new`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "foreach": {
+          "description": "Jednom za svaku od ovih aplikacija, sa `{{app}}`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Foreach"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "format": {
+          "description": "[transfer] Format izvoza, kako ga izvorna aplikacija zove (png, svg, pdf, …).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "[transfer] Aplikacija iz koje se izvozi aktivni dokument.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "vectorcraft",
+                "photocraft",
+                "lightcraft",
+                "designcraft",
+                "effectcraft",
+                "filmcraft"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\{\\{.*\\}\\}"
+            }
+          ]
+        },
+        "id": {
+          "description": "Jedinstveni id koraka (slova, cifre, `_`, `-`), za `needs` i `{{steps.<id>.…}}`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`agent`, `app` ili `transfer`.",
+          "$ref": "#/$defs/StepKind"
+        },
+        "mode": {
+          "description": "[agent] `single` (jedan agent za sve) ili `per_app` (agent po aplikaciji).",
+          "type": "string",
+          "enum": [
+            "per_app",
+            "single"
+          ]
+        },
+        "needs": {
+          "description": "Koraci koji moraju da se završe pre ovog.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "on_fail": {
+          "description": "Kad ovaj korak ne uspe: `stop` (zavisni se preskaču) ili `continue`.",
+          "$ref": "#/$defs/OnFail"
+        },
+        "params": {
+          "description": "[app] Parametri komande.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "permission": {
+          "description": "Režim dozvola ovog koraka (zamenjuje režim recepta); `dangerous` = Dangerously skip permissions.",
+          "type": "string",
+          "enum": [
+            "read",
+            "standard",
+            "auto",
+            "dangerous"
+          ]
+        },
+        "prompt": {
+          "description": "[agent] Šta agent treba da uradi.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "[transfer] Aplikacija u koju ide.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "vectorcraft",
+                "photocraft",
+                "lightcraft",
+                "designcraft",
+                "effectcraft",
+                "filmcraft"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\{\\{.*\\}\\}"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "StepKind": {
+      "description": "What a step does.",
+      "oneOf": [
+        {
+          "description": "Agent (Claude / Codex) u jednoj ili više aplikacija: `apps`, `prompt`, `mode`, `agent`.",
+          "type": "string",
+          "const": "agent"
+        },
+        {
+          "description": "Jedna komanda aplikacije, bez AI: `app`, `command`, `params`.",
+          "type": "string",
+          "const": "app"
+        },
+        {
+          "description": "Prenos između aplikacija: `from`, `to`, `format`, `as`.",
+          "type": "string",
+          "const": "transfer"
+        }
+      ]
+    },
+    "Var": {
+      "description": "A variable of the recipe, given at run time (`--var ime=vrednost`).",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Vrednost kad nije zadata; bez nje promenljiva se mora zadati.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Šta je ova promenljiva.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

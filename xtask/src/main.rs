@@ -23,6 +23,8 @@ komande:
   record-fixtures
            snimi šta pravi claude i codex ispisuju na jedan read-only prompt (troši malo
            pretplate; ručno, nije deo ci) → crates/testkit/fixtures/real/
+  recipe-schema
+           napiši recipes/schema.json (JSON Schema recepata, za dopunjavanje u editoru)
   no-api   samo pretplata: nijedan paket sa `anthropic`/`openai` u imenu, nijedan API host
            u kodu, claude/codex se pokreću samo kroz spawn_agent_process
 ";
@@ -39,6 +41,7 @@ fn main() -> ExitCode {
         Some("no-api") => cmd_no_api(),
         Some("smoke") => root().and_then(|r| smoke::cmd(&r)),
         Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),
+        Some("recipe-schema") => root().and_then(|r| cmd_recipe_schema(&r)),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
             Ok(())
@@ -52,6 +55,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `recipes/schema.json` from the recipe structures (a test of `orkestar-recipes` fails while it
+/// is out of date).
+fn cmd_recipe_schema(root: &Path) -> Result<(), String> {
+    let path = root.join("recipes/schema.json");
+    std::fs::write(&path, orkestar_recipes::schema_json()).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("napisano: {}", path.display());
+    Ok(())
 }
 
 /// Workspace root (parent of the xtask crate).

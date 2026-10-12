@@ -4,10 +4,10 @@ id: bc24d9b0-8f4f-42c7-b2a6-9b69f27b61a3
 slug: format-recepta-toml-i-validacija
 title: Format recepta (TOML) i validacija
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: c10de4b8e12067dce7affe2229e4deed19ac9f78
+git_base: c10de4b8e12067dce7affe2229e4deed19ac9f78
 acceptance:
   - Serde strukture + validacija; greške sadrže red i kolonu u TOML fajlu
   - >-

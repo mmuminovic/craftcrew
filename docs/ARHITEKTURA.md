@@ -132,6 +132,22 @@ Ti → orkestar (prozor) / ork (terminal)
 - Fajlove iz `razmena/` Orkestar sam nikad ne briše; `ork razmena clean --older-than <dani>`
   ih briše uz potvrdu (`--yes` u skriptama) i upisuje u audit (`razmena_clean`).
 
+## Recepti (format)
+
+- TOML (`orkestar-recipes`): `name`, `description`, `permission`, `[vars.<ime>]` (`description`,
+  `default`) i `[[steps]]` sa `id`, `kind = "agent" | "app" | "transfer"`, `needs`, `permission`
+  (i `dangerous`), `on_fail = "stop" | "continue"`, `foreach` (lista aplikacija ili
+  `"installed"`) i poljima svoje vrste: agent `apps`, `mode`, `agent`, `prompt`; app `app`,
+  `command`, `params`; transfer `from`, `to`, `format`, `as`. Polje druge vrste je greška.
+- Šabloni u svim tekstovima: `{{vars.<ime>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
+  (korak mora biti u `needs`, direktno ili preko drugog koraka) i `{{app}}` (samo uz `foreach`).
+- Provera (`orkestar_recipes::check`) daje greške i upozorenja sa redom i kolonom. Greške su
+  nepoznato polje ili vrednost, ciklus u `needs`, nepostojeći korak, nepoznat šablon ili
+  promenljiva. Upozorenja: neinstalirana aplikacija (korak se preskače), prazan `foreach`,
+  promenljiva koja se ne koristi.
+- `recipes/schema.json` (JSON Schema, `cargo xtask recipe-schema`) služi za dopunjavanje u
+  editoru: `#:schema ./schema.json` na vrhu recepta u `recipes/`.
+
 ## Folderi
 
 - `~/Orkestar/` — korisnikov radni prostor: `zadaci/<id>/` (radni folder agenta, rezultati,
