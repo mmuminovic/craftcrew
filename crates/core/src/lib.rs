@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod db;
+pub mod hub;
 pub mod paths;
 pub mod permissions;
 pub mod policy;

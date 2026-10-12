@@ -11,6 +11,7 @@
 mod app_calls;
 mod commands;
 mod doctor;
+mod hub;
 mod install;
 mod methods;
 mod updates;

@@ -88,6 +88,8 @@ fn hello_status_and_permissions() {
             "config.set",
             "doctor",
             "hello",
+            "hub.call",
+            "hub.list",
             "permissions.resolve",
             "shutdown",
             "status",

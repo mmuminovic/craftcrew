@@ -91,6 +91,14 @@ struct ScreenshotParams {
     task_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct HubParams {
+    task_id: String,
+    name: Option<String>,
+    #[serde(default)]
+    arguments: Value,
+}
+
 #[derive(Deserialize, Default)]
 struct AuditParams {
     /// Only this action (`dangerous_run`, `install`, …).
@@ -171,6 +179,14 @@ pub fn builtin() -> Registry {
             .collect();
         to_value(ResolvedPermission { mode, source, apps })
     });
+    r.add("hub.list", |d, _, p| {
+        let HubParams { task_id, .. } = params("hub.list", p)?;
+        crate::hub::list(d, &task_id)
+    });
+    r.add("hub.call", |d, _, p| {
+        let HubParams { task_id, name, arguments } = params("hub.call", p)?;
+        crate::hub::call(d, &task_id, &name.ok_or("hub.call: nedostaje `name`")?, &arguments)
+    });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };
         to_value(crate::doctor::report(d, &env)?)
@@ -215,14 +231,7 @@ pub fn builtin() -> Registry {
     });
     r.add("apps.start", |d, _, p| {
         let AppParams { app, .. } = params("apps.start", p)?;
-        let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string())?;
-        if started.port_changed {
-            remember_port(d, app, started.port)?;
-        }
-        log::info!("{app}: {} na portu {}", if started.attached { "prikačen" } else { "pokrenut" }, started.port);
-        crate::commands::after_start(d, app);
-        to_value(started)
+        to_value(start_app(d, app)?)
     });
     r.add("apps.stop", |d, _, p| {
         let AppParams { app, force, .. } = params("apps.stop", p)?;
@@ -258,6 +267,19 @@ pub fn builtin() -> Registry {
         Ok(json!({"stopping": true}))
     });
     r
+}
+
+/// Start `app` with its control channel (or attach to it), remember a changed port and read its
+/// commands.
+pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::ipc::AppStarted, String> {
+    let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string())?;
+    if started.port_changed {
+        remember_port(d, app, started.port)?;
+    }
+    log::info!("{app}: {} na portu {}", if started.attached { "prikačen" } else { "pokrenut" }, started.port);
+    crate::commands::after_start(d, app);
+    Ok(started)
 }
 
 fn set_config(d: &Daemon, key: &str, value: &str) -> Result<(), String> {

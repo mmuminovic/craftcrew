@@ -4,10 +4,10 @@ id: 1b5ae562-4ec4-46e0-9942-4b4d320bda66
 slug: hub-alati-i-most-ork-mcp-task
 title: Hub alati i most ork mcp --task
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 4cb97c1d1a9befdbd115dd6ebfa16cbab3b2e95f
+git_base: 4cb97c1d1a9befdbd115dd6ebfa16cbab3b2e95f
 acceptance:
   - >-
     `crates/mcp` (`orkestar-mcp`) ima JSON-RPC 2.0 stdio server sa `initialize`

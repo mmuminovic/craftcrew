@@ -1,0 +1,485 @@
+//! The Orkestar MCP hub: the only MCP server agents see (`ork mcp --task <id>` → daemon).
+//!
+//! For one task it offers tools limited to the task's apps, puts every call through the
+//! permission policy ([`crate::policy`]), makes sure the app runs with its control channel, and
+//! turns every call into events of the task (`ToolCall`, `ToolResult`, `Screenshot`). The
+//! daemon does the I/O through [`HubBackend`]; nothing is cached between calls.
+//!
+//! | tool | what it does |
+//! |---|---|
+//! | `apps_list` | the task's apps: installed, running, channel, version, permission mode |
+//! | `app_commands` | the app's commands (`engine.commands`), classified; call it before working |
+//! | `app_execute` | `engine.execute {command, params}` |
+//! | `app_call` | any control-channel method |
+//! | `app_inspect` | `ui.inspect` |
+//! | `app_screenshot` | PNG of the window into `<task>/snimci/NN-<app>.png`, also as image content |
+//! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
+//! | `workspace_info` | the task's folders and modes |
+//!
+//! An app that does not run is started with its channel. One that runs without it (opened from
+//! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
+//! to restart it is made. A call the policy wants approved is refused with the reason and an
+//! approval request is made (the approval flow itself comes later).
+
+use std::path::{Path, PathBuf};
+
+use orkestar_mcp::ToolResult;
+use orkestar_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState};
+use orkestar_proto::{AgentEvent, CommandKind, CraftApp, PermissionMode};
+use serde_json::{Value, json};
+
+use crate::policy::{AppCall, Classification, Decision, Policy};
+
+/// What the daemon does for the hub.
+pub trait HubBackend {
+    /// The permission mode for `app` in this task.
+    fn mode(&self, app: CraftApp) -> PermissionMode;
+    fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String>;
+    /// Start `app` with its control channel.
+    fn start_app(&mut self, app: CraftApp) -> Result<(), String>;
+    /// A request on `app`'s control channel; `read` allows one automatic retry.
+    fn call(&mut self, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String>;
+    /// The app's commands (stored for its version, or read from it).
+    fn commands(&mut self, app: CraftApp, filter: Option<&str>) -> Result<AppCommands, String>;
+    /// A PNG of `app`'s window written to `out` (an empty file made for it):
+    /// `{path, width, height, bytes}`.
+    fn screenshot(&mut self, app: CraftApp, out: &Path) -> Result<Value, String>;
+    /// Ask the user to approve `action` (an approval request); returns its number. A request
+    /// still waiting for the same thing is reused.
+    fn request_approval(&mut self, app: CraftApp, action: &str, params: &Value, reason: &str) -> Result<i64, String>;
+    /// Record an event of the task (stored and pushed to subscribers).
+    fn event(&mut self, event: AgentEvent);
+}
+
+/// The task the hub serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubTask {
+    pub id: String,
+    pub apps: Vec<CraftApp>,
+    /// `~/Orkestar/zadaci/<id>/`.
+    pub workdir: PathBuf,
+    /// `~/Orkestar`.
+    pub workspace: PathBuf,
+}
+
+pub const INSTRUCTIONS: &str = "Orkestar connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
+EffectCraft, FilmCraft) through their control channels. Only the apps of this task are available (see apps_list). \
+Before working in an app, call app_commands to learn what its installed version can do; then run commands with \
+app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
+give file paths: files go in the task folder or ~/Orkestar/razmena (see workspace_info). Risky actions (quitting, \
+closing without saving, overwriting files outside ~/Orkestar, deleting files, plug-ins) may need the user's approval \
+or be refused, depending on the permission mode; a refusal says why.";
+
+/// The tool definitions for `apps` (descriptions in English, for the model).
+pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
+    let names: Vec<&str> = apps.iter().map(|a| a.as_str()).collect();
+    let app = json!({"type": "string", "enum": names, "description": "One of this task's apps."});
+    let object =
+        |props: Value, required: &[&str]| json!({"type": "object", "properties": props, "required": required, "additionalProperties": false});
+    vec![
+        json!({"name": "apps_list", "description": "The apps of this task: installed version, whether it runs with Orkestar's control channel, and the permission mode.",
+               "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "app_commands", "description": "Every command the app's installed version offers (engine.commands), each classified as read, modify or risky. Call this before working in an app: command ids and parameters differ between apps and versions.",
+               "inputSchema": object(json!({"app": app, "filter": {"type": "string", "description": "Only commands whose id or label contains this text."}}), &["app"]),
+               "annotations": {"readOnlyHint": true}}),
+        json!({"name": "app_execute", "description": "Run one command of the app (engine.execute), e.g. {\"command\": \"file.new\", \"params\": {}}. Always pass file paths in params; a command without one may open a dialog.",
+               "inputSchema": object(json!({"app": app, "command": {"type": "string"}, "params": {"type": "object"}}), &["app", "command"])}),
+        json!({"name": "app_call", "description": "Call any method of the app's control channel (e.g. document.inspect, ui.render). Prefer app_execute for commands.",
+               "inputSchema": object(json!({"app": app, "method": {"type": "string"}, "params": {"type": "object"}}), &["app", "method"])}),
+        json!({"name": "app_inspect", "description": "The app's UI state (ui.inspect): windows, documents, panels, selection.",
+               "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved in the task's snimci folder and returned as an image.",
+               "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "app_ui", "description": "Real input in the app: click at window coordinates (action click, x, y, count), press a key (action key, key, modifiers) or invoke a menu command as a click on it (action menu, command). Use only when no command does the job.",
+               "inputSchema": object(json!({"app": app, "action": {"type": "string", "enum": ["click", "key", "menu"]},
+                   "x": {"type": "number"}, "y": {"type": "number"}, "count": {"type": "integer"},
+                   "key": {"type": "string"}, "modifiers": {"type": "array", "items": {"type": "string"}},
+                   "command": {"type": "string"}}), &["app", "action"])}),
+        json!({"name": "workspace_info", "description": "This task's folders (task folder, screenshots, the exchange folder shared between apps) and the permission mode per app.",
+               "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+    ]
+}
+
+/// One tool call, checked.
+#[derive(Debug, Clone, PartialEq)]
+enum HubCall {
+    AppsList,
+    WorkspaceInfo,
+    Commands {
+        app: CraftApp,
+        filter: Option<String>,
+    },
+    /// A request on the app's control channel.
+    Channel {
+        app: CraftApp,
+        method: String,
+        params: Value,
+    },
+    Screenshot {
+        app: CraftApp,
+    },
+}
+
+impl HubCall {
+    fn app(&self) -> Option<CraftApp> {
+        match self {
+            Self::AppsList | Self::WorkspaceInfo => None,
+            Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } => Some(*app),
+        }
+    }
+}
+
+pub struct Hub {
+    task: HubTask,
+    policy: Policy,
+}
+
+impl Hub {
+    pub fn new(task: HubTask) -> Self {
+        let policy = Policy::new(task.workspace.clone());
+        Self { task, policy }
+    }
+
+    pub fn tools(&self) -> Vec<Value> {
+        tool_definitions(&self.task.apps)
+    }
+
+    /// Run tool `name`: checked, decided, done and recorded.
+    pub fn call(&self, backend: &mut dyn HubBackend, name: &str, args: &Value) -> ToolResult {
+        backend.event(AgentEvent::ToolCall { name: name.to_owned(), input: args.clone() });
+        let mut screenshot = None;
+        let result = self.run(backend, name, args, &mut screenshot);
+        let (ok, summary) = match &result {
+            Ok(r) => (!r.is_error, summary(r)),
+            Err(e) => (false, e.clone()),
+        };
+        backend.event(AgentEvent::ToolResult { name: Some(name.to_owned()), ok, summary: crate::hub::short(&summary) });
+        if let Some((app, path)) = screenshot {
+            backend.event(AgentEvent::Screenshot { app, path });
+        }
+        result.unwrap_or_else(ToolResult::error)
+    }
+
+    fn run(&self, backend: &mut dyn HubBackend, name: &str, args: &Value, shot: &mut Option<(CraftApp, String)>) -> Result<ToolResult, String> {
+        let call = self.parse(name, args)?;
+        if let Some(app) = call.app() {
+            self.ready(backend, app)?;
+        }
+        match call {
+            HubCall::AppsList => {
+                let apps: Vec<Value> = self
+                    .task
+                    .apps
+                    .iter()
+                    .map(|app| match backend.app_status(*app) {
+                        Ok(s) => json!({"app": app, "installed": s.installed, "version": s.version, "running": s.running,
+                            "channel": s.state == AppState::RunningWithChannel, "mode": backend.mode(*app)}),
+                        Err(e) => json!({"app": app, "error": e}),
+                    })
+                    .collect();
+                Ok(json_text(&json!({"apps": apps})))
+            }
+            HubCall::WorkspaceInfo => {
+                let modes: serde_json::Map<String, Value> = self.task.apps.iter().map(|a| (a.as_str().to_owned(), json!(backend.mode(*a)))).collect();
+                Ok(json_text(&json!({
+                    "task_id": self.task.id,
+                    "task_folder": self.task.workdir,
+                    "screenshots": self.task.workdir.join("snimci"),
+                    "exchange": self.task.workspace.join("razmena"),
+                    "workspace": self.task.workspace,
+                    "modes": modes,
+                })))
+            }
+            HubCall::Commands { app, filter } => {
+                self.allowed(backend, app, "engine.commands", &json!({}), Some(&read()))?;
+                let list = backend.commands(app, filter.as_deref())?;
+                let commands: Vec<Value> = list
+                    .commands
+                    .iter()
+                    .map(|c| {
+                        let mut v = json!({"id": c.id, "kind": c.kind});
+                        if let Some(label) = &c.label {
+                            v["label"] = json!(label);
+                        }
+                        if let Some(params) = &c.params {
+                            v["params"] = params.clone();
+                        }
+                        if let Some(risk) = c.risk {
+                            v["risk"] = json!(risk.label());
+                        }
+                        v
+                    })
+                    .collect();
+                Ok(json_text(&json!({"app": app, "version": list.version, "total": list.total, "commands": commands})))
+            }
+            HubCall::Channel { app, method, params } => {
+                let class = AppCall::new(&method, &params).command().and_then(|(id, _)| self.classification(backend, app, id));
+                let read_only = self.allowed(backend, app, &method, &params, class.as_ref())?;
+                let reply = backend.call(app, &method, params, read_only)?;
+                Ok(json_text(&reply))
+            }
+            HubCall::Screenshot { app } => {
+                let dir = self.task.workdir.join("snimci");
+                let out = reserve_numbered(&dir, app)?;
+                let params = json!({"path": out});
+                if let Err(e) = self.allowed(backend, app, "ui.screenshot", &params, None) {
+                    let _ = std::fs::remove_file(&out);
+                    return Err(e);
+                }
+                let shot_result = match backend.screenshot(app, &out) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&out);
+                        return Err(e);
+                    }
+                };
+                let path = shot_result.get("path").and_then(Value::as_str).map_or_else(|| out.display().to_string(), str::to_owned);
+                let png = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+                *shot = Some((app, path.clone()));
+                let mut result = json_text(&shot_result);
+                result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
+                Ok(result)
+            }
+        }
+    }
+
+    /// The call checked: a known tool, its arguments, and an app of this task.
+    fn parse(&self, name: &str, args: &Value) -> Result<HubCall, String> {
+        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_owned);
+        let need = |key: &str| text(key).ok_or_else(|| format!("`{name}` needs `{key}`"));
+        let object = |key: &str| match args.get(key) {
+            None | Some(Value::Null) => Ok(json!({})),
+            Some(v @ Value::Object(_)) => Ok(v.clone()),
+            Some(_) => Err(format!("`{key}` must be an object")),
+        };
+        let app = || -> Result<CraftApp, String> {
+            let given = need("app")?;
+            let app: CraftApp = given.parse().map_err(|_| format!("unknown app `{given}`"))?;
+            if !self.task.apps.contains(&app) {
+                let mine: Vec<&str> = self.task.apps.iter().map(|a| a.as_str()).collect();
+                return Err(format!("{} is not one of this task's apps ({}); the task can only use those.", app.display_name(), mine.join(", ")));
+            }
+            Ok(app)
+        };
+        Ok(match name {
+            "apps_list" => HubCall::AppsList,
+            "workspace_info" => HubCall::WorkspaceInfo,
+            "app_commands" => HubCall::Commands { app: app()?, filter: text("filter") },
+            "app_execute" => HubCall::Channel {
+                app: app()?,
+                method: "engine.execute".into(),
+                params: json!({"command": need("command")?, "params": object("params")?}),
+            },
+            "app_call" => HubCall::Channel { app: app()?, method: need("method")?, params: object("params")? },
+            "app_inspect" => HubCall::Channel { app: app()?, method: "ui.inspect".into(), params: json!({}) },
+            "app_screenshot" => HubCall::Screenshot { app: app()? },
+            "app_ui" => {
+                let app = app()?;
+                let (method, params) = match need("action")?.as_str() {
+                    "click" => {
+                        let coord = |k: &str| args.get(k).and_then(Value::as_f64).ok_or_else(|| format!("`click` needs `{k}`"));
+                        let mut p = json!({"x": coord("x")?, "y": coord("y")?});
+                        if let Some(count) = args.get("count").and_then(Value::as_u64) {
+                            p["count"] = json!(count);
+                        }
+                        ("ui.click", p)
+                    }
+                    "key" => {
+                        let mut p = json!({"key": need("key")?});
+                        if let Some(m) = args.get("modifiers").filter(|m| m.is_array()) {
+                            p["modifiers"] = m.clone();
+                        }
+                        ("ui.key", p)
+                    }
+                    "menu" => ("ui.menu.invoke", json!({"command": need("command")?})),
+                    other => return Err(format!("unknown action `{other}` (click, key, menu)")),
+                };
+                HubCall::Channel { app, method: method.into(), params }
+            }
+            other => return Err(format!("unknown tool `{other}`")),
+        })
+    }
+
+    /// The app runs with its channel: started if it does not run; refused (with an approval
+    /// request to restart it) if it runs without one.
+    fn ready(&self, backend: &mut dyn HubBackend, app: CraftApp) -> Result<(), String> {
+        let status = backend.app_status(app)?;
+        let name = app.display_name();
+        match status.state {
+            AppState::NotInstalled => Err(format!("{name} is not installed on this Mac.")),
+            AppState::NotRunning => {
+                log::info!("hub: pokrećem {name} sa kanalom za zadatak {}", self.task.id);
+                backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))
+            }
+            AppState::RunningWithoutChannel => {
+                let reason = format!(
+                    "{name} je otvoren bez kontrolnog kanala (iz Dock-a ili Finder-a); da bi agent radio u njemu, mora se zatvoriti (moguće nesačuvane izmene) i pokrenuti sa kanalom"
+                );
+                let id = backend.request_approval(app, "apps.restart", &json!({"app": app}), &reason)?;
+                Err(format!(
+                    "{name} is open without Orkestar's control channel (it was opened from the Dock or Finder), so it cannot be used yet. \
+                     Restarting it could lose unsaved work, so Orkestar asked the user to approve the restart (request #{id}). \
+                     Do not retry until the user has approved it; tell the user if you need the app now."
+                ))
+            }
+            AppState::RunningWithChannel => match status.channel {
+                ChannelState::TokenMissing => Err(format!("{name} requires a control token that Orkestar does not have.")),
+                ChannelState::TokenRejected => Err(format!("{name} rejected Orkestar's control token.")),
+                ChannelState::Responds | ChannelState::NoAnswer => Ok(()),
+            },
+        }
+    }
+
+    /// The stored classification of command `id`, if the app's list has it.
+    fn classification(&self, backend: &mut dyn HubBackend, app: CraftApp, id: &str) -> Option<Classification> {
+        let list = backend.commands(app, None).ok()?;
+        list.commands.iter().find(|c| c.id == id).map(Classification::from)
+    }
+
+    /// The policy's decision for `method params` on `app`; `Ok(read_only)` when allowed.
+    fn allowed(
+        &self,
+        backend: &mut dyn HubBackend,
+        app: CraftApp,
+        method: &str,
+        params: &Value,
+        class: Option<&Classification>,
+    ) -> Result<bool, String> {
+        let mode = backend.mode(app);
+        let call = AppCall::new(method, params);
+        match self.policy.decide(mode, app, &call, class) {
+            Decision::Allow => {
+                let (id, _) = call.command().unwrap_or((method, params));
+                let kind = class.map_or_else(|| orkestar_craft::capabilities::classify(app, id).kind, |c| c.kind);
+                Ok(kind == CommandKind::Read)
+            }
+            Decision::Deny { reason } => Err(format!("Not allowed in mode „{}“: {reason}", mode.label_sr())),
+            Decision::NeedsApproval { reason } => {
+                let id = backend.request_approval(app, method, params, &reason)?;
+                backend.event(AgentEvent::ApprovalNeeded { request_id: id.to_string(), app, action: method.to_owned() });
+                Err(format!(
+                    "This needs the user's approval: {reason}. Request #{id} was sent and the call was NOT made. Do not retry it until the user approves; continue with other work or explain what you need."
+                ))
+            }
+        }
+    }
+}
+
+fn read() -> Classification {
+    Classification { kind: CommandKind::Read, risk: None, note: None }
+}
+
+fn json_text(v: &Value) -> ToolResult {
+    ToolResult::text(serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()))
+}
+
+fn summary(r: &ToolResult) -> String {
+    r.content
+        .iter()
+        .filter_map(|c| c.get("text").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// At most 300 characters, cut on a character.
+pub fn short(text: &str) -> String {
+    const MAX: usize = 300;
+    if text.chars().count() <= MAX { text.to_owned() } else { format!("{}…", text.chars().take(MAX - 1).collect::<String>()) }
+}
+
+/// A new, empty `<dir>/NN-<app>.png` with the next number (`01-vectorcraft.png`, …).
+fn reserve_numbered(dir: &Path, app: CraftApp) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let taken = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().to_str().and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok()))
+        .max()
+        .unwrap_or(0);
+    for n in taken + 1..taken + 1000 {
+        let path = dir.join(format!("{n:02}-{app}.png"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+    }
+    Err(format!("{}: nema slobodnog broja za snimak", dir.display()))
+}
+
+/// Standard base64 with padding.
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let sym = |i: u32| ALPHABET.get((i & 63) as usize).map_or('=', |b| char::from(*b));
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let n = (b(0) << 16) | (b(1) << 8) | b(2);
+        out.push(sym(n >> 18));
+        out.push(sym(n >> 12));
+        out.push(if chunk.len() > 1 { sym(n >> 6) } else { '=' });
+        out.push(if chunk.len() > 2 { sym(n) } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        let all: Vec<u8> = (0..=255).collect();
+        assert_eq!(orkestar_craft::control::base64_decode(&base64(&all)), Some(all));
+    }
+
+    #[test]
+    fn screenshots_are_numbered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("snimci");
+        assert_eq!(reserve_numbered(&dir, CraftApp::VectorCraft).unwrap(), dir.join("01-vectorcraft.png"));
+        assert_eq!(reserve_numbered(&dir, CraftApp::PhotoCraft).unwrap(), dir.join("02-photocraft.png"));
+        std::fs::write(dir.join("07-x.png"), "").unwrap();
+        assert_eq!(reserve_numbered(&dir, CraftApp::VectorCraft).unwrap(), dir.join("08-vectorcraft.png"));
+    }
+
+    #[test]
+    fn tools_name_only_the_tasks_apps() {
+        let tools = tool_definitions(&[CraftApp::VectorCraft, CraftApp::FilmCraft]);
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["apps_list", "app_commands", "app_execute", "app_call", "app_inspect", "app_screenshot", "app_ui", "workspace_info"]);
+        assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert!(tools[1]["description"].as_str().unwrap().contains("Call this before working"));
+    }
+
+    #[test]
+    fn calls_are_checked() {
+        let hub = Hub::new(HubTask { id: "t".into(), apps: vec![CraftApp::VectorCraft], workdir: "/w/zadaci/t".into(), workspace: "/w".into() });
+        assert!(
+            hub.parse("app_execute", &json!({"app": "photocraft", "command": "x"}))
+                .unwrap_err()
+                .contains("is not one of this task's apps (vectorcraft)")
+        );
+        assert!(hub.parse("app_execute", &json!({"app": "vectorcraft"})).unwrap_err().contains("needs `command`"));
+        assert!(hub.parse("app_execute", &json!({"app": "nema", "command": "x"})).unwrap_err().contains("unknown app"));
+        assert!(hub.parse("nema", &json!({})).unwrap_err().contains("unknown tool"));
+        assert_eq!(
+            hub.parse("app_ui", &json!({"app": "vectorcraft", "action": "menu", "command": "file.new"})).unwrap(),
+            HubCall::Channel { app: CraftApp::VectorCraft, method: "ui.menu.invoke".into(), params: json!({"command": "file.new"}) }
+        );
+        assert_eq!(
+            hub.parse("app_ui", &json!({"app": "vectorcraft", "action": "click", "x": 10, "y": 20.5})).unwrap(),
+            HubCall::Channel { app: CraftApp::VectorCraft, method: "ui.click".into(), params: json!({"x": 10.0, "y": 20.5}) }
+        );
+        assert!(hub.parse("app_ui", &json!({"app": "vectorcraft", "action": "drag"})).is_err());
+        assert!(hub.parse("app_call", &json!({"app": "vectorcraft", "method": "x", "params": [1]})).is_err());
+    }
+}

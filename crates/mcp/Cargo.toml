@@ -1,0 +1,17 @@
+[package]
+name = "orkestar-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "MCP (JSON-RPC 2.0 over stdio): the server behind `ork mcp` and a client for MCP servers"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

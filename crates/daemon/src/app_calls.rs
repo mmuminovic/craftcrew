@@ -141,11 +141,21 @@ fn begin(d: &Daemon, app: CraftApp, method: &str, params: &Value, task_id: Optio
 
 /// Store an event and push it to subscribers; a failure to record never fails the call.
 fn event(d: &Daemon, rec: &Recorded, event: AgentEvent) {
+    record_event(d, &rec.task_id, event);
+}
+
+/// Store an event of `task_id` and push it to subscribers (a failure is only logged).
+pub(crate) fn record_event(d: &Daemon, task_id: &str, event: AgentEvent) {
     let kind = serde_json::to_value(&event).ok().and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
-    if let Err(e) = d.db.with(|c| insert_event(c, &rec.task_id, &kind, &event)) {
-        log::warn!("događaj za zadatak {}: {e}", rec.task_id);
+    if let Err(e) = d.db.with(|c| insert_event(c, task_id, &kind, &event)) {
+        log::warn!("događaj za zadatak {task_id}: {e}");
     }
-    d.server.push(&Push::Event { task_id: rec.task_id.clone(), event });
+    d.server.push(&Push::Event { task_id: task_id.to_owned(), event });
+}
+
+/// A request on `app`'s channel, not recorded (the caller records it).
+pub(crate) fn channel_call(d: &Daemon, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String> {
+    text(with_client(d, app, |c| if read { c.call_read(method, params.clone()) } else { c.call(method, params.clone()) })?)
 }
 
 fn end(d: &Daemon, rec: &Recorded, outcome: &Result<Value, String>) {
@@ -224,29 +234,7 @@ pub fn screenshot(d: &Daemon, app: CraftApp, out: Option<PathBuf>, focus: bool, 
     };
     let params = with_focus(json!({"path": target}));
     let shot = recorded(d, app, "ui.screenshot", &params, task_id, || {
-        if focus && !entry(app).screenshot_focus {
-            // Apps whose screenshot has no `focus` raise the window with `ui.focus`; a failure
-            // shows up in the screenshot that follows.
-            let _ = with_client(d, app, |c| c.call_read("ui.focus", json!({})));
-        }
-        let reply = match with_client(d, app, |c| c.call_read("ui.screenshot", params.clone()))? {
-            Ok(r) => r,
-            // No frame (covered or minimized window, locked screen) fails without a path too.
-            Err(refused @ ControlError::AppError { .. }) if !refused.to_string().contains("frame") => {
-                // VectorCraft sends the PNG back only with `data: true`.
-                let without_path = with_focus(json!({"data": true}));
-                with_client(d, app, |c| c.call_read("ui.screenshot", without_path.clone()))?.map_err(|_| refused.to_string())?
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        // Still the empty reservation: the app answered with the PNG itself.
-        if std::fs::metadata(&target).map_or(true, |m| m.len() == 0) {
-            let data = ["base64", "pngBase64", "dataBase64"].iter().find_map(|k| reply.get(*k).and_then(Value::as_str));
-            let bytes = data.and_then(base64_decode).ok_or_else(|| format!("{} nije napravio snimak: {reply}", app.display_name()))?;
-            std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
-        }
-        let png = std::fs::read(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-        let (width, height) = png_size(&png).ok_or_else(|| format!("{} nije PNG", target.display()))?;
+        let png = shoot(d, app, &target, focus)?;
         let path = match out {
             Some(out) => {
                 move_file(&target, &out)?;
@@ -254,12 +242,49 @@ pub fn screenshot(d: &Daemon, app: CraftApp, out: Option<PathBuf>, focus: bool, 
             }
             None => target.clone(),
         };
-        Ok(json!({"path": path, "width": width, "height": height, "bytes": png.len()}))
+        Ok(json!({"path": path, "width": png["width"], "height": png["height"], "bytes": png["bytes"]}))
     });
     if shot.is_err() {
         let _ = std::fs::remove_file(&target);
     }
     shot
+}
+
+/// A PNG of `app`'s window into `target` (an empty file made for it): `{path, width, height,
+/// bytes}`, not recorded. If the app refuses the path (another write root in the config), the
+/// PNG is asked for as base64. The window is raised only with `focus`.
+pub(crate) fn shoot(d: &Daemon, app: CraftApp, target: &Path, focus: bool) -> Result<Value, String> {
+    let with_focus = |mut params: Value| {
+        if entry(app).screenshot_focus {
+            params["focus"] = Value::Bool(focus);
+        }
+        params
+    };
+    let params = with_focus(json!({"path": target}));
+    if focus && !entry(app).screenshot_focus {
+        // Apps whose screenshot has no `focus` raise the window with `ui.focus`; a failure
+        // shows up in the screenshot that follows.
+        let _ = with_client(d, app, |c| c.call_read("ui.focus", json!({})));
+    }
+    let reply = match with_client(d, app, |c| c.call_read("ui.screenshot", params.clone()))? {
+        Ok(r) => r,
+        // No frame (covered or minimized window, locked screen) fails without a path too.
+        Err(refused @ ControlError::AppError { .. }) if !refused.to_string().contains("frame") => {
+            // VectorCraft sends the PNG back only with `data: true`.
+            let without_path = with_focus(json!({"data": true}));
+            with_client(d, app, |c| c.call_read("ui.screenshot", without_path.clone()))?.map_err(|_| refused.to_string())?
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    // Still the empty reservation: the app answered with the PNG itself.
+    if std::fs::metadata(target).map_or(true, |m| m.len() == 0) {
+        let data = ["base64", "pngBase64", "dataBase64"].iter().find_map(|k| reply.get(*k).and_then(Value::as_str));
+        let bytes = data.and_then(base64_decode).ok_or_else(|| format!("{} nije napravio snimak: {reply}", app.display_name()))?;
+        std::fs::write(target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    let png = std::fs::read(target).map_err(|e| format!("{}: {e}", target.display()))?;
+    let (width, height) = png_size(&png).ok_or_else(|| format!("{} nije PNG", target.display()))?;
+    Ok(json!({"path": target, "width": width, "height": height, "bytes": png.len()}))
 }
 
 fn move_file(from: &Path, to: &Path) -> Result<(), String> {

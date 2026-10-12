@@ -72,19 +72,32 @@ impl Sandbox {
         fs::read_to_string(self.home().join("config.toml")).unwrap()
     }
 
+    /// The environment every `ork` of the sandbox runs with (and the daemon it starts).
+    pub fn env(&self) -> Vec<(String, String)> {
+        let path = |p: &std::path::Path| p.display().to_string();
+        vec![
+            ("HOME".into(), path(self.tmp.path())),
+            ("ORKESTAR_HOME".into(), path(&self.home())),
+            ("ORKESTAR_WORKSPACE".into(), path(&self.workspace())),
+            ("ORKESTAR_OSASCRIPT".into(), path(&self.osascript)),
+            ("ORKESTAR_LAUNCHCTL".into(), path(&self.launchctl)),
+            ("ORKESTAR_CURL".into(), path(&self.curl)),
+            ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),
+            ("FAKE_AUTH_FILE".into(), path(&self.tmp.path().join("fake-auth"))),
+            ("FAKE_AGENT_LOG".into(), path(&self.tmp.path().join("agents.jsonl"))),
+            ("FAKE_CRAFT_LOG".into(), path(&self.tmp.path().join("requests.jsonl"))),
+        ]
+    }
+
+    /// Every request the fake apps started by the daemon received.
+    pub fn app_requests(&self) -> Vec<serde_json::Value> {
+        let log = fs::read_to_string(self.tmp.path().join("requests.jsonl")).unwrap_or_default();
+        log.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    }
+
     pub fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(BIN);
-        cmd.args(args)
-            .env("HOME", self.tmp.path())
-            .env("ORKESTAR_HOME", self.home())
-            .env("ORKESTAR_WORKSPACE", self.workspace())
-            .env("ORKESTAR_OSASCRIPT", &self.osascript)
-            .env("ORKESTAR_LAUNCHCTL", &self.launchctl)
-            .env("ORKESTAR_CURL", &self.curl)
-            .env("PATH", format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display()))
-            .env("FAKE_AUTH_FILE", self.tmp.path().join("fake-auth"))
-            .env("FAKE_AGENT_LOG", self.tmp.path().join("agents.jsonl"))
-            .env_remove("FAKE_AUTH");
+        cmd.args(args).envs(self.env()).env_remove("FAKE_AUTH");
         cmd
     }
 

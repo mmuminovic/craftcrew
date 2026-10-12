@@ -19,6 +19,7 @@
 //! ork install-cli <APP> [--yes]
 //! ork rollback <APP> [--yes]
 //! ork doctor [--json]
+//! ork mcp --task <ID>
 //! ork permissions [--app <APP>]… [--permissions <REŽIM> | --read-only | --dangerously-skip-permissions] [--json]
 //! ork audit [--dangerous] [--limit <N>] [--json]
 //! ork config path
@@ -47,6 +48,7 @@ macro_rules! out {
 }
 
 mod daemon_client;
+mod mcp_bridge;
 mod permission_args;
 
 use std::io::{IsTerminal, Write as _};
@@ -281,6 +283,22 @@ enum Command {
         /// Ispiši kao JSON
         #[arg(long)]
         json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// MCP server za agenta zadatka (Orkestar MCP hub preko stdio); pokreće ga agent, ne korisnik
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork mcp --task <ID>",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "JSON-RPC 2.0 na stdin/stdout: tools/list i tools/call idu daemon-u (hub.list, hub.call). Alati važe samo za aplikacije zadatka."
+    )]
+    Mcp {
+        /// Zadatak čijem agentu se služi
+        #[arg(long = "task", value_name = "ID")]
+        task: String,
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -558,6 +576,7 @@ fn main() -> ExitCode {
         Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
+        Some(Command::Mcp { task, .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Config { action, .. }) => cmd_config(action),

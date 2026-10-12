@@ -14,6 +14,7 @@ orkestar-craft = { path = "crates/craft" }
 orkestar-agents = { path = "crates/agents" }
 orkestar-core = { path = "crates/core" }
 orkestar-ipc = { path = "crates/ipc" }
+orkestar-mcp = { path = "crates/mcp" }
 orkestar-daemon = { path = "crates/daemon" }
 orkestar-testkit = { path = "crates/testkit" }
 
