@@ -15,6 +15,7 @@
 //! | `app_screenshot` | PNG of the window into `<task>/snimci/NN-<app>.png`, also as image content |
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
+//! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
@@ -154,6 +155,12 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/Orkestar/razmena as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
+               "inputSchema": object(json!({"from_app": app, "to_app": app,
+                   "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
+                   "as": {"type": "string", "enum": ["place", "open"]},
+                   "name": {"type": "string", "description": "A file name in razmena instead of the generated one; writing over an existing file is risky (needs the user's approval or is refused)."}}),
+                   &["from_app", "to_app", "format", "as"])}),
     ]
 }
 
@@ -175,6 +182,8 @@ enum HubCall {
     Screenshot {
         app: CraftApp,
     },
+    /// A transfer between two of the task's apps.
+    Transfer(orkestar_proto::ipc::TransferRequest),
     /// A tool of the app's official MCP server.
     Official {
         app: CraftApp,
@@ -186,7 +195,8 @@ enum HubCall {
 impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
-            Self::AppsList | Self::WorkspaceInfo => None,
+            // A transfer makes both of its apps ready itself.
+            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) => None,
             Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -201,6 +211,14 @@ impl Hub {
     pub fn new(task: HubTask) -> Self {
         let policy = Policy::new(task.workspace.clone());
         Self { task, policy }
+    }
+
+    pub fn task(&self) -> &HubTask {
+        &self.task
+    }
+
+    pub(crate) fn policy(&self) -> &Policy {
+        &self.policy
     }
 
     /// Orkestar's tools, then each app's official ones as `<app>__<tool>`.
@@ -317,6 +335,16 @@ impl Hub {
                 self.allowed(backend, app, &method, &params, class.as_ref())?;
                 backend.official_call(app, &tool, &arguments)
             }
+            HubCall::Transfer(t) => {
+                let done = crate::transfer::run(self, backend, &t).map_err(|e| e.to_string())?;
+                let mut result = json_text(&json!({
+                    "file": done.file, "document": done.document, "screenshot": done.screenshot, "summary": done.summary_sr(&t),
+                }));
+                if let Some(png) = done.screenshot.as_ref().and_then(|p| std::fs::read(p).ok()) {
+                    result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
+                }
+                Ok(result)
+            }
             HubCall::Screenshot { app } => {
                 let dir = self.task.workdir.join("snimci");
                 let out = reserve_numbered(&dir, app)?;
@@ -372,6 +400,27 @@ impl Hub {
             "app_call" => HubCall::Channel { app: app()?, method: need("method")?, params: object("params")? },
             "app_inspect" => HubCall::Channel { app: app()?, method: "ui.inspect".into(), params: json!({}) },
             "app_screenshot" => HubCall::Screenshot { app: app()? },
+            "transfer" => {
+                let mine = |key: &str| -> Result<CraftApp, String> {
+                    let given = need(key)?;
+                    let app: CraftApp = given.parse().map_err(|_| format!("unknown app `{given}`"))?;
+                    if !self.task.apps.contains(&app) {
+                        return Err(format!("{} is not one of this task's apps; the task can only use those.", app.display_name()));
+                    }
+                    Ok(app)
+                };
+                let as_ = need("as")?.parse::<orkestar_proto::TransferAs>().map_err(|e| e.to_string())?;
+                HubCall::Transfer(orkestar_proto::ipc::TransferRequest {
+                    from: mine("from_app")?,
+                    to: mine("to_app")?,
+                    format: need("format")?,
+                    as_,
+                    name: text("name").filter(|n| !n.trim().is_empty()),
+                    with_agent: false,
+                    agent: None,
+                    permission: None,
+                })
+            }
             "app_ui" => {
                 let app = app()?;
                 let (method, params) = match need("action")?.as_str() {
@@ -410,7 +459,7 @@ impl Hub {
 
     /// The app runs with its channel: started if it does not run; refused (with an approval
     /// request to restart it) if it runs without one.
-    fn ready(&self, backend: &mut dyn HubBackend, app: CraftApp) -> Result<(), String> {
+    pub(crate) fn ready(&self, backend: &mut dyn HubBackend, app: CraftApp) -> Result<(), String> {
         let status = backend.app_status(app)?;
         let name = app.display_name();
         match status.state {
@@ -450,13 +499,13 @@ impl Hub {
     }
 
     /// The stored classification of command `id`, if the app's list has it.
-    fn classification(&self, backend: &mut dyn HubBackend, app: CraftApp, id: &str) -> Option<Classification> {
+    pub(crate) fn classification(&self, backend: &mut dyn HubBackend, app: CraftApp, id: &str) -> Option<Classification> {
         let list = backend.commands(app, None).ok()?;
         list.commands.iter().find(|c| c.id == id).map(Classification::from)
     }
 
     /// The policy's decision for `method params` on `app`; `Ok(read_only)` when allowed.
-    fn allowed(
+    pub(crate) fn allowed(
         &self,
         backend: &mut dyn HubBackend,
         app: CraftApp,
@@ -466,20 +515,29 @@ impl Hub {
     ) -> Result<bool, String> {
         let mode = backend.mode(app);
         let call = AppCall::new(method, params);
+        let (key, _) = call.command().unwrap_or((method, params));
         match self.policy.decide(mode, app, &call, class) {
             Decision::Allow => {
-                let (id, _) = call.command().unwrap_or((method, params));
-                let kind = class.map_or_else(|| orkestar_craft::capabilities::classify(app, id).kind, |c| c.kind);
+                let kind = class.map_or_else(|| orkestar_craft::capabilities::classify(app, key).kind, |c| c.kind);
                 Ok(kind == CommandKind::Read)
             }
+            decision => self.settle(backend, app, key, params, decision).map(|()| false),
+        }
+    }
+
+    /// A decision carried out: allowed, refused with the reason, or asked of the user (and
+    /// waited for). `key` is what was decided (a command id or method).
+    pub(crate) fn settle(&self, backend: &mut dyn HubBackend, app: CraftApp, key: &str, params: &Value, decision: Decision) -> Result<(), String> {
+        let mode = backend.mode(app);
+        match decision {
+            Decision::Allow => Ok(()),
             Decision::Deny { reason } => Err(format!("Not allowed in mode „{}“: {reason}", mode.label_sr())),
             Decision::NeedsApproval { reason, risk } => {
-                let (key, _) = call.command().unwrap_or((method, params));
                 let wish = risk.map_or("izvrši rizičnu radnju", orkestar_proto::Risk::wish_sr);
                 let ask = ApprovalAsk { app, action: key.to_owned(), params: params.clone(), question: format!("{wish} (`{key}`)") };
                 let (id, decision) = backend.ask_approval(&ask)?;
                 match decision {
-                    ApprovalDecision::Approved | ApprovalDecision::Always => Ok(false),
+                    ApprovalDecision::Approved | ApprovalDecision::Always => Ok(()),
                     ApprovalDecision::Denied => {
                         Err(format!("The user did not allow this ({reason}; request #{id}). It was NOT done; do not try it again in another way."))
                     }
@@ -531,7 +589,7 @@ pub fn short(text: &str) -> String {
 }
 
 /// A new, empty `<dir>/NN-<app>.png` with the next number (`01-vectorcraft.png`, …).
-fn reserve_numbered(dir: &Path, app: CraftApp) -> Result<PathBuf, String> {
+pub(crate) fn reserve_numbered(dir: &Path, app: CraftApp) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let taken = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -595,7 +653,11 @@ mod tests {
     fn tools_name_only_the_tasks_apps() {
         let tools = tool_definitions(&[CraftApp::VectorCraft, CraftApp::FilmCraft]);
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["apps_list", "app_commands", "app_execute", "app_call", "app_inspect", "app_screenshot", "app_ui", "workspace_info"]);
+        assert_eq!(
+            names,
+            ["apps_list", "app_commands", "app_execute", "app_call", "app_inspect", "app_screenshot", "app_ui", "workspace_info", "transfer"]
+        );
+        assert_eq!(tools[8]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert!(tools[1]["description"].as_str().unwrap().contains("Call this before working"));
     }
@@ -621,5 +683,15 @@ mod tests {
         );
         assert!(hub.parse("app_ui", &json!({"app": "vectorcraft", "action": "drag"})).is_err());
         assert!(hub.parse("app_call", &json!({"app": "vectorcraft", "method": "x", "params": [1]})).is_err());
+        assert!(
+            hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "photocraft", "format": "png", "as": "place"}))
+                .unwrap_err()
+                .contains("PhotoCraft is not one of this task's apps")
+        );
+        assert!(hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "x"})).is_err());
+        assert!(matches!(
+            hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "open", "name": " "})).unwrap(),
+            HubCall::Transfer(t) if t.name.is_none() && t.as_ == orkestar_proto::TransferAs::Open
+        ));
     }
 }

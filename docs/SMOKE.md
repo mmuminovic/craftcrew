@@ -442,3 +442,80 @@ Usput primećeno, nije ispravljeno:
 - Proveru „aplikacija otvorena bez kanala → smoke staje“ smoke izvodi pre svega ostalog (svaka
   pokrenuta VectorCraft/PhotoCraft instanca ga zaustavlja), ali nije izvedena sa korisnikovom
   otvorenom aplikacijom: korisnikove aplikacije se ne diraju.
+
+## 2026-10-12 19:56 UTC — `ork transfer`: PhotoCraft → VectorCraft na pravim aplikacijama
+
+Okruženje: macOS 27.0.1, `/Applications/PhotoCraft.app` 0.7.0 i `/Applications/VectorCraft.app`
+0.9.0. Pre provere nijedna nije radila, a portovi 7878 i 7979 su bili slobodni. Obe su pokrenute
+iz Orkestra sa izolovanim profilom, u novim dokumentima; agent nije korišćen.
+
+```sh
+S=$(mktemp -d -t ork-prenos)
+ork() { env ORKESTAR_HOME=$S/h ORKESTAR_WORKSPACE=$S/w VECTORCRAFT_CONFIG_DIR=$S/vc-profile PHOTOCRAFT_CONFIG_DIR=$S/pc-profile ork "$@"; }
+ork apps start photocraft; ork apps start vectorcraft
+ork app photocraft call engine.execute '{"command":"file.new","params":{"name":"Zalazak","width":600,"height":400,"background":"#e8622c"}}'
+ork app vectorcraft call engine.execute '{"command":"file.new","params":{"name":"Plakat","width":800,"height":600,"units":"Pixels"}}'
+```
+
+### 1. `--as place`
+
+```
+$ ork transfer photocraft vectorcraft --format png --as place
+[photocraft+vectorcraft·prenos] zadatak 3ani3a (radi, režim standard)
+[photocraft+vectorcraft·prenos] → photocraft ui.inspect
+[photocraft+vectorcraft·prenos] → photocraft app.save
+[photocraft+vectorcraft·prenos] → vectorcraft engine.execute file.place
+[photocraft+vectorcraft·prenos] snimak: <S>/w/zadaci/3ani3a/snimci/01-vectorcraft.png
+[photocraft+vectorcraft·prenos] gotovo
+
+aplikacija               agent   režim       stanje  snimci  fajlovi  trajanje
+PhotoCraft, VectorCraft  prenos  Standardno  gotovo  1       —        0 s
+[photocraft+vectorcraft·prenos] PhotoCraft → VectorCraft: „Zalazak“ izvezen kao png i postavljen u aktivni dokument (<S>/w/razmena/Zalazak-20261012-195712.png). Snimak: <S>/w/zadaci/3ani3a/snimci/01-vectorcraft.png
+```
+
+- `razmena/Zalazak-20261012-195712.png`: PNG 600×400, narandžast kao PhotoCraft dokument.
+- Snimak VectorCraft-a: dokument „Plakat*“, slika 600×400 postavljena na sredinu, u panelu
+  Properties „Linked File: Zalazak-20261012-195712.png“.
+- `ork show 3ani3a`: zadatak `transfer`, „Prenos PhotoCraft → VectorCraft: png, postavi u
+  aktivni dokument“, agent „—“, jedan snimak.
+
+### 2. `--as open` i obrnut smer
+
+```
+$ ork transfer photocraft vectorcraft --format png --as open
+[photocraft+vectorcraft·prenos] → photocraft ui.inspect
+[photocraft+vectorcraft·prenos] → photocraft app.save
+[photocraft+vectorcraft·prenos] → vectorcraft engine.execute document.open
+[photocraft+vectorcraft·prenos] gotovo   (razmena/Zalazak-20261012-195724.png, otvoren kao novi dokument)
+$ ork transfer vectorcraft photocraft --format png --as open
+[vectorcraft+photocraft·prenos] → vectorcraft ui.inspect
+[vectorcraft+photocraft·prenos] → vectorcraft engine.execute document.export
+[vectorcraft+photocraft·prenos] → photocraft app.open
+[vectorcraft+photocraft·prenos] gotovo
+$ ork transfer vectorcraft photocraft --format jpg --as open
+[vectorcraft+photocraft·prenos] gotovo   (razmena/Zalazak-20261012-195753.jpg)
+```
+
+Snimak PhotoCraft-a posle obrnutog smera: nova kartica sa izvezenim PNG-om (600×400, jedan sloj
+Background), pored dokumenta „Zalazak“.
+
+### Šta je provera otkrila i šta je ispravljeno
+
+1. **VectorCraft nije smeo da pročita fajl iz razmene.** Prvi prenos (zadatak `dhzmm9`) je
+   izvezao fajl, ali `file.place` je odbijen: „automation path rejected: outside the read root
+   /Users/<korisnik>“. Aplikacije čitaju samo ispod jednog korena za čitanje, a to je bio
+   korisnikov dom, dok je radni prostor ove provere u `/var/folders/…`. Sa podrazumevanim
+   `~/Orkestar` greške nema, ali bi je imao svako ko radni prostor premesti van doma. Ispravka:
+   kad radni prostor nije u domu, koren za čitanje je radni prostor (podešen
+   `automation_read_roots` i dalje ima prednost). Fajl iz neuspelog prenosa ostao je u
+   `razmena/`: prenos ništa ne briše.
+2. **Ime se nadovezivalo.** Dokument otvoren iz razmene (`Zalazak-20261012-195724.png`) dao je
+   `Zalazak-20261012-195724-20261012-195725.png`. Ispravka: vreme ranijeg prenosa se skida sa
+   imena, pa je sledeći izvoz `Zalazak-20261012-195753.jpg`.
+
+Na kraju: obe aplikacije zatvorene (`ork apps stop … --force`, samo ove izolovane instance sa
+novim dokumentima), daemon zaustavljen. Korisnikovi profili (`~/Library/Application Support/
+VectorCraft`, `…/PhotoCraft`, oba `.plist`), `~/.orkestar` i `~/Orkestar` nisu menjani, a
+`launchctl` nema ostavljenih promenljivih. Prenos uz agenta i hub alat `transfer` nisu
+pokretani na pravim aplikacijama (to troši pretplatu); pokriveni su testovima sa `fake-agent` i
+`fake-craft`.

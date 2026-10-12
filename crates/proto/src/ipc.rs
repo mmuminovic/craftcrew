@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::{
     AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, Risk, TaskKind, TaskState,
+    TransferAs,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
@@ -616,6 +617,48 @@ pub struct DaemonStatus {
     pub subscribers: usize,
     /// Methods the daemon answers.
     pub methods: Vec<String>,
+}
+
+/// `transfer` params: the active document of `from` into `to`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferRequest {
+    pub from: CraftApp,
+    pub to: CraftApp,
+    /// The export format, as the source app names it (`png`, `svg`, `pdf`, …).
+    pub format: String,
+    #[serde(rename = "as")]
+    pub as_: TransferAs,
+    /// A file name in `razmena/` instead of `<dokument>-<vreme>`; a taken one is overwritten
+    /// only when the permission mode allows it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Through an agent („jedan agent za sve“), even when it could be done without one.
+    #[serde(default)]
+    pub with_agent: bool,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
+    /// Chosen for this transfer; `None`: the apps' defaults.
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
+}
+
+/// `transfer` result: the task that does it (`kind = transfer`, or an agent's).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransferStarted {
+    pub task: TaskSummary,
+    /// Why an agent does it (`--with-agent`, or what cannot be done without one).
+    #[serde(default)]
+    pub agent_reason: Option<String>,
+}
+
+/// `razmena.clean` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExchangeCleaned {
+    pub dir: String,
+    /// The files older than the limit: deleted, or only listed (`dry_run`).
+    pub files: Vec<String>,
+    pub bytes: u64,
+    pub deleted: bool,
 }
 
 #[cfg(test)]

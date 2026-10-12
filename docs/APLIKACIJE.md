@@ -178,7 +178,7 @@ Ovo je ono što radi `ork apps start|stop|restart|always-on` (`crates/craft/src/
   - dobija `--control-token-file ~/.orkestar/tokens/photocraft.token`; Orkestar sam pravi fajl (0600, 64 heks znaka iz `/dev/urandom`) ako ne postoji;
   - prvi zahtev na svakoj vezi je `auth` (§ PhotoCraft › Kontrolni kanal).
 - **Automation roots:**
-  - VectorCraft i PhotoCraft dobijaju `--automation-read-root` i `--automation-write-root`. Vrednosti su prvi koren iz `apps.<app>.automation_*_roots`, a podrazumevano `~` za čitanje i `~/Orkestar` za pisanje.
+  - VectorCraft i PhotoCraft dobijaju `--automation-read-root` i `--automation-write-root`. Vrednosti su prvi koren iz `apps.<app>.automation_*_roots`, a podrazumevano `~` za čitanje i `~/Orkestar` za pisanje. Kad radni prostor nije u domu (`ORKESTAR_WORKSPACE` negde drugde), koren za čitanje je sam radni prostor, jer aplikacija mora da pročita fajl iz `razmena/` koji je druga upravo izvezla.
   - Uzima se po jedan koren, jer VectorCraft odbija ponovljen flag.
   - Koreni moraju postojati, inače VectorCraft ne startuje, pa ih Orkestar pravi (§ VectorCraft › Kontrolni kanal).
 - **Aplikacija koja već radi:**

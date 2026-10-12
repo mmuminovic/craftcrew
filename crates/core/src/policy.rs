@@ -157,6 +157,18 @@ impl Policy {
         decision
     }
 
+    /// Writing over the existing file `path` on purpose (a transfer given a file name that is
+    /// taken): risky wherever the file is, even inside the workspace.
+    pub fn overwrite(&self, mode: PermissionMode, app: CraftApp, path: &Path) -> Decision {
+        let reason = format!("{}: snimanje preko postojećeg fajla {}", app.display_name(), path.display());
+        match mode {
+            PermissionMode::Dangerous => Decision::Allow,
+            PermissionMode::Standard => Decision::NeedsApproval { reason, risk: Some(Risk::Overwrite) },
+            PermissionMode::Auto => Decision::Deny { reason: format!("{reason} — u režimu Automatski rizične radnje se odbijaju bez pitanja") },
+            PermissionMode::Read => Decision::Deny { reason: format!("{reason} — režim Samo čitanje dozvoljava samo čitanje") },
+        }
+    }
+
     fn decide_one(&self, mode: PermissionMode, app: CraftApp, id: &str, params: &Value, class: Classification) -> Decision {
         let name = app.display_name();
         let (class, why) = self.with_params(app, id, params, class);
@@ -489,6 +501,17 @@ mod tests {
         all.sort();
         assert_eq!(all, ["/a.svg", "/b.png", "/c"]);
         assert_eq!(write_targets("file.save", &json!({"PATH": ["/x", "/y"]}), false).len(), 2);
+    }
+
+    #[test]
+    fn overwriting_on_purpose_is_risky_even_in_the_workspace() {
+        let policy = Policy::new("/w");
+        let path = Path::new("/w/razmena/logo.png");
+        let app = CraftApp::PhotoCraft;
+        assert_eq!(policy.overwrite(PermissionMode::Dangerous, app, path), Decision::Allow);
+        assert!(matches!(policy.overwrite(PermissionMode::Standard, app, path), Decision::NeedsApproval { risk: Some(Risk::Overwrite), .. }));
+        assert!(matches!(policy.overwrite(PermissionMode::Auto, app, path), Decision::Deny { .. }));
+        assert!(matches!(policy.overwrite(PermissionMode::Read, app, path), Decision::Deny { .. }));
     }
 
     #[test]

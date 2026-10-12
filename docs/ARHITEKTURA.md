@@ -115,6 +115,23 @@ Ti → orkestar (prozor) / ork (terminal)
   jer dele isti prozor i dokument. Paralelno poređenje dva agenta („Oba“) koristi
   headless sesije zvaničnog CLI-ja (bez prozora) i dolazi u Fazi 4.
 
+## Prenos između aplikacija
+
+- `ork transfer <od> <do> --format <f> --as place|open` (IPC `transfer`, hub alat `transfer`)
+  izvozi aktivni dokument izvorne aplikacije u `~/Orkestar/razmena/<dokument>-<vreme>.<format>`
+  i postavlja ga u aktivni dokument odredišta (`place`) ili ga otvara kao novi (`open`), preko
+  adaptera aplikacija (`orkestar_craft::adapters`, bez AI). Ime je po dokumentu iz `ui.inspect`,
+  vreme UTC, a zauzeto ime dobija `-2`, `-3`…, pa prenos nikad ne piše preko drugog fajla.
+- To je zadatak `kind = transfer`: svaki zahtev ide kroz politiku dozvola zadatka i beleži se
+  kao događaj, a na kraju se pravi snimak odredišta u `zadaci/<id>/snimci/`. Zadato ime
+  (`--name`) koje već postoji je rizično (snimanje preko postojećeg fajla, i u `~/Orkestar`).
+- `--with-agent`, ili korak koji aplikacija ne ume bez AI (npr. postavljanje u PhotoCraft,
+  format koji ne izvozi, komanda koje ta verzija nema), daje agent zadatak „jedan agent za sve“
+  za obe aplikacije, sa uputstvom za prenos i proverom snimcima. Kad se to sazna tek u radu,
+  prenos se završava kao neuspeh, a agent ga nastavlja (`parent`).
+- Fajlove iz `razmena/` Orkestar sam nikad ne briše; `ork razmena clean --older-than <dani>`
+  ih briše uz potvrdu (`--yes` u skriptama) i upisuje u audit (`razmena_clean`).
+
 ## Folderi
 
 - `~/Orkestar/` — korisnikov radni prostor: `zadaci/<id>/` (radni folder agenta, rezultati,

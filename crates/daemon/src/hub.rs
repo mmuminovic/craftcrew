@@ -25,6 +25,14 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace }
 }
 
+/// The hub and its backend for the task `task_id` (for a transfer task, too).
+pub(crate) fn for_task<'a>(d: &'a Daemon, task_id: &str) -> Result<(Hub, DaemonHub<'a>), String> {
+    let task = task(d, task_id)?;
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let hub = Hub::new(hub_task(d, &task));
+    Ok((hub, DaemonHub { d, task, config }))
+}
+
 /// `hub.list`: the tools for the task's apps and the instructions.
 pub fn list(d: &Daemon, task_id: &str) -> Result<Value, String> {
     let task = task(d, task_id)?;
@@ -43,7 +51,7 @@ pub fn call(d: &Daemon, task_id: &str, name: &str, arguments: &Value) -> Result<
     Ok(hub.call(&mut backend, name, arguments).to_value())
 }
 
-struct DaemonHub<'a> {
+pub(crate) struct DaemonHub<'a> {
     d: &'a Daemon,
     task: Task,
     config: Config,

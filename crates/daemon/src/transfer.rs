@@ -1,0 +1,170 @@
+//! `transfer` and `razmena.clean`.
+//!
+//! A transfer without AI is a task of its own (`kind = transfer`): made at once and run on a
+//! thread of its own by the scheduler, through the Orkestar hub's backend for that task
+//! (`orkestar_core::transfer`), so its requests are decided by the same permission policy and
+//! recorded as its events. With `with_agent`, or when an app cannot do a step without AI, an
+//! agent task („jedan agent za sve“, both apps) is enqueued instead, told what to do; one found
+//! out only while running continues the failed transfer task (`parent`).
+//!
+//! `razmena.clean` deletes the files in `~/Orkestar/razmena/` older than a number of days (or
+//! only lists them); nothing else ever deletes them.
+
+use std::collections::BTreeSet;
+use std::time::{Duration, SystemTime};
+
+use orkestar_core::config::load_config;
+use orkestar_core::paths::Dir;
+use orkestar_core::permissions::{record_dangerous_run, resolve_permission};
+use orkestar_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_audit, insert_task, set_task_state};
+use orkestar_core::runner::TaskSpec;
+use orkestar_core::transfer::{TransferError, agent_prompt, format_name, supported};
+use orkestar_proto::ipc::{ExchangeCleaned, TransferRequest, TransferStarted};
+use orkestar_proto::{AgentEvent, CraftApp, RunMode, TaskKind, TaskState};
+use serde_json::json;
+
+use crate::Daemon;
+
+/// The prompt of a transfer task, as the history shows it.
+fn title(t: &TransferRequest) -> String {
+    let mut text = format!("Prenos {} → {}: {}, {}", t.from.display_name(), t.to.display_name(), format_name(&t.format), t.as_.label_sr());
+    if let Some(name) = &t.name {
+        text.push_str(&format!(", ime „{name}“"));
+    }
+    text
+}
+
+fn apps(t: &TransferRequest) -> Vec<CraftApp> {
+    if t.from == t.to { vec![t.from] } else { vec![t.from, t.to] }
+}
+
+/// The stored commands of `app`'s installed version, when there are any (the app is not
+/// started for this).
+fn stored_ids(d: &Daemon, app: CraftApp) -> Option<BTreeSet<String>> {
+    crate::commands::commands(d, app, None, false, None).ok().map(|c| c.commands.into_iter().map(|c| c.id).collect())
+}
+
+/// `transfer`: start it, without AI or through an agent.
+pub fn start(d: &Daemon, t: TransferRequest) -> Result<TransferStarted, String> {
+    if format_name(&t.format).is_empty() {
+        return Err("prenos traži format (--format png, svg, pdf, …)".into());
+    }
+    // What the installed versions cannot do is known before anything is asked of them.
+    let unsupported = match (stored_ids(d, t.from), stored_ids(d, t.to)) {
+        (Some(from), Some(to)) => supported(&t, &from, &to).err(),
+        _ => None,
+    };
+    if t.with_agent || unsupported.is_some() {
+        let task = to_agent(d, &t, unsupported.as_deref(), None)?;
+        let reason = unsupported.map_or_else(|| "izabran je prenos uz agenta".to_owned(), |why| format!("prenos bez AI nije podržan: {why}"));
+        return Ok(TransferStarted { task, agent_reason: Some(reason) });
+    }
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let apps = apps(&t);
+    let (permission, source) = resolve_permission(t.permission, None, &apps, &config);
+    let new = NewTask {
+        batch_id: None,
+        kind: TaskKind::Transfer,
+        mode: None,
+        apps,
+        agent: None,
+        permission,
+        permission_source: Some(source.as_str().to_owned()),
+        prompt: title(&t),
+        workdir: None,
+        parent_task_id: None,
+    };
+    let task =
+        d.db.transaction(|tx| {
+            let task = insert_task(tx, &new)?;
+            set_task_state(tx, &task.id, TaskState::Running)?;
+            record_dangerous_run(tx, &task)?;
+            get_task(tx, &task.id).map(|t| t.unwrap_or(task))
+        })
+        .map_err(|e| e.to_string())?;
+    log::info!("zadatak {}: {}", task.id, task.prompt);
+    let summary = crate::runner::summary(&task);
+    d.server.push(&orkestar_proto::ipc::Push::Task(summary.clone()));
+    crate::runner::start_transfer(d, &task.id, t);
+    Ok(TransferStarted { task: summary, agent_reason: None })
+}
+
+/// Enqueue an agent task for `t`: one agent for both apps.
+fn to_agent(d: &Daemon, t: &TransferRequest, why: Option<&str>, parent: Option<String>) -> Result<orkestar_proto::ipc::TaskSummary, String> {
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let spec = TaskSpec {
+        mode: RunMode::Single,
+        apps: apps(t),
+        agent: t.agent.unwrap_or(config.default_agent),
+        prompt: agent_prompt(t, &d.paths.dir(Dir::Exchange), why),
+        permission: t.permission,
+        max_turns: None,
+        model: None,
+        batch_id: None,
+        parent,
+    };
+    crate::runner::submit(d, &spec)?.into_iter().next().ok_or_else(|| "agent zadatak nije napravljen".to_owned())
+}
+
+/// The transfer task `id`, on its own thread.
+pub fn run_task(d: &Daemon, id: &str, t: &TransferRequest) {
+    let event = |e: AgentEvent| crate::app_calls::record_event(d, id, e);
+    let outcome = crate::hub::for_task(d, id).map(|(hub, mut backend)| orkestar_core::transfer::run(&hub, &mut backend, t));
+    let (state, final_text, error) = match outcome {
+        Ok(Ok(done)) => {
+            let text = done.summary_sr(t);
+            event(AgentEvent::Done { ok: true, final_text: Some(text.clone()) });
+            (TaskState::Done, Some(text), None)
+        }
+        Ok(Err(TransferError::Unsupported(why))) => {
+            let error = match to_agent(d, t, Some(&why), Some(id.to_owned())) {
+                Ok(agent) => format!("prenos bez AI nije podržan: {why}; nastavlja agent u zadatku {}", agent.id),
+                Err(e) => format!("prenos bez AI nije podržan: {why}; agent nije pokrenut: {e}"),
+            };
+            event(AgentEvent::Error { message: error.clone() });
+            (TaskState::Failed, None, Some(error))
+        }
+        Ok(Err(TransferError::Failed(e))) | Err(e) => {
+            event(AgentEvent::Error { message: e.clone() });
+            (TaskState::Failed, None, Some(e))
+        }
+    };
+    // Cancelled meanwhile: it stays so.
+    let cancelled = d.db.with(|c| get_task(c, id)).ok().flatten().is_some_and(|task| task.state == TaskState::Cancelled);
+    if !cancelled {
+        let done = TaskOutcome { state, final_text, error, usage: None };
+        if let Err(e) = d.db.with(|c| finish_task(c, id, &done)) {
+            log::warn!("zadatak {id}: kraj: {e}");
+        }
+    }
+    crate::runner::push_task(d, id);
+    log::info!("zadatak {id}: {state}");
+}
+
+/// `razmena.clean`: the files in `razmena/` older than `older_than_days`, deleted unless
+/// `dry_run`. Written to the audit log when something is deleted.
+pub fn clean(d: &Daemon, older_than_days: u32, dry_run: bool) -> Result<ExchangeCleaned, String> {
+    let dir = d.paths.dir(Dir::Exchange);
+    let age = Duration::from_secs(u64::from(older_than_days) * 86_400);
+    let stale = orkestar_core::transfer::stale_files(&dir, age, SystemTime::now())?;
+    let mut files = Vec::new();
+    let mut bytes = 0;
+    for (path, len) in &stale {
+        if !dry_run && let Err(e) = std::fs::remove_file(path) {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                continue;
+            }
+            return Err(format!("{}: {e}", path.display()));
+        }
+        files.push(path.display().to_string());
+        bytes += len;
+    }
+    if !dry_run && !files.is_empty() {
+        let details = json!({"dir": dir, "older_than_days": older_than_days, "files": files.len(), "bytes": bytes});
+        if let Err(e) = d.db.with(|c| insert_audit(c, "razmena_clean", None, &details)) {
+            log::warn!("audit razmena_clean: {e}");
+        }
+        log::info!("razmena: obrisano {} fajlova starijih od {older_than_days} dana", files.len());
+    }
+    Ok(ExchangeCleaned { dir: dir.display().to_string(), files, bytes, deleted: !dry_run })
+}

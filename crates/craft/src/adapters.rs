@@ -91,6 +91,19 @@ impl Plan {
     pub fn is_supported(&self) -> bool {
         matches!(self, Plan::Calls(_))
     }
+
+    /// The file the plan writes or reads: the first `path` / `output` / `paths[0]` among its
+    /// requests' params.
+    pub fn target(&self) -> Option<PathBuf> {
+        let Plan::Calls(calls) = self else { return None };
+        calls.iter().find_map(|call| {
+            let params = match call {
+                Call::Command { params, .. } | Call::Method { params, .. } => params,
+            };
+            let path = params.get("path").or_else(|| params.get("output")).or_else(|| params.get("paths").and_then(|p| p.get(0)));
+            path.and_then(Value::as_str).map(PathBuf::from)
+        })
+    }
 }
 
 /// A new document.
@@ -499,6 +512,15 @@ mod tests {
         let m = Plan::Calls(vec![Call::method("app.open", json!({}))]);
         assert!(check(CraftApp::PhotoCraft, m.clone(), &ids(&[])).is_supported());
         assert!(!check(CraftApp::FilmCraft, m, &ids(&[])).is_supported());
+    }
+
+    #[test]
+    fn the_file_of_a_plan() {
+        let target = |app, format| adapter(app).export(Path::new("/r/x"), format).target();
+        assert_eq!(target(CraftApp::PhotoCraft, "png"), Some(PathBuf::from("/r/x.png")));
+        assert_eq!(target(CraftApp::EffectCraft, "h264"), Some(PathBuf::from("/r/x.mp4")));
+        assert_eq!(adapter(CraftApp::LightCraft).import_or_place(Path::new("/r/a.png")).target(), Some(PathBuf::from("/r/a.png")));
+        assert_eq!(target(CraftApp::VectorCraft, "mp4"), None);
     }
 
     #[test]

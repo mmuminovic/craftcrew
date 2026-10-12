@@ -220,6 +220,13 @@ struct DoctorParams {
 }
 
 #[derive(Deserialize)]
+struct CleanParams {
+    older_than_days: u32,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+#[derive(Deserialize)]
 struct KeyValue {
     key: String,
     value: String,
@@ -385,6 +392,11 @@ pub fn builtin() -> Registry {
             parent,
         };
         to_value(crate::runner::submit(d, &spec)?)
+    });
+    r.add("transfer", |d, _, p| to_value(crate::transfer::start(d, params("transfer", p)?)?));
+    r.add("razmena.clean", |d, _, p| {
+        let CleanParams { older_than_days, dry_run } = params("razmena.clean", p)?;
+        to_value(crate::transfer::clean(d, older_than_days, dry_run)?)
     });
     r.add("tasks.get", |d, _, p| {
         let TaskParams { id } = params("tasks.get", p)?;
@@ -563,13 +575,20 @@ pub(crate) fn push_app(d: &Daemon, app: CraftApp) {
     }
 }
 
+/// The apps' read root when none is configured: the home folder, or the workspace when it is not
+/// inside it (`ORKESTAR_WORKSPACE` elsewhere). An app reads only below its one read root, and
+/// files moved between apps (`razmena/`) must be readable.
+fn read_root(home: &std::path::Path, workspace: &std::path::Path) -> std::path::PathBuf {
+    if workspace.starts_with(home) { home.to_owned() } else { workspace.to_owned() }
+}
+
 pub(crate) fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
     let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
     let tool = |env: &str, default: &str| std::env::var_os(env).filter(|v| !v.is_empty()).map_or_else(|| default.into(), Into::into);
     Ok(ManageConfig {
         scan: scan_config(d, &config)?,
         logs_dir: d.paths.dir(Dir::Logs).join("apps"),
-        default_read_root: user_home().map_err(|e| e.to_string())?,
+        default_read_root: read_root(&user_home().map_err(|e| e.to_string())?, d.paths.workspace()),
         default_write_root: d.paths.workspace().to_owned(),
         osascript: tool("ORKESTAR_OSASCRIPT", "/usr/bin/osascript"),
         launchctl: tool("ORKESTAR_LAUNCHCTL", "/bin/launchctl"),
@@ -678,4 +697,18 @@ fn status(d: &Daemon) -> Result<Value, String> {
 
 fn to_value<T: serde::Serialize>(value: T) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn the_read_root_covers_the_workspace() {
+        assert_eq!(read_root(Path::new("/Users/a"), Path::new("/Users/a/Orkestar")), Path::new("/Users/a"));
+        assert_eq!(read_root(Path::new("/Users/a"), Path::new("/var/folders/x/w")), Path::new("/var/folders/x/w"));
+        assert_eq!(read_root(Path::new("/Users/a"), Path::new("/Users/ab/w")), Path::new("/Users/ab/w"));
+    }
 }

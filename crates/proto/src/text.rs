@@ -24,6 +24,7 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
             action => format!("→ {app} ui.{action}"),
         },
         "apps_list" | "workspace_info" => format!("→ {name}"),
+        "transfer" => format!("→ transfer {} {} {} ({})", s("from_app"), s("to_app"), s("format"), s("as")),
         other => match other.split_once("__") {
             // An official tool: `vectorcraft__command_run`.
             Some((app, tool)) if app.parse::<CraftApp>().is_ok() => {
@@ -74,6 +75,10 @@ mod tests {
         assert_eq!(line("app_ui", json!({"app": "vectorcraft", "action": "click"})).unwrap(), "→ vectorcraft ui.click");
         assert_eq!(line("vectorcraft__command_run", json!({"id": "file.new"})).unwrap(), "→ vectorcraft command_run file.new");
         assert_eq!(line("Read", json!({"file_path": "/a.svg"})).unwrap(), "→ Read /a.svg");
+        assert_eq!(
+            line("transfer", json!({"from_app": "photocraft", "to_app": "vectorcraft", "format": "png", "as": "place"})).unwrap(),
+            "→ transfer photocraft vectorcraft png (place)"
+        );
         assert_eq!(line("mcp__orkestar__app_execute", json!({})), None, "the hub reports it");
     }
 }

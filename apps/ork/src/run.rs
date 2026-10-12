@@ -94,10 +94,19 @@ fn apps(client: &Client, req: &RunRequest) -> Result<Vec<CraftApp>, String> {
     Ok(req.apps.clone())
 }
 
-/// `[vectorcraft·claude]`.
+/// `[vectorcraft·claude]`; a transfer without AI `[photocraft+vectorcraft·prenos]`.
 pub fn prefix(t: &TaskSummary) -> String {
     let apps: Vec<&str> = t.apps.iter().map(|a| a.as_str()).collect();
-    format!("[{}·{}]", apps.join("+"), t.agent.map_or("?", AgentKind::as_str))
+    format!("[{}·{}]", apps.join("+"), who(t))
+}
+
+/// The agent, or what does the task without one.
+fn who(t: &TaskSummary) -> &'static str {
+    match (t.agent, t.kind) {
+        (Some(agent), _) => agent.as_str(),
+        (None, orkestar_proto::TaskKind::Transfer) => "prenos",
+        (None, _) => "—",
+    }
 }
 
 pub use orkestar_proto::text::tool_line;
@@ -303,7 +312,7 @@ pub fn table(infos: &[TaskInfo]) -> String {
         };
         rows.push([
             t.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", "),
-            t.agent.map_or("?", |a| a.as_str()).to_owned(),
+            who(t).to_owned(),
             t.permission.label_sr().to_owned(),
             state_label(t.state).to_owned(),
             shots.to_string(),

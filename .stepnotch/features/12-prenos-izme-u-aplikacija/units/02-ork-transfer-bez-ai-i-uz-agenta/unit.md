@@ -4,10 +4,10 @@ id: d3f5365a-2ddf-431b-a89d-e0a7f9fa9ba7
 slug: ork-transfer-bez-ai-i-uz-agenta
 title: ork transfer (bez AI i uz agenta)
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 6da7c25d9d37efe68fbe421ac389faa61df179ba
+git_base: 6da7c25d9d37efe68fbe421ac389faa61df179ba
 acceptance:
   - >-
     `ork transfer photocraft vectorcraft --format png --as place` izvozi aktivni

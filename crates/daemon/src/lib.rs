@@ -17,6 +17,7 @@ mod install;
 mod methods;
 mod official;
 mod runner;
+mod transfer;
 mod updates;
 
 use std::collections::{BTreeMap, HashMap};

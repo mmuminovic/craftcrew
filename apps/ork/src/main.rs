@@ -8,6 +8,8 @@
 //! ork continue <ID> "<prompt>" [-f <FAJL>] [--detach]
 //! ork cancel <ID> | --all
 //! ork open <ID>
+//! ork transfer <OD> <DO> --format <FORMAT> --as place|open [--name <IME>] [--with-agent] [--agent claude|codex] [IZBOR REŽIMA] [--detach]
+//! ork razmena clean --older-than <DANI> [--yes] [--json]
 //! ork daemon [--foreground | --stop | --status]
 //! ork apps [--json]
 //! ork apps status <APP> [--json]
@@ -62,6 +64,7 @@ mod mcp_bridge;
 mod permission_args;
 mod run;
 mod tasks_cmd;
+mod transfer_cmd;
 
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -153,6 +156,64 @@ enum Command {
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
+    },
+    /// Prenesi aktivni dokument jedne aplikacije u drugu (bez AI, ili uz agenta)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork transfer <OD> <DO> --format <FORMAT> --as place|open [--name <IME>] [--with-agent] [--agent claude|codex] [IZBOR REŽIMA] [--detach]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = TRANSFER_HELP
+    )]
+    Transfer {
+        /// Aplikacija iz koje se izvozi aktivni dokument
+        #[arg(value_name = "OD", help_heading = "Argumenti")]
+        from: String,
+        /// Aplikacija u koju ide
+        #[arg(value_name = "DO", help_heading = "Argumenti")]
+        to: String,
+        /// Format izvoza, kako ga izvorna aplikacija zove (png, jpg, svg, pdf, …)
+        #[arg(long, value_name = "FORMAT")]
+        format: String,
+        /// place: postavi u aktivni dokument; open: otvori kao novi dokument
+        #[arg(long = "as", value_name = "NAČIN")]
+        as_: String,
+        /// Ime fajla u ~/Orkestar/razmena umesto <dokument>-<vreme>; snimanje preko postojećeg je rizično
+        #[arg(long, value_name = "IME")]
+        name: Option<String>,
+        /// Neka prenos uradi agent (jedan agent za obe aplikacije)
+        #[arg(long)]
+        with_agent: bool,
+        /// claude ili codex, kad prenos radi agent (podrazumevano default_agent)
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
+        #[command(flatten)]
+        permission: permission_args::PermissionArgs,
+        /// Samo pokreni i vrati ID zadatka
+        #[arg(long)]
+        detach: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Folder za razmenu između aplikacija (~/Orkestar/razmena)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork razmena clean --older-than <DANI> [--yes] [--json]",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Komande",
+        subcommand_value_name = "KOMANDA",
+        next_help_heading = "Opcije",
+        arg_required_else_help = true
+    )]
+    Razmena {
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: RazmenaCommand,
     },
     /// Zadaci, najnoviji prvi
     #[command(help_template = HELP_TEMPLATE, override_usage = "ork tasks [--state <STANJE>] [--app <APLIKACIJA>] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
@@ -704,6 +765,26 @@ enum AppCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum RazmenaCommand {
+    /// Obriši fajlove starije od zadatog broja dana (uz potvrdu); Orkestar ih sam nikad ne briše
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork razmena clean --older-than <DANI> [--yes] [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Clean {
+        /// Starost u danima (npr. 30)
+        #[arg(long, value_name = "DANI")]
+        older_than: String,
+        /// Bez pitanja (za skripte)
+        #[arg(long)]
+        yes: bool,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum ConfigCommand {
     /// Putanja do config.toml (pravi ga sa podrazumevanim vrednostima ako ne postoji)
     #[command(help_template = HELP_TEMPLATE, override_usage = "ork config path", disable_help_flag = true, next_help_heading = "Opcije")]
@@ -752,6 +833,12 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Some(Command::Run { prompt, file, apps, all, mode, agent, permission, max_turns, model, detach, .. }) => {
             cmd_run(prompt, file, apps, all, mode, agent, &permission, max_turns, model, detach)
+        }
+        Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
+            cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
+        }
+        Some(Command::Razmena { action: RazmenaCommand::Clean { older_than, yes, json, .. }, .. }) => {
+            transfer_cmd::parse_days(&older_than).and_then(|days| daemon().and_then(|c| transfer_cmd::clean(&c, days, yes, json)))
         }
         Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
         Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
@@ -1450,6 +1537,44 @@ fn cmd_run(
     let prompt = run::read_prompt(prompt, file.as_deref())?;
     let req = run::RunRequest { prompt, apps, all, mode, agent, permission: permission.explicit(), max_turns, model, detach };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
+}
+
+const TRANSFER_HELP: &str = "Fajl ide u ~/Orkestar/razmena kao <dokument>-<vreme>.<format> i nikad ne piše preko drugog.\n\
+                             Zadatak (`kind = transfer`) beleži svaki korak i snimak odredišta: `ork show <ID>`.\n\
+                             Ako aplikacija ne može neki korak bez AI (npr. postavljanje u PhotoCraft), prenos radi agent.\n\n\
+                             Primeri:\n  ork transfer photocraft vectorcraft --format png --as place\n  \
+                             ork transfer vectorcraft photocraft --format png --as open\n  \
+                             ork transfer vectorcraft designcraft --format svg --as place --with-agent";
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_transfer(
+    from: &str,
+    to: &str,
+    format: String,
+    as_: &str,
+    name: Option<String>,
+    with_agent: bool,
+    agent: Option<String>,
+    permission: &permission_args::PermissionArgs,
+    detach: bool,
+) -> Result<(), String> {
+    let as_ = as_.trim().to_ascii_lowercase().parse::<orkestar_proto::TransferAs>().map_err(|e| e.to_string())?;
+    let agent = match agent {
+        Some(a) => run::parse_agent(&a)?,
+        None => None,
+    };
+    let args = transfer_cmd::TransferArgs {
+        from: parse_app(from)?,
+        to: parse_app(to)?,
+        format,
+        as_,
+        name: name.filter(|n| !n.trim().is_empty()),
+        with_agent,
+        agent,
+        permission: permission.explicit(),
+        detach,
+    };
+    transfer_cmd::transfer(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), args)
 }
 
 const PERMISSIONS_HELP: &str = "Redosled: izbor za zadatak > korak recepta > [apps.<aplikacija>].default_permission > default_permission.\n\

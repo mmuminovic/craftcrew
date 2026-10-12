@@ -36,7 +36,7 @@ use orkestar_core::repo::{
     set_task_options, set_task_session, set_task_state,
 };
 use orkestar_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
-use orkestar_proto::ipc::{AppState, Push, TaskInfo, TaskSummary};
+use orkestar_proto::ipc::{AppState, Push, TaskInfo, TaskSummary, TransferRequest};
 use orkestar_proto::{AgentEvent, AgentKind, ApprovalDecision, TaskKind, TaskState};
 use serde_json::{Value, json};
 
@@ -52,6 +52,8 @@ pub struct Runner {
     wake: (Mutex<bool>, Condvar),
     running: Mutex<HashMap<String, Running>>,
     limits: LimitTracker,
+    /// Transfer tasks made and not yet started (`crate::transfer`).
+    transfers: Mutex<Vec<(String, TransferRequest)>>,
 }
 
 #[derive(Default)]
@@ -116,7 +118,7 @@ pub fn info(d: &Daemon, t: &Task) -> TaskInfo {
 }
 
 /// Push the task's current state to subscribers.
-fn push_task(d: &Daemon, id: &str) {
+pub(crate) fn push_task(d: &Daemon, id: &str) {
     if let Ok(Some(t)) = d.db.with(|c| get_task(c, id)) {
         d.server.push(&Push::Task(summary(&t)));
     }
@@ -197,7 +199,22 @@ fn agent_tasks(d: &Daemon, state: TaskState) -> Vec<Task> {
     tasks
 }
 
+/// Run the transfer task `id` (made `Running`) on a thread of its own.
+pub fn start_transfer(d: &Daemon, id: &str, t: TransferRequest) {
+    d.runner.transfers.lock().unwrap_or_else(PoisonError::into_inner).push((id.to_owned(), t));
+    d.runner.wake();
+}
+
 fn schedule(d: &Arc<Daemon>) {
+    let transfers = std::mem::take(&mut *d.runner.transfers.lock().unwrap_or_else(PoisonError::into_inner));
+    for (id, t) in transfers {
+        let d2 = Arc::clone(d);
+        let task_id = id.clone();
+        let spawned = std::thread::Builder::new().name(format!("transfer-{id}")).spawn(move || crate::transfer::run_task(&d2, &task_id, &t));
+        if let Err(e) = spawned {
+            finish(d, &id, TaskState::Failed, None, Some(format!("nit prenosa nije pokrenuta: {e}")), None);
+        }
+    }
     let Ok(config) = load_config(&d.paths) else { return };
     let mut waiting = agent_tasks(d, TaskState::Queued);
     waiting.extend(agent_tasks(d, TaskState::Limited));

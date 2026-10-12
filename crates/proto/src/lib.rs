@@ -191,6 +191,26 @@ impl CraftApp {
 }
 
 named_enum! {
+    /// What a transfer does with the exported file in the destination app.
+    pub enum TransferAs ("način prenosa") {
+        /// Into the active document (place / import).
+        Place = "place",
+        /// As a new document.
+        Open = "open",
+    }
+}
+
+impl TransferAs {
+    /// For people, in Serbian.
+    pub const fn label_sr(self) -> &'static str {
+        match self {
+            Self::Place => "postavi u aktivni dokument",
+            Self::Open => "otvori kao novi dokument",
+        }
+    }
+}
+
+named_enum! {
     /// What a command of an app does, for the permission policy (`docs/ARHITEKTURA.md`
     /// § Režimi dozvola).
     pub enum CommandKind ("vrsta komande") {

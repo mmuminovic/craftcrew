@@ -97,6 +97,7 @@ fn hello_status_and_permissions() {
             "hub.call",
             "hub.list",
             "permissions.resolve",
+            "razmena.clean",
             "shutdown",
             "status",
             "tasks.cancel",
@@ -109,6 +110,7 @@ fn hello_status_and_permissions() {
             "tasks.list",
             "tasks.resume",
             "tasks.stats",
+            "transfer",
             "updates.apply",
             "updates.list",
             "updates.prepare"
