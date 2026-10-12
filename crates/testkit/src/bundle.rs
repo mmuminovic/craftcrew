@@ -1,8 +1,7 @@
 //! Fake `.app` bundles for discovery, launch and install tests: the real layout and
-//! `Info.plist` keys (`docs/APLIKACIJE.md` › Paketi i izdanja), with an executable that starts
-//! `fake-craft`.
+//! `Info.plist` keys (`docs/APLIKACIJE.md` › Paketi i izdanja), with `fake-craft` as the
+//! executable.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use orkestar_proto::CraftApp;
@@ -10,10 +9,10 @@ use orkestar_proto::CraftApp;
 use crate::TestkitError;
 use crate::spawn::fake_craft_bin;
 
-/// Make `<dir>/<App>.app` with `Contents/Info.plist` and `Contents/MacOS/<App>`. The executable
-/// runs `fake-craft --app <app> --version <version>` with the arguments it was given, so
-/// `<App>.app/Contents/MacOS/<App> --control <port>` behaves like the real app. Returns the
-/// bundle path.
+/// Make `<dir>/<App>.app` with `Contents/Info.plist` and `Contents/MacOS/<App>`, a symlink to
+/// `fake-craft`. Started under that name it plays `app` at `version` (read from the plist), so
+/// `<App>.app/Contents/MacOS/<App> --control <port>` behaves like the real app and `ps` shows the
+/// bundle's executable. Returns the bundle path.
 pub fn make_fake_app_bundle(dir: &Path, app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
     let bin = fake_craft_bin()?;
     let name = app.display_name();
@@ -29,14 +28,7 @@ pub fn make_fake_app_bundle(dir: &Path, app: CraftApp, version: &str) -> Result<
     std::fs::write(&plist, info_plist(app, version)).map_err(io(&plist))?;
 
     let exe = macos.join(name);
-    let script = format!(
-        "#!/bin/sh\n# fake-craft: lažna {name} za testove Orkestra\nexec {} --app {} --version {} \"$@\"\n",
-        sh_quote(&bin.to_string_lossy()),
-        app.as_str(),
-        sh_quote(version)
-    );
-    std::fs::write(&exe, script).map_err(io(&exe))?;
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).map_err(io(&exe))?;
+    std::os::unix::fs::symlink(&bin, &exe).map_err(io(&exe))?;
     Ok(bundle)
 }
 
@@ -76,18 +68,12 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// `'…'` for /bin/sh.
-fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn quoting() {
-        assert_eq!(sh_quote("/a b/it's"), r"'/a b/it'\''s'");
+    fn escaping() {
         assert_eq!(xml_escape("1.0<rc&1>"), "1.0&lt;rc&amp;1&gt;");
     }
 

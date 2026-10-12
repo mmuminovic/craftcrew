@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! ork daemon [--foreground | --stop | --status]
+//! ork apps [--json]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -19,7 +20,7 @@ use clap::{ArgAction, CommandFactory, Parser, Subcommand};
 use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
-use orkestar_proto::ipc::DaemonStatus;
+use orkestar_proto::ipc::{AppStatus, ChannelState, DaemonStatus};
 use serde_json::{Value, json};
 
 /// Help layout with Serbian headings (clap's own are English). Every command repeats it, with
@@ -76,6 +77,17 @@ enum Command {
         /// Da li daemon radi i sa kojim podacima
         #[arg(long)]
         status: bool,
+
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Zvanične ArtCraft aplikacije: gde su, koja verzija, da li rade i da li kanal odgovara
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork apps [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Apps {
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
 
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
@@ -150,6 +162,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
+        Some(Command::Apps { json, .. }) => cmd_apps(json),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -172,6 +185,50 @@ fn daemon() -> Result<Client, String> {
 
 fn request(client: &Client, method: &str, params: Value) -> Result<Value, String> {
     client.request(method, params).map_err(|e| e.to_string())
+}
+
+fn cmd_apps(json: bool) -> Result<(), String> {
+    let client = daemon()?;
+    let value = request(&client, "apps.list", Value::Null)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let apps: Vec<AppStatus> = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+    for s in &apps {
+        print!("{}", describe_app(s));
+    }
+    Ok(())
+}
+
+/// Two lines for an installed app (where, which version; running, channel, cli), one otherwise.
+fn describe_app(s: &AppStatus) -> String {
+    const INDENT: &str = "             ";
+    let name = s.app.display_name();
+    let cli = format!("{}-cli: {}", s.app, s.cli_version.as_deref().unwrap_or("nije instaliran"));
+    let mut out = if s.installed {
+        let running = s.pid.map_or_else(|| "ne".to_owned(), |pid| format!("da (pid {pid})"));
+        let channel = match s.channel {
+            ChannelState::Responds => "odgovara",
+            ChannelState::NoAnswer => "ne odgovara",
+            ChannelState::TokenMissing => "traži token, a Orkestar ga nema",
+            ChannelState::TokenRejected => "odbija token",
+        };
+        let port = s.control_port.map_or_else(|| "?".to_owned(), |p| p.to_string());
+        format!(
+            "{name:<12} {}  {}\n{INDENT}radi: {running} · kanal {port}: {channel} · {cli}\n",
+            s.version.as_deref().unwrap_or("verzija nepoznata"),
+            s.path.as_deref().unwrap_or("")
+        )
+    } else if s.cli_version.is_some() {
+        format!("{name:<12} nije instalirano · {cli}\n")
+    } else {
+        format!("{name:<12} nije instalirano\n")
+    };
+    if let Some(problem) = &s.problem {
+        out.push_str(&format!("{INDENT}⚠ {problem}\n"));
+    }
+    out
 }
 
 fn cmd_config(action: ConfigCommand) -> Result<(), String> {

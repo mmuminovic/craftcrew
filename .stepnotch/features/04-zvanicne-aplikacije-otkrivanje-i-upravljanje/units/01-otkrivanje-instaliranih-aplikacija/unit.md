@@ -4,10 +4,10 @@ id: d0e8ddf6-be44-4aac-8ea2-dfd86cec283a
 slug: otkrivanje-instaliranih-aplikacija
 title: Otkrivanje instaliranih aplikacija
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e77ff75f94d57a7e3a92ef2438ebe5e6357c435a
+git_base: e77ff75f94d57a7e3a92ef2438ebe5e6357c435a
 acceptance:
   - >-
     `ork apps` prikazuje svih 6 aplikacija: instalirana verzija i putanja (ili

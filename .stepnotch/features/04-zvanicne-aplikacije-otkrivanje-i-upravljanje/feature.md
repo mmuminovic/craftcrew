@@ -4,7 +4,7 @@ id: dc63daed-87f5-41ea-ad90-52a92b383621
 slug: zvanicne-aplikacije-otkrivanje-i-upravljanje
 title: 'Zvanične aplikacije: otkrivanje i upravljanje'
 order: 4
-status: pending
+status: in_progress
 plan: 01-faza-1-temelj-i-aplikacije-cli
 ---
 

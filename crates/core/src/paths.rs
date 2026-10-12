@@ -96,6 +96,19 @@ fn resolve(overridden: Option<OsString>, user_home: Option<OsString>, default_na
     std::path::absolute(&path).map_err(|source| PathsError::Relative { path, source })
 }
 
+/// `~` and `~/…` in a configured path, relative to `user_home`; other paths unchanged.
+pub fn expand_tilde(path: &Path, user_home: &Path) -> PathBuf {
+    match path.strip_prefix("~") {
+        Ok(rest) => user_home.join(rest),
+        Err(_) => path.to_owned(),
+    }
+}
+
+/// The user's home folder (`$HOME`).
+pub fn user_home() -> Result<PathBuf, PathsError> {
+    std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(PathsError::NoHome)
+}
+
 /// The two Orkestar roots and everything inside them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -213,6 +226,15 @@ mod tests {
         assert!(matches!(e, PathsError::NoHome));
         assert!(e.to_string().contains("ORKESTAR_HOME"));
         assert!(matches!(resolve(None, os(""), "Orkestar"), Err(PathsError::NoHome)));
+    }
+
+    #[test]
+    fn tilde_expansion() {
+        let home = Path::new("/Users/x");
+        assert_eq!(expand_tilde(Path::new("~"), home), Path::new("/Users/x"));
+        assert_eq!(expand_tilde(Path::new("~/Applications"), home), Path::new("/Users/x/Applications"));
+        assert_eq!(expand_tilde(Path::new("/Applications"), home), Path::new("/Applications"));
+        assert_eq!(expand_tilde(Path::new("~other/x"), home), Path::new("~other/x"));
     }
 
     #[test]

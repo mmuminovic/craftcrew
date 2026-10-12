@@ -7,6 +7,9 @@
 //! fake-craft mcp --connect <port|host:port> [--app <ime>] [--control-token-file <putanja>]
 //! ```
 //!
+//! - Started as `<App>.app/Contents/MacOS/<App>` (a symlink made by `make_fake_app_bundle`), it
+//!   takes the app from its own name and the version from the bundle's `Info.plist`, so `ps`
+//!   shows the bundle's executable like for a real app.
 //! - The port also comes from `<APP>_CONTROL_PORT`, as in the real apps; `0` picks a free one.
 //!   Readiness is the real apps' stderr line `<app>: control server listening on 127.0.0.1:<port>`.
 //! - Authentication (`auth` as the first request) is on for PhotoCraft, and for any app given a
@@ -143,7 +146,21 @@ enum Command {
     Mcp { app: CraftApp, connect: String, token_file: Option<PathBuf> },
 }
 
-fn parse(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Command, String> {
+/// The app a bundle executable is named after (`…/VectorCraft.app/Contents/MacOS/VectorCraft`).
+fn app_from_exe(exe: &Path) -> Option<CraftApp> {
+    let name = exe.file_name()?.to_str()?;
+    CraftApp::ALL.iter().copied().find(|a| a.display_name() == name)
+}
+
+/// `CFBundleShortVersionString` from the `Info.plist` next to a bundle executable.
+fn version_from_bundle(exe: &Path) -> Option<String> {
+    let plist = std::fs::read_to_string(exe.parent()?.parent()?.join("Info.plist")).ok()?;
+    let after = plist.split("<key>CFBundleShortVersionString</key>").nth(1)?;
+    let value = after.split("<string>").nth(1)?.split("</string>").next()?;
+    Some(value.trim().to_owned())
+}
+
+fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Result<Command, String> {
     if args.first().map(String::as_str) == Some("mcp") {
         return parse_mcp(args.get(1..).unwrap_or_default());
     }
@@ -172,8 +189,11 @@ fn parse(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<Comman
             _ => {}
         }
     }
-    let app = app.ok_or("nedostaje --app <ime>")?;
-    let version = version.unwrap_or_else(|| default_version(app).to_owned());
+    let from_bundle = exe.and_then(app_from_exe);
+    let app = app.or(from_bundle).ok_or("nedostaje --app <ime>")?;
+    let version = version
+        .or_else(|| if from_bundle == Some(app) { exe.and_then(version_from_bundle) } else { None })
+        .unwrap_or_else(|| default_version(app).to_owned());
     if print_version {
         return Ok(Command::PrintVersion { app, version });
     }
@@ -212,7 +232,8 @@ fn parse_mcp(args: &[String]) -> Result<Command, String> {
 /// Entry point of the `fake-craft` binary.
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let command = match parse(&args, &|key| std::env::var(key).ok()) {
+    let exe = std::env::args_os().next().map(PathBuf::from);
+    let command = match parse(&args, exe.as_deref(), &|key| std::env::var(key).ok()) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("fake-craft: {e}");
@@ -278,8 +299,8 @@ mod tests {
 
     #[test]
     fn parses_serve_flags() {
-        let c =
-            parse(&args("--app photocraft --control 7878 --control-token-file /t --version 0.7.1 --library /l --no-demo a.psd"), &no_env).unwrap();
+        let c = parse(&args("--app photocraft --control 7878 --control-token-file /t --version 0.7.1 --library /l --no-demo a.psd"), None, &no_env)
+            .unwrap();
         let Command::Serve { app, port, token_file, version, .. } = c else { panic!("{c:?}") };
         assert_eq!((app, port, token_file, version.as_str()), (CraftApp::PhotoCraft, Some(7878), Some(PathBuf::from("/t")), "0.7.1"));
     }
@@ -292,35 +313,52 @@ mod tests {
             "PHOTOCRAFT_CONTROL_TOKEN_FILE" => Some("/tok".to_owned()),
             _ => None,
         };
-        let Command::Serve { port, version, .. } = parse(&args("--app vectorcraft"), &env).unwrap() else { panic!() };
+        let Command::Serve { port, version, .. } = parse(&args("--app vectorcraft"), None, &env).unwrap() else { panic!() };
         assert_eq!((port, version.as_str()), (Some(7979), "0.9.0"));
-        let Command::Serve { port, .. } = parse(&args("--app vectorcraft --control 1"), &env).unwrap() else { panic!() };
+        let Command::Serve { port, .. } = parse(&args("--app vectorcraft --control 1"), None, &env).unwrap() else { panic!() };
         assert_eq!(port, Some(1), "the flag wins");
-        let Command::Serve { port, token_file, .. } = parse(&args("--app photocraft"), &env).unwrap() else { panic!() };
+        let Command::Serve { port, token_file, .. } = parse(&args("--app photocraft"), None, &env).unwrap() else { panic!() };
         assert_eq!((port, token_file), (None, Some(PathBuf::from("/tok"))));
     }
 
     #[test]
     fn bare_version_prints() {
         assert_eq!(
-            parse(&args("--app lightcraft --version 1.2.3 --version"), &no_env).unwrap(),
+            parse(&args("--app lightcraft --version 1.2.3 --version"), None, &no_env).unwrap(),
             Command::PrintVersion { app: CraftApp::LightCraft, version: "1.2.3".into() }
         );
     }
 
     #[test]
     fn mistakes_are_reported_in_serbian() {
-        assert!(parse(&args("--control 1"), &no_env).unwrap_err().contains("nedostaje --app"));
-        assert!(parse(&args("--app gimp"), &no_env).unwrap_err().contains("dozvoljene vrednosti: vectorcraft"));
-        assert!(parse(&args("--app filmcraft --control abc"), &no_env).unwrap_err().contains("--control traži port"));
-        assert!(parse(&args("--app filmcraft --bogus"), &no_env).unwrap_err().contains("nepoznata opcija --bogus"));
-        assert!(parse(&args("mcp"), &no_env).unwrap_err().contains("--connect"));
+        assert!(parse(&args("--control 1"), None, &no_env).unwrap_err().contains("nedostaje --app"));
+        assert!(parse(&args("--app gimp"), None, &no_env).unwrap_err().contains("dozvoljene vrednosti: vectorcraft"));
+        assert!(parse(&args("--app filmcraft --control abc"), None, &no_env).unwrap_err().contains("--control traži port"));
+        assert!(parse(&args("--app filmcraft --bogus"), None, &no_env).unwrap_err().contains("nepoznata opcija --bogus"));
+        assert!(parse(&args("mcp"), None, &no_env).unwrap_err().contains("--connect"));
+    }
+
+    #[test]
+    fn app_and_version_from_the_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("FilmCraft.app/Contents/MacOS/FilmCraft");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(
+            dir.path().join("FilmCraft.app/Contents/Info.plist"),
+            "<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>0.5.9</string>\n</dict>",
+        )
+        .unwrap();
+        let Command::Serve { app, version, .. } = parse(&args("--control 0"), Some(&exe), &no_env).unwrap() else { panic!() };
+        assert_eq!((app, version.as_str()), (CraftApp::FilmCraft, "0.5.9"));
+        let Command::Serve { app, version, .. } = parse(&args("--app lightcraft"), Some(&exe), &no_env).unwrap() else { panic!() };
+        assert_eq!((app, version.as_str()), (CraftApp::LightCraft, "0.6.0"), "--app wins, and then the bundle says nothing");
+        assert!(parse(&args(""), Some(Path::new("/usr/bin/fake-craft")), &no_env).is_err());
     }
 
     #[test]
     fn mcp_connect_port_means_loopback() {
         assert_eq!(
-            parse(&args("mcp --connect 7980 --app lightcraft"), &no_env).unwrap(),
+            parse(&args("mcp --connect 7980 --app lightcraft"), None, &no_env).unwrap(),
             Command::Mcp { app: CraftApp::LightCraft, connect: "127.0.0.1:7980".into(), token_file: None }
         );
     }

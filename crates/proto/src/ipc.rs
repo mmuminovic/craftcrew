@@ -99,15 +99,37 @@ pub struct TaskSummary {
     pub finished_at: Option<i64>,
 }
 
+/// One official app on this Mac (`apps.list`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppStatus {
     pub app: CraftApp,
     pub installed: bool,
+    /// The `.app` bundle.
+    pub path: Option<String>,
     pub version: Option<String>,
     pub running: bool,
+    pub pid: Option<u32>,
+    /// The port Orkestar uses for the app's control channel.
     pub control_port: Option<u16>,
-    /// The daemon holds a working control-channel connection.
-    pub connected: bool,
+    pub channel: ChannelState,
+    /// The official `<app>-cli` Orkestar can use.
+    pub cli_version: Option<String>,
+    /// Something wrong with the installation, in Serbian.
+    pub problem: Option<String>,
+}
+
+/// Whether the control channel answered on the app's port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelState {
+    /// It answered a harmless request.
+    Responds,
+    /// Nothing answered (no channel, or the app is not running).
+    NoAnswer,
+    /// The app requires a token and Orkestar has none (PhotoCraft).
+    TokenMissing,
+    /// The app refused Orkestar's token.
+    TokenRejected,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -204,10 +226,14 @@ mod tests {
             Push::App(AppStatus {
                 app: CraftApp::PhotoCraft,
                 installed: true,
+                path: Some("/Applications/PhotoCraft.app".into()),
                 version: Some("0.7.0".into()),
                 running: true,
+                pid: Some(812),
                 control_port: Some(7878),
-                connected: false,
+                channel: ChannelState::TokenMissing,
+                cli_version: None,
+                problem: None,
             }),
             Push::Approval(ApprovalRequest {
                 id: 4,

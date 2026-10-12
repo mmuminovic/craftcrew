@@ -1,0 +1,196 @@
+//! The six official apps, from `docs/APLIKACIJE.md` (sources there: each app's
+//! `packaging/macos/Info.plist.in`, `apps/<app>/src/main.rs` and `docs/control-protocol.md`).
+
+use orkestar_proto::CraftApp;
+
+/// How `<app>-cli mcp` reaches a running app (`docs/APLIKACIJE.md` › Zbirna tabela).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpMode {
+    /// `--connect <port>` (VectorCraft, LightCraft, DesignCraft).
+    Connect,
+    /// `--bridge 127.0.0.1:<port>` (PhotoCraft, EffectCraft, FilmCraft).
+    Bridge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CatalogEntry {
+    pub app: CraftApp,
+    /// `VectorCraft.app`.
+    pub bundle: &'static str,
+    /// `CFBundleIdentifier`.
+    pub bundle_id: &'static str,
+    /// `CFBundleExecutable`, in `Contents/MacOS/`.
+    pub executable: &'static str,
+    /// The official command line tool, shipped as a separate zip.
+    pub cli: &'static str,
+    /// Turns the control channel on, like `--control <port>`.
+    pub port_env: &'static str,
+    /// The port Orkestar uses unless `apps.<app>.control_port` says otherwise. None of the
+    /// apps has a built-in default; these are the ports their documentation uses, except
+    /// DesignCraft, whose documented 7979 is VectorCraft's too.
+    pub default_port: u16,
+    /// The port the app's own documentation uses.
+    pub documented_port: u16,
+    /// The channel wants `auth` with a token first (`--control-token-file`).
+    pub token: bool,
+    /// Env for the token file, when there is one.
+    pub token_file_env: Option<&'static str>,
+    /// The channel itself honours `--automation-read-root` / `--automation-write-root`.
+    pub automation_roots: bool,
+    /// Env for these roots on the desktop app (read, write).
+    pub automation_root_env: Option<(&'static str, &'static str)>,
+    /// Env for an isolated settings / recovery folder.
+    pub profile_env: &'static str,
+    pub mcp: McpMode,
+}
+
+pub const CATALOG: [CatalogEntry; 6] = [
+    CatalogEntry {
+        app: CraftApp::VectorCraft,
+        bundle: "VectorCraft.app",
+        bundle_id: "ai.storyteller.vectorcraft",
+        executable: "VectorCraft",
+        cli: "vectorcraft-cli",
+        port_env: "VECTORCRAFT_CONTROL_PORT",
+        default_port: 7979,
+        documented_port: 7979,
+        token: false,
+        token_file_env: None,
+        automation_roots: true,
+        automation_root_env: Some(("VECTORCRAFT_AUTOMATION_READ_ROOT", "VECTORCRAFT_AUTOMATION_WRITE_ROOT")),
+        profile_env: "VECTORCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+    },
+    CatalogEntry {
+        app: CraftApp::PhotoCraft,
+        bundle: "PhotoCraft.app",
+        bundle_id: "ai.storyteller.photocraft",
+        executable: "PhotoCraft",
+        cli: "photocraft-cli",
+        port_env: "PHOTOCRAFT_CONTROL_PORT",
+        default_port: 7878,
+        documented_port: 7878,
+        token: true,
+        token_file_env: Some("PHOTOCRAFT_CONTROL_TOKEN_FILE"),
+        automation_roots: true,
+        automation_root_env: Some(("PHOTOCRAFT_AUTOMATION_READ_ROOT", "PHOTOCRAFT_AUTOMATION_WRITE_ROOT")),
+        profile_env: "PHOTOCRAFT_CONFIG_DIR",
+        mcp: McpMode::Bridge,
+    },
+    CatalogEntry {
+        app: CraftApp::LightCraft,
+        bundle: "LightCraft.app",
+        bundle_id: "ai.storyteller.lightcraft",
+        executable: "LightCraft",
+        cli: "lightcraft-cli",
+        port_env: "LIGHTCRAFT_CONTROL_PORT",
+        default_port: 7980,
+        documented_port: 7980,
+        token: false,
+        token_file_env: None,
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "LIGHTCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+    },
+    CatalogEntry {
+        app: CraftApp::DesignCraft,
+        bundle: "DesignCraft.app",
+        bundle_id: "ai.storyteller.designcraft",
+        executable: "DesignCraft",
+        cli: "designcraft-cli",
+        port_env: "DESIGNCRAFT_CONTROL_PORT",
+        default_port: 7981,
+        documented_port: 7979,
+        token: false,
+        token_file_env: None,
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "DESIGNCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+    },
+    CatalogEntry {
+        app: CraftApp::EffectCraft,
+        bundle: "EffectCraft.app",
+        bundle_id: "ai.storyteller.effectcraft",
+        executable: "EffectCraft",
+        cli: "effectcraft-cli",
+        port_env: "EFFECTCRAFT_CONTROL_PORT",
+        default_port: 9877,
+        documented_port: 9877,
+        token: false,
+        token_file_env: None,
+        // Only `effectcraft-cli mcp` confines files; the channel does not.
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "EFFECTCRAFT_CONFIG_DIR",
+        mcp: McpMode::Bridge,
+    },
+    CatalogEntry {
+        app: CraftApp::FilmCraft,
+        bundle: "FilmCraft.app",
+        bundle_id: "ai.storyteller.filmcraft",
+        executable: "FilmCraft",
+        cli: "filmcraft-cli",
+        port_env: "FILMCRAFT_CONTROL_PORT",
+        default_port: 9876,
+        documented_port: 9876,
+        token: false,
+        token_file_env: None,
+        automation_roots: false,
+        automation_root_env: None,
+        // `--data-dir` leaves the speech models out; the env covers everything.
+        profile_env: "FILMCRAFT_DATA_DIR",
+        mcp: McpMode::Bridge,
+    },
+];
+
+/// The catalog entry of `app`.
+pub fn entry(app: CraftApp) -> &'static CatalogEntry {
+    // Every app has an entry (test `every_app_once`); the fallback is never taken.
+    CATALOG.iter().find(|e| e.app == app).unwrap_or(&CATALOG[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_app_once_in_order() {
+        let apps: Vec<CraftApp> = CATALOG.iter().map(|e| e.app).collect();
+        assert_eq!(apps, CraftApp::ALL);
+        for app in CraftApp::ALL {
+            assert_eq!(entry(*app).app, *app);
+        }
+    }
+
+    #[test]
+    fn names_follow_the_pattern() {
+        for e in &CATALOG {
+            let name = e.app.display_name();
+            let id = e.app.as_str();
+            assert_eq!(e.bundle, format!("{name}.app"));
+            assert_eq!(e.executable, name);
+            assert_eq!(e.bundle_id, format!("ai.storyteller.{id}"));
+            assert_eq!(e.cli, format!("{id}-cli"));
+            assert_eq!(e.port_env, format!("{}_CONTROL_PORT", id.to_ascii_uppercase()));
+        }
+    }
+
+    #[test]
+    fn default_ports_are_unique() {
+        let mut ports: Vec<u16> = CATALOG.iter().map(|e| e.default_port).collect();
+        ports.sort_unstable();
+        ports.dedup();
+        assert_eq!(ports.len(), CATALOG.len());
+        assert_eq!(entry(CraftApp::DesignCraft).documented_port, entry(CraftApp::VectorCraft).default_port);
+    }
+
+    #[test]
+    fn only_photocraft_wants_a_token() {
+        let with_token: Vec<CraftApp> = CATALOG.iter().filter(|e| e.token).map(|e| e.app).collect();
+        assert_eq!(with_token, [CraftApp::PhotoCraft]);
+        let roots: Vec<CraftApp> = CATALOG.iter().filter(|e| e.automation_roots).map(|e| e.app).collect();
+        assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft]);
+    }
+}

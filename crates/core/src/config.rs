@@ -80,6 +80,9 @@ impl Default for Concurrency {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
+    /// The `.app` bundle, when it is not in one of `app_dirs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
     /// Control channel port, instead of the app's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control_port: Option<u16>,
@@ -168,6 +171,7 @@ codex = 2
 # [apps.designcraft], [apps.effectcraft], [apps.filmcraft]. Sve je opciono, na primer:
 #
 # [apps.photocraft]
+# path = "/Volumes/Alati/PhotoCraft.app"   # paket van foldera iz app_dirs
 # control_port = 7878                      # port kontrolnog kanala
 # token_file = "/putanja/do/tokena"        # token kontrolnog kanala
 # automation_read_roots = ["~/Orkestar"]   # odakle aplikacija sme da čita fajlove
@@ -241,6 +245,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("concurrency.per_app", COUNT),
     ("concurrency.claude", COUNT),
     ("concurrency.codex", COUNT),
+    ("apps.*.path", Kind::Text),
     ("apps.*.control_port", PORT),
     ("apps.*.token_file", Kind::Text),
     ("apps.*.automation_read_roots", Kind::TextList),
@@ -711,7 +716,7 @@ mod tests {
         let e = set(&paths, "apps.illustrator.control_port", "1").unwrap_err();
         assert!(e.to_string().contains("nepoznata aplikacija „illustrator“"), "{e}");
         assert!(e.to_string().contains("vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft"), "{e}");
-        assert!(set(&paths, "apps.vectorcraft.path", "/x").is_err());
+        assert!(set(&paths, "apps.vectorcraft.putanja", "/x").is_err());
         assert!(set(&paths, "concurrency", "3").is_err());
         assert!(set(&paths, "", "3").is_err());
         assert!(get(&paths, "nema").is_err());
@@ -819,6 +824,7 @@ mod tests {
                 automation_write_roots: vec!["/w".into()],
                 default_permission: Some(PermissionMode::Read),
                 cli_path: Some("/c".into()),
+                path: Some("/p.app".into()),
             },
         );
         let doc: DocumentMut = toml::to_string(&config).unwrap().parse().unwrap();

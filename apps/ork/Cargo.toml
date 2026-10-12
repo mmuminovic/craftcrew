@@ -22,4 +22,7 @@ orkestar-proto = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+orkestar-testkit = { workspace = true }
+orkestar-proto = { workspace = true }
+serde_json = { workspace = true }
 tempfile = { workspace = true }

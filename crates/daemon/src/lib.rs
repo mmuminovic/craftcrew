@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use orkestar_core::db::now_ms;
+use orkestar_core::db::{Db, DbError, now_ms};
 use orkestar_core::paths::{Dir, Paths, PathsError};
 use orkestar_ipc::{Ctx, Handler, IpcError, Server, ServerHandle};
 use rustix::fs::FlockOperation;
@@ -38,6 +38,8 @@ pub enum DaemonError {
     Paths(#[from] PathsError),
     #[error(transparent)]
     Ipc(#[from] IpcError),
+    #[error(transparent)]
+    Db(#[from] DbError),
     #[error("daemon već radi{}", .pid.map(|p| format!(" (pid {p})")).unwrap_or_default())]
     AlreadyRunning { pid: Option<u32> },
     #[error("{path}: {source}")]
@@ -94,6 +96,8 @@ fn acquire_lock(path: &Path) -> Result<File, DaemonError> {
 /// What every method can use.
 pub struct Daemon {
     pub paths: Paths,
+    /// `~/.orkestar/orkestar.db`.
+    pub db: Db,
     pub started_at: i64,
     pub server: ServerHandle,
     /// Serializes read-modify-write of `config.toml` between clients.
@@ -167,7 +171,8 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     let inode = std::fs::metadata(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?.ino();
     spawn_watchdog(socket.clone(), inode, server.handle());
 
-    let daemon = Daemon { paths, started_at: now_ms(), server: server.handle(), config_lock: Mutex::new(()), methods: registry.names() };
+    let db = Db::open(paths.db_file())?;
+    let daemon = Daemon { paths, db, started_at: now_ms(), server: server.handle(), config_lock: Mutex::new(()), methods: registry.names() };
     log::info!("daemon pokrenut: pid {}, verzija {VERSION}, socket {}", std::process::id(), socket.display());
     server.run(Service { daemon, registry })?;
 

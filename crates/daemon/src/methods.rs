@@ -1,8 +1,11 @@
 //! The methods every daemon answers. Later tasks add theirs to the same [`Registry`].
 
-use orkestar_core::config;
+use orkestar_core::config::{self, Config};
 use orkestar_core::db::now_ms;
-use orkestar_proto::ipc::{DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION};
+use orkestar_core::paths::{Dir, expand_tilde, user_home};
+use orkestar_core::repo::{AppRecord, delete_app, upsert_app};
+use orkestar_craft::{AppSettings, ScanConfig};
+use orkestar_proto::ipc::{AppStatus, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -26,7 +29,7 @@ struct KeyValue {
     value: String,
 }
 
-/// `hello`, `status`, `config.path`, `config.get`, `config.set`, `shutdown`.
+/// `hello`, `status`, `config.path`, `config.get`, `config.set`, `shutdown`, `apps.list`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
     r.add(HELLO, |_, ctx, p| {
@@ -58,12 +61,68 @@ pub fn builtin() -> Registry {
         log::info!("config.set {key} = {}", shown.as_deref().unwrap_or(""));
         Ok(json!({"value": shown}))
     });
+    r.add("apps.list", |d, _, _| apps_list(d));
     r.add("shutdown", |_, ctx, _| {
         log::info!("zaustavljanje na zahtev (veza {})", ctx.connection);
         ctx.stop_after_reply();
         Ok(json!({"stopping": true}))
     });
     r
+}
+
+/// The scan settings from `config.toml`: `app_dirs` with `~` expanded, `[apps.<app>]`.
+fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
+    let home = user_home().map_err(|e| e.to_string())?;
+    let expand = |p: &std::path::Path| expand_tilde(p, &home);
+    Ok(ScanConfig {
+        app_dirs: config.app_dirs.iter().map(|p| expand(p)).collect(),
+        apps: config
+            .apps
+            .iter()
+            .map(|(app, a)| {
+                let settings = AppSettings {
+                    path: a.path.as_deref().map(expand),
+                    control_port: a.control_port,
+                    token_file: a.token_file.as_deref().map(expand),
+                    cli_path: a.cli_path.as_deref().map(expand),
+                };
+                (*app, settings)
+            })
+            .collect(),
+        bin_dir: d.paths.dir(Dir::Bin),
+        tokens_dir: d.paths.dir(Dir::Tokens),
+        probe_timeout: None,
+    })
+}
+
+/// Look at every app (start nothing), remember the installed ones in `apps`, return all six.
+fn apps_list(d: &Daemon) -> Result<Value, String> {
+    let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
+    let statuses: Vec<AppStatus> = orkestar_craft::scan(&scan_config(d, &config)?);
+    let now = now_ms();
+    d.db.transaction(|tx| {
+        for s in &statuses {
+            match (&s.path, s.installed) {
+                (Some(path), true) => upsert_app(
+                    tx,
+                    &AppRecord {
+                        name: s.app,
+                        path: path.into(),
+                        version: s.version.clone(),
+                        cli_version: s.cli_version.clone(),
+                        control_port: s.control_port,
+                        last_seen: now,
+                    },
+                )?,
+                _ => {
+                    delete_app(tx, s.app)?;
+                }
+            }
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    to_value(statuses)
 }
 
 fn status(d: &Daemon) -> Result<Value, String> {

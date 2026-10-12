@@ -8,3 +8,12 @@ description = "Orkestar's side of the official ArtCraft apps: discovery, launchi
 
 [lints]
 workspace = true
+
+[dependencies]
+orkestar-proto = { workspace = true }
+plist = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+orkestar-testkit = { workspace = true }
+tempfile = { workspace = true }

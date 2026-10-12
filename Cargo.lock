@@ -439,6 +439,7 @@ dependencies = [
  "orkestar-daemon",
  "orkestar-ipc",
  "orkestar-proto",
+ "orkestar-testkit",
  "serde_json",
  "tempfile",
 ]
@@ -460,6 +461,13 @@ dependencies = [
 [[package]]
 name = "orkestar-craft"
 version = "0.1.0"
+dependencies = [
+ "orkestar-proto",
+ "orkestar-testkit",
+ "plist",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "orkestar-daemon"
@@ -468,8 +476,10 @@ dependencies = [
  "env_logger",
  "log",
  "orkestar-core",
+ "orkestar-craft",
  "orkestar-ipc",
  "orkestar-proto",
+ "orkestar-testkit",
  "rustix",
  "serde",
  "serde_json",

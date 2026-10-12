@@ -68,7 +68,7 @@ fn hello_status_and_permissions() {
     assert_eq!(status.pid, std::process::id());
     assert_eq!(status.socket, d.paths.socket().display().to_string());
     assert!(status.connections >= 1 && status.uptime_ms >= 0);
-    assert_eq!(status.methods, ["config.get", "config.path", "config.set", "hello", "shutdown", "status"]);
+    assert_eq!(status.methods, ["apps.list", "config.get", "config.path", "config.set", "hello", "shutdown", "status"]);
 
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&d.paths.socket()), 0o600);
@@ -84,7 +84,13 @@ fn hello_status_and_permissions() {
 
     d.stop().unwrap();
     assert!(!d.paths.socket().exists(), "the socket is removed on stop");
-    assert_eq!(lock_state(&d.paths), LockState::Free);
+    // A child process another test thread is starting at this moment can hold the lock file
+    // for an instant; the lock is free right after (as `ork daemon --stop` waits for).
+    let start = Instant::now();
+    while lock_state(&d.paths) != LockState::Free {
+        assert!(start.elapsed() < Duration::from_secs(2), "lock still held");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
@@ -181,10 +187,14 @@ fn pushes_reach_subscribed_clients() {
         d.server.push(&Push::App(AppStatus {
             app: orkestar_proto::CraftApp::LightCraft,
             installed: true,
+            path: None,
             version: Some("0.6.0".into()),
             running: false,
+            pid: None,
             control_port: None,
-            connected: false,
+            channel: orkestar_proto::ipc::ChannelState::NoAnswer,
+            cli_version: None,
+            problem: None,
         }));
         Ok(Value::Null)
     });
@@ -205,4 +215,41 @@ fn pushes_reach_subscribed_clients() {
     assert!(matches!(push, Push::App(AppStatus { app: orkestar_proto::CraftApp::LightCraft, .. })));
     other.request("shutdown", Value::Null).unwrap();
     thread.join().unwrap().unwrap();
+}
+
+#[test]
+fn apps_list_scans_and_records_the_installed_apps() {
+    use orkestar_core::db::Db;
+    use orkestar_core::repo::list_apps;
+    use orkestar_proto::CraftApp;
+    use orkestar_proto::ipc::{AppStatus, ChannelState};
+
+    let d = Running::start();
+    let c = d.client();
+    let apps_dir = d.paths.home().parent().unwrap().join("Applications");
+    std::fs::create_dir_all(&apps_dir).unwrap();
+    // Only fake bundles, and no default port is probed (a real app may listen there).
+    c.request("config.set", json!({"key": "app_dirs", "value": apps_dir.to_str().unwrap()})).unwrap();
+    for app in CraftApp::ALL {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        c.request("config.set", json!({"key": format!("apps.{app}.control_port"), "value": port.to_string()})).unwrap();
+    }
+    let vc = orkestar_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+
+    let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
+    assert_eq!(all.len(), 6);
+    let v = &all[0];
+    assert_eq!((v.app, v.installed, v.version.as_deref(), v.path.as_deref()), (CraftApp::VectorCraft, true, Some("0.9.0"), vc.to_str()));
+    assert_eq!((v.running, v.channel), (false, ChannelState::NoAnswer));
+    assert!(all[1..].iter().all(|s| !s.installed));
+
+    let db = Db::open(d.paths.db_file()).unwrap();
+    let rows = db.with(list_apps).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].name, rows[0].version.as_deref(), rows[0].path.as_path()), (CraftApp::VectorCraft, Some("0.9.0"), vc.as_path()));
+
+    std::fs::remove_dir_all(&vc).unwrap();
+    let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
+    assert!(!all[0].installed);
+    assert!(db.with(list_apps).unwrap().is_empty(), "an app that is gone leaves the table");
 }
