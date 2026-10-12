@@ -140,14 +140,28 @@ Vreme se čuva kao unix milisekunde (`i64`).
 - `target/` ima 20–29 GB po projektu → sccache, `cargo check`, brisanje `target/`
   napuštenih worktree-ova, limit paralelnih zadataka po projektu.
 - Svi imaju `AGENTS.md`; `photocraft` nema `CLAUDE.md` (rešava se bez diranja repoa, gore).
-- `designcraft`, `lightcraft`, `vectorcraft` imaju `crates/mcp` (`<projekat>-mcp`) sa
-  alatima za upravljanje aplikacijom (`file.open`, `app.export`, `develop.set`…). Craft
-  aplikacije imaju i kontrolni kanal (JSON linije na `127.0.0.1:7979`).
+- Svih 6 aplikacija ima kontrolni kanal (JSON linije na `127.0.0.1:<port>`, opisan u
+  `docs/control-protocol.md`; uključuje se sa `--control <port>` ili `<APP>_CONTROL_PORT`) i
+  `<app>-cli mcp` (headless ili povezan na pokrenutu aplikaciju). Podrazumevani portovi:
+  vectorcraft 7979, designcraft 7979 (sudar), lightcraft 7980, photocraft 7878 (traži token,
+  `--control-token-file`), filmcraft 9876, effectcraft 9877.
+
+## Instalirane aplikacije (DMG)
+
+Orkestar upravlja aplikacijama primarno kao **instaliranim `.app` paketima** iz
+`/Applications` (ili `~/Applications`), bez koda i bez `cargo`-a: pokreće
+`<App>.app/Contents/MacOS/<exe> --control <port>` sa jedinstvenim portom (i token fajlom za
+PhotoCraft) i razgovara direktno preko kontrolnog protokola. macOS `.app` ne sadrži
+`<app>-cli`; ako ga korisnik raspakuje iz release zip-a, Orkestar nudi i njegove MCP alate.
+Aplikacija pokrenuta iz Dock-a nema kontrolni kanal, pa je Orkestar ponovo pokreće sa kanalom
+tek uz potvrdu korisnika. Rad agenata na kodu (Faze 1–3) i dalje koristi izvorne repoe —
+instalirana aplikacija dobija nove izmene tek sa novim release-om.
 
 ## Faze
 
 1. **Jezgro (CLI)** — registar, samo-pretplata, dozvole, adapteri, worktree, `ork run`.
 2. **Desktop aplikacija (egui)** — `ork daemon`, Unix socket, aplikacija sa uživo tokom,
    prompt barom i izborom dozvola, pregledom izmena i spajanjem.
-3. **Prenos i MCP hub** — copy/port/sync, pretraga, Orkestar MCP, proksi ka aplikacijama.
+3. **Prenos i MCP hub** — copy/port/sync, pretraga, Orkestar MCP, upravljanje instaliranim
+   aplikacijama preko kontrolnog kanala.
 4. **Recepti** — TOML DAG, unakrsni pregled, bolji od dva, prenos u sve, audit dupliranja.

@@ -33,11 +33,11 @@ Recepti su „kombinacije“: više koraka, više agenata, više projekata.
 1. `crates/recipes` (`orkestar-recipes`).
 2. Šema:
    - `name`, `description`, `permission` (za sve korake, opciono), `[vars.<ime>]` sa `default`/`description`
-   - `[[steps]]`: `id`, `kind = "agent" | "run" | "app"`, `agent`, `project`, `foreach` (selektor ili lista), `worktree = "new" | "<step_id>"`, `permission`, `read = [projekti]`, `prompt`, `run`, `needs = [ids]` (podrazumevano prethodni korak), `output = "text" | "json"`, `schema` (JSON šema kao inline tabela), `on_fail = "stop" | "continue"`, `app`, `tool`, `args`
+   - `[[steps]]`: `id`, `kind = "agent" | "run" | "app"`, `agent`, `project`, `foreach` (selektor ili lista), `worktree = "new" | "<step_id>"`, `permission`, `read = [projekti]`, `prompt`, `run`, `needs = [ids]` (podrazumevano prethodni korak), `output = "text" | "json"`, `schema` (JSON šema kao inline tabela), `on_fail = "stop" | "continue"`, `app`, `method`, `params`
 3. Šablonske promenljive: `{{vars.x}}`, `{{steps.<id>.output}}`, `{{steps.<id>.json.<polje>}}`, `{{steps.<id>.diff}}`, `{{project.*}}`, `{{registry.shared_crates}}`, `{{prompts.port}}`.
 
 ## Details
-`kind = "app"` koristi proksi iz Faze 3 (izvršavanje u tasku za pipeline).
+`kind = "app"` poziva metodu kontrolnog protokola instalirane aplikacije (Faza 3) (izvršavanje u tasku za pipeline).
 
 ## Out of scope
 Izvršavanje.

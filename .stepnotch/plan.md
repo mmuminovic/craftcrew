@@ -14,7 +14,7 @@ Detaljna arhitektura i tvrda pravila: `docs/ARHITEKTURA.md`. Pravila za agente: 
 |---|---|---|
 | 1 — Jezgro (CLI) | Cargo workspace po ArtCraft konvencijama, registar projekata, samo pretplata, režimi dozvola (uklj. Dangerously skip permissions), adapteri za Claude i Codex, AGENTS.md za Claude bez diranja repoa, worktree izolacija, `ork run` | 23 |
 | 2 — Desktop aplikacija (egui) | `ork daemon` + Unix socket, egui/craft-ui aplikacija sa uživo tokom, prompt bar sa izborom dozvola, diff i spajanje | 9 |
-| 3 — Prenos koda i MCP hub | `ork copy/port/sync/search`, Orkestar MCP server, upravljanje aplikacijama preko MCP-a | 12 |
+| 3 — Prenos koda i MCP hub | `ork copy/port/sync/search`, Orkestar MCP server, upravljanje instaliranim aplikacijama (DMG) preko kontrolnog kanala | 12 |
 | 4 — Recepti i kombinacije | TOML recepti, unakrsni pregled, bolji od dva, prenos u sve, audit dupliranja, pipeline kroz aplikacije | 10 |
 | Kasnije (backlog) | macOS .app, launchd, pregled sa telefona | 3 |
 
