@@ -4,10 +4,10 @@ id: 69e3111a-719e-47b3-97eb-39c54eb001fd
 slug: sqlite-skladiste-rusqlite-i-migracije
 title: SQLite skladište (rusqlite) i migracije
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 18145e61c9c291da68057d0979db1bce345c2c15
+git_base: 18145e61c9c291da68057d0979db1bce345c2c15
 acceptance:
   - Migracije su idempotentne (dvostruko pokretanje ne pravi grešku)
   - >-

@@ -1,0 +1,424 @@
+//! `tasks`: every agent run, app command, transfer and recipe step.
+
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
+use serde_json::Value;
+
+use super::{json, json_opt, limit, parse, parse_opt, path_opt, to_json};
+use crate::db::{DbError, now_ms};
+
+/// Length of a task ID: 6 characters `[a-z0-9]`, short enough to type.
+pub const ID_LEN: usize = 6;
+
+/// Tries before giving up on finding an unused ID (36⁶ ≈ 2 billion, so one almost always does).
+const ID_ATTEMPTS: usize = 16;
+
+/// A task to add; it starts `Queued`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewTask {
+    /// Tasks started together by one prompt share it.
+    pub batch_id: Option<String>,
+    pub kind: TaskKind,
+    pub mode: Option<RunMode>,
+    pub apps: Vec<CraftApp>,
+    pub agent: Option<AgentKind>,
+    pub permission: PermissionMode,
+    /// Where `permission` came from (explicit choice, recipe step, app default, global).
+    pub permission_source: Option<String>,
+    pub prompt: String,
+    /// `~/Orkestar/zadaci/<id>/`.
+    pub workdir: Option<PathBuf>,
+    pub parent_task_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Task {
+    pub id: String,
+    pub batch_id: Option<String>,
+    pub kind: TaskKind,
+    pub mode: Option<RunMode>,
+    pub apps: Vec<CraftApp>,
+    pub agent: Option<AgentKind>,
+    pub permission: PermissionMode,
+    pub permission_source: Option<String>,
+    pub prompt: String,
+    pub state: TaskState,
+    /// The agent's session, for resuming it.
+    pub session_id: Option<String>,
+    pub workdir: Option<PathBuf>,
+    pub parent_task_id: Option<String>,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+    pub final_text: Option<String>,
+    pub error: Option<String>,
+    pub usage: Option<Value>,
+}
+
+/// How a task ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskOutcome {
+    pub state: TaskState,
+    pub final_text: Option<String>,
+    pub error: Option<String>,
+    pub usage: Option<Value>,
+}
+
+/// Which tasks `list_tasks` returns; empty means all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskFilter {
+    pub state: Option<TaskState>,
+    pub batch_id: Option<String>,
+    pub parent_task_id: Option<String>,
+    pub limit: Option<u32>,
+}
+
+const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json";
+
+fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
+    Ok(Task {
+        id: row.get("id")?,
+        batch_id: row.get("batch_id")?,
+        kind: parse(row, "kind")?,
+        mode: parse_opt(row, "mode")?,
+        apps: json(row, "apps_json")?,
+        agent: parse_opt(row, "agent")?,
+        permission: parse(row, "permission")?,
+        permission_source: row.get("permission_source")?,
+        prompt: row.get("prompt")?,
+        state: parse(row, "state")?,
+        session_id: row.get("session_id")?,
+        workdir: path_opt(row, "workdir")?,
+        parent_task_id: row.get("parent_task_id")?,
+        created_at: row.get("created_at")?,
+        started_at: row.get("started_at")?,
+        finished_at: row.get("finished_at")?,
+        final_text: row.get("final_text")?,
+        error: row.get("error")?,
+        usage: json_opt(row, "usage_json")?,
+    })
+}
+
+/// A fresh random ID: 6 characters `[a-z0-9]`.
+fn new_task_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    // RandomState is seeded from the OS; the time and counter make every call different.
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    let mut n = hasher.finish();
+    (0..ID_LEN)
+        .map(|_| {
+            let digit = (n % 36) as u32;
+            n /= 36;
+            char::from_digit(digit, 36).unwrap_or('0')
+        })
+        .collect()
+}
+
+/// Add a task with a new ID; it starts `Queued`.
+pub fn insert_task(conn: &Connection, task: &NewTask) -> Result<Task, DbError> {
+    for _ in 0..ID_ATTEMPTS {
+        match insert_task_with_id(conn, &new_task_id(), task) {
+            Err(DbError::Sqlite(e)) if e.sqlite_error().is_some_and(|e| e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY) => {}
+            other => return other,
+        }
+    }
+    Err(DbError::NoFreeTaskId)
+}
+
+fn insert_task_with_id(conn: &Connection, id: &str, task: &NewTask) -> Result<Task, DbError> {
+    conn.prepare_cached(
+        "INSERT INTO tasks (id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, workdir,
+             parent_task_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+    )?
+    .execute(params![
+        id,
+        task.batch_id,
+        task.kind.as_str(),
+        task.mode.map(RunMode::as_str),
+        to_json(&task.apps)?,
+        task.agent.map(AgentKind::as_str),
+        task.permission.as_str(),
+        task.permission_source,
+        task.prompt,
+        TaskState::Queued.as_str(),
+        task.workdir.as_ref().map(|p| p.to_string_lossy()),
+        task.parent_task_id,
+        now_ms(),
+    ])?;
+    get_task(conn, id)?.ok_or_else(|| DbError::TaskNotFound(id.to_owned()))
+}
+
+pub fn get_task(conn: &Connection, id: &str) -> Result<Option<Task>, DbError> {
+    Ok(conn.prepare_cached(&format!("SELECT {COLUMNS} FROM tasks WHERE id = ?1"))?.query_row([id], from_row).optional()?)
+}
+
+/// Tasks matching `filter`, newest first.
+pub fn list_tasks(conn: &Connection, filter: &TaskFilter) -> Result<Vec<Task>, DbError> {
+    let mut sql = format!("SELECT {COLUMNS} FROM tasks WHERE 1 = 1");
+    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+    if let Some(state) = filter.state {
+        sql.push_str(" AND state = ?");
+        args.push(state.as_str().to_owned().into());
+    }
+    if let Some(batch) = &filter.batch_id {
+        sql.push_str(" AND batch_id = ?");
+        args.push(batch.clone().into());
+    }
+    if let Some(parent) = &filter.parent_task_id {
+        sql.push_str(" AND parent_task_id = ?");
+        args.push(parent.clone().into());
+    }
+    sql.push_str(" ORDER BY created_at DESC, rowid DESC LIMIT ?");
+    args.push(limit(filter.limit).into());
+    let mut stmt = conn.prepare_cached(&sql)?;
+    Ok(stmt.query_map(params_from_iter(args), from_row)?.collect::<Result<_, _>>()?)
+}
+
+/// Move the task to `state`. The first `Running` sets `started_at`; a terminal state sets
+/// `finished_at`.
+pub fn set_task_state(conn: &Connection, id: &str, state: TaskState) -> Result<(), DbError> {
+    let changed = conn
+        .prepare_cached(
+            "UPDATE tasks SET state = ?2,
+                 started_at = CASE WHEN ?3 THEN COALESCE(started_at, ?5) ELSE started_at END,
+                 finished_at = CASE WHEN ?4 THEN ?5 ELSE finished_at END
+             WHERE id = ?1",
+        )?
+        .execute(params![id, state.as_str(), state == TaskState::Running, state.is_terminal(), now_ms()])?;
+    found(changed, id)
+}
+
+/// Remember the agent's session (for resuming).
+pub fn set_task_session(conn: &Connection, id: &str, session_id: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET session_id = ?2 WHERE id = ?1")?.execute(params![id, session_id])?;
+    found(changed, id)
+}
+
+/// Record how the task ended and set `finished_at`.
+pub fn finish_task(conn: &Connection, id: &str, outcome: &TaskOutcome) -> Result<(), DbError> {
+    let usage = outcome.usage.as_ref().map(to_json).transpose()?;
+    let changed = conn
+        .prepare_cached("UPDATE tasks SET state = ?2, final_text = ?3, error = ?4, usage_json = ?5, finished_at = ?6 WHERE id = ?1")?
+        .execute(params![id, outcome.state.as_str(), outcome.final_text, outcome.error, usage, now_ms()])?;
+    found(changed, id)
+}
+
+/// Delete the task with its events and approvals (audit records stay); `false` if there was
+/// no such task.
+pub fn delete_task(conn: &Connection, id: &str) -> Result<bool, DbError> {
+    Ok(conn.prepare_cached("DELETE FROM tasks WHERE id = ?1")?.execute([id])? > 0)
+}
+
+/// The full ID of the one task whose ID starts with `prefix` (case-insensitive).
+pub fn resolve_task_id(conn: &Connection, prefix: &str) -> Result<String, DbError> {
+    let prefix = prefix.trim().to_ascii_lowercase();
+    if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+        return Err(DbError::InvalidTaskId(prefix));
+    }
+    // IDs use only [a-z0-9], all below '{', so the range is exactly the IDs with this prefix
+    // (and uses the primary key index).
+    let mut stmt = conn.prepare_cached("SELECT id FROM tasks WHERE id >= ?1 AND id < ?2 ORDER BY id LIMIT 5")?;
+    let matches: Vec<String> = stmt.query_map(params![prefix, format!("{prefix}{{")], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    match matches.as_slice() {
+        [] => Err(DbError::TaskNotFound(prefix)),
+        [id] => Ok(id.clone()),
+        _ => Err(DbError::AmbiguousTaskId { prefix, matches }),
+    }
+}
+
+fn found(changed: usize, id: &str) -> Result<(), DbError> {
+    if changed == 0 { Err(DbError::TaskNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::repo::testing::temp_db;
+
+    pub fn agent_task(prompt: &str) -> NewTask {
+        NewTask {
+            batch_id: Some("b1".into()),
+            kind: TaskKind::Agent,
+            mode: Some(RunMode::PerApp),
+            apps: vec![CraftApp::VectorCraft, CraftApp::PhotoCraft],
+            agent: Some(AgentKind::Claude),
+            permission: PermissionMode::Dangerous,
+            permission_source: Some("global".into()),
+            prompt: prompt.into(),
+            workdir: Some("/tmp/Orkestar/zadaci/x".into()),
+            parent_task_id: None,
+        }
+    }
+
+    #[test]
+    fn ids_are_six_lowercase_alphanumerics() {
+        let ids: HashSet<String> = (0..10_000).map(|_| new_task_id()).collect();
+        assert_eq!(ids.len(), 10_000);
+        for id in &ids {
+            assert_eq!(id.len(), ID_LEN, "{id}");
+            assert!(id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{id}");
+        }
+    }
+
+    #[test]
+    fn crud() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let before = now_ms();
+            let task = insert_task(c, &agent_task("Nacrtaj logo"))?;
+            assert_eq!(task.id.len(), ID_LEN);
+            assert_eq!(task.state, TaskState::Queued);
+            assert!(task.created_at >= before);
+            assert_eq!((task.started_at, task.finished_at, task.session_id.as_deref()), (None, None, None));
+            assert_eq!(task.apps, [CraftApp::VectorCraft, CraftApp::PhotoCraft]);
+            assert_eq!(task.permission, PermissionMode::Dangerous);
+            assert_eq!(get_task(c, &task.id)?, Some(task.clone()));
+            assert_eq!(get_task(c, "nema00")?, None);
+
+            set_task_state(c, &task.id, TaskState::Running)?;
+            set_task_session(c, &task.id, "sess-1")?;
+            let running = get_task(c, &task.id)?.unwrap();
+            assert_eq!(running.state, TaskState::Running);
+            assert_eq!(running.session_id.as_deref(), Some("sess-1"));
+            let started = running.started_at.unwrap();
+            assert!(started >= task.created_at);
+
+            // Waiting and running again keeps the first start.
+            set_task_state(c, &task.id, TaskState::WaitingApproval)?;
+            set_task_state(c, &task.id, TaskState::Running)?;
+            assert_eq!(get_task(c, &task.id)?.unwrap().started_at, Some(started));
+            assert_eq!(get_task(c, &task.id)?.unwrap().finished_at, None);
+
+            let outcome = TaskOutcome {
+                state: TaskState::Done,
+                final_text: Some("Gotovo.".into()),
+                error: None,
+                usage: Some(json!({"input_tokens": 10, "output_tokens": 20, "turns": 3})),
+            };
+            finish_task(c, &task.id, &outcome)?;
+            let done = get_task(c, &task.id)?.unwrap();
+            assert_eq!(done.state, TaskState::Done);
+            assert_eq!(done.final_text.as_deref(), Some("Gotovo."));
+            assert_eq!(done.usage, outcome.usage);
+            assert!(done.finished_at.unwrap() >= started);
+
+            assert!(matches!(set_task_state(c, "nema00", TaskState::Running), Err(DbError::TaskNotFound(_))));
+            assert!(matches!(finish_task(c, "nema00", &outcome), Err(DbError::TaskNotFound(_))));
+
+            assert!(delete_task(c, &task.id)?);
+            assert!(!delete_task(c, &task.id)?);
+            assert_eq!(get_task(c, &task.id)?, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn app_command_task_without_agent() {
+        let (_tmp, db) = temp_db();
+        let new = NewTask {
+            batch_id: None,
+            kind: TaskKind::AppCommand,
+            mode: None,
+            apps: vec![CraftApp::LightCraft],
+            agent: None,
+            permission: PermissionMode::Standard,
+            permission_source: None,
+            prompt: "engine.execute image.flip".into(),
+            workdir: None,
+            parent_task_id: None,
+        };
+        let task = db.with(|c| insert_task(c, &new)).unwrap();
+        assert_eq!((task.agent, task.mode, task.workdir), (None, None, None));
+        assert_eq!(task.kind, TaskKind::AppCommand);
+    }
+
+    #[test]
+    fn listing_and_filters() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let a = insert_task(c, &agent_task("a"))?;
+            let b = insert_task(c, &NewTask { batch_id: Some("b2".into()), ..agent_task("b") })?;
+            let child = insert_task(c, &NewTask { kind: TaskKind::RecipeStep, parent_task_id: Some(a.id.clone()), ..agent_task("c") })?;
+            set_task_state(c, &b.id, TaskState::Failed)?;
+
+            let all: Vec<String> = list_tasks(c, &TaskFilter::default())?.into_iter().map(|t| t.id).collect();
+            assert_eq!(all, [child.id.clone(), b.id.clone(), a.id.clone()], "newest first");
+            let failed = list_tasks(c, &TaskFilter { state: Some(TaskState::Failed), ..TaskFilter::default() })?;
+            assert_eq!(failed.iter().map(|t| &t.id).collect::<Vec<_>>(), [&b.id]);
+            assert_eq!(list_tasks(c, &TaskFilter { batch_id: Some("b1".into()), ..TaskFilter::default() })?.len(), 2);
+            let children = list_tasks(c, &TaskFilter { parent_task_id: Some(a.id.clone()), ..TaskFilter::default() })?;
+            assert_eq!(children.iter().map(|t| &t.id).collect::<Vec<_>>(), [&child.id]);
+            assert_eq!(list_tasks(c, &TaskFilter { limit: Some(1), ..TaskFilter::default() })?.len(), 1);
+
+            // Deleting the parent keeps the child, without a parent.
+            delete_task(c, &a.id)?;
+            assert_eq!(get_task(c, &child.id)?.unwrap().parent_task_id, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn unknown_kind_is_refused_by_the_schema() {
+        let (_tmp, db) = temp_db();
+        let r = db.with(|c| {
+            Ok(c.execute(
+                "INSERT INTO tasks (id, kind, apps_json, permission, prompt, state, created_at) VALUES ('x', 'lunch', '[]', 'read', '', 'queued', 0)",
+                [],
+            )?)
+        });
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn resolve_by_prefix() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            for id in ["abc123", "abd456", "zz0000"] {
+                insert_task_with_id(c, id, &agent_task(id))?;
+            }
+            assert_eq!(resolve_task_id(c, "abc")?, "abc123");
+            assert_eq!(resolve_task_id(c, "ABD")?, "abd456");
+            assert_eq!(resolve_task_id(c, "zz0000")?, "zz0000");
+            assert_eq!(resolve_task_id(c, "z")?, "zz0000");
+
+            let e = resolve_task_id(c, "ab").unwrap_err();
+            assert!(matches!(&e, DbError::AmbiguousTaskId { matches, .. } if matches == &["abc123", "abd456"]), "{e:?}");
+            assert_eq!(e.to_string(), "„ab“ odgovara za više zadataka (abc123, abd456); upiši još znakova");
+
+            assert!(matches!(resolve_task_id(c, "q"), Err(DbError::TaskNotFound(_))));
+            assert!(matches!(resolve_task_id(c, "abc1234"), Err(DbError::TaskNotFound(_))));
+            assert!(matches!(resolve_task_id(c, ""), Err(DbError::InvalidTaskId(_))));
+            assert!(matches!(resolve_task_id(c, "ab%"), Err(DbError::InvalidTaskId(_))));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn id_collision_picks_another_id() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let first = insert_task(c, &agent_task("a"))?;
+            assert!(matches!(insert_task_with_id(c, &first.id, &agent_task("b")), Err(DbError::Sqlite(_))));
+            // `insert_task` retries on exactly that error.
+            assert_ne!(insert_task(c, &agent_task("b"))?.id, first.id);
+            Ok(())
+        })
+        .unwrap();
+    }
+}

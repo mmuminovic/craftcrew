@@ -1,0 +1,242 @@
+//! SQLite storage (`~/.orkestar/orkestar.db`): one history for the CLI, the daemon and the
+//! desktop app.
+//!
+//! `Db` owns one connection behind a `Mutex`, so it can be shared between threads
+//! (`Arc<Db>`). Several processes may open the same file: WAL lets readers and a writer work
+//! side by side, `busy_timeout` makes a second writer wait instead of failing, and write
+//! transactions start with `BEGIN IMMEDIATE` so they never fail half-way on a lock upgrade.
+//! The typed queries are in [`crate::repo`].
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior, params};
+
+/// How long a writer waits for another one before giving up.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Schema changes, numbered from 1 and applied in order. One that has shipped is never edited:
+/// a change is a new migration.
+const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("migrations/001_initial.sql"))];
+
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error("ne mogu da otvorim bazu {path}: {source}")]
+    Open { path: PathBuf, source: rusqlite::Error },
+    #[error("baza {path} ne može u WAL režim (dobijeno: {mode})")]
+    Wal { path: PathBuf, mode: String },
+    #[error("baza je verzije {found}, a ovaj Orkestar zna najviše verziju {known}; ažuriraj Orkestar")]
+    TooNew { found: u32, known: u32 },
+    #[error("greška u bazi: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("neispravan JSON u bazi: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("nema zadatka „{0}“")]
+    TaskNotFound(String),
+    #[error("„{prefix}“ odgovara za više zadataka ({}); upiši još znakova", .matches.join(", "))]
+    AmbiguousTaskId { prefix: String, matches: Vec<String> },
+    #[error("neispravan ID zadatka „{0}“: dozvoljena su mala slova i cifre")]
+    InvalidTaskId(String),
+    #[error("ne mogu da nađem slobodan ID za zadatak")]
+    NoFreeTaskId,
+}
+
+/// Unix time in milliseconds, the way every table stores time.
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// The Orkestar database.
+#[derive(Debug)]
+pub struct Db {
+    path: PathBuf,
+    conn: Mutex<Connection>,
+}
+
+impl Db {
+    /// Open (or create) the database at `path` and bring its schema up to date. The folder
+    /// must exist (`Paths::ensure_home`).
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, DbError> {
+        let path = path.as_ref().to_owned();
+        let open_err = |source| DbError::Open { path: path.clone(), source };
+        let conn = Connection::open(&path).map_err(open_err)?;
+        conn.busy_timeout(BUSY_TIMEOUT).map_err(open_err)?;
+        let mode = enable_wal(&conn).map_err(open_err)?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(DbError::Wal { path, mode });
+        }
+        // Safe with WAL (a crash keeps the database consistent) and much faster than FULL.
+        conn.pragma_update(None, "synchronous", "NORMAL").map_err(open_err)?;
+        conn.pragma_update(None, "foreign_keys", "ON").map_err(open_err)?;
+        let db = Self { path, conn: Mutex::new(conn) };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Run `f` with the connection, holding it for the duration. Repo functions take the
+    /// connection, so `db.with(|c| repo::get_task(c, id))`.
+    pub fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T, DbError>) -> Result<T, DbError> {
+        // A panic on another thread cannot leave the connection half-way: SQLite rolls back
+        // an unfinished transaction when it is dropped. So a poisoned lock is still usable.
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        f(&conn)
+    }
+
+    /// Run `f` in one write transaction (`BEGIN IMMEDIATE`): committed if `f` succeeds,
+    /// rolled back if it fails.
+    pub fn transaction<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T, DbError>) -> Result<T, DbError> {
+        let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = f(&tx)?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    /// Apply the migrations this database does not have yet; running it again does nothing.
+    /// Safe when two processes open a new database at once: the check and the changes are
+    /// one write transaction.
+    pub fn migrate(&self) -> Result<(), DbError> {
+        self.transaction(|tx| {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)")?;
+            let current = schema_version(tx)?;
+            let known = latest_version();
+            if current > known {
+                return Err(DbError::TooNew { found: current, known });
+            }
+            for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
+                tx.execute_batch(sql)?;
+                tx.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)", params![version, now_ms()])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The newest migration applied.
+    pub fn schema_version(&self) -> Result<u32, DbError> {
+        self.with(schema_version)
+    }
+}
+
+/// Switch to WAL; returns the journal mode SQLite reports. Switching a new file needs an
+/// exclusive lock, and SQLite answers "busy" right away (without the busy handler) when
+/// another connection is switching it at the same moment, so this waits and retries itself.
+fn enable_wal(conn: &Connection) -> rusqlite::Result<String> {
+    let start = Instant::now();
+    loop {
+        match conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0)) {
+            Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) && start.elapsed() < BUSY_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn schema_version(conn: &Connection) -> Result<u32, DbError> {
+    Ok(conn.query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |row| row.get(0))?)
+}
+
+/// The newest migration this build knows.
+pub fn latest_version() -> u32 {
+    MIGRATIONS.iter().map(|(v, _)| *v).max().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db() -> (tempfile::TempDir, Db) {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Db::open(tmp.path().join("orkestar.db")).unwrap();
+        (tmp, db)
+    }
+
+    #[test]
+    fn migrations_are_numbered_from_one_without_gaps() {
+        let versions: Vec<u32> = MIGRATIONS.iter().map(|(v, _)| *v).collect();
+        assert_eq!(versions, (1..=versions.len() as u32).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn open_sets_pragmas_and_schema() {
+        let (_tmp, db) = temp_db();
+        assert_eq!(db.schema_version().unwrap(), latest_version());
+        db.with(|c| {
+            let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+            assert_eq!(mode, "wal");
+            let fk: i64 = c.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
+            assert_eq!(fk, 1);
+            let timeout: i64 = c.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+            assert_eq!(timeout, 10_000);
+            let mut tables: Vec<String> = c
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            tables.sort();
+            assert_eq!(tables, ["approvals", "apps", "audit", "capabilities", "events", "schema_migrations", "tasks", "updates"]);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn migrations_are_idempotent() {
+        let (tmp, db) = temp_db();
+        db.migrate().unwrap();
+        db.migrate().unwrap();
+        drop(db);
+        let db = Db::open(tmp.path().join("orkestar.db")).unwrap();
+        db.migrate().unwrap();
+        assert_eq!(db.schema_version().unwrap(), latest_version());
+        let rows: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)).unwrap();
+        assert_eq!(rows, i64::from(latest_version()));
+    }
+
+    #[test]
+    fn many_connections_open_a_new_database_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("orkestar.db");
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || Db::open(&path).map(|db| db.schema_version().unwrap()))
+            })
+            .collect();
+        for h in handles {
+            assert_eq!(h.join().unwrap().unwrap(), latest_version());
+        }
+    }
+
+    #[test]
+    fn newer_database_is_refused() {
+        let (tmp, db) = temp_db();
+        db.with(|c| Ok(c.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (999, 0)", [])?)).unwrap();
+        drop(db);
+        let e = Db::open(tmp.path().join("orkestar.db")).unwrap_err();
+        assert!(matches!(e, DbError::TooNew { found: 999, .. }), "{e:?}");
+        assert!(e.to_string().contains("ažuriraj Orkestar"));
+    }
+
+    #[test]
+    fn failed_transaction_rolls_back() {
+        let (_tmp, db) = temp_db();
+        let r: Result<(), DbError> = db.transaction(|tx| {
+            tx.execute("INSERT INTO audit (ts, action, details_json) VALUES (1, 'x', '{}')", [])?;
+            Err(DbError::TaskNotFound("nema".into()))
+        });
+        assert!(r.is_err());
+        let n: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))?)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn now_is_unix_milliseconds() {
+        let now = now_ms();
+        assert!(now > 1_700_000_000_000 && now < 10_000_000_000_000, "{now}");
+    }
+}

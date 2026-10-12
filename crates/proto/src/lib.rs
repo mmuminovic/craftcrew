@@ -129,6 +129,54 @@ named_enum! {
     }
 }
 
+named_enum! {
+    /// Where a task is in its life.
+    pub enum TaskState ("stanje zadatka") {
+        Queued = "queued",
+        Running = "running",
+        /// Stopped until the user approves or denies a risky action.
+        WaitingApproval = "waiting_approval",
+        Done = "done",
+        Failed = "failed",
+        /// The subscription's usage limit was reached.
+        Limited = "limited",
+        Cancelled = "cancelled",
+    }
+}
+
+impl TaskState {
+    /// The task will not run again.
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Limited | Self::Cancelled)
+    }
+}
+
+named_enum! {
+    /// What a task does.
+    pub enum TaskKind ("vrsta zadatka") {
+        /// A Claude Code or Codex agent working from a prompt.
+        Agent = "agent",
+        /// One command run directly in an app.
+        AppCommand = "app_command",
+        /// A file moved from one app to another.
+        Transfer = "transfer",
+        /// One step of a recipe.
+        RecipeStep = "recipe_step",
+    }
+}
+
+named_enum! {
+    /// The user's answer to a risky action.
+    pub enum ApprovalDecision ("odluka") {
+        Approved = "approved",
+        Denied = "denied",
+        /// Approved, and the same action is approved from now on.
+        Always = "always",
+        /// Nobody answered within `approval_timeout_s`: refused.
+        TimedOut = "timed_out",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +201,15 @@ mod tests {
         round_trips(PermissionMode::ALL, &["read", "standard", "auto", "dangerous"]);
         round_trips(CraftApp::ALL, &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft"]);
         round_trips(RunMode::ALL, &["per_app", "single"]);
+        round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
+        round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);
+        round_trips(ApprovalDecision::ALL, &["approved", "denied", "always", "timed_out"]);
+    }
+
+    #[test]
+    fn terminal_states() {
+        let terminal: Vec<TaskState> = TaskState::ALL.iter().copied().filter(|s| s.is_terminal()).collect();
+        assert_eq!(terminal, [TaskState::Done, TaskState::Failed, TaskState::Limited, TaskState::Cancelled]);
     }
 
     #[test]

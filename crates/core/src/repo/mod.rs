@@ -1,0 +1,111 @@
+//! Typed queries, one module per table. Every function takes a `&Connection`, so it works on
+//! its own (`db.with(|c| repo::get_task(c, id))`) and inside a transaction
+//! (`db.transaction(|tx| { repo::insert_event(tx, …)?; … })`).
+
+mod approvals;
+mod apps;
+mod audit;
+mod capabilities;
+mod events;
+mod tasks;
+mod updates;
+
+pub use approvals::{Approval, NewApproval, decide_approval, delete_approval, get_approval, insert_approval, list_approvals, pending_approvals};
+pub use apps::{AppRecord, delete_app, get_app, list_apps, upsert_app};
+pub use audit::{AuditEntry, insert_audit, list_audit};
+pub use capabilities::{Capabilities, delete_capabilities, get_capabilities, list_capabilities, put_capabilities};
+pub use events::{Event, count_events, delete_events, insert_event, list_events};
+pub use tasks::{
+    ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, resolve_task_id, set_task_session,
+    set_task_state,
+};
+pub use updates::{NewUpdate, UpdateRecord, get_update, insert_update, list_updates, set_update_result};
+
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use rusqlite::Row;
+use rusqlite::types::Type;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::db::DbError;
+
+/// `LIMIT` for an optional limit (`-1` is "no limit" in SQLite).
+fn limit(limit: Option<u32>) -> i64 {
+    limit.map_or(-1, i64::from)
+}
+
+fn to_json<T: Serialize + ?Sized>(value: &T) -> Result<String, DbError> {
+    Ok(serde_json::to_string(value)?)
+}
+
+fn conversion_error(row: &Row<'_>, column: &str, ty: Type, e: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
+    let index = row.as_ref().column_index(column).unwrap_or_default();
+    rusqlite::Error::FromSqlConversionFailure(index, ty, Box::new(e))
+}
+
+/// A text column holding a name from orkestar-proto (`vectorcraft`, `waiting_approval`, …).
+fn parse<T>(row: &Row<'_>, column: &str) -> rusqlite::Result<T>
+where
+    T: FromStr,
+    T::Err: std::error::Error + Send + Sync + 'static,
+{
+    let text: String = row.get(column)?;
+    text.parse().map_err(|e| conversion_error(row, column, Type::Text, e))
+}
+
+fn parse_opt<T>(row: &Row<'_>, column: &str) -> rusqlite::Result<Option<T>>
+where
+    T: FromStr,
+    T::Err: std::error::Error + Send + Sync + 'static,
+{
+    let text: Option<String> = row.get(column)?;
+    text.map(|t| t.parse().map_err(|e| conversion_error(row, column, Type::Text, e))).transpose()
+}
+
+fn json<T: DeserializeOwned>(row: &Row<'_>, column: &str) -> rusqlite::Result<T> {
+    let text: String = row.get(column)?;
+    serde_json::from_str(&text).map_err(|e| conversion_error(row, column, Type::Text, e))
+}
+
+fn json_opt<T: DeserializeOwned>(row: &Row<'_>, column: &str) -> rusqlite::Result<Option<T>> {
+    let text: Option<String> = row.get(column)?;
+    text.map(|t| serde_json::from_str(&t).map_err(|e| conversion_error(row, column, Type::Text, e))).transpose()
+}
+
+fn path_opt(row: &Row<'_>, column: &str) -> rusqlite::Result<Option<PathBuf>> {
+    Ok(row.get::<_, Option<String>>(column)?.map(PathBuf::from))
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind};
+    use rusqlite::Connection;
+
+    use super::{NewTask, insert_task};
+    use crate::db::{Db, DbError};
+
+    pub fn temp_db() -> (tempfile::TempDir, Db) {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Db::open(tmp.path().join("orkestar.db")).unwrap();
+        (tmp, db)
+    }
+
+    /// Add a plain agent task; returns its ID.
+    pub fn task(conn: &Connection) -> Result<String, DbError> {
+        let new = NewTask {
+            batch_id: None,
+            kind: TaskKind::Agent,
+            mode: Some(RunMode::Single),
+            apps: vec![CraftApp::VectorCraft],
+            agent: Some(AgentKind::Codex),
+            permission: PermissionMode::Standard,
+            permission_source: None,
+            prompt: "test".into(),
+            workdir: None,
+            parent_task_id: None,
+        };
+        Ok(insert_task(conn, &new)?.id)
+    }
+}

@@ -5,4 +5,6 @@
 //! file transfers between apps and the audit log.
 
 pub mod config;
+pub mod db;
 pub mod paths;
+pub mod repo;
