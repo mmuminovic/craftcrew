@@ -21,6 +21,10 @@ pub enum Action {
     StopAll,
     /// Ask the daemon to do something with an app (Apps screen).
     App(CraftApp, AppOp),
+    /// Send the prompt: `tasks.enqueue` with these params.
+    Run(serde_json::Value),
+    /// `config.set key value` (e.g. „Ne pitaj ponovo“ → `confirm_dangerous = false`).
+    SetConfig(String, String),
 }
 
 /// Draw the frame and the current screen.
@@ -34,6 +38,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) -> 
         .exact_size(STATUS_HEIGHT)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(12, 4)))
         .show(ui, |ui| status_line(ui, state));
+    egui::Panel::bottom("orkestar-prompt-bar").resizable(false).frame(Frame::NONE).show(ui, |ui| crate::prompt_bar::show(ui, state, &mut actions));
     egui::Panel::left("orkestar-menu")
         .exact_size(MENU_WIDTH)
         .resizable(false)
@@ -156,6 +161,9 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, actio
     ui.add_space(8.0);
     match &state.connection {
         Connection::Connected { .. } | Connection::Demo => {
+            if let (Screen::Tasks, Some(id)) = (state.screen, &state.open_task) {
+                ui.label(RichText::new(format!("Otvoren zadatak {id}.")).strong());
+            }
             ui.label(RichText::new("Sadržaj ovog ekrana stiže u sledećim koracima.").color(t.muted));
         }
         other => {

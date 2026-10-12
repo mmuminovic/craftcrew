@@ -11,6 +11,8 @@ pub mod apps_screen;
 pub mod control;
 pub mod demo;
 pub mod link;
+pub mod permission_select;
+pub mod prompt_bar;
 pub mod shell;
 pub mod state;
 pub mod theme;
@@ -56,6 +58,8 @@ pub struct OrkestarApp {
     pub thumbs: Thumbnails,
     /// Images to put among the thumbnails at the first frame (the demo's screenshots).
     images: Vec<(String, egui::ColorImage)>,
+    /// `ui.prompt {send: true}`: send the prompt bar in this frame.
+    prompt_send: bool,
 }
 
 impl OrkestarApp {
@@ -72,6 +76,7 @@ impl OrkestarApp {
             themed: false,
             thumbs: Thumbnails::default(),
             images: Vec::new(),
+            prompt_send: false,
         }
     }
 
@@ -122,12 +127,29 @@ impl OrkestarApp {
             self.thumbs.insert(&ctx, &key, image);
         }
         self.collect_screenshots(&ctx);
-        for action in shell::show(ui, &mut self.state, &mut self.thumbs) {
+        let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs);
+        if std::mem::take(&mut self.prompt_send) {
+            prompt_bar::submit(&mut self.state, &mut actions);
+        }
+        for action in actions {
             match action {
                 Action::StopAll => match &self.link {
                     Some(link) => link.request("tasks.cancel_all", json!({})),
                     None => self.state.notice = Some("Daemon nije povezan.".into()),
                 },
+                Action::Run(params) => match &self.link {
+                    Some(link) => link.enqueue(params),
+                    None => {
+                        let why =
+                            if self.state.connection == Connection::Demo { "Primer stanja: ništa se ne pokreće." } else { "Daemon nije povezan." };
+                        self.state.apply(LinkEvent::Sent(Err(why.into())));
+                    }
+                },
+                Action::SetConfig(key, value) => {
+                    if let Some(link) = &self.link {
+                        link.request("config.set", json!({"key": key, "value": value}));
+                    }
+                }
                 Action::App(app, op) => match &self.link {
                     Some(link) => {
                         self.state.busy.insert(app, op.busy_label().to_owned());

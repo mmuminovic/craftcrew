@@ -4,10 +4,10 @@ id: c2ec5adf-48b6-4a68-845f-d722ce84c432
 slug: prompt-bar-aplikacije-nacin-rada-agent-i-dozvole
 title: 'Prompt bar: aplikacije, način rada, agent i dozvole'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: d9057573d8fa5fbde2de852021e1e4b0abbb83c3
+git_base: d9057573d8fa5fbde2de852021e1e4b0abbb83c3
 acceptance:
   - >-
     Čipovi aplikacija (samo instalirane; neinstalirane sa „instaliraj“), način

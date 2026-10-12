@@ -1,10 +1,10 @@
 //! What the window shows: the screen, the link to the daemon and what the daemon last said. Only
 //! [`UiState::apply`] changes it from the daemon's side, so a test builds any state without one.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use orkestar_proto::ipc::{AgentStatus, AppStarted, AppStatus, AppUpdate, DoctorReport, HelloReply, InstallPlan, Push, TaskSummary};
-use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction};
+use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
 use serde_json::{Value, json};
 
 /// Lines of a task's stream the window keeps.
@@ -140,6 +140,50 @@ pub enum LinkEvent {
         op: AppOp,
         result: Result<Value, String>,
     },
+    /// The defaults of `config.toml` the prompt bar starts from.
+    Config(Defaults),
+    /// The daemon's answer to the prompt bar's `tasks.enqueue`.
+    Sent(Result<Vec<TaskSummary>, String>),
+}
+
+/// What `config.toml` says the prompt bar starts with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Defaults {
+    pub agent: AgentKind,
+    pub mode: RunMode,
+    pub permission: PermissionMode,
+    /// Ask before sending in dangerous mode.
+    pub confirm_dangerous: bool,
+}
+
+impl Default for Defaults {
+    fn default() -> Self {
+        Self { agent: AgentKind::Claude, mode: RunMode::PerApp, permission: PermissionMode::Standard, confirm_dangerous: true }
+    }
+}
+
+/// The prompt bar: the prompt and how it is to run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PromptState {
+    pub text: String,
+    pub apps: BTreeSet<CraftApp>,
+    /// The installed apps were chosen once, when they were first known.
+    pub seeded: bool,
+    /// `None`: as the defaults say until the user picks.
+    pub mode: Option<RunMode>,
+    pub agent: Option<AgentKind>,
+    /// `None`: the default mode, which `[apps.<app>]` may set per app (the daemon resolves it).
+    pub permission: Option<PermissionMode>,
+    /// Why the prompt was not sent.
+    pub error: Option<String>,
+    /// What was sent last.
+    pub sent: Option<String>,
+    /// Waiting for the daemon's answer.
+    pub sending: bool,
+    /// The dangerous-mode question is open.
+    pub confirming: bool,
+    /// „Ne pitaj ponovo“ in that question.
+    pub dont_ask: bool,
 }
 
 /// Something the Apps screen asks the daemon to do with one app.
@@ -286,6 +330,10 @@ pub struct UiState {
     /// How the last thing asked for an app ended: `(ok, text)`.
     pub app_results: BTreeMap<CraftApp, (bool, String)>,
     pub dialog: Option<Dialog>,
+    pub defaults: Defaults,
+    pub prompt: PromptState,
+    /// The task the window was asked to show (after sending a prompt).
+    pub open_task: Option<String>,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -314,8 +362,12 @@ impl UiState {
                 self.agents = report.agents;
                 self.apps = report.apps;
                 self.updates = report.updates;
+                self.seed_prompt_apps();
             }
-            LinkEvent::Apps(apps) => self.apps = apps,
+            LinkEvent::Apps(apps) => {
+                self.apps = apps;
+                self.seed_prompt_apps();
+            }
             LinkEvent::Tasks(tasks) => self.tasks = tasks,
             LinkEvent::Push(Push::Task(task)) => match self.tasks.iter_mut().find(|t| t.id == task.id) {
                 Some(t) => *t = task,
@@ -344,6 +396,27 @@ impl UiState {
             LinkEvent::Shot { app, path } => {
                 self.shots.entry(app).or_insert(path);
             }
+            LinkEvent::Config(defaults) => self.defaults = defaults,
+            LinkEvent::Sent(result) => {
+                self.prompt.sending = false;
+                match result {
+                    Ok(tasks) => {
+                        self.prompt.text.clear();
+                        self.prompt.error = None;
+                        self.prompt.sent = Some(sent_text(&tasks));
+                        if let Some(first) = tasks.first() {
+                            self.open_task = Some(first.id.clone());
+                            self.screen = Screen::Tasks;
+                        }
+                        for task in tasks.into_iter().rev() {
+                            if !self.tasks.iter().any(|t| t.id == task.id) {
+                                self.tasks.insert(0, task);
+                            }
+                        }
+                    }
+                    Err(e) => self.prompt.error = Some(e),
+                }
+            }
             LinkEvent::AppOp { app, op, result } => {
                 self.busy.remove(&app);
                 match result {
@@ -365,6 +438,45 @@ impl UiState {
                 }
             }
         }
+    }
+
+    /// The first time the apps are known, the prompt goes to every installed one.
+    fn seed_prompt_apps(&mut self) {
+        if !self.prompt.seeded && !self.apps.is_empty() {
+            self.prompt.apps = self.apps.iter().filter(|a| a.installed).map(|a| a.app).collect();
+            self.prompt.seeded = true;
+        }
+    }
+
+    /// The permission mode the prompt would run in (as shown).
+    pub fn prompt_permission(&self) -> PermissionMode {
+        self.prompt.permission.unwrap_or(self.defaults.permission)
+    }
+
+    pub fn prompt_mode(&self) -> RunMode {
+        self.prompt.mode.unwrap_or(self.defaults.mode)
+    }
+
+    pub fn prompt_agent(&self) -> AgentKind {
+        self.prompt.agent.unwrap_or(self.defaults.agent)
+    }
+
+    /// The `tasks.enqueue` params of the prompt, or why it cannot be sent.
+    pub fn prompt_request(&self) -> Result<Value, String> {
+        let text = self.prompt.text.trim();
+        if text.is_empty() {
+            return Err("Napiši šta agent treba da uradi.".into());
+        }
+        let apps: Vec<CraftApp> = self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect();
+        if apps.is_empty() {
+            return Err("Izaberi bar jednu instaliranu aplikaciju.".into());
+        }
+        let mut params = json!({"prompt": text, "apps": apps, "mode": self.prompt_mode(), "agent": self.prompt_agent()});
+        // Picked by the user: for every task; otherwise the daemon applies the defaults per app.
+        if let Some(permission) = self.prompt.permission {
+            params["permission"] = json!(permission);
+        }
+        Ok(params)
     }
 
     /// The status of `app` (a not installed one while the daemon has not said yet).
@@ -443,7 +555,33 @@ impl UiState {
             "apps": self.apps.iter().map(|a| json!({"app": a.app, "state": a.state, "version": a.version})).collect::<Vec<_>>(),
             "tasks": {"total": self.tasks.len(), "active": self.active_tasks()},
             "notice": self.notice,
+            "prompt": {
+                "text": self.prompt.text,
+                "apps": self.prompt.apps,
+                "mode": self.prompt_mode(),
+                "agent": self.prompt_agent(),
+                "permission": self.prompt_permission(),
+                "confirm_dangerous": self.defaults.confirm_dangerous,
+                "confirming": self.prompt.confirming,
+                "sending": self.prompt.sending,
+                "error": self.prompt.error,
+                "sent": self.prompt.sent,
+            },
+            "open_task": self.open_task,
         })
+    }
+}
+
+/// „Poslato: zadatak abc123 (VectorCraft · Claude)“.
+fn sent_text(tasks: &[TaskSummary]) -> String {
+    let one = |t: &TaskSummary| {
+        let apps: Vec<&str> = t.apps.iter().map(|a| a.display_name()).collect();
+        format!("{} ({} · {})", t.id, apps.join(" + "), t.agent.map_or("?", agent_name))
+    };
+    match tasks {
+        [] => "Poslato.".into(),
+        [t] => format!("Poslato: zadatak {}", one(t)),
+        many => format!("Poslato: {} zadatka: {}", many.len(), many.iter().map(one).collect::<Vec<_>>().join(", ")),
     }
 }
 

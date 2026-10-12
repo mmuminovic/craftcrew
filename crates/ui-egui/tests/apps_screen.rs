@@ -48,7 +48,7 @@ fn the_demo_shows_every_app_like_the_sketch() {
     let mut h = harness(OrkestarApp::demo());
     h.run_steps(4);
     for app in CraftApp::ALL {
-        h.get_by_label(app.display_name());
+        h.get_by_role_and_label(Role::Label, app.display_name());
     }
     // Version and folder, the state with the port.
     h.get_by_label("0.9.0 · /Applications");
@@ -57,10 +57,10 @@ fn the_demo_shows_every_app_like_the_sketch() {
     assert_eq!(h.query_all_by_label("Nije instalirana").count(), 4);
     h.get_by_label("nije instalirana · port :7980");
     // The task in each running app: agent, mode, the last lines of its stream.
-    h.get_by_label("Claude");
-    h.get_by_label("Standardno");
-    h.get_by_label("Codex");
-    h.get_by_label("Dangerously skip permissions");
+    h.get_by_role_and_label(Role::Label, "Claude");
+    h.get_by_role_and_label(Role::Label, "Standardno");
+    h.get_by_role_and_label(Role::Label, "Codex");
+    h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
     h.get_by_label("→ engine.execute shape.rectangle");
     h.get_by_label("Logo je spreman, sad podešavam tipografiju.");
     // The buttons the states allow.
@@ -243,7 +243,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     until(&mut h, "stream", |a| a.state.stream_tail("t2", 4).len() == 2 && a.state.shots.contains_key(&CraftApp::PhotoCraft));
     h.get_by_label("→ document.inspect");
     h.get_by_label("Podižem kontrast.");
-    h.get_by_label("Dangerously skip permissions");
+    h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
     assert!(!h.get_by_role_and_label(Role::Button, "Zaustavi sve").accesskit_node().is_disabled());
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();

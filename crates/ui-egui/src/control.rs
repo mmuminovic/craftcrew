@@ -8,6 +8,8 @@
 //! - `ui.screenshot {path?, data?, focus?}`: the window as PNG, written to `path`; with `data:
 //!   true` (or without a path) also as `pngBase64`. Answered once a frame was presented.
 //! - `ui.set {screen}`: show a screen of the left menu (`apps`, `tasks`, … or its label)
+//! - `ui.prompt {text?, apps?: [..], mode?, agent?, permission?, send?: true}`: fill the prompt
+//!   bar (and send it, as „Pošalji“ does: the same checks and dangerous-mode question)
 //! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
 //! - `ui.resize {width, height}`, `ui.focus`
 
@@ -73,6 +75,33 @@ pub fn handle(app: &mut OrkestarApp, ctx: &egui::Context, req: &ControlRequest) 
             }
             ctx.request_repaint();
             ok(state(app, ctx))
+        }
+        "ui.prompt" => {
+            if let Some(text) = s("text") {
+                app.state.prompt.text = text.to_owned();
+            }
+            if let Some(list) = p.get("apps") {
+                match serde_json::from_value::<Vec<orkestar_proto::CraftApp>>(list.clone()) {
+                    Ok(apps) => app.state.prompt.apps = apps.into_iter().collect(),
+                    Err(e) => return err(format!("apps: {e}")),
+                }
+            }
+            for (key, slot) in [("mode", 0), ("agent", 1), ("permission", 2)] {
+                let Some(v) = s(key) else { continue };
+                let parsed = match slot {
+                    0 => v.parse().map(|m| app.state.prompt.mode = Some(m)).map_err(|e| e.to_string()),
+                    1 => v.parse().map(|a| app.state.prompt.agent = Some(a)).map_err(|e| e.to_string()),
+                    _ => v.parse().map(|m| app.state.prompt.permission = Some(m)).map_err(|e| e.to_string()),
+                };
+                if let Err(e) = parsed {
+                    return err(e);
+                }
+            }
+            if p.get("send").and_then(Value::as_bool) == Some(true) {
+                app.prompt_send = true;
+            }
+            ctx.request_repaint();
+            ok(state(app, ctx)["prompt"].clone())
         }
         "ui.move" => {
             app.synthetic.push(egui::Event::PointerMoved(egui::pos2(f("x"), f("y"))));

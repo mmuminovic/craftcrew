@@ -125,6 +125,12 @@ pub fn state() -> UiState {
             StreamLine::Say("Podižem kontrast i ističem bine svetla.".into()),
         ]),
     );
+    s.prompt.text = "Napravi poster za koncert „Sarajevo Jazz“: logo u VectorCraft-u, obradi fotografiju u PhotoCraft-u, pa ih složi \
+zajedno i izvezi PNG."
+        .into();
+    s.prompt.apps = [VectorCraft, PhotoCraft].into_iter().collect();
+    s.prompt.seeded = true;
+    s.prompt.mode = Some(orkestar_proto::RunMode::Single);
     s.shots.insert(VectorCraft, VECTORCRAFT_SHOT.into());
     s.shots.insert(PhotoCraft, PHOTOCRAFT_SHOT.into());
     s

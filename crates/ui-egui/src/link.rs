@@ -13,7 +13,7 @@ use orkestar_proto::CraftApp;
 use orkestar_proto::ipc::{HelloReply, TaskInfo, TaskSummary};
 use serde_json::{Value, json};
 
-use crate::state::{AppOp, LinkEvent};
+use crate::state::{AppOp, Defaults, LinkEvent};
 
 /// How long a hello may take.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -100,6 +100,21 @@ impl DaemonLink {
 }
 
 impl DaemonLink {
+    /// Send the prompt bar's prompt (`tasks.enqueue` params); the answer comes back as
+    /// [`LinkEvent::Sent`].
+    pub fn enqueue(&self, params: Value) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
+        let Some(client) = client else {
+            send(&tx, &ctx, LinkEvent::Sent(Err("daemon nije povezan".into())));
+            return;
+        };
+        std::thread::spawn(move || {
+            let result = client.call("tasks.enqueue", &params).map_err(|e| e.to_string());
+            send(&tx, &ctx, LinkEvent::Sent(result));
+        });
+    }
+
     /// Ask the daemon to do `op` with `app` on a connection of its own (it may take minutes);
     /// the answer comes back as [`LinkEvent::AppOp`], then the apps as they are now.
     pub fn app_op(&self, app: CraftApp, op: AppOp) {
@@ -234,6 +249,7 @@ fn first_state(config: &LinkConfig, client: &Client, tx: &Sender<LinkEvent>, ctx
         Ok(apps) => send(tx, ctx, LinkEvent::Apps(apps)),
         Err(e) => fail("apps.list", e),
     };
+    send(tx, ctx, LinkEvent::Config(defaults(client)));
     let (socket, name, tx, ctx) = (config.socket.clone(), config.client.clone(), tx.clone(), ctx.clone());
     std::thread::spawn(move || {
         let report = open(&socket, &name, DOCTOR_TIMEOUT).and_then(|c| Ok(serde_json::from_value(c.request("doctor", Value::Null)?)?));
@@ -285,4 +301,18 @@ pub fn newest_shot(dir: &std::path::Path, app: CraftApp) -> Option<PathBuf> {
         .collect();
     shots.sort();
     shots.pop()
+}
+
+/// The prompt bar's defaults from `config.toml`; a key that cannot be read keeps its default.
+fn defaults(client: &Client) -> Defaults {
+    let get = |key: &str| -> Option<String> {
+        client.request("config.get", json!({"key": key})).ok().and_then(|v| v.get("value").and_then(Value::as_str).map(str::to_owned))
+    };
+    let d = Defaults::default();
+    Defaults {
+        agent: get("default_agent").and_then(|v| v.parse().ok()).unwrap_or(d.agent),
+        mode: get("default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.mode),
+        permission: get("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
+        confirm_dangerous: get("confirm_dangerous").and_then(|v| v.parse().ok()).unwrap_or(d.confirm_dangerous),
+    }
 }

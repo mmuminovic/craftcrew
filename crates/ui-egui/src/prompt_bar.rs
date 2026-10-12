@@ -1,0 +1,216 @@
+//! `PromptBar`: one prompt for the chosen apps, at the bottom of the window (the sketch's prompt
+//! bar). Apps (installed ones as chips; the others „instaliraj“), the way of working, the agent,
+//! the permission mode (`PermissionSelect`), and „Pošalji“ (⌘ Enter) → `tasks.enqueue`.
+//!
+//! While „Dangerously skip permissions“ is chosen the bar has a red frame and says what it
+//! means; with `confirm_dangerous` on, sending asks first (with „Ne pitaj ponovo“).
+
+use egui::{Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Stroke};
+use orkestar_proto::ipc::AppStatus;
+use orkestar_proto::{AgentKind, CraftApp, RunMode};
+
+use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
+use crate::shell::Action;
+use crate::state::{Screen, UiState};
+use crate::theme::TOKENS;
+
+/// What „Oba“ waits for.
+pub const BOTH_LATER: &str = "„Oba“ (Claude i Codex na istom zadatku, pa poređenje) dolazi u Fazi 4, sa headless sesijama zvaničnih CLI-jeva.";
+
+/// Under the controls while dangerous mode is chosen.
+pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude dobija --dangerously-skip-permissions, Codex \
+--dangerously-bypass-approvals-and-sandbox. Agent izvršava sve bez pitanja, a zadatak se upisuje u Audit.";
+
+/// ⌘ Enter (Ctrl+Enter elsewhere).
+pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
+
+/// [`SEND`] as people read it.
+pub const SEND_KEYS: &str = if cfg!(target_os = "macos") { "⌘ Enter" } else { "Ctrl+Enter" };
+
+pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    // Before the text field, or it would take the Enter as a new line.
+    let shortcut = ui.input_mut(|i| i.consume_shortcut(&SEND));
+    let dangerous = state.prompt_permission().is_dangerous();
+    let frame =
+        Frame::NONE.fill(t.panel).inner_margin(Margin::symmetric(14, 12)).stroke(if dangerous { Stroke::new(2.0, t.danger) } else { Stroke::NONE });
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 10.0;
+        Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(10, 8)).show(
+            ui,
+            |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut state.prompt.text)
+                        .id_salt("orkestar-prompt")
+                        .hint_text("Šta treba uraditi? Npr. „Napravi poster: logo u VectorCraft-u, fotografija u PhotoCraft-u, izvezi PNG.“")
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .frame(egui::Frame::NONE),
+                );
+            },
+        );
+        let mut send = shortcut;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let apps: Vec<AppStatus> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
+            for a in &apps {
+                chip(ui, state, a);
+            }
+            ui.add_space(6.0);
+            let mode = state.prompt_mode();
+            let modes = [(RunMode::Single, "Jedan agent za sve", None), (RunMode::PerApp, "Agent po aplikaciji", None)];
+            if let Some(m) = segmented(ui, &modes, mode) {
+                state.prompt.mode = Some(m);
+            }
+            let agent = state.prompt_agent();
+            let agents = [(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None), (None, "Oba", Some(BOTH_LATER))];
+            if let Some(Some(a)) = segmented(ui, &agents, Some(agent)) {
+                state.prompt.agent = Some(a);
+            }
+            let mut permission = state.prompt_permission();
+            if permission_select(ui, "prompt", &mut permission).changed() {
+                state.prompt.permission = Some(permission);
+                state.prompt.error = None;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let enabled = !state.prompt.sending && state.connection.shows_content();
+                let label = if state.prompt.sending { "Šaljem…".to_owned() } else { format!("Pošalji  {SEND_KEYS}") };
+                let button = egui::Button::new(RichText::new(label).strong().color(t.on_accent))
+                    .fill(if dangerous { t.danger } else { t.accent })
+                    .corner_radius(CornerRadius::same(7));
+                if ui.add_enabled(enabled, button).on_hover_text(format!("Šalje prompt izabranim aplikacijama ({SEND_KEYS}).")).clicked() {
+                    send = true;
+                }
+            });
+        });
+        if dangerous {
+            ui.label(RichText::new(DANGER_NOTE).size(12.0).color(t.danger)).on_hover_text(DANGEROUS_TOOLTIP);
+        }
+        if let Some(error) = &state.prompt.error {
+            ui.label(RichText::new(error).size(12.0).color(t.danger));
+        } else if let Some(sent) = &state.prompt.sent {
+            ui.label(RichText::new(sent).size(12.0).color(t.ok));
+        }
+        if send && !state.prompt.sending {
+            submit(state, actions);
+        }
+    });
+    confirm(ui.ctx(), state, actions);
+}
+
+/// „Pošalji“: a reason not to, the dangerous-mode question, or the request.
+pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
+    state.prompt.sent = None;
+    match state.prompt_request() {
+        Err(e) => state.prompt.error = Some(e),
+        Ok(_) if state.prompt_permission().is_dangerous() && state.defaults.confirm_dangerous => {
+            state.prompt.error = None;
+            state.prompt.confirming = true;
+            state.prompt.dont_ask = false;
+        }
+        Ok(params) => {
+            state.prompt.error = None;
+            state.prompt.sending = true;
+            actions.push(Action::Run(params));
+        }
+    }
+}
+
+/// An installed app as a chip that is on or off; the others ask to be installed.
+fn chip(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
+    let t = TOKENS;
+    let name = a.app.display_name();
+    if !a.installed {
+        let text = RichText::new(format!("{name} · instaliraj")).size(12.0).color(t.warn);
+        let b = egui::Button::new(text)
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0, t.warn.gamma_multiply(0.5)))
+            .corner_radius(CornerRadius::same(255));
+        if ui.add(b).on_hover_text(format!("{name} nije instaliran; otvara ekran Aplikacije.")).clicked() {
+            state.screen = Screen::Apps;
+        }
+        return;
+    }
+    let on = state.prompt.apps.contains(&a.app);
+    let text = RichText::new(name).size(12.0).color(if on { t.text } else { t.muted });
+    let b = egui::Button::selectable(on, text)
+        .fill(if on { t.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT })
+        .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
+        .corner_radius(CornerRadius::same(255));
+    if ui.add(b).on_hover_text(if on { "Izabrana; klik je isključuje." } else { "Klik je uključuje u prompt." }).clicked() {
+        if on {
+            state.prompt.apps.remove(&a.app);
+        } else {
+            state.prompt.apps.insert(a.app);
+            state.prompt.error = None;
+        }
+    }
+}
+
+/// Buttons side by side, one of them chosen; a disabled one (`Some(why)`) says why on hover.
+fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, options: &[(T, &str, Option<&str>)], selected: T) -> Option<T> {
+    let t = TOKENS;
+    let mut picked = None;
+    Frame::NONE.stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(7)).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.horizontal(|ui| {
+            for (value, label, disabled) in options {
+                let on = *value == selected;
+                let text = RichText::new(*label).size(12.5).color(if on { t.text } else { t.muted });
+                let b = egui::Button::selectable(on, text).fill(if on { t.raised } else { Color32::TRANSPARENT }).corner_radius(CornerRadius::ZERO);
+                let response = ui.add_enabled(disabled.is_none(), b);
+                if let Some(why) = disabled {
+                    response.on_disabled_hover_text(*why);
+                } else if response.clicked() && !on {
+                    picked = Some(*value);
+                }
+            }
+        });
+    });
+    picked
+}
+
+/// The question before a dangerous run.
+fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    if !state.prompt.confirming {
+        return;
+    }
+    let (mut close, mut go) = (false, false);
+    let modal = egui::Modal::new(egui::Id::new("orkestar-confirm-dangerous"))
+        .frame(Frame::NONE.fill(t.panel).stroke(Stroke::new(2.0, t.danger)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(18)));
+    let response = modal.show(ctx, |ui| {
+        ui.set_max_width(480.0);
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.label(RichText::new("Pokrenuti bez ikakvih pitanja?").heading().strong().color(t.danger));
+        ui.label(DANGER_NOTE);
+        ui.label(RichText::new(DANGEROUS_TOOLTIP).size(12.0).color(t.muted));
+        ui.checkbox(&mut state.prompt.dont_ask, "Ne pitaj ponovo");
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let send = egui::Button::new(RichText::new("Pošalji bez pitanja").strong().color(t.on_accent))
+                .fill(t.danger)
+                .corner_radius(CornerRadius::same(7));
+            if ui.add(send).clicked() {
+                go = true;
+            }
+            if ui.add(egui::Button::new("Otkaži").corner_radius(CornerRadius::same(7))).clicked() {
+                close = true;
+            }
+        });
+    });
+    if go {
+        if state.prompt.dont_ask {
+            state.defaults.confirm_dangerous = false;
+            actions.push(Action::SetConfig("confirm_dangerous".into(), "false".into()));
+        }
+        state.prompt.confirming = false;
+        if let Ok(params) = state.prompt_request() {
+            state.prompt.sending = true;
+            actions.push(Action::Run(params));
+        }
+    } else if close || response.should_close() {
+        state.prompt.confirming = false;
+    }
+}
