@@ -13,9 +13,10 @@
 //!   `sudo`. Gatekeeper's verdict (`spctl`) on a new `.app` is reported, never bypassed.
 
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use orkestar_proto::ipc::{AppState, InstallDone, InstallPlan, Release, ReleaseAsset, UpdateState, VerifiedFile};
@@ -62,7 +63,48 @@ pub struct Setup {
     /// Where an app that is not installed yet goes (`install_dir`).
     pub install_dir: PathBuf,
     pub keep_old_versions: u32,
+    /// Who hears how it goes (the desktop app, through the daemon); by default no one.
+    pub report: Reporter,
 }
+
+/// What an install is doing now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    /// In Serbian: „Preuzimam …“, „Proveravam SHA256 …“, „Kopiram … iz DMG-a“.
+    pub step: String,
+    /// Bytes of a download so far, and its size when the release says.
+    pub done: Option<u64>,
+    pub total: Option<u64>,
+}
+
+/// Tells someone each step of [`prepare`] and [`execute`].
+#[derive(Clone, Default)]
+pub struct Reporter(Option<Arc<dyn Fn(Progress) + Send + Sync>>);
+
+impl Reporter {
+    pub fn new(f: impl Fn(Progress) + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(f)))
+    }
+
+    fn send(&self, step: &str, done: Option<u64>, total: Option<u64>) {
+        if let Some(f) = &self.0 {
+            f(Progress { step: step.to_owned(), done, total });
+        }
+    }
+
+    fn step(&self, step: &str) {
+        self.send(step, None, None);
+    }
+}
+
+impl std::fmt::Debug for Reporter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Reporter(..)" } else { "Reporter(none)" })
+    }
+}
+
+/// How often a download's progress is told.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
@@ -170,21 +212,44 @@ pub fn parse_sums(text: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Download `asset` to `dir/<name>` (`curl -fL`, through a `.part` file).
-fn download(tools: &Tools, asset: &ReleaseAsset, dir: &Path) -> Result<PathBuf, InstallError> {
+/// Download `asset` to `dir/<name>` (`curl -fL`, through a `.part` file), telling `report` how
+/// much of it is there as it grows.
+fn download(tools: &Tools, report: &Reporter, asset: &ReleaseAsset, dir: &Path) -> Result<PathBuf, InstallError> {
     let path = dir.join(&asset.name);
     let part = dir.join(format!("{}.part", asset.name));
-    let status = Command::new(&tools.curl)
+    let failed = |message: String| InstallError::Download { name: asset.name.clone(), message };
+    let step = format!("Preuzimam {}", asset.name);
+    report.send(&step, Some(0), asset.size);
+    let mut child = Command::new(&tools.curl)
         .args(["-fL", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "20", "-H", "User-Agent: orkestar", "-o"])
         .arg(&part)
         .arg(&asset.url)
         .stdin(Stdio::null())
-        .output()
-        .map_err(|e| InstallError::Download { name: asset.name.clone(), message: format!("ne mogu da pokrenem curl: {e}") })?;
-    if !status.status.success() {
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| failed(format!("ne mogu da pokrenem curl: {e}")))?;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let have = std::fs::metadata(&part).map(|m| m.len()).ok();
+                report.send(&step, have, asset.size);
+                std::thread::sleep(PROGRESS_EVERY);
+            }
+            Err(e) => return Err(failed(format!("curl: {e}"))),
+        }
+    };
+    if !status.success() {
         let _ = std::fs::remove_file(&part);
-        let message = curl_failure(status.status.code(), String::from_utf8_lossy(&status.stderr).trim(), &asset.url);
-        return Err(InstallError::Download { name: asset.name.clone(), message });
+        let mut stderr = String::new();
+        if let Some(mut err) = child.stderr.take() {
+            let _ = err.read_to_string(&mut stderr);
+        }
+        return Err(failed(curl_failure(status.code(), stderr.trim(), &asset.url)));
+    }
+    if let Ok(meta) = std::fs::metadata(&part) {
+        report.send(&step, Some(meta.len()), asset.size.or(Some(meta.len())));
     }
     std::fs::rename(&part, &path).map_err(|e| InstallError::io(&path, e))?;
     Ok(path)
@@ -192,12 +257,17 @@ fn download(tools: &Tools, asset: &ReleaseAsset, dir: &Path) -> Result<PathBuf, 
 
 /// `asset` in `dir`, matching `sums`: kept if already downloaded and right, downloaded otherwise.
 /// A file that does not match is deleted.
-fn fetch_verified(tools: &Tools, asset: &ReleaseAsset, sums: &BTreeMap<String, String>, dir: &Path) -> Result<VerifiedFile, InstallError> {
+fn fetch_verified(setup: &Setup, asset: &ReleaseAsset, sums: &BTreeMap<String, String>, dir: &Path) -> Result<VerifiedFile, InstallError> {
+    let tools = &setup.tools;
     let expected = sums.get(&asset.name).ok_or_else(|| InstallError::NotInSums { name: asset.name.clone() })?;
     let path = dir.join(&asset.name);
-    let cached = path.is_file() && sha256(tools, &path).is_ok_and(|h| &h == expected);
+    let cached = path.is_file() && {
+        setup.report.step(&format!("Proveravam SHA256 već preuzetog {}", asset.name));
+        sha256(tools, &path).is_ok_and(|h| &h == expected)
+    };
     if !cached {
-        download(tools, asset, dir)?;
+        download(tools, &setup.report, asset, dir)?;
+        setup.report.step(&format!("Proveravam SHA256 za {}", asset.name));
         let actual = sha256(tools, &path)?;
         if &actual != expected {
             let _ = std::fs::remove_file(&path);
@@ -400,6 +470,7 @@ pub fn link_current(app_bin: &Path, version: &str) -> Result<(), InstallError> {
 /// folder.
 fn install_cli(setup: &Setup, app: CraftApp, zip: &Path, version: &str) -> Result<PathBuf, InstallError> {
     let cli = entry(app).cli;
+    setup.report.step(&format!("Postavljam {cli} {version}"));
     let app_bin = setup.manage.scan.bin_dir.join(app.as_str());
     std::fs::create_dir_all(&app_bin).map_err(|e| InstallError::io(&app_bin, e))?;
     let unpack = app_bin.join(format!(".raspakivanje-{version}"));
@@ -547,14 +618,14 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
     let dir = setup.downloads.join(format!("{app}-{to}"));
     std::fs::create_dir_all(&dir).map_err(|e| InstallError::io(&dir, e))?;
     let sums_asset = need(app, release, &release.sums, "SHA256SUMS.txt")?;
-    let sums_path = download(&setup.tools, sums_asset, &dir)?;
+    let sums_path = download(&setup.tools, &setup.report, sums_asset, &dir)?;
     let sums = parse_sums(&std::fs::read_to_string(&sums_path).map_err(|e| InstallError::io(&sums_path, e))?);
     let mut files = Vec::new();
     if action != InstallAction::InstallCli {
-        files.push(fetch_verified(&setup.tools, need(app, release, &release.dmg, "DMG za macOS")?, &sums, &dir)?);
+        files.push(fetch_verified(setup, need(app, release, &release.dmg, "DMG za macOS")?, &sums, &dir)?);
     }
     match (&release.cli_zip, action) {
-        (Some(zip), _) => files.push(fetch_verified(&setup.tools, zip, &sums, &dir)?),
+        (Some(zip), _) => files.push(fetch_verified(setup, zip, &sums, &dir)?),
         (None, InstallAction::InstallCli) => {
             return Err(InstallError::MissingAsset { app, version: to, what: format!("{cli} za macOS") });
         }
@@ -605,6 +676,7 @@ pub fn execute(setup: &Setup, plan: &InstallPlan) -> Result<InstallDone, Install
     let changes_app = plan.action != InstallAction::InstallCli;
     let was_running = changes_app && now.pid.is_some();
     if was_running {
+        setup.report.step(&format!("Zatvaram {} (možeš da sačuvaš izmene)", app.display_name()));
         match manage::stop(&setup.manage, app, false) {
             Ok(_) => {}
             Err(ManageError::StillRunning { pid, secs, .. }) => return Err(InstallError::StillRunning { app, pid, secs }),
@@ -625,6 +697,7 @@ pub fn execute(setup: &Setup, plan: &InstallPlan) -> Result<InstallDone, Install
     };
     let result = change(setup, plan, &now, &mut done);
     if was_running {
+        setup.report.step(&format!("Ponovo pokrećem {} sa kanalom", app.display_name()));
         match manage::start(&setup.manage, app) {
             Ok(_) => done.restarted = true,
             Err(e) => done.warnings.push(format!("{} nije ponovo pokrenut: {e}", app.display_name())),
@@ -648,8 +721,14 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
                 _ => setup.install_dir.join(entry(app).bundle),
             };
             let dmg = file(plan, ".dmg").ok_or_else(|| InstallError::MissingAsset { app, version: to.to_owned(), what: "DMG".into() })?;
+            setup.report.step(&format!("Kopiram {} {to} iz DMG-a", app.display_name()));
             let staged = stage_app(setup, app, dmg, &target, to)?;
+            setup.report.step("Proveravam potpis (Gatekeeper)");
             done.warnings.extend(gatekeeper(&setup.tools, app, &staged));
+            setup.report.step(&match &plan.from_version {
+                Some(from) => format!("Menjam {} {from} sa {to}; stara verzija ide u {}", app.display_name(), setup.old_versions.display()),
+                None => format!("Postavljam {} u {}", app.display_name(), target.display()),
+            });
             let swapped = swap_app(setup, app, &staged, &target, plan.from_version.as_deref());
             let _ = std::fs::remove_dir_all(staging_dir(&target, app, to));
             done.old_path = swapped?.map(|p| p.display().to_string());
@@ -678,6 +757,7 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
         }
         InstallAction::Rollback => {
             let target = now.bundle.clone().ok_or(InstallError::NotInstalled(app))?;
+            setup.report.step(&format!("Vraćam {} {to}", app.display_name()));
             let kept = old_version_path(&setup.old_versions, app, to);
             let found = read_bundle(app, &kept);
             if found.version.as_deref() != Some(to) {

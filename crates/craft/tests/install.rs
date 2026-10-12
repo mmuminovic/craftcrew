@@ -56,6 +56,7 @@ impl Lab {
             old_versions: tmp.path().join("orkestar/stare-verzije"),
             install_dir: apps,
             keep_old_versions: 2,
+            report: Default::default(),
         };
         Self { tmp, setup }
     }
@@ -269,4 +270,28 @@ fn nothing_to_roll_back_to() {
     assert_eq!(e.to_string(), format!("nema prethodne verzije aplikacije FilmCraft u {}", lab.setup.old_versions.display()));
     let e = prepare(&lab.setup, CraftApp::EffectCraft, InstallAction::Rollback, None).unwrap_err();
     assert_eq!(e.to_string(), "EffectCraft nije instaliran; `ork install effectcraft` ga instalira");
+}
+
+#[test]
+fn each_step_is_told() {
+    let mut lab = Lab::new();
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<orkestar_craft::install::Progress>::new()));
+    let sink = std::sync::Arc::clone(&heard);
+    lab.setup.report = orkestar_craft::install::Reporter::new(move |p| sink.lock().unwrap().push(p));
+    let app = CraftApp::VectorCraft;
+    let v090 = lab.release(app, "0.9.0");
+    let plan = prepare(&lab.setup, app, InstallAction::Install, Some(&v090)).unwrap();
+    let steps: Vec<String> = heard.lock().unwrap().iter().map(|p| p.step.clone()).collect();
+    let dmg = plan.files.iter().find(|f| f.name.ends_with(".dmg")).unwrap();
+    assert!(steps.contains(&format!("Preuzimam {}", dmg.name)), "{steps:?}");
+    assert!(steps.contains(&format!("Proveravam SHA256 za {}", dmg.name)), "{steps:?}");
+    // A download says how much of it is there, ending at its size.
+    let last = heard.lock().unwrap().iter().rev().find(|p| p.step == format!("Preuzimam {}", dmg.name)).cloned().unwrap();
+    assert_eq!(last.done, Some(dmg.size));
+    heard.lock().unwrap().clear();
+    execute(&lab.setup, &plan).unwrap();
+    let steps: Vec<String> = heard.lock().unwrap().iter().map(|p| p.step.clone()).collect();
+    assert_eq!(steps[0], "Kopiram VectorCraft 0.9.0 iz DMG-a", "{steps:?}");
+    assert!(steps.iter().any(|s| s.starts_with("Postavljam VectorCraft u ")), "{steps:?}");
+    assert!(steps.contains(&"Postavljam vectorcraft-cli 0.9.0".to_owned()), "{steps:?}");
 }

@@ -36,6 +36,8 @@ pub enum Action {
     Reveal(String),
     /// Open a folder in Finder (`open`).
     OpenFolder(String),
+    /// `updates.list {refresh: true}`: ask GitHub again.
+    CheckUpdates,
 }
 
 /// Draw the frame and the current screen.
@@ -125,6 +127,7 @@ fn menu(ui: &mut egui::Ui, state: &mut UiState) {
     ui.spacing_mut().item_spacing.y = 2.0;
     let installed = state.apps.iter().filter(|a| a.installed).count();
     let active = state.active_tasks();
+    let updates = crate::updates_screen::available(state);
     for screen in Screen::ALL {
         if screen == Screen::Settings {
             ui.add_space(6.0);
@@ -134,6 +137,7 @@ fn menu(ui: &mut egui::Ui, state: &mut UiState) {
         let count = match screen {
             Screen::Apps if installed > 0 => Some(installed),
             Screen::Tasks if active > 0 => Some(active),
+            Screen::Updates if updates > 0 => Some(updates),
             _ => None,
         };
         let selected = state.screen == screen;
@@ -168,6 +172,7 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
         match state.screen {
             Screen::Apps => return crate::apps_screen::show(ui, state, thumbs, actions),
             Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
+            Screen::Updates => return crate::updates_screen::show(ui, state, actions),
             _ => {}
         }
     }

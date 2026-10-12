@@ -89,7 +89,24 @@ fn install_update_and_roll_back() {
     assert!(!shop.bundle(app).exists());
     assert!(s.home().join("cache/downloads/vectorcraft-0.9.0/vectorcraft-0.9.0-macos-universal.dmg").is_file(), "downloaded and checked");
 
+    // A subscribed client (the desktop app) hears each step.
+    let client = orkestar_ipc::Client::connect(&s.socket()).unwrap();
+    let pushes = client.subscribe().unwrap();
     let out = s.ok(&["install", "vectorcraft", "--yes"]);
+    let steps: Vec<String> = pushes
+        .try_iter()
+        .filter_map(|p| match p {
+            orkestar_proto::ipc::Push::Progress(p) if p.app == app && p.action == orkestar_proto::InstallAction::Install => Some(p.step),
+            _ => None,
+        })
+        .collect();
+    for step in [
+        "Proveravam SHA256 već preuzetog vectorcraft-0.9.0-macos-universal.dmg",
+        "Kopiram VectorCraft 0.9.0 iz DMG-a",
+        "Postavljam vectorcraft-cli 0.9.0",
+    ] {
+        assert!(steps.iter().any(|s| s == step), "{step}: {steps:?}");
+    }
     let bin = s.home().join("bin/vectorcraft");
     assert!(
         out.contains(&format!(
@@ -127,6 +144,9 @@ fn install_update_and_roll_back() {
     assert!(versions.contains(&"0.10.0".to_owned()), "the new version's commands were read: {versions:?}");
     let e = failure(&s.ork(&["update", "vectorcraft", "--yes"])).1;
     assert!(e.contains("VectorCraft 0.10.0 je najnovija zvanična verzija"), "{e}");
+    // What a rollback goes back to.
+    let list: Vec<orkestar_proto::ipc::AppUpdate> = client.call("updates.list", &serde_json::json!({})).unwrap();
+    assert_eq!(list.iter().find(|u| u.app == app).and_then(|u| u.previous.as_deref()), Some("0.9.0"));
 
     // And back.
     let out = s.ok(&["rollback", "vectorcraft", "--yes"]);

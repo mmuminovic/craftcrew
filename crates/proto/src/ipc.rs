@@ -76,6 +76,20 @@ pub enum Push {
     App(AppStatus),
     /// A risky action waits for the user.
     Approval(ApprovalRequest),
+    /// An install, update or rollback goes on (`updates.prepare` / `updates.apply`).
+    Progress(InstallProgress),
+}
+
+/// What an install, update or rollback is doing now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallProgress {
+    pub app: CraftApp,
+    pub action: InstallAction,
+    /// What happens now, in Serbian („Preuzimam vectorcraft-0.9.0-macos-universal.dmg“).
+    pub step: String,
+    /// Bytes so far of a download, with its size when known.
+    pub done: Option<u64>,
+    pub total: Option<u64>,
 }
 
 /// One line from the daemon: a response or a push.
@@ -386,6 +400,10 @@ pub struct AppUpdate {
     pub error: Option<String>,
     /// Answered from the cache, without asking for the release.
     pub cached: bool,
+    /// The newest version kept in `~/.orkestar/stare-verzije` other than the installed one: what
+    /// a rollback goes back to.
+    #[serde(default)]
+    pub previous: Option<String>,
 }
 
 /// `permissions.resolve`: the mode a task would run in, and why.

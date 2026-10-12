@@ -53,6 +53,7 @@ fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
         checked_at: None,
         error: None,
         cached: true,
+        previous: None,
     }
 }
 
@@ -111,6 +112,9 @@ pub fn state() -> UiState {
         update(EffectCraft, None, "0.8.0"),
         update(FilmCraft, None, "0.6.0"),
     ];
+    if let Some(vc) = s.updates.first_mut() {
+        vc.previous = Some("0.8.2".into());
+    }
     s.agents = vec![agent(AgentKind::Claude, "claude.ai"), agent(AgentKind::Codex, "ChatGPT")];
     s.tasks = vec![
         task("dmo001", VectorCraft, AgentKind::Claude, PermissionMode::Standard, "Logo za Sarajevo Jazz"),

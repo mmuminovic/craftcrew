@@ -155,6 +155,19 @@ impl DaemonLink {
         });
     }
 
+    /// `updates.list`, asking GitHub again with `refresh` (else as the cache and `check_every_hours`
+    /// say): [`LinkEvent::Updates`].
+    pub fn updates(&self, refresh: bool) {
+        let (socket, name, tx, ctx) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let event = match open(&socket, &name, APP_OP_TIMEOUT).and_then(|c| c.call("updates.list", &json!({"refresh": refresh}))) {
+                Ok(list) => LinkEvent::Updates(list),
+                Err(e) => LinkEvent::Failed { method: "updates.list".into(), error: e.to_string() },
+            };
+            send(&tx, &ctx, event);
+        });
+    }
+
     /// Send the prompt bar's prompt (`tasks.enqueue` params); the answer comes back as
     /// [`LinkEvent::Sent`].
     pub fn enqueue(&self, params: Value) {
@@ -182,13 +195,21 @@ impl DaemonLink {
             let (method, params) = op.request(app);
             let client = open(&socket, &name, APP_OP_TIMEOUT);
             let result = client.as_ref().map_err(ToString::to_string).and_then(|c| c.request(method, params).map_err(|e| e.to_string()));
-            let refresh = op != AppOp::PrepareInstall;
+            let refresh = !matches!(op, AppOp::Prepare(_));
+            let installs = matches!(op, AppOp::Apply { .. });
             send(&tx, &ctx, LinkEvent::AppOp { app, op, result });
             if refresh
                 && let Ok(c) = &client
                 && let Ok(apps) = c.call("apps.list", &Value::Null)
             {
                 send(&tx, &ctx, LinkEvent::Apps(apps));
+            }
+            // Installed versions changed: the Updates screen and the menu's count.
+            if installs
+                && let Ok(c) = &client
+                && let Ok(updates) = c.call("updates.list", &json!({}))
+            {
+                send(&tx, &ctx, LinkEvent::Updates(updates));
             }
         });
     }

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use orkestar_core::config::load_config;
 use orkestar_core::db::now_ms;
+use orkestar_core::paths::Dir;
 use orkestar_core::repo::{ReleaseCheck, get_release_check, put_release, put_release_error};
 use orkestar_craft::discover::{Found, find};
 use orkestar_craft::releases::{check, release_url, update_state};
@@ -112,6 +113,11 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
         };
         let check = stored(app)?;
         let latest = check.as_ref().and_then(|c| c.release.clone());
+        // What a rollback goes back to (the list is newest first).
+        let previous = orkestar_craft::install::old_versions(&d.paths.dir(Dir::OldVersions), app)
+            .into_iter()
+            .map(|(v, _)| v)
+            .find(|v| installed.as_deref() != Some(v.as_str()));
         list.push(AppUpdate {
             app,
             state: update_state(installed.as_deref(), latest.as_ref()),
@@ -120,6 +126,7 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
             checked_at: check.as_ref().and_then(|c| c.checked_at),
             error: check.and_then(|c| c.error),
             cached: !asked.iter().any(|(a, _)| *a == app),
+            previous,
         });
     }
     Ok(list)

@@ -4,10 +4,10 @@ id: 9541a30d-67de-43d5-8038-fe275359cefc
 slug: ekran-azuriranja
 title: Ekran Ažuriranja
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 14dd0eaee857036832acdf70f4c6498a67aa5ccf
+git_base: 14dd0eaee857036832acdf70f4c6498a67aa5ccf
 acceptance:
   - >-
     Tabela: aplikacija, instalirano, najnovije zvanično, `<app>-cli`, akcija

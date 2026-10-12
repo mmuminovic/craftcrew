@@ -4,7 +4,7 @@
 
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Shape, Stroke, Vec2};
 use orkestar_proto::ipc::{AppState, AppStatus, ChannelState};
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode};
+use orkestar_proto::{AgentKind, CraftApp, InstallAction, PermissionMode};
 
 use crate::shell::Action;
 use crate::state::{AppOp, Dialog, StreamLine, UiState, agent_name};
@@ -266,13 +266,13 @@ fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
 /// What the daemon is doing for the app, or how the last thing ended.
 fn outcome(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
     let t = TOKENS;
-    if let Some(busy) = state.busy.get(&app) {
-        ui.horizontal(|ui| {
-            ui.add(egui::Spinner::new().size(12.0).color(t.muted));
-            ui.label(RichText::new(busy).size(12.0).color(t.muted));
-        });
+    if state.busy.contains_key(&app) {
+        crate::updates_screen::progress(ui, state, app);
     } else if let Some((ok, text)) = state.app_results.get(&app) {
         ui.add(egui::Label::new(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger })).wrap());
+        for warning in state.app_warnings.get(&app).into_iter().flatten() {
+            ui.add(egui::Label::new(RichText::new(format!("Upozorenje: {warning}")).size(12.0).color(t.warn)).wrap());
+        }
     }
 }
 
@@ -293,7 +293,7 @@ fn buttons(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &mut 
         AppState::NotInstalled => {
             let text = state.latest(a.app).map_or_else(|| "Instaliraj".to_owned(), |v| format!("Instaliraj {v}"));
             if clicked(ui, &text, true, "Preuzima zvanično izdanje i proverava SHA256; instalira tek kad potvrdiš.") {
-                actions.push(Action::App(a.app, AppOp::PrepareInstall));
+                actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::Install)));
             }
         }
         AppState::NotRunning => {
@@ -347,17 +347,49 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                 });
             }
             Dialog::Install(plan) => {
-                ui.label(RichText::new(format!("Instalirati {} {}?", plan.app.display_name(), plan.to_version)).heading().strong());
+                ui.set_max_width(560.0);
+                ui.label(RichText::new(crate::updates_screen::title(plan)).heading().strong());
+                // Downloaded and checked already: nothing is changed before the answer.
+                if !plan.files.is_empty() {
+                    ui.label(RichText::new("Preuzeto i provereno (SHA256 iz SHA256SUMS.txt):").color(t.muted));
+                    for f in &plan.files {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · {} · SHA256 {}",
+                                f.name,
+                                crate::task_detail::size_text(f.size),
+                                crate::updates_screen::short_hash(&f.sha256)
+                            ))
+                            .font(FontId::monospace(11.5))
+                            .color(t.ok),
+                        )
+                        .on_hover_text(format!("{}\nSHA256 {}", f.path, f.sha256));
+                    }
+                }
+                ui.label(RichText::new("Koraci:").color(t.muted));
                 for (i, step) in plan.steps.iter().enumerate() {
                     ui.label(format!("{}. {step}", i + 1));
+                }
+                let running = state.app(plan.app).running;
+                if running && plan.action != InstallAction::InstallCli {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} je otvoren: Orkestar ga zatvara regularno (pitaće te za nesačuvane izmene), pa ga posle ponovo pokreće.",
+                            plan.app.display_name()
+                        ))
+                        .color(t.warn),
+                    );
                 }
                 for warning in &plan.warnings {
                     ui.label(RichText::new(warning).color(t.warn));
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.add(button("Potvrdi instalaciju", true)).clicked() {
-                        actions.push(Action::App(plan.app, AppOp::Install { from: plan.from_version.clone(), to: plan.to_version.clone() }));
+                    if ui.add(button(crate::updates_screen::confirm_label(plan.action), true)).clicked() {
+                        actions.push(Action::App(
+                            plan.app,
+                            AppOp::Apply { action: plan.action, from: plan.from_version.clone(), to: plan.to_version.clone() },
+                        ));
                         close = true;
                     }
                     if ui.add(button("Otkaži", false)).clicked() {

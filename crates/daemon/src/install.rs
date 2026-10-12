@@ -9,16 +9,17 @@ use orkestar_core::config::load_config;
 use orkestar_core::db::now_ms;
 use orkestar_core::paths::{Dir, expand_tilde, user_home};
 use orkestar_core::repo::{AppRecord, NewUpdate, insert_audit, insert_update, set_update_result, upsert_app};
-use orkestar_craft::install::{Setup, Tools, execute, prepare as plan};
+use orkestar_craft::install::{Reporter, Setup, Tools, execute, prepare as plan};
 use orkestar_craft::releases::check;
 use orkestar_craft::status_of;
-use orkestar_proto::ipc::{InstallDone, InstallPlan, Release};
+use orkestar_proto::ipc::{InstallDone, InstallPlan, InstallProgress, Push, Release};
 use orkestar_proto::{CraftApp, InstallAction};
 use serde_json::json;
 
 use crate::Daemon;
 
-fn setup(d: &Daemon) -> Result<Setup, String> {
+/// Where things go; each step of installing `app` is pushed to every client (`Push::Progress`).
+fn setup(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<Setup, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let home = user_home().map_err(|e| e.to_string())?;
     Ok(Setup {
@@ -28,6 +29,10 @@ fn setup(d: &Daemon) -> Result<Setup, String> {
         old_versions: d.paths.dir(Dir::OldVersions),
         install_dir: expand_tilde(&config.install_dir, &home),
         keep_old_versions: config.updates.keep_old_versions,
+        report: {
+            let server = d.server.clone();
+            Reporter::new(move |p| server.push(&Push::Progress(InstallProgress { app, action, step: p.step, done: p.done, total: p.total })))
+        },
     })
 }
 
@@ -59,7 +64,7 @@ fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction) 
 
 /// Download and check what `action` needs and list the steps; nothing is installed.
 pub fn prepare(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<InstallPlan, String> {
-    let setup = setup(d)?;
+    let setup = setup(d, app, action)?;
     let release = release_for(d, &setup, app, action)?;
     let planned = plan(&setup, app, action, release.as_ref()).map_err(|e| e.to_string())?;
     if let Some(release) = &release {
@@ -74,7 +79,7 @@ pub fn prepare(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<Insta
 /// checked again) and must be the same versions; then it is carried out and recorded.
 pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<String>, to: &str) -> Result<InstallDone, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(PoisonError::into_inner);
-    let setup = setup(d)?;
+    let setup = setup(d, app, action)?;
     let release = match action {
         InstallAction::Rollback => None,
         _ => {

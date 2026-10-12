@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use orkestar_proto::ipc::{AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, DoctorReport, HelloReply, InstallPlan, Push, TaskSummary};
+use orkestar_proto::ipc::{
+    AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, DoctorReport, HelloReply, InstallPlan, InstallProgress, Push, TaskSummary,
+};
 use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
 use serde_json::{Value, json};
 
@@ -146,6 +148,8 @@ pub enum LinkEvent {
     Config(Defaults),
     /// The daemon's answer to the prompt bar's `tasks.enqueue`.
     Sent(Result<Vec<TaskSummary>, String>),
+    /// `updates.list`: installed and latest official versions.
+    Updates(Vec<AppUpdate>),
     /// The open task, loaded (`tasks.get`, `tasks.events`, `approvals.list`).
     TaskLoaded(Box<TaskDetail>),
     /// The approvals still waiting for a task.
@@ -217,11 +221,11 @@ pub enum AppOp {
     /// `apps.restart {confirmed: true}`: quit one opened without the channel and start it with
     /// one; only after the user agreed.
     Restart,
-    /// `updates.prepare {action: install}`: download and check the latest release; the plan is
-    /// then shown for the user to agree to.
-    PrepareInstall,
-    /// `updates.apply`: install what the plan said.
-    Install { from: Option<String>, to: String },
+    /// `updates.prepare {action}`: download and check what the action needs (install, update,
+    /// install-cli, rollback); the plan is then shown for the user to agree to.
+    Prepare(InstallAction),
+    /// `updates.apply`: do what the plan said, once the user agreed.
+    Apply { action: InstallAction, from: Option<String>, to: String },
 }
 
 impl AppOp {
@@ -231,10 +235,8 @@ impl AppOp {
             AppOp::Start => ("apps.start", json!({"app": app})),
             AppOp::Stop => ("apps.stop", json!({"app": app})),
             AppOp::Restart => ("apps.restart", json!({"app": app, "confirmed": true})),
-            AppOp::PrepareInstall => ("updates.prepare", json!({"app": app, "action": InstallAction::Install})),
-            AppOp::Install { from, to } => {
-                ("updates.apply", json!({"app": app, "action": InstallAction::Install, "from_version": from, "to_version": to}))
-            }
+            AppOp::Prepare(action) => ("updates.prepare", json!({"app": app, "action": action})),
+            AppOp::Apply { action, from, to } => ("updates.apply", json!({"app": app, "action": action, "from_version": from, "to_version": to})),
         }
     }
 
@@ -244,8 +246,11 @@ impl AppOp {
             AppOp::Start => "Pokrećem…",
             AppOp::Stop => "Zatvaram…",
             AppOp::Restart => "Zatvaram i ponovo pokrećem sa kanalom…",
-            AppOp::PrepareInstall => "Preuzimam i proveravam zvanično izdanje…",
-            AppOp::Install { .. } => "Instaliram…",
+            AppOp::Prepare(InstallAction::Rollback) => "Proveravam sačuvanu verziju…",
+            AppOp::Prepare(_) => "Preuzimam i proveravam zvanično izdanje…",
+            AppOp::Apply { action: InstallAction::Update, .. } => "Ažuriram…",
+            AppOp::Apply { action: InstallAction::Rollback, .. } => "Vraćam prethodnu verziju…",
+            AppOp::Apply { .. } => "Instaliram…",
         }
     }
 
@@ -262,8 +267,19 @@ impl AppOp {
                 Some(false) => format!("{name} nije radio."),
                 _ => format!("{name} je zatvoren."),
             },
-            AppOp::PrepareInstall => String::new(),
-            AppOp::Install { to, .. } => format!("{name} {to} je instaliran."),
+            AppOp::Prepare(_) => String::new(),
+            AppOp::Apply { action, to, .. } => {
+                let mut text = match action {
+                    InstallAction::Install => format!("{name} {to} je instaliran."),
+                    InstallAction::Update => format!("{name} je ažuriran na {to}."),
+                    InstallAction::InstallCli => format!("{}-cli {to} je instaliran.", app.as_str()),
+                    InstallAction::Rollback => format!("{name} je vraćen na {to}."),
+                };
+                if let Some(old) = result.get("old_path").and_then(Value::as_str) {
+                    text.push_str(&format!(" Prethodna verzija je u {old}."));
+                }
+                text
+            }
         }
     }
 }
@@ -350,7 +366,13 @@ pub struct UiState {
     pub busy: BTreeMap<CraftApp, String>,
     /// How the last thing asked for an app ended: `(ok, text)`.
     pub app_results: BTreeMap<CraftApp, (bool, String)>,
+    /// What an install said to watch out for (Gatekeeper, a CLI left out).
+    pub app_warnings: BTreeMap<CraftApp, Vec<String>>,
     pub dialog: Option<Dialog>,
+    /// What an install, update or rollback of each app is doing now (`Push::Progress`).
+    pub progress: BTreeMap<CraftApp, InstallProgress>,
+    /// The Updates screen is asking for the latest releases.
+    pub checking_updates: bool,
     pub defaults: Defaults,
     pub prompt: PromptState,
     /// The task the window was asked to show (after sending a prompt).
@@ -385,8 +407,14 @@ impl UiState {
             LinkEvent::Unavailable(why) => self.connection = Connection::Unavailable(why),
             LinkEvent::Doctor(report) => {
                 self.agents = report.agents;
-                self.apps = report.apps;
-                self.updates = report.updates;
+                // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
+                // since then are newer.
+                if self.apps.is_empty() {
+                    self.apps = report.apps;
+                }
+                if self.updates.is_empty() {
+                    self.updates = report.updates;
+                }
                 self.seed_prompt_apps();
             }
             LinkEvent::Apps(apps) => {
@@ -477,6 +505,13 @@ impl UiState {
                 self.shots.entry(app).or_insert(path);
             }
             LinkEvent::Config(defaults) => self.defaults = defaults,
+            LinkEvent::Updates(updates) => {
+                self.updates = updates;
+                self.checking_updates = false;
+            }
+            LinkEvent::Push(Push::Progress(p)) => {
+                self.progress.insert(p.app, p);
+            }
             LinkEvent::Sent(result) => {
                 self.prompt.sending = false;
                 match result {
@@ -499,11 +534,25 @@ impl UiState {
             }
             LinkEvent::AppOp { app, op, result } => {
                 self.busy.remove(&app);
+                self.progress.remove(&app);
+                let warnings: Vec<String> = result
+                    .as_ref()
+                    .ok()
+                    .filter(|_| matches!(op, AppOp::Apply { .. }))
+                    .and_then(|v| v.get("warnings"))
+                    .and_then(Value::as_array)
+                    .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                    .unwrap_or_default();
+                if warnings.is_empty() {
+                    self.app_warnings.remove(&app);
+                } else {
+                    self.app_warnings.insert(app, warnings);
+                }
                 match result {
                     Err(e) => {
                         self.app_results.insert(app, (false, e));
                     }
-                    Ok(plan) if op == AppOp::PrepareInstall => match serde_json::from_value::<InstallPlan>(plan) {
+                    Ok(plan) if matches!(op, AppOp::Prepare(_)) => match serde_json::from_value::<InstallPlan>(plan) {
                         Ok(plan) => {
                             self.app_results.remove(&app);
                             self.dialog = Some(Dialog::Install(plan));

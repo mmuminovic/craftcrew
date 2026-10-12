@@ -19,6 +19,7 @@ pub mod task_detail;
 pub mod tasks_screen;
 pub mod theme;
 pub mod thumbs;
+pub mod updates_screen;
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -65,6 +66,8 @@ pub struct OrkestarApp {
     pub markdown: egui_commonmark::CommonMarkCache,
     /// The task whose detail was last asked for.
     loaded_task: Option<String>,
+    /// `updates.list` was asked since connecting (once the Updates screen is opened).
+    updates_asked: bool,
     /// What shows files in Finder: `open`, or `ORKESTAR_OPEN` / [`Self::with_opener`].
     opener: std::path::PathBuf,
 }
@@ -86,6 +89,7 @@ impl OrkestarApp {
             prompt_send: false,
             markdown: egui_commonmark::CommonMarkCache::default(),
             loaded_task: None,
+            updates_asked: false,
             opener: std::env::var_os("ORKESTAR_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
         }
     }
@@ -127,7 +131,10 @@ impl OrkestarApp {
             for event in link.drain() {
                 match &event {
                     // (Again) connected: the open task is loaded anew.
-                    LinkEvent::Connected(_) => self.loaded_task = None,
+                    LinkEvent::Connected(_) => {
+                        self.loaded_task = None;
+                        self.updates_asked = false;
+                    }
                     // The open task changed state: a push has only its summary. Finished: its
                     // final text, error and session; otherwise the approvals may have been
                     // answered elsewhere (`ork approve`, a timeout).
@@ -161,6 +168,16 @@ impl OrkestarApp {
         }
         self.collect_screenshots(&ctx);
         self.load_open_task();
+        // The Updates screen shows what `updates.list` says now (the cache, or GitHub when it is
+        // due), not only doctor's cache.
+        if self.state.screen == state::Screen::Updates
+            && !self.updates_asked
+            && self.state.connection.is_connected()
+            && let Some(link) = &self.link
+        {
+            self.updates_asked = true;
+            link.updates(false);
+        }
         let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs, &mut self.markdown);
         if std::mem::take(&mut self.prompt_send) {
             prompt_bar::submit(&mut self.state, &mut actions);
@@ -201,6 +218,10 @@ impl OrkestarApp {
                 },
                 Action::Reveal(path) => open_in_finder(&self.opener, &["-R", &path], &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
+                Action::CheckUpdates => match &self.link {
+                    Some(link) => link.updates(true),
+                    None => self.state.checking_updates = false,
+                },
                 Action::SetConfig(key, value) => {
                     if let Some(link) = &self.link {
                         link.request("config.set", json!({"key": key, "value": value}));
