@@ -1,0 +1,142 @@
+//! The transfer adapters of all six apps, row by row, against `fake-craft`: each action checked
+//! against the fake's `engine.commands` (the app's fixture), carried out on its channel, and what
+//! the fake received and wrote.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeSet;
+
+use orkestar_craft::adapters::{Operation, Plan, adapter, check, run, support};
+use orkestar_craft::capabilities;
+use orkestar_craft::control::ControlClient;
+use orkestar_proto::CraftApp;
+use orkestar_testkit::FakeCraftConfig;
+use serde_json::Value;
+
+use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
+
+/// What a row expects: the requests in order (an engine command's id, or a method's name) and the
+/// file the action writes (its name in the test folder), or that it is unsupported.
+enum Expect {
+    Does(&'static [&'static str], Option<&'static str>),
+    Unsupported(&'static str),
+}
+
+use Expect::{Does, Unsupported};
+
+/// `(app, action, format, file name given, expected)`.
+const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
+    (VectorCraft, NewDoc, "", "poster", Does(&["file.new"], None)),
+    (VectorCraft, Open, "", "logo.svg", Does(&["document.open"], None)),
+    (VectorCraft, Export, "svg", "logo", Does(&["document.export"], Some("logo.svg"))),
+    (VectorCraft, Export, "pdf", "logo", Does(&["document.export"], Some("logo.pdf"))),
+    (VectorCraft, Export, "mp4", "logo", Unsupported("ne izvozi format „mp4“")),
+    (VectorCraft, ImportOrPlace, "", "foto.png", Does(&["file.place"], None)),
+    (VectorCraft, SaveAs, "", "poster.vectorcraft", Does(&["file.saveAs"], Some("poster.vectorcraft"))),
+    (PhotoCraft, NewDoc, "", "foto", Does(&["file.new"], None)),
+    (PhotoCraft, Open, "", "foto.jpg", Does(&["app.open"], None)),
+    (PhotoCraft, Export, "png", "foto", Does(&["app.save"], Some("foto.png"))),
+    (PhotoCraft, Export, "tiff", "foto", Does(&["app.save"], Some("foto.tiff"))),
+    (PhotoCraft, ImportOrPlace, "", "logo.svg", Unsupported("automatizacija odbija")),
+    (PhotoCraft, SaveAs, "", "foto.psd", Does(&["app.save"], Some("foto.psd"))),
+    (LightCraft, NewDoc, "", "biblioteka", Does(&["app.newLibrary"], None)),
+    (LightCraft, Open, "", "biblioteka", Does(&["app.openLibrary"], None)),
+    (LightCraft, Export, "jpg", "slika", Does(&["app.export"], Some("slika.jpg"))),
+    (LightCraft, Export, "dng", "slika", Does(&["app.export"], Some("slika.dng"))),
+    (LightCraft, ImportOrPlace, "", "foto.png", Does(&["library.import"], None)),
+    (LightCraft, SaveAs, "", "x", Unsupported("nema čuvanje")),
+    (DesignCraft, NewDoc, "", "brosura", Does(&["file.new"], None)),
+    (DesignCraft, Open, "", "brosura.designcraft", Does(&["file.open"], None)),
+    (DesignCraft, Export, "pdf", "brosura", Does(&["file.exportPdf"], Some("brosura.pdf"))),
+    (DesignCraft, Export, "png", "brosura", Does(&["app.export"], Some("brosura.png"))),
+    // Not among the fixture's commands: as on a version without it.
+    (DesignCraft, Export, "epub", "brosura", Unsupported("nema komandu `file.exportEpub`")),
+    (DesignCraft, ImportOrPlace, "", "logo.svg", Does(&["file.place"], None)),
+    (DesignCraft, SaveAs, "", "brosura.designcraft", Does(&["file.saveAs"], Some("brosura.designcraft"))),
+    (EffectCraft, NewDoc, "", "intro", Does(&["file.newProject", "comp.new"], None)),
+    (EffectCraft, Open, "", "intro.ecproj", Does(&["file.open"], None)),
+    (EffectCraft, Export, "png", "kadar", Does(&["comp.saveFrameAs"], Some("kadar.png"))),
+    (EffectCraft, Export, "h264", "intro", Does(&["renderQueue.add", "renderQueue.render"], None)),
+    (EffectCraft, Export, "psd", "kadar", Unsupported("nema komandu `comp.saveFrameAsPsd`")),
+    (EffectCraft, ImportOrPlace, "", "logo.png", Does(&["file.import"], None)),
+    (EffectCraft, SaveAs, "", "intro.ecproj", Does(&["file.saveAs"], Some("intro.ecproj"))),
+    (FilmCraft, NewDoc, "", "film", Does(&["file.newProject"], None)),
+    (FilmCraft, Open, "", "film.fcproj", Does(&["file.open"], None)),
+    (FilmCraft, Export, "png", "kadar", Does(&["file.exportFrame"], Some("kadar.png"))),
+    (FilmCraft, Export, "h264", "film", Does(&["file.exportMedia"], Some("film.mp4"))),
+    (FilmCraft, ImportOrPlace, "", "intro.mp4", Does(&["file.import"], None)),
+    (FilmCraft, SaveAs, "", "film.fcproj", Does(&["file.saveAs"], Some("film.fcproj"))),
+];
+
+/// The requests the fake ran: engine commands by id, methods by name (not the reads).
+fn ran(fake: &orkestar_testkit::FakeCraft) -> Vec<String> {
+    fake.requests()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r["method"].as_str()? {
+            "engine.execute" => r["params"]["command"].as_str().map(str::to_owned),
+            m @ ("app.open" | "app.save" | "app.export") => Some(m.to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_app_every_action() {
+    for app in CraftApp::ALL.iter().copied() {
+        let fake = FakeCraftConfig::new(app).spawn().unwrap();
+        let mut client = ControlClient::new(app, fake.port(), fake.token().map(str::to_owned));
+        // What the installed version has, asked at work.
+        let raw = capabilities::fetch(&mut client).unwrap();
+        let commands: BTreeSet<String> = capabilities::parse(app, &raw).into_iter().map(|c| c.id).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let rows: Vec<_> = TABLE.iter().filter(|r| r.0 == app).collect();
+        assert_eq!(rows.iter().map(|r| r.1).collect::<BTreeSet<_>>().len(), 5, "{app}: every action has a row");
+        for (_, op, format, name, expect) in rows {
+            let path = dir.path().join(name);
+            let plan = check(app, adapter(app).plan(*op, &path, format), &commands);
+            let row = format!("{app} {op:?} {format}");
+            match expect {
+                Unsupported(why) => match &plan {
+                    Plan::Unsupported(text) => assert!(text.contains(why), "{row}: {text}"),
+                    Plan::Calls(_) => panic!("{row}: should be unsupported"),
+                },
+                Does(requests, file) => {
+                    assert!(plan.is_supported(), "{row}: {plan:?}");
+                    let before = ran(&fake).len();
+                    let replies = run(&mut client, &plan).unwrap_or_else(|e| panic!("{row}: {e}"));
+                    assert_eq!(replies.len(), requests.len(), "{row}");
+                    assert_eq!(ran(&fake)[before..], requests.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>()[..], "{row}");
+                    if let Some(file) = file {
+                        assert!(dir.path().join(file).is_file(), "{row}: {file} not written");
+                    }
+                }
+            }
+        }
+        // Unsupported actions are said, never run.
+        let e = run(&mut client, &Plan::Unsupported("nema".into())).unwrap_err();
+        assert_eq!(e.to_string(), "nije podržano: nema");
+    }
+}
+
+#[test]
+fn a_version_without_a_command_marks_that_action_unsupported() {
+    // The support table of an app follows its `engine.commands`: drop the export command and
+    // only export goes.
+    let app = VectorCraft;
+    let fixture: Vec<Value> = orkestar_testkit::fixture_commands(app);
+    let all: BTreeSet<String> = capabilities::parse(app, &Value::Array(fixture)).into_iter().map(|c| c.id).collect();
+    let without: BTreeSet<String> = all.iter().filter(|id| *id != "document.export").cloned().collect();
+    let full = support(app, &all);
+    let less = support(app, &without);
+    assert!(full.iter().all(|(_, _, plan)| plan.is_supported()), "{full:?}");
+    for (op, format, plan) in less {
+        assert_eq!(plan.is_supported(), op != Export, "{op:?} {format:?}");
+    }
+    // A method an app does not have is the same.
+    assert!(
+        !check(FilmCraft, Plan::Calls(vec![orkestar_craft::adapters::Call::Method { name: "app.open", params: Value::Null }]), &all).is_supported()
+    );
+}

@@ -13,6 +13,7 @@
 //! - [`manage`]: start an app with its channel, quit it the regular way, restart, always-on.
 //! - [`control`]: the control channel client the daemon keeps per app.
 
+pub mod adapters;
 pub mod capabilities;
 pub mod catalog;
 pub mod control;

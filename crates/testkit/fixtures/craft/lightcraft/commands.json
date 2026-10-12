@@ -93,6 +93,17 @@
     "enabled": true
   },
   {
+    "id": "app.newLibrary",
+    "label": "New Library…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path?, name?} — creates a library in an empty folder; without parameters a prompt",
+    "enabled": true,
+    "ui": true
+  },
+  {
     "id": "app.openLibrary",
     "label": "Open Library…",
     "menu": [

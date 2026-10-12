@@ -282,8 +282,52 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
             shared.doc().ui_events.push(json!({"method": method, "params": params}));
             Ok(Value::Null)
         }
+        "app.open" | "app.save" | "app.export" if has_method(shared.app(), method) => app_method(shared, method, params),
         other => Err(format!("unknown method `{other}`")),
     }
+}
+
+/// The document methods of the channel, for the apps that have them (`docs/APLIKACIJE.md` ›
+/// Zajednički protokol: `app.open` / `app.save` in VectorCraft, PhotoCraft and DesignCraft;
+/// `app.export` in VectorCraft and DesignCraft).
+fn has_method(app: CraftApp, method: &str) -> bool {
+    match method {
+        "app.open" | "app.save" => matches!(app, CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::DesignCraft),
+        "app.export" => matches!(app, CraftApp::VectorCraft | CraftApp::DesignCraft),
+        _ => false,
+    }
+}
+
+/// `app.open {path}` opens; `app.save {path?}` saves (with a path: Save As), `app.export {path}`
+/// writes the file and the document keeps its path.
+fn app_method(shared: &Shared, method: &str, params: &Value) -> Result<Value, String> {
+    let path = params.get("path").and_then(Value::as_str).map(str::to_owned);
+    let mut doc = shared.doc();
+    let target = match (method, &path) {
+        ("app.open", Some(p)) => {
+            doc.path = Some(p.clone());
+            doc.dirty = false;
+            None
+        }
+        ("app.open", None) => return Err("missing `path`".into()),
+        ("app.save", None) => Some(doc.path.clone().ok_or("pass `path`: the document was never saved")?),
+        (_, Some(p)) => Some(p.clone()),
+        (_, None) => return Err("missing `path`".into()),
+    };
+    if let Some(target) = &target {
+        let bytes = if target.to_ascii_lowercase().ends_with(".png") {
+            tiny_png(SCREENSHOT_SIZE.0, SCREENSHOT_SIZE.1, [0, 120, 255, 255])
+        } else {
+            format!("fake-craft {} {method}\n", shared.app()).into_bytes()
+        };
+        std::fs::write(target, bytes).map_err(|e| format!("cannot write {target}: {e}"))?;
+        if method == "app.save" {
+            doc.path = Some(target.clone());
+            doc.dirty = false;
+        }
+    }
+    doc.commands.push(json!({"method": method, "params": params}));
+    Ok(json!({"method": method, "path": target.or(path)}))
 }
 
 /// Run a command from the fixture. Open/save/export-like commands move or write the document;

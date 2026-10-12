@@ -1,0 +1,520 @@
+//! Opening, exporting and importing in each official app, for transfers without AI
+//! (`docs/APLIKACIJE.md` › <app> › Komande za dokumente). Every app names these differently, so
+//! each has a small adapter that turns an action into requests on its control channel:
+//!
+//! - an **engine command** (`engine.execute {command, params}`): checked, at work, against the
+//!   `engine.commands` of the installed version ([`check`]); a command that version lacks makes the
+//!   action unsupported, never an error;
+//! - a **method** of the channel (`app.open`, `app.save`, `app.export`): part of the app's
+//!   protocol, not listed in `engine.commands`; only those the document's summary table gives the
+//!   app are used ([`METHODS`]).
+//!
+//! | app | new | open | export | import / place | save as |
+//! |---|---|---|---|---|---|
+//! | VectorCraft | `file.new` | `document.open` | `document.export {format}` | `file.place` | `file.saveAs` |
+//! | PhotoCraft | `file.new` | method `app.open` | method `app.save` (format by extension) | — (automation refuses `file.place*`) | method `app.save` |
+//! | LightCraft | `app.newLibrary {path}` | `app.openLibrary` | `app.export {path, format}` | `library.import {mode: copy}` | — (no save: every change is written at once) |
+//! | DesignCraft | `file.new` | `file.open` | `file.exportPdf` / `exportEpub` / `exportIdml` / `exportHtml` / `exportText`, method `app.export` (PNG/JPEG) | `file.place` | `file.saveAs` |
+//! | EffectCraft | `file.newProject` + `comp.new` | `file.open` | `comp.saveFrameAs*` (a frame), `renderQueue.add` + `renderQueue.render` (video), `file.exportLottie` | `file.import` | `file.saveAs` |
+//! | FilmCraft | `file.newProject` | `file.open` | `file.exportFrame` (a frame), `file.exportMedia` (video, audio) | `file.import` | `file.saveAs` |
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use orkestar_proto::CraftApp;
+use serde_json::{Value, json};
+
+use crate::control::{ControlClient, ControlError};
+
+/// What an adapter can be asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Operation {
+    NewDoc,
+    Open,
+    Export,
+    ImportOrPlace,
+    SaveAs,
+}
+
+impl Operation {
+    pub const ALL: [Operation; 5] = [Operation::NewDoc, Operation::Open, Operation::Export, Operation::ImportOrPlace, Operation::SaveAs];
+
+    /// For people, in Serbian.
+    pub const fn label_sr(self) -> &'static str {
+        match self {
+            Operation::NewDoc => "novi dokument",
+            Operation::Open => "otvori fajl",
+            Operation::Export => "izvezi",
+            Operation::ImportOrPlace => "uvezi / postavi",
+            Operation::SaveAs => "sačuvaj kao",
+        }
+    }
+}
+
+/// One request on the control channel.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Call {
+    /// `engine.execute {command, params}`.
+    Command { id: &'static str, params: Value },
+    /// A method of the channel (`app.open`, `app.save`, `app.export`).
+    Method { name: &'static str, params: Value },
+}
+
+impl Call {
+    fn command(id: &'static str, params: Value) -> Self {
+        Call::Command { id, params }
+    }
+
+    fn method(name: &'static str, params: Value) -> Self {
+        Call::Method { name, params }
+    }
+
+    /// The method and params as sent.
+    pub fn request(&self) -> (&'static str, Value) {
+        match self {
+            Call::Command { id, params } => ("engine.execute", json!({"command": id, "params": params})),
+            Call::Method { name, params } => (name, params.clone()),
+        }
+    }
+}
+
+/// How an action is done, or why it cannot be.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Plan {
+    /// These requests, in order.
+    Calls(Vec<Call>),
+    /// Why not (Serbian); a transfer then goes through an agent.
+    Unsupported(String),
+}
+
+impl Plan {
+    pub fn is_supported(&self) -> bool {
+        matches!(self, Plan::Calls(_))
+    }
+}
+
+/// A new document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDoc {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// Where it lives when the app needs a place for it (a LightCraft library: an empty folder).
+    pub folder: Option<PathBuf>,
+}
+
+/// The channel methods each app has (`docs/APLIKACIJE.md` › Zajednički protokol, the summary
+/// table): `app.open` / `app.save` for VectorCraft, PhotoCraft, DesignCraft; `app.export` for
+/// VectorCraft and DesignCraft (in LightCraft it is a command).
+pub const METHODS: &[(CraftApp, &[&str])] = &[
+    (CraftApp::VectorCraft, &["app.open", "app.save", "app.export"]),
+    (CraftApp::PhotoCraft, &["app.open", "app.save"]),
+    (CraftApp::LightCraft, &[]),
+    (CraftApp::DesignCraft, &["app.open", "app.save", "app.export"]),
+    (CraftApp::EffectCraft, &[]),
+    (CraftApp::FilmCraft, &[]),
+];
+
+fn has_method(app: CraftApp, name: &str) -> bool {
+    METHODS.iter().any(|(a, methods)| *a == app && methods.contains(&name))
+}
+
+/// An app's adapter.
+pub trait CraftAdapter: Sync {
+    fn app(&self) -> CraftApp;
+    /// What [`Self::export`] can write (lowercase, as the app names them).
+    fn export_formats(&self) -> &'static [&'static str];
+    fn new_doc(&self, doc: &NewDoc) -> Plan;
+    fn open(&self, path: &Path) -> Plan;
+    /// The active document as `format` at `path` (an app that takes the format from the extension
+    /// gets `path` with that extension).
+    fn export(&self, path: &Path, format: &str) -> Plan;
+    fn import_or_place(&self, path: &Path) -> Plan;
+    fn save_as(&self, path: &Path) -> Plan;
+
+    /// The plan for `op` (`format` for [`Operation::Export`]).
+    fn plan(&self, op: Operation, path: &Path, format: &str) -> Plan {
+        match op {
+            Operation::NewDoc => {
+                let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Orkestar").to_owned();
+                self.new_doc(&NewDoc { name, width: 1920, height: 1080, folder: Some(path.to_owned()) })
+            }
+            Operation::Open => self.open(path),
+            Operation::Export => self.export(path, format),
+            Operation::ImportOrPlace => self.import_or_place(path),
+            Operation::SaveAs => self.save_as(path),
+        }
+    }
+}
+
+fn p(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn unsupported_format(app: CraftApp, format: &str, formats: &[&str]) -> Plan {
+    Plan::Unsupported(format!("{} ne izvozi format „{format}“ (može: {})", app.display_name(), formats.join(", ")))
+}
+
+/// `path` with the extension `ext`.
+fn with_ext(path: &Path, ext: &str) -> PathBuf {
+    path.with_extension(ext)
+}
+
+// ---- the six apps -----------------------------------------------------------------------------
+
+struct VectorCraft;
+
+impl CraftAdapter for VectorCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::VectorCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["svg", "svgz", "pdf", "png", "jpg", "webp", "gif", "tiff", "bmp", "eps", "dxf", "emf", "wmf", "psd"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({"name": d.name, "width": d.width, "height": d.height, "units": "px"}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("document.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        // The document keeps its own path.
+        Plan::Calls(vec![Call::command("document.export", json!({"path": p(&with_ext(path, format)), "format": format}))])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.place", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(path)}))])
+    }
+}
+
+struct PhotoCraft;
+
+impl CraftAdapter for PhotoCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::PhotoCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["png", "jpg", "tiff", "psd", "psb", "webp", "gif", "bmp", "tga", "avif", "exr", "qoi", "ora", "pcraft"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({"name": d.name, "width": d.width, "height": d.height}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        // `file.open` is refused by the automation filter; the method is the way.
+        Plan::Calls(vec![Call::method("app.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        // The desktop channel has no `format`: the extension says it.
+        Plan::Calls(vec![Call::method("app.save", json!({"path": p(&with_ext(path, format))}))])
+    }
+    fn import_or_place(&self, _path: &Path) -> Plan {
+        Plan::Unsupported(
+            "PhotoCraft automatizacija odbija file.placeEmbedded, file.placeLinked i file.import.*, a druge zamene nema; postavljanje radi agent"
+                .into(),
+        )
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        // `app.save {path}` is Save As (`file.saveAs` is refused).
+        Plan::Calls(vec![Call::method("app.save", json!({"path": p(path)}))])
+    }
+}
+
+struct LightCraft;
+
+impl CraftAdapter for LightCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::LightCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["jpeg", "jpg", "png", "tiff", "psd", "webp", "avif", "jxl", "dng"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // A „document“ is a library: a new one goes into an empty folder.
+        match &d.folder {
+            Some(folder) => Plan::Calls(vec![Call::command("app.newLibrary", json!({"path": p(folder), "name": d.name}))]),
+            None => Plan::Unsupported("LightCraft pravi biblioteku u praznom folderu: potrebna je putanja".into()),
+        }
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("app.openLibrary", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        let format = if format == "jpg" { "jpeg" } else { format };
+        let ext = if format == "jpeg" { "jpg" } else { format };
+        // An exact `path` (one photo) replaces a file there without asking: the transfer folder.
+        Plan::Calls(vec![Call::command("app.export", json!({"path": p(&with_ext(path, ext)), "format": format}))])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        // `copy`: into the library, so the transfer folder can be emptied.
+        Plan::Calls(vec![Call::command("library.import", json!({"paths": [p(path)], "mode": "copy"}))])
+    }
+    fn save_as(&self, _path: &Path) -> Plan {
+        Plan::Unsupported("LightCraft nema čuvanje: svaka izmena se upisuje u biblioteku odmah".into())
+    }
+}
+
+struct DesignCraft;
+
+impl CraftAdapter for DesignCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::DesignCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["pdf", "png", "jpg", "epub", "idml", "html", "txt"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({"title": d.name, "width": d.width, "height": d.height}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        let to = p(&with_ext(path, format));
+        let call = match format {
+            "pdf" => Call::command("file.exportPdf", json!({"path": to})),
+            "epub" => Call::command("file.exportEpub", json!({"path": to})),
+            "idml" => Call::command("file.exportIdml", json!({"path": to})),
+            "html" => Call::command("file.exportHtml", json!({"path": to})),
+            "txt" => Call::command("file.exportText", json!({"path": to, "format": "txt"})),
+            // The method (pages from 0); PNG or JPEG by the extension.
+            "png" | "jpg" => Call::method("app.export", json!({"path": to, "page": 0})),
+            other => return unsupported_format(self.app(), other, self.export_formats()),
+        };
+        Plan::Calls(vec![call])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.place", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(path)}))])
+    }
+}
+
+/// EffectCraft's render formats (`renderQueue.add {format}`).
+const EFFECTCRAFT_VIDEO: &[&str] = &["h264", "hevc", "av1", "prores", "webm", "gif", "wav", "aiff"];
+
+struct EffectCraft;
+
+impl CraftAdapter for EffectCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::EffectCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["png", "psd", "exr", "json", "h264", "hevc", "av1", "prores", "webm", "gif", "wav", "aiff"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // A project, and a composition in it to work in.
+        Plan::Calls(vec![
+            Call::command("file.newProject", json!({})),
+            Call::command("comp.new", json!({"name": d.name, "width": d.width, "height": d.height})),
+        ])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        let to = p(&with_ext(
+            path,
+            if format == "h264" || format == "hevc" || format == "av1" {
+                "mp4"
+            } else if format == "prores" {
+                "mov"
+            } else {
+                format
+            },
+        ));
+        let calls = match format {
+            "png" => vec![Call::command("comp.saveFrameAs", json!({"path": to}))],
+            "psd" => vec![Call::command("comp.saveFrameAsPsd", json!({"path": to}))],
+            "exr" => vec![Call::command("comp.saveFrameAsExr", json!({"path": to}))],
+            "json" => vec![Call::command("file.exportLottie", json!({"path": to}))],
+            video if EFFECTCRAFT_VIDEO.contains(&video) => vec![
+                Call::command("renderQueue.add", json!({"format": video, "output": to})),
+                Call::command("renderQueue.render", json!({"wait": true})),
+            ],
+            other => return unsupported_format(self.app(), other, self.export_formats()),
+        };
+        Plan::Calls(calls)
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.import", json!({"paths": [p(path)]}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(path)}))])
+    }
+}
+
+/// FilmCraft's single frames (`file.exportFrame {format}`).
+const FILMCRAFT_FRAMES: &[&str] = &["png", "jpeg", "jpg", "tiff", "bmp"];
+/// FilmCraft's media (`file.exportMedia {format}`).
+const FILMCRAFT_MEDIA: &[&str] = &["h264", "hevc", "prores", "dnxhr", "gif", "wav", "aiff", "aac"];
+
+struct FilmCraft;
+
+impl CraftAdapter for FilmCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::FilmCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["png", "jpeg", "jpg", "tiff", "bmp", "h264", "hevc", "prores", "dnxhr", "gif", "wav", "aiff", "aac"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.newProject", json!({"name": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if FILMCRAFT_FRAMES.contains(&format) {
+            let format = if format == "jpg" { "jpeg" } else { format };
+            let ext = if format == "jpeg" { "jpg" } else { format };
+            return Plan::Calls(vec![Call::command("file.exportFrame", json!({"path": p(&with_ext(path, ext)), "format": format}))]);
+        }
+        if FILMCRAFT_MEDIA.contains(&format) {
+            let ext = match format {
+                "h264" | "hevc" => "mp4",
+                "prores" | "dnxhr" => "mov",
+                "aac" => "m4a",
+                other => other,
+            };
+            // Waits for the export (`wait` is false by default: a job).
+            return Plan::Calls(vec![Call::command(
+                "file.exportMedia",
+                json!({"path": p(&with_ext(path, ext)), "format": format, "range": "entire", "wait": true}),
+            )]);
+        }
+        unsupported_format(self.app(), format, self.export_formats())
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.import", json!({"paths": [p(path)]}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(path)}))])
+    }
+}
+
+/// The adapter of `app`.
+pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
+    match app {
+        CraftApp::VectorCraft => &VectorCraft,
+        CraftApp::PhotoCraft => &PhotoCraft,
+        CraftApp::LightCraft => &LightCraft,
+        CraftApp::DesignCraft => &DesignCraft,
+        CraftApp::EffectCraft => &EffectCraft,
+        CraftApp::FilmCraft => &FilmCraft,
+    }
+}
+
+// ---- at work ------------------------------------------------------------------------------------
+
+/// `plan` checked against what the installed version has: every engine command must be in its
+/// `engine.commands` (`commands`: their ids), every method among the app's [`METHODS`]. What is
+/// missing makes the action unsupported, with the reason.
+pub fn check(app: CraftApp, plan: Plan, commands: &BTreeSet<String>) -> Plan {
+    let Plan::Calls(calls) = plan else { return plan };
+    for call in &calls {
+        match call {
+            Call::Command { id, .. } if !commands.contains(*id) => {
+                return Plan::Unsupported(format!("{} u ovoj verziji nema komandu `{id}`", app.display_name()));
+            }
+            Call::Method { name, .. } if !has_method(app, name) => {
+                return Plan::Unsupported(format!("{} nema metodu kanala `{name}`", app.display_name()));
+            }
+            _ => {}
+        }
+    }
+    Plan::Calls(calls)
+}
+
+/// What the installed version supports, action by action (export: each format), from its
+/// `engine.commands` ids.
+pub fn support(app: CraftApp, commands: &BTreeSet<String>) -> Vec<(Operation, Option<&'static str>, Plan)> {
+    let a = adapter(app);
+    let place = Path::new("/tmp/orkestar-razmena/primer");
+    let mut out = Vec::new();
+    for op in Operation::ALL {
+        if op == Operation::Export {
+            for format in a.export_formats() {
+                out.push((op, Some(*format), check(app, a.plan(op, place, format), commands)));
+            }
+        } else {
+            out.push((op, None, check(app, a.plan(op, place, ""), commands)));
+        }
+    }
+    out
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AdapterError {
+    #[error("nije podržano: {0}")]
+    Unsupported(String),
+    #[error("{request}: {source}")]
+    Call { request: String, source: ControlError },
+}
+
+/// Carry out `plan` on the app's channel, in order; the replies, one per request.
+pub fn run(client: &mut ControlClient, plan: &Plan) -> Result<Vec<Value>, AdapterError> {
+    let calls = match plan {
+        Plan::Calls(calls) => calls,
+        Plan::Unsupported(why) => return Err(AdapterError::Unsupported(why.clone())),
+    };
+    let mut replies = Vec::with_capacity(calls.len());
+    for call in calls {
+        let (method, params) = call.request();
+        let name = match call {
+            Call::Command { id, .. } => (*id).to_owned(),
+            Call::Method { name, .. } => (*name).to_owned(),
+        };
+        replies.push(client.call(method, params).map_err(|source| AdapterError::Call { request: name, source })?);
+    }
+    Ok(replies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_missing_command_makes_it_unsupported() {
+        let plan = adapter(CraftApp::DesignCraft).export(Path::new("/r/a"), "epub");
+        assert!(plan.is_supported());
+        let checked = check(CraftApp::DesignCraft, plan, &ids(&["file.exportPdf"]));
+        assert_eq!(checked, Plan::Unsupported("DesignCraft u ovoj verziji nema komandu `file.exportEpub`".into()));
+        // A method is the app's own; one it does not have is unsupported too.
+        let m = Plan::Calls(vec![Call::method("app.open", json!({}))]);
+        assert!(check(CraftApp::PhotoCraft, m.clone(), &ids(&[])).is_supported());
+        assert!(!check(CraftApp::FilmCraft, m, &ids(&[])).is_supported());
+    }
+
+    #[test]
+    fn formats_and_extensions() {
+        let vc = adapter(CraftApp::VectorCraft).export(Path::new("/r/logo"), "svg");
+        assert_eq!(vc, Plan::Calls(vec![Call::command("document.export", json!({"path": "/r/logo.svg", "format": "svg"}))]));
+        let pc = adapter(CraftApp::PhotoCraft).export(Path::new("/r/foto.png"), "jpg");
+        assert_eq!(pc, Plan::Calls(vec![Call::method("app.save", json!({"path": "/r/foto.jpg"}))]));
+        let lc = adapter(CraftApp::LightCraft).export(Path::new("/r/foto"), "jpg");
+        assert_eq!(lc, Plan::Calls(vec![Call::command("app.export", json!({"path": "/r/foto.jpg", "format": "jpeg"}))]));
+        let fc = adapter(CraftApp::FilmCraft).export(Path::new("/r/film"), "h264");
+        assert!(
+            matches!(&fc, Plan::Calls(c) if c[0] == Call::command("file.exportMedia", json!({"path": "/r/film.mp4", "format": "h264", "range": "entire", "wait": true})))
+        );
+        assert!(matches!(adapter(CraftApp::EffectCraft).export(Path::new("/r/x"), "prores"), Plan::Calls(c) if c.len() == 2));
+        assert!(!adapter(CraftApp::VectorCraft).export(Path::new("/r/x"), "mp4").is_supported());
+        assert!(!adapter(CraftApp::LightCraft).new_doc(&NewDoc { name: "x".into(), width: 1, height: 1, folder: None }).is_supported());
+    }
+}

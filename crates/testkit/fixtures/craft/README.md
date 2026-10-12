@@ -51,6 +51,7 @@ Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u
 | `edit.undo` | `lightcraft/crates/engine/src/cmd/edit.rs:7` |
 | `library.compact` | `lightcraft/crates/engine/src/cmd/library.rs:1447` |
 | `activity.list` | `lightcraft/crates/engine/src/cmd/activity.rs:9` |
+| `app.newLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:193 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
 | `app.openLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:194 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
 | `app.export` | `lightcraft/crates/ui-egui/src/menus.rs:213 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
 

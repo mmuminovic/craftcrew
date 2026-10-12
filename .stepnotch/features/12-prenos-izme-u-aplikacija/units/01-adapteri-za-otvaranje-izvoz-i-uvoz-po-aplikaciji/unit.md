@@ -4,10 +4,10 @@ id: ffb6c5d4-cad0-4d94-8bc6-c5e7f5ddc187
 slug: adapteri-za-otvaranje-izvoz-i-uvoz-po-aplikaciji
 title: 'Adapteri za otvaranje, izvoz i uvoz po aplikaciji'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 35337e92ce0285f068a7cebab0662f7307027d35
+git_base: 35337e92ce0285f068a7cebab0662f7307027d35
 acceptance:
   - >-
     Za svih 6 aplikacija postoje adapteri: novi dokument, otvori fajl, izvezi
