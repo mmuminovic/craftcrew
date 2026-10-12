@@ -82,10 +82,10 @@ pub struct TaskFilter {
     pub limit: Option<u32>,
 }
 
-const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
+pub(super) const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
                        parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns";
 
-fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
+pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
         id: row.get("id")?,
         batch_id: row.get("batch_id")?,

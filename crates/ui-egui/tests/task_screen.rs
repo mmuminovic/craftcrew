@@ -63,6 +63,14 @@ impl Handler for FakeDaemon {
         match method {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
             "tasks.list" => Ok(json!([summary("t1", "waiting_approval")])),
+            "tasks.history" => {
+                let mut row = summary("t1", "waiting_approval");
+                row["usage"] = json!({"input_tokens": 12_400, "output_tokens": 830, "turns": 3});
+                row["when"] = json!("12.10. 20:34");
+                Ok(json!({"total": 1, "offset": 0, "tasks": [row]}))
+            }
+            "tasks.stats" => Ok(json!({"since": 0, "total": 1, "by_agent": [["claude", 1]], "by_app": [["vectorcraft", 1]], "done": 0,
+                "failed": 0, "cancelled": 0, "active": 1, "limit_hits": 0})),
             "apps.list" => Ok(json!([])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
             "config.get" => Err("nema".into()),
@@ -146,9 +154,9 @@ fn the_task_screen_end_to_end() {
     let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link).with_opener(&tool));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && !a.state.tasks.is_empty());
     h.state_mut().state.screen = Screen::Tasks;
-    h.run_steps(2);
+    until(&mut h, "history", |a| a.state.history.result.is_some());
 
-    // Open the task from the list.
+    // Open the task from the history.
     h.get_by_label("Logo za Sarajevo Jazz").click();
     until(&mut h, "loaded", |a| a.state.detail.is_some());
     // Header: agent, mode, app, state.

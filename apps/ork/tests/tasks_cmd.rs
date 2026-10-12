@@ -228,3 +228,43 @@ fn the_events_of_a_task_in_order_and_after_one() {
     assert_eq!(rest, all[1..2]);
     assert!(client.request("tasks.events", json!({"id": "zzzz"})).is_err());
 }
+
+#[test]
+fn history_with_filters_pages_usage_and_todays_numbers() {
+    let s = lab(|_| vec![]);
+    s.ok(&["run", "Nacrtaj logo", "--apps", "vectorcraft", "--agent", "claude"]);
+    s.ok(&["run", "Pojačaj kontrast", "--apps", "photocraft", "--agent", "codex", "--dangerously-skip-permissions"]);
+    s.ok(&["run", "Nacrtaj poster", "--apps", "vectorcraft", "--agent", "codex"]);
+    let client = orkestar_ipc::Client::connect(&s.socket()).unwrap();
+    let page = |params: Value| -> orkestar_proto::ipc::HistoryPage { client.call("tasks.history", &params).unwrap() };
+    let titles = |p: &orkestar_proto::ipc::HistoryPage| p.tasks.iter().map(|t| t.summary.title.clone()).collect::<Vec<_>>();
+
+    let all = page(json!({}));
+    assert_eq!(all.total, 3);
+    assert_eq!(titles(&page(json!({"app": "vectorcraft"}))), ["Nacrtaj poster", "Nacrtaj logo"]);
+    assert_eq!(titles(&page(json!({"agent": "codex", "permission": "dangerous"}))), ["Pojačaj kontrast"]);
+    assert_eq!(titles(&page(json!({"query": "NACRTAJ", "state": "done"}))).len(), 2);
+    let today = page(json!({"from": "2000-01-01", "to": "2999-12-31"}));
+    assert_eq!(today.total, 3);
+    assert_eq!(page(json!({"to": "2000-01-01"})).total, 0);
+    assert_eq!(page(json!({"days": 1})).total, 3, "today");
+    let when = &all.tasks[0].when;
+    assert!(when.len() == 12 && when.as_bytes()[2] == b'.' && when.as_bytes()[9] == b':', "{when}");
+    assert!(client.request("tasks.history", json!({"from": "juče"})).unwrap_err().to_string().contains("nije datum"));
+    // Pages.
+    let second = page(json!({"limit": 2, "offset": 2}));
+    assert_eq!((second.total, second.offset, titles(&second)), (3, 2, vec!["Nacrtaj logo".to_owned()]));
+    // What the CLI reported: tokens and turns, never money.
+    let claude = all.tasks.iter().find(|t| t.summary.title == "Nacrtaj logo").unwrap();
+    let usage = claude.usage.clone().unwrap();
+    assert!(usage.input_tokens.is_some() && usage.output_tokens.is_some(), "{usage:?}");
+    let raw = client.request("tasks.history", json!({})).unwrap().to_string();
+    assert!(!raw.contains("cost") && !raw.contains("usd"), "{raw}");
+
+    // Today's numbers.
+    let stats: orkestar_proto::ipc::TaskStats = client.call("tasks.stats", &json!({})).unwrap();
+    assert_eq!((stats.total, stats.done, stats.failed, stats.limit_hits), (3, 3, 0, 0));
+    assert_eq!(stats.by_agent, [(orkestar_proto::AgentKind::Codex, 2), (orkestar_proto::AgentKind::Claude, 1)]);
+    assert_eq!(stats.by_app, [(CraftApp::VectorCraft, 2), (CraftApp::PhotoCraft, 1)]);
+    assert_eq!(stats.success_percent(), Some(100));
+}

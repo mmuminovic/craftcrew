@@ -2664,6 +2664,7 @@ name = "orkestar-daemon"
 version = "0.1.0"
 dependencies = [
  "env_logger",
+ "jiff",
  "log",
  "orkestar-agents",
  "orkestar-core",
@@ -2729,6 +2730,7 @@ dependencies = [
  "craft-ui",
  "egui",
  "egui_commonmark",
+ "egui_extras",
  "egui_kittest",
  "log",
  "orkestar-ipc",

@@ -174,6 +174,31 @@ pub fn state() -> UiState {
         record(2, 1440, "install", None, json!({"app": "photocraft", "from": null, "to": "0.7.0", "result": "ok"})),
         record(1, 1500, "dangerous_run", Some("dmo-old"), json!({"agent": "claude", "apps": ["vectorcraft"], "source": "global"})),
     ]);
+    let usage =
+        |i: u64, o: u64, turns: u32| Some(orkestar_proto::ipc::TaskUsage { input_tokens: Some(i), output_tokens: Some(o), turns: Some(turns) });
+    let rows = [("20:31", 0, usage(48_210, 3_904, 14)), ("20:29", 1, None), ("20:18", 2, usage(126_480, 9_115, 23))];
+    s.history.result = Some(orkestar_proto::ipc::HistoryPage {
+        total: 3,
+        offset: 0,
+        tasks: rows
+            .into_iter()
+            .filter_map(|(when, i, usage)| {
+                Some(orkestar_proto::ipc::HistoryRow { summary: s.tasks.get(i)?.clone(), usage, when: format!("12.10. {when}") })
+            })
+            .collect(),
+    });
+    s.history.stats = Some(orkestar_proto::ipc::TaskStats {
+        since: 0,
+        total: 3,
+        by_agent: vec![(AgentKind::Claude, 2), (AgentKind::Codex, 1)],
+        by_app: vec![(VectorCraft, 2), (PhotoCraft, 2)],
+        done: 1,
+        failed: 0,
+        cancelled: 0,
+        active: 2,
+        limit_hits: 1,
+    });
+    s.history.dirty = false;
     s.prompt.text = "Napravi poster za koncert „Sarajevo Jazz“: logo u VectorCraft-u, obradi fotografiju u PhotoCraft-u, pa ih složi \
 zajedno i izvezi PNG."
         .into();

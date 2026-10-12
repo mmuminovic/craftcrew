@@ -77,7 +77,18 @@ fn first_line(text: &str, max: usize) -> String {
 }
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache, actions: &mut Vec<Action>) {
-    ui.label(RichText::new("Zadaci").heading().strong());
+    // No task open: the history (filters, table, today's numbers).
+    if state.open_task.is_none() {
+        crate::history_view::show(ui, state);
+        return;
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Svi zadaci").on_hover_text("Nazad na istoriju sa filterima").clicked() {
+            state.open_task = None;
+            state.history.dirty = true;
+        }
+        ui.label(RichText::new("Zadaci").heading().strong());
+    });
     ui.add_space(8.0);
     egui::Panel::left("orkestar-task-list")
         .exact_size(LIST_WIDTH)

@@ -115,6 +115,61 @@ pub struct TaskSummary {
     pub finished_at: Option<i64>,
 }
 
+/// What an agent CLI reported a task used: its own numbers, never an amount of money (on a
+/// subscription there is none, whatever a report like Claude's `total_cost_usd` says).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskUsage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub turns: Option<u32>,
+}
+
+/// A row of the history (`tasks.history`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryRow {
+    #[serde(flatten)]
+    pub summary: TaskSummary,
+    pub usage: Option<TaskUsage>,
+    /// When it was created, local time (`12.10. 20:34`), as the daemon reads the time zone.
+    #[serde(default)]
+    pub when: String,
+}
+
+/// One page of the history and how many tasks match in all.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryPage {
+    pub total: u64,
+    pub offset: u32,
+    pub tasks: Vec<HistoryRow>,
+}
+
+/// The tasks since a moment (`tasks.stats`; by default since the start of today, local time).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskStats {
+    /// Unix ms.
+    pub since: i64,
+    pub total: u32,
+    /// Agent tasks by agent, most first.
+    pub by_agent: Vec<(AgentKind, u32)>,
+    /// By app (a task in two apps counts in both), most first.
+    pub by_app: Vec<(CraftApp, u32)>,
+    pub done: u32,
+    pub failed: u32,
+    pub cancelled: u32,
+    /// Still queued, running, waiting or limited.
+    pub active: u32,
+    /// How many times an agent hit its subscription limit.
+    pub limit_hits: u32,
+}
+
+impl TaskStats {
+    /// Done of the finished (done + failed), in percent; `None` before any finished.
+    pub fn success_percent(&self) -> Option<u32> {
+        let finished = self.done + self.failed;
+        (finished > 0).then(|| (self.done * 100 + finished / 2) / finished)
+    }
+}
+
 /// One stored event of a task (`tasks.events`), oldest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskEvent {

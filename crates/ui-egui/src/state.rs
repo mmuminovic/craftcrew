@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use orkestar_proto::ipc::{
-    AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, InstallPlan, InstallProgress, Push,
-    TaskSummary,
+    AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, HistoryPage, InstallPlan, InstallProgress,
+    Push, TaskStats, TaskSummary,
 };
 use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
 use serde_json::{Value, json};
@@ -151,6 +151,10 @@ pub enum LinkEvent {
     Notice(String),
     /// `audit.list`, newest first.
     Audit(Vec<AuditRecord>),
+    /// A page of `tasks.history`.
+    History(HistoryPage),
+    /// `tasks.stats` (today).
+    Stats(TaskStats),
     /// The daemon's answer to the prompt bar's `tasks.enqueue`.
     Sent(Result<Vec<TaskSummary>, String>),
     /// `updates.list`: installed and latest official versions.
@@ -246,6 +250,112 @@ impl SettingsState {
     /// A list of texts (`automation_read_roots`).
     pub fn list(&self, key: &str) -> Vec<String> {
         self.value(key).as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+    }
+}
+
+/// Which days the history shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Period {
+    #[default]
+    All,
+    Today,
+    Week,
+    Month,
+    /// `from` / `to` of [`HistoryState`].
+    Dates,
+}
+
+/// The Tasks screen's history: what it asks `tasks.history` for, and what it got.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryState {
+    pub app: Option<CraftApp>,
+    pub agent: Option<AgentKind>,
+    pub state: Option<orkestar_proto::TaskState>,
+    pub permission: Option<PermissionMode>,
+    pub period: Period,
+    /// `GGGG-MM-DD` (local days) for [`Period::Dates`].
+    pub from: String,
+    pub to: String,
+    /// In the prompt.
+    pub query: String,
+    /// From 0.
+    pub page: u32,
+    pub page_size: u32,
+    pub result: Option<HistoryPage>,
+    pub stats: Option<TaskStats>,
+    /// The filters changed (or tasks did): to ask again.
+    pub dirty: bool,
+}
+
+impl Default for HistoryState {
+    fn default() -> Self {
+        Self {
+            app: None,
+            agent: None,
+            state: None,
+            permission: None,
+            period: Period::All,
+            from: String::new(),
+            to: String::new(),
+            query: String::new(),
+            page: 0,
+            page_size: 25,
+            result: None,
+            stats: None,
+            dirty: true,
+        }
+    }
+}
+
+impl HistoryState {
+    /// The `tasks.history` params.
+    pub fn params(&self) -> Value {
+        let mut p = json!({"offset": self.page * self.page_size, "limit": self.page_size});
+        let mut put = |k: &str, v: Value| {
+            p[k] = v;
+        };
+        if let Some(app) = self.app {
+            put("app", json!(app));
+        }
+        if let Some(agent) = self.agent {
+            put("agent", json!(agent));
+        }
+        if let Some(state) = self.state {
+            put("state", json!(state));
+        }
+        if let Some(permission) = self.permission {
+            put("permission", json!(permission));
+        }
+        match self.period {
+            Period::All => {}
+            Period::Today => put("days", json!(1)),
+            Period::Week => put("days", json!(7)),
+            Period::Month => put("days", json!(30)),
+            Period::Dates => {
+                if !self.from.trim().is_empty() {
+                    put("from", json!(self.from.trim()));
+                }
+                if !self.to.trim().is_empty() {
+                    put("to", json!(self.to.trim()));
+                }
+            }
+        }
+        if !self.query.trim().is_empty() {
+            put("query", json!(self.query.trim()));
+        }
+        p
+    }
+
+    /// Back to the first page, to ask again.
+    pub fn changed(&mut self) {
+        self.page = 0;
+        self.dirty = true;
+    }
+
+    /// How many pages the result has.
+    pub fn pages(&self) -> u32 {
+        let total = self.result.as_ref().map_or(0, |r| r.total);
+        u32::try_from(total.div_ceil(u64::from(self.page_size.max(1)))).unwrap_or(u32::MAX).max(1)
     }
 }
 
@@ -446,6 +556,8 @@ pub struct UiState {
     pub detail: Option<TaskDetail>,
     /// The screenshot shown large (Tasks screen).
     pub zoom: Option<String>,
+    /// The Tasks screen's history: filters, page, today's numbers.
+    pub history: HistoryState,
     /// The audit log, once loaded.
     pub audit: Option<Vec<AuditRecord>>,
     pub audit_filter: crate::audit_screen::AuditFilter,
@@ -491,6 +603,8 @@ impl UiState {
             }
             LinkEvent::Tasks(tasks) => self.tasks = tasks,
             LinkEvent::Push(Push::Task(task)) => {
+                // The history and today's numbers change with it.
+                self.history.dirty = true;
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task.id) {
                     if d.info.summary.state != task.state {
                         d.rescan();
@@ -575,6 +689,8 @@ impl UiState {
             LinkEvent::Config(defaults) => self.defaults = defaults,
             LinkEvent::Notice(text) => self.notice = Some(text),
             LinkEvent::Audit(records) => self.audit = Some(records),
+            LinkEvent::History(page) => self.history.result = Some(page),
+            LinkEvent::Stats(stats) => self.history.stats = Some(stats),
             LinkEvent::Settings { path, config, limits } => {
                 self.settings.path = Some(path);
                 self.settings.config = Some(config);

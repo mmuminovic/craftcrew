@@ -105,8 +105,10 @@ fn hello_status_and_permissions() {
             "tasks.enqueue",
             "tasks.events",
             "tasks.get",
+            "tasks.history",
             "tasks.list",
             "tasks.resume",
+            "tasks.stats",
             "updates.apply",
             "updates.list",
             "updates.prepare"

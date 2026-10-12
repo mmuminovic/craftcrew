@@ -130,6 +130,50 @@ struct ListParams {
     limit: Option<u32>,
 }
 
+#[derive(Deserialize, Default)]
+struct HistoryParams {
+    app: Option<CraftApp>,
+    agent: Option<orkestar_proto::AgentKind>,
+    state: Option<orkestar_proto::TaskState>,
+    permission: Option<PermissionMode>,
+    /// The first local day (`2026-10-01`).
+    from: Option<String>,
+    /// The last local day, included.
+    to: Option<String>,
+    /// The last `days` local days, today included (instead of `from`).
+    days: Option<u32>,
+    /// In the prompt.
+    query: Option<String>,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    limit: u32,
+}
+
+/// The start of local day `day` (`2026-10-12`), or of the day after it, in unix ms.
+fn day_start(day: &str, after: bool) -> Result<i64, String> {
+    let date: jiff::civil::Date = day.trim().parse().map_err(|_| format!("„{day}“ nije datum (GGGG-MM-DD)"))?;
+    let date = if after { date.tomorrow().map_err(|e| e.to_string())? } else { date };
+    Ok(date.to_zoned(jiff::tz::TimeZone::system()).map_err(|e| e.to_string())?.timestamp().as_millisecond())
+}
+
+/// The start of the local day `days - 1` days ago (`days` = 1: today), in unix ms.
+fn days_back(days: u32) -> Result<i64, String> {
+    let today = jiff::Zoned::now().start_of_day().map_err(|e| e.to_string())?;
+    let back = jiff::Span::new().days(i64::from(days.max(1)) - 1);
+    Ok(today.checked_sub(back).map_err(|e| e.to_string())?.timestamp().as_millisecond())
+}
+
+/// `12.10. 20:34` for unix ms, local time.
+fn local_time(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime("%d.%m. %H:%M").to_string()).unwrap_or_default()
+}
+
+/// The start of today, local time, in unix ms.
+fn today_start() -> Result<i64, String> {
+    Ok(jiff::Zoned::now().start_of_day().map_err(|e| e.to_string())?.timestamp().as_millisecond())
+}
+
 #[derive(Deserialize)]
 struct EventsParams {
     id: String,
@@ -361,6 +405,47 @@ pub fn builtin() -> Registry {
             .map(crate::runner::summary)
             .collect();
         to_value(shown)
+    });
+    r.add("tasks.history", |d, _, p| {
+        let h: HistoryParams = if p.is_null() { HistoryParams::default() } else { params("tasks.history", p)? };
+        let query = orkestar_core::repo::TaskQuery {
+            app: h.app,
+            agent: h.agent,
+            state: h.state,
+            permission: h.permission,
+            since: match (h.days, h.from.as_deref()) {
+                (Some(days), _) => Some(days_back(days)?),
+                (None, Some(day)) => Some(day_start(day, false)?),
+                (None, None) => None,
+            },
+            until: h.to.as_deref().map(|day| day_start(day, true)).transpose()?,
+            text: h.query,
+            offset: h.offset,
+            limit: h.limit,
+        };
+        let (total, tasks) = d.db.with(|c| orkestar_core::repo::search_tasks(c, &query)).map_err(|e| e.to_string())?;
+        let rows: Vec<orkestar_proto::ipc::HistoryRow> = tasks
+            .iter()
+            .map(|t| orkestar_proto::ipc::HistoryRow {
+                summary: crate::runner::summary(t),
+                // Only the counts the CLI reported; a money amount is never kept or shown.
+                usage: t.usage.as_ref().map(|u| orkestar_proto::ipc::TaskUsage {
+                    input_tokens: u.get("input_tokens").and_then(Value::as_u64),
+                    output_tokens: u.get("output_tokens").and_then(Value::as_u64),
+                    turns: u.get("turns").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
+                }),
+                when: local_time(t.created_at),
+            })
+            .collect();
+        to_value(orkestar_proto::ipc::HistoryPage { total, offset: h.offset, tasks: rows })
+    });
+    r.add("tasks.stats", |d, _, p| {
+        let from = p.get("from").and_then(Value::as_str).map(str::to_owned);
+        let since = match from {
+            Some(day) => day_start(&day, false)?,
+            None => today_start()?,
+        };
+        to_value(d.db.with(|c| orkestar_core::repo::task_stats(c, since)).map_err(|e| e.to_string())?)
     });
     r.add("tasks.events", |d, _, p| {
         let EventsParams { id, after, limit } = params("tasks.events", p)?;

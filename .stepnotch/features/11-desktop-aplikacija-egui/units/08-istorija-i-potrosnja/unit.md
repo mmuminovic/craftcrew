@@ -4,10 +4,10 @@ id: 8a488d61-5bae-447c-9f7e-54ebacc3ac21
 slug: istorija-i-potrosnja
 title: Istorija i potrošnja
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 8980ef813b46e398177acba9d60ab3153bbf7a25
+git_base: 8980ef813b46e398177acba9d60ab3153bbf7a25
 acceptance:
   - >-
     Ekran Zadaci: filteri (aplikacija, agent, stanje, režim, datum), pretraga po

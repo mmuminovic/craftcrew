@@ -12,6 +12,7 @@ pub mod audit_screen;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
+pub mod history_view;
 pub mod link;
 pub mod notify;
 pub mod permission_select;
@@ -77,6 +78,8 @@ pub struct OrkestarApp {
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
     settings_asked: bool,
+    /// When the history was last asked for (at most once a second).
+    history_asked: Option<Instant>,
     /// The screen shown last frame: the Audit screen loads anew each time it is opened.
     last_screen: state::Screen,
     /// What shows files in Finder: `open`, or `ORKESTAR_OPEN` / [`Self::with_opener`].
@@ -108,6 +111,7 @@ impl OrkestarApp {
             updates_asked: false,
             settings_asked: false,
             last_screen: state::Screen::Apps,
+            history_asked: None,
             notifier: None,
             told: notify::Told::default(),
             releases_checked: None,
@@ -222,6 +226,28 @@ impl OrkestarApp {
         {
             self.releases_checked = Some(Instant::now());
             link.updates(false);
+        }
+        if self.state.screen == state::Screen::Tasks
+            && self.state.open_task.is_none()
+            && self.state.history.dirty
+            && self.state.connection.is_connected()
+            && self.history_asked.is_none_or(|at| at.elapsed() > Duration::from_secs(1))
+            && let Some(link) = &self.link
+        {
+            self.state.history.dirty = false;
+            self.history_asked = Some(Instant::now());
+            link.call("tasks.history", self.state.history.params(), |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(page) => LinkEvent::History(page),
+                    Err(error) => LinkEvent::Failed { method: "tasks.history".into(), error },
+                })
+            });
+            link.call("tasks.stats", json!({}), |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(stats) => LinkEvent::Stats(stats),
+                    Err(error) => LinkEvent::Failed { method: "tasks.stats".into(), error },
+                })
+            });
         }
         if self.state.screen == state::Screen::Audit
             && (self.last_screen != state::Screen::Audit || self.state.audit.is_none())

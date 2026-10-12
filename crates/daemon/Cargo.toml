@@ -13,6 +13,8 @@ workspace = true
 orkestar-agents = { workspace = true }
 orkestar-core = { workspace = true }
 orkestar-craft = { workspace = true }
+# History by local days ("danas", "od 2026-10-01").
+jiff = { workspace = true }
 orkestar-ipc = { workspace = true }
 orkestar-mcp = { workspace = true }
 orkestar-proto = { workspace = true }
