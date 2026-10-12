@@ -35,6 +35,44 @@ pub fn fake_craft_bin() -> Result<PathBuf, TestkitError> {
     .map_err(TestkitError::Build)
 }
 
+/// Path of the `fake-agent` binary, built like [`fake_craft_bin`].
+pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
+    static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        escargot::CargoBuild::new()
+            .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .package("orkestar-testkit")
+            .bin("fake-agent")
+            .current_release()
+            .run()
+            .map(|run| run.path().to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .clone()
+    .map_err(TestkitError::BuildAgent)
+}
+
+/// A temporary folder with `claude` and `codex`, both symlinks to `fake-agent`. Put it first
+/// on `PATH` (`format!("{}:/usr/bin:/bin", dir.path().display())`) so nothing reaches the real
+/// CLIs; `FAKE_AUTH` (or `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE`) picks how
+/// they are signed in.
+pub fn fake_bin_dir() -> Result<tempfile::TempDir, TestkitError> {
+    let dir = tempfile::tempdir().map_err(|source| TestkitError::Io { path: std::env::temp_dir(), source })?;
+    link_fake_agents(dir.path())?;
+    Ok(dir)
+}
+
+/// `claude` and `codex` in `dir` (created if needed), both symlinks to `fake-agent`.
+pub fn link_fake_agents(dir: &Path) -> Result<(), TestkitError> {
+    let bin = fake_agent_bin()?;
+    std::fs::create_dir_all(dir).map_err(|source| TestkitError::Io { path: dir.to_owned(), source })?;
+    for name in ["claude", "codex"] {
+        let link = dir.join(name);
+        std::os::unix::fs::symlink(&bin, &link).map_err(|source| TestkitError::Io { path: link, source })?;
+    }
+    Ok(())
+}
+
 /// How to start a `fake-craft`; `spawn_fake_craft(app)` uses the defaults.
 #[derive(Debug, Clone)]
 pub struct FakeCraftConfig {

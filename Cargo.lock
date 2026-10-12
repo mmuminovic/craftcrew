@@ -451,7 +451,10 @@ name = "orkestar-agents"
 version = "0.1.0"
 dependencies = [
  "log",
+ "orkestar-proto",
+ "orkestar-testkit",
  "rustix",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]
@@ -490,6 +493,7 @@ version = "0.1.0"
 dependencies = [
  "env_logger",
  "log",
+ "orkestar-agents",
  "orkestar-core",
  "orkestar-craft",
  "orkestar-ipc",

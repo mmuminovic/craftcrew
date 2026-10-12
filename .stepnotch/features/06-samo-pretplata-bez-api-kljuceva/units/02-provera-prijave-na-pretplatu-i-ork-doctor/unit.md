@@ -4,10 +4,10 @@ id: 983ef118-cccd-46b3-94bf-974de3f8958c
 slug: provera-prijave-na-pretplatu-i-ork-doctor
 title: Provera prijave na pretplatu i ork doctor
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 9f46bffaae3ac1710af189aa9f387dce4bceebda
+git_base: 9f46bffaae3ac1710af189aa9f387dce4bceebda
 acceptance:
   - >-
     `check_claude_auth` je ok samo kad `claude auth status --json` vrati

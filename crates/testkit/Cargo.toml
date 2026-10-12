@@ -13,6 +13,10 @@ workspace = true
 name = "fake-craft"
 path = "src/bin/fake-craft.rs"
 
+[[bin]]
+name = "fake-agent"
+path = "src/bin/fake-agent.rs"
+
 [dependencies]
 orkestar-proto = { workspace = true }
 serde_json = { workspace = true }

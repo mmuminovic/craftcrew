@@ -18,6 +18,7 @@
 //! ork update <APP> | --all [--yes]
 //! ork install-cli <APP> [--yes]
 //! ork rollback <APP> [--yes]
+//! ork doctor [--json]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -54,8 +55,8 @@ use orkestar_core::paths::Paths;
 use orkestar_daemon::{DaemonError, LockState, lock_state};
 use orkestar_ipc::Client;
 use orkestar_proto::ipc::{
-    AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ChannelState, CommandInfo, CommandsDiff, DaemonStatus,
-    InstallDone, InstallPlan, QuitHow, UpdateState,
+    AgentLogin, AgentStatus, AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ChannelState, CommandInfo, CommandsDiff,
+    DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, UpdateState,
 };
 use orkestar_proto::{CommandKind, CraftApp, InstallAction};
 use serde_json::{Value, json};
@@ -259,6 +260,24 @@ enum Command {
         /// Bez pitanja (za skripte)
         #[arg(long)]
         yes: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Provera: agenti prijavljeni preko pretplate, aplikacije i ažuriranja
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork doctor [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Claude Code mora biti prijavljen preko claude.ai (Pro/Max), a Codex preko ChatGPT naloga;\n\
+                      Orkestar nikad ne koristi API ključeve. Ažuriranja su iz keša (`ork updates` proverava\n\
+                      ponovo). Izlazni kod je 1 ako neki agent ne može da radi preko pretplate."
+    )]
+    Doctor {
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -498,6 +517,7 @@ fn main() -> ExitCode {
         Some(Command::Update { app: None, yes, .. }) => cmd_update_all(yes),
         Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
+        Some(Command::Doctor { json, .. }) => cmd_doctor(json),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -1030,6 +1050,106 @@ fn describe_done(done: &InstallDone) -> String {
     }
     for w in &done.warnings {
         text.push_str(&format!("  upozorenje: {w}\n"));
+    }
+    text
+}
+
+/// The agents check themselves and the CLIs can take a while to answer.
+const DOCTOR_TIMEOUT: Duration = Duration::from_secs(90);
+
+fn cmd_doctor(json: bool) -> Result<(), String> {
+    // Names only: the values (keys) never leave this process.
+    let env: Vec<String> = std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+    let value = request(&daemon()?.with_timeout(DOCTOR_TIMEOUT), "doctor", json!({"env": env}))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let report: DoctorReport = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
+    out!("{}", describe_doctor(&report));
+    let blocked: Vec<&str> = report.agents.iter().filter(|a| !a.ok()).map(|a| agent_name(a.agent)).collect();
+    if blocked.is_empty() { Ok(()) } else { Err(format!("ne može da radi preko pretplate: {}", blocked.join(", "))) }
+}
+
+fn agent_name(agent: orkestar_proto::AgentKind) -> &'static str {
+    match agent {
+        orkestar_proto::AgentKind::Claude => "Claude Code",
+        orkestar_proto::AgentKind::Codex => "Codex",
+    }
+}
+
+fn describe_agent(a: &AgentStatus) -> String {
+    let login = match a.login {
+        AgentLogin::Subscription => {
+            let method = a.auth_method.as_deref().unwrap_or("pretplata");
+            match &a.subscription_type {
+                Some(plan) => format!("✓ {method} ({plan})"),
+                None => format!("✓ {method}"),
+            }
+        }
+        AgentLogin::ApiKey => format!("✗ API ključ{}", a.auth_method.as_deref().map(|m| format!(" ({m})")).unwrap_or_default()),
+        AgentLogin::NotLoggedIn => "✗ nije prijavljen".to_owned(),
+        AgentLogin::Unknown if a.path.is_none() => "✗ nije pronađen".to_owned(),
+        AgentLogin::Unknown => "✗ nepoznato".to_owned(),
+    };
+    let mut out = format!(
+        "  {:<12} {:<10} {:<18} {}\n",
+        format!("{}:", agent_name(a.agent)),
+        a.version.as_deref().unwrap_or("?"),
+        login,
+        a.path.as_deref().unwrap_or("")
+    );
+    if let Some(problem) = &a.problem {
+        out.push_str(&format!("               ⚠ {problem}\n"));
+    }
+    out
+}
+
+/// Agents, apps, updates and the shell, in that order.
+fn describe_doctor(r: &DoctorReport) -> String {
+    let mut text = String::from("Agenti (samo pretplata, bez API ključeva)\n");
+    for a in &r.agents {
+        text.push_str(&describe_agent(a));
+    }
+    text.push_str("\nAplikacije\n");
+    for s in &r.apps {
+        for line in describe_app(s).lines() {
+            text.push_str(&format!("  {line}\n"));
+        }
+    }
+    text.push_str("\nAžuriranja\n");
+    let newer: Vec<&AppUpdate> = r.updates.iter().filter(|u| matches!(u.state, UpdateState::UpdateAvailable | UpdateState::Available)).collect();
+    for u in &newer {
+        let latest = u.latest.as_ref().map_or("?", |l| l.version.as_str());
+        match &u.installed {
+            Some(installed) => text.push_str(&format!("  {:<12} {installed} → {latest}  (`ork update {}`)\n", u.app.display_name(), u.app)),
+            None => text.push_str(&format!("  {:<12} {latest} dostupna, nije instalirana  (`ork install {}`)\n", u.app.display_name(), u.app)),
+        }
+    }
+    let checked = r.updates.iter().filter_map(|u| u.checked_at).min();
+    match checked {
+        None => text.push_str("  Izdanja još nisu proverena: `ork updates`.\n"),
+        Some(at) => {
+            if !newer.iter().any(|u| u.state == UpdateState::UpdateAvailable) {
+                text.push_str("  Instalirane aplikacije su na najnovijoj verziji.\n");
+            }
+            text.push_str(&format!("  Iz keša, provereno {}; `ork updates --refresh` proverava odmah.\n", orkestar_core::time::utc_minute(at)));
+        }
+    }
+    for u in r.updates.iter().filter(|u| u.error.is_some()) {
+        text.push_str(&format!("  ⚠ {}: poslednja provera nije uspela: {}\n", u.app.display_name(), u.error.as_deref().unwrap_or("")));
+    }
+    if !r.shell_api_vars.is_empty() {
+        text.push_str(&format!(
+            "\n⚠ U ovom shell-u su postavljene API promenljive: {}.\n  Orkestar ih nikad ne prosleđuje agentima, ali `claude` ili `codex` pokrenut ručno odavde bi naplaćivao API umesto pretplate.\n",
+            r.shell_api_vars.join(", ")
+        ));
+    }
+    if !r.daemon_api_vars.is_empty() {
+        text.push_str(&format!(
+            "\n⚠ Daemon je pokrenut sa API promenljivama: {}. Agenti ih ne dobijaju (okruženje se čisti pre svakog pokretanja).\n",
+            r.daemon_api_vars.join(", ")
+        ));
     }
     text
 }

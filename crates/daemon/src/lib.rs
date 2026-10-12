@@ -10,6 +10,7 @@
 
 mod app_calls;
 mod commands;
+mod doctor;
 mod install;
 mod methods;
 mod updates;

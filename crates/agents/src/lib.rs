@@ -9,9 +9,13 @@
 //! - [`spawn::spawn_agent_process`] is the only way an agent process is started: no shell, a
 //!   cleared environment rebuilt from [`env::build_agent_env`], its own process group, pipes.
 //!   A `codex` binary always gets [`spawn::CODEX_FORCE_CHATGPT_ARGS`].
+//! - [`auth`] asks each CLI how it is signed in; [`auth::assert_subscription`] lets an agent
+//!   start only on the subscription.
 
+pub mod auth;
 pub mod env;
 pub mod spawn;
 
+pub use auth::{assert_subscription, check_claude_auth, check_codex_auth};
 pub use env::build_agent_env;
 pub use spawn::{AgentProcess, AgentStdin, CODEX_FORCE_CHATGPT_ARGS, SpawnError, SpawnOptions, spawn_agent_process};

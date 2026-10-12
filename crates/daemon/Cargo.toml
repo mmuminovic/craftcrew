@@ -10,6 +10,7 @@ description = "ork daemon: holds the connections to the apps, the task queue and
 workspace = true
 
 [dependencies]
+orkestar-agents = { workspace = true }
 orkestar-core = { workspace = true }
 orkestar-craft = { workspace = true }
 orkestar-ipc = { workspace = true }

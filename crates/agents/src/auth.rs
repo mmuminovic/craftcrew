@@ -1,0 +1,354 @@
+//! Is each agent CLI signed in through the subscription? (docs/ARHITEKTURA.md › Tvrda pravila,
+//! rule 2)
+//!
+//! - Claude Code: `claude auth status --json` must say `loggedIn: true` and
+//!   `authMethod: "claude.ai"`. With `ANTHROPIC_API_KEY` set it says `authMethod: "api_key"`;
+//!   signed out it says `loggedIn: false`, `authMethod: "none"` and exits with 1.
+//! - Codex: `codex login status` must say "Logged in using ChatGPT" (on stderr). An API key login
+//!   says "Logged in using an API key - sk-…"; signed out, "Not logged in" (exit 1). Codex always
+//!   gets `forced_login_method="chatgpt"` ([`crate::spawn`]), and with it an API key login reads
+//!   as "Not logged in" too.
+//!
+//! Both are asked through [`spawn_agent_process`], with the same cleaned environment an agent
+//! gets, so the answer is the one that holds when the agent runs. Neither question spends the
+//! subscription. [`assert_subscription`] is the check before an agent starts: a passed check is
+//! trusted for [`ASSERT_TTL`].
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use orkestar_proto::AgentKind;
+use orkestar_proto::ipc::{AgentLogin, AgentStatus};
+use serde_json::Value;
+
+use crate::spawn::{SpawnOptions, spawn_agent_process};
+
+pub const CLAUDE_NOT_SUBSCRIPTION: &str =
+    "Claude Code nije prijavljen preko pretplate. Pokreni `claude auth login` i izaberi Claude.ai nalog (Pro/Max).";
+pub const CODEX_API_KEY: &str = "Codex koristi API ključ. Pokreni `codex logout` pa `codex login` i izaberi ChatGPT.";
+pub const CODEX_NOT_LOGGED_IN: &str =
+    "Codex nije prijavljen preko ChatGPT naloga (prijava API ključem se ne računa). Pokreni `codex logout` pa `codex login` i izaberi ChatGPT.";
+
+/// How long a passed [`assert_subscription`] is trusted.
+pub const ASSERT_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// How long one `claude …` / `codex …` question may take.
+const QUESTION_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Where agent CLIs are often installed but a daemon started outside a shell has no `PATH` to:
+/// relative to the home folder, then absolute.
+const HOME_BIN_DIRS: &[&str] = &[".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin"];
+const SYSTEM_BIN_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
+
+pub fn bin_name(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Claude => "claude",
+        AgentKind::Codex => "codex",
+    }
+}
+
+fn display_name(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Claude => "Claude Code",
+        AgentKind::Codex => "Codex",
+    }
+}
+
+/// The agent's CLI: the first executable `claude` / `codex` on `PATH`, then in the usual
+/// install folders.
+pub fn locate(agent: AgentKind) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let fallback = home.iter().flat_map(|h| HOME_BIN_DIRS.iter().map(move |d| h.join(d))).chain(SYSTEM_BIN_DIRS.iter().map(PathBuf::from));
+    std::env::split_paths(&path).chain(fallback).map(|dir| dir.join(bin_name(agent))).find(|p| is_executable(p))
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// What one question to the CLI produced.
+struct Answer {
+    success: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Runs `bin args` through [`spawn_agent_process`] and waits up to [`QUESTION_TIMEOUT`].
+fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Result<Answer, String> {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    let mut extra_env = extra.to_vec();
+    // A Node CLI (`#!/usr/bin/env node`) needs its own folder on PATH when found elsewhere.
+    if let Some(dir) = bin.parent() {
+        let mut dirs = vec![dir.to_owned()];
+        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+        if let Ok(path) = std::env::join_paths(dirs) {
+            extra_env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        }
+    }
+    let shown = format!("{} {}", bin.display(), args.join(" "));
+    let mut process = spawn_agent_process(bin, &args, SpawnOptions { extra_env, ..Default::default() }).map_err(|e| e.to_string())?;
+    let stdout = read_all(process.child.stdout.take());
+    let stderr = read_all(process.child.stderr.take());
+    let started = Instant::now();
+    let status = loop {
+        match process.child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < QUESTION_TIMEOUT => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = process.signal_group(rustix::process::Signal::KILL);
+                let _ = process.child.wait();
+                return Err(format!("`{shown}` nije odgovorio za {} s", QUESTION_TIMEOUT.as_secs()));
+            }
+            Err(e) => return Err(format!("`{shown}`: {e}")),
+        }
+    };
+    let text = |t: std::thread::JoinHandle<String>| t.join().unwrap_or_default();
+    Ok(Answer { success: status.success(), stdout: text(stdout), stderr: text(stderr) })
+}
+
+/// Reads `pipe` to the end on its own thread (both pipes at once, so neither fills up).
+fn read_all<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut text = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut text);
+        }
+        String::from_utf8_lossy(&text).into_owned()
+    })
+}
+
+/// The version in `--version` output: the first word that starts with a digit
+/// (`2.1.296 (Claude Code)`, `codex-cli 0.162.1`).
+pub fn parse_version(text: &str) -> Option<String> {
+    text.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit())).map(|w| w.trim_end_matches([',', ';', ')']).to_owned())
+}
+
+/// What `claude auth status --json` printed, judged. Only `loggedIn: true` with
+/// `authMethod: "claude.ai"` is the subscription.
+pub fn claude_login(stdout: &str) -> (AgentLogin, Option<String>, Option<String>) {
+    let Ok(json) = serde_json::from_str::<Value>(stdout.trim()) else {
+        return (AgentLogin::Unknown, None, None);
+    };
+    let text = |key: &str| json.get(key).and_then(Value::as_str).map(str::to_owned);
+    let method = text("authMethod");
+    let login = match (json.get("loggedIn").and_then(Value::as_bool), method.as_deref()) {
+        (Some(true), Some("claude.ai")) => AgentLogin::Subscription,
+        (Some(true), Some("api_key")) => AgentLogin::ApiKey,
+        (Some(true), _) if json.get("apiKeySource").is_some() => AgentLogin::ApiKey,
+        (Some(false), _) => AgentLogin::NotLoggedIn,
+        _ => AgentLogin::Unknown,
+    };
+    (login, method, text("subscriptionType"))
+}
+
+/// What `codex login status` printed (stdout and stderr), judged. Only "Logged in using
+/// ChatGPT" is the subscription.
+pub fn codex_login(output: &str) -> (AgentLogin, Option<String>) {
+    for line in output.lines().map(str::trim) {
+        if line == "Logged in using ChatGPT" {
+            return (AgentLogin::Subscription, Some("ChatGPT".to_owned()));
+        }
+        if line.starts_with("Logged in using an API key") {
+            return (AgentLogin::ApiKey, Some("API key".to_owned()));
+        }
+        if line == "Not logged in" {
+            return (AgentLogin::NotLoggedIn, None);
+        }
+    }
+    (AgentLogin::Unknown, None)
+}
+
+/// `claude auth status --json` (and `--version`) with the `claude` found by [`locate`].
+pub fn check_claude_auth() -> AgentStatus {
+    check_at(AgentKind::Claude, locate(AgentKind::Claude).as_deref(), &[])
+}
+
+/// `codex login status` (and `--version`) with the `codex` found by [`locate`].
+pub fn check_codex_auth() -> AgentStatus {
+    check_at(AgentKind::Codex, locate(AgentKind::Codex).as_deref(), &[])
+}
+
+pub fn check(agent: AgentKind) -> AgentStatus {
+    match agent {
+        AgentKind::Claude => check_claude_auth(),
+        AgentKind::Codex => check_codex_auth(),
+    }
+}
+
+/// The check with the CLI at `bin` (`None`: not found); `extra_env` is laid over the cleaned
+/// environment as for an agent (tests pass `FAKE_AUTH` this way).
+pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, String)]) -> AgentStatus {
+    let mut status =
+        AgentStatus { agent, path: None, version: None, login: AgentLogin::Unknown, auth_method: None, subscription_type: None, problem: None };
+    let Some(bin) = bin else {
+        status.problem = Some(format!(
+            "{} (`{}`) nije pronađen ni na PATH-u ni u uobičajenim folderima. Instaliraj ga i prijavi se preko pretplate.",
+            display_name(agent),
+            bin_name(agent)
+        ));
+        return status;
+    };
+    status.path = Some(bin.display().to_string());
+    status.version = ask(bin, &["--version"], extra_env).ok().filter(|a| a.success).and_then(|a| parse_version(&a.stdout));
+    let question: &[&str] = match agent {
+        AgentKind::Claude => &["auth", "status", "--json"],
+        AgentKind::Codex => &["login", "status"],
+    };
+    let answer = match ask(bin, question, extra_env) {
+        Ok(answer) => answer,
+        Err(e) => {
+            status.problem = Some(format!("{}: provera prijave nije uspela: {e}", display_name(agent)));
+            return status;
+        }
+    };
+    let (login, method, plan) = match agent {
+        AgentKind::Claude => claude_login(&answer.stdout),
+        AgentKind::Codex => {
+            let (login, method) = codex_login(&format!("{}\n{}", answer.stdout, answer.stderr));
+            (login, method, None)
+        }
+    };
+    status.login = login;
+    status.auth_method = method;
+    status.subscription_type = plan;
+    status.problem = match (agent, login) {
+        (_, AgentLogin::Subscription) => None,
+        (AgentKind::Claude, AgentLogin::ApiKey | AgentLogin::NotLoggedIn) => Some(CLAUDE_NOT_SUBSCRIPTION.to_owned()),
+        (AgentKind::Codex, AgentLogin::ApiKey) => Some(CODEX_API_KEY.to_owned()),
+        (AgentKind::Codex, AgentLogin::NotLoggedIn) => Some(CODEX_NOT_LOGGED_IN.to_owned()),
+        (_, AgentLogin::Unknown) => {
+            let said = format!("{} {}", answer.stdout.trim(), answer.stderr.trim());
+            let said: String = said.trim().chars().take(300).collect();
+            let what_to_do = match agent {
+                AgentKind::Claude => CLAUDE_NOT_SUBSCRIPTION,
+                AgentKind::Codex => CODEX_NOT_LOGGED_IN,
+            };
+            Some(format!("Neočekivan odgovor na `{} {}`: „{said}“. {what_to_do}", bin_name(agent), question.join(" ")))
+        }
+    };
+    status
+}
+
+/// Remembers when each agent last passed its check.
+#[derive(Debug, Default)]
+pub struct AuthCache {
+    passed: Mutex<[Option<Instant>; 2]>,
+}
+
+impl AuthCache {
+    pub const fn new() -> Self {
+        Self { passed: Mutex::new([None, None]) }
+    }
+
+    /// `Ok` when `agent` passed within `ttl` before `now`, otherwise runs `check` and keeps a
+    /// pass. A failed check is not kept: signing in takes effect on the next call.
+    pub fn assert_with(&self, agent: AgentKind, now: Instant, ttl: Duration, check: impl FnOnce() -> AgentStatus) -> Result<(), String> {
+        let slot = match agent {
+            AgentKind::Claude => 0,
+            AgentKind::Codex => 1,
+        };
+        let fresh = |passed: &[Option<Instant>; 2]| passed.get(slot).copied().flatten().is_some_and(|t| now.saturating_duration_since(t) < ttl);
+        if fresh(&self.passed.lock().unwrap_or_else(PoisonError::into_inner)) {
+            return Ok(());
+        }
+        let status = check();
+        let mut passed = self.passed.lock().unwrap_or_else(PoisonError::into_inner);
+        if status.ok() {
+            if let Some(entry) = passed.get_mut(slot) {
+                *entry = Some(now);
+            }
+            Ok(())
+        } else {
+            if let Some(entry) = passed.get_mut(slot) {
+                *entry = None;
+            }
+            Err(status.problem.unwrap_or_else(|| format!("{} nije prijavljen preko pretplate", display_name(agent))))
+        }
+    }
+}
+
+static CACHE: AuthCache = AuthCache::new();
+
+/// Before an agent starts: `Ok` only when it is signed in through the subscription (checked at
+/// most every [`ASSERT_TTL`] while it stays so); otherwise what the user must do.
+pub fn assert_subscription(agent: AgentKind) -> Result<(), String> {
+    CACHE.assert_with(agent, Instant::now(), ASSERT_TTL, || check(agent))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert_eq!(parse_version("2.1.296 (Claude Code)\n").as_deref(), Some("2.1.296"));
+        assert_eq!(parse_version("codex-cli 0.162.1\n").as_deref(), Some("0.162.1"));
+        assert_eq!(parse_version("nema verzije"), None);
+    }
+
+    #[test]
+    fn claude_answers() {
+        let sub = r#"{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "subscriptionType": "max"}"#;
+        assert_eq!(claude_login(sub), (AgentLogin::Subscription, Some("claude.ai".into()), Some("max".into())));
+        let key = r#"{"loggedIn": true, "authMethod": "api_key", "apiKeySource": "ANTHROPIC_API_KEY"}"#;
+        assert_eq!(claude_login(key).0, AgentLogin::ApiKey);
+        assert_eq!(claude_login(r#"{"loggedIn": true, "authMethod": "oauth_token", "apiKeySource": "apiKeyHelper"}"#).0, AgentLogin::ApiKey);
+        assert_eq!(claude_login(r#"{"loggedIn": false, "authMethod": "none"}"#).0, AgentLogin::NotLoggedIn);
+        // Only claude.ai is the subscription.
+        assert_eq!(claude_login(r#"{"loggedIn": true, "authMethod": "bedrock"}"#).0, AgentLogin::Unknown);
+        assert_eq!(claude_login(r#"{"loggedIn": "true", "authMethod": "claude.ai"}"#).0, AgentLogin::Unknown);
+        assert_eq!(claude_login("Logged in").0, AgentLogin::Unknown);
+    }
+
+    #[test]
+    fn codex_answers() {
+        assert_eq!(codex_login("Logged in using ChatGPT\n"), (AgentLogin::Subscription, Some("ChatGPT".into())));
+        assert_eq!(codex_login("\nLogged in using an API key - sk-fake-***56789\n").0, AgentLogin::ApiKey);
+        assert_eq!(codex_login("Not logged in\n").0, AgentLogin::NotLoggedIn);
+        assert_eq!(codex_login("Logged in using ChatGPT account of someone else").0, AgentLogin::Unknown);
+        assert_eq!(codex_login("").0, AgentLogin::Unknown);
+    }
+
+    #[test]
+    fn a_missing_cli_is_reported() {
+        let s = check_at(AgentKind::Codex, None, &[]);
+        assert!(!s.ok());
+        assert_eq!(s.path, None);
+        assert!(s.problem.unwrap().contains("`codex`"));
+    }
+
+    fn status(login: AgentLogin) -> AgentStatus {
+        AgentStatus {
+            agent: AgentKind::Claude,
+            path: None,
+            version: None,
+            login,
+            auth_method: None,
+            subscription_type: None,
+            problem: (login != AgentLogin::Subscription).then(|| CLAUDE_NOT_SUBSCRIPTION.to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_pass_is_trusted_for_the_ttl_and_a_failure_never() {
+        let cache = AuthCache::new();
+        let ttl = Duration::from_secs(300);
+        let t0 = Instant::now();
+        let calls = std::cell::Cell::new(0);
+        let checked = |login| {
+            calls.set(calls.get() + 1);
+            status(login)
+        };
+        assert_eq!(cache.assert_with(AgentKind::Claude, t0, ttl, || checked(AgentLogin::NotLoggedIn)), Err(CLAUDE_NOT_SUBSCRIPTION.into()));
+        assert!(cache.assert_with(AgentKind::Claude, t0, ttl, || checked(AgentLogin::Subscription)).is_ok());
+        assert_eq!(calls.get(), 2, "a failure is asked again");
+        assert!(cache.assert_with(AgentKind::Claude, t0 + Duration::from_secs(299), ttl, || checked(AgentLogin::NotLoggedIn)).is_ok());
+        assert_eq!(calls.get(), 2, "within 5 minutes the pass holds");
+        assert!(cache.assert_with(AgentKind::Codex, t0, ttl, || checked(AgentLogin::ApiKey)).is_err(), "each agent on its own");
+        assert!(cache.assert_with(AgentKind::Claude, t0 + ttl, ttl, || checked(AgentLogin::ApiKey)).is_err());
+        assert_eq!(calls.get(), 4, "after 5 minutes it is asked again");
+    }
+}

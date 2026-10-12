@@ -1,0 +1,234 @@
+//! `fake-agent`: a stand-in `claude` / `codex` CLI for tests. It never spends a subscription.
+//!
+//! It is `claude` or `codex` by the name it was called with (a symlink made by
+//! [`crate::fake_bin_dir`]); called as `fake-agent`, by `FAKE_AGENT_AS`. It answers like the
+//! real CLIs (Claude Code 2.1, codex-cli 0.162):
+//!
+//! - `--version`: `<v> (Claude Code)` / `codex-cli <v>` (`FAKE_AGENT_VERSION`, default
+//!   [`CLAUDE_VERSION`] / [`CODEX_VERSION`]).
+//! - `claude auth status [--json]`: JSON on stdout. `FAKE_AUTH=subscription` →
+//!   `loggedIn: true, authMethod: "claude.ai"`; `api` → `authMethod: "api_key"`; `none` →
+//!   `loggedIn: false`, exit 1. Like the real one, an `ANTHROPIC_API_KEY` in its environment
+//!   makes it report `api_key`.
+//! - `codex [-c k=v]… login status`: on stderr. `subscription` → "Logged in using ChatGPT";
+//!   `api` → "Logged in using an API key - sk-fake-***12345", but "Not logged in" (exit 1) with
+//!   `-c forced_login_method="chatgpt"`, as the real one; `none` → "Not logged in", exit 1.
+//!
+//! The state comes from `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX`, then `FAKE_AUTH`, then the file
+//! `FAKE_AUTH_FILE` (for a daemon that is already running: a line `<state>` for both, or
+//! `claude=<state>` / `codex=<state>`), and is `subscription` otherwise. With `FAKE_AGENT_LOG`, every call is appended to that file as one
+//! JSON line: `{"agent", "args", "api_vars"}` (`api_vars`: names of API variables it saw).
+
+use std::io::Write as _;
+use std::process::ExitCode;
+
+use serde_json::json;
+
+pub const CLAUDE_VERSION: &str = "2.1.0";
+pub const CODEX_VERSION: &str = "0.162.0";
+
+/// The variables that would make a real CLI bill an API (what `fake-agent` reports in its log).
+const API_VARS: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "CODEX_API_KEY",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Auth {
+    Subscription,
+    Api,
+    None,
+}
+
+impl Auth {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Subscription => "subscription",
+            Self::Api => "api",
+            Self::None => "none",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "subscription" => Some(Self::Subscription),
+            "api" => Some(Self::Api),
+            "none" => Some(Self::None),
+            _ => None,
+        }
+    }
+}
+
+/// What the fake prints and how it exits.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Reply {
+    pub stdout: String,
+    pub stderr: String,
+    pub code: u8,
+}
+
+impl Reply {
+    fn out(text: String, code: u8) -> Self {
+        Self { stdout: text, code, ..Self::default() }
+    }
+
+    fn err(text: String, code: u8) -> Self {
+        Self { stderr: text, code, ..Self::default() }
+    }
+}
+
+/// Everything the fake looks at, so [`reply`] is a pure function.
+#[derive(Debug, Clone)]
+pub struct Call {
+    /// `claude` or `codex`.
+    pub agent: String,
+    pub args: Vec<String>,
+    pub auth: Auth,
+    pub version: Option<String>,
+    /// `ANTHROPIC_API_KEY` is set (and not empty).
+    pub anthropic_key: bool,
+}
+
+pub fn reply(call: &Call) -> Reply {
+    let args: Vec<&str> = call.args.iter().map(String::as_str).collect();
+    match call.agent.as_str() {
+        "claude" => claude(call, &args),
+        "codex" => codex(call, &args),
+        other => Reply::err(format!("fake-agent: ne znam ko je „{other}“ (pozovi me kao claude ili codex, ili postavi FAKE_AGENT_AS)\n"), 2),
+    }
+}
+
+fn claude(call: &Call, args: &[&str]) -> Reply {
+    match args {
+        ["--version" | "-v"] => Reply::out(format!("{} (Claude Code)\n", call.version.as_deref().unwrap_or(CLAUDE_VERSION)), 0),
+        ["auth", "status", rest @ ..] if rest.iter().all(|a| *a == "--json" || *a == "--text") => {
+            let auth = if call.anthropic_key { Auth::Api } else { call.auth };
+            let (status, code) = match auth {
+                Auth::Subscription => {
+                    (json!({"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "subscriptionType": "max"}), 0)
+                }
+                Auth::Api => {
+                    (json!({"loggedIn": true, "authMethod": "api_key", "apiProvider": "firstParty", "apiKeySource": "ANTHROPIC_API_KEY"}), 0)
+                }
+                Auth::None => (json!({"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}), 1),
+            };
+            Reply::out(format!("{}\n", serde_json::to_string_pretty(&status).unwrap_or_default()), code)
+        }
+        _ => unknown(call),
+    }
+}
+
+fn codex(call: &Call, args: &[&str]) -> Reply {
+    // Global `-c key=value` options come first.
+    let mut rest = args;
+    let mut forced_chatgpt = false;
+    while let [flag, value, tail @ ..] = rest
+        && (*flag == "-c" || *flag == "--config")
+    {
+        if let Some(method) = value.strip_prefix("forced_login_method=") {
+            forced_chatgpt = method.trim_matches('"') == "chatgpt";
+        }
+        rest = tail;
+    }
+    match rest {
+        ["--version" | "-V"] => Reply::out(format!("codex-cli {}\n", call.version.as_deref().unwrap_or(CODEX_VERSION)), 0),
+        ["login", "status"] => match call.auth {
+            Auth::Subscription => Reply::err("Logged in using ChatGPT\n".into(), 0),
+            Auth::Api if !forced_chatgpt => Reply::err("Logged in using an API key - sk-fake-***12345\n".into(), 0),
+            Auth::Api | Auth::None => Reply::err("Not logged in\n".into(), 1),
+        },
+        _ => unknown(call),
+    }
+}
+
+fn unknown(call: &Call) -> Reply {
+    Reply::err(format!("fake-agent ({}): nepoznata komanda: {}\n", call.agent, call.args.join(" ")), 2)
+}
+
+/// The state for `agent` in a `FAKE_AUTH_FILE`: its own `agent=<state>` line, else a bare
+/// `<state>` line.
+pub fn state_in_file(text: &str, agent: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let own = lines.iter().find_map(|l| l.split_once('=').filter(|(a, _)| a.trim() == agent).map(|(_, v)| v.trim().to_owned()));
+    own.or_else(|| lines.iter().find(|l| !l.contains('=')).map(|l| (*l).to_owned()))
+}
+
+/// The `fake-agent` binary.
+pub fn main() -> ExitCode {
+    let mut argv = std::env::args_os();
+    let called_as = argv.next().and_then(|a| std::path::Path::new(&a).file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let agent = if called_as == "fake-agent" { env("FAKE_AGENT_AS").unwrap_or_default() } else { called_as };
+    let args: Vec<String> = argv.map(|a| a.to_string_lossy().into_owned()).collect();
+    let state = env(&format!("FAKE_AUTH_{}", agent.to_ascii_uppercase()))
+        .or_else(|| env("FAKE_AUTH"))
+        .or_else(|| env("FAKE_AUTH_FILE").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|text| state_in_file(&text, &agent)));
+    let auth = match state.as_deref().map(Auth::parse) {
+        None => Auth::Subscription,
+        Some(Some(auth)) => auth,
+        Some(None) => {
+            eprintln!("fake-agent: FAKE_AUTH mora biti subscription, api ili none");
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(log) = env("FAKE_AGENT_LOG") {
+        let api_vars: Vec<&str> = API_VARS.iter().copied().filter(|v| std::env::var_os(v).is_some()).collect();
+        let line = json!({"agent": agent, "args": args, "api_vars": api_vars});
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+            // One write per line: the agents may be asked at the same time.
+            let _ = file.write_all(format!("{line}\n").as_bytes());
+        }
+    }
+    let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some() };
+    let r = reply(&call);
+    let _ = std::io::stdout().write_all(r.stdout.as_bytes());
+    let _ = std::io::stderr().write_all(r.stderr.as_bytes());
+    ExitCode::from(r.code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(agent: &str, args: &[&str], auth: Auth) -> Reply {
+        reply(&Call { agent: agent.into(), args: args.iter().map(|a| (*a).to_owned()).collect(), auth, version: None, anthropic_key: false })
+    }
+
+    #[test]
+    fn claude_states() {
+        let sub = call("claude", &["auth", "status", "--json"], Auth::Subscription);
+        assert_eq!(sub.code, 0);
+        assert!(sub.stdout.contains(r#""authMethod": "claude.ai""#), "{}", sub.stdout);
+        assert!(call("claude", &["auth", "status", "--json"], Auth::Api).stdout.contains(r#""authMethod": "api_key""#));
+        let none = call("claude", &["auth", "status", "--json"], Auth::None);
+        assert_eq!(none.code, 1);
+        assert!(none.stdout.contains(r#""loggedIn": false"#));
+        assert_eq!(call("claude", &["--version"], Auth::None).stdout, "2.1.0 (Claude Code)\n");
+        assert_eq!(call("claude", &["-p", "zdravo"], Auth::Subscription).code, 2);
+    }
+
+    #[test]
+    fn states_in_a_file() {
+        assert_eq!(state_in_file("api\n", "claude").as_deref(), Some("api"));
+        assert_eq!(state_in_file("claude=none\ncodex = api\n", "codex").as_deref(), Some("api"));
+        assert_eq!(state_in_file("codex=api\nsubscription", "claude").as_deref(), Some("subscription"));
+        assert_eq!(state_in_file("codex=api", "claude"), None);
+    }
+
+    #[test]
+    fn codex_states() {
+        let forced = ["-c", "forced_login_method=\"chatgpt\"", "login", "status"];
+        assert_eq!(call("codex", &forced, Auth::Subscription), Reply::err("Logged in using ChatGPT\n".into(), 0));
+        assert_eq!(call("codex", &forced, Auth::Api), Reply::err("Not logged in\n".into(), 1));
+        assert_eq!(call("codex", &["login", "status"], Auth::Api).stderr, "Logged in using an API key - sk-fake-***12345\n");
+        assert_eq!(call("codex", &forced, Auth::None).code, 1);
+        assert_eq!(call("codex", &["-c", "x=1", "--version"], Auth::None).stdout, "codex-cli 0.162.0\n");
+        assert_eq!(call("gemini", &["--version"], Auth::None).code, 2);
+    }
+}

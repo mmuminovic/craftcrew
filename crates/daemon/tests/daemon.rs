@@ -85,6 +85,7 @@ fn hello_status_and_permissions() {
             "config.get",
             "config.path",
             "config.set",
+            "doctor",
             "hello",
             "shutdown",
             "status",

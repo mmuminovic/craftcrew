@@ -90,13 +90,20 @@ struct ScreenshotParams {
     task_id: Option<String>,
 }
 
+/// `doctor` params: the names (never values) of the client's environment variables.
+#[derive(Deserialize, Default)]
+struct DoctorParams {
+    #[serde(default)]
+    env: Vec<String>,
+}
+
 #[derive(Deserialize)]
 struct KeyValue {
     key: String,
     value: String,
 }
 
-/// `hello`, `status`, `config.*`, `shutdown`, `apps.list`, `apps.status|start|stop|restart|always_on`.
+/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
     r.add(HELLO, |_, ctx, p| {
@@ -129,6 +136,10 @@ pub fn builtin() -> Registry {
         Ok(json!({"value": shown}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
+    r.add("doctor", |d, _, p| {
+        let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };
+        to_value(crate::doctor::report(d, &env)?)
+    });
     r.add("app.call", |d, _, p| {
         let CallParams { app, method, params: call_params, read, task_id } = params("app.call", p)?;
         let call_params = if call_params.is_null() { json!({}) } else { call_params };
@@ -300,6 +311,11 @@ fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
 
 /// Look at every app (start nothing), remember the installed ones in `apps`, return all six.
 fn apps_list(d: &Daemon) -> Result<Value, String> {
+    to_value(scan_apps(d)?)
+}
+
+/// [`apps_list`] as data (also for `doctor`).
+pub(crate) fn scan_apps(d: &Daemon) -> Result<Vec<AppStatus>, String> {
     let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
     let statuses: Vec<AppStatus> = orkestar_craft::scan(&scan_config(d, &config)?);
     let now = now_ms();
@@ -325,7 +341,7 @@ fn apps_list(d: &Daemon) -> Result<Value, String> {
         Ok(())
     })
     .map_err(|e| e.to_string())?;
-    to_value(statuses)
+    Ok(statuses)
 }
 
 fn status(d: &Daemon) -> Result<Value, String> {

@@ -52,6 +52,26 @@ pub fn latest(d: &Daemon, app: CraftApp) -> Result<Release, String> {
 }
 
 pub fn list(d: &Daemon, refresh: bool) -> Result<Vec<AppUpdate>, String> {
+    list_with(d, if refresh { Ask::All } else { Ask::Due })
+}
+
+/// What the cache knows, asking nothing (`doctor`).
+pub fn cached(d: &Daemon) -> Result<Vec<AppUpdate>, String> {
+    list_with(d, Ask::Never)
+}
+
+/// Which releases [`list_with`] asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Those whose cached answer is too old.
+    Due,
+    /// All of them (`refresh`).
+    All,
+    /// None: only the cache.
+    Never,
+}
+
+fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let scan = crate::methods::manage_config(d)?.scan;
     let every_ms = i64::from(config.updates.check_every_hours) * 3_600_000;
@@ -61,7 +81,7 @@ pub fn list(d: &Daemon, refresh: bool) -> Result<Vec<AppUpdate>, String> {
     let mut asked = Vec::new();
     for app in CraftApp::ALL.iter().copied() {
         let url = release_url(&config.updates.release_url, app);
-        if due(stored(app)?.as_ref(), &url, now, every_ms, refresh) {
+        if ask != Ask::Never && due(stored(app)?.as_ref(), &url, now, every_ms, ask == Ask::All) {
             asked.push((app, url));
         }
     }

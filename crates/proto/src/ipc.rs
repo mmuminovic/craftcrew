@@ -337,6 +337,58 @@ pub struct AppUpdate {
     pub cached: bool,
 }
 
+/// How an agent CLI is signed in. Orkestar runs an agent only on `Subscription`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentLogin {
+    /// Claude Code with claude.ai (Pro/Max), Codex with ChatGPT.
+    Subscription,
+    /// Signed in, but billed through an API key.
+    ApiKey,
+    NotLoggedIn,
+    /// The CLI is missing, failed, or answered something Orkestar does not know.
+    Unknown,
+}
+
+/// One agent CLI on this Mac (`doctor`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStatus {
+    pub agent: AgentKind,
+    /// Where the CLI was found; `None`: not found.
+    pub path: Option<String>,
+    pub version: Option<String>,
+    pub login: AgentLogin,
+    /// The CLI's own name for the login: `claude.ai`, `api_key`, `ChatGPT`, `API key`, …
+    pub auth_method: Option<String>,
+    /// The plan, when the CLI says (`max`, `pro`).
+    pub subscription_type: Option<String>,
+    /// Why the agent cannot run on the subscription and what to do, in Serbian.
+    pub problem: Option<String>,
+}
+
+impl AgentStatus {
+    /// Whether the agent may run: signed in through the subscription.
+    pub fn ok(&self) -> bool {
+        self.login == AgentLogin::Subscription
+    }
+}
+
+/// `doctor`: everything Orkestar needs, in one answer (`ork doctor`, the desktop app).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoctorReport {
+    /// Claude Code and Codex.
+    pub agents: Vec<AgentStatus>,
+    /// All six apps, as `apps.list`.
+    pub apps: Vec<AppStatus>,
+    /// From the cache only, as `updates.list` last saw them (nothing is asked here).
+    pub updates: Vec<AppUpdate>,
+    /// API variables (names only) in the environment of the client that asked, e.g. the shell
+    /// `ork doctor` ran from. Agents never get them, but a `claude` / `codex` run by hand would.
+    pub shell_api_vars: Vec<String>,
+    /// The same for the daemon's own environment.
+    pub daemon_api_vars: Vec<String>,
+}
+
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerifiedFile {

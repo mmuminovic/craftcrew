@@ -7,7 +7,9 @@ use std::process::{Command, Output};
 pub const BIN: &str = env!("CARGO_BIN_EXE_ork");
 
 /// `ork` with `HOME`, `ORKESTAR_HOME` and `ORKESTAR_WORKSPACE` in a temporary folder: never
-/// the user's real `~/.orkestar` or `~/Orkestar`. `osascript` and `launchctl` are stand-ins
+/// the user's real `~/.orkestar` or `~/Orkestar`. `claude` and `codex` on `PATH` are
+/// `fake-agent`, signed in as [`Sandbox::set_fake_auth`] says (the subscription by default),
+/// so no test reaches the real CLIs. `osascript` and `launchctl` are stand-ins
 /// that only record (and quit fake apps), so no test touches a real app or the session; `curl`
 /// records its calls. On drop the daemon is stopped and fake apps started from the sandbox are
 /// killed.
@@ -24,7 +26,20 @@ impl Sandbox {
         let osascript = orkestar_testkit::fake_osascript(tmp.path()).unwrap();
         let launchctl = orkestar_testkit::fake_launchctl(tmp.path()).unwrap();
         let curl = orkestar_testkit::fake_curl(tmp.path()).unwrap();
+        orkestar_testkit::link_fake_agents(&tmp.path().join("agents-bin")).unwrap();
         Self { tmp, osascript, launchctl, curl }
+    }
+
+    /// How the fake `claude` / `codex` are signed in from now on, also for a daemon that already
+    /// runs: `subscription`, `api` or `none` for both, or lines `claude=…` / `codex=…`.
+    pub fn set_fake_auth(&self, state: &str) {
+        fs::write(self.tmp.path().join("fake-auth"), state).unwrap();
+    }
+
+    /// Every call the fake agents got, one JSON object each.
+    pub fn agent_calls(&self) -> Vec<serde_json::Value> {
+        let log = fs::read_to_string(self.tmp.path().join("agents.jsonl")).unwrap_or_default();
+        log.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
     /// What the stand-in `osascript` / `launchctl` were asked.
@@ -65,7 +80,11 @@ impl Sandbox {
             .env("ORKESTAR_WORKSPACE", self.workspace())
             .env("ORKESTAR_OSASCRIPT", &self.osascript)
             .env("ORKESTAR_LAUNCHCTL", &self.launchctl)
-            .env("ORKESTAR_CURL", &self.curl);
+            .env("ORKESTAR_CURL", &self.curl)
+            .env("PATH", format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display()))
+            .env("FAKE_AUTH_FILE", self.tmp.path().join("fake-auth"))
+            .env("FAKE_AGENT_LOG", self.tmp.path().join("agents.jsonl"))
+            .env_remove("FAKE_AUTH");
         cmd
     }
 

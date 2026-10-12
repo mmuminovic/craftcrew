@@ -6,9 +6,11 @@
 //!
 //! - [`spawn_fake_craft`] starts a fake app on a free port and records every request.
 //! - [`make_fake_app_bundle`] makes a `<App>.app` whose executable is `fake-craft`.
+//! - [`fake_bin_dir`] makes a folder with `claude` and `codex` that are `fake-agent`, for `PATH`.
 //! - [`fixture_commands`] is an app's `engine.commands` (`fixtures/craft/<app>/commands.json`).
 
 mod bundle;
+pub mod fake_agent;
 pub mod fake_craft;
 pub mod png;
 mod releases;
@@ -19,7 +21,7 @@ use std::path::PathBuf;
 pub use bundle::{fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, set_fake_bundle_commands};
 pub use fake_craft::fixture_commands;
 pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
-pub use spawn::{FakeCraft, FakeCraftConfig, fake_craft_bin, spawn_fake_craft};
+pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
 
 /// Ports for tests come from one counter, so no two calls in a test process get the same one.
 static NEXT_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
@@ -65,6 +67,8 @@ pub fn unused_ports(n: usize) -> Vec<u16> {
 pub enum TestkitError {
     #[error("ne mogu da napravim fake-craft: {0}")]
     Build(String),
+    #[error("ne mogu da napravim fake-agent: {0}")]
+    BuildAgent(String),
     #[error("ne mogu da pokrenem fake-craft: {0}")]
     Spawn(std::io::Error),
     #[error("fake-craft nije javio port za {timeout_s} s; stderr:\n{stderr}")]
