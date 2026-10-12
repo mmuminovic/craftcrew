@@ -78,6 +78,11 @@ impl Runner {
     }
 }
 
+/// Each agent's subscription limit: `limited_until` (unix ms) while its tasks wait.
+pub fn limits(d: &Daemon) -> Value {
+    Value::Array(AgentKind::ALL.iter().map(|&agent| json!({"agent": agent, "limited_until": d.runner.limits.limited_until(agent)})).collect())
+}
+
 pub fn summary(t: &Task) -> TaskSummary {
     TaskSummary {
         id: t.id.clone(),

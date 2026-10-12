@@ -205,6 +205,29 @@ pub fn builtin() -> Registry {
         let value = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
         Ok(json!({"value": value}))
     });
+    r.add("config.all", |d, _, _| {
+        let path = config::init(&d.paths).map_err(|e| e.to_string())?;
+        let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
+        Ok(json!({"path": path, "config": serde_json::to_value(&config).map_err(|e| e.to_string())?}))
+    });
+    r.add("config.unset", |d, _, p| {
+        let Key { key } = params("config.unset", p)?;
+        let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        config::unset(&d.paths, &key).map_err(|e| e.to_string())?;
+        log::info!("config.unset {key}");
+        Ok(json!({"value": config::get(&d.paths, &key).map_err(|e| e.to_string())?}))
+    });
+    r.add("apps.new_token", |d, _, p| {
+        let AppParams { app, .. } = params("apps.new_token", p)?;
+        let cfg = manage_config(d)?;
+        let file = cfg.scan.token_file(app).ok_or_else(|| format!("{} nema token kontrolnog kanala", app.display_name()))?;
+        manage::new_token(&file).map_err(|e| e.to_string())?;
+        let running = orkestar_craft::status_of(&cfg.scan, app).running;
+        d.db.with(|c| orkestar_core::repo::insert_audit(c, "token", None, &json!({"app": app, "path": file}))).map_err(|e| e.to_string())?;
+        log::info!("{app}: nov token u {}", file.display());
+        Ok(json!({"app": app, "path": file, "running": running}))
+    });
+    r.add("agents.limits", |d, _, _| Ok(crate::runner::limits(d)));
     r.add("config.set", |d, _, p| {
         let KeyValue { key, value } = params("config.set", p)?;
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

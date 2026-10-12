@@ -107,6 +107,17 @@ pub fn assign_port(scan: &ScanConfig, app: CraftApp, must_be_free: bool) -> Resu
 
 // ---- token ------------------------------------------------------------------------------------
 
+/// A new token in `path`, in place of the old one. An app that runs keeps the old one until it
+/// is started again (with the file); until then Orkestar's calls are refused.
+pub fn new_token(path: &Path) -> Result<String, ManageError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(ManageError::Token { path: path.to_owned(), message: e.to_string() }),
+    }
+    ensure_token(path)
+}
+
 /// The token in `path`, created (0600, in a 0700 folder) with 32 random bytes as hex if missing.
 pub fn ensure_token(path: &Path) -> Result<String, ManageError> {
     let token_err = |message: String| ManageError::Token { path: path.to_owned(), message };

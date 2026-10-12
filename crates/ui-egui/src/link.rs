@@ -155,6 +155,32 @@ impl DaemonLink {
         });
     }
 
+    /// The Settings screen's data: [`LinkEvent::Settings`].
+    pub fn settings(&self) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
+        let Some(client) = client else { return };
+        std::thread::spawn(move || {
+            send(&tx, &ctx, settings_event(&client));
+        });
+    }
+
+    /// Save something of the Settings screen: `method` with `params`; [`LinkEvent::Saved`] for
+    /// `key`, then the settings again.
+    pub fn save(&self, key: &str, method: &str, params: Value, done: fn(&Value) -> String) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx, key, method) = (self.sender.clone(), self.ctx.clone(), key.to_owned(), method.to_owned());
+        let Some(client) = client else {
+            send(&tx, &ctx, LinkEvent::Saved { key, result: Err("daemon nije povezan".into()) });
+            return;
+        };
+        std::thread::spawn(move || {
+            let result = client.request(&method, params).map(|v| done(&v)).map_err(|e| e.to_string());
+            send(&tx, &ctx, LinkEvent::Saved { key, result });
+            send(&tx, &ctx, settings_event(&client));
+        });
+    }
+
     /// `updates.list`, asking GitHub again with `refresh` (else as the cache and `check_every_hours`
     /// say): [`LinkEvent::Updates`].
     pub fn updates(&self, refresh: bool) {
@@ -391,4 +417,17 @@ fn defaults(client: &Client) -> Defaults {
         permission: get("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
         confirm_dangerous: get("confirm_dangerous").and_then(|v| v.parse().ok()).unwrap_or(d.confirm_dangerous),
     }
+}
+
+/// `config.all` and `agents.limits` as [`LinkEvent::Settings`].
+fn settings_event(client: &Client) -> LinkEvent {
+    let loaded = (|| -> Result<LinkEvent, IpcError> {
+        let all = client.request("config.all", Value::Null)?;
+        let limits: Vec<Value> = client.call("agents.limits", &Value::Null)?;
+        let limits =
+            limits.iter().filter_map(|l| Some((l.get("agent")?.as_str()?.parse().ok()?, l.get("limited_until").and_then(Value::as_i64)))).collect();
+        let path = all.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
+        Ok(LinkEvent::Settings { path, config: all.get("config").cloned().unwrap_or(Value::Null), limits })
+    })();
+    loaded.unwrap_or_else(|e| LinkEvent::Failed { method: "config.all".into(), error: e.to_string() })
 }

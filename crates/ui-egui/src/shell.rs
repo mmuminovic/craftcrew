@@ -38,6 +38,12 @@ pub enum Action {
     OpenFolder(String),
     /// `updates.list {refresh: true}`: ask GitHub again.
     CheckUpdates,
+    /// `config.unset key`: the default applies again.
+    UnsetConfig(String),
+    /// `apps.always_on {app, on}`.
+    AlwaysOn(CraftApp, bool),
+    /// `apps.new_token {app}` (PhotoCraft).
+    NewToken(CraftApp),
 }
 
 /// Draw the frame and the current screen.
@@ -173,6 +179,7 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
             Screen::Apps => return crate::apps_screen::show(ui, state, thumbs, actions),
             Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
             Screen::Updates => return crate::updates_screen::show(ui, state, actions),
+            Screen::Settings => return crate::settings_screen::show(ui, state, actions),
             _ => {}
         }
     }

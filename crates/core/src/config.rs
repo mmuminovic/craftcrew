@@ -441,6 +441,28 @@ pub fn set(paths: &Paths, key: &str, value: &str) -> Result<Config, ConfigError>
     Ok(config)
 }
 
+/// Remove `key` from `config.toml`, so its default applies again (e.g. an app's own
+/// `default_permission`: the global one then). A key that is not set is fine.
+pub fn unset(paths: &Paths, key: &str) -> Result<Config, ConfigError> {
+    kind_of(key)?;
+    let path = init(paths)?;
+    let mut doc = parse_document(&read(&path)?, &path)?;
+    let parts: Vec<&str> = key.split('.').collect();
+    if let Some((last, parents)) = parts.split_last() {
+        let mut table: Option<&mut dyn TableLike> = Some(doc.as_table_mut());
+        for part in parents {
+            table = table.and_then(|t| t.get_mut(part)).and_then(Item::as_table_like_mut);
+        }
+        if let Some(table) = table {
+            table.remove(last);
+        }
+    }
+    let text = doc.to_string();
+    let config = parse(&text, &path)?;
+    write_atomic(&path, &text)?;
+    Ok(config)
+}
+
 fn read(path: &Path) -> Result<String, ConfigError> {
     fs::read_to_string(path).map_err(|source| ConfigError::Read { path: path.to_owned(), source })
 }
@@ -672,6 +694,20 @@ mod tests {
         assert_eq!(config.updates.release_url, "file:///tmp/{app}.json");
         assert_eq!(get(&paths, "app_dirs").unwrap().as_deref(), Some(r#"["/Applications", "~/Apps"]"#));
         assert_eq!(get(&paths, "concurrency.global").unwrap().as_deref(), Some("5"));
+    }
+
+    #[test]
+    fn unset_brings_the_default_back() {
+        let (_tmp, paths) = temp();
+        set(&paths, "apps.photocraft.default_permission", "read").unwrap();
+        set(&paths, "apps.photocraft.control_port", "7900").unwrap();
+        assert_eq!(load_config(&paths).unwrap().apps[&CraftApp::PhotoCraft].default_permission, Some(PermissionMode::Read));
+        let config = unset(&paths, "apps.photocraft.default_permission").unwrap();
+        assert_eq!(config.apps[&CraftApp::PhotoCraft].default_permission, None);
+        assert_eq!(config.apps[&CraftApp::PhotoCraft].control_port, Some(7900), "the rest stays");
+        unset(&paths, "apps.lightcraft.control_port").unwrap();
+        unset(&paths, "max_turns").unwrap();
+        assert!(unset(&paths, "nema.ga").is_err());
     }
 
     #[test]

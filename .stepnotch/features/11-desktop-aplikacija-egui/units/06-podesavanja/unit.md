@@ -4,10 +4,10 @@ id: b6d2fca9-fba1-487b-b415-6035eaec4d89
 slug: podesavanja
 title: Podešavanja
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 87c04f8813544437af34ed9b599665f2c0b6c22b
+git_base: 87c04f8813544437af34ed9b599665f2c0b6c22b
 acceptance:
   - >-
     Globalno: agent, način rada, režim (može biti „Dangerously skip

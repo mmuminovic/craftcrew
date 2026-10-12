@@ -150,6 +150,18 @@ pub enum LinkEvent {
     Sent(Result<Vec<TaskSummary>, String>),
     /// `updates.list`: installed and latest official versions.
     Updates(Vec<AppUpdate>),
+    /// `config.all` and `agents.limits` (the Settings screen).
+    Settings {
+        path: String,
+        config: Value,
+        limits: Vec<(AgentKind, Option<i64>)>,
+    },
+    /// A setting was saved (`config.set`, `config.unset`, `apps.always_on`, `apps.new_token`):
+    /// what it says now, or why not.
+    Saved {
+        key: String,
+        result: Result<String, String>,
+    },
     /// The open task, loaded (`tasks.get`, `tasks.events`, `approvals.list`).
     TaskLoaded(Box<TaskDetail>),
     /// The approvals still waiting for a task.
@@ -184,6 +196,49 @@ pub struct Defaults {
 impl Default for Defaults {
     fn default() -> Self {
         Self { agent: AgentKind::Claude, mode: RunMode::PerApp, permission: PermissionMode::Standard, confirm_dangerous: true }
+    }
+}
+
+/// The Settings screen: `config.toml` as the daemon reads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SettingsState {
+    /// `config.toml`.
+    pub path: Option<String>,
+    /// The whole effective config (`config.all`); `None` until loaded.
+    pub config: Option<Value>,
+    /// Each agent's subscription limit: until when its tasks wait (unix ms).
+    pub limits: Vec<(AgentKind, Option<i64>)>,
+    /// Fields being edited, by key, until saved.
+    pub drafts: BTreeMap<String, String>,
+    /// How saving each key ended: `(ok, text)`.
+    pub results: BTreeMap<String, (bool, String)>,
+}
+
+impl SettingsState {
+    /// The value at `key` (`concurrency.global`, `apps.photocraft.control_port`).
+    pub fn value(&self, key: &str) -> &Value {
+        let mut v = self.config.as_ref().unwrap_or(&Value::Null);
+        for part in key.split('.') {
+            v = v.get(part).unwrap_or(&Value::Null);
+        }
+        v
+    }
+
+    pub fn text(&self, key: &str) -> Option<&str> {
+        self.value(key).as_str()
+    }
+
+    pub fn number(&self, key: &str) -> Option<u64> {
+        self.value(key).as_u64()
+    }
+
+    pub fn flag(&self, key: &str) -> Option<bool> {
+        self.value(key).as_bool()
+    }
+
+    /// A list of texts (`automation_read_roots`).
+    pub fn list(&self, key: &str) -> Vec<String> {
+        self.value(key).as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
     }
 }
 
@@ -374,6 +429,7 @@ pub struct UiState {
     /// The Updates screen is asking for the latest releases.
     pub checking_updates: bool,
     pub defaults: Defaults,
+    pub settings: SettingsState,
     pub prompt: PromptState,
     /// The task the window was asked to show (after sending a prompt).
     pub open_task: Option<String>,
@@ -505,6 +561,28 @@ impl UiState {
                 self.shots.entry(app).or_insert(path);
             }
             LinkEvent::Config(defaults) => self.defaults = defaults,
+            LinkEvent::Settings { path, config, limits } => {
+                self.settings.path = Some(path);
+                self.settings.config = Some(config);
+                self.settings.limits = limits;
+                // The prompt bar starts from what was just saved.
+                let s = &self.settings;
+                let d = Defaults::default();
+                self.defaults = Defaults {
+                    agent: s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(d.agent),
+                    mode: s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.mode),
+                    permission: s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
+                    confirm_dangerous: s.flag("confirm_dangerous").unwrap_or(d.confirm_dangerous),
+                };
+            }
+            LinkEvent::Saved { key, result } => {
+                self.settings.drafts.remove(&key);
+                let shown = match result {
+                    Ok(text) => (true, text),
+                    Err(e) => (false, e),
+                };
+                self.settings.results.insert(key, shown);
+            }
             LinkEvent::Updates(updates) => {
                 self.updates = updates;
                 self.checking_updates = false;

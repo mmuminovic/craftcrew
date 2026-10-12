@@ -1,0 +1,220 @@
+//! The Settings screen with `egui_kittest`, linked to a fake daemon (an in-process `orkestar-ipc`
+//! server) that keeps a config the way `config.toml` would.
+
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use egui::Key;
+use egui::accesskit::Role;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::{Harness, Node};
+use orkestar_ipc::{Ctx, Handler, Server};
+use orkestar_proto::ipc::PROTOCOL_VERSION;
+use orkestar_proto::{AgentKind, PermissionMode};
+use orkestar_ui_egui::OrkestarApp;
+use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
+use orkestar_ui_egui::settings_screen::NO_API_KEYS;
+use orkestar_ui_egui::state::{Screen, UiState};
+use serde_json::{Value, json};
+
+fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+    Harness::builder().with_size(egui::vec2(1400.0, 2000.0)).build_ui_state(
+        |ui, app: &mut OrkestarApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    )
+}
+
+fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+    let started = Instant::now();
+    loop {
+        h.step();
+        if done(h.state()) {
+            h.run_steps(2);
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?}", h.state().state.settings.results);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The one of several nodes nearest the top (the screen's, above the prompt bar's).
+fn top<'a>(nodes: impl Iterator<Item = Node<'a>>) -> Node<'a> {
+    nodes.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+}
+
+#[derive(Clone)]
+struct FakeDaemon {
+    asked: Arc<Mutex<Vec<(String, Value)>>>,
+    config: Arc<Mutex<Value>>,
+}
+
+fn put(config: &mut Value, key: &str, value: Option<Value>) {
+    let parts: Vec<&str> = key.split('.').collect();
+    let (last, parents) = parts.split_last().unwrap();
+    let mut table = config;
+    for p in parents {
+        table = table.as_object_mut().unwrap().entry(*p).or_insert_with(|| json!({}));
+    }
+    match value {
+        Some(v) => {
+            table[*last] = v;
+        }
+        None => {
+            table.as_object_mut().unwrap().remove(*last);
+        }
+    }
+}
+
+impl Handler for FakeDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        self.asked.lock().unwrap().push((method.to_owned(), params.clone()));
+        let app = |name: &str| {
+            json!({"app": name, "state": "not_running", "installed": true, "path": format!("/Applications/{name}.app"), "version": "1.0",
+                "running": false, "pid": null, "control_port": if name == "photocraft" { 7878 } else { 7979 }, "channel": "no_answer",
+                "cli_version": null, "problem": null})
+        };
+        let agent = |name: &str, method: &str, version: &str| {
+            json!({"agent": name, "path": format!("/bin/{name}"), "version": version, "login": "subscription", "auth_method": method,
+                "subscription_type": "max", "problem": null})
+        };
+        let mut config = self.config.lock().unwrap();
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" => Ok(json!([])),
+            "apps.list" => Ok(json!([app("vectorcraft"), app("photocraft")])),
+            "doctor" => Ok(json!({"agents": [agent("claude", "claude.ai", "2.1.296"), agent("codex", "ChatGPT", "0.162.1")], "apps": [],
+                "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "config.get" => Err("nema".into()),
+            "config.all" => Ok(json!({"path": "/h/config.toml", "config": config.clone()})),
+            "agents.limits" => Ok(json!([{"agent": "claude", "limited_until": null}, {"agent": "codex", "limited_until": 4_102_444_800_000_i64}])),
+            "config.set" => {
+                let (key, value) = (params["key"].as_str().unwrap(), params["value"].as_str().unwrap());
+                let parsed: Value = serde_json::from_str(value).unwrap_or_else(|_| json!(value));
+                put(&mut config, key, Some(parsed));
+                Ok(json!({"value": value}))
+            }
+            "config.unset" => {
+                put(&mut config, params["key"].as_str().unwrap(), None);
+                Ok(json!({"value": null}))
+            }
+            "apps.always_on" => {
+                put(&mut config, &format!("apps.{}.always_on", params["app"].as_str().unwrap()), Some(params["on"].clone()));
+                Ok(json!({"app": params["app"], "on": params["on"], "port": 7979, "port_changed": false, "vars": []}))
+            }
+            "apps.new_token" => Ok(json!({"app": "photocraft", "path": "/h/tokens/photocraft.token", "running": false})),
+            other => Err(format!("nepoznata metoda „{other}“")),
+        }
+    }
+}
+
+impl FakeDaemon {
+    fn last(&self, method: &str) -> Option<Value> {
+        self.asked.lock().unwrap().iter().rev().find(|(m, _)| m == method).map(|(_, p)| p.clone())
+    }
+}
+
+#[test]
+fn every_setting_is_saved_through_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("ork.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FakeDaemon {
+        asked: Arc::default(),
+        config: Arc::new(Mutex::new(json!({
+            "default_agent": "claude", "default_mode": "per_app", "default_permission": "standard", "confirm_dangerous": true,
+            "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true,
+            "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2},
+            "apps": {"photocraft": {"default_permission": "read"}},
+            "updates": {"check_every_hours": 6, "keep_old_versions": 2},
+        }))),
+    };
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && !a.state.agents.is_empty() && a.state.apps.len() == 2);
+    h.state_mut().state.screen = Screen::Settings;
+    until(&mut h, "settings", |a| a.state.settings.config.is_some());
+
+    // Subscriptions: the note, both agents with their logins and versions, the limits.
+    h.get_by_label(NO_API_KEYS);
+    h.get_by_label("pretplata preko claude.ai (max)");
+    h.get_by_label("pretplata preko ChatGPT (max)");
+    h.get_by_label("2.1.296 · /bin/claude");
+    h.get_by_label("Limit pretplate nije dostignut");
+    assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("Limit pretplate dostignut")).count() == 1, "Codex waits");
+
+    // A checkbox is saved at once.
+    h.get_by_role_and_label(Role::CheckBox, "Pitaj pre slanja u režimu „Dangerously skip permissions“").click();
+    until(&mut h, "confirm_dangerous", |a| !a.state.defaults.confirm_dangerous);
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "confirm_dangerous", "value": "false"}));
+    h.get_by_label("Sačuvano: false");
+
+    // The global mode, dangerous too, with `PermissionSelect`; the prompt bar follows.
+    top(h.query_all_by_role_and_label(Role::Button, "Standardno  ⏷")).click();
+    h.run_steps(2);
+    top(h.query_all_by_role_and_label(Role::Button, "Dangerously skip permissions")).click();
+    until(&mut h, "default_permission", |a| a.state.defaults.permission == PermissionMode::Dangerous);
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "default_permission", "value": "dangerous"}));
+
+    // The agent.
+    top(h.query_all_by_role_and_label(Role::Button, "Codex")).click();
+    until(&mut h, "default_agent", |a| a.state.defaults.agent == AgentKind::Codex);
+
+    // A number: dragged to the right, saved when the drag ends (not while dragging).
+    let at = h.query_all_by_role(Role::SpinButton).find(|n| n.accesskit_node().numeric_value() == Some(300.0)).unwrap().rect().center();
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    h.event(egui::Event::PointerMoved(at));
+    h.event(press(true));
+    h.run_steps(1);
+    for dx in [10.0, 20.0, 30.0, 40.0, 50.0] {
+        h.event(egui::Event::PointerMoved(at + egui::vec2(dx, 0.0)));
+        h.run_steps(1);
+    }
+    assert!(daemon.last("config.set").is_some_and(|p| p["key"] != "approval_timeout_s"), "not while dragging");
+    h.event(egui::Event::PointerButton {
+        pos: at + egui::vec2(50.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    until(&mut h, "approval_timeout_s", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "approval_timeout_s"));
+    let saved: u64 = daemon.last("config.set").unwrap()["value"].as_str().unwrap().parse().unwrap();
+    assert!(saved > 300, "{saved}");
+
+    // Per app: PhotoCraft's own mode cleared (the global one applies again).
+    let separate: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::CheckBox, "poseban za ovu aplikaciju").collect();
+    assert_eq!(separate.len(), 2);
+    separate.into_iter().max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    until(&mut h, "unset", |_| daemon.last("config.unset").is_some());
+    assert_eq!(daemon.last("config.unset").unwrap(), json!({"key": "apps.photocraft.default_permission"}));
+    h.get_by_label("Vraćeno na podrazumevano");
+
+    // VectorCraft: the channel always on; folders it may read.
+    top(h.query_all_by_role_and_label(Role::CheckBox, "i iz Dock-a i Finder-a")).click();
+    until(&mut h, "always_on", |_| daemon.last("apps.always_on").is_some());
+    assert_eq!(daemon.last("apps.always_on").unwrap(), json!({"app": "vectorcraft", "on": true}));
+    h.get_by_label("Uključeno: kanal na portu 7979 i iz Dock-a");
+    // The topmost multiline field is VectorCraft's read roots (the prompt is at the bottom).
+    top(h.query_all_by_role(Role::MultilineTextInput)).focus();
+    h.run_steps(1);
+    top(h.query_all_by_role(Role::MultilineTextInput)).type_text("/Users/ana/Slike");
+    h.run_steps(1);
+    h.key_press(Key::Escape);
+    until(&mut h, "roots", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "apps.vectorcraft.automation_read_roots"));
+    assert_eq!(daemon.last("config.set").unwrap()["value"], r#"["/Users/ana/Slike"]"#);
+
+    // A new PhotoCraft token.
+    h.get_by_role_and_label(Role::Button, "Novi token").click();
+    until(&mut h, "token", |_| daemon.last("apps.new_token").is_some());
+    h.get_by_label("Nov token je u /h/tokens/photocraft.token; PhotoCraft ga koristi od sledećeg pokretanja.");
+    handle.stop();
+}

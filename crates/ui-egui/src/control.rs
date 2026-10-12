@@ -11,6 +11,7 @@
 //! - `ui.prompt {text?, apps?: [..], mode?, agent?, permission?, send?: true}`: fill the prompt
 //!   bar (and send it, as „Pošalji“ does: the same checks and dangerous-mode question)
 //! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
+//! - `ui.wheel {x, y, dx?, dy}`: mouse wheel notches over a point (`dy` < 0 scrolls down)
 //! - `ui.resize {width, height}`, `ui.focus`
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -118,6 +119,19 @@ pub fn handle(app: &mut OrkestarApp, ctx: &egui::Context, req: &ControlRequest) 
             app.synthetic.push(egui::Event::PointerMoved(pos));
             app.synthetic.push(egui::Event::PointerButton { pos, button, pressed: true, modifiers });
             app.synthetic.push(egui::Event::PointerButton { pos, button, pressed: false, modifiers });
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
+        "ui.wheel" => {
+            // Notches, not a flood: a turn stays within what a real wheel sends.
+            let delta = egui::vec2(f("dx"), f("dy")).clamp(egui::Vec2::splat(-100.0), egui::Vec2::splat(100.0));
+            app.synthetic.push(egui::Event::PointerMoved(egui::pos2(f("x"), f("y"))));
+            app.synthetic.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta,
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            });
             ctx.request_repaint();
             ok(Value::Null)
         }

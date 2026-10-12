@@ -149,7 +149,7 @@ fn chip(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
 }
 
 /// Buttons side by side, one of them chosen; a disabled one (`Some(why)`) says why on hover.
-fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, options: &[(T, &str, Option<&str>)], selected: T) -> Option<T> {
+pub(crate) fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, options: &[(T, &str, Option<&str>)], selected: T) -> Option<T> {
     let t = TOKENS;
     let mut picked = None;
     Frame::NONE.stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(7)).show(ui, |ui| {

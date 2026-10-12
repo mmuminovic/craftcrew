@@ -71,6 +71,7 @@ fn hello_status_and_permissions() {
     assert_eq!(
         status.methods,
         [
+            "agents.limits",
             "app.call",
             "app.commands",
             "app.diff",
@@ -80,14 +81,17 @@ fn hello_status_and_permissions() {
             "approvals.list",
             "apps.always_on",
             "apps.list",
+            "apps.new_token",
             "apps.restart",
             "apps.start",
             "apps.status",
             "apps.stop",
             "audit.list",
+            "config.all",
             "config.get",
             "config.path",
             "config.set",
+            "config.unset",
             "doctor",
             "hello",
             "hub.call",
@@ -143,6 +147,27 @@ fn config_goes_through_the_daemon() {
     assert_eq!(c.request("config.get", json!({"key": "apps.photocraft.control_port"})).unwrap()["value"], Value::Null);
     let e = c.request("config.set", json!({"key": "default_permission", "value": "ponekad"})).unwrap_err();
     assert!(e.to_string().starts_with("neispravna vrednost „ponekad“ za „default_permission“"), "{e}");
+
+    // The whole effective config at once (the Settings screen), and a key cleared again.
+    c.request("config.set", json!({"key": "apps.photocraft.default_permission", "value": "read"})).unwrap();
+    let all = c.request("config.all", Value::Null).unwrap();
+    assert_eq!(all["config"]["default_permission"], "dangerous");
+    assert_eq!(all["config"]["apps"]["photocraft"]["default_permission"], "read");
+    assert_eq!(all["config"]["concurrency"]["claude"], 2);
+    assert_eq!(c.request("config.unset", json!({"key": "apps.photocraft.default_permission"})).unwrap()["value"], Value::Null);
+    assert_eq!(c.request("config.all", Value::Null).unwrap()["config"]["apps"]["photocraft"].get("default_permission"), None);
+
+    // No agent is limited; PhotoCraft gets a new token, the others have none.
+    let limits = c.request("agents.limits", Value::Null).unwrap();
+    assert_eq!(limits, json!([{"agent": "claude", "limited_until": null}, {"agent": "codex", "limited_until": null}]));
+    let first = c.request("apps.new_token", json!({"app": "photocraft"})).unwrap();
+    let path = std::path::PathBuf::from(first["path"].as_str().unwrap());
+    let old = std::fs::read_to_string(&path).unwrap();
+    c.request("apps.new_token", json!({"app": "photocraft"})).unwrap();
+    let new = std::fs::read_to_string(&path).unwrap();
+    assert!(new.trim().len() == 64 && new != old, "{old} {new}");
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(c.request("apps.new_token", json!({"app": "vectorcraft"})).unwrap_err().to_string().contains("nema token"));
 }
 
 #[test]

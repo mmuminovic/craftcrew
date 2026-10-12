@@ -60,8 +60,8 @@ fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
 fn agent(agent: AgentKind, method: &str) -> AgentStatus {
     AgentStatus {
         agent,
-        path: None,
-        version: None,
+        path: Some(format!("/opt/homebrew/bin/{}", agent.as_str())),
+        version: Some(if agent == AgentKind::Claude { "2.1.296 (Claude Code)" } else { "codex-cli 0.162.1" }.into()),
         login: AgentLogin::Subscription,
         auth_method: Some(method.to_owned()),
         subscription_type: None,
@@ -148,6 +148,17 @@ pub fn state() -> UiState {
             StreamLine::Say("Podižem kontrast i ističem bine svetla.".into()),
         ]),
     );
+    s.settings.path = Some("~/.orkestar/config.toml".into());
+    s.settings.config = Some(json!({
+        "app_dirs": ["/Applications", "~/Applications"], "install_dir": "/Applications",
+        "default_agent": "claude", "default_mode": "per_app", "default_permission": "standard", "confirm_dangerous": true,
+        "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true,
+        "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2},
+        "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
+        "updates": {"check_every_hours": 6, "keep_old_versions": 2},
+        "ui": {"control_port": 7990},
+    }));
+    s.settings.limits = vec![(AgentKind::Claude, None), (AgentKind::Codex, Some(now() + 2 * 3_600_000 + 5 * 60_000))];
     s.prompt.text = "Napravi poster za koncert „Sarajevo Jazz“: logo u VectorCraft-u, obradi fotografiju u PhotoCraft-u, pa ih složi \
 zajedno i izvezi PNG."
         .into();
