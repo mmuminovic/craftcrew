@@ -1,0 +1,376 @@
+//! Running an agent: the life cycle both adapters share.
+//!
+//! [`run_adapter`] starts the command through [`spawn_agent_process`] (cleaned environment, own
+//! process group, no shell), writes the prompt to stdin and closes it, and then:
+//!
+//! - a thread reads stdout line by line (`read_until`, bytes → `from_utf8_lossy`, so nothing
+//!   assumes UTF-8; a line over [`MAX_LINE_BYTES`] is skipped) and sends the parser's events;
+//! - a thread keeps the last [`STDERR_LINES`] lines of stderr;
+//! - a waiter thread reaps the process and sends what the output did not: `LimitReached` when
+//!   [`detect_limit`] finds the usage limit in an error, stderr or a failed result, and `Error` +
+//!   `Done { ok: false }` when the agent ended without `Done`.
+//!
+//! Events arrive on [`AgentRun::events`] (an `mpsc` channel, closed when the run is over), so a
+//! consumer reads them to the end and then calls [`AgentRun::wait`]. [`AgentRun::cancel`] stops
+//! the whole process group: SIGINT, SIGTERM after [`CancelTimings::term_after`], SIGKILL after
+//! [`CancelTimings::kill_after`] more.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::ExitStatusExt as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use orkestar_proto::{AgentEvent, AgentKind};
+use rustix::process::{Pid, Signal};
+
+use crate::adapter::{AgentAdapter, AgentRunOptions, LineParser};
+use crate::limits::{LimitInfo, detect_limit};
+use crate::spawn::{AgentStdin, SpawnError, SpawnOptions, path_with_bin_dir, spawn_agent_process};
+
+/// Lines of stderr kept for the result and error messages.
+pub const STDERR_LINES: usize = 200;
+/// A longer stdout line is skipped rather than held in memory.
+pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+/// A longer stderr line is cut.
+const STDERR_LINE_CHARS: usize = 4096;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    #[error("{} (`{}`) nije pronađen ni na PATH-u ni u uobičajenim folderima", agent_name(*.0), .0.as_str())]
+    NotFound(AgentKind),
+    #[error(transparent)]
+    Spawn(#[from] SpawnError),
+    #[error("ne mogu da pokrenem nit za agenta: {0}")]
+    Thread(std::io::Error),
+}
+
+fn agent_name(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Claude => "Claude Code",
+        AgentKind::Codex => "Codex",
+    }
+}
+
+/// How [`AgentRun::cancel`] escalates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CancelTimings {
+    /// From SIGINT to SIGTERM.
+    pub term_after: Duration,
+    /// From SIGTERM to SIGKILL.
+    pub kill_after: Duration,
+}
+
+impl Default for CancelTimings {
+    fn default() -> Self {
+        Self { term_after: Duration::from_secs(5), kill_after: Duration::from_secs(10) }
+    }
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentResult {
+    pub agent: AgentKind,
+    /// The exit code; `None` when a signal ended it.
+    pub exit_code: Option<i32>,
+    pub signal: Option<i32>,
+    /// The agent said it succeeded (`Done { ok: true }`) and exited with 0.
+    pub ok: bool,
+    /// [`AgentRun::cancel`] was called.
+    pub cancelled: bool,
+    pub session_id: Option<String>,
+    pub final_text: Option<String>,
+    /// The usage limit, if the run hit it.
+    pub limit: Option<LimitInfo>,
+    /// The last [`STDERR_LINES`] lines of stderr.
+    pub stderr_tail: Vec<String>,
+}
+
+/// A running agent.
+pub struct AgentRun {
+    /// Every event, in order; closed when the run is over.
+    pub events: Receiver<AgentEvent>,
+    agent: AgentKind,
+    pid: u32,
+    cancelled: Arc<AtomicBool>,
+    waiter: JoinHandle<AgentResult>,
+}
+
+impl std::fmt::Debug for AgentRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentRun").field("agent", &self.agent).field("pid", &self.pid).finish_non_exhaustive()
+    }
+}
+
+impl AgentRun {
+    /// The agent's pid, which is also its process group.
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// Stop the agent and everything it started, with the default timings (SIGINT, 5 s,
+    /// SIGTERM, 10 s, SIGKILL). Returns at once.
+    pub fn cancel(&self) {
+        self.cancel_with(CancelTimings::default());
+    }
+
+    pub fn cancel_with(&self, timings: CancelTimings) {
+        if self.cancelled.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Some(group) = i32::try_from(self.pid).ok().and_then(Pid::from_raw) else { return };
+        log::info!("{}: prekid (grupa {})", agent_name(self.agent), self.pid);
+        let escalate = move || {
+            for (signal, wait) in [(Signal::INT, timings.term_after), (Signal::TERM, timings.kill_after), (Signal::KILL, Duration::ZERO)] {
+                if rustix::process::kill_process_group(group, signal).is_err() {
+                    return; // the group is gone
+                }
+                let started = Instant::now();
+                while started.elapsed() < wait {
+                    if rustix::process::test_kill_process_group(group).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("agent-cancel".into()).spawn(escalate) {
+            log::warn!("prekid: nit nije pokrenuta ({e}); šaljem SIGKILL odmah");
+            let _ = rustix::process::kill_process_group(group, Signal::KILL);
+        }
+    }
+
+    /// Wait for the run to end. Read [`Self::events`] first (or from another thread): they are
+    /// not kept anywhere else.
+    pub fn wait(self) -> AgentResult {
+        let agent = self.agent;
+        let cancelled = self.cancelled.load(Ordering::SeqCst);
+        self.waiter.join().unwrap_or_else(|_| AgentResult {
+            agent,
+            exit_code: None,
+            signal: None,
+            ok: false,
+            cancelled,
+            session_id: None,
+            final_text: None,
+            limit: None,
+            stderr_tail: vec!["orkestar: nit agenta je pukla".into()],
+        })
+    }
+}
+
+/// Start `adapter` with `opts`.
+pub fn run_adapter(adapter: &dyn AgentAdapter, opts: &AgentRunOptions) -> Result<AgentRun, RunError> {
+    let agent = adapter.kind();
+    let spec = adapter.build_command(opts);
+    let bin = resolve_bin(agent, &spec.bin)?;
+    let mut extra_env: Vec<(String, String)> = path_with_bin_dir(&bin).into_iter().collect();
+    extra_env.extend(opts.extra_env.iter().cloned());
+    let stdin = spec.stdin.map_or(AgentStdin::Null, |s| AgentStdin::Bytes(s.into_bytes()));
+    let mut process = spawn_agent_process(&bin, &spec.args, SpawnOptions { cwd: Some(opts.cwd.clone()), stdin, extra_env })?;
+    let pid = process.pid();
+
+    let (tx, rx) = mpsc::channel();
+    let stderr_tail = Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_LINES)));
+    let spawn = |name: &str, f: Box<dyn FnOnce() -> Summary + Send>| std::thread::Builder::new().name(name.into()).spawn(f);
+    let stdout_thread = {
+        let stdout = process.child.stdout.take();
+        let parser = adapter.new_parser();
+        let tx = tx.clone();
+        spawn("agent-stdout", Box::new(move || read_stdout(agent, stdout, parser, &tx)))
+    };
+    let stderr_thread = {
+        let stderr = process.child.stderr.take();
+        let tail = Arc::clone(&stderr_tail);
+        std::thread::Builder::new().name("agent-stderr".into()).spawn(move || read_stderr(agent, stderr, &tail))
+    };
+    let (stdout_thread, stderr_thread) = match (stdout_thread, stderr_thread) {
+        (Ok(o), Ok(e)) => (o, e),
+        (Err(e), _) | (_, Err(e)) => {
+            let _ = process.signal_group(Signal::KILL);
+            let _ = process.child.wait();
+            return Err(RunError::Thread(e));
+        }
+    };
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let waiter = {
+        let cancelled = Arc::clone(&cancelled);
+        std::thread::Builder::new()
+            .name("agent-wait".into())
+            .spawn(move || {
+                let summary = stdout_thread.join().unwrap_or_default();
+                let status = process.child.wait();
+                let _ = stderr_thread.join();
+                let stderr_tail: Vec<String> = stderr_tail.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect();
+                finish(agent, summary, status, stderr_tail, cancelled.load(Ordering::SeqCst), &tx)
+            })
+            .map_err(RunError::Thread)?
+    };
+    Ok(AgentRun { events: rx, agent, pid, cancelled, waiter })
+}
+
+/// A bare name (`claude`) is looked up like the subscription check does; a path is used as is.
+fn resolve_bin(agent: AgentKind, bin: &Path) -> Result<PathBuf, RunError> {
+    if bin.components().count() > 1 || bin.is_absolute() {
+        return Ok(bin.to_path_buf());
+    }
+    if bin == Path::new(crate::auth::bin_name(agent)) {
+        return crate::auth::locate(agent).ok_or(RunError::NotFound(agent));
+    }
+    Ok(bin.to_path_buf())
+}
+
+/// What stdout said that the result needs.
+#[derive(Debug, Default)]
+struct Summary {
+    session_id: Option<String>,
+    done: Option<(bool, Option<String>)>,
+    limit: Option<LimitInfo>,
+}
+
+impl Summary {
+    /// Note `event`; a usage limit in an error or a failed result gives a `LimitReached` too.
+    fn note(&mut self, agent: AgentKind, event: &AgentEvent) -> Option<AgentEvent> {
+        let failure = match event {
+            AgentEvent::SessionStarted { session_id } => {
+                self.session_id = Some(session_id.clone());
+                None
+            }
+            AgentEvent::Done { ok, final_text } => {
+                self.done = Some((*ok, final_text.clone()));
+                final_text.as_deref().filter(|_| !ok)
+            }
+            AgentEvent::Error { message } => Some(message.as_str()),
+            AgentEvent::LimitReached { resets_at_ms, raw } => {
+                self.limit.get_or_insert(LimitInfo { agent, resets_at_ms: *resets_at_ms, raw: raw.clone(), pattern: "parser" });
+                None
+            }
+            _ => None,
+        };
+        if self.limit.is_some() {
+            return None;
+        }
+        let limit = detect_limit(agent, failure?)?;
+        let event = limit.event();
+        self.limit = Some(limit);
+        Some(event)
+    }
+}
+
+fn read_stdout(agent: AgentKind, stdout: Option<impl Read>, mut parser: Box<dyn LineParser>, tx: &Sender<AgentEvent>) -> Summary {
+    let mut summary = Summary::default();
+    let Some(stdout) = stdout else { return summary };
+    let mut reader = BufReader::new(stdout);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        let read = (&mut reader).take(MAX_LINE_BYTES as u64).read_until(b'\n', &mut buf);
+        match read {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) => {
+                log::debug!("{agent}: čitanje izlaza prekinuto: {e}");
+                break;
+            }
+        }
+        if !buf.ends_with(b"\n") && buf.len() >= MAX_LINE_BYTES {
+            log::debug!("{agent}: linija duža od {MAX_LINE_BYTES} B je preskočena");
+            let _ = reader.skip_until(b'\n');
+            continue;
+        }
+        let line = String::from_utf8_lossy(&buf);
+        let line = line.trim_end_matches(['\n', '\r']);
+        if line.trim().is_empty() {
+            continue;
+        }
+        for event in parser.parse_line(line) {
+            let extra = summary.note(agent, &event);
+            // A consumer that stopped listening does not stop the run.
+            let _ = tx.send(event);
+            if let Some(extra) = extra {
+                let _ = tx.send(extra);
+            }
+        }
+    }
+    summary
+}
+
+fn read_stderr(agent: AgentKind, stderr: Option<impl Read>, tail: &Mutex<VecDeque<String>>) {
+    let Some(stderr) = stderr else { return };
+    let mut reader = BufReader::new(stderr);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match (&mut reader).take(MAX_LINE_BYTES as u64).read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let line: String = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).chars().take(STDERR_LINE_CHARS).collect();
+        log::debug!("{agent} stderr: {line}");
+        let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
+        if tail.len() == STDERR_LINES {
+            tail.pop_front();
+        }
+        tail.push_back(line);
+    }
+}
+
+/// The result, and the events stdout did not send.
+fn finish(
+    agent: AgentKind,
+    mut summary: Summary,
+    status: std::io::Result<std::process::ExitStatus>,
+    stderr_tail: Vec<String>,
+    cancelled: bool,
+    tx: &Sender<AgentEvent>,
+) -> AgentResult {
+    let (exit_code, signal) = match &status {
+        Ok(s) => (s.code(), s.signal()),
+        Err(e) => {
+            log::warn!("{agent}: ne mogu da sačekam proces: {e}");
+            (None, None)
+        }
+    };
+    let succeeded = exit_code == Some(0);
+    if summary.limit.is_none() && !succeeded {
+        summary.limit = detect_limit(agent, &stderr_tail.join("\n"));
+        if let Some(limit) = &summary.limit {
+            let _ = tx.send(limit.event());
+        }
+    }
+    let (said_ok, final_text) = match summary.done.take() {
+        Some(done) => done,
+        None => {
+            let how = match (exit_code, signal) {
+                _ if cancelled => "prekinut".to_owned(),
+                (Some(code), _) => format!("završio sa kodom {code}"),
+                (None, Some(sig)) => format!("zaustavljen signalom {sig}"),
+                (None, None) => "završio".to_owned(),
+            };
+            let last = stderr_tail.iter().rev().find(|l| !l.trim().is_empty());
+            let message = match last {
+                Some(line) => format!("{} je {how} bez rezultata: {line}", agent_name(agent)),
+                None => format!("{} je {how} bez rezultata", agent_name(agent)),
+            };
+            let _ = tx.send(AgentEvent::Error { message });
+            let _ = tx.send(AgentEvent::Done { ok: false, final_text: None });
+            (false, None)
+        }
+    };
+    AgentResult {
+        agent,
+        exit_code,
+        signal,
+        ok: said_ok && succeeded && !cancelled,
+        cancelled,
+        session_id: summary.session_id,
+        final_text,
+        limit: summary.limit,
+        stderr_tail,
+    }
+}

@@ -4,10 +4,10 @@ id: 761b0393-7f53-474a-9c38-478296b8ca46
 slug: trait-agentadapter-i-runner-procesa
 title: Trait AgentAdapter i runner procesa
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 6ddf82d428701fd36866773f8568208c73e202cc
+git_base: 6ddf82d428701fd36866773f8568208c73e202cc
 acceptance:
   - >-
     `AgentEvent` i `TaskState` su u `orkestar-proto` tačno kao u

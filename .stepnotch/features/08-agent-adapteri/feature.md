@@ -4,7 +4,7 @@ id: 9af87166-ed4a-45e4-a5a5-a0846c0deccd
 slug: agent-adapteri
 title: Agent adapteri
 order: 8
-status: pending
+status: in_progress
 plan: 02-faza-2-ai-agenti
 ---
 

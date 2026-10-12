@@ -79,15 +79,8 @@ struct Answer {
 /// Runs `bin args` through [`spawn_agent_process`] and waits up to [`QUESTION_TIMEOUT`].
 fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Result<Answer, String> {
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-    let mut extra_env = extra.to_vec();
-    // A Node CLI (`#!/usr/bin/env node`) needs its own folder on PATH when found elsewhere.
-    if let Some(dir) = bin.parent() {
-        let mut dirs = vec![dir.to_owned()];
-        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-        if let Ok(path) = std::env::join_paths(dirs) {
-            extra_env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
-        }
-    }
+    let mut extra_env: Vec<(String, String)> = crate::spawn::path_with_bin_dir(bin).into_iter().collect();
+    extra_env.extend_from_slice(extra);
     let shown = format!("{} {}", bin.display(), args.join(" "));
     let mut process = spawn_agent_process(bin, &args, SpawnOptions { extra_env, ..Default::default() }).map_err(|e| e.to_string())?;
     let stdout = read_all(process.child.stdout.take());

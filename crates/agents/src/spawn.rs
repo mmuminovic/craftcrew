@@ -129,6 +129,16 @@ fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec
     Ok(AgentProcess { child, args, removed_env })
 }
 
+/// `PATH=<folder of bin>:<this process's PATH>`: a Node CLI (`#!/usr/bin/env node`) found outside
+/// `PATH` (nvm, `~/.local/bin`) needs its own folder there. `None` for a bare name.
+pub fn path_with_bin_dir(bin: &Path) -> Option<(String, String)> {
+    let dir = bin.parent().filter(|d| !d.as_os_str().is_empty())?;
+    let mut dirs = vec![dir.to_owned()];
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    let path = std::env::join_paths(dirs).ok()?;
+    Some(("PATH".to_owned(), path.to_string_lossy().into_owned()))
+}
+
 /// `args` as Codex must get them: [`CODEX_FORCE_CHATGPT_ARGS`] first, and any other
 /// `forced_login_method` setting dropped (`-c`/`--config <v>`, `--config=<v>`). Other binaries'
 /// arguments are returned unchanged.

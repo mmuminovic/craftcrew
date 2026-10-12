@@ -1,0 +1,129 @@
+//! One interface for both agents: how to start the CLI ([`AgentAdapter::build_command`], pure,
+//! no I/O) and how to read its output ([`LineParser`]). [`crate::run::run_adapter`] does the rest
+//! the same way for both: spawn through `spawn_agent_process`, prompt on stdin, events out.
+
+use std::path::PathBuf;
+
+use orkestar_proto::{AgentEvent, AgentKind, PermissionMode};
+
+/// What one agent run needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentRunOptions {
+    /// The task's folder (`~/Orkestar/zadaci/<id>/`).
+    pub cwd: PathBuf,
+    /// `~/Orkestar`, absolute: where the standard mode may edit.
+    pub workspace_dir: PathBuf,
+    /// Goes on stdin, never on the command line.
+    pub prompt: String,
+    pub permission: PermissionMode,
+    /// More folders the agent may use besides `cwd`.
+    pub extra_dirs: Vec<PathBuf>,
+    /// Continue this session instead of starting one.
+    pub resume_session_id: Option<String>,
+    pub max_turns: Option<u32>,
+    pub model: Option<String>,
+    /// The MCP configuration with the Orkestar hub as the only server.
+    pub mcp_config_path: Option<PathBuf>,
+    pub append_system_prompt_file: Option<PathBuf>,
+    /// A JSON Schema file the final answer must follow.
+    pub output_schema: Option<PathBuf>,
+    /// The CLI to run; `None`: the agent's own (`claude` / `codex`, found by
+    /// [`crate::auth::locate`]).
+    pub bin: Option<PathBuf>,
+    /// Laid over the agent's cleaned environment (API keys stay out).
+    pub extra_env: Vec<(String, String)>,
+}
+
+impl AgentRunOptions {
+    pub fn new(cwd: impl Into<PathBuf>, workspace_dir: impl Into<PathBuf>, prompt: impl Into<String>, permission: PermissionMode) -> Self {
+        Self {
+            cwd: cwd.into(),
+            workspace_dir: workspace_dir.into(),
+            prompt: prompt.into(),
+            permission,
+            extra_dirs: Vec::new(),
+            resume_session_id: None,
+            max_turns: None,
+            model: None,
+            mcp_config_path: None,
+            append_system_prompt_file: None,
+            output_schema: None,
+            bin: None,
+            extra_env: Vec::new(),
+        }
+    }
+}
+
+/// How to start the CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSpec {
+    /// A path, or a bare name (`claude`) the runner looks up.
+    pub bin: PathBuf,
+    /// Each argument on its own; no shell.
+    pub args: Vec<String>,
+    /// Written to stdin, which is then closed (the prompt).
+    pub stdin: Option<String>,
+}
+
+/// One agent CLI.
+pub trait AgentAdapter: Send + Sync {
+    fn kind(&self) -> AgentKind;
+    /// The command for `opts`. Pure: no I/O, the same options give the same command.
+    fn build_command(&self, opts: &AgentRunOptions) -> CommandSpec;
+    /// A parser for one run's stdout.
+    fn new_parser(&self) -> Box<dyn LineParser>;
+}
+
+/// Turns the CLI's stdout, one line at a time, into events. A line it cannot use gives none
+/// (and goes to `log::debug!`).
+pub trait LineParser: Send {
+    fn parse_line(&mut self, line: &str) -> Vec<AgentEvent>;
+}
+
+/// The adapter for `kind`.
+pub fn get_adapter(kind: AgentKind) -> Box<dyn AgentAdapter> {
+    match kind {
+        AgentKind::Claude => Box::new(crate::claude::ClaudeAdapter),
+        AgentKind::Codex => Box::new(crate::codex::CodexAdapter),
+    }
+}
+
+/// A parser that knows no lines yet: every one goes to the debug log.
+#[derive(Debug, Default)]
+pub struct LogOnlyParser {
+    pub agent: Option<AgentKind>,
+}
+
+impl LineParser for LogOnlyParser {
+    fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
+        log::debug!("{}: neprepoznata linija: {line}", self.agent.map_or("agent", AgentKind::as_str));
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_has_its_adapter() {
+        for kind in AgentKind::ALL {
+            assert_eq!(get_adapter(*kind).kind(), *kind);
+        }
+    }
+
+    #[test]
+    fn build_command_is_pure_and_keeps_the_prompt_off_the_command_line() {
+        let mut opts = AgentRunOptions::new("/tmp/zadatak", "/Users/ana/Orkestar", "Nacrtaj logo; rm -rf ~", PermissionMode::Standard);
+        for kind in AgentKind::ALL {
+            let a = get_adapter(*kind);
+            let spec = a.build_command(&opts);
+            assert_eq!(spec, a.build_command(&opts), "{kind}");
+            assert_eq!(spec.stdin.as_deref(), Some("Nacrtaj logo; rm -rf ~"));
+            assert!(!spec.args.iter().any(|x| x.contains("Nacrtaj")), "{kind}: {:?}", spec.args);
+            assert_eq!(spec.bin, PathBuf::from(kind.as_str()));
+        }
+        opts.bin = Some("/opt/fake/claude".into());
+        assert_eq!(get_adapter(AgentKind::Claude).build_command(&opts).bin, PathBuf::from("/opt/fake/claude"));
+    }
+}
