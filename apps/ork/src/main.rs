@@ -1,20 +1,26 @@
 //! `ork`: Orkestar from the terminal.
 //!
 //! ```text
+//! ork daemon [--foreground | --stop | --status]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
 //! ```
 //!
-//! More commands (`ork daemon`, `ork mcp`, app management, tasks) arrive with the tasks that
-//! need them; the CLI will become a client of `ork daemon`, which holds the connections to
-//! the apps.
+//! Every command except `ork daemon --foreground` is a client of `ork daemon`, which holds the
+//! connections to the apps; it is started in the background when it is not running.
+
+mod daemon_client;
 
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use clap::{ArgAction, CommandFactory, Parser, Subcommand};
-use orkestar_core::config;
 use orkestar_core::paths::Paths;
+use orkestar_daemon::{DaemonError, LockState, lock_state};
+use orkestar_ipc::Client;
+use orkestar_proto::ipc::DaemonStatus;
+use serde_json::{Value, json};
 
 /// Help layout with Serbian headings (clap's own are English). Every command repeats it, with
 /// its own `-h/--help`, because neither is inherited.
@@ -50,6 +56,31 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Pozadinski proces koji drži veze sa aplikacijama (pokreće se sam kad zatreba)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork daemon [--foreground | --stop | --status]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Bez opcija pokreće daemon u pozadini ako ne radi."
+    )]
+    Daemon {
+        /// Radi u ovom terminalu (log i na stderr)
+        #[arg(long, conflicts_with_all = ["stop", "status"])]
+        foreground: bool,
+
+        /// Zaustavi daemon
+        #[arg(long, conflicts_with = "status")]
+        stop: bool,
+
+        /// Da li daemon radi i sa kojim podacima
+        #[arg(long)]
+        status: bool,
+
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Podešavanja (~/.orkestar/config.toml)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -118,6 +149,7 @@ enum ConfigCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
+        Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -131,21 +163,97 @@ fn main() -> ExitCode {
     }
 }
 
-fn cmd_config(action: ConfigCommand) -> Result<(), String> {
+/// The daemon for this `~/.orkestar`, started if needed.
+fn daemon() -> Result<Client, String> {
     let paths = Paths::from_env().map_err(|e| e.to_string())?;
+    let (client, _, _) = daemon_client::connect_or_start(&paths)?;
+    Ok(client)
+}
+
+fn request(client: &Client, method: &str, params: Value) -> Result<Value, String> {
+    client.request(method, params).map_err(|e| e.to_string())
+}
+
+fn cmd_config(action: ConfigCommand) -> Result<(), String> {
+    let client = daemon()?;
     match action {
         ConfigCommand::Path { .. } => {
-            println!("{}", config::init(&paths).map_err(|e| e.to_string())?.display());
+            let reply = request(&client, "config.path", Value::Null)?;
+            println!("{}", reply["path"].as_str().unwrap_or_default());
         }
-        ConfigCommand::Get { key, .. } => match config::get(&paths, &key).map_err(|e| e.to_string())? {
+        ConfigCommand::Get { key, .. } => match request(&client, "config.get", json!({"key": key}))?["value"].as_str() {
             Some(value) => println!("{value}"),
             None => return Err(format!("„{key}“ nije postavljeno")),
         },
         ConfigCommand::Set { key, value, .. } => {
-            config::set(&paths, &key, &value).map_err(|e| e.to_string())?;
-            let shown = config::get(&paths, &key).map_err(|e| e.to_string())?.unwrap_or_default();
-            println!("{key} = {shown}");
+            let reply = request(&client, "config.set", json!({"key": key, "value": value}))?;
+            println!("{key} = {}", reply["value"].as_str().unwrap_or_default());
         }
     }
+    Ok(())
+}
+
+fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> {
+    let paths = Paths::from_env().map_err(|e| e.to_string())?;
+    if foreground {
+        orkestar_daemon::init_logging(&paths).map_err(|e| e.to_string())?;
+        return orkestar_daemon::run(paths, orkestar_daemon::builtin()).map_err(|e| match e {
+            DaemonError::AlreadyRunning { .. } => format!("{e}; zaustavi ga sa `ork daemon --stop`"),
+            e => e.to_string(),
+        });
+    }
+    if status {
+        return daemon_status(&paths);
+    }
+    if stop {
+        return daemon_stop(&paths);
+    }
+    let (_, hello, started) = daemon_client::connect_or_start(&paths)?;
+    if started {
+        println!("daemon pokrenut (pid {})", hello.pid);
+    } else {
+        println!("daemon već radi (pid {})", hello.pid);
+    }
+    Ok(())
+}
+
+fn daemon_status(paths: &Paths) -> Result<(), String> {
+    let Some((client, _)) = daemon_client::connect(paths)? else {
+        return Err(match lock_state(paths) {
+            LockState::Held { pid } => format!("daemon{} ne odgovara", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()),
+            LockState::Free => "daemon ne radi".to_owned(),
+        });
+    };
+    let s: DaemonStatus = client.call("status", &json!({})).map_err(|e| e.to_string())?;
+    let uptime = s.uptime_ms / 1000;
+    println!("daemon radi");
+    println!("  pid:        {}", s.pid);
+    println!("  verzija:    {} (protokol {})", s.version, s.protocol);
+    println!("  radi:       {} min {} s", uptime / 60, uptime % 60);
+    println!("  socket:     {}", s.socket);
+    println!("  podaci:     {}", s.home);
+    println!("  veze:       {}", s.connections);
+    Ok(())
+}
+
+fn daemon_stop(paths: &Paths) -> Result<(), String> {
+    let Some((client, hello)) = daemon_client::connect(paths)? else {
+        if let LockState::Held { pid } = lock_state(paths) {
+            return Err(format!("daemon{} ne odgovara; zaustavi ga ručno", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()));
+        }
+        println!("daemon ne radi");
+        return Ok(());
+    };
+    request(&client, "shutdown", Value::Null)?;
+    drop(client);
+    // Done when it has let go of the lock (after removing its socket).
+    let deadline = Instant::now() + daemon_client::HELLO_TIMEOUT;
+    while lock_state(paths) != LockState::Free {
+        if Instant::now() > deadline {
+            return Err(format!("daemon (pid {}) se nije zaustavio za {} s", hello.pid, daemon_client::HELLO_TIMEOUT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    println!("daemon zaustavljen (pid {})", hello.pid);
     Ok(())
 }

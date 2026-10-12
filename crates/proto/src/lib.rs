@@ -9,6 +9,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod ipc;
+
 /// A value that is not one of an enum's names.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("nepoznata vrednost „{value}“ za {what}; dozvoljene vrednosti: {}", .allowed.join(", "))]
@@ -192,6 +194,24 @@ named_enum! {
     }
 }
 
+/// What an agent reports while it works (parsed from `claude` / `codex` output, or from the
+/// Orkestar MCP hub). Times are unix milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentEvent {
+    SessionStarted { session_id: String },
+    Text { text: String },
+    ToolCall { name: String, input: serde_json::Value },
+    ToolResult { name: Option<String>, ok: bool, summary: String },
+    Screenshot { app: CraftApp, path: String },
+    FileWritten { path: String },
+    Usage { input_tokens: Option<u64>, output_tokens: Option<u64>, turns: Option<u32> },
+    LimitReached { resets_at_ms: Option<i64>, raw: String },
+    ApprovalNeeded { request_id: String, app: CraftApp, action: String },
+    Error { message: String },
+    Done { ok: bool, final_text: Option<String> },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +239,14 @@ mod tests {
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);
         round_trips(ApprovalDecision::ALL, &["approved", "denied", "always", "timed_out"]);
+    }
+
+    #[test]
+    fn agent_events_are_tagged_by_type() {
+        let e = AgentEvent::Screenshot { app: CraftApp::PhotoCraft, path: "/tmp/a.png".into() };
+        assert_eq!(serde_json::to_string(&e).unwrap(), r#"{"type":"screenshot","app":"photocraft","path":"/tmp/a.png"}"#);
+        let done: AgentEvent = serde_json::from_str(r#"{"type":"done","ok":true,"final_text":null}"#).unwrap();
+        assert_eq!(done, AgentEvent::Done { ok: true, final_text: None });
     }
 
     #[test]

@@ -16,6 +16,10 @@ workspace = true
 [dependencies]
 clap = { workspace = true }
 orkestar-core = { workspace = true }
+orkestar-daemon = { workspace = true }
+orkestar-ipc = { workspace = true }
+orkestar-proto = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

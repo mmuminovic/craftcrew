@@ -1,0 +1,139 @@
+//! A connection to the daemon: synchronous requests from any thread, pushes on a channel.
+
+use std::collections::HashMap;
+use std::io::BufReader;
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use orkestar_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::{IpcError, check_socket_path, frame};
+
+/// How long a request waits for its response by default.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct Shared {
+    /// Requests waiting for a response, by id. Cleared when the connection ends.
+    pending: Mutex<Option<HashMap<u64, Sender<Response>>>>,
+    pushes: Mutex<Option<Sender<Push>>>,
+}
+
+pub struct Client {
+    stream: UnixStream,
+    writer: Mutex<UnixStream>,
+    shared: Arc<Shared>,
+    next_id: AtomicU64,
+    timeout: Duration,
+}
+
+impl Client {
+    /// Connect to the daemon's socket. Requests can then be sent from several threads at once.
+    pub fn connect(path: &Path) -> Result<Self, IpcError> {
+        check_socket_path(path)?;
+        let stream = UnixStream::connect(path).map_err(|source| IpcError::Connect { path: path.to_owned(), source })?;
+        let shared = Arc::new(Shared { pending: Mutex::new(Some(HashMap::new())), pushes: Mutex::new(None) });
+        let reader = BufReader::new(stream.try_clone()?);
+        let reader_shared = Arc::clone(&shared);
+        std::thread::spawn(move || read_loop(reader, &reader_shared));
+        Ok(Self { writer: Mutex::new(stream.try_clone()?), stream, shared, next_id: AtomicU64::new(1), timeout: DEFAULT_TIMEOUT })
+    }
+
+    /// How long requests wait for a response.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Send a request and wait for its result.
+    pub fn request(&self, method: &str, params: Value) -> Result<Value, IpcError> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel();
+        match self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            Some(pending) => pending.insert(id, tx),
+            None => return Err(IpcError::Closed),
+        };
+        let request = Request { id, method: method.to_owned(), params };
+        let sent = frame::write_message(&mut *self.writer.lock().unwrap_or_else(PoisonError::into_inner), &request);
+        if let Err(e) = sent {
+            self.forget(id);
+            return Err(e);
+        }
+        match rx.recv_timeout(self.timeout) {
+            Ok(response) => response.into_result().map_err(IpcError::Remote),
+            Err(RecvTimeoutError::Timeout) => {
+                self.forget(id);
+                Err(IpcError::Timeout(self.timeout.as_secs()))
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(IpcError::Closed),
+        }
+    }
+
+    /// `request` with typed params and result.
+    pub fn call<P: Serialize, R: DeserializeOwned>(&self, method: &str, params: &P) -> Result<R, IpcError> {
+        Ok(serde_json::from_value(self.request(method, serde_json::to_value(params)?)?)?)
+    }
+
+    /// Introduce this client; fails if the daemon speaks another protocol version.
+    pub fn hello(&self, client: &str) -> Result<HelloReply, IpcError> {
+        let reply: HelloReply = self.call(HELLO, &Hello { protocol: PROTOCOL_VERSION, client: client.to_owned() })?;
+        if reply.protocol != PROTOCOL_VERSION {
+            return Err(IpcError::Protocol { daemon: reply.protocol, client: PROTOCOL_VERSION });
+        }
+        Ok(reply)
+    }
+
+    /// Receive the daemon's pushes from now on.
+    pub fn subscribe(&self) -> Result<Receiver<Push>, IpcError> {
+        let (tx, rx) = mpsc::channel();
+        *self.shared.pushes.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        self.request(SUBSCRIBE, Value::Null)?;
+        Ok(rx)
+    }
+
+    fn forget(&self, id: u64) {
+        if let Some(pending) = self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            pending.remove(&id);
+        }
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+/// Route each line to its waiting request or to the push channel, until the connection ends.
+fn read_loop(mut reader: BufReader<UnixStream>, shared: &Shared) {
+    loop {
+        match frame::read_message::<_, ServerMessage>(&mut reader) {
+            Ok(Some(ServerMessage::Response(response))) => {
+                let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(|p| p.remove(&response.id));
+                if let Some(tx) = waiting {
+                    let _ = tx.send(response);
+                }
+            }
+            Ok(Some(ServerMessage::Push { push })) => {
+                let mut pushes = shared.pushes.lock().unwrap_or_else(PoisonError::into_inner);
+                if pushes.as_ref().is_some_and(|tx| tx.send(push).is_err()) {
+                    *pushes = None;
+                }
+            }
+            // A line we do not understand is skipped; the connection is still usable.
+            Err(IpcError::Json(_)) => {}
+            Ok(None) | Err(_) => break,
+        }
+    }
+    // Dropping the senders wakes every waiting request with `Closed`.
+    shared.pending.lock().unwrap_or_else(PoisonError::into_inner).take();
+    shared.pushes.lock().unwrap_or_else(PoisonError::into_inner).take();
+}

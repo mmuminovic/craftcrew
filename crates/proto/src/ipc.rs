@@ -1,0 +1,228 @@
+//! Messages between `ork daemon` and its clients (`ork`, the desktop app, `ork mcp`) over the
+//! Unix socket `~/.orkestar/ork.sock`: one JSON object per line, no HTTP, no tokens.
+//!
+//! ```text
+//! client → daemon   {"id": 1, "method": "hello", "params": {"protocol": 1, "client": "ork 0.1.0"}}
+//! daemon → client   {"id": 1, "result": {"protocol": 1, "version": "0.1.0", "pid": 4242}}
+//! daemon → client   {"id": 2, "error": {"message": "nepoznata metoda „x“"}}
+//! daemon → client   {"push": {"type": "task", "id": "abc123", …}}   (after `subscribe`)
+//! ```
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
+
+/// Bumped when a message changes incompatibly; `hello` refuses a different one.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The first request on a connection.
+pub const HELLO: &str = "hello";
+/// Asks the daemon to send [`Push`] messages on this connection from now on.
+pub const SUBSCRIBE: &str = "subscribe";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub id: u64,
+    pub method: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub params: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorBody {
+    pub message: String,
+}
+
+/// The answer to the request with the same `id`: `result` or `error`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ErrorBody>,
+}
+
+impl Response {
+    pub fn ok(id: u64, result: Value) -> Self {
+        Self { id, result: Some(result), error: None }
+    }
+
+    pub fn err(id: u64, message: impl Into<String>) -> Self {
+        Self { id, result: None, error: Some(ErrorBody { message: message.into() }) }
+    }
+
+    /// `result` (`null` when absent), or the error message.
+    pub fn into_result(self) -> Result<Value, String> {
+        match self.error {
+            Some(e) => Err(e.message),
+            None => Ok(self.result.unwrap_or(Value::Null)),
+        }
+    }
+}
+
+/// What the daemon sends without being asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Push {
+    /// Something an agent reported for a task.
+    Event { task_id: String, event: AgentEvent },
+    /// A task was added or changed.
+    Task(TaskSummary),
+    /// An app was found, started, connected or lost.
+    App(AppStatus),
+    /// A risky action waits for the user.
+    Approval(ApprovalRequest),
+}
+
+/// One line from the daemon: a response or a push.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ServerMessage {
+    Push { push: Push },
+    Response(Response),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskSummary {
+    pub id: String,
+    pub kind: TaskKind,
+    pub state: TaskState,
+    pub apps: Vec<CraftApp>,
+    pub agent: Option<AgentKind>,
+    pub permission: PermissionMode,
+    /// The start of the prompt.
+    pub title: String,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppStatus {
+    pub app: CraftApp,
+    pub installed: bool,
+    pub version: Option<String>,
+    pub running: bool,
+    pub control_port: Option<u16>,
+    /// The daemon holds a working control-channel connection.
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalRequest {
+    pub id: i64,
+    pub task_id: String,
+    pub app: CraftApp,
+    pub action: String,
+    pub params: Value,
+    pub reason: Option<String>,
+    pub created_at: i64,
+}
+
+/// `hello` params.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub protocol: u32,
+    /// Who is asking, e.g. `ork 0.1.0`.
+    pub client: String,
+}
+
+/// `hello` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloReply {
+    pub protocol: u32,
+    /// The daemon's version.
+    pub version: String,
+    pub pid: u32,
+}
+
+/// `status` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonStatus {
+    pub pid: u32,
+    pub version: String,
+    pub protocol: u32,
+    pub started_at: i64,
+    pub uptime_ms: i64,
+    pub socket: String,
+    pub home: String,
+    pub workspace: String,
+    /// Open client connections, this one included.
+    pub connections: usize,
+    pub subscribers: usize,
+    /// Methods the daemon answers.
+    pub methods: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn wire_format() {
+        let req = Request { id: 1, method: HELLO.into(), params: json!({"protocol": 1, "client": "ork"}) };
+        assert_eq!(serde_json::to_value(&req).unwrap(), json!({"id": 1, "method": "hello", "params": {"protocol": 1, "client": "ork"}}));
+        let bare: Request = serde_json::from_str(r#"{"id": 2, "method": "status"}"#).unwrap();
+        assert_eq!(bare.params, Value::Null);
+
+        assert_eq!(serde_json::to_string(&Response::ok(1, json!({"a": 1}))).unwrap(), r#"{"id":1,"result":{"a":1}}"#);
+        assert_eq!(serde_json::to_string(&Response::err(2, "ne")).unwrap(), r#"{"id":2,"error":{"message":"ne"}}"#);
+        assert_eq!(Response::ok(3, Value::Null).into_result(), Ok(Value::Null));
+        assert_eq!(Response::err(3, "x").into_result(), Err("x".to_owned()));
+    }
+
+    #[test]
+    fn pushes_and_responses_are_told_apart() {
+        let push = ServerMessage::Push { push: Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "Zdravo".into() } } };
+        let line = serde_json::to_string(&push).unwrap();
+        assert_eq!(line, r#"{"push":{"type":"event","task_id":"abc123","event":{"type":"text","text":"Zdravo"}}}"#);
+        assert_eq!(serde_json::from_str::<ServerMessage>(&line).unwrap(), push);
+
+        let response: ServerMessage = serde_json::from_str(r#"{"id":7,"result":null}"#).unwrap();
+        assert!(matches!(response, ServerMessage::Response(Response { id: 7, .. })));
+    }
+
+    #[test]
+    fn every_push_round_trips() {
+        let pushes = [
+            Push::Task(TaskSummary {
+                id: "abc123".into(),
+                kind: TaskKind::Agent,
+                state: TaskState::Running,
+                apps: vec![CraftApp::VectorCraft],
+                agent: Some(AgentKind::Claude),
+                permission: PermissionMode::Dangerous,
+                title: "Nacrtaj logo".into(),
+                created_at: 1,
+                started_at: Some(2),
+                finished_at: None,
+            }),
+            Push::App(AppStatus {
+                app: CraftApp::PhotoCraft,
+                installed: true,
+                version: Some("0.7.0".into()),
+                running: true,
+                control_port: Some(7878),
+                connected: false,
+            }),
+            Push::Approval(ApprovalRequest {
+                id: 4,
+                task_id: "abc123".into(),
+                app: CraftApp::PhotoCraft,
+                action: "app.quit".into(),
+                params: json!({}),
+                reason: Some("gašenje".into()),
+                created_at: 3,
+            }),
+        ];
+        for push in pushes {
+            let msg = ServerMessage::Push { push };
+            let back: ServerMessage = serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
+            assert_eq!(back, msg);
+        }
+    }
+}

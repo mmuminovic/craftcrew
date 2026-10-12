@@ -1,52 +1,11 @@
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ork");
-
-/// `ork` with `HOME`, `ORKESTAR_HOME` and `ORKESTAR_WORKSPACE` in a temporary folder: never
-/// the user's real `~/.orkestar` or `~/Orkestar`.
-struct Sandbox {
-    tmp: tempfile::TempDir,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        Self { tmp: tempfile::tempdir().unwrap() }
-    }
-
-    fn home(&self) -> PathBuf {
-        self.tmp.path().join("orkestar-home")
-    }
-
-    fn workspace(&self) -> PathBuf {
-        self.tmp.path().join("radni-prostor")
-    }
-
-    fn config(&self) -> String {
-        fs::read_to_string(self.home().join("config.toml")).unwrap()
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(BIN);
-        cmd.args(args).env("HOME", self.tmp.path()).env("ORKESTAR_HOME", self.home()).env("ORKESTAR_WORKSPACE", self.workspace());
-        cmd
-    }
-
-    fn ork(&self, args: &[&str]) -> Output {
-        self.command(args).output().unwrap()
-    }
-
-    /// Runs `ork`, which must succeed; returns stdout.
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.ork(args);
-        assert!(out.status.success(), "ork {args:?}: {out:?}");
-        String::from_utf8(out.stdout).unwrap()
-    }
-}
+use common::Sandbox;
 
 #[test]
 fn first_call_creates_commented_config_and_workspace() {
@@ -81,6 +40,8 @@ fn without_overrides_home_folders_are_used() {
     assert!(config.is_file());
     assert!(s.tmp.path().join("Orkestar").join("zadaci").is_dir());
     assert!(s.tmp.path().join("Orkestar").join("razmena").is_dir());
+    // This daemon lives in `$HOME/.orkestar`, not in the sandbox's ORKESTAR_HOME.
+    s.command(&["daemon", "--stop"]).env_remove("ORKESTAR_HOME").env_remove("ORKESTAR_WORKSPACE").output().unwrap();
 }
 
 #[test]

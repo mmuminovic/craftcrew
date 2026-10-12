@@ -1,0 +1,227 @@
+//! `orkestar-daemon` (L4): `ork daemon`, the one background process that holds the connections
+//! to the apps, the task queue and the history. Clients (`ork`, the desktop app, `ork mcp`) talk
+//! to it over `~/.orkestar/ork.sock` (0600) with [`orkestar_ipc`].
+//!
+//! - One daemon per `~/.orkestar`: it holds an exclusive lock on `ork.lock` (with its pid) for
+//!   as long as it runs, so a second one refuses to start and a leftover socket is known to be
+//!   stale and is removed.
+//! - Methods live in a [`Registry`]; later tasks add theirs.
+//! - The log is `~/.orkestar/logs/daemon.log` ([`init_logging`]).
+
+mod methods;
+
+use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
+use std::io::{IsTerminal, Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use orkestar_core::db::now_ms;
+use orkestar_core::paths::{Dir, Paths, PathsError};
+use orkestar_ipc::{Ctx, Handler, IpcError, Server, ServerHandle};
+use rustix::fs::FlockOperation;
+use serde_json::Value;
+
+pub use methods::builtin;
+
+/// The daemon's version (the workspace version).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// How often the daemon checks that its socket is still there.
+const WATCHDOG_INTERVAL: Duration = Duration::from_secs(1);
+
+#[derive(Debug, thiserror::Error)]
+pub enum DaemonError {
+    #[error(transparent)]
+    Paths(#[from] PathsError),
+    #[error(transparent)]
+    Ipc(#[from] IpcError),
+    #[error("daemon već radi{}", .pid.map(|p| format!(" (pid {p})")).unwrap_or_default())]
+    AlreadyRunning { pid: Option<u32> },
+    #[error("{path}: {source}")]
+    Io { path: PathBuf, source: std::io::Error },
+}
+
+/// `~/.orkestar/ork.lock`: held by the running daemon, holds its pid.
+pub fn lock_file(paths: &Paths) -> PathBuf {
+    paths.home().join("ork.lock")
+}
+
+/// `~/.orkestar/logs/daemon.log`.
+pub fn log_file(paths: &Paths) -> PathBuf {
+    paths.dir(Dir::Logs).join("daemon.log")
+}
+
+/// Whether a daemon holds the lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockState {
+    Free,
+    Held { pid: Option<u32> },
+}
+
+/// Is a daemon running for `paths` (whether or not it answers)?
+pub fn lock_state(paths: &Paths) -> LockState {
+    let path = lock_file(paths);
+    let Ok(file) = File::open(&path) else { return LockState::Free };
+    // A shared lock is refused while the daemon holds its exclusive one; it is released when
+    // `file` is dropped.
+    match rustix::fs::flock(&file, FlockOperation::NonBlockingLockShared) {
+        Ok(()) => LockState::Free,
+        Err(_) => LockState::Held { pid: read_pid(&path) },
+    }
+}
+
+fn read_pid(path: &Path) -> Option<u32> {
+    let mut text = String::new();
+    File::open(path).ok()?.read_to_string(&mut text).ok()?;
+    text.trim().parse().ok()
+}
+
+/// Take the lock and write our pid into it; the lock goes with the process.
+fn acquire_lock(path: &Path) -> Result<File, DaemonError> {
+    let io = |source| DaemonError::Io { path: path.to_owned(), source };
+    let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path).map_err(io)?;
+    if rustix::fs::flock(&file, FlockOperation::NonBlockingLockExclusive).is_err() {
+        return Err(DaemonError::AlreadyRunning { pid: read_pid(path) });
+    }
+    file.set_len(0).map_err(io)?;
+    writeln!(file, "{}", std::process::id()).map_err(io)?;
+    Ok(file)
+}
+
+/// What every method can use.
+pub struct Daemon {
+    pub paths: Paths,
+    pub started_at: i64,
+    pub server: ServerHandle,
+    /// Serializes read-modify-write of `config.toml` between clients.
+    pub config_lock: Mutex<()>,
+    methods: Vec<String>,
+}
+
+impl Daemon {
+    /// The methods the daemon answers, sorted.
+    pub fn methods(&self) -> &[String] {
+        &self.methods
+    }
+}
+
+/// A method: params in, result or error message out.
+pub type Method = Box<dyn Fn(&Daemon, &mut Ctx, Value) -> Result<Value, String> + Send + Sync>;
+
+/// The daemon's methods by name.
+#[derive(Default)]
+pub struct Registry {
+    methods: BTreeMap<&'static str, Method>,
+}
+
+impl Registry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add (or replace) `name`.
+    pub fn add(&mut self, name: &'static str, method: impl Fn(&Daemon, &mut Ctx, Value) -> Result<Value, String> + Send + Sync + 'static) {
+        self.methods.insert(name, Box::new(method));
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.methods.keys().map(|n| (*n).to_owned()).collect()
+    }
+}
+
+struct Service {
+    daemon: Daemon,
+    registry: Registry,
+}
+
+impl Handler for Service {
+    fn handle(&self, ctx: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        let Some(m) = self.registry.methods.get(method) else {
+            return Err(format!("nepoznata metoda „{method}“"));
+        };
+        let result = m(&self.daemon, ctx, params);
+        if let Err(e) = &result {
+            log::debug!("{method}: {e}");
+        }
+        result
+    }
+}
+
+/// Run the daemon for `paths` with `registry` until a client asks it to stop (`shutdown`) or its
+/// socket disappears. Refuses to start while another daemon runs for the same `~/.orkestar`.
+pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
+    paths.ensure_home()?;
+    paths.ensure(Dir::Logs)?;
+    let _lock = acquire_lock(&lock_file(&paths))?;
+
+    let socket = paths.socket();
+    if std::fs::symlink_metadata(&socket).is_ok() {
+        // We hold the lock, so no daemon is behind it.
+        log::info!("uklanjam zastareli socket {}", socket.display());
+        std::fs::remove_file(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?;
+    }
+    let server = Server::bind(&socket)?;
+    let inode = std::fs::metadata(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?.ino();
+    spawn_watchdog(socket.clone(), inode, server.handle());
+
+    let daemon = Daemon { paths, started_at: now_ms(), server: server.handle(), config_lock: Mutex::new(()), methods: registry.names() };
+    log::info!("daemon pokrenut: pid {}, verzija {VERSION}, socket {}", std::process::id(), socket.display());
+    server.run(Service { daemon, registry })?;
+
+    if std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
+        let _ = std::fs::remove_file(&socket);
+    }
+    log::info!("daemon zaustavljen");
+    Ok(())
+}
+
+/// Stop the daemon when its socket is removed or replaced (e.g. `~/.orkestar` was deleted):
+/// nobody can reach it any more.
+fn spawn_watchdog(socket: PathBuf, inode: u64, server: ServerHandle) {
+    std::thread::spawn(move || {
+        while !server.is_stopping() {
+            std::thread::sleep(WATCHDOG_INTERVAL);
+            if !std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
+                log::warn!("socket {} više ne postoji; daemon se gasi", socket.display());
+                server.stop();
+            }
+        }
+    });
+}
+
+/// Log to `~/.orkestar/logs/daemon.log`, and to stderr too when it is a terminal
+/// (`ork daemon --foreground` by hand). The level comes from `ORK_LOG` (default `info`).
+pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
+    paths.ensure(Dir::Logs)?;
+    let path = log_file(paths);
+    let file = OpenOptions::new().create(true).append(true).open(&path).map_err(|source| DaemonError::Io { path: path.clone(), source })?;
+    let tee = Tee { file, stderr: std::io::stderr().is_terminal() };
+    // Already set up in this process (tests): keep the first logger.
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or("ORK_LOG", "info"))
+        .target(env_logger::Target::Pipe(Box::new(tee)))
+        .format_timestamp_millis()
+        .try_init();
+    Ok(path)
+}
+
+struct Tee {
+    file: File,
+    stderr: bool,
+}
+
+impl Write for Tee {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.stderr {
+            let _ = std::io::stderr().write_all(buf);
+        }
+        self.file.write_all(buf)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}

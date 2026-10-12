@@ -4,7 +4,7 @@ id: 094a11ae-3b15-4028-b02f-75069775a10b
 slug: daemon-i-lokalni-protokol
 title: Daemon i lokalni protokol
 order: 3
-status: pending
+status: done
 plan: 01-faza-1-temelj-i-aplikacije-cli
 ---
 

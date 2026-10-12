@@ -1,0 +1,24 @@
+[package]
+name = "orkestar-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "ork daemon: holds the connections to the apps, the task queue and the history"
+
+[lints]
+workspace = true
+
+[dependencies]
+orkestar-core = { workspace = true }
+orkestar-ipc = { workspace = true }
+orkestar-proto = { workspace = true }
+env_logger = { workspace = true }
+log = { workspace = true }
+rustix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

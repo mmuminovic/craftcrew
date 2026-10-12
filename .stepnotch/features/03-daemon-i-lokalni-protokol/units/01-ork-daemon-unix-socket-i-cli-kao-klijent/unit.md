@@ -4,10 +4,10 @@ id: 3faa6c51-88f7-4d6b-84cc-56878b5fc1cd
 slug: ork-daemon-unix-socket-i-cli-kao-klijent
 title: 'ork daemon, Unix socket i CLI kao klijent'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 187370cf4413c7959996514630bfbaaaf8335d95
+git_base: 187370cf4413c7959996514630bfbaaaf8335d95
 acceptance:
   - >-
     `orkestar-proto` definiše zahteve, odgovore i push poruke; `orkestar-ipc`
