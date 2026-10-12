@@ -15,3 +15,7 @@ workspace = true
 
 [dependencies]
 clap = { workspace = true }
+orkestar-core = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

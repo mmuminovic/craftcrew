@@ -3,3 +3,6 @@
 //! Configuration (`~/.orkestar/config.toml`), the workspace (`~/Orkestar/`), SQLite storage,
 //! the task runner and queue, the permission policy for app commands, the Orkestar MCP hub,
 //! file transfers between apps and the audit log.
+
+pub mod config;
+pub mod paths;

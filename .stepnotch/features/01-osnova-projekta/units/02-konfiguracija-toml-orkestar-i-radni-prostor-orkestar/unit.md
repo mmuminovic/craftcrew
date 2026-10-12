@@ -4,10 +4,10 @@ id: 69e5bf99-2deb-4695-8417-cc23b900f78f
 slug: konfiguracija-toml-orkestar-i-radni-prostor-orkestar
 title: 'Konfiguracija (TOML), ~/.orkestar i radni prostor ~/Orkestar'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5359d0a7e569471cb51f05f98ad540a50c7beb25
+git_base: 5359d0a7e569471cb51f05f98ad540a50c7beb25
 acceptance:
   - >-
     Bez postojećeg `config.toml` prvi poziv pravi fajl sa podrazumevanim

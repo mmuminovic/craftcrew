@@ -8,3 +8,10 @@ description = "Orkestar shared types: agents, permission modes, task states, eve
 
 [lints]
 workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

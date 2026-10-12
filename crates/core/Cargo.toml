@@ -8,3 +8,14 @@ description = "Orkestar core: configuration, storage, task runner, app permissio
 
 [lints]
 workspace = true
+
+[dependencies]
+orkestar-proto = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+# `preserve_order`: `ork config get <table>` lists settings in file order.
+toml = { workspace = true, features = ["preserve_order"] }
+toml_edit = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
