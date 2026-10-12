@@ -78,6 +78,9 @@ pub struct Profile {
     /// The method `app.quit` asks about a changed document instead of quitting (VectorCraft,
     /// LightCraft, EffectCraft); the others quit at once. `engine.execute app.quit` always asks.
     pub quit_method_asks: bool,
+    /// `"wait": false` on `engine.execute` / `ui.menu.invoke` runs the command as a job:
+    /// `{job, pending: true}` at once, the result in `jobs.list` (PhotoCraft).
+    pub jobs: bool,
 }
 
 impl Profile {
@@ -90,6 +93,7 @@ impl Profile {
             token_by_default: photocraft,
             bad_json_keeps_open: photocraft,
             quit_method_asks: matches!(app, CraftApp::VectorCraft | CraftApp::LightCraft | CraftApp::EffectCraft),
+            jobs: photocraft,
         }
     }
 }

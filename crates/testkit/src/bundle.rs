@@ -43,7 +43,9 @@ pub fn fake_osascript(dir: &Path) -> Result<PathBuf, TestkitError> {
 echo "$*" >> {log}
 bundle=$(printf '%s\n' "$@" | sed -n 's/.*tell application "\([^"]*\)".*/\1/p' | head -1)
 if [ -n "$bundle" ]; then
-  ps -axww -o pid=,command= | grep -F "$bundle/Contents/MacOS/" | grep -v grep | awk '{{print $1}}' | xargs kill 2>/dev/null
+  pids=$(ps -axww -o pid=,command= | grep -F "$bundle/Contents/MacOS/" | grep -v grep | awk '{{print $1}}')
+  echo "kill: $pids" >> {log}
+  [ -n "$pids" ] && kill $pids 2>> {log}
 fi
 exit 0
 "#,

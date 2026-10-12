@@ -46,7 +46,8 @@ fn config(dirs: &[PathBuf], tmp: &Path) -> ScanConfig {
         app_dirs: dirs.to_vec(),
         apps: CraftApp::ALL
             .iter()
-            .map(|app| (*app, AppSettings { control_port: Some(orkestar_testkit::unused_port()), ..AppSettings::default() }))
+            .zip(orkestar_testkit::unused_ports(CraftApp::ALL.len()))
+            .map(|(app, port)| (*app, AppSettings { control_port: Some(port), ..AppSettings::default() }))
             .collect(),
         bin_dir: tmp.join("bin"),
         tokens_dir: tmp.join("tokens"),

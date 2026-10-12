@@ -8,19 +8,22 @@
 //! - Methods live in a [`Registry`]; later tasks add theirs.
 //! - The log is `~/.orkestar/logs/daemon.log` ([`init_logging`]).
 
+mod app_calls;
 mod methods;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use orkestar_core::db::{Db, DbError, now_ms};
 use orkestar_core::paths::{Dir, Paths, PathsError};
+use orkestar_craft::control::ControlClient;
 use orkestar_ipc::{Ctx, Handler, IpcError, Server, ServerHandle};
+use orkestar_proto::CraftApp;
 use rustix::fs::FlockOperation;
 use serde_json::Value;
 
@@ -104,6 +107,8 @@ pub struct Daemon {
     pub config_lock: Mutex<()>,
     /// One start/stop/restart at a time.
     pub apps_lock: Mutex<()>,
+    /// One control-channel connection per running app; requests to one app go one at a time.
+    pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
     methods: Vec<String>,
 }
 
@@ -181,6 +186,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         server: server.handle(),
         config_lock: Mutex::new(()),
         apps_lock: Mutex::new(()),
+        clients: Mutex::new(HashMap::new()),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.

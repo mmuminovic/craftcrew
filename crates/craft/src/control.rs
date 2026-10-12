@@ -1,0 +1,397 @@
+//! The control channel client: one connection to one app on `127.0.0.1`, JSON lines
+//! (`docs/APLIKACIJE.md` › Zajednički protokol).
+//!
+//! What is safe to repeat decides everything:
+//! - a request that may have reached the app is never sent again by itself: a broken
+//!   connection or a missing reply is [`ControlError::MaybeApplied`] ("operacija je možda
+//!   izvršena — proveri dokument");
+//! - a connection that could not be made (or `auth` that failed) is
+//!   [`ControlError::NotSent`]: nothing happened in the app;
+//! - [`ControlClient::call_read`], for methods that only read, may try once more on a fresh
+//!   connection.
+//!
+//! A connection the app has closed (PhotoCraft does after 30 s idle) is noticed before sending
+//! and replaced, so it never turns an edit into `MaybeApplied`. Replies whose `id` is not the
+//! request's (late answers to an earlier request) are skipped.
+
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+use orkestar_proto::CraftApp;
+use serde_json::{Map, Value, json};
+
+use crate::catalog::entry;
+
+/// How long a request waits for its reply: below the apps' own 60 s deadline, so this
+/// client's error is the one the caller sees.
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(55);
+/// How long a long job (`"wait": false`) is followed through `jobs.list`.
+pub const JOB_TIMEOUT: Duration = Duration::from_secs(600);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const JOB_POLL: Duration = Duration::from_millis(250);
+/// Reconnect before a call once a connection has been idle this long, for apps that close idle
+/// connections (PhotoCraft after 30 s).
+const IDLE_RECONNECT: Duration = Duration::from_secs(25);
+/// Methods that take `"wait"` where the app runs long commands as jobs.
+const WAIT_METHODS: &[&str] = &["engine.execute", "ui.menu.invoke", "ui.dialog.confirm", "app.save"];
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ControlError {
+    /// Nothing reached the app: safe to try again.
+    #[error("{}: zahtev nije poslat ({reason})", .app.display_name())]
+    NotSent { app: CraftApp, reason: String },
+    /// The request may have been carried out; only the user (or a read) can tell.
+    #[error("{}: {method} — veza je prekinuta pre odgovora ({reason}); operacija je možda izvršena — proveri dokument", .app.display_name())]
+    MaybeApplied { app: CraftApp, method: String, reason: String },
+    /// The app answered with an error.
+    #[error("{}: {method}: {message}", .app.display_name())]
+    AppError { app: CraftApp, method: String, message: String },
+    /// A long job is still running after [`JOB_TIMEOUT`].
+    #[error("{}: posao {job} ({method}) još radi posle {secs} s; prati ga sa `jobs.list`", .app.display_name())]
+    JobTimeout { app: CraftApp, method: String, job: u64, secs: u64 },
+}
+
+impl ControlError {
+    /// A transport failure (not an answer from the app).
+    pub fn is_transport(&self) -> bool {
+        matches!(self, ControlError::NotSent { .. } | ControlError::MaybeApplied { .. })
+    }
+}
+
+struct Conn {
+    reader: BufReader<TcpStream>,
+    writer: TcpStream,
+    last_used: Instant,
+}
+
+/// One app's control channel. Not shared between threads: the daemon keeps one per app behind a
+/// lock, so requests to one app go one at a time, as the app handles them anyway.
+pub struct ControlClient {
+    app: CraftApp,
+    port: u16,
+    /// The app's token; `None` for an app that wants one means Orkestar has none.
+    token: Option<String>,
+    conn: Option<Conn>,
+    next_id: u64,
+    reply_timeout: Duration,
+    job_timeout: Duration,
+}
+
+impl ControlClient {
+    pub fn new(app: CraftApp, port: u16, token: Option<String>) -> Self {
+        Self { app, port, token, conn: None, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
+    }
+
+    pub fn with_reply_timeout(mut self, timeout: Duration) -> Self {
+        self.reply_timeout = timeout;
+        self
+    }
+
+    pub fn with_job_timeout(mut self, timeout: Duration) -> Self {
+        self.job_timeout = timeout;
+        self
+    }
+
+    pub fn app(&self) -> CraftApp {
+        self.app
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Drop the connection; the next call connects again.
+    pub fn disconnect(&mut self) {
+        self.conn = None;
+    }
+
+    /// Send a request that may change something. Never sent twice: after a transport failure
+    /// the result is [`ControlError::MaybeApplied`] (or `NotSent` if nothing left). Where the app
+    /// runs long commands as jobs, sends `"wait": false` and follows the job through `jobs.list`
+    /// instead of waiting past the reply deadline.
+    pub fn call(&mut self, method: &str, params: Value) -> Result<Value, ControlError> {
+        let mut params = params;
+        let as_job = entry(self.app).jobs
+            && WAIT_METHODS.contains(&method)
+            && match &mut params {
+                Value::Object(map) if !map.contains_key("wait") => {
+                    map.insert("wait".into(), Value::Bool(false));
+                    true
+                }
+                Value::Null => {
+                    params = json!({"wait": false});
+                    true
+                }
+                _ => false,
+            };
+        let reply = self.exchange(method, &params)?;
+        match (as_job, reply.get("pending"), reply.get("job").and_then(Value::as_u64)) {
+            (true, Some(Value::Bool(true)), Some(job)) => self.follow_job(method, job),
+            _ => Ok(reply),
+        }
+    }
+
+    /// Send a request that only reads: after a transport failure it is tried once more on a
+    /// fresh connection.
+    pub fn call_read(&mut self, method: &str, params: Value) -> Result<Value, ControlError> {
+        match self.exchange(method, &params) {
+            Err(e) if e.is_transport() => {
+                self.conn = None;
+                self.exchange(method, &params)
+            }
+            other => other,
+        }
+    }
+
+    /// Poll `jobs.list` until `job` is done.
+    fn follow_job(&mut self, method: &str, job: u64) -> Result<Value, ControlError> {
+        let started = Instant::now();
+        while started.elapsed() < self.job_timeout {
+            let list = self.call_read("jobs.list", json!({}))?;
+            let info =
+                list.get("jobs").and_then(Value::as_array).and_then(|jobs| jobs.iter().find(|j| j.get("id").and_then(Value::as_u64) == Some(job)));
+            let state = info.and_then(|j| j.get("state")).and_then(Value::as_str);
+            let result = info.and_then(|j| j.get("result")).cloned().unwrap_or(Value::Null);
+            match state {
+                Some("done") => return Ok(result),
+                Some("failed") => {
+                    let message = result.as_str().map_or_else(|| result.to_string(), str::to_owned);
+                    return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message });
+                }
+                Some("cancelled") => {
+                    return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message: "posao je otkazan".into() });
+                }
+                _ => std::thread::sleep(JOB_POLL),
+            }
+        }
+        Err(ControlError::JobTimeout { app: self.app, method: method.to_owned(), job, secs: self.job_timeout.as_secs() })
+    }
+
+    fn not_sent(&self, reason: impl Into<String>) -> ControlError {
+        ControlError::NotSent { app: self.app, reason: reason.into() }
+    }
+
+    /// A working connection: the current one unless the app closed it (or, for apps that close
+    /// idle connections, it has been idle long enough that it may); else a new, authenticated
+    /// one.
+    fn connection(&mut self) -> Result<&mut Conn, ControlError> {
+        let closes_idle = entry(self.app).closes_idle;
+        if self.conn.as_ref().is_some_and(|c| (closes_idle && c.last_used.elapsed() >= IDLE_RECONNECT) || peer_closed(&c.writer)) {
+            self.conn = None;
+        }
+        if self.conn.is_none() {
+            let conn = self.connect()?;
+            self.conn = Some(conn);
+        }
+        self.conn.as_mut().ok_or_else(|| ControlError::NotSent { app: self.app, reason: "nema veze".into() })
+    }
+
+    fn connect(&self) -> Result<Conn, ControlError> {
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let stream =
+            TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| self.not_sent(format!("nema veze sa 127.0.0.1:{}: {e}", self.port)))?;
+        let setup = |e: std::io::Error| self.not_sent(e.to_string());
+        stream.set_nodelay(true).map_err(setup)?;
+        stream.set_write_timeout(Some(self.reply_timeout)).map_err(setup)?;
+        stream.set_read_timeout(Some(self.reply_timeout)).map_err(setup)?;
+        let mut conn = Conn { reader: BufReader::new(stream.try_clone().map_err(setup)?), writer: stream, last_used: Instant::now() };
+        if entry(self.app).token {
+            let token = self.token.as_deref().ok_or_else(|| self.not_sent("aplikacija traži token, a Orkestar ga nema"))?;
+            let line = format!("{}\n", json!({"id": "auth", "method": "auth", "params": {"token": token}}));
+            conn.writer.write_all(line.as_bytes()).map_err(|e| self.not_sent(format!("auth: {e}")))?;
+            match read_reply(&mut conn.reader, &json!("auth")) {
+                Ok(Reply::Ok(_)) => {}
+                Ok(Reply::Err(message) | Reply::Refused(message)) => return Err(self.not_sent(format!("token odbijen: {message}"))),
+                Err(e) => return Err(self.not_sent(format!("auth: {e}"))),
+            }
+        }
+        Ok(conn)
+    }
+
+    /// One request, one reply.
+    fn exchange(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let line = format!("{}\n", json!({"id": id, "method": method, "params": params}));
+        let app = self.app;
+        let conn = self.connection()?;
+        conn.last_used = Instant::now();
+        let sent = write_counting(&mut conn.writer, line.as_bytes());
+        let outcome = match sent {
+            Err((0, e)) => Err(ControlError::NotSent { app, reason: e.to_string() }),
+            Err((_, e)) => Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: e.to_string() }),
+            Ok(()) => match read_reply(&mut conn.reader, &json!(id)) {
+                Ok(Reply::Ok(result)) => Ok(result),
+                Ok(Reply::Err(message)) => Err(ControlError::AppError { app, method: method.to_owned(), message }),
+                // An error without our id (connection limit, line too long): the request was
+                // not taken.
+                Ok(Reply::Refused(message)) => Err(ControlError::NotSent { app, reason: message }),
+                // A reset, not a regular close: the app closed the connection with our request
+                // still unread (an app that read the whole line closes with FIN). That is also
+                // how a refusal at the connection limit can end when the request crosses it.
+                Err(ReadError::Reset) => Err(ControlError::NotSent { app, reason: ReadError::Reset.to_string() }),
+                Err(ReadError::Timeout) => Err(ControlError::MaybeApplied {
+                    app,
+                    method: method.to_owned(),
+                    reason: format!("nema odgovora za {} s", self.reply_timeout.as_secs()),
+                }),
+                Err(e) => Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: e.to_string() }),
+            },
+        };
+        match &outcome {
+            // A late reply may still come on this connection; it will be skipped by id. Any other
+            // transport failure leaves the connection unusable.
+            Err(ControlError::MaybeApplied { reason, .. }) if reason.starts_with("nema odgovora") => {}
+            Err(e) if e.is_transport() => self.conn = None,
+            _ => {
+                if let Some(c) = self.conn.as_mut() {
+                    c.last_used = Instant::now();
+                }
+            }
+        }
+        outcome
+    }
+}
+
+/// The app has closed the connection (seen without blocking and without consuming data).
+fn peer_closed(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut byte = [0u8; 1];
+    let closed = match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) => e.kind() != ErrorKind::WouldBlock,
+    };
+    stream.set_nonblocking(false).is_err() || closed
+}
+
+/// `write_all` that says how much went out before an error.
+fn write_counting(w: &mut TcpStream, buf: &[u8]) -> Result<(), (usize, std::io::Error)> {
+    let mut written = 0;
+    while written < buf.len() {
+        match w.write(buf.get(written..).unwrap_or_default()) {
+            Ok(0) => return Err((written, std::io::Error::new(ErrorKind::WriteZero, "veza ne prima podatke"))),
+            Ok(n) => written += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err((written, e)),
+        }
+    }
+    w.flush().map_err(|e| (written, e))
+}
+
+enum Reply {
+    Ok(Value),
+    Err(String),
+    /// An error not tied to the request (no `id`).
+    Refused(String),
+}
+
+#[derive(Debug)]
+enum ReadError {
+    Timeout,
+    Closed,
+    Reset,
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReadError::Timeout => write!(f, "nema odgovora"),
+            ReadError::Closed => write!(f, "aplikacija je zatvorila vezu"),
+            ReadError::Reset => write!(f, "aplikacija je prekinula vezu pre nego što je pročitala zahtev"),
+            ReadError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// Read lines until the reply with `id`; others are skipped.
+fn read_reply(reader: &mut BufReader<TcpStream>, id: &Value) -> Result<Reply, ReadError> {
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) => return Err(ReadError::Closed),
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Err(ReadError::Timeout),
+            Err(e) if e.kind() == ErrorKind::ConnectionReset => return Err(ReadError::Reset),
+            Err(e) if matches!(e.kind(), ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe) => return Err(ReadError::Closed),
+            Err(e) => return Err(ReadError::Io(e)),
+        }
+        let Ok(reply) = serde_json::from_str::<Map<String, Value>>(&line) else { continue };
+        let ok = reply.get("ok").and_then(Value::as_bool);
+        let error = || reply.get("error").and_then(Value::as_str).unwrap_or("greška").to_owned();
+        match reply.get("id") {
+            Some(got) if got == id => {
+                return Ok(match ok {
+                    Some(true) => Reply::Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
+                    _ => Reply::Err(error()),
+                });
+            }
+            None | Some(Value::Null) if ok == Some(false) => return Ok(Reply::Refused(error())),
+            _ => {}
+        }
+    }
+}
+
+/// Width and height from a PNG's IHDR chunk.
+pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    if png.get(..8)? != b"\x89PNG\r\n\x1a\n" || png.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes(png.get(16..20)?.try_into().ok()?);
+    let h = u32::from_be_bytes(png.get(20..24)?.try_into().ok()?);
+    Some((w, h))
+}
+
+/// Standard base64 (with or without padding) to bytes; `None` for anything else.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let clean: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    let data = clean.strip_suffix(b"==").or_else(|| clean.strip_suffix(b"=")).unwrap_or(&clean);
+    let mut out = Vec::with_capacity(data.len() * 3 / 4);
+    for chunk in data.chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in chunk.iter().enumerate() {
+            n |= value(*c)? << (18 - 6 * i);
+        }
+        let bytes = n.to_be_bytes();
+        out.extend(bytes.get(1..chunk.len()).unwrap_or_default());
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_round_trip() {
+        for (raw, enc) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("foobar", "Zm9vYmFy")] {
+            assert_eq!(base64_decode(enc).unwrap(), raw.as_bytes(), "{enc}");
+        }
+        assert_eq!(base64_decode("Zm9v\nYmFy").unwrap(), b"foobar");
+        assert_eq!(base64_decode("Zm9v!"), None);
+    }
+
+    #[test]
+    fn errors_say_what_happened() {
+        let e = ControlError::MaybeApplied { app: CraftApp::VectorCraft, method: "engine.execute".into(), reason: "x".into() };
+        assert!(e.to_string().ends_with("operacija je možda izvršena — proveri dokument"), "{e}");
+        let e = ControlError::NotSent { app: CraftApp::PhotoCraft, reason: "y".into() };
+        assert_eq!(e.to_string(), "PhotoCraft: zahtev nije poslat (y)");
+        assert!(e.is_transport());
+        assert!(!ControlError::AppError { app: CraftApp::FilmCraft, method: "m".into(), message: "z".into() }.is_transport());
+    }
+}

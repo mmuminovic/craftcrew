@@ -219,6 +219,42 @@ Orkestar bira način koji korisniku ostavlja mogućnost da sačuva izmene. SIGTE
 - **Trajanje:** promenljive važe za aplikacije pokrenute posle `setenv`, sve do odjave ili restarta računara. Aplikacija koja već radi mora da se ponovo pokrene. Zato daemon pri svakom startu ponovo primenjuje `always_on`.
 - **Opseg:** promenljive vide svi procesi koje u toj sesiji pokreće launchd, ali `<APP>_*` čita samo ta aplikacija.
 
+## Kako Orkestar šalje zahteve
+
+Ovo radi `ork app <app> call|inspect|screenshot` preko daemon-a (`crates/craft/src/control.rs`, `crates/daemon/src/app_calls.rs`).
+
+- **Veza:**
+  - daemon drži jednu vezu po aplikaciji, a zahtevi jednoj aplikaciji idu jedan po jedan;
+  - pre slanja proverava, bez čekanja, da li je aplikacija zatvorila vezu;
+  - PhotoCraft-ovu vezu koja miruje 25 s zamenjuje novom, jer je PhotoCraft zatvara posle 30 s (§ Ograničenja veze);
+  - na svakoj novoj PhotoCraft vezi prvi zahtev je `auth`.
+- **Rok za odgovor:** 55 s, pre isteka aplikacijinih 60 s.
+- **Greške u prenosu** (§ Rizične radnje, tačka 6):
+  - **„zahtev nije poslat“** znači da zahtev nije stigao do aplikacije:
+    - nema veze;
+    - aplikacija je odbila vezu (`too many control connections`) ili token;
+    - aplikacija je prekinula vezu resetom pre ikakvog odgovora. Aplikacija koja je pročitala celu liniju zatvara vezu uredno, pa reset znači da zahtev nije pročitan.
+    - Napomena za limit veza: aplikacija upiše liniju greške i zatvori vezu ne čitajući zahtev (`vectorcraft/apps/vectorcraft/src/control_server.rs:43-47`). Ako je zahtev već poslat, macOS odgovara resetom, koji često obriše i tu liniju.
+    - Takav zahtev daemon ponovi jednom na novoj vezi, sa portom iz trenutnog stanja aplikacije (možda je ponovo pokrenuta na drugom portu).
+  - **„operacija je možda izvršena — proveri dokument“**: veza je pukla posle slanja ili odgovor nije stigao za 55 s. Izmena se tada nikad ne šalje ponovo. Metoda za čitanje (`ui.inspect`, snimak, `call --read`) dobija još jedan pokušaj.
+  - Odgovor koji stigne kasnije prepoznaje se po `id` i preskače.
+- **Dugi poslovi:**
+  - PhotoCraft za `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm` i `app.save` dobija `"wait": false`, osim ako pozivalac sam zada `wait`;
+  - posao se prati kroz `jobs.list` najviše 10 min;
+  - ostale aplikacije nemaju API za poslove.
+- **Snimak (`ork app <app> screenshot [--out FAJL] [--focus]`):**
+  - aplikacija piše PNG u `~/Orkestar/snimci/<app>-<GGGGMMDD-ččmmss>.png` (UTC), što je pod write korenom; uz `--out` fajl se zatim premešta;
+  - VectorCraft, PhotoCraft i DesignCraft dobijaju `"focus": false`, pa prozor ne izlazi ispred korisnikovog rada;
+  - `--focus` šalje `"focus": true`; ostalim aplikacijama pre snimka šalje `ui.focus`;
+  - ako aplikacija odbije putanju (npr. drugi write koren u config-u), snimak se traži kao base64 (za VectorCraft uz `data: true`);
+  - pokriven ili minimizovan prozor ne daje snimak (tačka 8).
+  - **Provereno 2026-10-12** (`docs/SMOKE.md`): dok je ispred bila igra preko celog ekrana, VectorCraft nije dao snimak ni uz `focus: true` ni posle `tell application … to activate`. `ui.render` je i tada napravio PNG.
+- **Zapis:**
+  - svaki poziv je zadatak `app_command`, ili deo zadatka zadatog kao `task_id`;
+  - poziv beleži događaje `tool_call` i `tool_result`, a uspešan snimak i `screenshot`;
+  - daemon događaje šalje i pretplatnicima;
+  - aplikacija bez kanala odbija se pre toga, bez zapisa.
+
 ## VectorCraft
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), verzija `0.9.0` (`vectorcraft/Cargo.toml:6-7`). Instaliran je `/Applications/VectorCraft.app` 0.9.0, ista verzija kao HEAD.

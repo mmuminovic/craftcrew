@@ -8,6 +8,9 @@
 //! ork apps stop <APP> [--force]
 //! ork apps restart <APP> [--yes] [--force]
 //! ork apps always-on <APP> [--off]
+//! ork app <APP> call <METHOD> [JSON]
+//! ork app <APP> inspect
+//! ork app <APP> screenshot [--out <FILE>] [--focus]
 //! ork config path
 //! ork config get <KLJUČ>
 //! ork config set <KLJUČ> <VREDNOST>
@@ -15,6 +18,23 @@
 //!
 //! Every command except `ork daemon --foreground` is a client of `ork daemon`, which holds the
 //! connections to the apps; it is started in the background when it is not running.
+
+/// `println!` that does not panic when stdout is closed (`ork app … inspect | head`): what no
+/// one reads is dropped.
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
+/// `print!` without the panic, as [`outln!`].
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stdout(), $($arg)*);
+    }};
+}
 
 mod daemon_client;
 
@@ -112,6 +132,32 @@ enum Command {
         #[command(subcommand)]
         action: Option<AppsCommand>,
     },
+    /// Zahtevi aplikaciji koja radi sa kontrolnim kanalom
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork app <APLIKACIJA> <KOMANDA>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Komande",
+        subcommand_value_name = "KOMANDA",
+        next_help_heading = "Opcije",
+        after_help = "Aplikacija mora da radi sa kanalom (`ork apps start <APLIKACIJA>`).\n\
+                      Izmena se posle greške u prenosu ne šalje ponovo: proveri dokument pa odluči.\n\n\
+                      Primeri:\n  ork app vectorcraft inspect\n  ork app vectorcraft screenshot --out snimak.png\n  \
+                      ork app vectorcraft call engine.execute '{\"command\":\"file.new\",\"params\":{}}'"
+    )]
+    App {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft ili filmcraft
+        #[arg(value_name = "APLIKACIJA", help_heading = "Argumenti")]
+        app: String,
+
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: AppCommand,
+    },
     /// Podešavanja (~/.orkestar/config.toml)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -203,6 +249,52 @@ enum AppsCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum AppCommand {
+    /// Pošalji metodu kontrolnog kanala (npr. engine.execute, ui.inspect, document.list)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork app <APLIKACIJA> call <METODA> [JSON] [--read]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Call {
+        /// Metoda, npr. engine.execute
+        #[arg(value_name = "METODA", help_heading = "Argumenti")]
+        method: String,
+        /// Parametri kao JSON objekat (podrazumevano {})
+        #[arg(value_name = "JSON", help_heading = "Argumenti", allow_hyphen_values = true)]
+        params: Option<String>,
+        /// Metoda samo čita: posle greške u prenosu pokušaj još jednom
+        #[arg(long)]
+        read: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Stanje interfejsa aplikacije (ui.inspect)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork app <APLIKACIJA> inspect", disable_help_flag = true, next_help_heading = "Opcije")]
+    Inspect {
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Snimak prozora aplikacije kao PNG (podrazumevano u ~/Orkestar/snimci)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork app <APLIKACIJA> screenshot [--out <FAJL>] [--focus]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Prozor se ne podiže i ne uzima fokus, pa pokriven ili minimizovan prozor ne daje snimak; tada pomaže --focus."
+    )]
+    Screenshot {
+        /// Gde da sačuva PNG
+        #[arg(long, value_name = "FAJL")]
+        out: Option<std::path::PathBuf>,
+        /// Podigni prozor ispred ostalih pre snimanja (uzima fokus)
+        #[arg(long)]
+        focus: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum ConfigCommand {
     /// Putanja do config.toml (pravi ga sa podrazumevanim vrednostima ako ne postoji)
     #[command(help_template = HELP_TEMPLATE, override_usage = "ork config path", disable_help_flag = true, next_help_heading = "Opcije")]
@@ -252,6 +344,7 @@ fn main() -> ExitCode {
         Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
         Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
         Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
+        Some(Command::App { app, action, .. }) => cmd_app(&app, action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `ork` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("ne mogu da ispišem pomoć: {e}")),
@@ -280,12 +373,12 @@ fn cmd_apps(json: bool) -> Result<(), String> {
     let client = daemon()?;
     let value = request(&client, "apps.list", Value::Null)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
         return Ok(());
     }
     let apps: Vec<AppStatus> = serde_json::from_value(value).map_err(|e| format!("neočekivan odgovor daemon-a: {e}"))?;
     for s in &apps {
-        print!("{}", describe_app(s));
+        out!("{}", describe_app(s));
     }
     Ok(())
 }
@@ -300,21 +393,21 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
             let app = parse_app(&app)?;
             let value = request(&daemon()?, "apps.status", json!({"app": app}))?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+                outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
             } else {
                 let s: AppStatus = serde_json::from_value(value).map_err(|e| e.to_string())?;
-                print!("{}", describe_status(&s));
+                out!("{}", describe_status(&s));
             }
         }
         AppsCommand::Start { app, .. } => {
             let app = parse_app(&app)?;
             let started: AppStarted = call(&daemon()?, "apps.start", json!({"app": app}))?;
-            print!("{}", describe_started(&started, false));
+            out!("{}", describe_started(&started, false));
         }
         AppsCommand::Stop { app, force, .. } => {
             let app = parse_app(&app)?;
             let stopped: AppStopped = call(&daemon()?, "apps.stop", json!({"app": app, "force": force}))?;
-            println!("{}", describe_stopped(&stopped));
+            outln!("{}", describe_stopped(&stopped));
         }
         AppsCommand::Restart { app, yes, force, .. } => {
             let app = parse_app(&app)?;
@@ -338,26 +431,68 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
                 return Err("otkazano".into());
             }
             let started: AppStarted = call(&client, "apps.restart", json!({"app": app, "confirmed": true, "force": force}))?;
-            print!("{}", describe_started(&started, true));
+            out!("{}", describe_started(&started, true));
         }
         AppsCommand::AlwaysOn { app, off, .. } => {
             let app = parse_app(&app)?;
             let result: AlwaysOn = call(&daemon()?, "apps.always_on", json!({"app": app, "on": !off}))?;
             let name = app.display_name();
             if result.on {
-                println!(
+                outln!(
                     "{name}: kanal se uključuje i kad se aplikacija otvori iz Dock-a ili Finder-a (port {}).",
                     result.port.map_or_else(|| "?".to_owned(), |p| p.to_string())
                 );
-                println!(
-                    "Važi od sledećeg otvaranja; aplikacija koja već radi mora da se ponovo pokrene. Daemon to obnavlja posle restarta računara."
-                );
+                outln!("Važi od sledećeg otvaranja; aplikacija koja već radi mora da se ponovo pokrene. Daemon to obnavlja posle restarta računara.");
                 for (k, v) in &result.vars {
-                    println!("  launchctl setenv {k} {v}");
+                    outln!("  launchctl setenv {k} {v}");
                 }
             } else {
-                println!("{name}: kanal se više ne uključuje pri otvaranju iz Dock-a ili Finder-a.");
+                outln!("{name}: kanal se više ne uključuje pri otvaranju iz Dock-a ili Finder-a.");
             }
+        }
+    }
+    Ok(())
+}
+
+/// How long `ork app` waits for the daemon: an app has 55 s to answer, and a long PhotoCraft
+/// job up to 10 minutes.
+const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(11 * 60);
+
+fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
+    let app = parse_app(app)?;
+    let client = daemon()?.with_timeout(APP_REQUEST_TIMEOUT);
+    match action {
+        AppCommand::Call { method, params, read, .. } => {
+            let params: Value = match params {
+                Some(text) => serde_json::from_str(&text).map_err(|e| format!("parametri nisu ispravan JSON: {e}"))?,
+                None => json!({}),
+            };
+            if !params.is_object() {
+                return Err("parametri moraju biti JSON objekat, npr. '{\"command\":\"file.new\"}'".into());
+            }
+            let result = request(&client, "app.call", json!({"app": app, "method": method, "params": params, "read": read}))?;
+            outln!("{}", serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?);
+        }
+        AppCommand::Inspect { .. } => {
+            let result = request(&client, "app.inspect", json!({"app": app}))?;
+            outln!("{}", serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?);
+        }
+        AppCommand::Screenshot { out, focus, .. } => {
+            // The daemon has its own working directory.
+            let out = match out {
+                Some(p) if p.is_relative() => Some(std::env::current_dir().map_err(|e| e.to_string())?.join(p)),
+                other => other,
+            };
+            let shot = request(&client, "app.screenshot", json!({"app": app, "out": out, "focus": focus})).map_err(|e| {
+                // Only when the app itself could not take the picture.
+                if focus || !e.contains("ui.screenshot") {
+                    e
+                } else {
+                    format!("{e}\nako je prozor pokriven ili minimizovan: `ork app {app} screenshot --focus` ga podiže ispred ostalih (uzima fokus)")
+                }
+            })?;
+            let path = shot["path"].as_str().unwrap_or("?");
+            outln!("{path} ({}×{}, {} B)", shot["width"], shot["height"], shot["bytes"]);
         }
     }
     Ok(())
@@ -372,7 +507,7 @@ fn confirm(question: &str) -> Result<bool, String> {
     if !std::io::stdin().is_terminal() {
         return Err(format!("{question}\npotrebna je potvrda: pokrenite u terminalu ili dodajte --yes"));
     }
-    print!("{question} [d/N] ");
+    out!("{question} [d/N] ");
     std::io::stdout().flush().map_err(|e| e.to_string())?;
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
@@ -472,15 +607,15 @@ fn cmd_config(action: ConfigCommand) -> Result<(), String> {
     match action {
         ConfigCommand::Path { .. } => {
             let reply = request(&client, "config.path", Value::Null)?;
-            println!("{}", reply["path"].as_str().unwrap_or_default());
+            outln!("{}", reply["path"].as_str().unwrap_or_default());
         }
         ConfigCommand::Get { key, .. } => match request(&client, "config.get", json!({"key": key}))?["value"].as_str() {
-            Some(value) => println!("{value}"),
+            Some(value) => outln!("{value}"),
             None => return Err(format!("„{key}“ nije postavljeno")),
         },
         ConfigCommand::Set { key, value, .. } => {
             let reply = request(&client, "config.set", json!({"key": key, "value": value}))?;
-            println!("{key} = {}", reply["value"].as_str().unwrap_or_default());
+            outln!("{key} = {}", reply["value"].as_str().unwrap_or_default());
         }
     }
     Ok(())
@@ -503,9 +638,9 @@ fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> 
     }
     let (_, hello, started) = daemon_client::connect_or_start(&paths)?;
     if started {
-        println!("daemon pokrenut (pid {})", hello.pid);
+        outln!("daemon pokrenut (pid {})", hello.pid);
     } else {
-        println!("daemon već radi (pid {})", hello.pid);
+        outln!("daemon već radi (pid {})", hello.pid);
     }
     Ok(())
 }
@@ -519,13 +654,13 @@ fn daemon_status(paths: &Paths) -> Result<(), String> {
     };
     let s: DaemonStatus = client.call("status", &json!({})).map_err(|e| e.to_string())?;
     let uptime = s.uptime_ms / 1000;
-    println!("daemon radi");
-    println!("  pid:        {}", s.pid);
-    println!("  verzija:    {} (protokol {})", s.version, s.protocol);
-    println!("  radi:       {} min {} s", uptime / 60, uptime % 60);
-    println!("  socket:     {}", s.socket);
-    println!("  podaci:     {}", s.home);
-    println!("  veze:       {}", s.connections);
+    outln!("daemon radi");
+    outln!("  pid:        {}", s.pid);
+    outln!("  verzija:    {} (protokol {})", s.version, s.protocol);
+    outln!("  radi:       {} min {} s", uptime / 60, uptime % 60);
+    outln!("  socket:     {}", s.socket);
+    outln!("  podaci:     {}", s.home);
+    outln!("  veze:       {}", s.connections);
     Ok(())
 }
 
@@ -534,7 +669,7 @@ fn daemon_stop(paths: &Paths) -> Result<(), String> {
         if let LockState::Held { pid } = lock_state(paths) {
             return Err(format!("daemon{} ne odgovara; zaustavi ga ručno", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()));
         }
-        println!("daemon ne radi");
+        outln!("daemon ne radi");
         return Ok(());
     };
     request(&client, "shutdown", Value::Null)?;
@@ -547,6 +682,6 @@ fn daemon_stop(paths: &Paths) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    println!("daemon zaustavljen (pid {})", hello.pid);
+    outln!("daemon zaustavljen (pid {})", hello.pid);
     Ok(())
 }

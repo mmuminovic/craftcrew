@@ -60,6 +60,14 @@ pub struct CatalogEntry {
     pub profile_env: &'static str,
     pub mcp: McpMode,
     pub quit: Quit,
+    /// Long commands accept `"wait": false` and are followed through `jobs.list` (PhotoCraft:
+    /// `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm`, `app.save`).
+    pub jobs: bool,
+    /// `ui.screenshot` takes `"focus": false`, so the window is not brought to the front
+    /// (VectorCraft, PhotoCraft, DesignCraft; it defaults to `true`).
+    pub screenshot_focus: bool,
+    /// The app closes a connection idle for 30 s (PhotoCraft); the others keep it open.
+    pub closes_idle: bool,
 }
 
 pub const CATALOG: [CatalogEntry; 6] = [
@@ -79,6 +87,9 @@ pub const CATALOG: [CatalogEntry; 6] = [
         profile_env: "VECTORCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         quit: Quit::Method,
+        jobs: false,
+        screenshot_focus: true,
+        closes_idle: false,
     },
     CatalogEntry {
         app: CraftApp::PhotoCraft,
@@ -96,6 +107,9 @@ pub const CATALOG: [CatalogEntry; 6] = [
         profile_env: "PHOTOCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
         quit: Quit::Os,
+        jobs: true,
+        screenshot_focus: true,
+        closes_idle: true,
     },
     CatalogEntry {
         app: CraftApp::LightCraft,
@@ -113,6 +127,9 @@ pub const CATALOG: [CatalogEntry; 6] = [
         profile_env: "LIGHTCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         quit: Quit::Method,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
     },
     CatalogEntry {
         app: CraftApp::DesignCraft,
@@ -130,6 +147,9 @@ pub const CATALOG: [CatalogEntry; 6] = [
         profile_env: "DESIGNCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         quit: Quit::MethodIfClean,
+        jobs: false,
+        screenshot_focus: true,
+        closes_idle: false,
     },
     CatalogEntry {
         app: CraftApp::EffectCraft,
@@ -148,6 +168,9 @@ pub const CATALOG: [CatalogEntry; 6] = [
         profile_env: "EFFECTCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
         quit: Quit::Method,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
     },
     CatalogEntry {
         app: CraftApp::FilmCraft,
@@ -166,6 +189,9 @@ pub const CATALOG: [CatalogEntry; 6] = [
         profile_env: "FILMCRAFT_DATA_DIR",
         mcp: McpMode::Bridge,
         quit: Quit::Command,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
     },
 ];
 
@@ -214,6 +240,14 @@ mod tests {
     fn quitting_never_drops_unsaved_work_silently() {
         let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
         assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command]);
+    }
+
+    #[test]
+    fn jobs_and_screenshot_focus() {
+        let jobs: Vec<CraftApp> = CATALOG.iter().filter(|e| e.jobs).map(|e| e.app).collect();
+        assert_eq!(jobs, [CraftApp::PhotoCraft]);
+        let focus: Vec<CraftApp> = CATALOG.iter().filter(|e| e.screenshot_focus).map(|e| e.app).collect();
+        assert_eq!(focus, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::DesignCraft]);
     }
 
     #[test]

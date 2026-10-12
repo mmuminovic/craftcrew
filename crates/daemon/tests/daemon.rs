@@ -71,6 +71,9 @@ fn hello_status_and_permissions() {
     assert_eq!(
         status.methods,
         [
+            "app.call",
+            "app.inspect",
+            "app.screenshot",
             "apps.always_on",
             "apps.list",
             "apps.restart",

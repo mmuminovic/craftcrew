@@ -32,7 +32,8 @@ impl Lab {
             app_dirs: vec![apps_dir],
             apps: CraftApp::ALL
                 .iter()
-                .map(|a| (*a, AppSettings { control_port: Some(orkestar_testkit::unused_port()), ..AppSettings::default() }))
+                .zip(orkestar_testkit::unused_ports(CraftApp::ALL.len()))
+                .map(|(a, port)| (*a, AppSettings { control_port: Some(port), ..AppSettings::default() }))
                 .collect(),
             bin_dir: tmp.path().join("bin"),
             tokens_dir: tmp.path().join("tokens"),
@@ -72,6 +73,14 @@ impl Lab {
 
 impl Drop for Lab {
     fn drop(&mut self) {
+        // A failed test shows what the apps said (a port they could not bind, …).
+        if std::thread::panicking()
+            && let Ok(logs) = std::fs::read_dir(&self.cfg.logs_dir)
+        {
+            for log in logs.flatten() {
+                eprintln!("--- {}:\n{}", log.path().display(), std::fs::read_to_string(log.path()).unwrap_or_default());
+            }
+        }
         let dir = self.cfg.scan.app_dirs[0].to_string_lossy().into_owned();
         for p in process::list().unwrap_or_default() {
             if p.command.starts_with(&dir) {

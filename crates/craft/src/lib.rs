@@ -11,8 +11,10 @@
 //! - [`probe`]: does an app's control channel answer.
 //! - [`scan`]: all of the above for every app, as `AppStatus`. Nothing is started or stopped.
 //! - [`manage`]: start an app with its channel, quit it the regular way, restart, always-on.
+//! - [`control`]: the control channel client the daemon keeps per app.
 
 pub mod catalog;
+pub mod control;
 pub mod discover;
 pub mod manage;
 pub mod probe;

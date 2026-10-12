@@ -63,6 +63,10 @@ Ti → orkestar (prozor) / ork (terminal)
   (pokreni komandu), `ui.inspect`, `ui.screenshot`, `ui.click`, `ui.key`, `ui.menu.invoke`.
   PhotoCraft traži token (`--control-token-file`, prvi zahtev `auth`). Neki zatvaraju
   neaktivnu vezu posle 30 s. Detalji po aplikaciji: `docs/APLIKACIJE.md`.
+- **Greške u prenosu:** izmena se posle greške nikad ne šalje ponovo sama („operacija je
+  možda izvršena — proveri dokument“). Čitanje sme jedan automatski pokušaj. Zahtev koji nije
+  stigao do aplikacije prijavljuje se kao „zahtev nije poslat“. Pravila su u
+  `docs/APLIKACIJE.md` § Kako Orkestar šalje zahteve.
 - **Podrazumevani portovi:** vectorcraft 7979, designcraft 7979 (sudar — Orkestar dodeljuje
   drugi), lightcraft 7980, photocraft 7878, filmcraft 9876, effectcraft 9877.
 - **Zvanični MCP** (`<app>-cli mcp --connect <port>` / `--bridge`) nije deo macOS `.app`;

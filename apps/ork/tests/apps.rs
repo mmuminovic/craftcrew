@@ -6,28 +6,10 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 
-use common::Sandbox;
+use common::sandbox_with_apps;
 use orkestar_proto::CraftApp;
 use orkestar_testkit::make_fake_app_bundle;
 use serde_json::Value;
-
-/// The sandbox finds apps only in its own `Applications` folder, and every app has a free
-/// port: the test never looks at `/Applications` or probes a port a real app may use.
-fn sandbox_with_apps() -> (Sandbox, std::path::PathBuf, Vec<u16>) {
-    let s = Sandbox::new();
-    let apps = s.tmp.path().join("Applications");
-    std::fs::create_dir_all(&apps).unwrap();
-    s.ok(&["config", "set", "app_dirs", apps.to_str().unwrap()]);
-    let ports: Vec<u16> = CraftApp::ALL
-        .iter()
-        .map(|app| {
-            let port = orkestar_testkit::unused_port();
-            s.ok(&["config", "set", &format!("apps.{app}.control_port"), &port.to_string()]);
-            port
-        })
-        .collect();
-    (s, apps, ports)
-}
 
 #[test]
 fn ork_apps_lists_all_six() {
@@ -162,8 +144,11 @@ fn restart_needs_a_confirmation() {
     assert!(!dock.is_finished(), "still running");
     assert!(s.osascript_log().is_empty());
 
-    let out = s.ok(&["apps", "restart", "vectorcraft", "--yes"]);
-    assert!(out.starts_with("VectorCraft ponovo pokrenut sa kanalom"), "{out}");
+    let out = s.ork(&["apps", "restart", "vectorcraft", "--yes"]);
+    let daemon_log = std::fs::read_to_string(s.home().join("logs/daemon.log")).unwrap_or_default();
+    let osascript = s.osascript_log();
+    assert!(out.status.success(), "{out:?}\nosascript:\n{osascript}\ndaemon:\n{daemon_log}");
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("VectorCraft ponovo pokrenut sa kanalom"), "{out:?}");
     assert!(dock.join().unwrap().code().is_none(), "the old one was quit (here: by the stand-in osascript)");
     assert!(s.osascript_log().contains("VectorCraft.app\" to quit"));
 }

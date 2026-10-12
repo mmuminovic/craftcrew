@@ -4,10 +4,10 @@ id: 3c129de3-2ad5-4f12-aaed-9acd7d486ee8
 slug: klijent-kontrolnog-kanala-i-komanda-ork-app
 title: Klijent kontrolnog kanala i komanda ork app
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 52400a0cc31e5a7f2f1bb3d297f3b60907e7a401
+git_base: 52400a0cc31e5a7f2f1bb3d297f3b60907e7a401
 acceptance:
   - >-
     `ControlClient` govori protokol iz `docs/APLIKACIJE.md`, uključujući `auth`

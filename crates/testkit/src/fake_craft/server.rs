@@ -31,6 +31,8 @@ pub struct Config {
 /// The in-memory "document": what the app was asked to do.
 #[derive(Debug, Default)]
 struct Document {
+    /// Background jobs (`"wait": false`): `{id, command, state, result}`; they finish at once.
+    jobs: Vec<Value>,
     path: Option<String>,
     dirty: bool,
     commands: Vec<Value>,
@@ -258,8 +260,20 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
         "engine.execute" | "ui.menu.invoke" | "command" => {
             let command = params.get("command").or_else(|| params.get("id")).and_then(Value::as_str).ok_or("missing `command`")?;
             let command_params = params.get("params").cloned().unwrap_or_else(|| json!({}));
-            execute(shared, command, &command_params)
+            let result = execute(shared, command, &command_params);
+            if shared.config.profile.jobs && params.get("wait") == Some(&Value::Bool(false)) {
+                let mut doc = shared.doc();
+                let id = doc.jobs.len() as u64 + 1;
+                let (state, result) = match result {
+                    Ok(r) => ("done", r),
+                    Err(e) => ("failed", Value::String(e)),
+                };
+                doc.jobs.push(json!({"id": id, "command": command, "state": state, "progress": 1.0, "result": result}));
+                return Ok(json!({"job": id, "pending": true}));
+            }
+            result
         }
+        "jobs.list" if shared.config.profile.jobs => Ok(json!({"jobs": shared.doc().jobs})),
         "ui.inspect" => Ok(inspect(shared)),
         "ui.screenshot" => screenshot(shared, params),
         "ui.click" | "ui.move" | "ui.key" | "ui.type" | "ui.text" => {

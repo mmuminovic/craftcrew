@@ -94,3 +94,19 @@ impl Drop for Sandbox {
         }
     }
 }
+
+/// The sandbox finds apps only in its own `Applications` folder, and every app has a free
+/// port: the test never looks at `/Applications` or probes a port a real app may use. The ports
+/// follow `CraftApp::ALL` and come from one block (`unused_ports`), so an app moved off a taken
+/// port never lands on a port of another test running at the same time.
+pub fn sandbox_with_apps() -> (Sandbox, PathBuf, Vec<u16>) {
+    let s = Sandbox::new();
+    let apps = s.tmp.path().join("Applications");
+    fs::create_dir_all(&apps).unwrap();
+    s.ok(&["config", "set", "app_dirs", apps.to_str().unwrap()]);
+    let ports = orkestar_testkit::unused_ports(orkestar_proto::CraftApp::ALL.len());
+    for (app, port) in orkestar_proto::CraftApp::ALL.iter().zip(&ports) {
+        s.ok(&["config", "set", &format!("apps.{app}.control_port"), &port.to_string()]);
+    }
+    (s, apps, ports)
+}

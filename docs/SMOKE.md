@@ -142,3 +142,63 @@ folderi su obrisani.
   korisnika) pokrivaju testovi.
 - Otvaranje bez `VECTORCRAFT_CONFIG_DIR` (sa pravim profilom korisnika) nije rađeno, da bi
   korisnikovi podaci ostali netaknuti.
+
+## 2026-10-12 — VectorCraft 0.9.0: `ork app` (`call`, `inspect`, `screenshot`)
+
+Okruženje je isto kao gore: privremeni `ORKESTAR_HOME`/`ORKESTAR_WORKSPACE` i
+`VECTORCRAFT_CONFIG_DIR`. Pre provere VectorCraft nije radio, a port 7979 je bio slobodan.
+
+### 1. Zahtevi preko daemon-a
+
+```
+$ ork apps start vectorcraft
+VectorCraft pokrenut sa kanalom na portu 7979 (pid 61935)
+$ ork app vectorcraft inspect
+{ "activeDocument": null, "documents": [], "perf": {"fps": 194.5, …}, "window": [1440.0, 900.0], … }
+$ ork app vectorcraft call engine.commands '{"filter":"file.new"}' --read
+[ { "enabled": true, "id": "file.new", "label": "New…", "menu": ["File"], "params": "{preset?: …}", … }, … ]
+$ ork app vectorcraft call engine.execute '{"command":"file.new","params":{"name":"Orkestar provera","width":320,"height":200}}'
+{ "index": 0, "previewMode": "default" }
+$ ork app vectorcraft call ui.render '{"path":"<S>/w/snimci/render.png"}'
+{ "height": 200, "path": "<S>/w/snimci/render.png", "width": 320 }
+$ file <S>/w/snimci/render.png
+PNG image data, 320 x 200, 8-bit/color RGBA, non-interlaced
+```
+
+- `ui.render` je dao prazan beo artboard novog dokumenta.
+- Svaki poziv je zapisan kao zadatak `app_command`: 10 zadataka, 6 završenih i 4 neuspela
+  snimka. Uz njih je zapisano 10 događaja `tool_call` i 10 događaja `tool_result`.
+- `ork app … | head -3` je prvo pao sa `failed printing to stdout: Broken pipe` (panic u
+  `println!`). Ispravljeno je, a test `a_closed_stdout_is_not_a_panic` čuva ispravku. Ponovljeno
+  sa pravim VectorCraft-om: tri reda i izlazni kod 0.
+
+### 2. Snimak prozora: nije uspeo, prozor nije bio vidljiv
+
+```
+$ ork app vectorcraft screenshot
+greška: VectorCraft: ui.screenshot: no frame was presented (screen locked, window minimized or fully covered); ui.render still renders the artboard
+ako je prozor pokriven ili minimizovan: `ork app vectorcraft screenshot --focus` ga podiže ispred ostalih (uzima fokus)
+$ ork app vectorcraft screenshot --focus
+greška: VectorCraft: ui.screenshot: no frame was presented (…)
+$ osascript -e 'tell application "/Applications/VectorCraft.app" to activate'
+$ ork app vectorcraft screenshot
+greška: VectorCraft: ui.screenshot: no frame was presented (…)
+```
+
+- Ekran nije bio zaključan (`IOConsoleLocked = No`), a korisnik je bio aktivan.
+- Ispred je bila igra preko celog ekrana; prema System Events, prednji proces je bio
+  `LeagueofLegends`. VectorCraft je crtao (`perf.fps` ≈ 194), ali nijedan frejm nije stigao na
+  ekran.
+- Ni `focus: true` ni `activate` nisu doveli prozor ispred igre.
+- Dalji pokušaji su prekinuti da se korisnik ne ometa.
+- **Snimak prozora pravog VectorCraft-a ostaje neproveren.** Ponoviti kad je prozor vidljiv:
+
+  ```sh
+  ork apps start vectorcraft && ork app vectorcraft screenshot && ork apps stop vectorcraft
+  ```
+
+Na kraju:
+- `ork apps stop vectorcraft` → `VectorCraft zatvoren (preko kontrolnog kanala)`; novi
+  dokument nije bio označen kao izmenjen, pa VectorCraft nije pitao za čuvanje;
+- daemon je zaustavljen, port 7979 je slobodan i nema `launchctl` promenljivih;
+- privremeni folder je obrisan.

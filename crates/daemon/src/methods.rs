@@ -41,6 +41,26 @@ fn yes() -> bool {
 }
 
 #[derive(Deserialize)]
+struct CallParams {
+    app: CraftApp,
+    method: String,
+    #[serde(default)]
+    params: Value,
+    #[serde(default)]
+    read: bool,
+    task_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ScreenshotParams {
+    app: CraftApp,
+    out: Option<std::path::PathBuf>,
+    #[serde(default)]
+    focus: bool,
+    task_id: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct KeyValue {
     key: String,
     value: String,
@@ -79,6 +99,19 @@ pub fn builtin() -> Registry {
         Ok(json!({"value": shown}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
+    r.add("app.call", |d, _, p| {
+        let CallParams { app, method, params: call_params, read, task_id } = params("app.call", p)?;
+        let call_params = if call_params.is_null() { json!({}) } else { call_params };
+        crate::app_calls::call(d, app, &method, call_params, read, task_id)
+    });
+    r.add("app.inspect", |d, _, p| {
+        let CallParams { app, task_id, .. } = params("app.inspect", with_method(p))?;
+        crate::app_calls::inspect(d, app, task_id)
+    });
+    r.add("app.screenshot", |d, _, p| {
+        let ScreenshotParams { app, out, focus, task_id } = params("app.screenshot", p)?;
+        crate::app_calls::screenshot(d, app, out, focus, task_id)
+    });
     r.add("apps.status", |d, _, p| {
         let AppParams { app, .. } = params("apps.status", p)?;
         to_value(orkestar_craft::status_of(&manage_config(d)?.scan, app))
@@ -139,10 +172,18 @@ fn remember_port(d: &Daemon, app: CraftApp, port: u16) -> Result<(), String> {
     set_config(d, &format!("apps.{app}.control_port"), &port.to_string())
 }
 
+/// `app.inspect` params have no `method`.
+fn with_method(mut p: Value) -> Value {
+    if let Value::Object(map) = &mut p {
+        map.entry("method").or_insert_with(|| json!("ui.inspect"));
+    }
+    p
+}
+
 /// Start/stop settings: the scan settings, logs, default automation roots (`~` to read,
 /// `~/Orkestar` to write) and the macOS tools (`ORKESTAR_OSASCRIPT` / `ORKESTAR_LAUNCHCTL`
 /// replace them in tests).
-fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
+pub(crate) fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
     let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
     let tool = |env: &str, default: &str| std::env::var_os(env).filter(|v| !v.is_empty()).map_or_else(|| default.into(), Into::into);
     Ok(ManageConfig {
