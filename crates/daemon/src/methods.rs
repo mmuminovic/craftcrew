@@ -7,7 +7,9 @@ use orkestar_core::permissions::resolve_permission;
 use orkestar_core::repo::{AppRecord, delete_app, list_audit, upsert_app};
 use orkestar_craft::manage::{self, CHANNEL_TIMEOUT, ManageConfig, STOP_TIMEOUT};
 use orkestar_craft::{AppSettings, ScanConfig};
-use orkestar_proto::ipc::{AppPermission, AppStatus, AuditRecord, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION, ResolvedPermission};
+use orkestar_proto::ipc::{
+    AppPermission, AppStatus, AuditRecord, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, ResolvedPermission,
+};
 use orkestar_proto::{CraftApp, InstallAction, PermissionMode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -255,7 +257,9 @@ pub fn builtin() -> Registry {
     r.add("updates.apply", |d, _, p| {
         let InstallParams { app, action, from_version, to_version } = params("updates.apply", p)?;
         let to = to_version.ok_or("updates.apply: nedostaje `to_version`")?;
-        to_value(crate::install::apply(d, app, action, from_version, &to)?)
+        let done = crate::install::apply(d, app, action, from_version, &to);
+        push_app(d, app);
+        to_value(done?)
     });
     r.add("app.commands", |d, _, p| {
         let CommandsParams { app, version, filter, refresh } = params("app.commands", p)?;
@@ -280,7 +284,9 @@ pub fn builtin() -> Registry {
     r.add("apps.stop", |d, _, p| {
         let AppParams { app, force, .. } = params("apps.stop", p)?;
         let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string())?;
+        let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string());
+        push_app(d, app);
+        let stopped = stopped?;
         log::info!("{app}: zaustavljen ({:?})", stopped.how);
         to_value(stopped)
     });
@@ -367,7 +373,9 @@ pub fn builtin() -> Registry {
 
 fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<orkestar_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string())?;
+    let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string());
+    push_app(d, app);
+    let started = started?;
     if started.port_changed {
         remember_port(d, app, started.port)?;
     }
@@ -385,7 +393,9 @@ pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::i
 /// commands.
 pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string())?;
+    let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string());
+    push_app(d, app);
+    let started = started?;
     if started.port_changed {
         remember_port(d, app, started.port)?;
     }
@@ -416,6 +426,15 @@ fn with_method(mut p: Value) -> Value {
 /// Start/stop settings: the scan settings, logs, default automation roots (`~` to read,
 /// `~/Orkestar` to write) and the macOS tools (`ORKESTAR_OSASCRIPT` / `ORKESTAR_LAUNCHCTL`
 /// replace them in tests).
+/// Tell every client how `app` is now (after Orkestar started, stopped or installed it, or
+/// tried to: a failed attempt may still have changed something).
+pub(crate) fn push_app(d: &Daemon, app: CraftApp) {
+    match manage_config(d) {
+        Ok(c) => d.server.push(&Push::App(orkestar_craft::status_of(&c.scan, app))),
+        Err(e) => log::warn!("{app}: stanje nije poslato: {e}"),
+    }
+}
+
 pub(crate) fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
     let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
     let tool = |env: &str, default: &str| std::env::var_os(env).filter(|v| !v.is_empty()).map_or_else(|| default.into(), Into::into);

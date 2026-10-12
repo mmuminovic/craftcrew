@@ -4,10 +4,10 @@ id: 68b46bb3-a85c-46a7-aee3-ef75471b2e44
 slug: ekran-aplikacije
 title: Ekran Aplikacije
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: d80f6faa8d38aaf0b3707776a0c334e85e6cf4e3
+git_base: d80f6faa8d38aaf0b3707776a0c334e85e6cf4e3
 acceptance:
   - >-
     Kartica za svaku od 6 aplikacija: verzija i putanja, stanje (radi sa kanalom

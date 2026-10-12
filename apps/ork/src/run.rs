@@ -18,7 +18,7 @@ use orkestar_core::db::now_ms;
 use orkestar_ipc::Client;
 use orkestar_proto::ipc::{AppStatus, Push, TaskInfo, TaskSummary};
 use orkestar_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, RunMode, TaskState};
-use serde_json::{Value, json};
+use serde_json::json;
 
 const RED: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))).bold();
 const YELLOW: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
@@ -100,49 +100,10 @@ pub fn prefix(t: &TaskSummary) -> String {
     format!("[{}·{}]", apps.join("+"), t.agent.map_or("?", AgentKind::as_str))
 }
 
-/// A tool call as a line: `→ vectorcraft engine.execute shape.rectangle`. The hub's own events
-/// say it best; the agent's report of the same call (`mcp__orkestar__…`) is not shown twice.
-pub fn tool_line(name: &str, input: &Value) -> Option<String> {
-    if name.starts_with("mcp__orkestar__") {
-        return None;
-    }
-    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("?");
-    let app = s("app");
-    Some(match name {
-        "app_execute" => format!("→ {app} engine.execute {}", s("command")),
-        "app_call" => format!("→ {app} {}", s("method")),
-        "app_inspect" => format!("→ {app} ui.inspect"),
-        "app_screenshot" => format!("→ {app} ui.screenshot"),
-        "app_commands" => format!("→ {app} engine.commands"),
-        "app_ui" => match s("action") {
-            "menu" => format!("→ {app} ui.menu.invoke {}", s("command")),
-            action => format!("→ {app} ui.{action}"),
-        },
-        "apps_list" | "workspace_info" => format!("→ {name}"),
-        other => match other.split_once("__") {
-            // An official tool: `vectorcraft__command_run`.
-            Some((app, tool)) if app.parse::<CraftApp>().is_ok() => {
-                let id = ["id", "command"].iter().find_map(|k| input.get(*k).and_then(Value::as_str));
-                id.map_or_else(|| format!("→ {app} {tool}"), |id| format!("→ {app} {tool} {id}"))
-            }
-            _ => {
-                let what = ["file_path", "path", "pattern", "command"].iter().find_map(|k| input.get(*k).and_then(Value::as_str));
-                what.map_or_else(|| format!("→ {other}"), |w| format!("→ {other} {w}"))
-            }
-        },
-    })
-}
+pub use orkestar_proto::text::tool_line;
 
 pub fn state_label(state: TaskState) -> &'static str {
-    match state {
-        TaskState::Queued => "u redu",
-        TaskState::Running => "radi",
-        TaskState::WaitingApproval => "čeka odobrenje",
-        TaskState::Done => "gotovo",
-        TaskState::Failed => "neuspeh",
-        TaskState::Limited => "čeka limit pretplate",
-        TaskState::Cancelled => "otkazan",
-    }
+    state.label_sr()
 }
 
 /// Over for good (a `Limited` task goes on by itself later).
@@ -363,24 +324,6 @@ pub fn table(infos: &[TaskInfo]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tool_lines() {
-        let line = |name: &str, input: Value| tool_line(name, &input);
-        assert_eq!(
-            line("app_execute", json!({"app": "vectorcraft", "command": "shape.rectangle"})).unwrap(),
-            "→ vectorcraft engine.execute shape.rectangle"
-        );
-        assert_eq!(line("app_call", json!({"app": "photocraft", "method": "document.inspect"})).unwrap(), "→ photocraft document.inspect");
-        assert_eq!(
-            line("app_ui", json!({"app": "vectorcraft", "action": "menu", "command": "file.new"})).unwrap(),
-            "→ vectorcraft ui.menu.invoke file.new"
-        );
-        assert_eq!(line("app_ui", json!({"app": "vectorcraft", "action": "click"})).unwrap(), "→ vectorcraft ui.click");
-        assert_eq!(line("vectorcraft__command_run", json!({"id": "file.new"})).unwrap(), "→ vectorcraft command_run file.new");
-        assert_eq!(line("Read", json!({"file_path": "/a.svg"})).unwrap(), "→ Read /a.svg");
-        assert_eq!(line("mcp__orkestar__app_execute", json!({})), None, "the hub reports it");
-    }
 
     #[test]
     fn agents() {

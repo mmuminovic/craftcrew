@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 
 use common::sandbox_with_apps;
 use orkestar_proto::CraftApp;
+use orkestar_proto::ipc::{AppState, Push};
 use orkestar_testkit::make_fake_app_bundle;
 use serde_json::Value;
 
@@ -79,8 +80,19 @@ fn start_status_and_stop_through_the_daemon() {
     let (s, apps, ports) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
     assert_eq!(s.ok(&["apps", "status", "vectorcraft"]).lines().next().unwrap(), "VectorCraft: ne radi");
+    // A subscribed client (the desktop app) hears each change.
+    let client = orkestar_ipc::Client::connect(&s.socket()).unwrap();
+    let pushes = client.subscribe().unwrap();
+    let next_app = || loop {
+        match pushes.recv_timeout(std::time::Duration::from_secs(10)).unwrap() {
+            Push::App(status) => return status,
+            _ => continue,
+        }
+    };
 
     let out = s.ok(&["apps", "start", "vectorcraft"]);
+    let pushed = next_app();
+    assert_eq!((pushed.app, pushed.state), (CraftApp::VectorCraft, AppState::RunningWithChannel));
     let pid: u32 = out.trim_end().rsplit("(pid ").next().unwrap().trim_end_matches(')').parse().unwrap();
     assert_eq!(out, format!("VectorCraft pokrenut sa kanalom na portu {} (pid {pid})\n", ports[0]));
     let status = s.ok(&["apps", "status", "vectorcraft"]);
@@ -95,6 +107,8 @@ fn start_status_and_stop_through_the_daemon() {
         format!("VectorCraft već radi sa kanalom na portu {} (pid {pid}); Orkestar ga koristi\n", ports[0])
     );
     assert_eq!(s.ok(&["apps", "stop", "vectorcraft"]), "VectorCraft zatvoren (preko kontrolnog kanala)\n");
+    assert_eq!(next_app().state, AppState::RunningWithChannel, "the second start");
+    assert_eq!(next_app().state, AppState::NotRunning);
     assert_eq!(s.ok(&["apps", "stop", "vectorcraft"]), "VectorCraft ne radi\n");
     let out = s.ork(&["apps", "start", "lightcraft"]);
     assert_eq!(String::from_utf8_lossy(&out.stderr), "greška: LightCraft nije instaliran\n");

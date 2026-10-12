@@ -3,10 +3,11 @@
 //! The panels' own separator lines (`widgets.noninteractive.bg_stroke`) border them.
 
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
-use orkestar_proto::PermissionMode;
+use orkestar_proto::{CraftApp, PermissionMode};
 
-use crate::state::{BadgeState, Connection, Screen, UiState};
+use crate::state::{AppOp, BadgeState, Connection, Screen, UiState};
 use crate::theme::{RADIUS, TOKENS};
+use crate::thumbs::Thumbnails;
 
 pub const TOP_BAR_HEIGHT: f32 = 46.0;
 pub const MENU_WIDTH: f32 = 176.0;
@@ -14,14 +15,16 @@ pub const STATUS_HEIGHT: f32 = 26.0;
 const MENU_ITEM_HEIGHT: f32 = 30.0;
 
 /// What the user asked for this frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Cancel every task that runs or waits.
     StopAll,
+    /// Ask the daemon to do something with an app (Apps screen).
+    App(CraftApp, AppOp),
 }
 
 /// Draw the frame and the current screen.
-pub fn show(ui: &mut egui::Ui, state: &mut UiState) -> Vec<Action> {
+pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) -> Vec<Action> {
     let mut actions = Vec::new();
     egui::Panel::top("orkestar-top-bar")
         .exact_size(TOP_BAR_HEIGHT)
@@ -36,7 +39,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState) -> Vec<Action> {
         .resizable(false)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(8, 10)))
         .show(ui, |ui| menu(ui, state));
-    egui::CentralPanel::default().frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::symmetric(18, 16))).show(ui, |ui| screen(ui, state));
+    egui::CentralPanel::default()
+        .frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::symmetric(18, 16)))
+        .show(ui, |ui| screen(ui, state, thumbs, &mut actions));
+    crate::apps_screen::dialog(ui.ctx(), state, &mut actions);
     actions
 }
 
@@ -140,12 +146,16 @@ fn menu(ui: &mut egui::Ui, state: &mut UiState) {
     }
 }
 
-fn screen(ui: &mut egui::Ui, state: &UiState) {
+fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
     let t = TOKENS;
+    if state.connection.shows_content() && state.screen == Screen::Apps {
+        crate::apps_screen::show(ui, state, thumbs, actions);
+        return;
+    }
     ui.label(RichText::new(state.screen.label()).heading().strong());
     ui.add_space(8.0);
     match &state.connection {
-        Connection::Connected { .. } => {
+        Connection::Connected { .. } | Connection::Demo => {
             ui.label(RichText::new("Sadržaj ovog ekrana stiže u sledećim koracima.").color(t.muted));
         }
         other => {

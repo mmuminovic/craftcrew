@@ -1,12 +1,14 @@
 //! `orkestar`: the desktop app. One window for the official ArtCraft apps, Claude Code and Codex;
 //! everything it shows and does goes through `ork daemon` (`orkestar-ui-egui`).
 //!
-//! Usage: `orkestar [--control <port>]`
+//! Usage: `orkestar [--control <port>] [--demo]`
 //!
 //! - The daemon is reached on its socket (`$ORKESTAR_HOME/ork.sock`); when nothing answers, the
 //!   app starts it with `ork daemon` (the `ork` next to this binary, else the one on `PATH`).
 //! - `--control <port>` (or `ORKESTAR_CONTROL_PORT`) starts the control channel on 127.0.0.1
 //!   only: JSON lines, `ui.state`, `ui.screenshot`, … (see `orkestar_ui_egui::control`).
+//! - `--demo` shows a made-up state (the sketch's example) without a daemon, to look at the
+//!   screens; nothing is started or changed.
 
 mod control_server;
 mod daemon_start;
@@ -17,14 +19,16 @@ use orkestar_ui_egui::OrkestarApp;
 use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
 use orkestar_ui_egui::state::UiState;
 
-const USAGE: &str = "Upotreba: orkestar [--control <port>]
+const USAGE: &str = "Upotreba: orkestar [--control <port>] [--demo]
 
   --control <port>   kontrolni kanal na 127.0.0.1:<port> (JSON linije: ui.state, ui.screenshot, …);
-                     isto i ORKESTAR_CONTROL_PORT";
+                     isto i ORKESTAR_CONTROL_PORT
+  --demo             primer stanja bez daemon-a (za pregled ekrana); ništa se ne pokreće";
 
 #[derive(Debug)]
 struct Args {
     control: Option<u16>,
+    demo: bool,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
@@ -32,8 +36,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
         Ok(p) if !p.is_empty() => Some(p.parse().map_err(|_| format!("ORKESTAR_CONTROL_PORT nije port: {p}"))?),
         _ => None,
     };
+    let mut demo = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--demo" => demo = true,
             "--control" => {
                 let port = args.next().ok_or("--control traži port")?;
                 control = Some(port.parse().map_err(|_| format!("--control: „{port}“ nije port"))?);
@@ -42,7 +48,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
             other => return Err(format!("nepoznat argument „{other}“\n\n{USAGE}")),
         }
     }
-    Ok(Some(Args { control }))
+    Ok(Some(Args { control, demo }))
 }
 
 struct App {
@@ -87,6 +93,7 @@ fn main() -> std::process::ExitCode {
         Box::new(move |cc| {
             orkestar_ui_egui::theme::apply(&cc.egui_ctx);
             let mut app = match socket {
+                _ if args.demo => OrkestarApp::demo(),
                 Ok(socket) => {
                     let config = LinkConfig {
                         socket,
@@ -125,6 +132,8 @@ mod tests {
     fn arguments() {
         assert_eq!(parse(&["--control", "7990"]).unwrap().unwrap().control, Some(7990));
         assert!(parse(&["--help"]).unwrap().is_none());
+        assert!(parse(&["--demo"]).unwrap().unwrap().demo);
+        assert!(!parse(&[]).unwrap().unwrap().demo);
         assert!(parse(&["--control"]).unwrap_err().contains("traži port"));
         assert!(parse(&["--control", "x"]).unwrap_err().contains("nije port"));
         assert!(parse(&["--nesto"]).unwrap_err().contains("nepoznat argument"));

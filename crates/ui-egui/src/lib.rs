@@ -7,11 +7,14 @@
 //! - [`state`]: what the window shows; [`shell`]: the top bar and the left menu.
 //! - [`control`]: the control channel's methods (`ui.state`, `ui.screenshot`, …).
 
+pub mod apps_screen;
 pub mod control;
+pub mod demo;
 pub mod link;
 pub mod shell;
 pub mod state;
 pub mod theme;
+pub mod thumbs;
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -21,7 +24,8 @@ use serde_json::json;
 use crate::control::{ControlRequest, ControlResponse, Outcome};
 use crate::link::DaemonLink;
 use crate::shell::Action;
-use crate::state::UiState;
+use crate::state::{Connection, LinkEvent, UiState};
+use crate::thumbs::Thumbnails;
 
 /// A capture asked for through the control channel, answered once a frame is presented; a
 /// window that is not presented never delivers one, hence the deadline.
@@ -49,6 +53,9 @@ pub struct OrkestarApp {
     queued_screenshots: Vec<(u64, u32)>,
     pending_screenshots: Vec<PendingScreenshot>,
     themed: bool,
+    pub thumbs: Thumbnails,
+    /// Images to put among the thumbnails at the first frame (the demo's screenshots).
+    images: Vec<(String, egui::ColorImage)>,
 }
 
 impl OrkestarApp {
@@ -63,7 +70,16 @@ impl OrkestarApp {
             queued_screenshots: Vec::new(),
             pending_screenshots: Vec::new(),
             themed: false,
+            thumbs: Thumbnails::default(),
+            images: Vec::new(),
         }
+    }
+
+    /// The demo (`orkestar --demo`): a made-up state like the sketch's, no daemon.
+    pub fn demo() -> Self {
+        let mut app = Self::new(demo::state());
+        app.images = demo::images();
+        app
     }
 
     pub fn with_link(mut self, link: DaemonLink) -> Self {
@@ -102,12 +118,27 @@ impl OrkestarApp {
             theme::apply(&ctx);
             self.themed = true;
         }
+        for (key, image) in std::mem::take(&mut self.images) {
+            self.thumbs.insert(&ctx, &key, image);
+        }
         self.collect_screenshots(&ctx);
-        for action in shell::show(ui, &mut self.state) {
+        for action in shell::show(ui, &mut self.state, &mut self.thumbs) {
             match action {
                 Action::StopAll => match &self.link {
                     Some(link) => link.request("tasks.cancel_all", json!({})),
                     None => self.state.notice = Some("Daemon nije povezan.".into()),
+                },
+                Action::App(app, op) => match &self.link {
+                    Some(link) => {
+                        self.state.busy.insert(app, op.busy_label().to_owned());
+                        self.state.app_results.remove(&app);
+                        link.app_op(app, op);
+                    }
+                    None => {
+                        let why =
+                            if self.state.connection == Connection::Demo { "primer stanja: ništa se ne pokreće" } else { "daemon nije povezan" };
+                        self.state.apply(LinkEvent::AppOp { app, op, result: Err(why.into()) });
+                    }
                 },
             }
         }

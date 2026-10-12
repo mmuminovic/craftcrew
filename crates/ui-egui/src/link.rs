@@ -4,15 +4,16 @@
 //! `ctx.request_repaint()`. When the daemon goes away it says so and tries again.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use orkestar_ipc::{Client, IpcError};
-use orkestar_proto::ipc::HelloReply;
+use orkestar_proto::CraftApp;
+use orkestar_proto::ipc::{HelloReply, TaskInfo, TaskSummary};
 use serde_json::{Value, json};
 
-use crate::state::LinkEvent;
+use crate::state::{AppOp, LinkEvent};
 
 /// How long a hello may take.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -24,6 +25,10 @@ const DOCTOR_TIMEOUT: Duration = Duration::from_secs(90);
 const START_WAIT: Duration = Duration::from_secs(8);
 /// How many tasks the window keeps.
 const TASKS_LIMIT: u32 = 200;
+/// An app action (`updates.prepare` downloads a DMG; a restart waits for the app to quit).
+const APP_OP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How often the apps are asked for again: the user may quit or open one on their own.
+const APPS_REFRESH: Duration = Duration::from_secs(10);
 
 /// Starts `ork daemon` (the desktop app knows where `ork` is; the UI does not). Returns once
 /// it was asked to start; the link then waits for it to answer.
@@ -48,6 +53,8 @@ pub struct DaemonLink {
     sender: Sender<LinkEvent>,
     client: SharedClient,
     ctx: egui::Context,
+    socket: PathBuf,
+    name: String,
 }
 
 impl DaemonLink {
@@ -55,13 +62,14 @@ impl DaemonLink {
     pub fn spawn(config: LinkConfig, ctx: egui::Context) -> Self {
         let (tx, rx) = channel();
         let client: SharedClient = Arc::default();
+        let (socket, name) = (config.socket.clone(), config.client.clone());
         let (thread_tx, thread_client, thread_ctx) = (tx.clone(), Arc::clone(&client), ctx.clone());
         let spawned =
             std::thread::Builder::new().name("orkestar-daemon-link".into()).spawn(move || run(config, &thread_tx, &thread_client, &thread_ctx));
         if let Err(e) = spawned {
             let _ = tx.send(LinkEvent::Unavailable(format!("ne mogu da pokrenem nit za vezu sa daemon-om: {e}")));
         }
-        Self { events: rx, sender: tx, client, ctx }
+        Self { events: rx, sender: tx, client, ctx, socket, name }
     }
 
     /// Everything the daemon said since the last frame.
@@ -89,6 +97,38 @@ impl DaemonLink {
             }
         });
     }
+}
+
+impl DaemonLink {
+    /// Ask the daemon to do `op` with `app` on a connection of its own (it may take minutes);
+    /// the answer comes back as [`LinkEvent::AppOp`], then the apps as they are now.
+    pub fn app_op(&self, app: CraftApp, op: AppOp) {
+        let (tx, ctx, socket, name) = (self.sender.clone(), self.ctx.clone(), self.socket.clone(), self.name.clone());
+        if !self.is_connected() {
+            send(&tx, &ctx, LinkEvent::AppOp { app, op, result: Err("daemon nije povezan".into()) });
+            return;
+        }
+        std::thread::spawn(move || {
+            let (method, params) = op.request(app);
+            let client = open(&socket, &name, APP_OP_TIMEOUT);
+            let result = client.as_ref().map_err(ToString::to_string).and_then(|c| c.request(method, params).map_err(|e| e.to_string()));
+            let refresh = op != AppOp::PrepareInstall;
+            send(&tx, &ctx, LinkEvent::AppOp { app, op, result });
+            if refresh
+                && let Ok(c) = &client
+                && let Ok(apps) = c.call("apps.list", &Value::Null)
+            {
+                send(&tx, &ctx, LinkEvent::Apps(apps));
+            }
+        });
+    }
+}
+
+/// A connection of its own, introduced, waiting up to `timeout` for answers.
+fn open(socket: &std::path::Path, name: &str, timeout: Duration) -> Result<Client, IpcError> {
+    let c = Client::connect(socket)?.with_timeout(HELLO_TIMEOUT);
+    c.hello(name)?;
+    Ok(c.with_timeout(timeout))
 }
 
 /// Whether the window is still there to listen.
@@ -153,9 +193,22 @@ fn run(mut config: LinkConfig, tx: &Sender<LinkEvent>, shared: &SharedClient, ct
             return;
         }
         first_state(&config, &client, tx, ctx);
-        for push in pushes.iter() {
-            if !send(tx, ctx, LinkEvent::Push(push)) {
-                return;
+        loop {
+            match pushes.recv_timeout(APPS_REFRESH) {
+                Ok(push) => {
+                    if !send(tx, ctx, LinkEvent::Push(push)) {
+                        return;
+                    }
+                }
+                // Quiet: the apps may have changed without Orkestar (quit or opened by hand).
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Ok(apps) = client.call("apps.list", &Value::Null)
+                        && !send(tx, ctx, LinkEvent::Apps(apps))
+                    {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
             }
         }
         shared.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -170,8 +223,11 @@ fn run(mut config: LinkConfig, tx: &Sender<LinkEvent>, shared: &SharedClient, ct
 /// thread, as the agent CLIs can take a while to answer.
 fn first_state(config: &LinkConfig, client: &Client, tx: &Sender<LinkEvent>, ctx: &egui::Context) {
     let fail = |method: &str, e: IpcError| send(tx, ctx, LinkEvent::Failed { method: method.into(), error: e.to_string() });
-    match client.call("tasks.list", &json!({"limit": TASKS_LIMIT})) {
-        Ok(tasks) => send(tx, ctx, LinkEvent::Tasks(tasks)),
+    match client.call::<_, Vec<TaskSummary>>("tasks.list", &json!({"limit": TASKS_LIMIT})) {
+        Ok(tasks) => {
+            find_shots(config, &tasks, tx, ctx);
+            send(tx, ctx, LinkEvent::Tasks(tasks))
+        }
         Err(e) => fail("tasks.list", e),
     };
     match client.call("apps.list", &Value::Null) {
@@ -180,15 +236,53 @@ fn first_state(config: &LinkConfig, client: &Client, tx: &Sender<LinkEvent>, ctx
     };
     let (socket, name, tx, ctx) = (config.socket.clone(), config.client.clone(), tx.clone(), ctx.clone());
     std::thread::spawn(move || {
-        let report = Client::connect(&socket).and_then(|c| {
-            let c = c.with_timeout(HELLO_TIMEOUT);
-            c.hello(&name)?;
-            c.with_timeout(DOCTOR_TIMEOUT).request("doctor", Value::Null).and_then(|v| Ok(serde_json::from_value(v)?))
-        });
+        let report = open(&socket, &name, DOCTOR_TIMEOUT).and_then(|c| Ok(serde_json::from_value(c.request("doctor", Value::Null)?)?));
         let event = match report {
             Ok(report) => LinkEvent::Doctor(report),
             Err(e) => LinkEvent::Failed { method: "doctor".into(), error: e.to_string() },
         };
         send(&tx, &ctx, event);
     });
+}
+
+/// The newest screenshot of each app, from the folder of its newest task (`snimci/NN-<app>.png`),
+/// on a thread of its own.
+fn find_shots(config: &LinkConfig, tasks: &[TaskSummary], tx: &Sender<LinkEvent>, ctx: &egui::Context) {
+    // Newest first: the first task of each app.
+    let mut newest: Vec<(CraftApp, String)> = Vec::new();
+    for t in tasks {
+        for app in &t.apps {
+            if !newest.iter().any(|(a, _)| a == app) {
+                newest.push((*app, t.id.clone()));
+            }
+        }
+    }
+    if newest.is_empty() {
+        return;
+    }
+    let (socket, name, tx, ctx) = (config.socket.clone(), config.client.clone(), tx.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let Ok(client) = open(&socket, &name, HELLO_TIMEOUT) else { return };
+        for (app, id) in newest {
+            let Ok(info) = client.call::<_, TaskInfo>("tasks.get", &json!({"id": id})) else { continue };
+            if let Some(path) = newest_shot(&PathBuf::from(info.workdir).join("snimci"), app)
+                && !send(&tx, &ctx, LinkEvent::Shot { app, path: path.display().to_string() })
+            {
+                return;
+            }
+        }
+    });
+}
+
+/// The last `NN-<app>.png` in `dir` (the names sort by their number).
+pub fn newest_shot(dir: &std::path::Path, app: CraftApp) -> Option<PathBuf> {
+    let suffix = format!("-{}.png", app.as_str());
+    let mut shots: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(&suffix)))
+        .collect();
+    shots.sort();
+    shots.pop()
 }

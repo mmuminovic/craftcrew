@@ -1,0 +1,250 @@
+//! The Apps screen with `egui_kittest`: the demo's made-up state, and a window linked to a fake
+//! daemon (an in-process `orkestar-ipc` server) that answers the app actions and pushes events.
+
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use orkestar_ipc::{Ctx, Handler, Server, ServerHandle};
+use orkestar_proto::ipc::{AppState, PROTOCOL_VERSION, Push};
+use orkestar_proto::{AgentEvent, CraftApp};
+use orkestar_ui_egui::OrkestarApp;
+use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
+use orkestar_ui_egui::state::{Connection, Dialog, UiState};
+use serde_json::{Value, json};
+
+fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+    Harness::builder().with_size(egui::vec2(1280.0, 860.0)).build_ui_state(
+        |ui, app: &mut OrkestarApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    )
+}
+
+/// Frames until `done` holds (the link answers on its own threads).
+fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+    let started = Instant::now();
+    loop {
+        h.step();
+        if done(h.state()) {
+            h.step();
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn the_demo_shows_every_app_like_the_sketch() {
+    let mut h = harness(OrkestarApp::demo());
+    h.run_steps(4);
+    for app in CraftApp::ALL {
+        h.get_by_label(app.display_name());
+    }
+    // Version and folder, the state with the port.
+    h.get_by_label("0.9.0 · /Applications");
+    h.get_by_label("Radi sa kanalom · :7979");
+    h.get_by_label("Radi sa kanalom · :7878");
+    assert_eq!(h.query_all_by_label("Nije instalirana").count(), 4);
+    h.get_by_label("nije instalirana · port :7980");
+    // The task in each running app: agent, mode, the last lines of its stream.
+    h.get_by_label("Claude");
+    h.get_by_label("Standardno");
+    h.get_by_label("Codex");
+    h.get_by_label("Dangerously skip permissions");
+    h.get_by_label("→ engine.execute shape.rectangle");
+    h.get_by_label("Logo je spreman, sad podešavam tipografiju.");
+    // The buttons the states allow.
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Zaustavi").count(), 2);
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Instaliraj 0.6.0").count(), 3);
+    h.get_by_role_and_label(Role::Button, "Instaliraj 0.8.0");
+    assert!(h.query_by_label("Pokreni").is_none());
+    // Nothing is started in the demo: the card says so.
+    h.get_by_role_and_label(Role::Button, "Instaliraj 0.8.0").click();
+    h.run_steps(2);
+    h.get_by_label("primer stanja: ništa se ne pokreće");
+}
+
+#[derive(Clone)]
+struct FakeDaemon {
+    asked: Arc<Mutex<Vec<(String, Value)>>>,
+    apps: Arc<Mutex<Value>>,
+    workdir: PathBuf,
+}
+
+fn status(app: &str, state: &str, version: Option<&str>, port: u16) -> Value {
+    let installed = state != "not_installed";
+    let running = state.starts_with("running");
+    json!({"app": app, "state": state, "installed": installed, "path": installed.then(|| format!("/Applications/{app}.app")),
+        "version": version, "running": running, "pid": null, "control_port": port,
+        "channel": if state == "running_with_channel" { "responds" } else { "no_answer" }, "cli_version": null, "problem": null})
+}
+
+impl Handler for FakeDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        self.asked.lock().unwrap().push((method.to_owned(), params.clone()));
+        let mut apps = self.apps.lock().unwrap();
+        let app = params["app"].as_str().unwrap_or_default().to_owned();
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" => Ok(json!([{"id": "t1", "kind": "agent", "state": "done", "apps": ["vectorcraft"], "agent": "claude",
+                "permission": "standard", "title": "x", "created_at": 0, "started_at": 0, "finished_at": 1}])),
+            "tasks.get" => Ok(json!({"id": "t1", "kind": "agent", "state": "done", "apps": ["vectorcraft"], "agent": "claude",
+                "permission": "standard", "title": "x", "created_at": 0, "started_at": 0, "finished_at": 1, "batch_id": null, "prompt": "x",
+                "permission_source": null, "session_id": null, "workdir": self.workdir, "final_text": null, "error": null, "usage": null,
+                "model": null, "max_turns": null})),
+            "apps.list" => Ok(apps.clone()),
+            "doctor" => Ok(json!({"agents": [], "apps": apps.clone(), "shell_api_vars": [], "daemon_api_vars": [], "updates": [
+                {"app": "lightcraft", "installed": null, "state": "available", "checked_at": null, "error": null, "cached": true,
+                 "latest": {"tag": "v0.6.0", "version": "0.6.0", "name": null, "published_at": null, "url": null, "dmg": null, "cli_zip": null, "sums": null}}]})),
+            "apps.start" | "apps.restart" => {
+                set(&mut apps, &app, "running_with_channel", None);
+                Ok(
+                    json!({"status": status(&app, "running_with_channel", Some("0.7.0"), 7878), "attached": false, "port": 7878, "port_changed": false}),
+                )
+            }
+            "apps.stop" => {
+                set(&mut apps, &app, "not_running", None);
+                Ok(json!({"app": app, "was_running": true, "how": "channel"}))
+            }
+            "updates.prepare" => Ok(json!({"app": app, "action": "install", "from_version": null, "to_version": "0.6.0",
+                "steps": ["Preuzeto i provereno: lightcraft-0.6.0.dmg", "LightCraft.app u /Applications"], "files": [],
+                "warnings": ["Biblioteka fotografija ostaje tvoja."]})),
+            "updates.apply" => {
+                set(&mut apps, &app, "not_running", Some("0.6.0"));
+                Ok(json!({"app": app, "action": "install", "from_version": null, "to_version": "0.6.0", "app_path": null,
+                    "old_path": null, "cli_path": null, "cli_version": null, "restarted": false, "warnings": []}))
+            }
+            other => Err(format!("nepoznata metoda „{other}“")),
+        }
+    }
+}
+
+/// The fake daemon's app now in `state`.
+fn set(apps: &mut Value, app: &str, state: &str, version: Option<&str>) {
+    for a in apps.as_array_mut().unwrap() {
+        if a["app"] == app {
+            let version = version.map(str::to_owned).or_else(|| a["version"].as_str().map(str::to_owned));
+            *a = status(app, state, version.as_deref(), u16::try_from(a["control_port"].as_u64().unwrap()).unwrap());
+        }
+    }
+}
+
+fn png(path: &Path) {
+    let image = egui::ColorImage::new([40, 20], vec![egui::Color32::from_rgb(10, 200, 30); 800]);
+    std::fs::write(path, orkestar_ui_egui::control::encode_png(&image).unwrap()).unwrap();
+}
+
+fn asked(daemon: &FakeDaemon, method: &str) -> Option<Value> {
+    daemon.asked.lock().unwrap().iter().rev().find(|(m, _)| m == method).map(|(_, p)| p.clone())
+}
+
+#[test]
+fn actions_go_to_the_daemon_and_pushes_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let workdir = dir.path().join("zadaci/t1");
+    std::fs::create_dir_all(workdir.join("snimci")).unwrap();
+    png(&workdir.join("snimci/01-vectorcraft.png"));
+    png(&workdir.join("snimci/02-vectorcraft.png"));
+    let daemon = FakeDaemon {
+        asked: Arc::default(),
+        apps: Arc::new(Mutex::new(json!([
+            status("vectorcraft", "running_with_channel", Some("0.9.0"), 7979),
+            status("photocraft", "running_without_channel", Some("0.7.0"), 7878),
+            status("lightcraft", "not_installed", None, 7980),
+            status("designcraft", "not_running", Some("0.6.0"), 7981),
+            status("effectcraft", "not_installed", None, 9877),
+            status("filmcraft", "not_installed", None, 9876),
+        ]))),
+        workdir: workdir.clone(),
+    };
+    let socket = dir.path().join("ork.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle: ServerHandle = server.handle();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+
+    let ctx = egui::Context::default();
+    let mut h = harness(OrkestarApp::new(UiState::default()));
+    let link = DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, ctx);
+    // The harness has its own context: the link only needs one to wake.
+    *h.state_mut() = OrkestarApp::new(UiState::default()).with_link(link);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6 && !a.state.updates.is_empty());
+
+    // The last screenshot from the folder of the app's last task, as a thumbnail.
+    until(&mut h, "shot", |a| a.state.shots.get(&CraftApp::VectorCraft).is_some_and(|p| p.ends_with("02-vectorcraft.png")));
+    let shot = workdir.join("snimci/02-vectorcraft.png").display().to_string();
+    until(&mut h, "thumbnail", |a| a.thumbs.loaded(&shot));
+
+    // A state for every card.
+    h.get_by_label("Radi sa kanalom · :7979");
+    h.get_by_label("Otvorena bez kanala");
+    h.get_by_label("Ne radi");
+    h.get_by_role_and_label(Role::Button, "Instaliraj 0.6.0");
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Instaliraj").count(), 2, "no version known for two of them");
+
+    // Start.
+    h.get_by_role_and_label(Role::Button, "Pokreni").click();
+    until(&mut h, "start", |a| a.state.app(CraftApp::DesignCraft).state == AppState::RunningWithChannel);
+    assert_eq!(asked(&daemon, "apps.start").unwrap()["app"], "designcraft");
+    h.get_by_label("DesignCraft radi sa kanalom na portu 7878.");
+
+    // Restart with the channel: only after the question.
+    h.get_by_role_and_label(Role::Button, "Ponovo pokreni sa kanalom").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.dialog, Some(Dialog::Restart(CraftApp::PhotoCraft)));
+    h.get_by_label("Ponovo pokrenuti PhotoCraft sa kanalom?");
+    assert!(asked(&daemon, "apps.restart").is_none(), "nothing before the answer");
+    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.dialog, None);
+    h.get_by_role_and_label(Role::Button, "Ponovo pokreni sa kanalom").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Ponovo pokreni").click();
+    until(&mut h, "restart", |a| a.state.app(CraftApp::PhotoCraft).state == AppState::RunningWithChannel);
+    assert_eq!(asked(&daemon, "apps.restart").unwrap(), json!({"app": "photocraft", "confirmed": true}));
+
+    // Stop.
+    let stop = h.query_all_by_role_and_label(Role::Button, "Zaustavi").next().unwrap();
+    stop.click();
+    until(&mut h, "stop", |a| a.state.app(CraftApp::VectorCraft).state == AppState::NotRunning);
+
+    // Install: the plan first, then what it says.
+    h.get_by_role_and_label(Role::Button, "Instaliraj 0.6.0").click();
+    until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
+    h.get_by_label("Instalirati LightCraft 0.6.0?");
+    h.get_by_label("1. Preuzeto i provereno: lightcraft-0.6.0.dmg");
+    h.get_by_label("Biblioteka fotografija ostaje tvoja.");
+    assert!(asked(&daemon, "updates.apply").is_none());
+    h.get_by_role_and_label(Role::Button, "Potvrdi instalaciju").click();
+    until(&mut h, "install", |a| a.state.app(CraftApp::LightCraft).installed);
+    assert_eq!(asked(&daemon, "updates.apply").unwrap()["to_version"], "0.6.0");
+    h.get_by_label("LightCraft 0.6.0 je instaliran.");
+
+    // A task's stream and screenshot arrive as pushes.
+    handle.push(&Push::Task(
+        serde_json::from_value(json!({"id": "t2", "kind": "agent", "state": "running", "apps": ["photocraft"],
+        "agent": "codex", "permission": "dangerous", "title": "x", "created_at": 2, "started_at": 2, "finished_at": null}))
+        .unwrap(),
+    ));
+    let event = |e: AgentEvent| Push::Event { task_id: "t2".into(), event: e };
+    handle.push(&event(AgentEvent::ToolCall { name: "app_call".into(), input: json!({"app": "photocraft", "method": "document.inspect"}) }));
+    handle.push(&event(AgentEvent::Text { text: "Podižem kontrast.".into() }));
+    handle.push(&event(AgentEvent::Screenshot { app: CraftApp::PhotoCraft, path: workdir.join("snimci/01-vectorcraft.png").display().to_string() }));
+    until(&mut h, "stream", |a| a.state.stream_tail("t2", 4).len() == 2 && a.state.shots.contains_key(&CraftApp::PhotoCraft));
+    h.get_by_label("→ document.inspect");
+    h.get_by_label("Podižem kontrast.");
+    h.get_by_label("Dangerously skip permissions");
+    assert!(!h.get_by_role_and_label(Role::Button, "Zaustavi sve").accesskit_node().is_disabled());
+    assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
+    handle.stop();
+}

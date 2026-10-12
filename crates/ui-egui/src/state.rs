@@ -1,9 +1,14 @@
 //! What the window shows: the screen, the link to the daemon and what the daemon last said. Only
 //! [`UiState::apply`] changes it from the daemon's side, so a test builds any state without one.
 
-use orkestar_proto::AgentKind;
-use orkestar_proto::ipc::{AgentStatus, AppStatus, DoctorReport, HelloReply, Push, TaskSummary};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+use orkestar_proto::ipc::{AgentStatus, AppStarted, AppStatus, AppUpdate, DoctorReport, HelloReply, InstallPlan, Push, TaskSummary};
+use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction};
 use serde_json::{Value, json};
+
+/// Lines of a task's stream the window keeps.
+pub const STREAM_LINES: usize = 40;
 
 /// The screens of the left menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,11 +75,18 @@ pub enum Connection {
     },
     /// Neither reached nor started; why, in Serbian. The link keeps trying.
     Unavailable(String),
+    /// A made-up state to look at (`orkestar --demo`): no daemon, nothing runs.
+    Demo,
 }
 
 impl Connection {
     pub fn is_connected(&self) -> bool {
         matches!(self, Connection::Connected { .. })
+    }
+
+    /// Whether the screens show their content (connected, or the demo).
+    pub fn shows_content(&self) -> bool {
+        matches!(self, Connection::Connected { .. } | Connection::Demo)
     }
 
     /// One line for the window, in Serbian.
@@ -84,6 +96,7 @@ impl Connection {
             Connection::Starting => "Daemon ne radi; pokrećem ga…".into(),
             Connection::Connected { version, pid } => format!("Povezano sa daemon-om {version} (pid {pid})"),
             Connection::Unavailable(why) => format!("Daemon nije dostupan: {why}"),
+            Connection::Demo => "Primer stanja (orkestar --demo): daemon nije povezan, ništa se ne pokreće".into(),
         }
     }
 
@@ -93,6 +106,7 @@ impl Connection {
             Connection::Starting => "starting",
             Connection::Connected { .. } => "connected",
             Connection::Unavailable(_) => "unavailable",
+            Connection::Demo => "demo",
         }
     }
 }
@@ -114,6 +128,121 @@ pub enum LinkEvent {
         method: String,
         error: String,
     },
+    /// The newest screenshot of an app found in the folder of its last task (at connect;
+    /// later ones come as `AgentEvent::Screenshot`).
+    Shot {
+        app: CraftApp,
+        path: String,
+    },
+    /// What the daemon answered to an [`AppOp`].
+    AppOp {
+        app: CraftApp,
+        op: AppOp,
+        result: Result<Value, String>,
+    },
+}
+
+/// Something the Apps screen asks the daemon to do with one app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AppOp {
+    /// `apps.start`: start it with its channel (or use the one already running with it).
+    Start,
+    /// `apps.stop`: quit it regularly (it asks about unsaved changes itself).
+    Stop,
+    /// `apps.restart {confirmed: true}`: quit one opened without the channel and start it with
+    /// one; only after the user agreed.
+    Restart,
+    /// `updates.prepare {action: install}`: download and check the latest release; the plan is
+    /// then shown for the user to agree to.
+    PrepareInstall,
+    /// `updates.apply`: install what the plan said.
+    Install { from: Option<String>, to: String },
+}
+
+impl AppOp {
+    /// The IPC method and its params.
+    pub fn request(&self, app: CraftApp) -> (&'static str, Value) {
+        match self {
+            AppOp::Start => ("apps.start", json!({"app": app})),
+            AppOp::Stop => ("apps.stop", json!({"app": app})),
+            AppOp::Restart => ("apps.restart", json!({"app": app, "confirmed": true})),
+            AppOp::PrepareInstall => ("updates.prepare", json!({"app": app, "action": InstallAction::Install})),
+            AppOp::Install { from, to } => {
+                ("updates.apply", json!({"app": app, "action": InstallAction::Install, "from_version": from, "to_version": to}))
+            }
+        }
+    }
+
+    /// Shown on the card while the daemon works.
+    pub const fn busy_label(&self) -> &'static str {
+        match self {
+            AppOp::Start => "Pokrećem…",
+            AppOp::Stop => "Zatvaram…",
+            AppOp::Restart => "Zatvaram i ponovo pokrećem sa kanalom…",
+            AppOp::PrepareInstall => "Preuzimam i proveravam zvanično izdanje…",
+            AppOp::Install { .. } => "Instaliram…",
+        }
+    }
+
+    /// The card's line once it worked.
+    fn done_message(&self, app: CraftApp, result: &Value) -> String {
+        let name = app.display_name();
+        match self {
+            AppOp::Start | AppOp::Restart => match serde_json::from_value::<AppStarted>(result.clone()) {
+                Ok(s) if s.attached => format!("{name} već radi sa kanalom na portu {}; Orkestar ga koristi.", s.port),
+                Ok(s) => format!("{name} radi sa kanalom na portu {}.", s.port),
+                Err(_) => format!("{name} radi sa kanalom."),
+            },
+            AppOp::Stop => match result.get("was_running").and_then(Value::as_bool) {
+                Some(false) => format!("{name} nije radio."),
+                _ => format!("{name} je zatvoren."),
+            },
+            AppOp::PrepareInstall => String::new(),
+            AppOp::Install { to, .. } => format!("{name} {to} je instaliran."),
+        }
+    }
+}
+
+/// A question the window asks before doing something.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dialog {
+    /// Restart an app opened without the channel: it may have unsaved changes.
+    Restart(CraftApp),
+    /// Install what this plan says.
+    Install(InstallPlan),
+}
+
+/// One line of a task's stream on a card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamLine {
+    /// What the agent says.
+    Say(String),
+    /// A tool call: `→ vectorcraft engine.execute shape.rectangle`.
+    Tool(String),
+    Error(String),
+}
+
+impl StreamLine {
+    pub fn text(&self) -> &str {
+        match self {
+            StreamLine::Say(t) | StreamLine::Tool(t) | StreamLine::Error(t) => t,
+        }
+    }
+}
+
+/// The stream lines of `event` (as `ork run` shows them).
+pub fn stream_lines(event: &AgentEvent) -> Vec<StreamLine> {
+    match event {
+        AgentEvent::Text { text } => text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| StreamLine::Say(l.to_owned())).collect(),
+        AgentEvent::ToolCall { name, input } => orkestar_proto::text::tool_line(name, input).map(StreamLine::Tool).into_iter().collect(),
+        AgentEvent::ToolResult { name, ok: false, summary } if !name.as_deref().is_some_and(|n| n.starts_with("mcp__orkestar__")) => {
+            vec![StreamLine::Error(format!("✗ {}: {summary}", name.as_deref().unwrap_or("alat")))]
+        }
+        AgentEvent::ApprovalNeeded { action, .. } => vec![StreamLine::Error(format!("čeka odobrenje: {action}"))],
+        AgentEvent::LimitReached { .. } => vec![StreamLine::Error("limit pretplate; zadatak čeka".into())],
+        AgentEvent::Error { message } => vec![StreamLine::Error(message.clone())],
+        _ => Vec::new(),
+    }
 }
 
 /// How a subscription badge reads.
@@ -146,6 +275,17 @@ pub struct UiState {
     pub tasks: Vec<TaskSummary>,
     /// The last error of something the window asked for.
     pub notice: Option<String>,
+    /// From `doctor` (the cache of `updates.list`): the version „Instaliraj“ offers.
+    pub updates: Vec<AppUpdate>,
+    /// The last lines of each task's stream, by task id.
+    pub streams: HashMap<String, VecDeque<StreamLine>>,
+    /// The newest screenshot of each app (a file in a task folder).
+    pub shots: BTreeMap<CraftApp, String>,
+    /// What the daemon is doing with an app for the window right now.
+    pub busy: BTreeMap<CraftApp, String>,
+    /// How the last thing asked for an app ended: `(ok, text)`.
+    pub app_results: BTreeMap<CraftApp, (bool, String)>,
+    pub dialog: Option<Dialog>,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -173,6 +313,7 @@ impl UiState {
             LinkEvent::Doctor(report) => {
                 self.agents = report.agents;
                 self.apps = report.apps;
+                self.updates = report.updates;
             }
             LinkEvent::Apps(apps) => self.apps = apps,
             LinkEvent::Tasks(tasks) => self.tasks = tasks,
@@ -184,10 +325,78 @@ impl UiState {
                 Some(a) => *a = app,
                 None => self.apps.push(app),
             },
+            LinkEvent::Push(Push::Event { task_id, event }) => {
+                if let AgentEvent::Screenshot { app, path } = &event {
+                    self.shots.insert(*app, path.clone());
+                }
+                let lines = stream_lines(&event);
+                if !lines.is_empty() {
+                    let stream = self.streams.entry(task_id).or_default();
+                    stream.extend(lines);
+                    while stream.len() > STREAM_LINES {
+                        stream.pop_front();
+                    }
+                }
+            }
             // Shown by the screens that come later.
-            LinkEvent::Push(Push::Event { .. } | Push::Approval(_)) => {}
+            LinkEvent::Push(Push::Approval(_)) => {}
             LinkEvent::Failed { method, error } => self.notice = Some(format!("{method}: {error}")),
+            LinkEvent::Shot { app, path } => {
+                self.shots.entry(app).or_insert(path);
+            }
+            LinkEvent::AppOp { app, op, result } => {
+                self.busy.remove(&app);
+                match result {
+                    Err(e) => {
+                        self.app_results.insert(app, (false, e));
+                    }
+                    Ok(plan) if op == AppOp::PrepareInstall => match serde_json::from_value::<InstallPlan>(plan) {
+                        Ok(plan) => {
+                            self.app_results.remove(&app);
+                            self.dialog = Some(Dialog::Install(plan));
+                        }
+                        Err(e) => {
+                            self.app_results.insert(app, (false, format!("neočekivan plan instalacije: {e}")));
+                        }
+                    },
+                    Ok(v) => {
+                        self.app_results.insert(app, (true, op.done_message(app, &v)));
+                    }
+                }
+            }
         }
+    }
+
+    /// The status of `app` (a not installed one while the daemon has not said yet).
+    pub fn app(&self, app: CraftApp) -> AppStatus {
+        self.apps.iter().find(|a| a.app == app).cloned().unwrap_or(AppStatus {
+            app,
+            state: orkestar_proto::ipc::AppState::NotInstalled,
+            installed: false,
+            path: None,
+            version: None,
+            running: false,
+            pid: None,
+            control_port: None,
+            channel: orkestar_proto::ipc::ChannelState::NoAnswer,
+            cli_version: None,
+            problem: None,
+        })
+    }
+
+    /// The latest official version of `app`, when known.
+    pub fn latest(&self, app: CraftApp) -> Option<&str> {
+        self.updates.iter().find(|u| u.app == app).and_then(|u| u.latest.as_ref()).map(|r| r.version.as_str())
+    }
+
+    /// The newest task of `app` that runs or waits.
+    pub fn running_task(&self, app: CraftApp) -> Option<&TaskSummary> {
+        self.tasks.iter().find(|t| !t.state.is_terminal() && t.apps.contains(&app))
+    }
+
+    /// The last `n` lines of a task's stream.
+    pub fn stream_tail(&self, task_id: &str, n: usize) -> Vec<&StreamLine> {
+        self.streams.get(task_id).map(|s| s.iter().skip(s.len().saturating_sub(n)).collect()).unwrap_or_default()
     }
 
     /// Tasks that still run or wait (what „Zaustavi sve“ stops).
