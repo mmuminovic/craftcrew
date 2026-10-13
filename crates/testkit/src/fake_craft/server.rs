@@ -261,6 +261,10 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
         }
         "engine.execute" | "ui.menu.invoke" | "command" => {
             let command = params.get("command").or_else(|| params.get("id")).and_then(Value::as_str).ok_or("missing `command`")?;
+            // As VectorCraft answers a document command with nothing open.
+            if no_document() && command.starts_with("document.") {
+                return Err("no document open".into());
+            }
             let command_params = params.get("params").cloned().unwrap_or_else(|| json!({}));
             let result = execute(shared, command, &command_params);
             if shared.config.profile.jobs && params.get("wait") == Some(&Value::Bool(false)) {
@@ -372,6 +376,12 @@ fn execute(shared: &Shared, command: &str, params: &Value) -> Result<Value, Stri
     Ok(result)
 }
 
+/// `FAKE_NO_DOCUMENT`: the app has no document open (`documents` is empty, `document.*`
+/// commands fail).
+fn no_document() -> bool {
+    std::env::var_os("FAKE_NO_DOCUMENT").is_some_and(|v| !v.is_empty())
+}
+
 fn inspect(shared: &Shared) -> Value {
     let doc = shared.doc();
     let title = doc
@@ -385,7 +395,7 @@ fn inspect(shared: &Shared) -> Value {
         "fake": true,
         "pid": std::process::id(),
         "args": shared.config.args,
-        "documents": [{"title": title, "dirty": doc.dirty, "path": doc.path}],
+        "documents": if no_document() { json!([]) } else { json!([{"title": title, "dirty": doc.dirty, "path": doc.path}]) },
         "activeDocument": 0,
         "document": {"path": doc.path, "dirty": doc.dirty, "commands": doc.commands},
         "uiEvents": doc.ui_events,

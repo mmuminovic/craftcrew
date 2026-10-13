@@ -180,7 +180,7 @@ fn syntax_and_shape_errors_say_where() {
     assert!(e.message.contains("nepoznata vrednost „opasno“ za režim dozvola") && e.line == Some(2), "{e}");
     let e = error("name = \"r\"\n");
     assert_eq!(e.message, "nedostaje polje `steps`");
-    let e = error(&recipe("[[steps]]\nid = \"a\"\nkind = \"app\"\nforeach = \"sve\"\ncommand = \"x\"\n"));
+    let e = error(&recipe("[[steps]]\nid = \"a\"\nkind = \"app\"\nforeach = 3\ncommand = \"x\"\n"));
     assert!(e.message.contains("`foreach` je lista aplikacija") && e.line == Some(5), "{e}");
     let c = check("name = \"\"\nsteps = []\n", None);
     assert_eq!(messages(&c.errors), ["red 1, kolona 8: Recept nema ime (`name`)", "red 2, kolona 9: Recept nema nijedan korak (`[[steps]]`)"]);
@@ -293,4 +293,45 @@ fn a_summary_needs_steps_and_no_apps() {
     assert_eq!(c.errors.len(), 2, "{:?}", messages(&c.errors));
     assert!(messages(&c.errors).iter().any(|m| m.contains("Polje `prompt` ne važi za korak `r` vrste `summary`")));
     assert!(messages(&c.errors).iter().any(|m| m.contains("Polje `foreach` ne važi")));
+}
+
+#[test]
+fn foreach_over_a_list_item_and_workspace() {
+    use orkestar_recipes::resolve::{Env, instances};
+    let text = recipe(
+        "[vars.velicine]\ndefault = \"1, 2\"\n\
+         [[steps]]\nid = \"png\"\nkind = \"app\"\napp = \"vectorcraft\"\nforeach = \"{{vars.velicine}}\"\ncommand = \"document.export\"\n\
+         params = { path = \"{{workspace}}/razmena/logo/logo@{{item}}x.png\", format = \"png\", scale = \"{{item}}\" }\n\
+         fail_message = \"Otvori logo u VectorCraft-u pa pokreni ponovo\"\n",
+    );
+    let (r, warnings) = load(&text, None).unwrap_or_else(|e| panic!("{:?}", messages(&e)));
+    assert!(warnings.is_empty());
+    let s = &r.steps[0];
+    assert_eq!(s.foreach, Some(Foreach::Values("{{vars.velicine}}".into())));
+    assert_eq!(s.fail_message.as_deref(), Some("Otvori logo u VectorCraft-u pa pokreni ponovo"));
+    let vars = [("velicine".to_owned(), "1, 2 3".to_owned())].into();
+    let passed = Default::default();
+    let installed = [CraftApp::VectorCraft].into();
+    let env = Env { vars: &vars, passed: &passed, installed: &installed, workspace: "/Users/a/Orkestar" };
+    let list = instances(s, &env).unwrap();
+    assert_eq!(list.iter().map(|i| i.item.as_deref().unwrap()).collect::<Vec<_>>(), ["1", "2", "3"]);
+    assert_eq!(list[1].params["path"], "/Users/a/Orkestar/razmena/logo/logo@2x.png");
+    // A whole-value template that fills in to a number is a number.
+    assert_eq!(list[1].params["scale"], serde_json::json!(2));
+    assert_eq!(list[1].params["format"], "png");
+    assert_eq!(list[1].apps, [CraftApp::VectorCraft]);
+
+    // `{{item}}` needs a `foreach`; `{{app}}` one over apps; neither in the list itself; an
+    // app step with a list still needs its `app`.
+    let bad = recipe(
+        "[vars.v]\n[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"{{item}}\"\n\
+         [[steps]]\nid = \"b\"\nkind = \"app\"\napp = \"vectorcraft\"\nforeach = \"{{vars.v}}\"\ncommand = \"{{app}}\"\n\
+         [[steps]]\nid = \"c\"\nkind = \"app\"\nforeach = \"{{item}}\"\ncommand = \"x\"\n",
+    );
+    let c = check(&bad, None);
+    let all = messages(&c.errors).join("\n");
+    assert!(all.contains("Korak `a` koristi `{{item}}`, a nema `foreach`"), "{all}");
+    assert!(all.contains("Korak `b` koristi `{{app}}`, a `foreach` nije po aplikacijama"), "{all}");
+    assert!(all.contains("Korak `c`: `{{item}}` ne može u samom `foreach`"), "{all}");
+    assert!(all.contains("Korak `c` (app) nema `app`"), "{all}");
 }

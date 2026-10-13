@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 pub const BUILTIN: &[(&str, &str)] = &[
     ("isti-prompt-svuda.toml", include_str!("../../../recipes/isti-prompt-svuda.toml")),
     ("raw-do-pdf.toml", include_str!("../../../recipes/raw-do-pdf.toml")),
+    ("logo-svuda.toml", include_str!("../../../recipes/logo-svuda.toml")),
 ];
 
 /// Where a recipe comes from.

@@ -44,7 +44,7 @@
   ],
   "$defs": {
     "Foreach": {
-      "description": "Korak se izvršava jednom za svaku aplikaciju (`{{app}}`): lista aplikacija ili \"installed\" (sve instalirane). Neinstalirane se preskaču.",
+      "description": "Korak se izvršava jednom za svaku vrednost: lista aplikacija ili \"installed\" (sve instalirane; `{{app}}`, neinstalirane se preskaču), ili tekst sa vrednostima odvojenim zarezom, obično promenljiva (\"{{vars.velicine}}\"; `{{item}}`).",
       "anyOf": [
         {
           "type": "array",
@@ -63,6 +63,9 @@
         },
         {
           "const": "installed"
+        },
+        {
+          "type": "string"
         }
       ]
     },
@@ -146,6 +149,13 @@
         },
         "command": {
           "description": "[app] Komanda iz `engine.commands` te aplikacije, npr. `file.new`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fail_message": {
+          "description": "Poruka korisniku kad ovaj korak ne uspe (razlog ide iza nje), npr. „Otvori logo u\nVectorCraft-u pa pokreni ponovo“.",
           "type": [
             "string",
             "null"

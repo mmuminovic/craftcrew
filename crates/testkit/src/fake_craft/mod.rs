@@ -14,6 +14,8 @@
 //!   Readiness is the real apps' stderr line `<app>: control server listening on 127.0.0.1:<port>`.
 //! - Authentication (`auth` as the first request) is on for PhotoCraft, and for any app given a
 //!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`.
+//! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
+//!   „no document open“, as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections; `FAKE_CRAFT_LOG` is a
 //!   JSONL file with every request line received.
 //! - `engine.commands` lists the app's fixture, or `Contents/Resources/fake-commands.json` of

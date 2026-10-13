@@ -127,9 +127,18 @@ fn three_clients_at_once() {
 #[test]
 fn many_first_calls_at_once_share_one_daemon() {
     let s = Sandbox::new();
+    // Output into files, not pipes: on macOS a child's pipe is made close-on-exec only after it
+    // is created, so an `ork` started by another thread at that moment can inherit it and hand
+    // it to the daemon it starts, which then keeps it open, and reading the pipe never ends.
     std::thread::scope(|scope| {
-        for _ in 0..3 {
-            scope.spawn(|| s.ok(&["config", "get", "default_agent"]));
+        for i in 0..3 {
+            let s = &s;
+            scope.spawn(move || {
+                let out = s.tmp.path().join(format!("out-{i}.txt"));
+                let file = std::fs::File::create(&out).unwrap();
+                let status = s.command(&["config", "get", "default_agent"]).stdout(file.try_clone().unwrap()).stderr(file).status().unwrap();
+                assert!(status.success(), "{}", std::fs::read_to_string(&out).unwrap_or_default());
+            });
         }
     });
     let pid = s.daemon_pid().unwrap();

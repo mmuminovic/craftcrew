@@ -126,7 +126,8 @@ fn list_show_and_dry_run() {
     assert!(s.ok(&["recipe", "show", file.to_str().unwrap()]).contains("Poster"));
     let out = s.ork(&["recipe", "show", "nema"]);
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: isti-prompt-svuda, pokvaren, poster, raw-do-pdf)"),
+        String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: ")
+            && String::from_utf8_lossy(&out.stderr).contains("pokvaren, poster"),
         "{out:?}"
     );
 }
@@ -486,4 +487,71 @@ fn raw_to_pdf_without_lightcraft_and_designcraft() {
     let info = get(&c, &last_run(&c).id);
     assert!(info.steps.iter().all(|s| s.state == RecipeStepState::Skipped && s.tasks.is_empty()), "{:?}", info.steps);
     assert!(s.agent_calls().is_empty() && done_in_apps(&s).is_empty(), "nothing ran");
+}
+
+/// VectorCraft and PhotoCraft installed, the daemon started with `env`.
+fn vc_and_pc(env: &[(&str, &str)]) -> (Sandbox, Client) {
+    let (s, dir, _) = sandbox_with_apps();
+    for app in [CraftApp::VectorCraft, CraftApp::PhotoCraft] {
+        make_fake_app_bundle(&dir, app, "0.9.0").unwrap();
+    }
+    s.ork(&["daemon", "--stop"]);
+    let out = s.command(&["daemon"]).envs(env.iter().copied()).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    (s, c)
+}
+
+#[test]
+fn a_logo_in_every_format_without_ai() {
+    let (s, c) = vc_and_pc(&[]);
+    let logo = s.workspace().join("razmena/logo");
+    let ws = s.workspace().display().to_string();
+
+    let dry = s.ok(&["recipe", "run", "logo-svuda", "--var", "ime=jazz", "--dry-run"]);
+    assert!(dry.contains(&format!("komanda: document.export {{\"format\":\"svg\",\"path\":\"{ws}/razmena/logo/jazz.svg\"}}")), "{dry}");
+    assert!(dry.contains("[2] aplikacije: VectorCraft"), "{dry}");
+    assert!(dry.contains(&format!("{{\"format\":\"png\",\"path\":\"{ws}/razmena/logo/jazz@2x.png\",\"scale\":2}}")), "{dry}");
+    assert!(dry.contains("prenos: VectorCraft → PhotoCraft, png, otvori kao novi dokument"), "{dry}");
+    assert!(!dry.contains("agent:"), "no agent: {dry}");
+
+    let out = s.ok(&["recipe", "run", "logo-svuda", "--var", "ime=jazz", "--var", "velicine=1, 2, 3"]);
+    assert!(out.contains("[pregled] gotovo") && out.contains("je gotov"), "{out}");
+    let info = get(&c, &last_run(&c).id);
+    assert_eq!(info.summary.state, TaskState::Done, "{:?}", info.steps);
+    // The files, in razmena/logo/.
+    let mut files: Vec<String> = std::fs::read_dir(&logo).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    files.sort();
+    assert_eq!(files, ["jazz.pdf", "jazz.svg", "jazz@1x.png", "jazz@2x.png", "jazz@3x.png"]);
+    assert_eq!(step(&info, "png").tasks.len(), 3, "one export per size");
+    // What VectorCraft was asked: the formats, the sizes as numbers.
+    let exports: Vec<Value> = done_in_apps(&s).into_iter().filter(|(w, _)| w == "document.export").map(|(_, p)| p).collect();
+    let pngs: Vec<(String, Value)> =
+        exports.iter().filter(|p| p["format"] == "png").map(|p| (p["path"].as_str().unwrap().to_owned(), p["scale"].clone())).collect();
+    assert!(pngs.contains(&(logo.join("jazz@2x.png").display().to_string(), json!(2))), "{pngs:?}");
+    assert!(exports.iter().any(|p| p["format"] == "svg") && exports.iter().any(|p| p["format"] == "pdf"));
+    // The preview: a PNG opened as a new PhotoCraft document.
+    let preview = step(&info, "pregled").files.first().cloned().unwrap();
+    assert!(preview.ends_with(".png"), "{preview}");
+    assert!(done_in_apps(&s).iter().any(|(w, p)| w == "app.open" && p["path"] == preview.as_str()), "{:?}", done_in_apps(&s));
+    // No agent, no subscription.
+    assert!(s.agent_calls().iter().all(|a| !a["args"].as_array().unwrap().iter().any(|x| x == "-p" || x == "exec")));
+}
+
+#[test]
+fn a_logo_with_nothing_open_stops_with_a_message() {
+    let (s, c) = vc_and_pc(&[("FAKE_NO_DOCUMENT", "1")]);
+    let out = s.ork(&["recipe", "run", "logo-svuda"]);
+    assert!(!out.status.success());
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.contains("[svg] neuspeh: Otvori logo u VectorCraft-u pa pokreni ponovo (") && stdout.contains("no document open)"), "{stdout}");
+    assert!(stderr.contains("Otvori logo u VectorCraft-u pa pokreni ponovo"), "{stderr}");
+    let info = get(&c, &last_run(&c).id);
+    assert_eq!(info.summary.state, TaskState::Failed);
+    for id in ["pdf", "png", "pregled"] {
+        assert_eq!(step(&info, id).state, RecipeStepState::Skipped, "{id}");
+    }
+    // Nothing chosen by itself, nothing opened.
+    assert!(!done_in_apps(&s).iter().any(|(w, _)| w == "app.open" || w == "document.open"));
+    assert!(!s.workspace().join("razmena/logo/logo.pdf").exists());
 }

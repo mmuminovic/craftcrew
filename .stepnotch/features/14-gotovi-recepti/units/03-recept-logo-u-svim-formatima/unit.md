@@ -4,10 +4,10 @@ id: 3a8c7240-b4b0-4a76-ad33-c2111cfe8c29
 slug: recept-logo-u-svim-formatima
 title: 'Recept: logo u svim formatima'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: cd0bda0d2b02ead1db0c00c1409f4183da964740
+git_base: cd0bda0d2b02ead1db0c00c1409f4183da964740
 acceptance:
   - >-
     `recipes/logo-svuda.toml`: aktivni VectorCraft dokument → izvoz SVG, PDF i

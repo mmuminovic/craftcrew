@@ -109,7 +109,7 @@ fn serde_message(message: &str) -> String {
         };
     }
     if message.contains("untagged enum Foreach") {
-        return "`foreach` je lista aplikacija (npr. [\"vectorcraft\", \"photocraft\"]) ili \"installed\"".into();
+        return "`foreach` je lista aplikacija (npr. [\"vectorcraft\", \"photocraft\"]), \"installed\" ili tekst sa vrednostima odvojenim zarezom (\"{{vars.velicine}}\")".into();
     }
     if let Some(rest) = message.strip_prefix("invalid type:") {
         return format!("pogrešan tip vrednosti:{}", rest.replace(", expected", ", očekivano"));
@@ -286,20 +286,22 @@ impl Checker<'_> {
     fn required(&mut self, i: usize, s: &Step) {
         let id = s.id.as_str();
         let each = s.foreach.is_some();
+        // A `foreach` over apps gives the step its app (`{{app}}`); one over values does not.
+        let each_app = matches!(s.foreach, Some(Foreach::Apps(_) | Foreach::Every(_)));
         let missing: Vec<(&str, &str)> = match s.kind {
             StepKind::Agent => {
                 let mut m = Vec::new();
                 if s.prompt.as_deref().is_none_or(|p| p.trim().is_empty()) {
                     m.push(("prompt", "šta agent treba da uradi"));
                 }
-                if s.apps.is_empty() && !each {
+                if s.apps.is_empty() && !each_app {
                     m.push(("apps", "aplikacije agenta, ili `foreach`"));
                 }
                 m
             }
             StepKind::App => {
                 let mut m = Vec::new();
-                if s.app.is_none() && !each {
+                if s.app.is_none() && !each_app {
                     m.push(("app", "aplikaciju, ili `foreach`"));
                 }
                 if s.command.as_deref().is_none_or(|c| c.trim().is_empty()) {
@@ -429,8 +431,17 @@ impl Checker<'_> {
                             }
                             Some(_) => None,
                         },
-                        Ref::App if s.foreach.is_none() => Some(format!("Korak `{id}` koristi `{{{{app}}}}`, a nema `foreach`")),
-                        Ref::App => None,
+                        // The `foreach` list itself has no instance yet.
+                        Ref::App | Ref::Item if field == "foreach" => Some(format!("Korak `{id}`: `{}` ne može u samom `foreach`", r.text())),
+                        Ref::App => match &s.foreach {
+                            None => Some(format!("Korak `{id}` koristi `{{{{app}}}}`, a nema `foreach`")),
+                            Some(Foreach::Values(_)) => {
+                                Some(format!("Korak `{id}` koristi `{{{{app}}}}`, a `foreach` nije po aplikacijama (vrednost je `{{{{item}}}}`)"))
+                            }
+                            Some(_) => None,
+                        },
+                        Ref::Item if s.foreach.is_none() => Some(format!("Korak `{id}` koristi `{{{{item}}}}`, a nema `foreach`")),
+                        Ref::Item | Ref::Workspace => None,
                     };
                     if let Some(message) = message {
                         let span = self.at.template_span(loc, n).or_else(|| self.at.span(loc));
@@ -496,6 +507,7 @@ pub fn foreach_apps(step: &Step, installed: &BTreeSet<CraftApp>) -> Option<Vec<C
         None => None,
         Some(Foreach::Apps(list)) => Some(list.iter().copied().filter(|a| installed.contains(a)).collect()),
         Some(Foreach::Every(_)) => Some(installed.iter().copied().collect()),
+        Some(Foreach::Values(_)) => None,
     }
 }
 

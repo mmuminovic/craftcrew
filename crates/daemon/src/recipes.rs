@@ -41,7 +41,7 @@ use orkestar_core::repo::{
 use orkestar_core::runner::{TaskSpec, task_dir};
 use orkestar_proto::ipc::{Push, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary, RecipeStepInfo, TransferRequest};
 use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, RecipeStepState, RunMode, TaskKind, TaskState, TransferAs};
-use orkestar_recipes::resolve::{Instance, Passed, instances};
+use orkestar_recipes::resolve::{Env, Instance, Passed, instances};
 use orkestar_recipes::{OnFail, Recipe, Step, StepKind, plan, skips};
 use serde_json::{Value, json};
 
@@ -286,7 +286,16 @@ pub fn run(d: &Daemon, run_id: &str) {
                         changed = true;
                         continue;
                     }
-                    let list = match instances(step, &stored.vars, &passed(&recipe, &steps), &installed) {
+                    let passed_on = passed(&recipe, &steps);
+                    let workspace = d.paths.workspace().display().to_string();
+                    let env = Env { vars: &stored.vars, passed: &passed_on, installed: &installed, workspace: &workspace };
+                    let list = match instances(step, &env) {
+                        Ok(list) if list.is_empty() => {
+                            let why = format!("Korak `{id}`: `foreach` nema nijednu vrednost, pa se korak preskače");
+                            end_unrun(d, run_id, &steps, id, RecipeStepState::Skipped, &why);
+                            changed = true;
+                            continue;
+                        }
                         Ok(list) => list,
                         Err(e) => {
                             end_unrun(d, run_id, &steps, id, RecipeStepState::Failed, &e);
@@ -339,7 +348,11 @@ pub fn run(d: &Daemon, run_id: &str) {
                         s.state = end.state.unwrap_or(RecipeStepState::Failed);
                         s.output = Some(end.output);
                         s.files = end.files;
-                        s.error = end.error;
+                        // A step's own message first, the reason after it.
+                        s.error = match (&end.error, recipe.steps.iter().find(|r| r.id == id).and_then(|r| r.fail_message.as_ref())) {
+                            (Some(why), Some(message)) if s.state != RecipeStepState::Done => Some(format!("{message} ({why})")),
+                            (why, _) => why.clone(),
+                        };
                         s.finished_at = Some(orkestar_core::db::now_ms());
                         log::info!("recept {run_id}: korak {id}: {}", s.state);
                         write_step(d, run_id, &s);
@@ -356,11 +369,13 @@ pub fn run(d: &Daemon, run_id: &str) {
         TaskState::Running => TaskState::Failed,
         other => other,
     };
-    let failed: Vec<String> = steps.iter().filter(|s| s.state == RecipeStepState::Failed).map(|s| format!("`{}`", s.id)).collect();
-    let error = match state {
-        TaskState::Failed if failed.is_empty() => Some("neki koraci nisu mogli da počnu".to_owned()),
-        TaskState::Failed => Some(format!("nije uspelo: {}", failed.join(", "))),
-        TaskState::Cancelled => Some("otkazano".to_owned()),
+    let failed: Vec<&RecipeStepInfo> = steps.iter().filter(|s| s.state == RecipeStepState::Failed).collect();
+    let error = match (state, failed.as_slice()) {
+        (TaskState::Failed, []) => Some("neki koraci nisu mogli da počnu".to_owned()),
+        // One step: its own words (a `fail_message` says what to do).
+        (TaskState::Failed, [one]) => Some(one.error.clone().unwrap_or_else(|| format!("nije uspelo: `{}`", one.id))),
+        (TaskState::Failed, many) => Some(format!("nije uspelo: {}", many.iter().map(|s| format!("`{}`", s.id)).collect::<Vec<_>>().join(", "))),
+        (TaskState::Cancelled, _) => Some("otkazano".to_owned()),
         _ => None,
     };
     let _ = d.db.with(|c| set_run_state(c, run_id, state, error.as_deref()));
@@ -396,9 +411,9 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
     }
     // Every instance is started first (a `foreach` step's agents work at once, each in its app),
     // then all are waited for; one that fails does not stop the others.
-    let mut started: Vec<(Option<CraftApp>, Vec<String>)> = Vec::new();
+    let mut started: Vec<(Option<String>, Vec<String>)> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
-    let label = |each: Option<CraftApp>| each.map(|a| format!("{}: ", a.display_name())).unwrap_or_default();
+    let label = |item: &Option<String>| item.as_ref().map(|i| format!("{i}: ")).unwrap_or_default();
     for instance in &w.instances {
         let result = match w.step.kind {
             StepKind::Agent => agent(w, instance),
@@ -407,8 +422,8 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
             StepKind::Summary => Ok(Vec::new()),
         };
         match result {
-            Ok(ids) => started.push((instance.each, ids)),
-            Err(e) => problems.push(format!("{}{e}", label(instance.each))),
+            Ok(ids) => started.push((instance.item.clone(), ids)),
+            Err(e) => problems.push(format!("{}{e}", label(&instance.item))),
         }
     }
     let all: Vec<String> = started.iter().flat_map(|(_, ids)| ids.iter().cloned()).collect();
@@ -420,7 +435,7 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
         for t in ended.iter().filter(|t| ids.contains(&t.id)) {
             if let Some(text) = t.final_text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                 outputs.push(match each {
-                    Some(app) => format!("[{}] {text}", app.as_str()),
+                    Some(item) => format!("[{item}] {text}"),
                     None => text.to_owned(),
                 });
             }
@@ -432,7 +447,7 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
             if t.state != TaskState::Done {
                 cancelled |= t.state == TaskState::Cancelled;
                 let why = t.error.clone().unwrap_or_else(|| format!("zadatak {}: {}", t.id, t.state));
-                problems.push(format!("{}{why}", label(*each)));
+                problems.push(format!("{}{why}", label(each)));
             }
         }
     }
@@ -540,6 +555,17 @@ fn app_command(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
     let app = *i.apps.first().ok_or("korak nema aplikaciju")?;
     let command = i.command.clone().unwrap_or_default();
     let params = Value::Object(i.params.clone());
+    // A file the command writes inside `~/Orkestar` gets its folder (`razmena/logo/`): apps do
+    // not make folders.
+    for key in ["path", "output", "folder"] {
+        if let Some(path) = i.params.get(key).and_then(Value::as_str).map(std::path::Path::new)
+            && path.is_absolute()
+            && path.starts_with(w.d.paths.workspace())
+            && let Some(dir) = if key == "folder" { Some(path) } else { path.parent() }
+        {
+            let _ = std::fs::create_dir_all(dir);
+        }
+    }
     let (permission, source) = resolve_permission(w.explicit, w.step_permission, &[app], w.config);
     let new = NewTask {
         batch_id: Some(w.run_id.to_owned()),

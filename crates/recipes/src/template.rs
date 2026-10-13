@@ -1,6 +1,7 @@
 //! Templates in a recipe's texts: `{{vars.<ime>}}`, `{{steps.<id>.output}}` (a step's final
-//! text), `{{steps.<id>.files}}` (the files it made, one per line) and `{{app}}` (the app of a
-//! `foreach` step). Spaces inside the braces are allowed (`{{ app }}`); anything else in braces is
+//! text), `{{steps.<id>.files}}` (the files it made, one per line), `{{app}}` (the app of a
+//! `foreach` over apps), `{{item}}` (the value of a `foreach`) and `{{workspace}}` (`~/Orkestar`,
+//! absolute: apps need whole paths). Spaces inside the braces are allowed (`{{ app }}`); anything else in braces is
 //! an error.
 
 /// What a template refers to.
@@ -10,6 +11,8 @@ pub enum Ref {
     Output(String),
     Files(String),
     App,
+    Item,
+    Workspace,
 }
 
 impl Ref {
@@ -20,6 +23,8 @@ impl Ref {
             Ref::Output(id) => format!("{{{{steps.{id}.output}}}}"),
             Ref::Files(id) => format!("{{{{steps.{id}.files}}}}"),
             Ref::App => "{{app}}".to_owned(),
+            Ref::Item => "{{item}}".to_owned(),
+            Ref::Workspace => "{{workspace}}".to_owned(),
         }
     }
 
@@ -27,7 +32,7 @@ impl Ref {
     pub fn step(&self) -> Option<&str> {
         match self {
             Ref::Output(id) | Ref::Files(id) => Some(id),
-            Ref::Var(_) | Ref::App => None,
+            Ref::Var(_) | Ref::App | Ref::Item | Ref::Workspace => None,
         }
     }
 }
@@ -53,8 +58,11 @@ fn name_ok(s: &str) -> bool {
 
 fn reference(inner: &str) -> Result<Ref, String> {
     let expr = inner.trim();
-    if expr == "app" {
-        return Ok(Ref::App);
+    match expr {
+        "app" => return Ok(Ref::App),
+        "item" => return Ok(Ref::Item),
+        "workspace" => return Ok(Ref::Workspace),
+        _ => {}
     }
     let parts: Vec<&str> = expr.split('.').collect();
     match parts.as_slice() {
@@ -63,7 +71,7 @@ fn reference(inner: &str) -> Result<Ref, String> {
         ["steps", id, "files"] if name_ok(id) => Ok(Ref::Files((*id).to_owned())),
         ["steps", id, other] if name_ok(id) => Err(format!("`{{{{{expr}}}}}`: korak ima samo `output` i `files`, ne `{other}`")),
         _ => Err(format!(
-            "`{{{{{expr}}}}}` nije poznat šablon (postoje `{{{{vars.<ime>}}}}`, `{{{{steps.<id>.output}}}}`, `{{{{steps.<id>.files}}}}` i `{{{{app}}}}`)"
+            "`{{{{{expr}}}}}` nije poznat šablon (postoje `{{{{vars.<ime>}}}}`, `{{{{steps.<id>.output}}}}`, `{{{{steps.<id>.files}}}}`, `{{{{app}}}}`, `{{{{item}}}}` i `{{{{workspace}}}}`)"
         )),
     }
 }

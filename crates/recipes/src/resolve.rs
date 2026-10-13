@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use orkestar_proto::CraftApp;
 use serde_json::Value;
 
-use crate::model::{Recipe, Step, StepKind};
+use crate::model::{Foreach, Recipe, Step, StepKind};
 use crate::template::{Ref, render};
 use crate::validate::foreach_apps;
 
@@ -40,21 +40,34 @@ pub struct Passed {
     pub files: Vec<String>,
 }
 
-/// What templates are filled in from.
+/// What a run's templates are filled in from.
 #[derive(Debug, Clone, Copy)]
-pub struct Context<'a> {
+pub struct Env<'a> {
     pub vars: &'a BTreeMap<String, String>,
     /// The steps that ended (done, or failed with `on_fail = "continue"`: empty).
     pub passed: &'a BTreeMap<String, Passed>,
-    /// The app of this instance of a `foreach` step.
-    pub app: Option<CraftApp>,
+    pub installed: &'a BTreeSet<CraftApp>,
+    /// `{{workspace}}`: `~/Orkestar`, absolute.
+    pub workspace: &'a str,
 }
 
-/// One run of a step: a `foreach` step has one per app.
+/// [`Env`] for one instance of a step.
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'a> {
+    pub env: Env<'a>,
+    /// `{{app}}`: the app of this instance of a `foreach` over apps.
+    pub app: Option<CraftApp>,
+    /// `{{item}}`: the value of this instance of a `foreach` (an app's name in one over apps).
+    pub item: Option<&'a str>,
+}
+
+/// One run of a step: a `foreach` step has one per app or value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
-    /// The app of a `foreach` instance.
+    /// The app of a `foreach` instance over apps.
     pub each: Option<CraftApp>,
+    /// The value of a `foreach` instance (also the app's name).
+    pub item: Option<String>,
     /// The apps it works in.
     pub apps: Vec<CraftApp>,
     /// [agent] The prompt.
@@ -70,16 +83,27 @@ pub struct Instance {
 
 fn fill(text: &str, ctx: &Context<'_>) -> Result<String, String> {
     render(text, |r| match r {
-        Ref::Var(name) => ctx.vars.get(name).cloned(),
-        Ref::Output(id) => ctx.passed.get(id).map(|p| p.output.clone()),
-        Ref::Files(id) => ctx.passed.get(id).map(|p| p.files.join("\n")),
+        Ref::Var(name) => ctx.env.vars.get(name).cloned(),
+        Ref::Output(id) => ctx.env.passed.get(id).map(|p| p.output.clone()),
+        Ref::Files(id) => ctx.env.passed.get(id).map(|p| p.files.join("\n")),
         Ref::App => ctx.app.map(|a| a.as_str().to_owned()),
+        Ref::Item => ctx.item.map(str::to_owned),
+        Ref::Workspace => Some(ctx.env.workspace.to_owned()),
     })
 }
 
+/// A parameter filled in. A value that is one template and nothing else (`scale = "{{item}}"`)
+/// gives a number when it fills in to one, so a command gets `2`, not `"2"`.
 fn fill_value(v: &Value, ctx: &Context<'_>) -> Result<Value, String> {
     Ok(match v {
-        Value::String(s) => Value::String(fill(s, ctx)?),
+        Value::String(s) => {
+            let filled = fill(s, ctx)?;
+            let whole = s.trim().starts_with("{{") && s.trim().ends_with("}}") && s.matches("{{").count() == 1;
+            match filled.trim().parse::<serde_json::Number>() {
+                Ok(n) if whole => Value::Number(n),
+                _ => Value::String(filled),
+            }
+        }
         Value::Array(items) => Value::Array(items.iter().map(|i| fill_value(i, ctx)).collect::<Result<_, _>>()?),
         Value::Object(map) => Value::Object(map.iter().map(|(k, i)| Ok((k.clone(), fill_value(i, ctx)?))).collect::<Result<_, String>>()?),
         other => other.clone(),
@@ -94,10 +118,12 @@ fn app(id: &str, text: &str, ctx: &Context<'_>) -> Result<CraftApp, String> {
 /// `step` for `ctx`, its templates filled in.
 pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
     let id = step.id.as_str();
+    let item = ctx.item.map(str::to_owned);
     // A summary works in no app.
     if step.kind == StepKind::Summary {
         return Ok(Instance {
             each: None,
+            item,
             apps: Vec::new(),
             prompt: None,
             command: None,
@@ -137,19 +163,36 @@ pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
         },
         None => serde_json::Map::new(),
     };
-    Ok(Instance { each: ctx.app, apps, prompt: text(&step.prompt)?, command: text(&step.command)?, params, from, to, format: text(&step.format)? })
+    Ok(Instance {
+        each: ctx.app,
+        item,
+        apps,
+        prompt: text(&step.prompt)?,
+        command: text(&step.command)?,
+        params,
+        from,
+        to,
+        format: text(&step.format)?,
+    })
 }
 
-/// Every instance of `step` on this Mac: one, or one per installed app of its `foreach`.
-pub fn instances(
-    step: &Step,
-    vars: &BTreeMap<String, String>,
-    passed: &BTreeMap<String, Passed>,
-    installed: &BTreeSet<CraftApp>,
-) -> Result<Vec<Instance>, String> {
-    match foreach_apps(step, installed) {
-        Some(apps) => apps.into_iter().map(|a| instance(step, &Context { vars, passed, app: Some(a) })).collect(),
-        None => Ok(vec![instance(step, &Context { vars, passed, app: None })?]),
+/// The values of a `foreach` over a list (`"{{vars.velicine}}"` → `1, 2`): split at commas and
+/// spaces.
+pub fn foreach_values(step: &Step, env: &Env<'_>) -> Result<Option<Vec<String>>, String> {
+    let Some(Foreach::Values(text)) = &step.foreach else { return Ok(None) };
+    let filled = fill(text, &Context { env: *env, app: None, item: None })?;
+    Ok(Some(filled.split(|c: char| c == ',' || c.is_whitespace()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned).collect()))
+}
+
+/// Every instance of `step` on this Mac: one, one per installed app of its `foreach` over apps,
+/// or one per value of its `foreach` over a list.
+pub fn instances(step: &Step, env: &Env<'_>) -> Result<Vec<Instance>, String> {
+    if let Some(values) = foreach_values(step, env)? {
+        return values.iter().map(|v| instance(step, &Context { env: *env, app: None, item: Some(v) })).collect();
+    }
+    match foreach_apps(step, env.installed) {
+        Some(apps) => apps.into_iter().map(|a| instance(step, &Context { env: *env, app: Some(a), item: Some(a.as_str()) })).collect(),
+        None => Ok(vec![instance(step, &Context { env: *env, app: None, item: None })?]),
     }
 }
 
@@ -208,20 +251,22 @@ format = "png"
         let vars = [("ime".to_owned(), "logo".to_owned()), ("boja".to_owned(), "plava".to_owned())].into();
         let installed = [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::DesignCraft].into();
         let none = BTreeMap::new();
+        let env = |passed| Env { vars: &vars, passed, installed: &installed, workspace: "/w" };
         // One per installed app of the `foreach`.
-        let izvoz = instances(&r.steps[0], &vars, &none, &installed).unwrap();
+        let izvoz = instances(&r.steps[0], &env(&none)).unwrap();
         assert_eq!(izvoz.iter().map(|i| i.apps.clone()).collect::<Vec<_>>(), [vec![CraftApp::VectorCraft], vec![CraftApp::PhotoCraft]]);
         assert_eq!(izvoz[1].params["path"], "/r/logo-photocraft.png");
         assert_eq!(izvoz[1].params["list"][0], "plava");
         // What the step before passed on.
         let passed = [("izvoz".to_owned(), Passed { output: "OK".into(), files: vec!["/r/a.png".into(), "/r/b.png".into()] })].into();
-        let opis = instances(&r.steps[1], &vars, &passed, &installed).unwrap();
+        let opis = instances(&r.steps[1], &env(&passed)).unwrap();
         assert_eq!(opis[0].prompt.as_deref(), Some("Fajlovi:\n/r/a.png\n/r/b.png\nRekli su: OK"));
-        assert!(instances(&r.steps[1], &vars, &none, &installed).unwrap_err().contains("{{steps.izvoz.files}} nema vrednost"));
-        let prenos = instances(&r.steps[2], &vars, &none, &installed).unwrap();
+        assert!(instances(&r.steps[1], &env(&none)).unwrap_err().contains("{{steps.izvoz.files}} nema vrednost"));
+        let prenos = instances(&r.steps[2], &env(&none)).unwrap();
         assert_eq!((prenos[0].from, prenos[0].to, prenos[0].apps.len()), (Some(CraftApp::PhotoCraft), Some(CraftApp::VectorCraft), 2));
         // Dry run: words in place of outputs.
-        let dry = instances(&r.steps[1], &vars, &placeholders(&r), &installed).unwrap();
+        let words = placeholders(&r);
+        let dry = instances(&r.steps[1], &env(&words)).unwrap();
         assert!(dry[0].prompt.as_deref().unwrap().contains("‹fajlovi koraka izvoz›"));
     }
 }

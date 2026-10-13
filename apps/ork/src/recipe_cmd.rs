@@ -23,7 +23,7 @@ use orkestar_ipc::Client;
 use orkestar_proto::ipc::{AppStatus, Push, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary, RecipeStepInfo};
 use orkestar_proto::{CraftApp, PermissionMode, RecipeStepState, RunMode, TaskState};
 use orkestar_recipes::catalog::{BUILTIN, Entry, catalog, find};
-use orkestar_recipes::resolve::{instances, placeholders, resolve_vars};
+use orkestar_recipes::resolve::{Env, instances, placeholders, resolve_vars};
 use orkestar_recipes::{Foreach, Recipe, StepKind, check, skips};
 use serde_json::json;
 
@@ -165,6 +165,7 @@ pub fn show(query: &str) -> Result<(), String> {
         match &s.foreach {
             Some(Foreach::Apps(list)) => head.push_str(&format!(" · za svaku: {}", list.iter().map(|a| a.as_str()).collect::<Vec<_>>().join(", "))),
             Some(Foreach::Every(_)) => head.push_str(" · za svaku instaliranu"),
+            Some(Foreach::Values(list)) => head.push_str(&format!(" · za svaku vrednost: {list}")),
             None => {}
         }
         if let Some(p) = s.permission {
@@ -186,6 +187,9 @@ pub fn show(query: &str) -> Result<(), String> {
         }
         if s.on_fail == orkestar_recipes::OnFail::Continue {
             outln!("   kad ne uspe: nastavi");
+        }
+        if let Some(m) = &s.fail_message {
+            outln!("   poruka kad ne uspe: {m}");
         }
     }
     for w in warnings {
@@ -255,6 +259,8 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
         out(YELLOW, &format!("upozorenje: {w}"));
     }
     let passed = placeholders(recipe);
+    let workspace = paths.workspace().display().to_string();
+    let env = Env { vars, passed: &passed, installed: &installed, workspace: &workspace };
     for (n, id) in orkestar_recipes::plan::order(recipe).iter().enumerate() {
         let Some(s) = recipe.steps.iter().find(|s| &s.id == id) else { continue };
         outln!();
@@ -269,7 +275,11 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
             outln!("   fajl: ‹folder prvog zadatka›/rezime.md (bez AI)");
             continue;
         }
-        let list = match instances(s, vars, &passed, &installed) {
+        let list = match instances(s, &env) {
+            Ok(list) if list.is_empty() => {
+                out(YELLOW, "   preskače se: `foreach` nema nijednu vrednost");
+                continue;
+            }
             Ok(list) => list,
             Err(e) => {
                 out(RED, &format!("   ne može: {e}"));
@@ -280,7 +290,7 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
             let apps: Vec<&str> = i.apps.iter().map(|a| a.display_name()).collect();
             let (mode, source) = resolve_permission(explicit, s.permission.or(recipe.permission), &i.apps, &config);
             let mode_text = format!("režim: {} ({})", mode.label_sr(), source.label_sr());
-            let each = i.each.map(|a| format!("[{}] ", a.as_str())).unwrap_or_default();
+            let each = i.item.as_ref().map(|v| format!("[{v}] ")).unwrap_or_default();
             outln!("   {each}aplikacije: {}", apps.join(", "));
             out(if mode.is_dangerous() { RED } else { DIM }, &format!("   {mode_text}"));
             match s.kind {

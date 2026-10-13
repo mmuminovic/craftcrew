@@ -99,6 +99,9 @@ pub enum Foreach {
     Apps(Vec<CraftApp>),
     /// `"installed"`: every installed app.
     Every(Installed),
+    /// A list in text, usually a variable (`"{{vars.velicine}}"` → `1, 2`): one instance per
+    /// value, `{{item}}`.
+    Values(String),
 }
 
 /// The word `installed`.
@@ -115,10 +118,11 @@ impl JsonSchema for Foreach {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "Korak se izvršava jednom za svaku aplikaciju (`{{app}}`): lista aplikacija ili \"installed\" (sve instalirane). Neinstalirane se preskaču.",
+            "description": "Korak se izvršava jednom za svaku vrednost: lista aplikacija ili \"installed\" (sve instalirane; `{{app}}`, neinstalirane se preskaču), ili tekst sa vrednostima odvojenim zarezom, obično promenljiva (\"{{vars.velicine}}\"; `{{item}}`).",
             "anyOf": [
                 {"type": "array", "items": {"type": "string", "enum": CraftApp::NAMES}, "uniqueItems": true},
                 {"const": "installed"},
+                {"type": "string"},
             ],
         })
     }
@@ -186,6 +190,10 @@ pub struct Step {
     /// Kad ovaj korak ne uspe: `stop` (zavisni se preskaču) ili `continue`.
     #[serde(default, skip_serializing_if = "is_stop")]
     pub on_fail: OnFail,
+    /// Poruka korisniku kad ovaj korak ne uspe (razlog ide iza nje), npr. „Otvori logo u
+    /// VectorCraft-u pa pokreni ponovo“.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_message: Option<String>,
 }
 
 fn is_stop(o: &OnFail) -> bool {
@@ -229,6 +237,9 @@ impl Step {
         }
         for app in &self.apps {
             out.push(("apps".to_owned(), app));
+        }
+        if let Some(Foreach::Values(list)) = &self.foreach {
+            out.push(("foreach".to_owned(), list));
         }
         if let Some(params) = &self.params {
             for (k, v) in params {
