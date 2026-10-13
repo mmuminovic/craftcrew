@@ -4,10 +4,10 @@ id: 536262f6-bceb-45d6-ba81-7821b57d846c
 slug: uzivo-prikaz-recepta
 title: Uživo prikaz recepta
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 555837d590f0d595dc37f8332c0c41bfa5ec28b7
+git_base: 555837d590f0d595dc37f8332c0c41bfa5ec28b7
 acceptance:
   - >-
     Graf koraka (sopstveno crtanje preko `egui::Painter`, slojeviti raspored) sa

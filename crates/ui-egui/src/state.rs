@@ -202,6 +202,12 @@ pub enum LinkEvent {
     RecipeStarted(Result<orkestar_proto::ipc::RecipeRunInfo, String>),
     /// `recipes.validate` / `recipes.save`.
     RecipeChecked(Result<orkestar_proto::ipc::RecipeCheck, String>),
+    /// `recipes.runs`.
+    RecipeRuns(Vec<orkestar_proto::ipc::RecipeRunSummary>),
+    /// `recipes.get` / `recipes.cancel` / `recipes.resume`: the run to watch.
+    RecipeRun(Result<orkestar_proto::ipc::RecipeRunInfo, String>),
+    /// `recipes.pick`.
+    RecipePicked(Result<orkestar_proto::ipc::TransferStarted, String>),
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -744,12 +750,35 @@ impl UiState {
                 self.updates = updates;
                 self.checking_updates = false;
             }
-            LinkEvent::Push(Push::Recipe(run)) => {
-                if let Some(started) = self.recipes.started.as_mut().filter(|s| s.id == run.id) {
-                    *started = run;
+            LinkEvent::Push(Push::Recipe(run)) => self.recipes.run_changed(run),
+            LinkEvent::Push(Push::RecipeStep { run_id, step }) => {
+                if let Some(view) = self.recipes.run.as_mut().filter(|v| v.id() == run_id) {
+                    view.step(step);
                 }
             }
-            LinkEvent::Push(Push::RecipeStep { .. }) => {}
+            LinkEvent::RecipeRuns(runs) => self.recipes.runs = Some(runs),
+            LinkEvent::RecipeRun(result) => match result {
+                Ok(info) => {
+                    self.recipes.run_changed(info.summary.clone());
+                    match self.recipes.run.as_mut() {
+                        Some(view) => view.refresh(info),
+                        None => self.recipes.run = Some(crate::recipe_run::RunView::new(info)),
+                    }
+                }
+                Err(e) => match self.recipes.run.as_mut() {
+                    Some(view) => {
+                        view.busy = false;
+                        view.error = Some(e);
+                    }
+                    None => self.recipes.error = Some(e),
+                },
+            },
+            LinkEvent::RecipePicked(result) => {
+                if let Some(view) = self.recipes.run.as_mut() {
+                    view.picking = None;
+                    view.picked = Some(result);
+                }
+            }
             LinkEvent::Recipes(list) => {
                 self.recipes.list = Some(list);
             }
@@ -762,7 +791,10 @@ impl UiState {
                 match result {
                     Ok(info) => {
                         self.recipes.error = None;
-                        self.recipes.started = Some(info.summary);
+                        self.recipes.started = Some(info.summary.clone());
+                        self.recipes.run_changed(info.summary.clone());
+                        // Watched as it goes.
+                        self.recipes.run = Some(crate::recipe_run::RunView::new(info));
                     }
                     Err(e) => self.recipes.error = Some(e),
                 }

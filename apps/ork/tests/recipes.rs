@@ -606,8 +606,15 @@ fn the_recipes_screen_methods() {
             .contains("nema korak `c`")
     );
     let info: RecipeRunInfo = c.call("recipes.run", &req).unwrap();
+    // The run's graph: edges, what each step does, its mode.
+    let plan: Vec<(&str, Vec<String>, &str, Option<PermissionMode>)> =
+        info.plan.iter().map(|p| (p.id.as_str(), p.needs.clone(), p.what.as_str(), p.permission)).collect();
+    assert_eq!(plan, [("a", vec![], "prvi", Some(PermissionMode::Standard)), ("b", vec!["a".to_owned()], "drugi", Some(PermissionMode::Dangerous))]);
+    assert_eq!(info.plan[1].apps, ["photocraft"]);
+    assert_eq!(info.plan[1].permission_source.as_deref(), Some("korak recepta"));
     let done = wait_run(&c, &info.summary.id, |i| i.summary.state.is_terminal(), 30);
     assert_eq!(done.summary.state, TaskState::Done, "{:?}", done.steps);
+    assert_eq!(done.plan, info.plan, "`recipes.get` has it too");
     let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&done, "b").tasks[0]})).unwrap();
     assert_eq!((task.summary.permission, task.permission_source.as_deref()), (PermissionMode::Dangerous, Some("recipe_step")));
     let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&done, "a").tasks[0]})).unwrap();

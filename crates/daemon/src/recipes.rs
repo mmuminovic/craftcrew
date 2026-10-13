@@ -42,7 +42,7 @@ use orkestar_core::repo::{
 use orkestar_core::runner::{TaskSpec, task_dir};
 use orkestar_proto::ipc::{
     PreviewInstance, PreviewStep, Push, RecipeCheck, RecipeEntry, RecipePreview, RecipeProblem, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary,
-    RecipeStepEntry, RecipeStepInfo, RecipeVarInfo, TransferRequest,
+    RecipeStepEntry, RecipeStepInfo, RecipeStepPlan, RecipeVarInfo, TransferRequest,
 };
 use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, RecipeStepState, RunMode, TaskKind, TaskState, TransferAs};
 use orkestar_recipes::resolve::{Env, Instance, Passed, instances};
@@ -79,7 +79,66 @@ fn push_step(d: &Daemon, run_id: &str, step_id: &str) {
 }
 
 fn info(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
-    d.db.with(|c| run_info(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))
+    let mut info = d.db.with(|c| run_info(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))?;
+    if let Ok(Some(stored)) = d.db.with(|c| get_run(c, id)) {
+        info.plan = plan_of(d, &stored.source, &stored.vars, stored.summary.permission);
+    }
+    Ok(info)
+}
+
+/// A step's apps as written: names or templates, `foreach` included.
+fn written_apps(s: &Step) -> Vec<String> {
+    let mut apps: Vec<String> = s.apps.clone();
+    apps.extend([&s.app, &s.from, &s.to].into_iter().flatten().cloned());
+    match &s.foreach {
+        Some(orkestar_recipes::Foreach::Apps(list)) => apps.extend(list.iter().map(|a| a.as_str().to_owned())),
+        Some(orkestar_recipes::Foreach::Every(_)) => apps.push("sve instalirane".into()),
+        Some(orkestar_recipes::Foreach::Values(_)) | None => {}
+    }
+    apps
+}
+
+/// A run's steps as its recipe writes them, for the graph: edges, what each does (variables
+/// filled in), the mode it runs in.
+fn plan_of(d: &Daemon, source: &str, vars: &BTreeMap<String, String>, explicit: Option<PermissionMode>) -> Vec<RecipeStepPlan> {
+    let Ok((recipe, _)) = orkestar_recipes::load(source, None) else { return Vec::new() };
+    let config = load_config(&d.paths).unwrap_or_default();
+    let fill = |text: &str| vars.iter().fold(text.to_owned(), |t, (k, v)| t.replace(&format!("{{{{vars.{k}}}}}"), v));
+    plan::order(&recipe)
+        .iter()
+        .filter_map(|id| recipe.steps.iter().find(|s| &s.id == id))
+        .map(|s| {
+            let apps = written_apps(s);
+            let known: Vec<CraftApp> = apps.iter().filter_map(|a| a.parse().ok()).collect();
+            let what = match s.kind {
+                StepKind::Agent => fill(s.prompt.as_deref().unwrap_or_default().lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim()),
+                StepKind::App => s.command.clone().unwrap_or_default(),
+                StepKind::Transfer => {
+                    let name = |a: &Option<String>| a.as_deref().and_then(|a| a.parse::<CraftApp>().ok()).map_or("?", |a| a.display_name());
+                    format!(
+                        "{} → {}, {}, {}",
+                        name(&s.from),
+                        name(&s.to),
+                        fill(s.format.as_deref().unwrap_or("?")),
+                        s.as_.unwrap_or(TransferAs::Place).label_sr()
+                    )
+                }
+                StepKind::Summary => "rezime koraka (bez AI)".to_owned(),
+            };
+            let mode = (s.kind != StepKind::Summary).then(|| resolve_permission(explicit, s.permission.or(recipe.permission), &known, &config));
+            RecipeStepPlan {
+                id: s.id.clone(),
+                kind: s.kind.as_str().to_owned(),
+                needs: s.needs.clone(),
+                apps,
+                what,
+                permission: mode.map(|m| m.0),
+                permission_source: mode.map(|m| m.1.label_sr().to_owned()),
+                agent: (s.kind == StepKind::Agent).then(|| s.agent.unwrap_or(config.default_agent)),
+                headless: s.headless,
+            }
+        })
+        .collect()
 }
 
 /// `recipes.run`: check, store and start it.
@@ -140,13 +199,7 @@ pub fn list_recipes(d: &Daemon) -> Result<Vec<RecipeEntry>, String> {
                         .iter()
                         .filter_map(|id| r.steps.iter().find(|s| &s.id == id))
                         .map(|s| {
-                            let mut apps: Vec<String> = s.apps.clone();
-                            apps.extend([&s.app, &s.from, &s.to].into_iter().flatten().cloned());
-                            match &s.foreach {
-                                Some(orkestar_recipes::Foreach::Apps(list)) => apps.extend(list.iter().map(|a| a.as_str().to_owned())),
-                                Some(orkestar_recipes::Foreach::Every(_)) => apps.push("sve instalirane".into()),
-                                Some(orkestar_recipes::Foreach::Values(_)) | None => {}
-                            }
+                            let apps = written_apps(s);
                             RecipeStepEntry {
                                 id: s.id.clone(),
                                 kind: s.kind.as_str().to_owned(),

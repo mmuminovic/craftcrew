@@ -183,6 +183,12 @@ Ti → orkestar (prozor) / ork (terminal)
     pokretanja kao `permission` koraka, pa važe kao „korak recepta“;
   - `recipes.validate {source}` i `recipes.save {key, source}`: provera sa redom i kolonom;
     čuva se u `~/.orkestar/recipes/<key>.toml` samo bez grešaka.
+  - pokretanje se prati uživo: `recipes.get` daje i `plan` (koraci kako ih recept piše: `needs`,
+    aplikacije, šta rade, režim i njegov izvor, agent), a push `RecipeStep` menja stanja. Graf
+    se crta sam (`egui::Painter`), u slojevima po `needs` (korak bez `needs` stoji odmah pre
+    prvog koji ga čeka); opasan režim ima crveni okvir. Klik na korak daje detalje i njegove
+    zadatke. Kad korak vrati odluku sudije (`RecipeVerdict`, `{winner, reasons}`), ispod grafa su
+    „Izaberi A“ / „Izaberi B“ (`recipes.pick`).
 
 ## Folderi
 
@@ -272,4 +278,4 @@ Vreme se čuva kao unix milisekunde (`i64`).
    Podešavanja, Audit, prompt bar.
 4. **Prenos i kombinacije** — prebacivanje fajlova između aplikacija, TOML recepti, gotovi
    recepti, „Oba“ preko headless sesija, ekran „Recepti“ (lista, promenljive, režim po koraku,
-   probno pokretanje, editor korisničkih recepata).
+   probno pokretanje, editor korisničkih recepata, graf pokretanja uživo).

@@ -6,7 +6,8 @@ use std::collections::VecDeque;
 
 use egui::{Color32, ColorImage};
 use orkestar_proto::ipc::{
-    AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ApprovalInfo, ChannelState, Release, TaskInfo, TaskSummary, UpdateState,
+    AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ApprovalInfo, ChannelState, RecipeRunInfo, RecipeRunSummary, RecipeStepInfo,
+    RecipeStepPlan, Release, TaskInfo, TaskSummary, UpdateState,
 };
 use orkestar_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
 use serde_json::json;
@@ -323,6 +324,7 @@ pub fn state() -> UiState {
         ),
     ]);
     s.recipes.dirty = false;
+    s.recipes.runs = Some(["rp0002", "rp0001"].iter().filter_map(|id| recipe_run(id)).map(|r| r.summary).collect());
     s.history.stats = Some(orkestar_proto::ipc::TaskStats {
         since: 0,
         total: 3,
@@ -347,6 +349,157 @@ zajedno i izvezi PNG."
 }
 
 const POSTER: &str = "Poster „Sarajevo Jazz“: logo u VectorCraft-u, fotografija u PhotoCraft-u, PNG";
+
+/// The demo's recipe runs: „RAW do PDF-a“ as it goes (retouching, in dangerous mode), and
+/// „Bolji od dva“ done, with the judge's decision.
+pub fn recipe_run(id: &str) -> Option<RecipeRunInfo> {
+    use orkestar_proto::RecipeStepState::{Done, Pending, Running};
+    let t = now();
+    let plan =
+        |id: &str, kind: &str, needs: &[&str], apps: &[&str], what: &str, mode: Option<PermissionMode>, agent: Option<AgentKind>| RecipeStepPlan {
+            id: id.into(),
+            kind: kind.into(),
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            apps: apps.iter().map(|a| (*a).to_owned()).collect(),
+            what: what.into(),
+            permission: mode,
+            permission_source: mode.map(|_| "korak recepta".to_owned()),
+            agent,
+            headless: false,
+        };
+    let step =
+        |id: &str, kind: &str, state, apps: Vec<CraftApp>, tasks: &[&str], output: Option<&str>, files: &[&str], at: Option<(i64, Option<i64>)>| {
+            RecipeStepInfo {
+                id: id.into(),
+                kind: kind.into(),
+                state,
+                apps,
+                tasks: tasks.iter().map(|x| (*x).to_owned()).collect(),
+                output: output.map(str::to_owned),
+                files: files.iter().map(|x| (*x).to_owned()).collect(),
+                error: None,
+                started_at: at.map(|a| t - a.0),
+                finished_at: at.and_then(|a| a.1).map(|b| t - b),
+            }
+        };
+    let summary = |id: &str, name: &str, state| RecipeRunSummary {
+        id: id.into(),
+        name: name.into(),
+        state,
+        permission: None,
+        created_at: t - 300_000,
+        started_at: Some(t - 300_000),
+        finished_at: (state == TaskState::Done).then_some(t - 20_000),
+        error: None,
+    };
+    use PermissionMode::{Dangerous, Read, Standard};
+    let (claude, codex) = (Some(AgentKind::Claude), Some(AgentKind::Codex));
+    let info = match id {
+        "rp0002" => RecipeRunInfo {
+            summary: summary(id, "RAW do PDF-a", TaskState::Running),
+            path: None,
+            vars: Default::default(),
+            plan: vec![
+                plan("razvij", "agent", &[], &["lightcraft"], "Razvij RAW i izvezi JPG u punoj veličini.", Some(Standard), claude),
+                plan(
+                    "u-photocraft",
+                    "transfer",
+                    &["razvij"],
+                    &["lightcraft", "photocraft"],
+                    "LightCraft → PhotoCraft, jpg, otvori kao novi dokument",
+                    Some(Standard),
+                    None,
+                ),
+                plan("retus", "agent", &["u-photocraft"], &["photocraft"], "Retuširaj fotografiju, pa izvezi PNG.", Some(Dangerous), codex),
+                plan("nov-dokument", "app", &[], &["designcraft"], "file.new", Some(Standard), None),
+                plan(
+                    "u-designcraft",
+                    "transfer",
+                    &["retus", "nov-dokument"],
+                    &["photocraft", "designcraft"],
+                    "PhotoCraft → DesignCraft, png, postavi u dokument",
+                    Some(Standard),
+                    None,
+                ),
+                plan("prelom", "agent", &["u-designcraft"], &["designcraft"], "Složi stranu sa naslovom „Koncert“.", Some(Standard), claude),
+                plan("pdf", "app", &["prelom"], &["designcraft"], "file.exportPdf", Some(Standard), None),
+            ],
+            steps: vec![
+                step(
+                    "razvij",
+                    "agent",
+                    Done,
+                    vec![CraftApp::LightCraft],
+                    &["rz0001"],
+                    Some("Razvijeno i izvezeno: koncert.jpg"),
+                    &["/Users/ana/Orkestar/zadaci/rz0001/koncert.jpg"],
+                    Some((290_000, Some(200_000))),
+                ),
+                step(
+                    "u-photocraft",
+                    "transfer",
+                    Done,
+                    vec![CraftApp::LightCraft, CraftApp::PhotoCraft],
+                    &["rz0002"],
+                    None,
+                    &[],
+                    Some((199_000, Some(190_000))),
+                ),
+                step("retus", "agent", Running, vec![CraftApp::PhotoCraft], &["rz0003"], None, &[], Some((189_000, None))),
+                step("nov-dokument", "app", Done, vec![CraftApp::DesignCraft], &["rz0004"], None, &[], Some((290_000, Some(288_000)))),
+                step("u-designcraft", "transfer", Pending, vec![], &[], None, &[], None),
+                step("prelom", "agent", Pending, vec![], &[], None, &[], None),
+                step("pdf", "app", Pending, vec![], &[], None, &[], None),
+            ],
+            warnings: vec![],
+        },
+        "rp0001" => RecipeRunInfo {
+            summary: summary(id, "Bolji od dva", TaskState::Done),
+            path: None,
+            vars: Default::default(),
+            plan: vec![
+                plan("a", "agent", &[], &["vectorcraft"], "Pojednostavi logo.", Some(Standard), claude),
+                plan("b", "agent", &[], &["vectorcraft"], "Pojednostavi logo.", Some(Standard), codex),
+                plan("sudija", "agent", &["a", "b"], &["vectorcraft"], "Uporedi dva rešenja i izaberi bolje.", Some(Read), claude),
+            ],
+            steps: vec![
+                step(
+                    "a",
+                    "agent",
+                    Done,
+                    vec![CraftApp::VectorCraft],
+                    &["bd0001"],
+                    Some("Uklonio sam senke i suzio paletu na tri boje."),
+                    &["/Users/ana/Orkestar/zadaci/bd0001/rezultat.svg"],
+                    Some((280_000, Some(150_000))),
+                ),
+                step(
+                    "b",
+                    "agent",
+                    Done,
+                    vec![CraftApp::VectorCraft],
+                    &["bd0002"],
+                    Some("Spojio sam oblike u jednu putanju i poravnao tekst."),
+                    &["/Users/ana/Orkestar/zadaci/bd0002/rezultat.svg"],
+                    Some((280_000, Some(120_000))),
+                ),
+                step(
+                    "sudija",
+                    "agent",
+                    Done,
+                    vec![CraftApp::VectorCraft],
+                    &["bd0003"],
+                    Some("{\"winner\": \"b\", \"reasons\": [\"Čistije putanje, manje čvorova\", \"Tekst je poravnat sa znakom\"]}"),
+                    &[],
+                    Some((110_000, Some(20_000))),
+                ),
+            ],
+            warnings: vec![],
+        },
+        _ => return None,
+    };
+    Some(info)
+}
 
 fn tool(app: &str, command: &str) -> AgentEvent {
     AgentEvent::ToolCall { name: "app_execute".into(), input: json!({"app": app, "command": command}) }

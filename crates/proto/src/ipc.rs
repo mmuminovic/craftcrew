@@ -760,6 +760,57 @@ pub struct RecipeRunInfo {
     /// What checking the recipe warned about (an app not installed, …).
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// The steps as the run's recipe writes them, in `steps`' order: what the graph of the run
+    /// draws (its edges, what each does, its mode).
+    #[serde(default)]
+    pub plan: Vec<RecipeStepPlan>,
+}
+
+/// A step of a run as its recipe writes it (`recipes.get`, `recipes.run`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeStepPlan {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// Its apps as written (names or templates), `foreach` included.
+    #[serde(default)]
+    pub apps: Vec<String>,
+    /// What it does, short: the prompt's first line, the command, the transfer.
+    #[serde(default)]
+    pub what: String,
+    /// The mode it runs in and where that comes from (`None`: no agent or command, a summary).
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
+    #[serde(default)]
+    pub permission_source: Option<String>,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
+    #[serde(default)]
+    pub headless: bool,
+}
+
+/// A judge's decision: `{"winner": …, "reasons": […]}` in a step's output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeVerdict {
+    pub winner: String,
+    #[serde(default)]
+    pub reasons: Vec<String>,
+}
+
+impl RecipeVerdict {
+    /// The decision in a step's output (text around the JSON is allowed).
+    pub fn parse(output: &str) -> Option<Self> {
+        let (start, end) = (output.find('{')?, output.rfind('}')?);
+        let v: serde_json::Value = serde_json::from_str(output.get(start..=end)?).ok()?;
+        let winner = v.get("winner")?.as_str()?.to_owned();
+        let reasons = match v.get("reasons") {
+            Some(serde_json::Value::Array(list)) => list.iter().map(|r| r.as_str().map_or_else(|| r.to_string(), str::to_owned)).collect(),
+            Some(serde_json::Value::String(s)) => vec![s.clone()],
+            _ => Vec::new(),
+        };
+        Some(Self { winner, reasons })
+    }
 }
 
 /// `recipes.run` params.

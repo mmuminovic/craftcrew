@@ -17,6 +17,7 @@ pub mod link;
 pub mod notify;
 pub mod permission_select;
 pub mod prompt_bar;
+pub mod recipe_run;
 pub mod recipes_screen;
 pub mod settings_screen;
 pub mod shell;
@@ -266,6 +267,12 @@ impl OrkestarApp {
                     Err(error) => LinkEvent::Failed { method: "recipes.list".into(), error },
                 })
             });
+            link.call("recipes.runs", json!({"limit": 10}), |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(runs) => LinkEvent::RecipeRuns(runs),
+                    Err(error) => LinkEvent::Failed { method: "recipes.runs".into(), error },
+                })
+            });
         }
         if self.state.screen == state::Screen::Audit
             && (self.last_screen != state::Screen::Audit || self.state.audit.is_none())
@@ -424,6 +431,11 @@ impl OrkestarApp {
                 RecipeCall::Preview(_) => LinkEvent::RecipePreview(Err(why)),
                 RecipeCall::Run(_) => LinkEvent::RecipeStarted(Err(why)),
                 RecipeCall::Validate(_) | RecipeCall::Save { .. } => LinkEvent::RecipeChecked(Err(why)),
+                RecipeCall::Runs => return,
+                // The demo's runs are in the demo.
+                RecipeCall::Open(id) => LinkEvent::RecipeRun(demo::recipe_run(&id).ok_or(why)),
+                RecipeCall::Pick { .. } => LinkEvent::RecipePicked(Err(why)),
+                RecipeCall::CancelRun(_) | RecipeCall::Resume(_) => LinkEvent::RecipeRun(Err(why)),
             };
             self.state.apply(event);
             return;
@@ -442,6 +454,29 @@ impl OrkestarApp {
             RecipeCall::Save { key, source } => link.call("recipes.save", json!({"key": key, "source": source}), |r| {
                 Some(LinkEvent::RecipeChecked(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
             }),
+            RecipeCall::Runs => self.state.recipes.dirty = true,
+            RecipeCall::Open(id) => link.call("recipes.get", json!({"id": id}), |r| {
+                Some(LinkEvent::RecipeRun(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+            }),
+            RecipeCall::Pick { id, step } => link.call("recipes.pick", json!({"id": id, "step": step}), |r| {
+                Some(LinkEvent::RecipePicked(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+            }),
+            RecipeCall::CancelRun(id) => {
+                if let Some(view) = self.state.recipes.run.as_mut() {
+                    view.busy = true;
+                }
+                link.call("recipes.cancel", json!({"id": id}), |r| {
+                    Some(LinkEvent::RecipeRun(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                });
+            }
+            RecipeCall::Resume(id) => {
+                if let Some(view) = self.state.recipes.run.as_mut() {
+                    view.busy = true;
+                }
+                link.call("recipes.resume", json!({"id": id}), |r| {
+                    Some(LinkEvent::RecipeRun(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                });
+            }
         }
     }
 

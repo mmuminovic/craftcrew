@@ -429,15 +429,7 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, run_id: &str) -> R
 
 /// A judge's `{"winner": …, "reasons": […]}` in a step's output (text around it is allowed).
 pub fn verdict(output: &str) -> Option<(String, Vec<String>)> {
-    let (start, end) = (output.find('{')?, output.rfind('}')?);
-    let v: serde_json::Value = serde_json::from_str(output.get(start..=end)?).ok()?;
-    let winner = v.get("winner")?.as_str()?.to_owned();
-    let reasons = match v.get("reasons") {
-        Some(serde_json::Value::Array(list)) => list.iter().map(|r| r.as_str().map_or_else(|| r.to_string(), str::to_owned)).collect(),
-        Some(serde_json::Value::String(s)) => vec![s.clone()],
-        _ => Vec::new(),
-    };
-    Some((winner, reasons))
+    orkestar_proto::ipc::RecipeVerdict::parse(output).map(|v| (v.winner, v.reasons))
 }
 
 /// `ork recipe pick <run> <korak>`: that step's result opened in its app, with the window.

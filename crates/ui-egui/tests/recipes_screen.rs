@@ -186,7 +186,10 @@ fn list_choose_preview_and_run() {
         daemon.last("recipes.run").unwrap(),
         json!({"source": SOURCE, "path": "ugrađen: dva.toml", "vars": {"tema": "Sarajevo Jazz"}, "step_permissions": {"a": "read", "b": "dangerous"}})
     );
-    h.get_by_label("Pokrenut „Dva koraka“ (r0001):");
+    // Watched as it goes.
+    assert_eq!(h.state().state.recipes.run.as_ref().unwrap().id(), "r0001");
+    h.get_by_label("Dva koraka");
+    h.get_by_label("r0001");
     h.get_by_label("radi");
     handle.stop();
 }

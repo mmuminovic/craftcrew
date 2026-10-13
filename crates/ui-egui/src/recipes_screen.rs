@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
 use crate::prompt_bar::DANGER_NOTE;
+use crate::recipe_run::RunView;
 use crate::shell::Action;
 use crate::state::UiState;
 use crate::theme::{RADIUS, TOKENS};
@@ -27,7 +28,23 @@ pub enum RecipeCall {
     Preview(Value),
     Run(Value),
     Validate(String),
-    Save { key: String, source: String },
+    Save {
+        key: String,
+        source: String,
+    },
+    /// `recipes.runs`: the latest runs.
+    Runs,
+    /// `recipes.get`: a run, to watch.
+    Open(String),
+    /// `recipes.pick {id, step}`: that step's result opened in its app.
+    Pick {
+        id: String,
+        step: String,
+    },
+    /// `recipes.cancel`.
+    CancelRun(String),
+    /// `recipes.resume`.
+    Resume(String),
 }
 
 /// The editor of a user's recipe.
@@ -64,6 +81,10 @@ pub struct RecipesState {
     /// The dangerous-mode question is open.
     pub confirming: bool,
     pub dont_ask: bool,
+    /// The latest runs (`recipes.runs`), newest first.
+    pub runs: Option<Vec<RecipeRunSummary>>,
+    /// The run being watched.
+    pub run: Option<RunView>,
 }
 
 impl Default for RecipesState {
@@ -82,11 +103,29 @@ impl Default for RecipesState {
             editor: None,
             confirming: false,
             dont_ask: false,
+            runs: None,
+            run: None,
         }
     }
 }
 
 impl RecipesState {
+    /// A run's summary as pushed: the run watched, the list of runs, the one started here.
+    pub fn run_changed(&mut self, run: RecipeRunSummary) {
+        if let Some(view) = self.run.as_mut().filter(|v| v.info.summary.id == run.id) {
+            view.info.summary = run.clone();
+        }
+        if let Some(runs) = self.runs.as_mut() {
+            match runs.iter_mut().find(|r| r.id == run.id) {
+                Some(r) => *r = run.clone(),
+                None => runs.insert(0, run.clone()),
+            }
+        }
+        if let Some(started) = self.started.as_mut().filter(|s| s.id == run.id) {
+            *started = run;
+        }
+    }
+
     pub fn entry(&self) -> Option<&RecipeEntry> {
         let list = self.list.as_ref()?;
         match &self.selected {
@@ -180,20 +219,25 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         ui.label(RichText::new("Učitavam recepte…").color(t.muted));
         return;
     };
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        ui.allocate_ui_with_layout(Vec2::new(LIST_WIDTH, 0.0), Layout::top_down(Align::Min), |ui| recipe_list(ui, state, &list));
-        let size = Vec2::new(ui.available_width(), ui.available_height());
-        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-            egui::ScrollArea::vertical().id_salt("recipe-detail").auto_shrink([false, false]).show(ui, |ui| {
-                if state.recipes.editor.is_some() {
-                    editor(ui, state, actions);
-                } else {
-                    detail(ui, state, actions);
-                }
+    if state.recipes.run.is_some() {
+        // A run watched takes the whole width: its graph needs it.
+        egui::ScrollArea::vertical().id_salt("recipe-run").auto_shrink([false, false]).show(ui, |ui| crate::recipe_run::show(ui, state, actions));
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            ui.allocate_ui_with_layout(Vec2::new(LIST_WIDTH, 0.0), Layout::top_down(Align::Min), |ui| recipe_list(ui, state, &list, actions));
+            let size = Vec2::new(ui.available_width(), ui.available_height());
+            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                egui::ScrollArea::vertical().id_salt("recipe-detail").auto_shrink([false, false]).show(ui, |ui| {
+                    if state.recipes.editor.is_some() {
+                        editor(ui, state, actions);
+                    } else {
+                        detail(ui, state, actions);
+                    }
+                });
             });
         });
-    });
+    }
     if state.recipes.confirming {
         match crate::prompt_bar::ask_dangerous(ui.ctx(), "orkestar-recipe-dangerous", &mut state.recipes.dont_ask, "Pokreni bez pitanja") {
             Some(true) => {
@@ -231,7 +275,7 @@ fn row(ui: &mut egui::Ui, on: bool, id: &str, label: &str, add: impl FnOnce(&mut
     response
 }
 
-fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry]) {
+fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry], actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.set_width(LIST_WIDTH);
     ui.spacing_mut().item_spacing.y = 6.0;
@@ -262,6 +306,32 @@ fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry]) {
         if response.clicked() {
             state.recipes.select(&e.key);
             state.recipes.editor = None;
+            state.recipes.run = None;
+        }
+    }
+    run_list(ui, state, actions);
+}
+
+/// The latest runs; one opens to be watched.
+fn run_list(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let Some(runs) = state.recipes.runs.clone().filter(|r| !r.is_empty()) else { return };
+    ui.add_space(8.0);
+    caption(ui, "Pokretanja");
+    let watched = state.recipes.run.as_ref().map(|v| v.id().to_owned());
+    for r in runs.iter().take(8) {
+        let on = watched.as_deref() == Some(r.id.as_str());
+        let response = row(ui, on, &format!("run-{}", r.id), &format!("Pokretanje {}", r.id), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&r.name).size(12.5));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(r.state.label_sr()).size(11.5).color(crate::recipe_run::run_color(r.state)));
+                });
+            });
+            ui.label(RichText::new(&r.id).font(FontId::monospace(10.5)).color(t.muted));
+        });
+        if response.clicked() {
+            actions.push(Action::Recipes(RecipeCall::Open(r.id.clone())));
         }
     }
 }

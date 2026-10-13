@@ -126,7 +126,7 @@ pub fn list_steps(conn: &Connection, run_id: &str) -> Result<Vec<RecipeStepInfo>
 pub fn run_info(conn: &Connection, id: &str) -> Result<Option<RecipeRunInfo>, DbError> {
     let Some(run) = get_run(conn, id)? else { return Ok(None) };
     let steps = list_steps(conn, id)?;
-    Ok(Some(RecipeRunInfo { summary: run.summary, path: run.path, vars: run.vars, steps, warnings: Vec::new() }))
+    Ok(Some(RecipeRunInfo { summary: run.summary, path: run.path, vars: run.vars, steps, warnings: Vec::new(), plan: Vec::new() }))
 }
 
 /// A run's state: starting sets `started_at` (once), an end `finished_at`; `error` replaces the
