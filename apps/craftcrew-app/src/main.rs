@@ -19,6 +19,9 @@ use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
 use craftcrew_ui_egui::state::UiState;
 
+/// The app icon, 256 px (assets/icon-256.png).
+const ICON: &[u8] = include_bytes!("../../../assets/icon-256.png");
+
 const USAGE: &str = "Usage: craftcrew-app [--control <port>] [--demo]
 
   --control <port>   control channel on 127.0.0.1:<port> (JSON lines: ui.state, ui.screenshot, …);
@@ -83,10 +86,13 @@ fn main() -> std::process::ExitCode {
         }
     };
     let socket = craftcrew_core::paths::Paths::from_env().map(|p| p.socket());
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]),
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]);
+    // The icon (drawn in VectorCraft: assets/icon.svg), for the window and the Dock.
+    match eframe::icon_data::from_png_bytes(ICON) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => log::warn!("the app icon was not loaded: {e}"),
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     let result = eframe::run_native(
         "CraftCrew",
         options,

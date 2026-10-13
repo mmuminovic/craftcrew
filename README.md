@@ -1,4 +1,8 @@
-# CraftCrew
+<p align="center">
+  <img src="assets/icon.png" width="160" alt="CraftCrew icon: six colored app dots around a central hub">
+</p>
+
+<h1 align="center">CraftCrew</h1>
 
 CraftCrew is a local Rust program from which you drive the official ArtCraft apps
 (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft) installed from
@@ -8,6 +12,30 @@ take screenshots, transfer files from one app to another and run recipes across 
 apps. The ArtCraft apps' code is never changed. The interfaces are the desktop app
 `craftcrew-app`, the CLI `craftcrew` and the background process `craftcrew daemon`; the architecture and hard
 rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Install
+
+On a Mac, in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/main/install.sh | sh
+```
+
+It builds CraftCrew from source (installing Rust with rustup first if needed, after asking), puts
+**CraftCrew.app** in `/Applications` (or `~/Applications`) and the `craftcrew` command in
+`~/.local/bin`. Run it again to update. Options go after `sh -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/main/install.sh | sh -s -- --mcp      # also add it to Claude Code
+curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/main/install.sh | sh -s -- --uninstall
+```
+
+(`--ref <branch|tag>`, `--app-dir`, `--bin-dir`, `--yes`; see `install.sh --help`.) Then sign in the
+agents with your subscription — `claude auth login` and/or `codex login` — and run
+`craftcrew doctor`.
+
+**How to use it:** [`docs/GUIDE.md`](docs/GUIDE.md) — what it is for, the desktop app, the CLI,
+recipes, material folders, MCP, settings and troubleshooting.
 
 ## Use it from Claude Code or Claude Desktop (MCP)
 
@@ -34,7 +62,21 @@ cargo xtask ci                 # fmt --check, clippy -D warnings, tests, layer c
 cargo xtask layers             # layer check only (who may depend on egui/eframe)
 cargo run -p craftcrew -- --help     # CLI from the working tree
 cargo install --path apps/craftcrew  # global `craftcrew` in ~/.cargo/bin
+cargo xtask bundle                   # target/release/CraftCrew.app (with its icon and the CLI)
 ```
 
 `cargo xtask ci` must pass before the work is done. Tests don't use the subscription and
 don't touch the real apps (see `AGENTS.md`).
+
+## Icon
+
+The icon was drawn in VectorCraft itself, through its control channel: six dots in the colors of
+the six ArtCraft apps on an orbit around a central hub — the crew CraftCrew conducts. Source:
+[`assets/icon.svg`](assets/icon.svg); exports: `assets/icon.png` (1024 px), `assets/icon-256.png`
+(the window icon) and `assets/CraftCrew.icns` (the `.app` bundle).
+
+## License
+
+[MIT](LICENSE): anyone may use, copy, change, share and sell CraftCrew, for any purpose, as long as
+the copyright notice stays with it. The ArtCraft apps, Claude Code and Codex are separate products
+with their own terms.

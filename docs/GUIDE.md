@@ -1,0 +1,415 @@
+# CraftCrew — user guide
+
+## 1. What CraftCrew is for
+
+CraftCrew is one place from which you get work done in the official **ArtCraft apps** —
+VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft and FilmCraft — by AI agents.
+
+You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
+PNG"), pick the apps, and CraftCrew starts **Claude Code** or **Codex** for you. The agent works
+*inside the real apps you have installed*: it runs their commands, looks at screenshots, moves
+files from one app to another and saves the results. You watch it live, approve risky actions,
+and get the files, screenshots and a short summary at the end.
+
+What makes it different from just chatting with an AI:
+
+- **It works in your apps, not around them.** Everything goes through the apps' own control
+  channel and official MCP tools; the ArtCraft apps themselves are never modified.
+- **It uses your monthly subscription.** Claude Code (claude.ai Pro/Max) and Codex (ChatGPT
+  Plus/Pro) run as their normal command-line programs; CraftCrew never uses API keys and refuses
+  to run agents that are signed in with one.
+- **You stay in control.** Every task has a permission mode; risky actions (quitting an app,
+  closing without saving, overwriting files, deleting) ask you first unless you chose otherwise,
+  and everything done in "Dangerously skip permissions" mode is written to the audit log.
+- **It combines apps.** Several agents can work at the same time, one task can use several apps,
+  files are handed between apps, and saved **recipes** repeat multi-step workflows.
+
+## 2. How the pieces fit
+
+```
+ You ──► CraftCrew desktop app (craftcrew-app) ─┐
+ You ──► CLI (craftcrew …)                      ├─► craftcrew daemon ─► Claude Code / Codex agents
+ Your Claude Code ─► MCP (craftcrew mcp) ───────┘        │                    │
+                                                         │      CraftCrew MCP hub (permissions,
+                                                         │      approvals, screenshots, transfers)
+                                                         ▼                    ▼
+                                                 the ArtCraft apps (control channel, official MCP)
+```
+
+- **craftcrew daemon** runs in the background (it starts by itself). It keeps the connections to
+  the apps, the task queue, the history and the settings.
+- **The desktop app** (`craftcrew-app`) and the **CLI** (`craftcrew`) are two ways to use the
+  same daemon; what you start in one shows in the other.
+- **Agents** only see one MCP server: the CraftCrew hub, limited to the apps of their task. The
+  hub checks every call against the permission mode and asks you when needed.
+
+## 3. Before you start
+
+You need:
+
+1. A Mac with at least one official ArtCraft app (from its DMG) in `/Applications` or
+   `~/Applications`. CraftCrew can install and update them for you (Updates screen or
+   `craftcrew install <app>`).
+2. **Claude Code** (`claude`) and/or **Codex** (`codex`) installed and signed in with your
+   subscription:
+   - `claude auth login` → choose your Claude.ai account (Pro/Max);
+   - `codex login` → choose ChatGPT.
+3. CraftCrew itself. The easiest way is the installer (it builds CraftCrew, puts CraftCrew.app in
+   `/Applications` and `craftcrew` in `~/.local/bin`; run it again to update):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/main/install.sh | sh
+```
+
+   Or from a checkout of the repository:
+
+```sh
+./install.sh                               # the same, from this checkout
+cargo install --path apps/craftcrew        # the CLI `craftcrew` (also needed for MCP)
+cargo run -p craftcrew-app                 # the desktop app
+cargo xtask bundle                         # or a real Mac app: target/release/CraftCrew.app
+```
+
+Check everything with:
+
+```sh
+craftcrew doctor
+```
+
+It lists the agents (signed in with a subscription or not), the apps (installed, version,
+control channel) and available updates, and tells you what to fix.
+
+> **Coming from Orkestar?** CraftCrew used to be called Orkestar. On its first start CraftCrew
+> moves your data once: `~/.orkestar` → `~/.craftcrew` and `~/Orkestar` → `~/CraftCrew` (with
+> English folder names), and fixes the paths in its database. Stop the old daemon first
+> (`ork daemon --stop`); CraftCrew waits for that and tells you so.
+
+## 4. The desktop app
+
+Start it with `cargo run -p craftcrew-app` (or the built `craftcrew-app`). The window has a top
+bar, a menu on the left, the current screen, and the **prompt bar** at the bottom.
+
+### Top bar
+
+- **Claude · claude.ai / Codex · ChatGPT** — whether each agent is signed in through a
+  subscription (green dot). Hover for details.
+- **SKIP PERMISSIONS · N** (red) — how many tasks run in "Dangerously skip permissions" mode right
+  now.
+- **Stop all** — cancels every running and queued task.
+
+### Prompt bar (always at the bottom)
+
+1. **Text** — what should be done, in plain words.
+2. **Add folder…** — folders with the *material* to work from (photos, logos, texts). You can pick
+   several at once, or drop folders from Finder onto the window. See section 6.4.
+3. **App chips** — the installed apps the task may use (click to toggle). Apps that are not
+   installed show "· install".
+4. **One agent for all / Agent per app**
+   - *One agent for all*: one agent gets all chosen apps and combines them (poster from a
+     VectorCraft logo and a PhotoCraft photo).
+   - *Agent per app*: the same prompt goes to every chosen app, each with its own agent, at the
+     same time ("export every open document as PDF").
+5. **Claude / Codex / Both** — which agent. *Both* runs Claude and Codex on the same task at the
+   same time, each in a headless session of the app's official CLI, so you can compare (needs
+   `<app>-cli`, see `craftcrew install-cli`).
+6. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
+7. **Send ⌘ Enter**.
+
+After sending, CraftCrew opens the task on the Tasks screen.
+
+### Screens
+
+| Screen | What it is for |
+|---|---|
+| **Apps** | All six apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
+| **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
+| **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
+| **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
+| **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. |
+| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, mode, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
+| **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
+
+## 5. A first task, step by step
+
+1. Open VectorCraft from CraftCrew (Apps → Start) or let the task start it.
+2. In the prompt bar write: *"Draw a round logo for the Sarajevo Jazz festival and export it as
+   PNG."*
+3. Leave only **VectorCraft** selected, **Claude**, **Standard**.
+4. Press **⌘ Enter**.
+5. On the Tasks screen watch the agent: each command it runs, its notes, screenshots of the app.
+6. If it wants to do something risky, an approval card appears: **Approve**, **Deny** or **Always
+   for this task**.
+7. When it is done: the final text says what was made and where; files are under **Files** (Show,
+   Transfer to…), screenshots under **Screenshots**, everything in
+   `~/CraftCrew/tasks/<id>/`.
+8. Want a change? Type it under **Continue** — the same agent goes on in the same folder.
+
+## 6. Key ideas
+
+### 6.1 Tasks, batches and folders
+
+- A **task** is one agent working on one prompt in one or more apps. It has an id (e.g.
+  `k3x9q2`), a state (queued, running, waiting for approval, done, failed, waiting for plan limit,
+  cancelled) and its own folder `~/CraftCrew/tasks/<id>/` with results and `screenshots/`.
+- Tasks started together (agent per app, Both) form a **batch**.
+- `~/CraftCrew/exchange/` is where files go when they move between apps.
+
+### 6.2 Permission modes
+
+| Mode | What the agent may do |
+|---|---|
+| **Read only** | Look only: read files and app state, take screenshots. Nothing is changed. |
+| **Standard** (default) | All app commands; risky actions ask you first. The agent may edit files only inside `~/CraftCrew`. |
+| **Auto** | All commands; risky actions are refused without asking. |
+| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude gets `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. |
+
+The mode comes from (first match wins): your choice for this task → a recipe step's mode → the
+app's `default_permission` → the global `default_permission`. `craftcrew permissions --app
+photocraft` shows what a task would get and why.
+
+### 6.3 Approvals
+
+Risky actions — quitting an app, closing without saving, overwriting an existing file outside
+`~/CraftCrew`, deleting, plug-ins — wait for your answer in Standard mode. Answer in the desktop
+app (task card), in the terminal (`craftcrew approve <id>` / `--deny` / `--always`, or the live
+`y/n/a` question of `craftcrew run`), or from your own Claude via MCP. No answer within
+`approval_timeout_s` (5 minutes) counts as *deny*.
+
+### 6.4 Material folders
+
+Mark the folders that hold what the task should work from — a shoot of RAW photos, logo
+variants, a brief:
+
+- desktop app: **Add folder…** (several at once) or drop folders onto the window;
+- CLI: `craftcrew run "…" --folder ~/Pictures/Concert --folder ~/Documents/Brief`;
+- MCP: `run_task` with `folders`.
+
+The agent gets a list of the files in each folder (with sizes) in its instructions, reads them,
+and the apps open files directly from there. **Originals are never changed**: results go to the
+task folder, and overwriting an existing file outside `~/CraftCrew` needs your approval. A
+continued task keeps its folders.
+
+VectorCraft and PhotoCraft can read only below their *read root* (your home folder by default). A
+folder elsewhere (an external disk) is refused with a hint: add it under Settings →
+`apps.<app>.automation_read_roots`.
+
+### 6.5 Turns, limits and continuing
+
+- **Turns:** an agent may take at most `max_turns` steps per task (40 by default). If it runs out,
+  the task says so; press **Continue** (or `craftcrew continue <id> "continue"`) and raise the limit
+  for big multi-app jobs: `craftcrew config set max_turns 100`.
+- **Plan limits:** when your subscription's usage limit is reached, the task waits ("waiting for
+  plan limit") and continues by itself after the reset; the other agent keeps working.
+
+### 6.6 Transfers
+
+A transfer exports the active document of one app to `~/CraftCrew/exchange/` and places it into
+(or opens it in) another app. *Without AI* uses the apps' own commands; if a step cannot be done
+that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
+screenshot of the target.
+
+## 7. Everyday workflows
+
+**Poster from two apps**
+
+```sh
+craftcrew run "Make a poster for Sarajevo Jazz: logo in VectorCraft, photo in PhotoCraft, export a PNG" \
+  --apps vectorcraft,photocraft --mode single
+```
+
+**The same job in every app at once**
+
+```sh
+craftcrew run "Export every open document as PDF and take a screenshot" --all --mode per_app
+```
+
+**Work from a folder of material**
+
+```sh
+craftcrew run "Retouch every photo and lay them out on an A4 page with the title from brief.txt" \
+  --apps photocraft,designcraft --mode single --folder ~/Pictures/Concert --folder ~/Documents/Brief
+```
+
+**Move a document between apps without AI**
+
+```sh
+craftcrew transfer vectorcraft photocraft --format png --as open
+```
+
+**Two agents, pick the better result**
+
+```sh
+craftcrew recipe run better-of-two --var task="Simplify the logo" --var input=~/Desktop/logo.svg
+craftcrew recipe pick <run-id> b          # open the chosen result in the app
+```
+
+**Follow and continue**
+
+```sh
+craftcrew tasks                           # newest first
+craftcrew show <id>                       # everything about one task
+craftcrew attach <id>                     # follow it live
+craftcrew continue <id> "Now a square version"
+craftcrew open <id>                       # its folder in Finder
+```
+
+## 8. Recipes
+
+A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
+
+| Recipe | What it does |
+|---|---|
+| `same-prompt-everywhere` | The same prompt in every installed app (agent per app), then a summary with a screenshot from each. |
+| `raw-to-pdf` | LightCraft develops a RAW photo, PhotoCraft retouches it, DesignCraft lays out a page and exports a PDF. |
+| `logo-everywhere` | The active VectorCraft document as SVG, PDF and PNG in several sizes, then a preview in PhotoCraft. Without AI. |
+| `better-of-two` | Claude and Codex each do the same task in headless sessions; a judge compares and suggests the better one; you pick. |
+
+```sh
+craftcrew recipe list
+craftcrew recipe show raw-to-pdf
+craftcrew recipe run raw-to-pdf --var raw=~/Pictures/IMG_0042.CR3 --var out=~/Desktop/poster.pdf --dry-run
+craftcrew recipe run raw-to-pdf --var raw=… --var out=…
+craftcrew recipe runs
+craftcrew recipe resume <run-id>          # run the failed/cancelled steps again
+```
+
+Your own recipes live in `~/.craftcrew/recipes/<name>.toml` (one with a built-in's name replaces
+it). The desktop app's Recipes screen has **New recipe** and **Make your own copy** with an editor
+that checks the file and shows errors by line and column. A small example:
+
+```toml
+#:schema ./schema.json
+name = "Logo, then poster"
+description = "A logo in VectorCraft, placed into a PhotoCraft poster."
+
+[vars.title]
+description = "Text on the poster"
+default = "Sarajevo Jazz"
+
+[[steps]]
+id = "logo"
+kind = "agent"                 # agent | app (one command) | transfer | summary
+apps = ["vectorcraft"]
+prompt = "Draw a logo for {{vars.title}} and export it as PNG."
+
+[[steps]]
+id = "to-photocraft"
+kind = "transfer"
+needs = ["logo"]               # runs after `logo`
+from = "vectorcraft"
+to = "photocraft"
+format = "png"
+as = "place"
+
+[[steps]]
+id = "poster"
+kind = "agent"
+needs = ["to-photocraft"]
+apps = ["photocraft"]
+permission = "auto"            # this step's own mode
+prompt = "Make an A3 poster around the placed logo with the title {{vars.title}}."
+```
+
+Steps without `needs` between them run at the same time; `foreach` repeats a step per app or per
+value; `{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on. `recipes/schema.json`
+gives completion in editors.
+
+## 9. Using CraftCrew from your own Claude (MCP)
+
+`craftcrew mcp` makes CraftCrew available to Claude Code or Claude Desktop. Your Claude hands
+the work to CraftCrew and follows it; CraftCrew's agents do it in the apps, so your own
+conversation stays short.
+
+```sh
+cargo install --path apps/craftcrew
+claude mcp add craftcrew -- craftcrew mcp
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+"mcpServers": { "craftcrew": { "command": "/Users/<you>/.cargo/bin/craftcrew", "args": ["mcp"] } }
+```
+
+Tools your Claude gets:
+
+| Tool | Use |
+|---|---|
+| `apps_status` | which apps are installed and running |
+| `run_task` | prompt, `apps` or `all_apps`, `folders`, `mode`, `agent` (claude, codex, both), `permission`, `wait_seconds` |
+| `task_status` | state, final text, files, screenshots, pending approvals; can wait up to 600 s |
+| `task_result` | the same plus the last screenshot as an image |
+| `continue_task`, `cancel_task`, `list_tasks` | follow-ups |
+| `list_recipes`, `run_recipe`, `recipe_status` | recipes, including the judge's decision |
+| `transfer` | move a document between apps |
+| `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first) |
+
+Example of what to say to your Claude: *"Use CraftCrew to retouch the photos in
+~/Pictures/Concert in PhotoCraft and make a contact sheet; wait for it and show me the result."*
+
+## 10. Settings
+
+Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or in
+`~/.craftcrew/config.toml` (comments are kept). The most useful ones:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `default_agent` | `claude` | agent when a task does not say |
+| `default_mode` | `per_app` | `per_app` or `single` |
+| `default_permission` | `standard` | `read`, `standard`, `auto`, `dangerous` |
+| `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
+| `max_turns` | `40` | turns per task |
+| `approval_timeout_s` | `300` | seconds to wait for your approval |
+| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers |
+| `concurrency.global` / `per_app` / `claude` / `codex` | 3 / 1 / 2 / 2 | how many tasks at once |
+| `apps.<app>.default_permission` | — | a mode for one app only |
+| `apps.<app>.automation_read_roots` | your home | where VectorCraft/PhotoCraft may read files |
+| `apps.<app>.always_on` | `false` | keep the control channel even when opened from the Dock |
+| `updates.check_every_hours` | `6` | how often to look for new releases |
+| `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
+
+```sh
+craftcrew config path                     # where config.toml is
+craftcrew config get max_turns
+craftcrew config set max_turns 100
+```
+
+## 11. Where things are
+
+| Path | Contents |
+|---|---|
+| `~/CraftCrew/tasks/<id>/` | one folder per task: results, `screenshots/`, a headless task's `material/` copies |
+| `~/CraftCrew/exchange/` | files moved between apps (clean old ones with `craftcrew exchange clean --older-than 30`) |
+| `~/.craftcrew/config.toml` | settings |
+| `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs |
+| `~/.craftcrew/recipes/` | your recipes |
+| `~/.craftcrew/bin/` | official `<app>-cli` binaries |
+| `~/.craftcrew/old-versions/` | previous app versions for rollback |
+| `~/.craftcrew/logs/` | daemon and app logs |
+
+## 12. Safety and privacy
+
+- Agents run only as the `claude` / `codex` programs on your subscription; API keys in the
+  environment are removed before an agent starts, and an agent signed in with an API key is
+  refused.
+- Agents see only the CraftCrew hub and the apps of their task (unless you turn off
+  `isolate_mcp`).
+- Apps are never quit by force: they quit normally and ask about unsaved changes.
+- Your material folders and documents are not changed without your approval; results go to
+  `~/CraftCrew`.
+- Dangerous mode, installs, updates, rollbacks and approval decisions are in the audit log
+  (`craftcrew audit`, Audit screen), which cannot be edited or deleted.
+
+## 13. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| "… is running without the control channel" | The app was opened from the Dock. CraftCrew offers to restart it with the channel (it quits normally, asking about unsaved changes); or set `apps.<app>.always_on`. |
+| Screenshot fails: "no frame was presented" | The screen is locked or the app window is minimized or covered. Unlock or bring the window forward. |
+| "The agent used up its maximum number of turns" | Press **Continue**; raise `max_turns` for big jobs. |
+| A task waits with "waiting for plan limit" | Your subscription limit was reached; it continues by itself after the reset. |
+| "VectorCraft reads files only below …" | The material folder is outside the app's read root; add it to `apps.vectorcraft.automation_read_roots` or move the material. |
+| "Both" is disabled / "needs <app>-cli" | Install the app's official CLI: `craftcrew install-cli <app>`. |
+| "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
+| "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
+| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. |

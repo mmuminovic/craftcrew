@@ -3,6 +3,7 @@
 //! Pure Rust (std + serde_json). External tools (`cargo`) are invoked through
 //! `std::process::Command`.
 
+mod bundle;
 mod layers;
 mod no_api;
 mod record;
@@ -16,7 +17,8 @@ usage: cargo xtask <command>
 
 commands:
   ci       fmt --check, clippy -D warnings, tests, layers, no-api (stops at the first error)
-  layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew, and
+  bundle   target/release/CraftCrew.app: the desktop app with its icon and the craftcrew CLI
+  layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
            of the subscription; by hand, not part of ci) → result in docs/SMOKE.md
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         Some("smoke") => root().and_then(|r| smoke::cmd(&r)),
         Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),
         Some("recipe-schema") => root().and_then(|r| cmd_recipe_schema(&r)),
+        Some("bundle") => root().and_then(|r| bundle::cmd(&r)),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
             Ok(())
