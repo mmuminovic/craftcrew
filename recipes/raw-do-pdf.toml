@@ -1,0 +1,91 @@
+#:schema ./schema.json
+# RAW do PDF-a, kroz tri aplikacije iz skice: LightCraft razvija RAW, PhotoCraft retušira,
+# DesignCraft prelama stranu i izvozi PDF. Kreativni koraci su agenti (svaki u jednoj
+# aplikaciji); prenosi između aplikacija i komande dokumenta idu bez AI, preko adaptera.
+#
+#   ork recipe run raw-do-pdf --var raw=/Users/ime/Pictures/koncert.cr3 \
+#       --var out=/Users/ime/Orkestar/razmena/koncert.pdf
+#
+# Režim dozvola se može zadati po koraku (`permission = "read" | "standard" | "auto" |
+# "dangerous"`), ili za sve korake pri pokretanju (`--permissions …`).
+
+name = "RAW do PDF-a"
+description = "LightCraft razvija RAW, PhotoCraft ga retušira, DesignCraft prelama stranu i izvozi PDF."
+
+[vars.raw]
+description = "RAW fotografija (apsolutna putanja)"
+
+[vars.out]
+description = "Gde ide PDF (apsolutna putanja u ~/Orkestar, jer aplikacije pišu samo tamo)"
+
+[vars.naslov]
+description = "Naslov na strani"
+default = "Koncert"
+
+[[steps]]
+id = "razvij"
+kind = "agent"
+apps = ["lightcraft"]
+mode = "per_app"
+prompt = """
+Uvezi RAW fotografiju {{vars.raw}} u biblioteku LightCraft-a (kopija, ne premeštaj original) i \
+razvij je: ekspozicija, balans bele, kontrast, boje, tako da izgleda prirodno i čisto. \
+Na kraju ostavi tu fotografiju izabranu (izvoz u JPG radi sledeći korak) i napravi snimak \
+ekrana (app_screenshot). U jednoj rečenici napiši šta si podesio."""
+
+[[steps]]
+id = "u-photocraft"
+kind = "transfer"
+from = "lightcraft"
+to = "photocraft"
+format = "jpg"
+as = "open"
+needs = ["razvij"]
+
+[[steps]]
+id = "retus"
+kind = "agent"
+apps = ["photocraft"]
+mode = "per_app"
+needs = ["u-photocraft"]
+prompt = """
+U PhotoCraft-u je otvorena razvijena fotografija ({{steps.u-photocraft.files}}). Retuširaj je: \
+ukloni sitne smetnje, ispravi horizont ako treba, blago izoštri. Ne zatvaraj dokument i ne \
+otvaraj druge: izvoz radi sledeći korak. Napravi snimak ekrana (app_screenshot) i u jednoj \
+rečenici napiši šta si uradio."""
+
+[[steps]]
+id = "nov-dokument"
+kind = "app"
+app = "designcraft"
+command = "file.new"
+params = { preset = "A4", title = "{{vars.naslov}}" }
+
+[[steps]]
+id = "u-designcraft"
+kind = "transfer"
+from = "photocraft"
+to = "designcraft"
+format = "png"
+as = "place"
+needs = ["retus", "nov-dokument"]
+
+[[steps]]
+id = "prelom"
+kind = "agent"
+apps = ["designcraft"]
+mode = "per_app"
+needs = ["u-designcraft"]
+prompt = """
+U novom A4 dokumentu DesignCraft-a je postavljena fotografija ({{steps.u-designcraft.files}}). \
+Prelomi stranu: fotografija preko većeg dela strane, naslov „{{vars.naslov}}“ krupno, uredne \
+margine. Ne izvozi PDF: to radi sledeći korak. Napravi snimak ekrana (app_screenshot) i u \
+jednoj rečenici opiši stranu."""
+
+[[steps]]
+id = "pdf"
+kind = "app"
+app = "designcraft"
+command = "file.exportPdf"
+params = { path = "{{vars.out}}" }
+needs = ["prelom"]

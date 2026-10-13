@@ -143,7 +143,7 @@ Ti → orkestar (prozor) / ork (terminal)
   pokretanja: tabelu svih zadataka koraka iz `needs` (aplikacija, stanje, broj snimaka,
   poslednji snimak, završni tekst). Instance jednog `foreach` koraka rade istovremeno, a jedna
   neuspela ne zaustavlja ostale.
-- Gotovi recepti su u `recipes/` (u binaru, `catalog::BUILTIN`): `isti-prompt-svuda`.
+- Gotovi recepti su u `recipes/` (u binaru, `catalog::BUILTIN`): `isti-prompt-svuda`, `raw-do-pdf`.
 - Šabloni u svim tekstovima: `{{vars.<ime>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
   (korak mora biti u `needs`, direktno ili preko drugog koraka) i `{{app}}` (samo uz `foreach`).
 - Provera (`orkestar_recipes::check`) daje greške i upozorenja sa redom i kolonom. Greške su

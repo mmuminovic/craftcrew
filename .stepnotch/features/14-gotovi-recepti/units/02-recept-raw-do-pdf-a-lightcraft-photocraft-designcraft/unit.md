@@ -4,10 +4,10 @@ id: 29e56499-a934-4718-a579-fd34ddd9fe33
 slug: recept-raw-do-pdf-a-lightcraft-photocraft-designcraft
 title: 'Recept: RAW do PDF-a (LightCraft → PhotoCraft → DesignCraft)'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: d1b44d79d82642d9fceed541756f4a8129918600
+git_base: d1b44d79d82642d9fceed541756f4a8129918600
 acceptance:
   - >-
     `recipes/raw-do-pdf.toml`: LightCraft (otvori RAW, razvij, izvezi JPG) →

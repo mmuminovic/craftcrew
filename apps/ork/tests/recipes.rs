@@ -86,7 +86,7 @@ fn list_show_and_dry_run() {
     assert!(list.contains("poster") && list.contains("Poster") && list.contains("Logo i fotografija."), "{list}");
     assert!(list.contains("pokvaren") && list.contains("neispravan"), "{list}");
     let json: Value = serde_json::from_str(&s.ok(&["recipe", "list", "--json"])).unwrap();
-    assert_eq!(json.as_array().unwrap().len(), 3, "the two and the built-in one");
+    assert_eq!(json.as_array().unwrap().len(), 2 + orkestar_recipes::catalog::BUILTIN.len(), "the two and the built-in ones");
 
     let show = s.ok(&["recipe", "show", "poster"]);
     assert!(show.contains("naslov: podrazumevano „Sarajevo Jazz“") && show.contains("foto: obavezna"), "{show}");
@@ -125,7 +125,10 @@ fn list_show_and_dry_run() {
     let file = s.home().join("recipes/poster.toml");
     assert!(s.ok(&["recipe", "show", file.to_str().unwrap()]).contains("Poster"));
     let out = s.ork(&["recipe", "show", "nema"]);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: isti-prompt-svuda, pokvaren, poster)"), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: isti-prompt-svuda, pokvaren, poster, raw-do-pdf)"),
+        "{out:?}"
+    );
 }
 
 /// The intervals of `a` and `b` overlap.
@@ -358,4 +361,129 @@ fn the_same_prompt_everywhere() {
         assert!(text.contains(&row), "{row}\n{text}");
     }
     assert_eq!(rezime.output.as_deref(), Some(text.as_str()));
+}
+
+/// `(method or command, params)` of what the fake apps were asked to do (not the reads).
+fn done_in_apps(s: &Sandbox) -> Vec<(String, Value)> {
+    s.app_requests()
+        .iter()
+        .filter_map(|r| {
+            let req = &r["request"];
+            match req["method"].as_str()? {
+                "engine.execute" => Some((req["params"]["command"].as_str()?.to_owned(), req["params"]["params"].clone())),
+                m @ ("app.open" | "app.save" | "app.export") => Some((m.to_owned(), req["params"].clone())),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn raw_to_pdf_through_three_apps() {
+    let (s, dir, _) = sandbox_with_apps();
+    for app in [CraftApp::LightCraft, CraftApp::PhotoCraft, CraftApp::DesignCraft] {
+        make_fake_app_bundle(&dir, app, "0.9.0").unwrap();
+    }
+    s.ork(&["daemon", "--stop"]);
+    let args = s.tmp.path().join("args.jsonl").display().to_string();
+    let out = s.command(&["daemon"]).env("FAKE_ARGS_OUT", &args).env("FAKE_DELAY_MS", "100").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let raw = s.tmp.path().join("koncert.cr3");
+    std::fs::write(&raw, "raw").unwrap();
+    let pdf = s.workspace().join("razmena/koncert.pdf");
+    let (raw_var, pdf_var) = (format!("raw={}", raw.display()), format!("out={}", pdf.display()));
+
+    // The dry run: three agents, each in one app; transfers and document commands without AI.
+    let dry = s.ok(&["recipe", "run", "raw-do-pdf", "--var", &raw_var, "--var", &pdf_var, "--dry-run"]);
+    assert!(dry.contains("1. razvij · agent") && dry.contains("aplikacije: LightCraft"), "{dry}");
+    assert!(dry.contains(&format!("Uvezi RAW fotografiju {}", raw.display())), "{dry}");
+    assert!(dry.contains("prenos: LightCraft → PhotoCraft, jpg, otvori kao novi dokument"), "{dry}");
+    assert!(dry.contains("prenos: PhotoCraft → DesignCraft, png, postavi u aktivni dokument"), "{dry}");
+    assert!(dry.contains("komanda: file.new {\"preset\":\"A4\",\"title\":\"Koncert\"}"), "{dry}");
+    assert!(dry.contains(&format!("komanda: file.exportPdf {{\"path\":\"{}\"}}", pdf.display())), "{dry}");
+    assert!(dry.contains("‹fajlovi koraka u-photocraft›") && dry.contains("naslov „Koncert“"), "{dry}");
+    assert_eq!(dry.matches("(agent po aplikaciji)").count(), 3, "{dry}");
+    assert!(!dry.contains("preskače se"), "{dry}");
+
+    // The run.
+    let out = s.ok(&["recipe", "run", "raw-do-pdf", "--var", &raw_var, "--var", &pdf_var]);
+    assert!(out.contains("[pdf] gotovo") && out.contains("je gotov"), "{out}");
+    let info = get(&c, &last_run(&c).id);
+    assert_eq!(info.summary.state, TaskState::Done, "{:?}", info.steps);
+    assert_eq!(
+        info.steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+        ["razvij", "u-photocraft", "retus", "nov-dokument", "u-designcraft", "prelom", "pdf"]
+    );
+    // The new document does not wait for the photo: another app.
+    assert!(step(&info, "nov-dokument").started_at < step(&info, "razvij").finished_at, "{:?}", info.steps);
+    // Kinds of tasks: agents for the creative steps, transfers and commands without AI.
+    let kind = |id: &str| -> Vec<(String, Vec<CraftApp>)> {
+        step(&info, id)
+            .tasks
+            .iter()
+            .map(|t| {
+                let t: TaskInfo = c.call("tasks.get", &json!({"id": t})).unwrap();
+                (t.summary.kind.to_string(), t.summary.apps)
+            })
+            .collect()
+    };
+    assert_eq!(kind("razvij"), [("agent".to_owned(), vec![CraftApp::LightCraft])]);
+    assert_eq!(kind("retus"), [("agent".to_owned(), vec![CraftApp::PhotoCraft])]);
+    assert_eq!(kind("prelom"), [("agent".to_owned(), vec![CraftApp::DesignCraft])]);
+    assert_eq!(kind("u-photocraft"), [("transfer".to_owned(), vec![CraftApp::LightCraft, CraftApp::PhotoCraft])]);
+    assert_eq!(kind("u-designcraft"), [("transfer".to_owned(), vec![CraftApp::PhotoCraft, CraftApp::DesignCraft])]);
+    assert_eq!(kind("pdf"), [("app_command".to_owned(), vec![CraftApp::DesignCraft])]);
+
+    // What the apps did, in order: LightCraft exports the JPG, PhotoCraft opens it and saves the
+    // PNG, DesignCraft makes the document, places the PNG, writes the PDF.
+    let jpg = step(&info, "u-photocraft").files.first().cloned().unwrap();
+    let png = step(&info, "u-designcraft").files.first().cloned().unwrap();
+    assert!(jpg.ends_with(".jpg") && png.ends_with(".png"), "{jpg} {png}");
+    let done: Vec<(String, Value)> = done_in_apps(&s).into_iter().filter(|(what, _)| what != "ui.screenshot").collect();
+    let path = |p: &Value| p["path"].as_str().map(str::to_owned).or_else(|| p["paths"][0].as_str().map(str::to_owned));
+    let seen: Vec<(String, Option<String>)> = done.iter().map(|(w, p)| (w.clone(), path(p))).collect();
+    let expected = [
+        ("app.export", Some(jpg.clone())),
+        ("app.open", Some(jpg.clone())),
+        ("app.save", Some(png.clone())),
+        ("file.place", Some(png.clone())),
+        ("file.exportPdf", Some(pdf.display().to_string())),
+    ];
+    let mut at = 0;
+    for (what, file) in expected {
+        let found = seen.iter().skip(at).position(|(w, p)| w == what && *p == file);
+        let Some(i) = found else { panic!("{what} {file:?} after {at}: {seen:?}") };
+        at += i + 1;
+    }
+    let new_doc = done.iter().find(|(w, _)| w == "file.new").unwrap();
+    assert_eq!(new_doc.1, json!({"preset": "A4", "title": "Koncert"}));
+    assert_eq!(done.iter().find(|(w, _)| w == "app.export").unwrap().1["format"], "jpeg");
+    assert!(pdf.is_file(), "the PDF");
+    // The agents were told what came before.
+    let got = prompts(&s);
+    assert!(got.iter().any(|p| p.contains(&format!("otvorena razvijena fotografija ({jpg})"))), "{got:?}");
+    assert!(got.iter().any(|p| p.contains(&format!("postavljena fotografija ({png})")) && p.contains("naslov „Koncert“")), "{got:?}");
+}
+
+#[test]
+fn raw_to_pdf_without_lightcraft_and_designcraft() {
+    // As on a Mac with only VectorCraft and PhotoCraft: a clear message for each step that cannot
+    // run, and nothing done in the apps.
+    let (s, dir, _) = sandbox_with_apps();
+    for app in [CraftApp::VectorCraft, CraftApp::PhotoCraft] {
+        make_fake_app_bundle(&dir, app, "0.9.0").unwrap();
+    }
+    let vars = ["--var", "raw=/r/a.cr3", "--var", "out=/r/a.pdf"];
+    let dry = s.ok(&[&["recipe", "run", "raw-do-pdf"][..], &vars, &["--dry-run"]].concat());
+    assert!(dry.contains("preskače se: Korak `razvij`: LightCraft nije instaliran, pa se korak preskače"), "{dry}");
+    assert!(dry.contains("preskače se: Korak `nov-dokument`: DesignCraft nije instaliran"), "{dry}");
+    assert!(dry.contains("upozorenje: red 60, kolona 7: Korak `nov-dokument`: DesignCraft nije instaliran"), "{dry}");
+    let out = s.ok(&[&["recipe", "run", "raw-do-pdf"][..], &vars].concat());
+    assert!(out.contains("[razvij] preskočen: Korak `razvij`: LightCraft nije instaliran"), "{out}");
+    assert!(out.contains("[retus] preskočen: Preskočen: korak `u-photocraft` je preskočen"), "{out}");
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let info = get(&c, &last_run(&c).id);
+    assert!(info.steps.iter().all(|s| s.state == RecipeStepState::Skipped && s.tasks.is_empty()), "{:?}", info.steps);
+    assert!(s.agent_calls().is_empty() && done_in_apps(&s).is_empty(), "nothing ran");
 }

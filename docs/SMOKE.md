@@ -519,3 +519,36 @@ VectorCraft`, `…/PhotoCraft`, oba `.plist`), `~/.orkestar` i `~/Orkestar` nisu
 `launchctl` nema ostavljenih promenljivih. Prenos uz agenta i hub alat `transfer` nisu
 pokretani na pravim aplikacijama (to troši pretplatu); pokriveni su testovima sa `fake-agent` i
 `fake-craft`.
+
+## 2026-10-13 — recept `raw-do-pdf` (LightCraft → PhotoCraft → DesignCraft): **nije izveden**
+
+Stanje: u `/Applications` su VectorCraft, PhotoCraft i EffectCraft. LightCraft i DesignCraft nisu
+instalirani, a njihova instalacija je korak korisnika (`ork install lightcraft`,
+`ork install designcraft`, ili ekran Ažuriranja). Do tada recept na ovom Mac-u preskače korake
+tih aplikacija, uz poruku. To je provereno testom
+`raw_to_pdf_without_lightcraft_and_designcraft`, a ceo tok sa lažnim aplikacijama testom
+`raw_to_pdf_through_three_apps`.
+
+Postupak, kad su obe instalirane i nijedna od tri aplikacije ne radi:
+
+```sh
+S=$(mktemp -d -t ork-raw-pdf)
+export ORKESTAR_HOME=$S/h ORKESTAR_WORKSPACE=$S/w
+# Izolovani profili; LightCraft dobija i svoju biblioteku, da RAW ne ode u korisnikovu.
+export LIGHTCRAFT_CONFIG_DIR=$S/lc-profile LIGHTCRAFT_LIBRARY=$S/lc-library
+export PHOTOCRAFT_CONFIG_DIR=$S/pc-profile DESIGNCRAFT_CONFIG_DIR=$S/dc-profile
+cp ~/Pictures/<neki>.cr3 $S/ulaz.cr3          # kopija, original se ne dira
+ork recipe run raw-do-pdf --var raw=$S/ulaz.cr3 --var out=$S/w/razmena/koncert.pdf --dry-run
+ork recipe run raw-do-pdf --var raw=$S/ulaz.cr3 --var out=$S/w/razmena/koncert.pdf
+ork recipe runs
+for a in lightcraft photocraft designcraft; do ork apps stop $a --force; done; ork daemon --stop
+```
+
+Šta treba zapisati ovde posle prolaza:
+- tabelu koraka iz `ork recipe run`;
+- da je `koncert.pdf` napravljen i šta je na strani;
+- snimke iz `zadaci/<id>/snimci/` za `razvij`, `retus` i `prelom`;
+- da li je LightCraft-ov izvoz uzeo razvijenu fotografiju (izbor u biblioteci);
+- da korisnikovi profili i `~/Pictures/LightCraft Library` nisu menjani.
+
+Troši pretplatu: tri agent koraka.
