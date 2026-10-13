@@ -67,6 +67,7 @@ macro_rules! out {
 mod approval_prompt;
 mod daemon_client;
 mod mcp_bridge;
+mod mcp_control;
 mod permission_args;
 mod recipe_cmd;
 mod run;
@@ -527,18 +528,18 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
-    /// MCP server for a task's agent (CraftCrew MCP hub over stdio); the agent starts it, not the user
+    /// MCP server: CraftCrew for your own Claude Code or Claude Desktop (with --task: the hub of a task's agent)
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew mcp --task <ID>",
+        override_usage = "craftcrew mcp [--task <ID>]",
         disable_help_flag = true,
         next_help_heading = "Options",
-        after_help = "JSON-RPC 2.0 on stdin/stdout: tools/list and tools/call go to the daemon (hub.list, hub.call). The tools work only for the task's apps."
+        after_help = MCP_HELP
     )]
     Mcp {
-        /// The task whose agent is served
+        /// Serve the hub of this task's agent (CraftCrew starts that itself)
         #[arg(long = "task", value_name = "ID")]
-        task: String,
+        task: Option<String>,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -994,7 +995,8 @@ fn main() -> ExitCode {
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, .. }) => cmd_approve(id, deny, always),
-        Some(Command::Mcp { task, .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
+        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
+        Some(Command::Mcp { task: None, .. }) => daemon().and_then(|c| mcp_control::serve(c.with_timeout(APP_REQUEST_TIMEOUT))),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Config { action, .. }) => cmd_config(action),
@@ -1631,6 +1633,14 @@ fn cmd_tasks(state: Option<String>, app: Option<String>, limit: u32, json: bool)
     let app = app.map(|a| parse_app(&a)).transpose()?;
     tasks_cmd::list(&daemon()?, state, app, limit, json)
 }
+
+const MCP_HELP: &str = "JSON-RPC 2.0 on stdin/stdout. Add it to Claude Code with:\n  \
+                        claude mcp add craftcrew -- craftcrew mcp\n\n\
+                        Its tools hand work to CraftCrew and follow it: apps_status, run_task (prompt, apps, folders with the\n\
+                        material, agent, permission), task_status, task_result, continue_task, cancel_task, list_tasks,\n\
+                        list_recipes, run_recipe, recipe_status, transfer, list_approvals, decide_approval.\n\
+                        CraftCrew's agents do the work on your subscription, through the daemon's queue, permissions and approvals.\n\n\
+                        With --task <ID>: the hub of that task's agent (app_execute, app_screenshot, …); CraftCrew starts it.";
 
 const RUN_HELP: &str = "Examples:\n  craftcrew run \"Draw a logo and export a PNG\" --apps vectorcraft\n  \
                         craftcrew run \"Prepare a campaign\" --apps vectorcraft,photocraft --mode per_app\n  \

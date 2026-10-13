@@ -9,6 +9,24 @@ apps. The ArtCraft apps' code is never changed. The interfaces are the desktop a
 `craftcrew-app`, the CLI `craftcrew` and the background process `craftcrew daemon`; the architecture and hard
 rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## Use it from Claude Code or Claude Desktop (MCP)
+
+`craftcrew mcp` is CraftCrew as an MCP server: your own Claude hands work to CraftCrew and follows
+it, while CraftCrew's agents do the work in the apps. With `craftcrew` on your PATH
+(`cargo install --path apps/craftcrew`):
+
+```sh
+claude mcp add craftcrew -- craftcrew mcp
+```
+
+For Claude Desktop, add to `claude_desktop_config.json`:
+`"craftcrew": {"command": "/Users/<you>/.cargo/bin/craftcrew", "args": ["mcp"]}`.
+
+Tools: `apps_status`, `run_task` (prompt, apps, folders with the material, agent, permission),
+`task_status` (can wait), `task_result` (final text, files, last screenshot as an image),
+`continue_task`, `cancel_task`, `list_tasks`, `list_recipes`, `run_recipe`, `recipe_status`,
+`transfer`, `list_approvals`, `decide_approval`.
+
 ## Development
 
 ```sh

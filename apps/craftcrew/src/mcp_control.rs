@@ -1,0 +1,421 @@
+//! `craftcrew mcp`: CraftCrew itself as an MCP server, for the user's own Claude Code / Claude
+//! Desktop (`claude mcp add craftcrew -- craftcrew mcp`). The client hands work to CraftCrew —
+//! tasks (with material folders), recipes, transfers — and follows it; CraftCrew's agents do the
+//! work in the ArtCraft apps, on the subscription, through the daemon's queue, permissions and
+//! approvals, so the client's own conversation stays small.
+//!
+//! Everything goes to the daemon over its socket (`tasks.*`, `recipes.*`, `transfer`,
+//! `approvals.*`, `apps.list`); stdout is the protocol stream, nothing else is written there.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use craftcrew_ipc::Client;
+use craftcrew_mcp::{Server, ToolResult, Tools};
+use serde_json::{Map, Value, json};
+
+/// The longest a tool waits for work to end (`wait_seconds`).
+pub const MAX_WAIT: Duration = Duration::from_secs(600);
+/// How often a waiting tool looks again.
+const POLL: Duration = Duration::from_millis(400);
+/// Characters of a step's output in `recipe_status`.
+const OUTPUT_CHARS: usize = 2000;
+
+const INSTRUCTIONS: &str = "CraftCrew runs Claude Code and Codex agents in the user's official ArtCraft apps (VectorCraft, \
+PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft) on the user's subscription. Hand it work instead of doing it \
+step by step: run_task with a prompt, the apps and optionally folders with the material to work from (absolute paths; the \
+agent reads them, results go to the task folder). Then follow it with task_status (wait_seconds up to 600) and get the \
+outcome with task_result (final text, files, the last screenshot). A task that waits for approval of a risky action \
+shows it in task_status; ask the user, then decide_approval. Recipes are saved multi-step combinations: list_recipes, \
+run_recipe, recipe_status. apps_status says which apps are installed and running.";
+
+pub struct Control {
+    client: Client,
+}
+
+/// Serve until stdin closes.
+pub fn serve(client: Client) -> Result<(), String> {
+    let mut server = Server::new(Control { client });
+    server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| format!("mcp: {e}"))
+}
+
+fn object(props: Value, required: &[&str]) -> Value {
+    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+}
+
+const APPS: &[&str] = &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft"];
+const MODES: &[&str] = &["read", "standard", "auto", "dangerous"];
+
+fn wait_prop() -> Value {
+    json!({"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(), "description": "Wait up to this many seconds for it to end (or to need an approval); 0 answers at once."})
+}
+
+/// The tool definitions.
+pub fn definitions() -> Vec<Value> {
+    let permission = json!({"type": "string", "enum": MODES, "description": "Permission mode for the agent: read, standard (risky actions ask the user), auto, dangerous (Dangerously skip permissions: nothing is asked). Default: the user's settings."});
+    vec![
+        json!({"name": "apps_status", "description": "The ArtCraft apps on this Mac: installed version, running, control channel.",
+            "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "run_task", "description": "Start a CraftCrew task: an agent does the prompt in the given apps. Returns the task ids (several with mode per_app or agent both); follow with task_status.",
+            "inputSchema": object(json!({
+                "prompt": {"type": "string", "description": "What to do, as for a person."},
+                "apps": {"type": "array", "items": {"type": "string", "enum": APPS}, "description": "The apps to work in."},
+                "all_apps": {"type": "boolean", "description": "Every installed app instead of `apps`."},
+                "folders": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths of folders with the material to work from (read only; results go to the task folder)."},
+                "mode": {"type": "string", "enum": ["single", "per_app"], "description": "single: one agent for all apps (default); per_app: one agent per app, at the same time."},
+                "agent": {"type": "string", "enum": ["claude", "codex", "both"], "description": "Default: the user's settings. both: Claude and Codex each do it, in headless sessions."},
+                "permission": permission,
+                "max_turns": {"type": "integer", "minimum": 1},
+                "model": {"type": "string"},
+                "wait_seconds": wait_prop(),
+            }), &["prompt"])}),
+        json!({"name": "task_status", "description": "A task's state, final text or error, its files and screenshots, and the approvals it waits for.",
+            "inputSchema": object(json!({"id": {"type": "string"}, "wait_seconds": wait_prop()}), &["id"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "task_result", "description": "Like task_status, plus the task's last screenshot as an image.",
+            "inputSchema": object(json!({"id": {"type": "string"}}), &["id"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "continue_task", "description": "Go on with an ended task: the same agent session in the same folder, with a new prompt.",
+            "inputSchema": object(json!({"id": {"type": "string"}, "prompt": {"type": "string"}, "wait_seconds": wait_prop()}), &["id", "prompt"])}),
+        json!({"name": "cancel_task", "description": "Cancel a queued or running task.",
+            "inputSchema": object(json!({"id": {"type": "string"}}), &["id"])}),
+        json!({"name": "list_tasks", "description": "The latest tasks, newest first.",
+            "inputSchema": object(json!({"limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                "state": {"type": "string", "enum": ["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]}}), &[]),
+            "annotations": {"readOnlyHint": true}}),
+        json!({"name": "list_recipes", "description": "The recipes (built-in and the user's): what each does, its variables and the apps it needs.",
+            "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "run_recipe", "description": "Run a recipe by its key with its variables. Follow with recipe_status.",
+            "inputSchema": object(json!({"recipe": {"type": "string"}, "vars": {"type": "object", "additionalProperties": {"type": "string"}},
+                "permission": permission, "wait_seconds": wait_prop()}), &["recipe"])}),
+        json!({"name": "recipe_status", "description": "A recipe run's steps: state, apps, tasks, output, files; a judge's decision when there is one.",
+            "inputSchema": object(json!({"id": {"type": "string"}, "wait_seconds": wait_prop()}), &["id"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "transfer", "description": "Move the active document of one app into another (exported, then placed into its document or opened as a new one). Returns the transfer task.",
+            "inputSchema": object(json!({"from": {"type": "string", "enum": APPS}, "to": {"type": "string", "enum": APPS},
+                "format": {"type": "string", "description": "As the source app names it: png, jpg, svg, pdf, …"},
+                "as": {"type": "string", "enum": ["place", "open"]}, "with_agent": {"type": "boolean"}}), &["from", "to", "format", "as"])}),
+        json!({"name": "list_approvals", "description": "Risky actions waiting for the user's approval.",
+            "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "decide_approval", "description": "Answer an approval request, as the user decided: approve, deny, or always (for the rest of that task).",
+            "inputSchema": object(json!({"id": {"type": "integer"}, "decision": {"type": "string", "enum": ["approve", "deny", "always"]}}), &["id", "decision"])}),
+    ]
+}
+
+fn text(v: &Value) -> ToolResult {
+    ToolResult::text(serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()))
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+}
+
+fn need<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    str_arg(args, key).ok_or_else(|| format!("missing `{key}`"))
+}
+
+fn wait_of(args: &Value) -> Duration {
+    Duration::from_secs(args.get("wait_seconds").and_then(Value::as_u64).unwrap_or(0)).min(MAX_WAIT)
+}
+
+/// `~/…` against the user's home.
+fn expand(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(path),
+    }
+}
+
+/// The files of a task folder (screenshots and dotfiles apart) and its screenshots, newest last.
+fn files_of(workdir: &Path) -> (Vec<String>, Vec<PathBuf>) {
+    let list = |dir: &Path| -> Vec<PathBuf> {
+        let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+            .map(|r| {
+                r.filter_map(Result::ok)
+                    .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                    .filter(|e| e.path().is_file())
+                    .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        found.sort();
+        found.into_iter().map(|(_, p)| p).collect()
+    };
+    let files = list(workdir).iter().map(|p| p.display().to_string()).collect();
+    (files, list(&workdir.join("screenshots")))
+}
+
+impl Control {
+    fn ask(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.client.request(method, params).map_err(|e| e.to_string())
+    }
+
+    /// A task as the client needs it: state, outcome, files, screenshots, approvals.
+    fn status(&self, id: &str) -> Result<(Value, Vec<PathBuf>), String> {
+        let info = self.ask("tasks.get", json!({"id": id}))?;
+        let id = info["id"].as_str().unwrap_or(id).to_owned();
+        let workdir = PathBuf::from(info["workdir"].as_str().unwrap_or_default());
+        let (files, shots) = files_of(&workdir);
+        let approvals: Vec<Value> = self
+            .ask("approvals.list", json!({"task_id": id}))?
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|a| a["decision"].is_null())
+            .map(|a| json!({"id": a["id"], "app": a["app"], "action": a["action"], "reason": a["reason"]}))
+            .collect();
+        let mut out = json!({
+            "id": id, "state": info["state"], "title": info["title"], "apps": info["apps"], "agent": info["agent"],
+            "permission": info["permission"], "workdir": info["workdir"], "files": files,
+            "screenshots": shots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        });
+        for key in ["final_text", "error", "folders", "parent"] {
+            if !info[key].is_null() && info[key] != json!([]) {
+                out[key] = info[key].clone();
+            }
+        }
+        if !approvals.is_empty() {
+            out["waiting_for_approval"] = json!(approvals);
+            out["hint"] = json!("Ask the user, then decide_approval with their answer.");
+        }
+        Ok((out, shots))
+    }
+
+    /// Until the task ends or waits for an approval, at most `wait`.
+    fn wait_task(&self, id: &str, wait: Duration) -> Result<(Value, Vec<PathBuf>), String> {
+        let started = Instant::now();
+        loop {
+            let (status, shots) = self.status(id)?;
+            let state = status["state"].as_str().unwrap_or_default();
+            let settled = matches!(state, "done" | "failed" | "cancelled" | "limited" | "waiting_approval");
+            if settled || started.elapsed() >= wait {
+                return Ok((status, shots));
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    fn tasks_answer(&self, tasks: &Value, wait: Duration) -> Result<ToolResult, String> {
+        let ids: Vec<String> = tasks.as_array().into_iter().flatten().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect();
+        let started = Instant::now();
+        let mut out = Vec::new();
+        for id in &ids {
+            let left = wait.saturating_sub(started.elapsed());
+            out.push(self.wait_task(id, left)?.0);
+        }
+        let mut answer = json!({"tasks": out});
+        if out.iter().any(|t| !matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled"))) {
+            answer["next"] = json!("task_status with wait_seconds to follow; task_result for the outcome.");
+        }
+        Ok(text(&answer))
+    }
+
+    fn run_task(&self, args: &Value) -> Result<ToolResult, String> {
+        let prompt = need(args, "prompt")?;
+        let apps: Vec<Value> = if args.get("all_apps").and_then(Value::as_bool).unwrap_or(false) {
+            self.ask("apps.list", json!(null))?
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|a| a["installed"] == true)
+                .map(|a| a["app"].clone())
+                .collect()
+        } else {
+            args.get("apps").and_then(Value::as_array).cloned().unwrap_or_default()
+        };
+        if apps.is_empty() {
+            return Ok(ToolResult::error("name the apps (`apps`) or set `all_apps`; apps_status says which are installed"));
+        }
+        let folders: Vec<String> = args
+            .get("folders")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|f| expand(f).display().to_string())
+            .collect();
+        let mut spec = json!({"prompt": prompt, "apps": apps, "folders": folders, "batch_id": format!("m{:x}", craftcrew_core::db::now_ms())});
+        match str_arg(args, "agent") {
+            Some("both") => spec["both"] = json!(true),
+            Some(agent) => spec["agent"] = json!(agent),
+            None => {}
+        }
+        for key in ["mode", "permission", "model"] {
+            if let Some(v) = str_arg(args, key) {
+                spec[key] = json!(v);
+            }
+        }
+        if let Some(n) = args.get("max_turns").and_then(Value::as_u64) {
+            spec["max_turns"] = json!(n);
+        }
+        match self.ask("tasks.enqueue", spec) {
+            Ok(tasks) => self.tasks_answer(&tasks, wait_of(args)),
+            Err(e) => Ok(ToolResult::error(e)),
+        }
+    }
+
+    fn task_result(&self, args: &Value) -> Result<ToolResult, String> {
+        let (status, shots) = self.status(need(args, "id")?)?;
+        let mut result = text(&status);
+        if let Some(last) = shots.last()
+            && let Ok(png) = std::fs::read(last)
+        {
+            result.content.push(json!({"type": "image", "data": craftcrew_core::hub::base64(&png), "mimeType": "image/png"}));
+        }
+        Ok(result)
+    }
+
+    fn list_recipes(&self) -> Result<ToolResult, String> {
+        let list = self.ask("recipes.list", json!(null))?;
+        let out: Vec<Value> = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                json!({"recipe": r["key"], "name": r["name"], "description": r["description"], "builtin": r["builtin"], "apps": r["apps"],
+                    "not_installed": r["missing"], "vars": r["vars"], "steps": r["steps"].as_array().map_or(0, Vec::len),
+                    "errors": r["errors"]})
+            })
+            .collect();
+        Ok(text(&json!(out)))
+    }
+
+    fn run_recipe(&self, args: &Value) -> Result<ToolResult, String> {
+        let key = need(args, "recipe")?;
+        let list = self.ask("recipes.list", json!(null))?;
+        let Some(entry) = list.as_array().into_iter().flatten().find(|r| r["key"] == key || r["name"] == key) else {
+            let keys: Vec<&str> = list.as_array().into_iter().flatten().filter_map(|r| r["key"].as_str()).collect();
+            return Ok(ToolResult::error(format!("no recipe \"{key}\" (there are: {})", keys.join(", "))));
+        };
+        let path = if entry["builtin"] == true {
+            format!("built-in: {}.toml", entry["key"].as_str().unwrap_or(key))
+        } else {
+            entry["origin"].as_str().unwrap_or_default().to_owned()
+        };
+        let mut req = json!({"source": entry["source"], "path": path, "vars": args.get("vars").cloned().unwrap_or_else(|| json!({}))});
+        if let Some(p) = str_arg(args, "permission") {
+            req["permission"] = json!(p);
+        }
+        match self.ask("recipes.run", req) {
+            Ok(run) => self.recipe_answer(run["id"].as_str().unwrap_or_default(), wait_of(args)),
+            Err(e) => Ok(ToolResult::error(e)),
+        }
+    }
+
+    fn recipe_answer(&self, id: &str, wait: Duration) -> Result<ToolResult, String> {
+        let started = Instant::now();
+        let run = loop {
+            let run = self.ask("recipes.get", json!({"id": id}))?;
+            let state = run["state"].as_str().unwrap_or_default();
+            if matches!(state, "done" | "failed" | "cancelled" | "waiting_approval") || started.elapsed() >= wait {
+                break run;
+            }
+            std::thread::sleep(POLL);
+        };
+        let steps: Vec<Value> = run["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|s| {
+                let output: Option<String> = s["output"].as_str().map(|o| o.chars().take(OUTPUT_CHARS).collect());
+                json!({"step": s["id"], "kind": s["kind"], "state": s["state"], "apps": s["apps"], "tasks": s["tasks"],
+                    "output": output, "files": s["files"], "error": s["error"]})
+            })
+            .collect();
+        let verdict = run["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .filter(|s| s["state"] == "done")
+            .find_map(|s| craftcrew_proto::ipc::RecipeVerdict::parse(s["output"].as_str()?));
+        let mut out = json!({"id": run["id"], "name": run["name"], "state": run["state"], "error": run["error"], "steps": steps});
+        if let Some(v) = verdict {
+            out["judge"] = json!({"winner": v.winner, "reasons": v.reasons});
+        }
+        Ok(text(&out))
+    }
+
+    fn transfer(&self, args: &Value) -> Result<ToolResult, String> {
+        let req = json!({"from": need(args, "from")?, "to": need(args, "to")?, "format": need(args, "format")?, "as": need(args, "as")?,
+            "with_agent": args.get("with_agent").and_then(Value::as_bool).unwrap_or(false)});
+        match self.ask("transfer", req) {
+            Ok(started) => Ok(text(&json!({"task": started["task"]["id"], "agent_reason": started["agent_reason"],
+                "next": "task_status with wait_seconds to follow it"}))),
+            Err(e) => Ok(ToolResult::error(e)),
+        }
+    }
+
+    fn approvals(&self) -> Result<ToolResult, String> {
+        let list: Vec<Value> = self
+            .ask("approvals.list", json!(null))?
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|a| a["decision"].is_null())
+            .map(|a| json!({"id": a["id"], "task": a["task_id"], "app": a["app"], "action": a["action"], "reason": a["reason"]}))
+            .collect();
+        Ok(text(&json!(list)))
+    }
+}
+
+impl Tools for Control {
+    fn name(&self) -> String {
+        "craftcrew".into()
+    }
+
+    fn instructions(&self) -> String {
+        INSTRUCTIONS.into()
+    }
+
+    fn list(&mut self) -> Result<Vec<Value>, String> {
+        Ok(definitions())
+    }
+
+    fn call(&mut self, name: &str, args: &Value) -> Result<ToolResult, String> {
+        let args = if args.is_object() { args.clone() } else { Value::Object(Map::new()) };
+        let answer = match name {
+            "apps_status" => self.ask("apps.list", json!(null)).map(|list| {
+                let apps: Vec<Value> = list
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|a| json!({"app": a["app"], "installed": a["installed"], "version": a["version"], "state": a["state"], "running": a["running"]}))
+                    .collect();
+                text(&json!(apps))
+            }),
+            "run_task" => self.run_task(&args),
+            "task_status" => need(&args, "id").and_then(|id| self.wait_task(id, wait_of(&args))).map(|(s, _)| text(&s)),
+            "task_result" => self.task_result(&args),
+            "continue_task" => (|| {
+                let task = self.ask("tasks.continue", json!({"id": need(&args, "id")?, "prompt": need(&args, "prompt")?}))?;
+                self.tasks_answer(&json!([task]), wait_of(&args))
+            })(),
+            "cancel_task" => need(&args, "id").and_then(|id| self.ask("tasks.cancel", json!({"id": id}))).map(|t| text(&json!({"id": t["id"], "state": t["state"]}))),
+            "list_tasks" => {
+                let mut p = json!({"limit": args.get("limit").and_then(Value::as_u64).unwrap_or(20)});
+                if let Some(s) = str_arg(&args, "state") {
+                    p["state"] = json!(s);
+                }
+                self.ask("tasks.list", p).map(|list| text(&list))
+            }
+            "list_recipes" => self.list_recipes(),
+            "run_recipe" => self.run_recipe(&args),
+            "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args))),
+            "transfer" => self.transfer(&args),
+            "list_approvals" => self.approvals(),
+            "decide_approval" => (|| {
+                let id = args.get("id").and_then(Value::as_i64).ok_or("missing `id`")?;
+                let decision = match need(&args, "decision")? {
+                    "approve" => "approved",
+                    "deny" => "denied",
+                    "always" => "always",
+                    other => return Err(format!("unknown decision `{other}` (approve, deny, always)")),
+                };
+                self.ask("approvals.decide", json!({"id": id, "decision": decision})).map(|_| text(&json!({"id": id, "decision": decision})))
+            })(),
+            other => return Err(format!("unknown tool `{other}`")),
+        };
+        // What went wrong goes to the model, as text it can act on.
+        Ok(answer.unwrap_or_else(ToolResult::error))
+    }
+}

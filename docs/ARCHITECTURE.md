@@ -203,6 +203,18 @@ You → craftcrew (window) / craftcrew (terminal)
     decision (`RecipeVerdict`, `{winner, reasons}`), "Pick A" / "Pick B" are below the graph
     (`recipes.pick`).
 
+## CraftCrew as an MCP server
+
+`craftcrew mcp` (without `--task`) serves CraftCrew to the user's own MCP client (Claude Code,
+Claude Desktop): it hands work over and follows it, and CraftCrew's agents do it, so the client's
+conversation stays small. Tools: `apps_status`, `run_task` (prompt, apps or `all_apps`, `folders`,
+`mode`, `agent` incl. `both`, `permission`, `wait_seconds`), `task_status` (waits until the task ends
+or needs an approval, at most 600 s), `task_result` (plus the last screenshot as an image),
+`continue_task`, `cancel_task`, `list_tasks`, `list_recipes`, `run_recipe`, `recipe_status` (with
+a judge's decision), `transfer`, `list_approvals`, `decide_approval`. Everything goes through the
+daemon's IPC (queue, permissions, approvals, audit) — `apps/craftcrew/src/mcp_control.rs`. With
+`--task <id>` it is the hub of that task's agent instead (`mcp_bridge.rs`).
+
 ## Material folders
 
 A task can be given folders with the material to work from (`craftcrew run --folder DIR`, repeatable;
