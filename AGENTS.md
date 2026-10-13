@@ -1,36 +1,35 @@
-# Orkestar — uputstvo za agente
+# CraftCrew — instructions for agents
 
-Pre svakog posla pročitaj `docs/ARHITEKTURA.md` (i `docs/APLIKACIJE.md` kad postoji). Plan
-rada vodi StepNotch (`.stepnotch/`, format u `.stepnotch/CLAUDE.md`).
+Before any work, read `docs/ARCHITECTURE.md` (and `docs/APPS.md` when it exists). The work
+plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
 
-## Komande
+## Commands
 
-- `cargo xtask ci` — fmt, clippy `-D warnings` (uklj. zabranu panic-a), testovi, slojevi,
-  provera da nema API zavisnosti. Mora proći pre nego što je task gotov.
-- `cargo run -p ork -- <argumenti>` — CLI.
-- `cargo run -p orkestar -- --control 7990` — desktop aplikacija sa kontrolnim kanalom.
+- `cargo xtask ci` — fmt, clippy `-D warnings` (incl. the panic ban), tests, layers,
+  check that there are no API dependencies. Must pass before a task is done.
+- `cargo run -p craftcrew -- <arguments>` — CLI.
+- `cargo run -p craftcrew-app -- --control 7990` — desktop app with the control channel.
 
-## Pravila
+## Rules
 
-- **Kod ArtCraft aplikacija se nikad ne menja.** Repoi u `~/Desktop/experiments/*craft`
-  su samo dokumentacija: smeš da ih čitaš (`docs/control-protocol.md`, `docs/mcp.md`,
-  `apps/*/src/main.rs`), nikad da pišeš u njih, praviš grane ili pokrećeš `cargo` u njima.
-- **Bez API-ja.** Agenti se pokreću samo kao `claude` / `codex` CLI procesi preko
-  mesečne pretplate. Nikad ne dodaj crate-ove za Anthropic/OpenAI API niti API ključeve.
-- **Testovi ne troše pretplatu i ne diraju prave aplikacije.** Koristi `fake-agent` i
-  `fake-craft` iz `orkestar-testkit`; `ORKESTAR_HOME` i `ORKESTAR_WORKSPACE` usmeri na
-  privremene foldere. Instalirane aplikacije u `/Applications` (VectorCraft 0.9.0,
-  PhotoCraft 0.7.0) koristi samo u `cargo xtask smoke` i kad task to izričito traži; nikad
-  ih ne gasi, ne reinstaliraj i ne menjaj korisnikove dokumente.
-- **Nikad panic u isporučenom kodu.** `unwrap`/`expect`/`panic!`/`todo!`/`unimplemented!`/
-  `unreachable!` su zabranjeni lint-ovima van testova; koristi `Result`, `?`, `let … else`.
-  Indeksiranje podacima spolja preko `.get()`. `unsafe` je zabranjen (koristi `rustix`).
-- **UI je tanak**: `orkestar-ui-egui` zavisi samo od `orkestar-proto` i `orkestar-ipc`.
-  Za UI rad pogledaj rezultat: pokreni aplikaciju sa `--control 7990`, pošalji
-  `{"id":1,"method":"ui.screenshot","params":{"path":"/tmp/orkestar.png"}}` i pročitaj PNG;
-  ekrane pokrij `egui_kittest` testovima. Skica izgleda: https://claude.ai/artifact/HN8PgRUxtcBiDSzCi9NHeB
-- Kod, identifikatori i komentari na engleskom; tekstovi u UI-ju i CLI porukama na
-  srpskom (latinica).
-- Režim „Dangerously skip permissions“ je funkcija koju korisnik želi — implementiraj
-  je potpuno, bez skrivanja ili zaključavanja.
-- Shell: `mv`/`cp` su na ovoj mašini interaktivni alijasi — koristi `/bin/mv -f` i `/bin/cp -f`.
+- **The ArtCraft apps' code is never changed.** The repos in `~/Desktop/experiments/*craft`
+  are documentation only: you may read them (`docs/control-protocol.md`, `docs/mcp.md`,
+  `apps/*/src/main.rs`), never write to them, create branches or run `cargo` in them.
+- **No API.** Agents run only as `claude` / `codex` CLI processes through the
+  monthly subscription. Never add crates for the Anthropic/OpenAI API or API keys.
+- **Tests don't use the subscription and don't touch the real apps.** Use `fake-agent` and
+  `fake-craft` from `craftcrew-testkit`; point `CRAFTCREW_HOME` and `CRAFTCREW_WORKSPACE` at
+  temporary folders. Use the installed apps in `/Applications` (VectorCraft 0.9.0,
+  PhotoCraft 0.7.0) only in `cargo xtask smoke` and when a task explicitly asks for it; never
+  quit them, reinstall them or change the user's documents.
+- **Never panic in shipped code.** `unwrap`/`expect`/`panic!`/`todo!`/`unimplemented!`/
+  `unreachable!` are forbidden by lints outside tests; use `Result`, `?`, `let … else`.
+  Index external data with `.get()`. `unsafe` is forbidden (use `rustix`).
+- **The UI is thin**: `craftcrew-ui-egui` depends only on `craftcrew-proto` and `craftcrew-ipc`.
+  For UI work, look at the result: run the app with `--control 7990`, send
+  `{"id":1,"method":"ui.screenshot","params":{"path":"/tmp/craftcrew.png"}}` and read the PNG;
+  cover screens with `egui_kittest` tests. Design sketch: https://claude.ai/artifact/HN8PgRUxtcBiDSzCi9NHeB
+- Code, identifiers, comments, and all UI and CLI text are in English.
+- The "Dangerously skip permissions" mode is a feature the user wants — implement it
+  fully, without hiding or locking it.
+- Shell: `mv`/`cp` are interactive aliases on this machine — use `/bin/mv -f` and `/bin/cp -f`.

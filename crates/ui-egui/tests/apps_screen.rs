@@ -1,27 +1,27 @@
 //! The Apps screen with `egui_kittest`: the demo's made-up state, and a window linked to a fake
-//! daemon (an in-process `orkestar-ipc` server) that answers the app actions and pushes events.
+//! daemon (an in-process `craftcrew-ipc` server) that answers the app actions and pushes events.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
+use craftcrew_proto::ipc::{AppState, PROTOCOL_VERSION, Push};
+use craftcrew_proto::{AgentEvent, CraftApp};
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Connection, Dialog, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use orkestar_ipc::{Ctx, Handler, Server, ServerHandle};
-use orkestar_proto::ipc::{AppState, PROTOCOL_VERSION, Push};
-use orkestar_proto::{AgentEvent, CraftApp};
-use orkestar_ui_egui::OrkestarApp;
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::state::{Connection, Dialog, UiState};
 use serde_json::{Value, json};
 
-fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1280.0, 860.0)).build_ui_state(
-        |ui, app: &mut OrkestarApp| {
+        |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
         },
@@ -30,7 +30,7 @@ fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
 }
 
 /// Frames until `done` holds (the link answers on its own threads).
-fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
     let started = Instant::now();
     loop {
         h.step();
@@ -45,33 +45,33 @@ fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&Orkes
 
 #[test]
 fn the_demo_shows_every_app_like_the_sketch() {
-    let mut h = harness(OrkestarApp::demo());
+    let mut h = harness(CraftCrewApp::demo());
     h.run_steps(4);
     for app in CraftApp::ALL {
         h.get_by_role_and_label(Role::Label, app.display_name());
     }
     // Version and folder, the state with the port.
     h.get_by_label("0.9.0 · /Applications");
-    h.get_by_label("Radi sa kanalom · :7979");
-    h.get_by_label("Radi sa kanalom · :7878");
-    assert_eq!(h.query_all_by_label("Nije instalirana").count(), 4);
-    h.get_by_label("nije instalirana · port :7980");
+    h.get_by_label("Running with channel · :7979");
+    h.get_by_label("Running with channel · :7878");
+    assert_eq!(h.query_all_by_label("Not installed").count(), 4);
+    h.get_by_label("not installed · port :7980");
     // The task in each running app: agent, mode, the last lines of its stream.
     h.get_by_role_and_label(Role::Label, "Claude");
-    h.get_by_role_and_label(Role::Label, "Standardno");
+    h.get_by_role_and_label(Role::Label, "Standard");
     h.get_by_role_and_label(Role::Label, "Codex");
     h.get_by_label("SKIP PERMISSIONS");
     h.get_by_label("→ engine.execute shape.rectangle");
-    h.get_by_label("Logo je spreman, sad podešavam tipografiju.");
+    h.get_by_label("The logo is ready, now tuning the typography.");
     // The buttons the states allow.
-    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Zaustavi").count(), 2);
-    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Instaliraj 0.6.0").count(), 3);
-    h.get_by_role_and_label(Role::Button, "Instaliraj 0.8.0");
-    assert!(h.query_by_label("Pokreni").is_none());
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Stop").count(), 2);
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install 0.6.0").count(), 3);
+    h.get_by_role_and_label(Role::Button, "Install 0.8.0");
+    assert!(h.query_by_label("Start").is_none());
     // Nothing is started in the demo: the card says so.
-    h.get_by_role_and_label(Role::Button, "Instaliraj 0.8.0").click();
+    h.get_by_role_and_label(Role::Button, "Install 0.8.0").click();
     h.run_steps(2);
-    h.get_by_label("primer stanja: ništa se ne pokreće");
+    h.get_by_label("sample state: nothing runs");
 }
 
 #[derive(Clone)]
@@ -117,14 +117,14 @@ impl Handler for FakeDaemon {
                 Ok(json!({"app": app, "was_running": true, "how": "channel"}))
             }
             "updates.prepare" => Ok(json!({"app": app, "action": "install", "from_version": null, "to_version": "0.6.0",
-                "steps": ["Preuzeto i provereno: lightcraft-0.6.0.dmg", "LightCraft.app u /Applications"], "files": [],
-                "warnings": ["Biblioteka fotografija ostaje tvoja."]})),
+                "steps": ["Downloaded and checked: lightcraft-0.6.0.dmg", "LightCraft.app in /Applications"], "files": [],
+                "warnings": ["The photo library stays yours."]})),
             "updates.apply" => {
                 set(&mut apps, &app, "not_running", Some("0.6.0"));
                 Ok(json!({"app": app, "action": "install", "from_version": null, "to_version": "0.6.0", "app_path": null,
                     "old_path": null, "cli_path": null, "cli_version": null, "restarted": false, "warnings": []}))
             }
-            other => Err(format!("nepoznata metoda „{other}“")),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
@@ -141,7 +141,7 @@ fn set(apps: &mut Value, app: &str, state: &str, version: Option<&str>) {
 
 fn png(path: &Path) {
     let image = egui::ColorImage::new([40, 20], vec![egui::Color32::from_rgb(10, 200, 30); 800]);
-    std::fs::write(path, orkestar_ui_egui::control::encode_png(&image).unwrap()).unwrap();
+    std::fs::write(path, craftcrew_ui_egui::control::encode_png(&image).unwrap()).unwrap();
 }
 
 fn asked(daemon: &FakeDaemon, method: &str) -> Option<Value> {
@@ -151,10 +151,10 @@ fn asked(daemon: &FakeDaemon, method: &str) -> Option<Value> {
 #[test]
 fn actions_go_to_the_daemon_and_pushes_come_back() {
     let dir = tempfile::tempdir().unwrap();
-    let workdir = dir.path().join("zadaci/t1");
-    std::fs::create_dir_all(workdir.join("snimci")).unwrap();
-    png(&workdir.join("snimci/01-vectorcraft.png"));
-    png(&workdir.join("snimci/02-vectorcraft.png"));
+    let workdir = dir.path().join("tasks/t1");
+    std::fs::create_dir_all(workdir.join("screenshots")).unwrap();
+    png(&workdir.join("screenshots/01-vectorcraft.png"));
+    png(&workdir.join("screenshots/02-vectorcraft.png"));
     let daemon = FakeDaemon {
         asked: Arc::default(),
         apps: Arc::new(Mutex::new(json!([
@@ -167,68 +167,68 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
         ]))),
         workdir: workdir.clone(),
     };
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle: ServerHandle = server.handle();
     let served = daemon.clone();
     std::thread::spawn(move || server.run(served));
 
     let ctx = egui::Context::default();
-    let mut h = harness(OrkestarApp::new(UiState::default()));
+    let mut h = harness(CraftCrewApp::new(UiState::default()));
     let link = DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, ctx);
     // The harness has its own context: the link only needs one to wake.
-    *h.state_mut() = OrkestarApp::new(UiState::default()).with_link(link);
+    *h.state_mut() = CraftCrewApp::new(UiState::default()).with_link(link);
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6 && !a.state.updates.is_empty());
 
     // The last screenshot from the folder of the app's last task, as a thumbnail.
     until(&mut h, "shot", |a| a.state.shots.get(&CraftApp::VectorCraft).is_some_and(|p| p.ends_with("02-vectorcraft.png")));
-    let shot = workdir.join("snimci/02-vectorcraft.png").display().to_string();
+    let shot = workdir.join("screenshots/02-vectorcraft.png").display().to_string();
     until(&mut h, "thumbnail", |a| a.thumbs.loaded(&shot));
 
     // A state for every card.
-    h.get_by_label("Radi sa kanalom · :7979");
-    h.get_by_label("Otvorena bez kanala");
-    h.get_by_label("Ne radi");
-    h.get_by_role_and_label(Role::Button, "Instaliraj 0.6.0");
-    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Instaliraj").count(), 2, "no version known for two of them");
+    h.get_by_label("Running with channel · :7979");
+    h.get_by_label("Open without channel");
+    h.get_by_label("Not running");
+    h.get_by_role_and_label(Role::Button, "Install 0.6.0");
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install").count(), 2, "no version known for two of them");
 
     // Start.
-    h.get_by_role_and_label(Role::Button, "Pokreni").click();
+    h.get_by_role_and_label(Role::Button, "Start").click();
     until(&mut h, "start", |a| a.state.app(CraftApp::DesignCraft).state == AppState::RunningWithChannel);
     assert_eq!(asked(&daemon, "apps.start").unwrap()["app"], "designcraft");
-    h.get_by_label("DesignCraft radi sa kanalom na portu 7878.");
+    h.get_by_label("DesignCraft is running with the channel on port 7878.");
 
     // Restart with the channel: only after the question.
-    h.get_by_role_and_label(Role::Button, "Ponovo pokreni sa kanalom").click();
+    h.get_by_role_and_label(Role::Button, "Restart with channel").click();
     h.run_steps(2);
     assert_eq!(h.state().state.dialog, Some(Dialog::Restart(CraftApp::PhotoCraft)));
-    h.get_by_label("Ponovo pokrenuti PhotoCraft sa kanalom?");
+    h.get_by_label("Restart PhotoCraft with the channel?");
     assert!(asked(&daemon, "apps.restart").is_none(), "nothing before the answer");
-    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(2);
     assert_eq!(h.state().state.dialog, None);
-    h.get_by_role_and_label(Role::Button, "Ponovo pokreni sa kanalom").click();
+    h.get_by_role_and_label(Role::Button, "Restart with channel").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Ponovo pokreni").click();
+    h.get_by_role_and_label(Role::Button, "Restart").click();
     until(&mut h, "restart", |a| a.state.app(CraftApp::PhotoCraft).state == AppState::RunningWithChannel);
     assert_eq!(asked(&daemon, "apps.restart").unwrap(), json!({"app": "photocraft", "confirmed": true}));
 
     // Stop.
-    let stop = h.query_all_by_role_and_label(Role::Button, "Zaustavi").next().unwrap();
+    let stop = h.query_all_by_role_and_label(Role::Button, "Stop").next().unwrap();
     stop.click();
     until(&mut h, "stop", |a| a.state.app(CraftApp::VectorCraft).state == AppState::NotRunning);
 
     // Install: the plan first, then what it says.
-    h.get_by_role_and_label(Role::Button, "Instaliraj 0.6.0").click();
+    h.get_by_role_and_label(Role::Button, "Install 0.6.0").click();
     until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
-    h.get_by_label("Instalirati LightCraft 0.6.0?");
-    h.get_by_label("1. Preuzeto i provereno: lightcraft-0.6.0.dmg");
-    h.get_by_label("Biblioteka fotografija ostaje tvoja.");
+    h.get_by_label("Install LightCraft 0.6.0?");
+    h.get_by_label("1. Downloaded and checked: lightcraft-0.6.0.dmg");
+    h.get_by_label("The photo library stays yours.");
     assert!(asked(&daemon, "updates.apply").is_none());
-    h.get_by_role_and_label(Role::Button, "Potvrdi instalaciju").click();
+    h.get_by_role_and_label(Role::Button, "Confirm install").click();
     until(&mut h, "install", |a| a.state.app(CraftApp::LightCraft).installed);
     assert_eq!(asked(&daemon, "updates.apply").unwrap()["to_version"], "0.6.0");
-    h.get_by_label("LightCraft 0.6.0 je instaliran.");
+    h.get_by_label("LightCraft 0.6.0 is installed.");
 
     // A task's stream and screenshot arrive as pushes.
     handle.push(&Push::Task(
@@ -238,13 +238,16 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     ));
     let event = |e: AgentEvent| Push::Event { task_id: "t2".into(), event: e };
     handle.push(&event(AgentEvent::ToolCall { name: "app_call".into(), input: json!({"app": "photocraft", "method": "document.inspect"}) }));
-    handle.push(&event(AgentEvent::Text { text: "Podižem kontrast.".into() }));
-    handle.push(&event(AgentEvent::Screenshot { app: CraftApp::PhotoCraft, path: workdir.join("snimci/01-vectorcraft.png").display().to_string() }));
+    handle.push(&event(AgentEvent::Text { text: "Raising the contrast.".into() }));
+    handle.push(&event(AgentEvent::Screenshot {
+        app: CraftApp::PhotoCraft,
+        path: workdir.join("screenshots/01-vectorcraft.png").display().to_string(),
+    }));
     until(&mut h, "stream", |a| a.state.stream_tail("t2", 4).len() == 2 && a.state.shots.contains_key(&CraftApp::PhotoCraft));
     h.get_by_label("→ document.inspect");
-    h.get_by_label("Podižem kontrast.");
+    h.get_by_label("Raising the contrast.");
     h.get_by_label("SKIP PERMISSIONS");
-    assert!(!h.get_by_role_and_label(Role::Button, "Zaustavi sve").accesskit_node().is_disabled());
+    assert!(!h.get_by_role_and_label(Role::Button, "Stop all").accesskit_node().is_disabled());
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
 }

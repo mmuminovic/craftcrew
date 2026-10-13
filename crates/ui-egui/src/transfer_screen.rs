@@ -1,19 +1,19 @@
-//! The Transfer screen (the sketch's „Prenos“): the active document of one app, or a file a task
-//! made („Prebaci u…“ on the Tasks screen), into another app through `~/Orkestar/razmena`.
+//! The Transfer screen (the sketch's "Transfer"): the active document of one app, or a file a task
+//! made ("Transfer to…" on the Tasks screen), into another app through `~/CraftCrew/exchange`.
 //!
-//! - **Iz**: the app, its open documents (`transfer.options` → the app's `ui.inspect`; the active
+//! - **From**: the app, its open documents (`transfer.options` → the app's `ui.inspect`; the active
 //!   one is what is exported) and the formats its adapter exports; or the chosen file.
-//! - Between them the exchange folder, „Bez AI“ / „Uz agenta“, the agent and `PermissionSelect`.
-//! - **U**: the app and what to do there: „Postavi u dokument“ or „Otvori kao novi dokument“. One
+//! - Between them the exchange folder, "Without AI" / "With an agent", the agent and `PermissionSelect`.
+//! - **To**: the app and what to do there: "Place into document" or "Open as new document". One
 //!   the app cannot do without AI says so; the daemon then gives it to an agent.
-//! - „Prebaci“ → `transfer`; below, the task doing it, its end and the screenshot of the
+//! - "Transfer" → `transfer`; below, the task doing it, its end and the screenshot of the
 //!   destination, as they are pushed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use craftcrew_proto::ipc::{OpenDocument, TaskSummary, TransferOptions, TransferStarted};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskState, TransferAs};
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
-use orkestar_proto::ipc::{OpenDocument, TaskSummary, TransferOptions, TransferStarted};
-use orkestar_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskState, TransferAs};
 use serde_json::{Value, json};
 
 use crate::apps_screen::mark;
@@ -47,7 +47,7 @@ pub struct TransferState {
     pub permission: Option<PermissionMode>,
     /// `transfer.options` per app.
     pub options: BTreeMap<CraftApp, TransferOptions>,
-    /// Asked for (or being asked): not asked again until the app changes or „Osveži“.
+    /// Asked for (or being asked): not asked again until the app changes or "Refresh".
     pub asked: BTreeSet<CraftApp>,
     pub sending: bool,
     pub error: Option<String>,
@@ -109,7 +109,7 @@ impl TransferState {
     }
 }
 
-/// „Prebaci u…“ on a task's file: this screen, with that file as the source.
+/// "Transfer to…" on a task's file: this screen, with that file as the source.
 pub fn open_with_file(state: &mut UiState, path: &str) {
     let t = &mut state.transfer;
     t.file = Some(path.to_owned());
@@ -163,7 +163,7 @@ pub fn format(state: &UiState) -> Option<String> {
     }
 }
 
-/// What to do in the destination: as chosen, else „Postavi“ when it can without AI.
+/// What to do in the destination: as chosen, else "Place" when it can without AI.
 pub fn action(state: &UiState) -> TransferAs {
     state.transfer.as_.unwrap_or_else(|| match to(state).and_then(|a| state.transfer.options.get(&a)) {
         Some(o) if o.place_unsupported.is_some() && o.open_unsupported.is_none() => TransferAs::Open,
@@ -191,13 +191,13 @@ fn unsupported(state: &UiState, as_: TransferAs) -> Option<&str> {
 /// The `transfer` params, or why it cannot be asked for.
 pub fn request(state: &UiState) -> Result<Value, String> {
     let t = &state.transfer;
-    let to = to(state).ok_or("Nijedna aplikacija nije instalirana.")?;
+    let to = to(state).ok_or("No app is installed.")?;
     let mut params = json!({"to": to, "as": action(state), "with_agent": t.with_agent});
     match &t.file {
         Some(file) => params["file"] = json!(file),
         None => {
-            let from = from(state).ok_or("Izaberi aplikaciju iz koje se prenosi.")?;
-            let format = format(state).ok_or("Izaberi format.")?;
+            let from = from(state).ok_or("Pick the app to transfer from.")?;
+            let format = format(state).ok_or("Pick a format.")?;
             params["from"] = json!(from);
             params["format"] = json!(format);
         }
@@ -211,7 +211,7 @@ pub fn request(state: &UiState) -> Result<Value, String> {
     Ok(params)
 }
 
-/// „Prebaci“: a reason not to, the dangerous-mode question, or the request.
+/// "Transfer": a reason not to, the dangerous-mode question, or the request.
 fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
     match request(state) {
         Err(e) => state.transfer.error = Some(e),
@@ -231,17 +231,17 @@ fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Prenos između aplikacija").heading().strong());
+        ui.label(RichText::new("Transfer between apps").heading().strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.small_button("Osveži").on_hover_text("Ponovo pita aplikacije šta je otvoreno.").clicked() {
+            if ui.small_button("Refresh").on_hover_text("Asks the apps again what is open.").clicked() {
                 state.transfer.asked.clear();
             }
-            ui.label(RichText::new("Izvoz iz jedne aplikacije, uvoz u drugu, preko foldera za razmenu").size(12.0).color(t.muted));
+            ui.label(RichText::new("Export from one app, import into another, through the exchange folder").size(12.0).color(t.muted));
         });
     });
     ui.add_space(10.0);
     if installed(state).is_empty() {
-        ui.label(RichText::new("Nijedna aplikacija nije instalirana; instaliraj ih na ekranu Aplikacije.").color(t.muted));
+        ui.label(RichText::new("No app is installed; install them on the Apps screen.").color(t.muted));
         return;
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -257,7 +257,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
         result(ui, state, thumbs);
     });
     if state.transfer.confirming {
-        match crate::prompt_bar::ask_dangerous(ui.ctx(), "orkestar-transfer-dangerous", &mut state.transfer.dont_ask, "Prebaci bez pitanja") {
+        match crate::prompt_bar::ask_dangerous(ui.ctx(), "craftcrew-transfer-dangerous", &mut state.transfer.dont_ask, "Transfer without asking") {
             Some(true) => {
                 if state.transfer.dont_ask {
                     state.defaults.confirm_dangerous = false;
@@ -280,7 +280,7 @@ fn card_frame() -> Frame {
     Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(12))
 }
 
-/// `IZ`, `FORMAT`, … (the sketch's labels).
+/// `FROM`, `FORMAT`, … (the sketch's labels).
 fn caption(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text.to_uppercase()).size(11.0).color(TOKENS.muted));
 }
@@ -336,16 +336,16 @@ fn source_card(ui: &mut egui::Ui, state: &mut UiState) {
         ui.set_width(ui.available_width());
         ui.set_min_height(250.0);
         ui.spacing_mut().item_spacing.y = 8.0;
-        caption(ui, "Iz");
+        caption(ui, "From");
         if let Some(file) = state.transfer.file.clone() {
             let name = std::path::Path::new(&file).file_name().and_then(|n| n.to_str()).unwrap_or(&file).to_owned();
-            ui.label(RichText::new("Fajl iz zadatka").strong());
-            option_row(ui, &name, "fajl", true, true).on_hover_text(&file);
-            if ui.small_button("Prenesi iz aplikacije").on_hover_text("Umesto fajla, aktivni dokument jedne aplikacije.").clicked() {
+            ui.label(RichText::new("File from a task").strong());
+            option_row(ui, &name, "file", true, true).on_hover_text(&file);
+            if ui.small_button("Transfer from an app").on_hover_text("Instead of the file, the active document of an app.").clicked() {
                 state.transfer.clear_file();
             }
         } else if let Some(app) = from(state) {
-            if let Some(picked) = app_head(ui, "transfer-from", app, &installed(state), "otvoreni dokumenti") {
+            if let Some(picked) = app_head(ui, "transfer-from", app, &installed(state), "open documents") {
                 state.transfer.from = Some(picked);
                 state.transfer.format = None;
             }
@@ -356,7 +356,7 @@ fn source_card(ui: &mut egui::Ui, state: &mut UiState) {
         let offered = formats(state);
         let chosen = format(state);
         if offered.is_empty() {
-            ui.label(RichText::new("Čekam šta aplikacija izvozi…").size(12.0).color(t.muted));
+            ui.label(RichText::new("Waiting for what the app exports…").size(12.0).color(t.muted));
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
@@ -370,7 +370,7 @@ fn source_card(ui: &mut egui::Ui, state: &mut UiState) {
                     .corner_radius(CornerRadius::same(255));
                 let response = ui.add_enabled(!fixed, chip);
                 if fixed {
-                    response.on_disabled_hover_text("Format je format fajla.");
+                    response.on_disabled_hover_text("The format is the file's format.");
                 } else if response.clicked() {
                     state.transfer.format = Some(f.clone());
                 }
@@ -383,33 +383,33 @@ fn source_card(ui: &mut egui::Ui, state: &mut UiState) {
 fn documents(ui: &mut egui::Ui, options: Option<&TransferOptions>) {
     let t = TOKENS;
     let Some(o) = options else {
-        ui.label(RichText::new("Pitam aplikaciju šta je otvoreno…").size(12.0).color(t.muted));
+        ui.label(RichText::new("Asking the app what is open…").size(12.0).color(t.muted));
         return;
     };
     for d in &o.documents {
         let right = document_note(d);
         option_row(ui, &d.title, &right, d.active, false).on_hover_text(if d.active {
-            "Ovaj dokument se izvozi."
+            "This document is exported."
         } else {
-            "Izvozi se aktivni dokument; ovaj prvo izaberi u aplikaciji."
+            "The active document is exported; pick this one in the app first."
         });
     }
     if let Some(note) = &o.documents_note {
         ui.label(RichText::new(note).size(12.0).color(t.muted));
     } else if o.documents.len() > 1 {
-        ui.label(RichText::new("Izvozi se aktivni dokument.").size(11.5).color(t.muted));
+        ui.label(RichText::new("The active document is exported.").size(11.5).color(t.muted));
     }
 }
 
 fn document_note(d: &OpenDocument) -> String {
     let mut parts = Vec::new();
     if d.active {
-        parts.push("aktivan".to_owned());
+        parts.push("active".to_owned());
     } else if let Some(size) = &d.size {
         parts.push(size.clone());
     }
     if d.dirty {
-        parts.push("nesačuvan".into());
+        parts.push("unsaved".into());
     }
     parts.join(" · ")
 }
@@ -427,8 +427,8 @@ fn pipe(ui: &mut egui::Ui, state: &mut UiState) {
     ui.painter().line_segment([a, b], stroke);
     ui.painter().line_segment([b, b + Vec2::new(-10.0, -7.0)], stroke);
     ui.painter().line_segment([b, b + Vec2::new(-10.0, 7.0)], stroke);
-    ui.label(RichText::new("~/Orkestar/razmena").font(FontId::monospace(11.5)).color(t.text));
-    let ways = [(false, "Bez AI", None), (true, "Uz agenta", None)];
+    ui.label(RichText::new("~/CraftCrew/exchange").font(FontId::monospace(11.5)).color(t.text));
+    let ways = [(false, "Without AI", None), (true, "With an agent", None)];
     if let Some(with_agent) = segmented(ui, &ways, state.transfer.with_agent) {
         state.transfer.with_agent = with_agent;
     }
@@ -443,9 +443,9 @@ fn pipe(ui: &mut egui::Ui, state: &mut UiState) {
         state.transfer.permission = Some(mode);
     }
     let how = if state.transfer.with_agent {
-        "Agent („jedan agent za sve“) radi u obe aplikacije i proverava snimcima."
+        "An agent (\"one agent for all\") works in both apps and checks with screenshots."
     } else {
-        "Komande aplikacija, bez agenta; svaki korak ide kroz režim dozvola."
+        "App commands, without an agent; every step goes through the permission mode."
     };
     ui.label(RichText::new(how).size(11.5).color(t.muted));
 }
@@ -456,13 +456,13 @@ fn destination_card(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Ac
         ui.set_width(ui.available_width());
         ui.set_min_height(250.0);
         ui.spacing_mut().item_spacing.y = 8.0;
-        caption(ui, "U");
+        caption(ui, "To");
         let Some(app) = to(state) else { return };
         let options = state.transfer.options.get(&app);
         let active = options.and_then(|o| o.documents.iter().find(|d| d.active)).map(|d| d.title.clone());
         let sub = match (&active, options) {
             (Some(title), _) => title.clone(),
-            (None, Some(_)) => "nema otvorenog dokumenta".to_owned(),
+            (None, Some(_)) => "no open document".to_owned(),
             (None, None) => "…".to_owned(),
         };
         if let Some(picked) = app_head(ui, "transfer-to", app, &installed(state), &sub) {
@@ -471,35 +471,35 @@ fn destination_card(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Ac
         }
         let chosen = action(state);
         let with_agent = state.transfer.with_agent;
-        for (as_, label) in [(TransferAs::Place, "Postavi u dokument"), (TransferAs::Open, "Otvori kao novi dokument")] {
+        for (as_, label) in [(TransferAs::Place, "Place into document"), (TransferAs::Open, "Open as new document")] {
             let why = unsupported(state, as_).map(str::to_owned);
             let right = match (&why, as_) {
-                (Some(_), _) if !with_agent => "uz agenta".to_owned(),
+                (Some(_), _) if !with_agent => "with an agent".to_owned(),
                 (_, TransferAs::Place) => active.clone().unwrap_or_default(),
                 (_, TransferAs::Open) => String::new(),
             };
             let mut response = option_row(ui, label, &right, chosen == as_, true);
             if let Some(why) = &why {
-                response = response.on_hover_text(format!("Bez AI ne može: {why}"));
+                response = response.on_hover_text(format!("Not possible without AI: {why}"));
             }
             if response.clicked() {
                 state.transfer.as_ = Some(as_);
             }
         }
         if !with_agent && let Some(why) = unsupported(state, chosen) {
-            ui.label(RichText::new(format!("Bez AI ne može ({why}); prenos će uraditi agent.")).size(11.5).color(t.warn));
+            ui.label(RichText::new(format!("Not possible without AI ({why}); an agent will do the transfer.")).size(11.5).color(t.warn));
         }
         ui.add_space(4.0);
         let dangerous = permission(state).is_dangerous();
         ui.horizontal(|ui| {
             let sending = state.transfer.sending;
-            let label = if sending { "Prebacujem…" } else { "Prebaci" };
+            let label = if sending { "Transferring…" } else { "Transfer" };
             let button = egui::Button::new(RichText::new(label).strong().color(t.on_accent))
                 .fill(if dangerous { t.danger } else { t.accent })
                 .corner_radius(CornerRadius::same(7));
             let enabled = !sending && state.connection.shows_content();
             let hint = match request(state) {
-                Ok(_) => format!("Pokreće prenos u režimu „{}“.", permission(state).label_sr()),
+                Ok(_) => format!("Runs the transfer in \"{}\" mode.", permission(state).label()),
                 Err(e) => e,
             };
             if ui.add_enabled(enabled, button).on_hover_text(hint).clicked() {
@@ -523,7 +523,7 @@ fn result(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) {
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
-        caption(ui, "Rezultat");
+        caption(ui, "Result");
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
             let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
@@ -535,13 +535,13 @@ fn result(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) {
                     egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
                 }
                 None => {
-                    let text = if r.task.state.is_terminal() { "bez snimka" } else { "snimak odredišta stiže…" };
+                    let text = if r.task.state.is_terminal() { "no screenshot" } else { "the destination's screenshot is coming…" };
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), t.muted);
                 }
             }
-            let name = format!("Snimak iz {}-a", r.to.display_name());
+            let name = format!("Screenshot from {}", r.to.display_name());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-            if response.on_hover_text(format!("{name} — klik otvara zadatak")).clicked() {
+            if response.on_hover_text(format!("{name} — click to open the task")).clicked() {
                 open = true;
             }
             ui.vertical(|ui| {
@@ -554,21 +554,21 @@ fn result(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails) {
                         TaskState::WaitingApproval | TaskState::Limited => t.warn,
                         _ => t.muted,
                     };
-                    ui.label(RichText::new(r.task.state.label_sr()).color(color));
+                    ui.label(RichText::new(r.task.state.label()).color(color));
                 });
                 let who = match r.task.agent {
-                    Some(a) => format!("{} · {}", crate::state::agent_name(a), r.task.permission.label_sr()),
-                    None => format!("bez AI · {}", r.task.permission.label_sr()),
+                    Some(a) => format!("{} · {}", crate::state::agent_name(a), r.task.permission.label()),
+                    None => format!("without AI · {}", r.task.permission.label()),
                 };
-                ui.label(RichText::new(format!("zadatak {} · {who}", r.task.id)).size(12.0).color(t.muted));
+                ui.label(RichText::new(format!("task {} · {who}", r.task.id)).size(12.0).color(t.muted));
                 if let Some(why) = &r.agent_reason {
-                    ui.label(RichText::new(format!("Radi agent: {why}.")).size(12.0).color(t.warn));
+                    ui.label(RichText::new(format!("An agent does it: {why}.")).size(12.0).color(t.warn));
                 }
                 if let Some(text) = &r.text {
                     let color = if r.task.state == TaskState::Failed { t.danger } else { t.text };
                     ui.label(RichText::new(text).size(12.5).color(color));
                 }
-                if ui.button("Otvori zadatak").clicked() {
+                if ui.button("Open task").clicked() {
                     open = true;
                 }
             });

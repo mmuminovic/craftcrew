@@ -1,16 +1,16 @@
 //! The runner against small scripts standing in for an agent CLI: JSON lines, a broken line,
 //! bytes that are not UTF-8, an exit code, the usage limit, and cancelling the process group.
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use orkestar_agents::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
-use orkestar_agents::run::{CancelTimings, run_adapter};
-use orkestar_proto::{AgentEvent, AgentKind, PermissionMode};
+use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
+use craftcrew_agents::run::{CancelTimings, run_adapter};
+use craftcrew_proto::{AgentEvent, AgentKind, PermissionMode};
 
 /// Runs `bin` and reads each line as an `AgentEvent` in JSON; records every line it is given.
 struct ScriptAdapter {
@@ -29,7 +29,7 @@ impl LineParser for JsonParser {
         match serde_json::from_str(line) {
             Ok(event) => vec![event],
             Err(e) => {
-                log::debug!("neispravna linija ({e}): {line}");
+                log::debug!("invalid line ({e}): {line}");
                 Vec::new()
             }
         }
@@ -85,35 +85,35 @@ fn json_lines_a_broken_line_and_bytes_that_are_not_utf8() {
 pwd > cwd.txt
 printf '{"type":"session_started","session_id":"s-1"}\n'
 printf '{"type":"text","text":"%s"}\n' "$prompt"
-printf 'ovo nije json\n'
-printf '\377\376 bajtovi\n'
+printf 'this is not json\n'
+printf '\377\376 bytes\n'
 printf '\n'
-printf '{"type":"tool_call","name":"mcp__orkestar__app_call","input":{}}\r\n'
-echo "upozorenje na stderr" >&2
-printf '{"type":"done","ok":true,"final_text":"gotovo"}'
+printf '{"type":"tool_call","name":"mcp__craftcrew__app_call","input":{}}\r\n'
+echo "warning on stderr" >&2
+printf '{"type":"done","ok":true,"final_text":"done"}'
 "#,
     );
-    let run = run_adapter(&adapter, &lab.opts("Nacrtaj logo")).unwrap();
+    let run = run_adapter(&adapter, &lab.opts("Draw a logo")).unwrap();
     let events: Vec<AgentEvent> = run.events.iter().collect();
     let result = run.wait();
     assert_eq!(
         events,
         [
             AgentEvent::SessionStarted { session_id: "s-1".into() },
-            AgentEvent::Text { text: "Nacrtaj logo".into() },
-            AgentEvent::ToolCall { name: "mcp__orkestar__app_call".into(), input: serde_json::json!({}) },
-            AgentEvent::Done { ok: true, final_text: Some("gotovo".into()) },
+            AgentEvent::Text { text: "Draw a logo".into() },
+            AgentEvent::ToolCall { name: "mcp__craftcrew__app_call".into(), input: serde_json::json!({}) },
+            AgentEvent::Done { ok: true, final_text: Some("done".into()) },
         ]
     );
     // Every non-empty line reached the parser; bytes that are not UTF-8 as U+FFFD.
     let lines = adapter.lines.lock().unwrap().clone();
     assert_eq!(lines.len(), 6, "{lines:?}");
-    assert_eq!(lines[2], "ovo nije json");
-    assert_eq!(lines[3], "\u{FFFD}\u{FFFD} bajtovi");
+    assert_eq!(lines[2], "this is not json");
+    assert_eq!(lines[3], "\u{FFFD}\u{FFFD} bytes");
     assert!(!lines[4].ends_with('\r'));
     assert_eq!((result.exit_code, result.signal, result.ok, result.cancelled), (Some(0), None, true, false));
-    assert_eq!((result.session_id.as_deref(), result.final_text.as_deref()), (Some("s-1"), Some("gotovo")));
-    assert_eq!(result.stderr_tail, ["upozorenje na stderr"]);
+    assert_eq!((result.session_id.as_deref(), result.final_text.as_deref()), (Some("s-1"), Some("done")));
+    assert_eq!(result.stderr_tail, ["warning on stderr"]);
     assert_eq!(result.limit, None);
     let cwd = std::fs::read_to_string(lab.path("cwd.txt")).unwrap();
     assert_eq!(Path::new(cwd.trim()).canonicalize().unwrap(), lab.dir.path().canonicalize().unwrap());
@@ -124,9 +124,9 @@ fn an_exit_code_without_a_result_is_an_error() {
     let lab = Lab::new();
     let adapter = lab.script(
         "agent",
-        r#"printf '{"type":"text","text":"radim"}\n'
-i=0; while [ $i -lt 250 ]; do echo "red $i" >&2; i=$((i+1)); done
-echo "Error: nešto je puklo" >&2
+        r#"printf '{"type":"text","text":"working"}\n'
+i=0; while [ $i -lt 250 ]; do echo "line $i" >&2; i=$((i+1)); done
+echo "Error: something broke" >&2
 exit 3
 "#,
     );
@@ -136,16 +136,16 @@ exit 3
     assert_eq!(
         events,
         [
-            AgentEvent::Text { text: "radim".into() },
-            AgentEvent::Error { message: "Claude Code je završio sa kodom 3 bez rezultata: Error: nešto je puklo".into() },
+            AgentEvent::Text { text: "working".into() },
+            AgentEvent::Error { message: "Claude Code exited with code 3 without a result: Error: something broke".into() },
             AgentEvent::Done { ok: false, final_text: None },
         ]
     );
     assert_eq!((result.exit_code, result.ok), (Some(3), false));
     // Only the last 200 lines of stderr are kept.
     assert_eq!(result.stderr_tail.len(), 200);
-    assert_eq!(result.stderr_tail.first().map(String::as_str), Some("red 51"));
-    assert_eq!(result.stderr_tail.last().map(String::as_str), Some("Error: nešto je puklo"));
+    assert_eq!(result.stderr_tail.first().map(String::as_str), Some("line 51"));
+    assert_eq!(result.stderr_tail.last().map(String::as_str), Some("Error: something broke"));
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn is_alive(pid: i32) -> bool {
 fn wait_dead(pid: i32) {
     let started = Instant::now();
     while is_alive(pid) {
-        assert!(started.elapsed() < Duration::from_secs(5), "proces {pid} i dalje radi");
+        assert!(started.elapsed() < Duration::from_secs(5), "process {pid} still runs");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -221,7 +221,7 @@ fn read_pid(path: &Path) -> i32 {
         if let Some(pid) = std::fs::read_to_string(path).ok().and_then(|t| t.trim().parse().ok()) {
             return pid;
         }
-        assert!(started.elapsed() < Duration::from_secs(5), "{} nije napisan", path.display());
+        assert!(started.elapsed() < Duration::from_secs(5), "{} was not written", path.display());
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -238,11 +238,11 @@ fn cancel_stops_the_whole_group() {
     let events: Vec<AgentEvent> = run.events.iter().collect();
     let result = run.wait();
     wait_dead(child);
-    assert!(started.elapsed() < Duration::from_secs(4), "SIGKILL nije bio potreban");
+    assert!(started.elapsed() < Duration::from_secs(4), "SIGKILL was not needed");
     assert!(result.cancelled && !result.ok);
     // `sh` ends on SIGINT (by the signal or with 130, depending on the shell).
     assert!(result.signal == Some(2) || result.exit_code.is_some_and(|c| c != 0), "{result:?}");
-    assert!(matches!(&events[0], AgentEvent::Error { message } if message == "Claude Code je prekinut bez rezultata"), "{events:?}");
+    assert!(matches!(&events[0], AgentEvent::Error { message } if message == "Claude Code was cancelled without a result"), "{events:?}");
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn default_cancel_timings() {
 #[test]
 fn a_missing_agent_is_an_error() {
     let lab = Lab::new();
-    let adapter = ScriptAdapter { kind: AgentKind::Codex, bin: lab.path("nema"), lines: Arc::default() };
+    let adapter = ScriptAdapter { kind: AgentKind::Codex, bin: lab.path("missing"), lines: Arc::default() };
     let err = run_adapter(&adapter, &lab.opts("x")).unwrap_err();
-    assert!(err.to_string().contains("nema"), "{err}");
+    assert!(err.to_string().contains("missing"), "{err}");
 }

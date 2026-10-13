@@ -1,7 +1,7 @@
-//! The Tasks screen with `egui_kittest`, linked to a fake daemon (an in-process `orkestar-ipc`
+//! The Tasks screen with `egui_kittest`, linked to a fake daemon (an in-process `craftcrew-ipc`
 //! server): the stream by app, approvals, screenshots, files, cancel, continue, live state.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::os::unix::fs::PermissionsExt as _;
@@ -9,20 +9,20 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craftcrew_ipc::{Ctx, Handler, Server};
+use craftcrew_proto::ipc::{PROTOCOL_VERSION, Push};
+use craftcrew_proto::{AgentEvent, TaskState};
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
-use orkestar_ipc::{Ctx, Handler, Server};
-use orkestar_proto::ipc::{PROTOCOL_VERSION, Push};
-use orkestar_proto::{AgentEvent, TaskState};
-use orkestar_ui_egui::OrkestarApp;
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::state::{Screen, UiState};
 use serde_json::{Value, json};
 
-fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 1100.0)).build_ui_state(
-        |ui, app: &mut OrkestarApp| {
+        |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
         },
@@ -30,7 +30,7 @@ fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
     )
 }
 
-fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
     let started = Instant::now();
     loop {
         h.step();
@@ -45,7 +45,7 @@ fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&Orkes
 
 fn summary(id: &str, state: &str) -> Value {
     json!({"id": id, "kind": "agent", "state": state, "apps": ["vectorcraft"], "agent": "claude", "permission": "standard",
-        "title": "Logo za Sarajevo Jazz", "created_at": 0, "started_at": 0, "finished_at": null})
+        "title": "Logo for Sarajevo Jazz", "created_at": 0, "started_at": 0, "finished_at": null})
 }
 
 #[derive(Clone)]
@@ -73,17 +73,17 @@ impl Handler for FakeDaemon {
                 "failed": 0, "cancelled": 0, "active": 1, "limit_hits": 0})),
             "apps.list" => Ok(json!([])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
-            "config.get" => Err("nema".into()),
+            "config.get" => Err("none".into()),
             "tasks.get" => {
                 let id = params["id"].as_str().unwrap_or_default();
                 let mut info = summary(id, if finished || id == "t2" { "done" } else { "waiting_approval" });
                 for (k, v) in [
                     ("batch_id", json!(null)),
-                    ("prompt", json!("Logo za Sarajevo Jazz: krug i slova, pa zatvori stari nacrt.")),
+                    ("prompt", json!("Logo for Sarajevo Jazz: a circle and lettering, then close the old draft.")),
                     ("permission_source", json!("explicit")),
-                    ("session_id", if finished { json!("sesija-1") } else { json!(null) }),
+                    ("session_id", if finished { json!("session-1") } else { json!(null) }),
                     ("workdir", json!(self.workdir)),
-                    ("final_text", if finished { json!("## Gotovo\n\nLogo je **izvezen** u `logo.svg`.") } else { json!(null) }),
+                    ("final_text", if finished { json!("## Done\n\nThe logo is **exported** to `logo.svg`.") } else { json!(null) }),
                     ("error", json!(null)),
                     ("usage", json!(null)),
                     ("model", json!(null)),
@@ -94,23 +94,23 @@ impl Handler for FakeDaemon {
                 Ok(info)
             }
             "tasks.events" => Ok(json!([
-                {"id": 1, "ts": 0, "event": {"type": "text", "text": "Počinjem logo."}},
+                {"id": 1, "ts": 0, "event": {"type": "text", "text": "Starting the logo."}},
                 {"id": 2, "ts": 0, "event": {"type": "tool_call", "name": "app_execute", "input": {"app": "vectorcraft", "command": "file.new"}}},
-                {"id": 3, "ts": 0, "event": {"type": "screenshot", "app": "vectorcraft", "path": format!("{}/snimci/01-vectorcraft.png", self.workdir)}},
+                {"id": 3, "ts": 0, "event": {"type": "screenshot", "app": "vectorcraft", "path": format!("{}/screenshots/01-vectorcraft.png", self.workdir)}},
                 {"id": 4, "ts": 0, "event": {"type": "approval_needed", "request_id": "7", "app": "vectorcraft", "action": "file.close"}},
             ])),
             "approvals.list" => Ok(if finished || self.decided() {
                 json!([])
             } else {
                 json!([{"id": 7, "task_id": "t1", "app": "vectorcraft", "action": "file.close",
-                    "params": {"document": "stari-nacrt.svg"}, "reason": "Zatvara „stari-nacrt.svg“ bez čuvanja.", "created_at": 0,
+                    "params": {"document": "old-draft.svg"}, "reason": "Closes \"old-draft.svg\" without saving.", "created_at": 0,
                     "decision": null, "decided_at": null}])
             }),
             "approvals.decide" => Ok(json!({"id": params["id"], "task_id": "t1", "app": "vectorcraft", "action": "file.close", "params": {},
                 "reason": null, "created_at": 0, "decision": params["decision"], "decided_at": 1})),
             "tasks.cancel" => Ok(summary("t1", "cancelled")),
             "tasks.continue" => Ok(summary("t2", "queued")),
-            other => Err(format!("nepoznata metoda „{other}“")),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
@@ -127,15 +127,15 @@ impl FakeDaemon {
 
 fn png(path: &Path) {
     let image = egui::ColorImage::new([40, 20], vec![egui::Color32::from_rgb(10, 200, 30); 800]);
-    std::fs::write(path, orkestar_ui_egui::control::encode_png(&image).unwrap()).unwrap();
+    std::fs::write(path, craftcrew_ui_egui::control::encode_png(&image).unwrap()).unwrap();
 }
 
 #[test]
 fn the_task_screen_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
-    let workdir = dir.path().join("zadaci/t1");
-    std::fs::create_dir_all(workdir.join("snimci")).unwrap();
-    png(&workdir.join("snimci/01-vectorcraft.png"));
+    let workdir = dir.path().join("tasks/t1");
+    std::fs::create_dir_all(workdir.join("screenshots")).unwrap();
+    png(&workdir.join("screenshots/01-vectorcraft.png"));
     std::fs::write(workdir.join("logo.svg"), "<svg/>").unwrap();
     // `open` is a script that writes down what it was asked.
     let log = dir.path().join("open.log");
@@ -144,43 +144,43 @@ fn the_task_screen_end_to_end() {
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let daemon = FakeDaemon { asked: Arc::default(), workdir: workdir.display().to_string(), finished: Arc::default() };
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle = server.handle();
     let served = daemon.clone();
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link).with_opener(&tool));
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link).with_opener(&tool));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && !a.state.tasks.is_empty());
     h.state_mut().state.screen = Screen::Tasks;
     until(&mut h, "history", |a| a.state.history.result.is_some());
 
     // Open the task from the history.
-    h.get_by_label("Logo za Sarajevo Jazz").click();
+    h.get_by_label("Logo for Sarajevo Jazz").click();
     until(&mut h, "loaded", |a| a.state.detail.is_some());
     // Header: agent, mode, app, state.
-    h.get_by_label("Logo za Sarajevo Jazz: krug i slova, pa zatvori stari nacrt.");
-    h.get_by_role_and_label(Role::Label, "Standardno");
-    assert!(h.query_all_by_label("čeka odobrenje").count() >= 1);
+    h.get_by_label("Logo for Sarajevo Jazz: a circle and lettering, then close the old draft.");
+    h.get_by_role_and_label(Role::Label, "Standard");
+    assert!(h.query_all_by_label("waiting for approval").count() >= 1);
     // The stream, by app; a group folds.
-    h.get_by_label("VectorCraft · 4 koraka");
+    h.get_by_label("VectorCraft · 4 steps");
     h.get_by_label("→ engine.execute file.new");
-    h.get_by_label("Počinjem logo.");
-    h.get_by_label("VectorCraft · 4 koraka").click();
+    h.get_by_label("Starting the logo.");
+    h.get_by_label("VectorCraft · 4 steps").click();
     h.run_steps(3);
     assert!(h.query_by_label("→ engine.execute file.new").is_none(), "folded");
 
-    // The approval card: what, where, with what; „Uvek za ovaj zadatak“.
-    h.get_by_label("VectorCraft želi: file.close");
-    h.get_by_label("Zatvara „stari-nacrt.svg“ bez čuvanja.");
-    assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("stari-nacrt.svg")).count() >= 2, "the params");
-    h.get_by_role_and_label(Role::Button, "Uvek za ovaj zadatak").click();
+    // The approval card: what, where, with what; "Always for this task".
+    h.get_by_label("VectorCraft wants: file.close");
+    h.get_by_label("Closes \"old-draft.svg\" without saving.");
+    assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("old-draft.svg")).count() >= 2, "the params");
+    h.get_by_role_and_label(Role::Button, "Always for this task").click();
     until(&mut h, "decided", |a| a.state.detail.as_ref().is_some_and(|d| d.approvals.is_empty()));
     assert_eq!(daemon.last("approvals.decide").unwrap(), json!({"id": 7, "decision": "always"}));
 
     // Screenshots: larger on a click.
-    let shot = workdir.join("snimci/01-vectorcraft.png").display().to_string();
+    let shot = workdir.join("screenshots/01-vectorcraft.png").display().to_string();
     until(&mut h, "thumbnail", |a| a.thumbs.loaded(&shot));
     h.get_by_label("01-vectorcraft.png").click();
     h.run_steps(2);
@@ -191,9 +191,9 @@ fn the_task_screen_end_to_end() {
 
     // Files: shown in Finder.
     h.get_by_label("logo.svg");
-    h.get_by_role_and_label(Role::Button, "Prikaži").click();
+    h.get_by_role_and_label(Role::Button, "Show").click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Otvori u Finder-u").click();
+    h.get_by_role_and_label(Role::Button, "Open in Finder").click();
     h.run_steps(1);
     let started = Instant::now();
     let opened = loop {
@@ -211,37 +211,37 @@ fn the_task_screen_end_to_end() {
     expected.sort_unstable();
     assert_eq!(opened, expected);
 
-    // „Prebaci u…“: the Transfer screen, with the file as the source.
-    h.get_by_role_and_label(Role::Button, "Prebaci u…").click();
+    // "Transfer to…": the Transfer screen, with the file as the source.
+    h.get_by_role_and_label(Role::Button, "Transfer to…").click();
     h.run_steps(2);
-    assert_eq!(h.state().state.screen, orkestar_ui_egui::state::Screen::Transfer);
+    assert_eq!(h.state().state.screen, craftcrew_ui_egui::state::Screen::Transfer);
     assert_eq!(h.state().state.transfer.file, Some(workdir.join("logo.svg").display().to_string()));
-    h.state_mut().state.screen = orkestar_ui_egui::state::Screen::Tasks;
+    h.state_mut().state.screen = craftcrew_ui_egui::state::Screen::Tasks;
     h.run_steps(2);
 
     // Cancel.
-    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
     until(&mut h, "cancel", |_| daemon.last("tasks.cancel").is_some());
     assert_eq!(daemon.last("tasks.cancel").unwrap(), json!({"id": "t1"}));
 
-    // Live: the task ends; the window loads its final text (markdown) and offers „Nastavi“.
+    // Live: the task ends; the window loads its final text (markdown) and offers "Continue".
     *daemon.finished.lock().unwrap() = true;
-    let mut done: orkestar_proto::ipc::TaskSummary = serde_json::from_value(summary("t1", "done")).unwrap();
+    let mut done: craftcrew_proto::ipc::TaskSummary = serde_json::from_value(summary("t1", "done")).unwrap();
     done.finished_at = Some(1);
     handle.push(&Push::Task(done));
     handle.push(&Push::Event { task_id: "t1".into(), event: AgentEvent::Done { ok: true, final_text: None } });
     until(&mut h, "final text", |a| a.state.detail.as_ref().is_some_and(|d| d.info.final_text.is_some()));
     assert_eq!(h.state().state.detail.as_ref().unwrap().info.summary.state, TaskState::Done);
-    h.get_by_label("Gotovo");
-    assert!(h.query_by_role_and_label(Role::Button, "Otkaži").is_none(), "nothing to cancel");
+    h.get_by_label("Done");
+    assert!(h.query_by_role_and_label(Role::Button, "Cancel").is_none(), "nothing to cancel");
     let field = h.get_by_role(Role::TextInput);
     field.focus();
     h.run_steps(1);
-    h.get_by_role(Role::TextInput).type_text("Dodaj senku");
+    h.get_by_role(Role::TextInput).type_text("Add a shadow");
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Nastavi").click();
+    h.get_by_role_and_label(Role::Button, "Continue").click();
     until(&mut h, "continued", |a| a.state.open_task.as_deref() == Some("t2"));
-    assert_eq!(daemon.last("tasks.continue").unwrap(), json!({"id": "t1", "prompt": "Dodaj senku"}));
+    assert_eq!(daemon.last("tasks.continue").unwrap(), json!({"id": "t1", "prompt": "Add a shadow"}));
     until(&mut h, "t2 loaded", |a| a.state.detail.as_ref().is_some_and(|d| d.id() == "t2"));
     assert!(h.state().state.tasks.iter().any(|t| t.id == "t2"));
     handle.stop();
@@ -249,7 +249,7 @@ fn the_task_screen_end_to_end() {
 
 #[test]
 fn the_demo_tasks_the_dangerous_badge_and_markdown() {
-    let mut h = harness(OrkestarApp::demo());
+    let mut h = harness(CraftCrewApp::demo());
     h.state_mut().state.screen = Screen::Tasks;
     h.state_mut().state.open_task = Some("dmo002".into());
     h.run_steps(4);
@@ -257,19 +257,19 @@ fn the_demo_tasks_the_dangerous_badge_and_markdown() {
     h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
     h.get_by_label("SKIP PERMISSIONS");
     h.get_by_label("SKIP PERMISSIONS · 1");
-    // A finished task: the final text as markdown, its files, and „Nastavi“.
+    // A finished task: the final text as markdown, its files, and "Continue".
     h.state_mut().state.open_task = Some("dmo000".into());
     h.run_steps(4);
-    h.get_by_label("Poster je gotov");
+    h.get_by_label("The poster is done");
     assert_eq!(h.query_all_by_label("poster.png").count(), 2, "the file list and the final text");
-    h.get_by_label("2,4 MB");
-    h.get_by_role_and_label(Role::Button, "Nastavi");
+    h.get_by_label("2.4 MB");
+    h.get_by_role_and_label(Role::Button, "Continue");
     // Nothing reaches a daemon in the demo: the screen says so.
     h.get_by_role(Role::TextInput).focus();
     h.run_steps(1);
-    h.get_by_role(Role::TextInput).type_text("Druga boja");
+    h.get_by_role(Role::TextInput).type_text("Another color");
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Nastavi").click();
+    h.get_by_role_and_label(Role::Button, "Continue").click();
     h.run_steps(2);
-    h.get_by_label("primer stanja: ništa se ne pokreće");
+    h.get_by_label("sample state: nothing runs");
 }

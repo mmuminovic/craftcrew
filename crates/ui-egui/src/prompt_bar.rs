@@ -1,35 +1,39 @@
 //! `PromptBar`: one prompt for the chosen apps, at the bottom of the window (the sketch's prompt
-//! bar). Apps (installed ones as chips; the others „instaliraj“), the way of working, the agent,
-//! the permission mode (`PermissionSelect`), and „Pošalji“ (⌘ Enter) → `tasks.enqueue`.
+//! bar). Apps (installed ones as chips; the others "install"), the way of working, the agent,
+//! the permission mode (`PermissionSelect`), and "Send" (⌘ Enter) → `tasks.enqueue`.
 //!
-//! While „Dangerously skip permissions“ is chosen the bar has a red frame and says what it
-//! means; with `confirm_dangerous` on, sending asks first (with „Ne pitaj ponovo“).
+//! While "Dangerously skip permissions" is chosen the bar has a red frame and says what it
+//! means; with `confirm_dangerous` on, sending asks first (with "Don't ask again").
 
+use craftcrew_proto::ipc::AppStatus;
+use craftcrew_proto::{AgentKind, CraftApp, RunMode};
 use egui::{Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Stroke};
-use orkestar_proto::ipc::AppStatus;
-use orkestar_proto::{AgentKind, CraftApp, RunMode};
 
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
 use crate::shell::Action;
 use crate::state::{Screen, UiState};
 use crate::theme::TOKENS;
 
-/// Why „Oba“ cannot be chosen now: the chosen apps without their `<app>-cli`.
+/// Why "Both" cannot be chosen now: the chosen apps without their `<app>-cli`.
 pub fn both_unavailable(state: &UiState) -> Option<String> {
     let chosen: Vec<&AppStatus> = state.apps.iter().filter(|a| a.installed && state.prompt.apps.contains(&a.app)).collect();
     if chosen.is_empty() {
-        return Some("„Oba“: prvo izaberi aplikaciju.".into());
+        return Some("\"Both\": pick an app first.".into());
     }
     let missing: Vec<&str> = chosen.iter().filter(|a| a.cli_version.is_none()).map(|a| a.app.as_str()).collect();
     (!missing.is_empty()).then(|| {
-        let install: Vec<String> = missing.iter().map(|a| format!("`ork install-cli {a}`")).collect();
-        format!("„Oba“ traži zvanični CLI ({}): {}.", missing.iter().map(|a| format!("{a}-cli")).collect::<Vec<_>>().join(", "), install.join(", "))
+        let install: Vec<String> = missing.iter().map(|a| format!("`craftcrew install-cli {a}`")).collect();
+        format!(
+            "\"Both\" needs the official CLI ({}): {}.",
+            missing.iter().map(|a| format!("{a}-cli")).collect::<Vec<_>>().join(", "),
+            install.join(", ")
+        )
     })
 }
 
 /// Under the controls while dangerous mode is chosen.
-pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude dobija --dangerously-skip-permissions, Codex \
---dangerously-bypass-approvals-and-sandbox. Agent izvršava sve bez pitanja, a zadatak se upisuje u Audit.";
+pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude gets --dangerously-skip-permissions, Codex \
+--dangerously-bypass-approvals-and-sandbox. The agent does everything without asking, and the task is written to the Audit log.";
 
 /// ⌘ Enter (Ctrl+Enter elsewhere).
 pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
@@ -52,8 +56,8 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             |ui| {
                 ui.add(
                     egui::TextEdit::multiline(&mut state.prompt.text)
-                        .id_salt("orkestar-prompt")
-                        .hint_text("Šta treba uraditi? Npr. „Napravi poster: logo u VectorCraft-u, fotografija u PhotoCraft-u, izvezi PNG.“")
+                        .id_salt("craftcrew-prompt")
+                        .hint_text("What should be done? E.g. \"Make a poster: a logo in VectorCraft, a photo in PhotoCraft, export a PNG.\"")
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .frame(egui::Frame::NONE),
@@ -69,13 +73,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             }
             ui.add_space(6.0);
             let mode = state.prompt_mode();
-            let modes = [(RunMode::Single, "Jedan agent za sve", None), (RunMode::PerApp, "Agent po aplikaciji", None)];
+            let modes = [(RunMode::Single, "One agent for all", None), (RunMode::PerApp, "Agent per app", None)];
             if let Some(m) = segmented(ui, &modes, mode) {
                 state.prompt.mode = Some(m);
             }
             let agent = state.prompt_agent();
             let why_not = both_unavailable(state);
-            let agents = [(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None), (None, "Oba", why_not.as_deref())];
+            let agents = [(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None), (None, "Both", why_not.as_deref())];
             let shown = if state.prompt.both && why_not.is_none() { None } else { Some(agent) };
             match segmented(ui, &agents, shown) {
                 Some(Some(a)) => {
@@ -95,11 +99,11 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let enabled = !state.prompt.sending && state.connection.shows_content();
-                let label = if state.prompt.sending { "Šaljem…".to_owned() } else { format!("Pošalji  {SEND_KEYS}") };
+                let label = if state.prompt.sending { "Sending…".to_owned() } else { format!("Send  {SEND_KEYS}") };
                 let button = egui::Button::new(RichText::new(label).strong().color(t.on_accent))
                     .fill(if dangerous { t.danger } else { t.accent })
                     .corner_radius(CornerRadius::same(7));
-                if ui.add_enabled(enabled, button).on_hover_text(format!("Šalje prompt izabranim aplikacijama ({SEND_KEYS}).")).clicked() {
+                if ui.add_enabled(enabled, button).on_hover_text(format!("Sends the prompt to the chosen apps ({SEND_KEYS}).")).clicked() {
                     send = true;
                 }
             });
@@ -119,7 +123,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     confirm(ui.ctx(), state, actions);
 }
 
-/// „Pošalji“: a reason not to, the dangerous-mode question, or the request.
+/// "Send": a reason not to, the dangerous-mode question, or the request.
 pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
     state.prompt.sent = None;
     match state.prompt_request() {
@@ -142,12 +146,12 @@ fn chip(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
     let t = TOKENS;
     let name = a.app.display_name();
     if !a.installed {
-        let text = RichText::new(format!("{name} · instaliraj")).size(12.0).color(t.warn);
+        let text = RichText::new(format!("{name} · install")).size(12.0).color(t.warn);
         let b = egui::Button::new(text)
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0, t.warn.gamma_multiply(0.5)))
             .corner_radius(CornerRadius::same(255));
-        if ui.add(b).on_hover_text(format!("{name} nije instaliran; otvara ekran Aplikacije.")).clicked() {
+        if ui.add(b).on_hover_text(format!("{name} is not installed; opens the Apps screen.")).clicked() {
             state.screen = Screen::Apps;
         }
         return;
@@ -158,7 +162,7 @@ fn chip(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
         .fill(if on { t.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT })
         .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
         .corner_radius(CornerRadius::same(255));
-    if ui.add(b).on_hover_text(if on { "Izabrana; klik je isključuje." } else { "Klik je uključuje u prompt." }).clicked() {
+    if ui.add(b).on_hover_text(if on { "Chosen; click to leave it out." } else { "Click to include it in the prompt." }).clicked() {
         if on {
             state.prompt.apps.remove(&a.app);
         } else {
@@ -196,7 +200,7 @@ fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) 
     if !state.prompt.confirming {
         return;
     }
-    match ask_dangerous(ctx, "orkestar-confirm-dangerous", &mut state.prompt.dont_ask, "Pošalji bez pitanja") {
+    match ask_dangerous(ctx, "craftcrew-confirm-dangerous", &mut state.prompt.dont_ask, "Send without asking") {
         Some(true) => {
             if state.prompt.dont_ask {
                 state.defaults.confirm_dangerous = false;
@@ -213,7 +217,7 @@ fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) 
     }
 }
 
-/// „Pokrenuti bez ikakvih pitanja?“ (with „Ne pitaj ponovo“), while it is open: `Some(true)`
+/// "Run without asking anything?" (with "Don't ask again"), while it is open: `Some(true)`
 /// go, `Some(false)` cancelled, `None` not answered yet.
 pub(crate) fn ask_dangerous(ctx: &egui::Context, id: &str, dont_ask: &mut bool, go_label: &str) -> Option<bool> {
     let t = TOKENS;
@@ -223,17 +227,17 @@ pub(crate) fn ask_dangerous(ctx: &egui::Context, id: &str, dont_ask: &mut bool, 
     let response = modal.show(ctx, |ui| {
         ui.set_max_width(480.0);
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.label(RichText::new("Pokrenuti bez ikakvih pitanja?").heading().strong().color(t.danger));
+        ui.label(RichText::new("Run without asking anything?").heading().strong().color(t.danger));
         ui.label(DANGER_NOTE);
         ui.label(RichText::new(DANGEROUS_TOOLTIP).size(12.0).color(t.muted));
-        ui.checkbox(dont_ask, "Ne pitaj ponovo");
+        ui.checkbox(dont_ask, "Don't ask again");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let send = egui::Button::new(RichText::new(go_label).strong().color(t.on_accent)).fill(t.danger).corner_radius(CornerRadius::same(7));
             if ui.add(send).clicked() {
                 go = true;
             }
-            if ui.add(egui::Button::new("Otkaži").corner_radius(CornerRadius::same(7))).clicked() {
+            if ui.add(egui::Button::new("Cancel").corner_radius(CornerRadius::same(7))).clicked() {
                 close = true;
             }
         });

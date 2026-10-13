@@ -1,10 +1,10 @@
 //! Fake `.app` bundles for discovery, launch and install tests: the real layout and
-//! `Info.plist` keys (`docs/APLIKACIJE.md` › Paketi i izdanja), with `fake-craft` as the
+//! `Info.plist` keys (`docs/APPS.md` › Packages and releases), with `fake-craft` as the
 //! executable.
 
 use std::path::{Path, PathBuf};
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 
 use crate::TestkitError;
 use crate::spawn::fake_craft_bin;
@@ -82,7 +82,7 @@ pub fn fake_launchctl(dir: &Path) -> Result<PathBuf, TestkitError> {
 }
 
 /// A `curl` in `dir` that appends its arguments to `dir/curl.log` and runs `/usr/bin/curl`: tests
-/// see how often Orkestar asked (with `file://` URLs, never the network).
+/// see how often CraftCrew asked (with `file://` URLs, never the network).
 pub fn fake_curl(dir: &Path) -> Result<PathBuf, TestkitError> {
     let log = dir.join("curl.log");
     let script = format!("#!/bin/sh\necho \"$*\" >> {}\nexec /usr/bin/curl \"$@\"\n", sh_quote(&log.to_string_lossy()));

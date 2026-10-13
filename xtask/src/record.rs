@@ -1,7 +1,7 @@
 //! `cargo xtask record-fixtures`: what the real `claude` and `codex` print, for comparing the
 //! hand-written fixtures in `crates/testkit/fixtures/{claude,codex}/` against.
 //!
-//! Each CLI answers one prompt („Odgovori samo: OK“) read-only, in a temporary folder, through
+//! Each CLI answers one prompt ("Reply only: OK") read-only, in a temporary folder, through
 //! `spawn_agent_process` (no API keys; Codex with `forced_login_method="chatgpt"`), with no MCP
 //! server. This spends a tiny bit of the subscription, so it is run by hand, never by `ci`.
 //! The output goes to `crates/testkit/fixtures/real/` with the home folder and the temporary
@@ -10,11 +10,11 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use orkestar_agents::auth::locate;
-use orkestar_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
-use orkestar_proto::AgentKind;
+use craftcrew_agents::auth::locate;
+use craftcrew_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
+use craftcrew_proto::AgentKind;
 
-pub const PROMPT: &str = "Odgovori samo: OK";
+pub const PROMPT: &str = "Reply only: OK";
 
 /// The arguments for one read-only answer.
 pub fn args(agent: AgentKind) -> Vec<String> {
@@ -64,9 +64,9 @@ fn run(bin: &Path, args: &[String], cwd: &Path, stdin: Option<&str>) -> Result<(
 }
 
 fn record(agent: AgentKind, cwd: &Path) -> Result<Recorded, String> {
-    let bin = locate(agent).ok_or_else(|| format!("{agent} nije pronađen"))?;
+    let bin = locate(agent).ok_or_else(|| format!("{agent} not found"))?;
     let (version, _, _) = run(&bin, &["--version".to_owned()], cwd, None)?;
-    eprintln!("$ {} {}  < „{PROMPT}“", bin.display(), args(agent).join(" "));
+    eprintln!("$ {} {}  < \"{PROMPT}\"", bin.display(), args(agent).join(" "));
     let (stdout, stderr, status) = run(&bin, &args(agent), cwd, Some(PROMPT))?;
     Ok(Recorded { version: version.trim().to_owned(), stdout, stderr, status })
 }
@@ -107,7 +107,7 @@ fn scrub(text: &str, cwd: &Path) -> String {
 pub fn cmd(root: &Path) -> Result<(), String> {
     let out = root.join("crates/testkit/fixtures/real");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let tmp = std::env::temp_dir().join(format!("orkestar-record-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("craftcrew-record-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
     let mut summary = Vec::new();
     for agent in AgentKind::ALL {
@@ -124,12 +124,12 @@ pub fn cmd(root: &Path) -> Result<(), String> {
             let path = out.join(file);
             std::fs::write(&path, scrub(text, &tmp)).map_err(|e| format!("{}: {e}", path.display()))?;
         }
-        eprintln!("{name}: {} ({}), {} linija", r.version, r.status, r.stdout.lines().count());
+        eprintln!("{name}: {} ({}), {} lines", r.version, r.status, r.stdout.lines().count());
         summary.push(format!("{name}\t{}\t{}\t{}", r.version, r.status, args(*agent).join(" ")));
     }
     let _ = std::fs::remove_dir_all(&tmp);
     let path = out.join("versions.txt");
     std::fs::write(&path, format!("{}\n", summary.join("\n"))).map_err(|e| format!("{}: {e}", path.display()))?;
-    println!("Snimljeno u {}", out.display());
+    println!("Recorded in {}", out.display());
     Ok(())
 }

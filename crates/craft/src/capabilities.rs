@@ -1,11 +1,11 @@
-//! What one version of an app can do: its `engine.commands`, read from the app when Orkestar
+//! What one version of an app can do: its `engine.commands`, read from the app when CraftCrew
 //! connects, with every command classified as reading, modifying or risky for the permission
-//! policy (`docs/ARHITEKTURA.md` § Režimi dozvola).
+//! policy (`docs/ARCHITECTURE.md` § Permission modes).
 //!
-//! Orkestar keeps no list of what each version can do: the commands come from the app itself, so
-//! the commands of a new release can be used at once. Only their classification is Orkestar's,
+//! CraftCrew keeps no list of what each version can do: the commands come from the app itself, so
+//! the commands of a new release can be used at once. Only their classification is CraftCrew's,
 //! first match wins:
-//! 1. the commands `docs/APLIKACIJE.md` names (§ Rizične radnje of each app), in [`documented`];
+//! 1. the commands `docs/APPS.md` names (§ Risky actions of each app), in [`documented`];
 //! 2. name rules: `*.inspect`, `*.list`, `*.get…` read; quitting, closing or reverting a
 //!    document, saving and exporting, deleting stored files, plug-ins and scripts are risky;
 //! 3. anything else modifies.
@@ -15,8 +15,8 @@
 
 use std::collections::BTreeMap;
 
-use orkestar_proto::ipc::{CommandChange, CommandInfo, CommandsDiff};
-use orkestar_proto::{CommandKind, CraftApp, Risk};
+use craftcrew_proto::ipc::{CommandChange, CommandInfo, CommandsDiff};
+use craftcrew_proto::{CommandKind, CraftApp, Risk};
 use serde_json::{Map, Value, json};
 
 use crate::control::{ControlClient, ControlError};
@@ -32,16 +32,16 @@ pub struct Class {
     pub kind: CommandKind,
     /// Set for `Risky`.
     pub risk: Option<Risk>,
-    /// When or why, in Serbian.
+    /// When or why, for people.
     pub note: Option<&'static str>,
     /// [`DOC`], the name rule that matched (`*.list`), or [`UNKNOWN`].
     pub basis: &'static str,
 }
 
 /// The basis of a classification taken from the document.
-pub const DOC: &str = "docs/APLIKACIJE.md";
+pub const DOC: &str = "docs/APPS.md";
 /// The basis of the default classification.
-pub const UNKNOWN: &str = "nepoznato → izmena";
+pub const UNKNOWN: &str = "unknown → modify";
 
 /// Classify a command (or control method) of `app` by its id.
 pub fn classify(app: CraftApp, id: &str) -> Class {
@@ -111,16 +111,16 @@ fn by_name(id: &str) -> Option<Class> {
         return rule(Risky, Some(Risk::Quit), None, "*.quit");
     }
     if document_level && (starts_word(last, "close") || starts_word(last, "discard")) {
-        return rule(Risky, Some(Risk::Discard), Some("može da zatvori bez čuvanja"), "file.close*, file.discard*");
+        return rule(Risky, Some(Risk::Discard), Some("may close without saving"), "file.close*, file.discard*");
     }
     if starts_word(last, "revert") {
         return rule(Risky, Some(Risk::Discard), None, "*.revert");
     }
     if (starts_word(last, "save") || starts_word(last, "export")) && !NOT_FILES.contains(&first) && !last.ends_with("Settings") {
-        return rule(Risky, Some(Risk::Overwrite), Some("piše fajl i bez pitanja zamenjuje postojeći"), "*.save*, *.export*");
+        return rule(Risky, Some(Risk::Overwrite), Some("writes a file and replaces an existing one without asking"), "*.save*, *.export*");
     }
     if (starts_word(last, "delete") || starts_word(last, "remove") || starts_word(last, "discard")) && stored {
-        return rule(Risky, Some(Risk::Files), Some("briše sačuvan fajl"), "<preset|model|…>.delete");
+        return rule(Risky, Some(Risk::Files), Some("deletes a stored file"), "<preset|model|…>.delete");
     }
     if starts_word(last, "uninstall") || starts_word(last, "deleteFiles") || ((starts_word(last, "purge") || starts_word(last, "clean")) && stored) {
         return rule(Risky, Some(Risk::Files), None, "*.uninstall*, <cache|…>.clean, <…>.purge");
@@ -161,7 +161,7 @@ fn read_basis(word: &str) -> &'static str {
 
 // ---- tools of the official `<app>-cli mcp` ------------------------------------------------------
 
-/// Tools of the official MCP servers that only read (`docs/APLIKACIJE.md` › `<app>-cli mcp`, e.g.
+/// Tools of the official MCP servers that only read (`docs/APPS.md` › `<app>-cli mcp`, e.g.
 /// PhotoCraft's read-only list): used when a tool has no `readOnlyHint`.
 pub const READ_TOOLS: &[&str] = &[
     "command_list",
@@ -192,12 +192,12 @@ pub const READ_TOOLS: &[&str] = &[
 ///    so the hint alone does not make a tool risky.
 ///
 /// Tools that run a command by id (`command_run`, `ui_control`, …) are decided by that command
-/// (`orkestar_core::hub`), not by this.
+/// (`craftcrew_core::hub`), not by this.
 pub fn classify_tool(definition: &Value) -> Class {
     let name = definition.get("name").and_then(Value::as_str).unwrap_or_default();
     let words: Vec<&str> = name.split(['_', '.', '-']).collect();
     let has = |w: &[&str]| words.iter().any(|x| w.contains(x));
-    let risky = |risk: Risk| Class { kind: CommandKind::Risky, risk: Some(risk), note: Some("zvanični MCP alat"), basis: "<app>-cli mcp" };
+    let risky = |risk: Risk| Class { kind: CommandKind::Risky, risk: Some(risk), note: Some("an official MCP tool"), basis: "<app>-cli mcp" };
     if has(&["quit"]) {
         return risky(Risk::Quit);
     }
@@ -217,7 +217,7 @@ pub fn classify_tool(definition: &Value) -> Class {
         return risky(Risk::Profile);
     }
     if has(&["save", "export", "package"]) {
-        // Writing to a new file or into ~/Orkestar is a change: the policy checks the path.
+        // Writing to a new file or into ~/CraftCrew is a change: the policy checks the path.
         return risky(Risk::Overwrite);
     }
     let annotations = definition.get("annotations");
@@ -231,9 +231,9 @@ pub fn classify_tool(definition: &Value) -> Class {
     Class { kind: CommandKind::Modify, risk: None, note: None, basis: "<app>-cli mcp" }
 }
 
-// ---- commands named by docs/APLIKACIJE.md -----------------------------------------------------
+// ---- commands named by docs/APPS.md -----------------------------------------------------
 
-/// A command `docs/APLIKACIJE.md` names (`pattern`: an id, or a prefix ending in `*`). `risk:
+/// A command `docs/APPS.md` names (`pattern`: an id, or a prefix ending in `*`). `risk:
 /// None` marks one the document shows to be harmless although its name looks risky.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Documented {
@@ -253,167 +253,167 @@ const fn safe(pattern: &'static str, note: &'static str) -> Documented {
 
 use Risk::{Code, Discard, Files, Outside, Overwrite, Profile, Quit};
 
-/// `docs/APLIKACIJE.md` › VectorCraft › Rizične radnje.
+/// `docs/APPS.md` › VectorCraft › Risky actions.
 const VECTORCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "pita za izmenjene dokumente (saveChanges)"),
-    r("file.close", Discard, "u aplikaciji pita; u headless režimu i u command.batch zatvara bez pitanja"),
-    r("file.closeAll", Discard, "u aplikaciji pita; u headless režimu i u command.batch zatvara bez pitanja"),
-    r("file.revert", Discard, "uz `confirmed: true` bez pitanja"),
-    r("library.delete", Files, "briše fajl biblioteke, bez undo-a"),
-    r("file.recovery.discard", Files, "briše kopije za oporavak"),
-    r("flattener.presets.delete", Files, "briše preset"),
-    r("pdf.preset.delete", Files, "briše preset"),
-    r("print.presets.delete", Files, "briše preset"),
-    r("perspective.presets.delete", Files, "briše preset"),
-    r("plugin.install", Code, "instalira plug-in za ovu sesiju"),
-    r("ui.installPlugin", Code, "instalira plug-in"),
+    r("app.quit", Quit, "asks about changed documents (saveChanges)"),
+    r("file.close", Discard, "asks in the app; in headless mode and in command.batch closes without asking"),
+    r("file.closeAll", Discard, "asks in the app; in headless mode and in command.batch closes without asking"),
+    r("file.revert", Discard, "with `confirmed: true` without asking"),
+    r("library.delete", Files, "deletes the library file, without undo"),
+    r("file.recovery.discard", Files, "deletes the recovery copies"),
+    r("flattener.presets.delete", Files, "deletes a preset"),
+    r("pdf.preset.delete", Files, "deletes a preset"),
+    r("print.presets.delete", Files, "deletes a preset"),
+    r("perspective.presets.delete", Files, "deletes a preset"),
+    r("plugin.install", Code, "installs a plug-in for this session"),
+    r("ui.installPlugin", Code, "installs a plug-in"),
     r("plugin.remove", Code, ""),
-    r("plugin.run", Code, "može da briše objekte"),
-    r("file.print", Outside, "štampa na pravi štampač bez dijaloga"),
+    r("plugin.run", Code, "may delete objects"),
+    r("file.print", Outside, "prints to a real printer without a dialog"),
     r("prefs.set", Profile, ""),
     r("prefs.reset", Profile, ""),
-    r("text.addFontFiles", Profile, "kopira fontove u Fonts folder aplikacije"),
-    r("file.package", Overwrite, "piše folder"),
-    r("file.reveal", Outside, "otvara Finder"),
-    r("links.editOriginal", Outside, "otvara drugu aplikaciju"),
-    r("links.reveal", Outside, "otvara Finder"),
-    r("attributes.openUrl", Outside, "otvara browser"),
-    r("file.saveForWeb.browser", Outside, "otvara browser"),
-    r("print.printerSetup", Outside, "otvara sistemski dijalog štampača"),
+    r("text.addFontFiles", Profile, "copies fonts into the app's Fonts folder"),
+    r("file.package", Overwrite, "writes a folder"),
+    r("file.reveal", Outside, "opens Finder"),
+    r("links.editOriginal", Outside, "opens another app"),
+    r("links.reveal", Outside, "opens Finder"),
+    r("attributes.openUrl", Outside, "opens the browser"),
+    r("file.saveForWeb.browser", Outside, "opens the browser"),
+    r("print.printerSetup", Outside, "opens the system printer dialog"),
 ];
 
-/// `docs/APLIKACIJE.md` › PhotoCraft › Rizične radnje.
+/// `docs/APPS.md` › PhotoCraft › Risky actions.
 const PHOTOCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "ne pita; nesačuvani dokumenti se gube"),
-    r("file.close", Discard, "preko engine.execute ne pita"),
-    r("file.closeAll", Discard, "preko engine.execute ne pita"),
-    r("file.closeOthers", Discard, "preko engine.execute ne pita"),
-    r("app.save", Overwrite, "uz `path` tiho zamenjuje postojeći fajl"),
-    r("ui.screenshot", Overwrite, "uz `path` tiho zamenjuje postojeći fajl"),
-    r("plugin.install", Code, "sandboxovan WebAssembly, samo za ovaj proces"),
+    r("app.quit", Quit, "does not ask; unsaved documents are lost"),
+    r("file.close", Discard, "does not ask through engine.execute"),
+    r("file.closeAll", Discard, "does not ask through engine.execute"),
+    r("file.closeOthers", Discard, "does not ask through engine.execute"),
+    r("app.save", Overwrite, "with `path` silently replaces an existing file"),
+    r("ui.screenshot", Overwrite, "with `path` silently replaces an existing file"),
+    r("plugin.install", Code, "sandboxed WebAssembly, only for this process"),
     r("plugin.remove", Code, ""),
     r("plugin.run", Code, ""),
     r("prefs.set", Profile, ""),
-    r("prefs.reset", Profile, "bez `path` resetuje sve"),
-    r("edit.keyboardShortcuts", Profile, "uz `reset: true`"),
+    r("prefs.reset", Profile, "without `path` resets everything"),
+    r("edit.keyboardShortcuts", Profile, "with `reset: true`"),
     r("actions.delete", Profile, ""),
     r("document.presets.delete", Profile, ""),
 ];
 
-/// `docs/APLIKACIJE.md` › LightCraft › Rizične radnje.
+/// `docs/APPS.md` › LightCraft › Risky actions.
 const LIGHTCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "pita (quitPrompt) kad ima neupisanih izmena"),
-    r("app.export", Overwrite, "sa tačnim `path` zamenjuje fajl; sa `dir` važi `conflict`"),
-    r("ui.screenshot", Overwrite, "uz `path` zamenjuje fajl"),
-    r("ui.render", Overwrite, "uz `path` zamenjuje fajl"),
-    r("export.contactSheet", Overwrite, "zamenjuje postojeći izlaz"),
-    r("photo.saveMetadataToFile", Overwrite, "piše XMP pored originala"),
-    r("library.import", Files, "uz `mode: \"move\"` briše izvorne fajlove"),
-    r("photo.moveToFolder", Files, "premešta fajl"),
-    r("folder.move", Files, "premešta folder"),
-    r("folder.rename", Files, "preimenuje folder"),
-    r("folder.create", Files, "pravi folder"),
-    r("photo.rename", Files, "preimenuje fajl"),
-    r("photo.convertToDng", Files, "piše novi fajl"),
-    r("photo.duplicate", Files, "piše novi fajl"),
-    r("denoise.clear", Files, "briše fajlove"),
-    r("faces.models.remove", Files, "briše model"),
-    r("denoise.models.remove", Files, "briše model"),
-    r("profile.deleteImported", Files, "briše LUT fajl"),
+    r("app.quit", Quit, "asks (quitPrompt) when there are unwritten changes"),
+    r("app.export", Overwrite, "with an exact `path` replaces the file; with `dir`, `conflict` applies"),
+    r("ui.screenshot", Overwrite, "with `path` replaces the file"),
+    r("ui.render", Overwrite, "with `path` replaces the file"),
+    r("export.contactSheet", Overwrite, "replaces the existing output"),
+    r("photo.saveMetadataToFile", Overwrite, "writes XMP next to the original"),
+    r("library.import", Files, "with `mode: \"move\"` deletes the source files"),
+    r("photo.moveToFolder", Files, "moves the file"),
+    r("folder.move", Files, "moves the folder"),
+    r("folder.rename", Files, "renames the folder"),
+    r("folder.create", Files, "creates a folder"),
+    r("photo.rename", Files, "renames the file"),
+    r("photo.convertToDng", Files, "writes a new file"),
+    r("photo.duplicate", Files, "writes a new file"),
+    r("denoise.clear", Files, "deletes files"),
+    r("faces.models.remove", Files, "deletes a model"),
+    r("denoise.models.remove", Files, "deletes a model"),
+    r("profile.deleteImported", Files, "deletes a LUT file"),
     r("faces.models.install", Code, ""),
-    r("faces.models.download", Code, "preuzima model"),
+    r("faces.models.download", Code, "downloads a model"),
     r("denoise.models.install", Code, ""),
-    r("denoise.models.download", Code, "preuzima model"),
-    r("segment.model.download", Code, "preuzima model od oko 3,4 GB"),
-    r("preset.import", Code, "uvozi preset"),
-    r("profile.import", Code, "uvozi profil"),
-    r("photo.editInPhotoCraft", Outside, "pokreće drugu aplikaciju"),
-    r("photo.editInExternal", Outside, "pokreće drugu aplikaciju"),
-    r("export.addToPhotos", Outside, "uvozi u Apple Photos"),
-    r("library.xmpPreferences", Profile, "uz `autoWrite` piše XMP pored originala"),
-    r("library.toggleAutoWriteXmp", Profile, "piše XMP pored originala"),
-    r("library.autoImport", Profile, "prati folder"),
-    safe("photo.delete", "premešta u Recently Deleted"),
-    safe("photo.deletePermanently", "briše samo iz kataloga, fajl ostaje"),
-    safe("library.emptyRecentlyDeleted", "briše samo iz kataloga, fajlovi ostaju"),
-    safe("library.removeFolder", "ne dira fajlove"),
-    safe("album.delete", "menja samo katalog"),
-    safe("history.clear", "menja samo katalog"),
-    safe("keyword.purgeUnused", "menja samo katalog"),
+    r("denoise.models.download", Code, "downloads a model"),
+    r("segment.model.download", Code, "downloads a model of about 3.4 GB"),
+    r("preset.import", Code, "imports a preset"),
+    r("profile.import", Code, "imports a profile"),
+    r("photo.editInPhotoCraft", Outside, "starts another app"),
+    r("photo.editInExternal", Outside, "starts another app"),
+    r("export.addToPhotos", Outside, "imports into Apple Photos"),
+    r("library.xmpPreferences", Profile, "with `autoWrite` writes XMP next to the original"),
+    r("library.toggleAutoWriteXmp", Profile, "writes XMP next to the original"),
+    r("library.autoImport", Profile, "watches a folder"),
+    safe("photo.delete", "moves to Recently Deleted"),
+    safe("photo.deletePermanently", "deletes only from the catalog, the file stays"),
+    safe("library.emptyRecentlyDeleted", "deletes only from the catalog, the files stay"),
+    safe("library.removeFolder", "does not touch files"),
+    safe("album.delete", "changes only the catalog"),
+    safe("history.clear", "changes only the catalog"),
+    safe("keyword.purgeUnused", "changes only the catalog"),
 ];
 
-/// `docs/APLIKACIJE.md` › DesignCraft › Rizične radnje.
+/// `docs/APPS.md` › DesignCraft › Risky actions.
 const DESIGNCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "ne pita; nesačuvano ostaje samo u Recovery"),
-    r("file.close", Discard, "preko engine.execute nikad ne pita"),
-    r("file.revert", Discard, "ne može se poništiti"),
-    r("file.save", Overwrite, "prepisuje bez pitanja"),
-    r("file.saveAs", Overwrite, "prepisuje bez pitanja"),
-    r("file.saveACopy", Overwrite, "prepisuje bez pitanja"),
-    r("file.export*", Overwrite, "prepisuje bez pitanja"),
-    r("file.package", Overwrite, "prepisuje postojeće fajlove"),
-    r("book.paginate", Overwrite, "prepisuje dokumente knjige"),
-    r("book.syncStyles", Overwrite, "prepisuje dokumente knjige"),
-    r("links.copyTo", Overwrite, "piše fajlove i prevezuje linkove"),
-    r("file.recovery.save", Overwrite, "prima proizvoljan folder"),
-    r("file.print", Outside, "stvarno štampa; postoji `dryRun`"),
-    r("help.*", Outside, "otvara browser"),
-    r("script.run", Code, "izvršava niz komandi"),
-    r("prefs.set", Profile, "upisuje se u prefs.json pri izlazu"),
+    r("app.quit", Quit, "does not ask; unsaved work stays only in Recovery"),
+    r("file.close", Discard, "never asks through engine.execute"),
+    r("file.revert", Discard, "cannot be undone"),
+    r("file.save", Overwrite, "overwrites without asking"),
+    r("file.saveAs", Overwrite, "overwrites without asking"),
+    r("file.saveACopy", Overwrite, "overwrites without asking"),
+    r("file.export*", Overwrite, "overwrites without asking"),
+    r("file.package", Overwrite, "overwrites existing files"),
+    r("book.paginate", Overwrite, "overwrites the book's documents"),
+    r("book.syncStyles", Overwrite, "overwrites the book's documents"),
+    r("links.copyTo", Overwrite, "writes files and relinks links"),
+    r("file.recovery.save", Overwrite, "takes any folder"),
+    r("file.print", Outside, "really prints; there is `dryRun`"),
+    r("help.*", Outside, "opens the browser"),
+    r("script.run", Code, "runs a series of commands"),
+    r("prefs.set", Profile, "is written to prefs.json on quit"),
 ];
 
-/// `docs/APLIKACIJE.md` › EffectCraft › Rizične radnje.
+/// `docs/APPS.md` › EffectCraft › Risky actions.
 const EFFECTCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "uz `force: true` gasi bez pitanja"),
-    r("file.open", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
-    r("file.newProject", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
-    r("file.closeProject", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
-    r("file.revert", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
-    r("file.openDemoProject", Discard, "preko engine.execute tiho odbacuje izmenjen projekat"),
-    r("file.save", Overwrite, "piše bez provere"),
-    r("file.saveAs", Overwrite, "piše bez provere"),
-    r("file.saveCopy", Overwrite, "piše bez provere"),
-    r("templates.saveAs", Overwrite, "`overwrite` je podrazumevano true"),
-    r("renderQueue.render", Overwrite, "render izlazi se ne proveravaju"),
-    r("roto.model.remove", Files, "briše fajl modela"),
-    r("face.model.remove", Files, "briše fajl modela"),
-    r("file.uninstallScript", Files, "briše skriptu"),
-    r("templates.delete", Files, "briše šablon"),
-    r("renderQueue.deleteTemplate", Files, "briše šablon"),
-    r("edit.purge", Files, "kad `what` dira disk"),
-    r("effect.plugins.load", Code, "učitava WASM"),
+    r("app.quit", Quit, "with `force: true` quits without asking"),
+    r("file.open", Discard, "through engine.execute silently drops a changed project"),
+    r("file.newProject", Discard, "through engine.execute silently drops a changed project"),
+    r("file.closeProject", Discard, "through engine.execute silently drops a changed project"),
+    r("file.revert", Discard, "through engine.execute silently drops a changed project"),
+    r("file.openDemoProject", Discard, "through engine.execute silently drops a changed project"),
+    r("file.save", Overwrite, "writes without checking"),
+    r("file.saveAs", Overwrite, "writes without checking"),
+    r("file.saveCopy", Overwrite, "writes without checking"),
+    r("templates.saveAs", Overwrite, "`overwrite` is true by default"),
+    r("renderQueue.render", Overwrite, "render outputs are not checked"),
+    r("roto.model.remove", Files, "deletes the model file"),
+    r("face.model.remove", Files, "deletes the model file"),
+    r("file.uninstallScript", Files, "deletes a script"),
+    r("templates.delete", Files, "deletes a template"),
+    r("renderQueue.deleteTemplate", Files, "deletes a template"),
+    r("edit.purge", Files, "when `what` touches the disk"),
+    r("effect.plugins.load", Code, "loads WASM"),
     r("file.installScript", Code, ""),
     r("file.installScriptUIPanel", Code, ""),
     r("roto.model.install", Code, ""),
-    r("roto.model.download", Code, "preuzima preko curl-a"),
+    r("roto.model.download", Code, "downloads with curl"),
     r("face.model.install", Code, ""),
-    r("face.model.download", Code, "preuzima preko curl-a"),
+    r("face.model.download", Code, "downloads with curl"),
     r("file.runScript", Code, ""),
     r("script.run", Code, ""),
-    r("file.executeFile", Code, "traži dozvolu u podešavanjima i potvrdu"),
+    r("file.executeFile", Code, "needs permission in the settings and a confirmation"),
     r("prefs.set", Profile, ""),
     r("prefs.reset", Profile, ""),
-    safe("file.incrementAndSave", "sam bira slobodno ime"),
+    safe("file.incrementAndSave", "picks a free name on its own"),
 ];
 
-/// `docs/APLIKACIJE.md` › FilmCraft › Rizične radnje.
+/// `docs/APPS.md` › FilmCraft › Risky actions.
 const FILMCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "metoda ne pita; komanda pita"),
-    r("file.closeProject", Discard, "uz `force: true`"),
-    r("file.closeAllProjects", Discard, "uz `force: true`"),
-    r("file.open", Discard, "zamenjuje projekat bez provere"),
-    r("file.newProject", Discard, "zamenjuje projekat bez provere"),
-    r("file.openDemoProject", Discard, "zamenjuje projekat bez provere"),
-    r("file.import", Discard, "uz `replace: true` zamenjuje projekat bez provere"),
-    r("file.revert", Discard, "sa nepraznim parametrima bez provere"),
-    r("file.newProjectFromTemplate", Discard, "uz `force: true`"),
-    r("file.save", Overwrite, "ne pita"),
-    r("file.saveAs", Overwrite, "ne pita"),
-    r("file.exportMedia", Overwrite, "nema `overwrite` i ne proverava postoji li fajl"),
-    r("file.exportFrame", Overwrite, "uz `path` prepisuje"),
-    r("file.projectManager", Overwrite, "uz `overwrite: true`"),
-    r("export.presets.save", Overwrite, "`overwrite` je podrazumevano true"),
-    r("media.makeOffline", Files, "uz `deleteFiles: true` briše medijske fajlove"),
+    r("app.quit", Quit, "the method does not ask; the command asks"),
+    r("file.closeProject", Discard, "with `force: true`"),
+    r("file.closeAllProjects", Discard, "with `force: true`"),
+    r("file.open", Discard, "replaces the project without checking"),
+    r("file.newProject", Discard, "replaces the project without checking"),
+    r("file.openDemoProject", Discard, "replaces the project without checking"),
+    r("file.import", Discard, "with `replace: true` replaces the project without checking"),
+    r("file.revert", Discard, "with non-empty parameters without checking"),
+    r("file.newProjectFromTemplate", Discard, "with `force: true`"),
+    r("file.save", Overwrite, "does not ask"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.exportMedia", Overwrite, "has no `overwrite` and does not check whether the file exists"),
+    r("file.exportFrame", Overwrite, "with `path` overwrites"),
+    r("file.projectManager", Overwrite, "with `overwrite: true`"),
+    r("export.presets.save", Overwrite, "`overwrite` is true by default"),
+    r("media.makeOffline", Files, "with `deleteFiles: true` deletes media files"),
     r("mediaCache.clean", Files, ""),
     r("file.discardRecovery", Files, ""),
     r("presets.delete", Files, ""),
@@ -423,11 +423,11 @@ const FILMCRAFT: &[Documented] = &[
     r("transcript.delete", Files, ""),
     r("prefs.reset", Profile, ""),
     r("graphics.template.install", Code, ""),
-    r("transcript.downloadModel", Code, "preuzima model"),
-    r("tts.downloadVoices", Code, "preuzima glasove"),
+    r("transcript.downloadModel", Code, "downloads a model"),
+    r("tts.downloadVoices", Code, "downloads voices"),
 ];
 
-/// The commands `docs/APLIKACIJE.md` names for `app`.
+/// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
         CraftApp::VectorCraft => VECTORCRAFT,
@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(kind(EffectCraft, "file.open"), (CommandKind::Risky, Some(Discard)), "EffectCraft drops the changed project");
         assert_eq!(kind(VectorCraft, "file.open"), (CommandKind::Modify, None), "VectorCraft opens another document");
         assert_eq!(kind(LightCraft, "library.import"), (CommandKind::Risky, Some(Files)));
-        assert_eq!(classify(LightCraft, "library.import").note, Some("uz `mode: \"move\"` briše izvorne fajlove"));
+        assert_eq!(classify(LightCraft, "library.import").note, Some("with `mode: \"move\"` deletes the source files"));
         assert_eq!(kind(DesignCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(classify(DesignCraft, "file.exportPdf").basis, DOC, "`file.export*`");
         assert_eq!(kind(DesignCraft, "help.about"), (CommandKind::Risky, Some(Outside)));
@@ -630,11 +630,11 @@ mod tests {
         }
     }
 
-    /// Each listed command is in its app's section of `docs/APLIKACIJE.md`, so the lists follow
+    /// Each listed command is in its app's section of `docs/APPS.md`, so the lists follow
     /// the document and the document stays the place to change them.
     #[test]
     fn documented_commands_are_in_the_document() {
-        let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/APLIKACIJE.md")).unwrap();
+        let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/APPS.md")).unwrap();
         for app in CraftApp::ALL {
             let heading = format!("\n## {}\n", app.display_name());
             let start = doc.find(&heading).unwrap_or_else(|| panic!("{heading:?}"));
@@ -642,7 +642,7 @@ mod tests {
             let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
             for d in documented(*app) {
                 let named = section.contains(&format!("`{}`", d.pattern)) || section.contains(&format!("`{} ", d.pattern));
-                assert!(named, "{app}: `{}` is not in its section of docs/APLIKACIJE.md", d.pattern);
+                assert!(named, "{app}: `{}` is not in its section of docs/APPS.md", d.pattern);
             }
         }
     }

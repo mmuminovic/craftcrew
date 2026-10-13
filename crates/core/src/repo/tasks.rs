@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use serde_json::Value;
 
@@ -31,7 +31,7 @@ pub struct NewTask {
     /// Where `permission` came from (explicit choice, recipe step, app default, global).
     pub permission_source: Option<String>,
     pub prompt: String,
-    /// `~/Orkestar/zadaci/<id>/`.
+    /// `~/CraftCrew/tasks/<id>/`.
     pub workdir: Option<PathBuf>,
     pub parent_task_id: Option<String>,
 }
@@ -287,7 +287,7 @@ mod tests {
             permission: PermissionMode::Dangerous,
             permission_source: Some("global".into()),
             prompt: prompt.into(),
-            workdir: Some("/tmp/Orkestar/zadaci/x".into()),
+            workdir: Some("/tmp/CraftCrew/tasks/x".into()),
             parent_task_id: None,
         }
     }
@@ -309,7 +309,7 @@ mod tests {
         let (_tmp, db) = temp_db();
         db.with(|c| {
             let before = now_ms();
-            let task = insert_task(c, &agent_task("Nacrtaj logo"))?;
+            let task = insert_task(c, &agent_task("Draw a logo"))?;
             assert_eq!(task.id.len(), ID_LEN);
             assert_eq!(task.state, TaskState::Queued);
             assert!(task.created_at >= before);
@@ -335,14 +335,14 @@ mod tests {
 
             let outcome = TaskOutcome {
                 state: TaskState::Done,
-                final_text: Some("Gotovo.".into()),
+                final_text: Some("Done.".into()),
                 error: None,
                 usage: Some(json!({"input_tokens": 10, "output_tokens": 20, "turns": 3})),
             };
             finish_task(c, &task.id, &outcome)?;
             let done = get_task(c, &task.id)?.unwrap();
             assert_eq!(done.state, TaskState::Done);
-            assert_eq!(done.final_text.as_deref(), Some("Gotovo."));
+            assert_eq!(done.final_text.as_deref(), Some("Done."));
             assert_eq!(done.usage, outcome.usage);
             assert!(done.finished_at.unwrap() >= started);
 
@@ -429,7 +429,7 @@ mod tests {
 
             let e = resolve_task_id(c, "ab").unwrap_err();
             assert!(matches!(&e, DbError::AmbiguousTaskId { matches, .. } if matches == &["abc123", "abd456"]), "{e:?}");
-            assert_eq!(e.to_string(), "„ab“ odgovara za više zadataka (abc123, abd456); upiši još znakova");
+            assert_eq!(e.to_string(), "\"ab\" matches several tasks (abc123, abd456); type more characters");
 
             assert!(matches!(resolve_task_id(c, "q"), Err(DbError::TaskNotFound(_))));
             assert!(matches!(resolve_task_id(c, "abc1234"), Err(DbError::TaskNotFound(_))));

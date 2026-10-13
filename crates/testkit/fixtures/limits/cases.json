@@ -1,5 +1,5 @@
 {
-  "_doc": "Expected results of orkestar_agents::limits::detect_limit_at for every file here, at now_ms with local_tz as the Mac's zone. resets_at_ms null: the text gives no reset time.",
+  "_doc": "Expected results of craftcrew_agents::limits::detect_limit_at for every file here, at now_ms with local_tz as the Mac's zone. resets_at_ms null: the text gives no reset time.",
   "now_ms": 1791799200000,
   "local_tz": "Europe/Belgrade",
   "cases": [

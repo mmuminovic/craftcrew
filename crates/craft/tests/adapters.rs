@@ -2,16 +2,16 @@
 //! against the fake's `engine.commands` (the app's fixture), carried out on its channel, and what
 //! the fake received and wrote.
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 
-use orkestar_craft::adapters::{Operation, Plan, adapter, check, run, support};
-use orkestar_craft::capabilities;
-use orkestar_craft::control::ControlClient;
-use orkestar_proto::CraftApp;
-use orkestar_testkit::FakeCraftConfig;
+use craftcrew_craft::adapters::{Operation, Plan, adapter, check, run, support};
+use craftcrew_craft::capabilities;
+use craftcrew_craft::control::ControlClient;
+use craftcrew_proto::CraftApp;
+use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
 use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
@@ -32,46 +32,46 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (VectorCraft, Open, "", "logo.svg", Does(&["document.open"], None)),
     (VectorCraft, Export, "svg", "logo", Does(&["document.export"], Some("logo.svg"))),
     (VectorCraft, Export, "pdf", "logo", Does(&["document.export"], Some("logo.pdf"))),
-    (VectorCraft, Export, "mp4", "logo", Unsupported("ne izvozi format „mp4“")),
-    (VectorCraft, ImportOrPlace, "", "foto.png", Does(&["file.place"], None)),
+    (VectorCraft, Export, "mp4", "logo", Unsupported("does not export the format \"mp4\"")),
+    (VectorCraft, ImportOrPlace, "", "photo.png", Does(&["file.place"], None)),
     (VectorCraft, SaveAs, "", "poster.vectorcraft", Does(&["file.saveAs"], Some("poster.vectorcraft"))),
-    (PhotoCraft, NewDoc, "", "foto", Does(&["file.new"], None)),
-    (PhotoCraft, Open, "", "foto.jpg", Does(&["app.open"], None)),
-    (PhotoCraft, Export, "png", "foto", Does(&["app.save"], Some("foto.png"))),
-    (PhotoCraft, Export, "tiff", "foto", Does(&["app.save"], Some("foto.tiff"))),
-    (PhotoCraft, ImportOrPlace, "", "logo.svg", Unsupported("automatizacija odbija")),
-    (PhotoCraft, SaveAs, "", "foto.psd", Does(&["app.save"], Some("foto.psd"))),
-    (LightCraft, NewDoc, "", "biblioteka", Does(&["app.newLibrary"], None)),
-    (LightCraft, Open, "", "biblioteka", Does(&["app.openLibrary"], None)),
-    (LightCraft, Export, "jpg", "slika", Does(&["app.export"], Some("slika.jpg"))),
-    (LightCraft, Export, "dng", "slika", Does(&["app.export"], Some("slika.dng"))),
-    (LightCraft, ImportOrPlace, "", "foto.png", Does(&["library.import"], None)),
-    (LightCraft, SaveAs, "", "x", Unsupported("nema čuvanje")),
-    (DesignCraft, NewDoc, "", "brosura", Does(&["file.new"], None)),
-    (DesignCraft, Open, "", "brosura.designcraft", Does(&["file.open"], None)),
-    (DesignCraft, Export, "pdf", "brosura", Does(&["file.exportPdf"], Some("brosura.pdf"))),
-    (DesignCraft, Export, "png", "brosura", Does(&["app.export"], Some("brosura.png"))),
+    (PhotoCraft, NewDoc, "", "photo", Does(&["file.new"], None)),
+    (PhotoCraft, Open, "", "photo.jpg", Does(&["app.open"], None)),
+    (PhotoCraft, Export, "png", "photo", Does(&["app.save"], Some("photo.png"))),
+    (PhotoCraft, Export, "tiff", "photo", Does(&["app.save"], Some("photo.tiff"))),
+    (PhotoCraft, ImportOrPlace, "", "logo.svg", Unsupported("automation refuses")),
+    (PhotoCraft, SaveAs, "", "photo.psd", Does(&["app.save"], Some("photo.psd"))),
+    (LightCraft, NewDoc, "", "library", Does(&["app.newLibrary"], None)),
+    (LightCraft, Open, "", "library", Does(&["app.openLibrary"], None)),
+    (LightCraft, Export, "jpg", "image", Does(&["app.export"], Some("image.jpg"))),
+    (LightCraft, Export, "dng", "image", Does(&["app.export"], Some("image.dng"))),
+    (LightCraft, ImportOrPlace, "", "photo.png", Does(&["library.import"], None)),
+    (LightCraft, SaveAs, "", "x", Unsupported("has no saving")),
+    (DesignCraft, NewDoc, "", "brochure", Does(&["file.new"], None)),
+    (DesignCraft, Open, "", "brochure.designcraft", Does(&["file.open"], None)),
+    (DesignCraft, Export, "pdf", "brochure", Does(&["file.exportPdf"], Some("brochure.pdf"))),
+    (DesignCraft, Export, "png", "brochure", Does(&["app.export"], Some("brochure.png"))),
     // Not among the fixture's commands: as on a version without it.
-    (DesignCraft, Export, "epub", "brosura", Unsupported("nema komandu `file.exportEpub`")),
+    (DesignCraft, Export, "epub", "brochure", Unsupported("has no command `file.exportEpub`")),
     (DesignCraft, ImportOrPlace, "", "logo.svg", Does(&["file.place"], None)),
-    (DesignCraft, SaveAs, "", "brosura.designcraft", Does(&["file.saveAs"], Some("brosura.designcraft"))),
+    (DesignCraft, SaveAs, "", "brochure.designcraft", Does(&["file.saveAs"], Some("brochure.designcraft"))),
     (EffectCraft, NewDoc, "", "intro", Does(&["file.newProject", "comp.new"], None)),
     (EffectCraft, Open, "", "intro.ecproj", Does(&["file.open"], None)),
-    (EffectCraft, Export, "png", "kadar", Does(&["comp.saveFrameAs"], Some("kadar.png"))),
+    (EffectCraft, Export, "png", "frame", Does(&["comp.saveFrameAs"], Some("frame.png"))),
     (EffectCraft, Export, "h264", "intro", Does(&["renderQueue.add", "renderQueue.render"], None)),
-    (EffectCraft, Export, "psd", "kadar", Unsupported("nema komandu `comp.saveFrameAsPsd`")),
+    (EffectCraft, Export, "psd", "frame", Unsupported("has no command `comp.saveFrameAsPsd`")),
     (EffectCraft, ImportOrPlace, "", "logo.png", Does(&["file.import"], None)),
     (EffectCraft, SaveAs, "", "intro.ecproj", Does(&["file.saveAs"], Some("intro.ecproj"))),
     (FilmCraft, NewDoc, "", "film", Does(&["file.newProject"], None)),
     (FilmCraft, Open, "", "film.fcproj", Does(&["file.open"], None)),
-    (FilmCraft, Export, "png", "kadar", Does(&["file.exportFrame"], Some("kadar.png"))),
+    (FilmCraft, Export, "png", "frame", Does(&["file.exportFrame"], Some("frame.png"))),
     (FilmCraft, Export, "h264", "film", Does(&["file.exportMedia"], Some("film.mp4"))),
     (FilmCraft, ImportOrPlace, "", "intro.mp4", Does(&["file.import"], None)),
     (FilmCraft, SaveAs, "", "film.fcproj", Does(&["file.saveAs"], Some("film.fcproj"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).
-fn ran(fake: &orkestar_testkit::FakeCraft) -> Vec<String> {
+fn ran(fake: &craftcrew_testkit::FakeCraft) -> Vec<String> {
     fake.requests()
         .unwrap()
         .iter()
@@ -116,8 +116,8 @@ fn every_app_every_action() {
             }
         }
         // Unsupported actions are said, never run.
-        let e = run(&mut client, &Plan::Unsupported("nema".into())).unwrap_err();
-        assert_eq!(e.to_string(), "nije podržano: nema");
+        let e = run(&mut client, &Plan::Unsupported("none".into())).unwrap_err();
+        assert_eq!(e.to_string(), "not supported: none");
     }
 }
 
@@ -126,7 +126,7 @@ fn a_version_without_a_command_marks_that_action_unsupported() {
     // The support table of an app follows its `engine.commands`: drop the export command and
     // only export goes.
     let app = VectorCraft;
-    let fixture: Vec<Value> = orkestar_testkit::fixture_commands(app);
+    let fixture: Vec<Value> = craftcrew_testkit::fixture_commands(app);
     let all: BTreeSet<String> = capabilities::parse(app, &Value::Array(fixture)).into_iter().map(|c| c.id).collect();
     let without: BTreeSet<String> = all.iter().filter(|id| *id != "document.export").cloned().collect();
     let full = support(app, &all);
@@ -137,6 +137,6 @@ fn a_version_without_a_command_marks_that_action_unsupported() {
     }
     // A method an app does not have is the same.
     assert!(
-        !check(FilmCraft, Plan::Calls(vec![orkestar_craft::adapters::Call::Method { name: "app.open", params: Value::Null }]), &all).is_supported()
+        !check(FilmCraft, Plan::Calls(vec![craftcrew_craft::adapters::Call::Method { name: "app.open", params: Value::Null }]), &all).is_supported()
     );
 }

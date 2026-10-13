@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, QuitHow};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, QuitHow};
 use serde_json::{Value, json};
 
 use crate::catalog::{Quit, entry};
@@ -31,11 +31,11 @@ const PORT_SEARCH: u16 = 200;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManageConfig {
     pub scan: ScanConfig,
-    /// `~/.orkestar/logs/apps`: `<app>.log`.
+    /// `~/.craftcrew/logs/apps`: `<app>.log`.
     pub logs_dir: PathBuf,
     /// Read root when none is configured (`~`).
     pub default_read_root: PathBuf,
-    /// Write root when none is configured (`~/Orkestar`).
+    /// Write root when none is configured (`~/CraftCrew`).
     pub default_write_root: PathBuf,
     /// `/usr/bin/osascript`.
     pub osascript: PathBuf,
@@ -47,37 +47,37 @@ pub struct ManageConfig {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ManageError {
-    #[error("{} nije instaliran", .0.display_name())]
+    #[error("{} is not installed", .0.display_name())]
     NotInstalled(CraftApp),
-    #[error("{} ne može da se pokrene: {problem}", .app.display_name())]
+    #[error("{} cannot be started: {problem}", .app.display_name())]
     Broken { app: CraftApp, problem: String },
     #[error(
-        "{} radi bez kontrolnog kanala (pid {pid}); `ork apps restart {app}` ga zatvara (moći ćete da sačuvate izmene) i pokreće sa kanalom",
+        "{} is running without a control channel (pid {pid}); `craftcrew apps restart {app}` closes it (you can save your changes) and starts it with the channel",
         .app.display_name()
     )]
     RunningWithoutChannel { app: CraftApp, pid: u32 },
-    #[error("{} radi (pid {pid}); ponovno pokretanje traži potvrdu", .app.display_name())]
+    #[error("{} is running (pid {pid}); a restart needs confirmation", .app.display_name())]
     NeedsConfirmation { app: CraftApp, pid: u32 },
-    #[error("nema slobodnog porta za {} od {from} do {}", .app.display_name(), .from.saturating_add(PORT_SEARCH))]
+    #[error("no free port for {} from {from} to {}", .app.display_name(), .from.saturating_add(PORT_SEARCH))]
     NoFreePort { app: CraftApp, from: u16 },
     #[error("token {path}: {message}")]
     Token { path: PathBuf, message: String },
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: std::io::Error },
-    #[error("ne mogu da pokrenem {}: {source}", .app.display_name())]
+    #[error("cannot start {}: {source}", .app.display_name())]
     Spawn { app: CraftApp, source: std::io::Error },
-    #[error("{} se ugasio odmah posle pokretanja ({status}); vidi {}", .app.display_name(), .log.display())]
+    #[error("{} quit right after starting ({status}); see {}", .app.display_name(), .log.display())]
     ExitedEarly { app: CraftApp, status: String, log: PathBuf },
-    #[error("{} je pokrenut, ali kanal na portu {port} ne odgovara ni posle {secs} s; vidi {}", .app.display_name(), .log.display())]
+    #[error("{} is started, but the channel on port {port} does not answer even after {secs} s; see {}", .app.display_name(), .log.display())]
     ChannelTimeout { app: CraftApp, port: u16, secs: u64, log: PathBuf },
     #[error(
-        "{} (pid {pid}) još radi posle {secs} s: verovatno čeka da odlučite da li da sačuva izmene. Odgovorite u aplikaciji pa pokušajte ponovo, ili dodajte --force",
+        "{} (pid {pid}) is still running after {secs} s: it is probably waiting for you to decide whether to save changes. Answer in the app and try again, or add --force",
         .app.display_name()
     )]
     StillRunning { app: CraftApp, pid: u32, secs: u64 },
-    #[error("{} nije prihvatio zahtev za zatvaranje: {message}", .app.display_name())]
+    #[error("{} did not accept the request to quit: {message}", .app.display_name())]
     Quit { app: CraftApp, message: String },
-    #[error("ne mogu da pošaljem SIGTERM aplikaciji {} (pid {pid}): {message}", .app.display_name())]
+    #[error("cannot send SIGTERM to {} (pid {pid}): {message}", .app.display_name())]
     Signal { app: CraftApp, pid: u32, message: String },
     #[error("launchctl {args}: {message}")]
     Launchctl { args: String, message: String },
@@ -108,7 +108,7 @@ pub fn assign_port(scan: &ScanConfig, app: CraftApp, must_be_free: bool) -> Resu
 // ---- token ------------------------------------------------------------------------------------
 
 /// A new token in `path`, in place of the old one. An app that runs keeps the old one until it
-/// is started again (with the file); until then Orkestar's calls are refused.
+/// is started again (with the file); until then CraftCrew's calls are refused.
 pub fn new_token(path: &Path) -> Result<String, ManageError> {
     match std::fs::remove_file(path) {
         Ok(()) => {}
@@ -127,7 +127,7 @@ pub fn ensure_token(path: &Path) -> Result<String, ManageError> {
             if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
                 Ok(token)
             } else {
-                Err(token_err("nije 64 heksadecimalna znaka".into()))
+                Err(token_err("is not 64 hexadecimal characters".into()))
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -148,7 +148,7 @@ pub fn ensure_token(path: &Path) -> Result<String, ManageError> {
 // ---- automation roots --------------------------------------------------------------------------
 
 /// Read and write root for an app that supports them: the first configured ones, else `~` and
-/// `~/Orkestar`. The apps take one of each, and VectorCraft refuses to start unless they exist.
+/// `~/CraftCrew`. The apps take one of each, and VectorCraft refuses to start unless they exist.
 fn automation_roots(cfg: &ManageConfig, app: CraftApp) -> Result<Option<(PathBuf, PathBuf)>, ManageError> {
     if !entry(app).automation_roots {
         return Ok(None);
@@ -182,7 +182,7 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
         return Err(ManageError::NotInstalled(app));
     };
     if !installed.executable.is_file() {
-        return Err(ManageError::Broken { app, problem: installed.problem.unwrap_or_else(|| "nema izvršnog fajla".into()) });
+        return Err(ManageError::Broken { app, problem: installed.problem.unwrap_or_else(|| "no executable file".into()) });
     }
     let (port, port_changed) = assign_port(&cfg.scan, app, true)?;
     let mut scan = cfg.scan.clone();
@@ -207,7 +207,7 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     let log_path = cfg.logs_dir.join(format!("{app}.log"));
     let io = |source| ManageError::Io { path: log_path.clone(), source };
     let mut log = OpenOptions::new().create(true).append(true).open(&log_path).map_err(io)?;
-    writeln!(log, "--- {} orkestar: {} {}", unix_seconds(), installed.executable.display(), args.join(" ")).map_err(io)?;
+    writeln!(log, "--- {} craftcrew: {} {}", unix_seconds(), installed.executable.display(), args.join(" ")).map_err(io)?;
     let mut command = Command::new(&installed.executable);
     command.args(&args).process_group(0).stdin(Stdio::null()).stdout(log.try_clone().map_err(io)?).stderr(log);
     // The flags decide; an inherited variable must not contradict them (PhotoCraft refuses a
@@ -266,7 +266,7 @@ pub fn stop(cfg: &ManageConfig, app: CraftApp, force: bool) -> Result<AppStopped
     let (how, wait) = if force {
         let target = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw);
         let sent = target
-            .ok_or_else(|| "neispravan pid".to_owned())
+            .ok_or_else(|| "invalid pid".to_owned())
             .and_then(|p| rustix::process::kill_process(p, rustix::process::Signal::TERM).map_err(|e| e.to_string()));
         sent.map_err(|message| ManageError::Signal { app, pid, message })?;
         (QuitHow::Signal, Duration::from_secs(10))
@@ -456,8 +456,8 @@ mod tests {
         assert_eq!(mode(path.parent().unwrap()), 0o700);
         assert_eq!(ensure_token(&path).unwrap(), token, "an existing token is kept");
         assert_ne!(ensure_token(&tmp.path().join("other.token")).unwrap(), token);
-        std::fs::write(&path, "kratak").unwrap();
-        assert!(ensure_token(&path).unwrap_err().to_string().contains("nije 64 heksadecimalna znaka"));
+        std::fs::write(&path, "short").unwrap();
+        assert!(ensure_token(&path).unwrap_err().to_string().contains("is not 64 hexadecimal characters"));
     }
 
     #[test]

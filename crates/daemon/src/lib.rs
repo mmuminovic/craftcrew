@@ -1,12 +1,12 @@
-//! `orkestar-daemon` (L4): `ork daemon`, the one background process that holds the connections
-//! to the apps, the task queue and the history. Clients (`ork`, the desktop app, `ork mcp`) talk
-//! to it over `~/.orkestar/ork.sock` (0600) with [`orkestar_ipc`].
+//! `craftcrew-daemon` (L4): `craftcrew daemon`, the one background process that holds the connections
+//! to the apps, the task queue and the history. Clients (`craftcrew`, the desktop app, `craftcrew mcp`) talk
+//! to it over `~/.craftcrew/craftcrew.sock` (0600) with [`craftcrew_ipc`].
 //!
-//! - One daemon per `~/.orkestar`: it holds an exclusive lock on `ork.lock` (with its pid) for
+//! - One daemon per `~/.craftcrew`: it holds an exclusive lock on `craftcrew.lock` (with its pid) for
 //!   as long as it runs, so a second one refuses to start and a leftover socket is known to be
 //!   stale and is removed.
 //! - Methods live in a [`Registry`]; later tasks add theirs.
-//! - The log is `~/.orkestar/logs/daemon.log` ([`init_logging`]).
+//! - The log is `~/.craftcrew/logs/daemon.log` ([`init_logging`]).
 
 mod app_calls;
 mod approvals;
@@ -29,11 +29,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use orkestar_core::db::{Db, DbError, now_ms};
-use orkestar_core::paths::{Dir, Paths, PathsError};
-use orkestar_craft::control::ControlClient;
-use orkestar_ipc::{Ctx, Handler, IpcError, Server, ServerHandle};
-use orkestar_proto::CraftApp;
+use craftcrew_core::db::{Db, DbError, now_ms};
+use craftcrew_core::paths::{Dir, Paths, PathsError};
+use craftcrew_craft::control::ControlClient;
+use craftcrew_ipc::{Ctx, Handler, IpcError, Server, ServerHandle};
+use craftcrew_proto::CraftApp;
 use rustix::fs::FlockOperation;
 use serde_json::Value;
 
@@ -53,18 +53,18 @@ pub enum DaemonError {
     Ipc(#[from] IpcError),
     #[error(transparent)]
     Db(#[from] DbError),
-    #[error("daemon već radi{}", .pid.map(|p| format!(" (pid {p})")).unwrap_or_default())]
+    #[error("daemon is already running{}", .pid.map(|p| format!(" (pid {p})")).unwrap_or_default())]
     AlreadyRunning { pid: Option<u32> },
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: std::io::Error },
 }
 
-/// `~/.orkestar/ork.lock`: held by the running daemon, holds its pid.
+/// `~/.craftcrew/craftcrew.lock`: held by the running daemon, holds its pid.
 pub fn lock_file(paths: &Paths) -> PathBuf {
-    paths.home().join("ork.lock")
+    paths.home().join("craftcrew.lock")
 }
 
-/// `~/.orkestar/logs/daemon.log`.
+/// `~/.craftcrew/logs/daemon.log`.
 pub fn log_file(paths: &Paths) -> PathBuf {
     paths.dir(Dir::Logs).join("daemon.log")
 }
@@ -109,7 +109,7 @@ fn acquire_lock(path: &Path) -> Result<File, DaemonError> {
 /// What every method can use.
 pub struct Daemon {
     pub paths: Paths,
-    /// `~/.orkestar/orkestar.db`.
+    /// `~/.craftcrew/craftcrew.db`.
     pub db: Db,
     pub started_at: i64,
     pub server: ServerHandle,
@@ -169,7 +169,7 @@ struct Service {
 impl Handler for Service {
     fn handle(&self, ctx: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
         let Some(m) = self.registry.methods.get(method) else {
-            return Err(format!("nepoznata metoda „{method}“"));
+            return Err(format!("unknown method \"{method}\""));
         };
         let result = m(&self.daemon, ctx, params);
         if let Err(e) = &result {
@@ -180,7 +180,7 @@ impl Handler for Service {
 }
 
 /// Run the daemon for `paths` with `registry` until a client asks it to stop (`shutdown`) or its
-/// socket disappears. Refuses to start while another daemon runs for the same `~/.orkestar`.
+/// socket disappears. Refuses to start while another daemon runs for the same `~/.craftcrew`.
 pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     paths.ensure_home()?;
     paths.ensure(Dir::Logs)?;
@@ -189,7 +189,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     let socket = paths.socket();
     if std::fs::symlink_metadata(&socket).is_ok() {
         // We hold the lock, so no daemon is behind it.
-        log::info!("uklanjam zastareli socket {}", socket.display());
+        log::info!("removing stale socket {}", socket.display());
         std::fs::remove_file(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?;
     }
     let server = Server::bind(&socket)?;
@@ -218,7 +218,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     recipes::recover(&daemon);
     let daemon = Arc::new(daemon);
     let scheduler = runner::spawn_scheduler(Arc::clone(&daemon));
-    log::info!("daemon pokrenut: pid {}, verzija {VERSION}, socket {}", std::process::id(), socket.display());
+    log::info!("daemon started: pid {}, version {VERSION}, socket {}", std::process::id(), socket.display());
     let served = server.run(Service { daemon: Arc::clone(&daemon), registry });
     daemon.runner.wake();
     if let Some(s) = scheduler {
@@ -229,26 +229,26 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     if std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
         let _ = std::fs::remove_file(&socket);
     }
-    log::info!("daemon zaustavljen");
+    log::info!("daemon stopped");
     Ok(())
 }
 
-/// Stop the daemon when its socket is removed or replaced (e.g. `~/.orkestar` was deleted):
+/// Stop the daemon when its socket is removed or replaced (e.g. `~/.craftcrew` was deleted):
 /// nobody can reach it any more.
 fn spawn_watchdog(socket: PathBuf, inode: u64, server: ServerHandle) {
     std::thread::spawn(move || {
         while !server.is_stopping() {
             std::thread::sleep(WATCHDOG_INTERVAL);
             if !std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
-                log::warn!("socket {} više ne postoji; daemon se gasi", socket.display());
+                log::warn!("socket {} no longer exists; daemon is shutting down", socket.display());
                 server.stop();
             }
         }
     });
 }
 
-/// Log to `~/.orkestar/logs/daemon.log`, and to stderr too when it is a terminal
-/// (`ork daemon --foreground` by hand). The level comes from `ORK_LOG` (default `info`).
+/// Log to `~/.craftcrew/logs/daemon.log`, and to stderr too when it is a terminal
+/// (`craftcrew daemon --foreground` by hand). The level comes from `ORK_LOG` (default `info`).
 pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     paths.ensure(Dir::Logs)?;
     let path = log_file(paths);

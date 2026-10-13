@@ -1,27 +1,27 @@
 //! The Recipes screen with `egui_kittest`, linked to a fake daemon: the list with what each recipe
 //! needs (the apps not installed stand out), the variables, a mode for the whole recipe and one
-//! per step („Dangerously skip permissions“ asked first), „Probaj bez pokretanja“, „Pokreni“, and
+//! per step ("Dangerously skip permissions" asked first), "Dry run", "Run", and
 //! the editor of a user's recipe with the daemon's errors by line and column.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craftcrew_ipc::{Ctx, Handler, Server};
+use craftcrew_proto::ipc::PROTOCOL_VERSION;
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
-use orkestar_ipc::{Ctx, Handler, Server};
-use orkestar_proto::ipc::PROTOCOL_VERSION;
-use orkestar_ui_egui::OrkestarApp;
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::state::{Screen, UiState};
 use serde_json::{Value, json};
 
-fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1280.0, 1000.0)).build_ui_state(
-        |ui, app: &mut OrkestarApp| {
+        |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
         },
@@ -29,7 +29,7 @@ fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
     )
 }
 
-fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
     let started = Instant::now();
     loop {
         h.step();
@@ -47,16 +47,16 @@ fn status(app: &str) -> Value {
         "running": true, "pid": 1, "control_port": 7979, "channel": "responds", "cli": null})
 }
 
-const SOURCE: &str = "name = \"Dva koraka\"\n";
+const SOURCE: &str = "name = \"Two steps\"\n";
 
 fn recipes() -> Value {
     json!([
-        {"key": "dva", "name": "Dva koraka", "description": "Logo u VectorCraft-u, pa razvijanje u LightCraft-u.", "builtin": true,
-         "origin": "ugrađen", "source": SOURCE, "apps": ["vectorcraft", "lightcraft"], "missing": ["lightcraft"],
-         "vars": [{"name": "tema", "description": "O čemu je logo"}, {"name": "format", "default": "svg"}],
+        {"key": "two", "name": "Two steps", "description": "A logo in VectorCraft, then developing in LightCraft.", "builtin": true,
+         "origin": "built-in", "source": SOURCE, "apps": ["vectorcraft", "lightcraft"], "missing": ["lightcraft"],
+         "vars": [{"name": "topic", "description": "What the logo is about"}, {"name": "format", "default": "svg"}],
          "steps": [{"id": "a", "kind": "agent", "apps": ["vectorcraft"]}, {"id": "b", "kind": "app", "apps": ["lightcraft"], "needs": ["a"]}]},
-        {"key": "moj", "name": "Moj pokvaren", "builtin": false, "origin": "/home/.orkestar/recipes/moj.toml", "source": "name = 1\n",
-         "errors": [{"message": "`name` mora biti tekst", "line": 1, "column": 8}]}
+        {"key": "mine", "name": "My broken one", "builtin": false, "origin": "/home/.craftcrew/recipes/mine.toml", "source": "name = 1\n",
+         "errors": [{"message": "`name` must be text", "line": 1, "column": 8}]}
     ])
 }
 
@@ -85,30 +85,30 @@ impl Handler for FakeDaemon {
             "tasks.list" => Ok(json!([])),
             "apps.list" => Ok(json!([status("vectorcraft")])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
-            "config.get" => Err("nema".into()),
+            "config.get" => Err("none".into()),
             "recipes.list" => Ok(recipes()),
-            "recipes.preview" => Ok(json!({"warnings": ["LightCraft nije instaliran"], "steps": [
+            "recipes.preview" => Ok(json!({"warnings": ["LightCraft is not installed"], "steps": [
                 {"id": "a", "kind": "agent", "instances": [{"apps": ["vectorcraft"], "permission": params["step_permissions"]["a"],
-                    "permission_source": "korak recepta", "agent": "claude", "text": format!("Logo: {}", params["vars"]["tema"].as_str().unwrap_or("?"))}]},
-                {"id": "b", "kind": "app", "needs": ["a"], "skipped": "LightCraft nije instaliran"}
+                    "permission_source": "recipe step", "agent": "claude", "text": format!("Logo: {}", params["vars"]["topic"].as_str().unwrap_or("?"))}]},
+                {"id": "b", "kind": "app", "needs": ["a"], "skipped": "LightCraft is not installed"}
             ]})),
-            "recipes.run" => Ok(json!({"id": "r0001", "name": "Dva koraka", "state": "running", "created_at": 0, "steps": []})),
-            "recipes.validate" => Ok(json!({"errors": [{"message": "nepoznat ključ `nme`", "line": 2, "column": 1}], "warnings": []})),
-            "recipes.save" => Ok(json!({"errors": [], "warnings": [], "saved": "/home/.orkestar/recipes/novi.toml"})),
-            other => Err(format!("nepoznata metoda „{other}“")),
+            "recipes.run" => Ok(json!({"id": "r0001", "name": "Two steps", "state": "running", "created_at": 0, "steps": []})),
+            "recipes.validate" => Ok(json!({"errors": [{"message": "unknown key `nme`", "line": 2, "column": 1}], "warnings": []})),
+            "recipes.save" => Ok(json!({"errors": [], "warnings": [], "saved": "/home/.craftcrew/recipes/new.toml"})),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
 
 /// The permission buttons showing `label`, top to bottom (the whole recipe's first, then the
 /// steps', the prompt bar's last).
-fn selects(h: &Harness<'static, OrkestarApp>, label: &str) -> Vec<egui::Rect> {
+fn selects(h: &Harness<'static, CraftCrewApp>, label: &str) -> Vec<egui::Rect> {
     let mut rects: Vec<egui::Rect> = h.query_all_by_role_and_label(Role::Button, &format!("{label}  ⏷")).map(|n| n.rect()).collect();
     rects.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
     rects
 }
 
-fn click_select(h: &mut Harness<'static, OrkestarApp>, label: &str, index: usize, choose: &str) {
+fn click_select(h: &mut Harness<'static, CraftCrewApp>, label: &str, index: usize, choose: &str) {
     let rect = selects(h, label)[index];
     let text = format!("{label}  ⏷");
     h.query_all_by_role_and_label(Role::Button, &text).find(|n| n.rect() == rect).unwrap().click();
@@ -117,14 +117,14 @@ fn click_select(h: &mut Harness<'static, OrkestarApp>, label: &str, index: usize
     h.run_steps(2);
 }
 
-fn contains(h: &Harness<'static, OrkestarApp>, text: &str) {
-    assert!(h.query_all(egui_kittest::kittest::By::new().label_contains(text)).next().is_some(), "no label with „{text}“");
+fn contains(h: &Harness<'static, CraftCrewApp>, text: &str) {
+    assert!(h.query_all(egui_kittest::kittest::By::new().label_contains(text)).next().is_some(), "no label with \"{text}\"");
 }
 
 #[test]
 fn list_choose_preview_and_run() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle = server.handle();
     let daemon = FakeDaemon::default();
@@ -132,72 +132,72 @@ fn list_choose_preview_and_run() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
     until(&mut h, "connected", |a| a.state.connection.is_connected());
     h.state_mut().state.screen = Screen::Recipes;
     until(&mut h, "list", |a| a.state.recipes.list.is_some());
 
     // The list: built-in and the user's, what they need, the apps not installed.
-    h.get_by_role_and_label(Role::RadioButton, "Dva koraka");
-    h.get_by_role_and_label(Role::RadioButton, "Moj pokvaren");
-    h.get_by_label("2 aplikacije · ugrađen");
-    h.get_by_label("treba instalirati: LightCraft");
-    h.get_by_label("LightCraft · treba instalirati");
+    h.get_by_role_and_label(Role::RadioButton, "Two steps");
+    h.get_by_role_and_label(Role::RadioButton, "My broken one");
+    h.get_by_label("2 apps · built-in");
+    h.get_by_label("not installed: LightCraft");
+    h.get_by_label("LightCraft · not installed");
     assert!(h.query_all_by_label("VectorCraft").count() >= 2, "the recipe's and the prompt bar's");
-    h.get_by_label("Logo u VectorCraft-u, pa razvijanje u LightCraft-u.");
+    h.get_by_label("A logo in VectorCraft, then developing in LightCraft.");
     // The variables: the one without a default must be given.
-    h.get_by_label("tema *");
+    h.get_by_label("topic *");
     h.get_by_label("format");
-    h.get_by_role_and_label(Role::Button, "Pokreni").click();
+    h.get_by_role_and_label(Role::Button, "Run").click();
     h.run_steps(2);
-    h.get_by_label("Popuni promenljivu „tema“.");
+    h.get_by_label("Fill in the variable \"topic\".");
     assert_eq!(daemon.count("recipes.run"), 0);
-    h.state_mut().state.recipes.vars.insert("tema".into(), "Sarajevo Jazz".into());
+    h.state_mut().state.recipes.vars.insert("topic".into(), "Sarajevo Jazz".into());
 
     // The whole recipe in read-only mode: every step follows; then step b dangerous on its own.
-    assert_eq!(selects(&h, "Standardno").len(), 4, "the whole recipe, two steps, the prompt bar");
-    click_select(&mut h, "Standardno", 0, "Samo čitanje");
-    assert_eq!(selects(&h, "Samo čitanje").len(), 3);
-    h.get_by_role_and_label(Role::Button, "Probaj bez pokretanja").click();
+    assert_eq!(selects(&h, "Standard").len(), 4, "the whole recipe, two steps, the prompt bar");
+    click_select(&mut h, "Standard", 0, "Read only");
+    assert_eq!(selects(&h, "Read only").len(), 3);
+    h.get_by_role_and_label(Role::Button, "Dry run").click();
     until(&mut h, "preview", |a| a.state.recipes.preview.is_some());
     assert_eq!(
         daemon.last("recipes.preview").unwrap(),
-        json!({"source": SOURCE, "path": "ugrađen: dva.toml", "vars": {"tema": "Sarajevo Jazz"}, "step_permissions": {"a": "read", "b": "read"}})
+        json!({"source": SOURCE, "path": "built-in: two.toml", "vars": {"topic": "Sarajevo Jazz"}, "step_permissions": {"a": "read", "b": "read"}})
     );
-    h.get_by_label("Probno pokretanje (ništa se ne pokreće)".to_uppercase().as_str());
+    h.get_by_label("Dry run (nothing runs)".to_uppercase().as_str());
     h.get_by_label("1. a · agent");
-    h.get_by_label("2. b · komanda (posle: a)");
-    h.get_by_label("preskače se: LightCraft nije instaliran");
+    h.get_by_label("2. b · command (after: a)");
+    h.get_by_label("skipped: LightCraft is not installed");
     h.get_by_label("VectorCraft · Claude");
-    h.get_by_label("Samo čitanje (korak recepta)");
+    h.get_by_label("Read only (recipe step)");
     h.get_by_label("Logo: Sarajevo Jazz");
     assert_eq!(daemon.count("recipes.run"), 0, "a dry run runs nothing");
 
-    click_select(&mut h, "Samo čitanje", 2, "Dangerously skip permissions");
+    click_select(&mut h, "Read only", 2, "Dangerously skip permissions");
     assert_eq!(selects(&h, "Dangerously skip permissions").len(), 1, "only step b");
-    contains(&h, "Claude dobija --dangerously-skip-permissions");
-    h.get_by_role_and_label(Role::Button, "Pokreni").click();
+    contains(&h, "Claude gets --dangerously-skip-permissions");
+    h.get_by_role_and_label(Role::Button, "Run").click();
     h.run_steps(2);
-    h.get_by_label("Pokrenuti bez ikakvih pitanja?");
+    h.get_by_label("Run without asking anything?");
     assert_eq!(daemon.count("recipes.run"), 0, "not yet");
-    h.get_by_role_and_label(Role::Button, "Pokreni bez pitanja").click();
+    h.get_by_role_and_label(Role::Button, "Run without asking").click();
     until(&mut h, "run", |a| a.state.recipes.started.is_some());
     assert_eq!(
         daemon.last("recipes.run").unwrap(),
-        json!({"source": SOURCE, "path": "ugrađen: dva.toml", "vars": {"tema": "Sarajevo Jazz"}, "step_permissions": {"a": "read", "b": "dangerous"}})
+        json!({"source": SOURCE, "path": "built-in: two.toml", "vars": {"topic": "Sarajevo Jazz"}, "step_permissions": {"a": "read", "b": "dangerous"}})
     );
     // Watched as it goes.
     assert_eq!(h.state().state.recipes.run.as_ref().unwrap().id(), "r0001");
-    h.get_by_label("Dva koraka");
+    h.get_by_label("Two steps");
     h.get_by_label("r0001");
-    h.get_by_label("radi");
+    h.get_by_label("running");
     handle.stop();
 }
 
 #[test]
 fn the_editor_shows_errors_and_saves() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle = server.handle();
     let daemon = FakeDaemon::default();
@@ -205,41 +205,41 @@ fn the_editor_shows_errors_and_saves() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
     until(&mut h, "connected", |a| a.state.connection.is_connected());
     h.state_mut().state.screen = Screen::Recipes;
     until(&mut h, "list", |a| a.state.recipes.list.is_some());
 
     // A user's recipe with an error: where it is; it cannot run.
-    h.get_by_role_and_label(Role::RadioButton, "Moj pokvaren").click();
+    h.get_by_role_and_label(Role::RadioButton, "My broken one").click();
     h.run_steps(2);
-    h.get_by_label("neispravan");
-    h.get_by_label("red 1, kolona 8: `name` mora biti tekst");
-    assert!(h.query_by_role_and_label(Role::Button, "Pokreni").is_none());
-    h.get_by_role_and_label(Role::Button, "Uredi").click();
+    h.get_by_label("not valid");
+    h.get_by_label("line 1, column 8: `name` must be text");
+    assert!(h.query_by_role_and_label(Role::Button, "Run").is_none());
+    h.get_by_role_and_label(Role::Button, "Edit").click();
     h.run_steps(2);
-    assert_eq!(h.state().state.recipes.editor.as_ref().unwrap().key, "moj");
+    assert_eq!(h.state().state.recipes.editor.as_ref().unwrap().key, "mine");
     assert_eq!(h.state().state.recipes.editor.as_ref().unwrap().source, "name = 1\n");
-    h.get_by_role_and_label(Role::Button, "Zatvori").click();
+    h.get_by_role_and_label(Role::Button, "Close").click();
     h.run_steps(2);
     assert!(h.state().state.recipes.editor.is_none());
 
     // A new one: the template, checked by the daemon, its errors by line and column, then saved.
-    h.get_by_role_and_label(Role::Button, "Novi recept").click();
+    h.get_by_role_and_label(Role::Button, "New recipe").click();
     h.run_steps(2);
-    assert_eq!(h.state().state.recipes.editor.as_ref().unwrap().source, orkestar_ui_egui::recipes_screen::NEW_RECIPE);
-    h.state_mut().state.recipes.editor.as_mut().unwrap().key = "novi".into();
-    h.get_by_role_and_label(Role::Button, "Proveri").click();
+    assert_eq!(h.state().state.recipes.editor.as_ref().unwrap().source, craftcrew_ui_egui::recipes_screen::NEW_RECIPE);
+    h.state_mut().state.recipes.editor.as_mut().unwrap().key = "new".into();
+    h.get_by_role_and_label(Role::Button, "Check").click();
     until(&mut h, "checked", |a| a.state.recipes.editor.as_ref().is_some_and(|e| e.check.is_some()));
-    assert_eq!(daemon.last("recipes.validate").unwrap(), json!({"source": orkestar_ui_egui::recipes_screen::NEW_RECIPE}));
-    h.get_by_label("red 2, kolona 1: nepoznat ključ `nme`");
+    assert_eq!(daemon.last("recipes.validate").unwrap(), json!({"source": craftcrew_ui_egui::recipes_screen::NEW_RECIPE}));
+    h.get_by_label("line 2, column 1: unknown key `nme`");
     let lists = daemon.count("recipes.list");
-    h.get_by_role_and_label(Role::Button, "Sačuvaj").click();
+    h.get_by_role_and_label(Role::Button, "Save").click();
     until(&mut h, "saved", |a| a.state.recipes.editor.as_ref().is_some_and(|e| e.check.as_ref().is_some_and(|c| c.saved.is_some())));
-    assert_eq!(daemon.last("recipes.save").unwrap(), json!({"key": "novi", "source": orkestar_ui_egui::recipes_screen::NEW_RECIPE}));
-    h.get_by_label("Sačuvano: /home/.orkestar/recipes/novi.toml");
+    assert_eq!(daemon.last("recipes.save").unwrap(), json!({"key": "new", "source": craftcrew_ui_egui::recipes_screen::NEW_RECIPE}));
+    h.get_by_label("Saved: /home/.craftcrew/recipes/new.toml");
     // The list is asked for again, with the saved one chosen.
     until(&mut h, "list again", |_| daemon.count("recipes.list") > lists);
-    assert_eq!(h.state().state.recipes.selected.as_deref(), Some("novi"));
+    assert_eq!(h.state().state.recipes.selected.as_deref(), Some("new"));
     handle.stop();
 }

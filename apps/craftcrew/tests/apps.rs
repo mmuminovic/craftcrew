@@ -1,0 +1,195 @@
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
+use std::process::{Command, Stdio};
+
+use common::sandbox_with_apps;
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AppState, Push};
+use craftcrew_testkit::make_fake_app_bundle;
+use serde_json::Value;
+
+#[test]
+fn craftcrew_apps_lists_all_six() {
+    let (s, apps, ports) = sandbox_with_apps();
+    let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let pc = make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let cli = s.home().join("bin/photocraft/0.7.0");
+    std::fs::create_dir_all(&cli).unwrap();
+    std::fs::write(cli.join("photocraft-cli"), "").unwrap();
+
+    // The test (not `craftcrew apps`) starts VectorCraft with its channel on the configured port.
+    let mut running =
+        Command::new(vc.join("Contents/MacOS/VectorCraft")).args(["--control", &ports[0].to_string()]).stderr(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(running.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.contains("listening"), "{line}");
+
+    let out = s.ok(&["apps"]);
+    running.kill().unwrap();
+    running.wait().unwrap();
+    let expected = format!(
+        "VectorCraft  0.9.0  {vc}\n\
+         {i}running: yes (pid {pid}) · channel {p0}: answers · vectorcraft-cli: not installed\n\
+         PhotoCraft   0.7.0  {pc}\n\
+         {i}running: no · channel {p1}: no answer · photocraft-cli: 0.7.0\n\
+         LightCraft   not installed\n\
+         DesignCraft  not installed\n\
+         EffectCraft  not installed\n\
+         FilmCraft    not installed\n",
+        vc = vc.display(),
+        pc = pc.display(),
+        pid = running.id(),
+        p0 = ports[0],
+        p1 = ports[1],
+        i = " ".repeat(13),
+    );
+    assert_eq!(out, expected);
+}
+
+#[test]
+fn craftcrew_apps_json() {
+    let (s, apps, ports) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::EffectCraft, "0.8.0").unwrap();
+    let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+    assert_eq!(all.len(), 6);
+    let ec = all.iter().find(|a| a["app"] == "effectcraft").unwrap();
+    assert_eq!(ec["installed"], true);
+    assert_eq!(ec["version"], "0.8.0");
+    assert_eq!(ec["control_port"], ports[4]);
+    assert_eq!(ec["channel"], "no_answer");
+    assert_eq!(all.iter().filter(|a| a["installed"] == true).count(), 1);
+}
+
+#[test]
+fn an_app_outside_app_dirs_is_added_by_hand() {
+    let (s, _apps, _) = sandbox_with_apps();
+    let elsewhere = s.tmp.path().join("Volumes/Tools");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let lc = make_fake_app_bundle(&elsewhere, CraftApp::LightCraft, "0.6.0").unwrap();
+    assert!(s.ok(&["apps"]).contains("LightCraft   not installed\n"));
+    s.ok(&["config", "set", "apps.lightcraft.path", lc.to_str().unwrap()]);
+    assert!(s.ok(&["apps"]).contains(&format!("LightCraft   0.6.0  {}\n", lc.display())));
+}
+
+#[test]
+fn start_status_and_stop_through_the_daemon() {
+    let (s, apps, ports) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    assert_eq!(s.ok(&["apps", "status", "vectorcraft"]).lines().next().unwrap(), "VectorCraft: not running");
+    // A subscribed client (the desktop app) hears each change.
+    let client = craftcrew_ipc::Client::connect(&s.socket()).unwrap();
+    let pushes = client.subscribe().unwrap();
+    let next_app = || loop {
+        match pushes.recv_timeout(std::time::Duration::from_secs(10)).unwrap() {
+            Push::App(status) => return status,
+            _ => continue,
+        }
+    };
+
+    let out = s.ok(&["apps", "start", "vectorcraft"]);
+    let pushed = next_app();
+    assert_eq!((pushed.app, pushed.state), (CraftApp::VectorCraft, AppState::RunningWithChannel));
+    let pid: u32 = out.trim_end().rsplit("(pid ").next().unwrap().trim_end_matches(')').parse().unwrap();
+    assert_eq!(out, format!("VectorCraft started with the channel on port {} (pid {pid})\n", ports[0]));
+    let status = s.ok(&["apps", "status", "vectorcraft"]);
+    assert!(status.starts_with("VectorCraft: running with the channel\n"), "{status}");
+    assert!(status.contains(&format!("  channel:  {} (answers)\n", ports[0])), "{status}");
+    let json: Value = serde_json::from_str(&s.ok(&["apps", "status", "vectorcraft", "--json"])).unwrap();
+    assert_eq!((json["state"].as_str(), json["pid"].as_u64()), (Some("running_with_channel"), Some(u64::from(pid))));
+    assert!(s.home().join("logs/apps/vectorcraft.log").is_file());
+
+    assert_eq!(
+        s.ok(&["apps", "start", "vectorcraft"]),
+        format!("VectorCraft is already running with the channel on port {} (pid {pid}); CraftCrew uses it\n", ports[0])
+    );
+    assert_eq!(s.ok(&["apps", "stop", "vectorcraft"]), "VectorCraft quit (through the control channel)\n");
+    assert_eq!(next_app().state, AppState::RunningWithChannel, "the second start");
+    assert_eq!(next_app().state, AppState::NotRunning);
+    assert_eq!(s.ok(&["apps", "stop", "vectorcraft"]), "VectorCraft is not running\n");
+    let out = s.craftcrew(&["apps", "start", "lightcraft"]);
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "error: LightCraft is not installed\n");
+    let out = s.craftcrew(&["apps", "start", "gimp"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown value \"gimp\" for app; allowed values: vectorcraft"));
+}
+
+#[test]
+fn photocraft_token_and_unique_ports() {
+    let (s, apps, ports) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    make_fake_app_bundle(&apps, CraftApp::DesignCraft, "0.6.0").unwrap();
+    s.ok(&["apps", "start", "photocraft"]);
+    let token = s.home().join("tokens/photocraft.token");
+    assert_eq!(std::fs::metadata(&token).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(s.ok(&["apps", "status", "photocraft"]).contains("(answers)"));
+
+    // DesignCraft configured on PhotoCraft's port: it gets another one, written to config.
+    s.ok(&["config", "set", "apps.designcraft.control_port", &ports[1].to_string()]);
+    let out = s.ok(&["apps", "start", "designcraft"]);
+    assert!(out.starts_with("DesignCraft gets port "), "{out}");
+    let dc_port: u16 = s.ok(&["config", "get", "apps.designcraft.control_port"]).trim().parse().unwrap();
+    assert_ne!(dc_port, ports[1]);
+    assert!(out.contains(&format!("started with the channel on port {dc_port}")), "{out}");
+    s.ok(&["apps", "stop", "photocraft"]);
+    assert!(s.osascript_log().contains("PhotoCraft.app\" to quit"), "PhotoCraft quits through macOS: {}", s.osascript_log());
+}
+
+#[test]
+fn restart_needs_a_confirmation() {
+    let (s, apps, _) = sandbox_with_apps();
+    let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // Opened from the Dock: no channel. (A Dock app is not our child; this one is reaped in the
+    // background so it does not linger as a zombie once quit.)
+    let mut child = Command::new(vc.join("Contents/MacOS/VectorCraft")).stderr(Stdio::null()).spawn().unwrap();
+    let dock = std::thread::spawn(move || child.wait().unwrap());
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let status = s.ok(&["apps", "status", "vectorcraft"]);
+    assert!(
+        status.starts_with("VectorCraft: running without the control channel (`craftcrew apps restart vectorcraft` starts it with the channel)"),
+        "{status}"
+    );
+    let out = s.craftcrew(&["apps", "start", "vectorcraft"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("is running without a control channel (pid "), "{out:?}");
+
+    // Not a terminal and no --yes: nothing happens.
+    let out = s.craftcrew(&["apps", "restart", "vectorcraft"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("confirmation needed: run it in a terminal or add --yes"), "{out:?}");
+    assert!(!dock.is_finished(), "still running");
+    assert!(s.osascript_log().is_empty());
+
+    let out = s.craftcrew(&["apps", "restart", "vectorcraft", "--yes"]);
+    let daemon_log = std::fs::read_to_string(s.home().join("logs/daemon.log")).unwrap_or_default();
+    let osascript = s.osascript_log();
+    assert!(out.status.success(), "{out:?}\nosascript:\n{osascript}\ndaemon:\n{daemon_log}");
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("VectorCraft restarted with the channel"), "{out:?}");
+    assert!(dock.join().unwrap().code().is_none(), "the old one was quit (here: by the stand-in osascript)");
+    assert!(s.osascript_log().contains("VectorCraft.app\" to quit"));
+}
+
+#[test]
+fn always_on_through_launchctl_and_again_at_daemon_start() {
+    let (s, apps, ports) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let out = s.ok(&["apps", "always-on", "vectorcraft"]);
+    assert!(out.contains(&format!("(port {})", ports[0])), "{out}");
+    assert!(out.contains(&format!("launchctl setenv VECTORCRAFT_CONTROL_PORT {}", ports[0])), "{out}");
+    let first = s.launchctl_log();
+    assert!(first.starts_with(&format!("setenv VECTORCRAFT_CONTROL_PORT {}\nsetenv VECTORCRAFT_AUTOMATION_READ_ROOT ", ports[0])), "{first}");
+    assert_eq!(s.ok(&["config", "get", "apps.vectorcraft.always_on"]), "true\n");
+
+    // A new daemon (after a restart of the Mac) sets the variables again.
+    s.ok(&["daemon", "--stop"]);
+    s.ok(&["apps", "status", "vectorcraft"]);
+    assert_eq!(s.launchctl_log().matches("setenv VECTORCRAFT_CONTROL_PORT").count(), 2);
+
+    s.ok(&["apps", "always-on", "vectorcraft", "--off"]);
+    assert!(
+        s.launchctl_log()
+            .ends_with("unsetenv VECTORCRAFT_CONTROL_PORT\nunsetenv VECTORCRAFT_AUTOMATION_READ_ROOT\nunsetenv VECTORCRAFT_AUTOMATION_WRITE_ROOT\n")
+    );
+    assert!(s.config().contains("always_on = false"), "{}", s.config());
+}

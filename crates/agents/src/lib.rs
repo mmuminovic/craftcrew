@@ -1,7 +1,7 @@
-//! `orkestar-agents`: Orkestar's side of the agent CLIs, `claude` and `codex`.
+//! `craftcrew-agents`: CraftCrew's side of the agent CLIs, `claude` and `codex`.
 //!
-//! Orkestar runs agents only through the user's monthly subscription (docs/ARHITEKTURA.md ›
-//! Tvrda pravila, rule 2). Both CLIs silently switch to paid API billing when they find an API
+//! CraftCrew runs agents only through the user's monthly subscription (docs/ARCHITECTURE.md ›
+//! hard rules, rule 2). Both CLIs silently switch to paid API billing when they find an API
 //! key in their environment, so:
 //!
 //! - [`env::build_agent_env`] builds an agent's environment without any variable that would

@@ -1,5 +1,5 @@
 //! The permission policy for the apps: may an agent's call to an app go through, must the user
-//! approve it, or is it refused? (docs/ARHITEKTURA.md › Režimi dozvola)
+//! approve it, or is it refused? (docs/ARCHITECTURE.md › permission modes)
 //!
 //! | Mode | Reading | Changing | Risky | Unknown command |
 //! |---|---|---|---|---|
@@ -11,14 +11,14 @@
 //! A call is a control-channel method (`ui.inspect`, `app.quit`, …) or a command
 //! (`engine.execute` / `ui.menu.invoke` with `command`). Its classification comes from the
 //! app's command list (`capabilities`); without one it is classified by its name
-//! (`orkestar_craft::capabilities::classify`). That classification ignores parameters, so here:
+//! (`craftcrew_craft::capabilities::classify`). That classification ignores parameters, so here:
 //!
-//! 1. **Parameter conditions** from `docs/APLIKACIJE.md`: a command risky only with a parameter
+//! 1. **Parameter conditions** from `docs/APPS.md`: a command risky only with a parameter
 //!    (`file.revert {confirmed: true}`, `file.closeProject {force: true}`, …) is not risky
 //!    without it, and a harmless-looking call is risky with one (`ui.dialog.set {field:
 //!    "discard", value: true}`).
 //! 2. **Paths**: a call that writes a file is risky (overwrite) when it writes over an existing
-//!    file outside `~/Orkestar`. Writing inside `~/Orkestar`, or a new file anywhere, is a change.
+//!    file outside `~/CraftCrew`. Writing inside `~/CraftCrew`, or a new file anywhere, is a change.
 //!    A write whose target cannot be checked (no path, a relative one, `$1.path`) stays as
 //!    classified.
 //! 3. **Batches** (`command.batch {commands: [{command, params}]}` and `steps: [{id, params}]`):
@@ -29,9 +29,9 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use orkestar_craft::capabilities::classify;
-use orkestar_proto::ipc::CommandInfo;
-use orkestar_proto::{CommandKind, CraftApp, PermissionMode, Risk};
+use craftcrew_craft::capabilities::classify;
+use craftcrew_proto::ipc::CommandInfo;
+use craftcrew_proto::{CommandKind, CraftApp, PermissionMode, Risk};
 use serde_json::Value;
 
 use crate::config::Config;
@@ -95,7 +95,7 @@ pub struct Classification {
     pub kind: CommandKind,
     /// Set for `Risky`.
     pub risk: Option<Risk>,
-    /// When or why, in Serbian.
+    /// When or why.
     pub note: Option<String>,
 }
 
@@ -105,8 +105,8 @@ impl From<&CommandInfo> for Classification {
     }
 }
 
-impl From<orkestar_craft::capabilities::Class> for Classification {
-    fn from(c: orkestar_craft::capabilities::Class) -> Self {
+impl From<craftcrew_craft::capabilities::Class> for Classification {
+    fn from(c: craftcrew_craft::capabilities::Class) -> Self {
         Self { kind: c.kind, risk: c.risk, note: c.note.map(str::to_owned) }
     }
 }
@@ -117,7 +117,7 @@ pub fn effective_mode(task: Option<PermissionMode>, app: CraftApp, config: &Conf
     crate::permissions::resolve_permission(task, None, &[app], config).0
 }
 
-/// The policy for one workspace (`~/Orkestar`, absolute).
+/// The policy for one workspace (`~/CraftCrew`, absolute).
 #[derive(Debug, Clone)]
 pub struct Policy {
     workspace: PathBuf,
@@ -141,7 +141,7 @@ impl Policy {
             None if mode == PermissionMode::Read && call.command().is_some() => {
                 return Decision::Deny {
                     reason: format!(
-                        "{name}: komanda `{id}` nije u spisku komandi ove verzije, a režim Samo čitanje dozvoljava samo poznate komande za čitanje"
+                        "{name}: the command `{id}` is not in this version's command list, and the Read only mode allows only known read commands"
                     ),
                 };
             }
@@ -160,12 +160,12 @@ impl Policy {
     /// Writing over the existing file `path` on purpose (a transfer given a file name that is
     /// taken): risky wherever the file is, even inside the workspace.
     pub fn overwrite(&self, mode: PermissionMode, app: CraftApp, path: &Path) -> Decision {
-        let reason = format!("{}: snimanje preko postojećeg fajla {}", app.display_name(), path.display());
+        let reason = format!("{}: saving over the existing file {}", app.display_name(), path.display());
         match mode {
             PermissionMode::Dangerous => Decision::Allow,
             PermissionMode::Standard => Decision::NeedsApproval { reason, risk: Some(Risk::Overwrite) },
-            PermissionMode::Auto => Decision::Deny { reason: format!("{reason} — u režimu Automatski rizične radnje se odbijaju bez pitanja") },
-            PermissionMode::Read => Decision::Deny { reason: format!("{reason} — režim Samo čitanje dozvoljava samo čitanje") },
+            PermissionMode::Auto => Decision::Deny { reason: format!("{reason} — in Auto mode risky actions are denied without asking") },
+            PermissionMode::Read => Decision::Deny { reason: format!("{reason} — the Read only mode allows only reading") },
         }
     }
 
@@ -175,14 +175,14 @@ impl Policy {
         match (mode, class.kind) {
             (PermissionMode::Dangerous, _) | (_, CommandKind::Read) => Decision::Allow,
             (PermissionMode::Read, kind) => {
-                Decision::Deny { reason: format!("{name}: `{id}` je {}, a režim Samo čitanje dozvoljava samo čitanje", kind.label()) }
+                Decision::Deny { reason: format!("{name}: `{id}` is a {} command, and the Read only mode allows only reading", kind.label()) }
             }
             (PermissionMode::Standard | PermissionMode::Auto, CommandKind::Modify) => Decision::Allow,
             (PermissionMode::Standard, CommandKind::Risky) => {
                 Decision::NeedsApproval { reason: risky_reason(name, id, &class, why.as_deref()), risk: class.risk }
             }
             (PermissionMode::Auto, CommandKind::Risky) => Decision::Deny {
-                reason: format!("{} — u režimu Automatski rizične radnje se odbijaju bez pitanja", risky_reason(name, id, &class, why.as_deref())),
+                reason: format!("{} — in Auto mode risky actions are denied without asking", risky_reason(name, id, &class, why.as_deref())),
             },
         }
     }
@@ -190,7 +190,7 @@ impl Policy {
     /// The classification after the parameter conditions and the path check, with why it
     /// changed.
     fn with_params(&self, app: CraftApp, id: &str, params: &Value, mut class: Classification) -> (Classification, Option<String>) {
-        // What the call is when it turns out harmless (a snapshot into ~/Orkestar still reads).
+        // What the call is when it turns out harmless (a snapshot into ~/CraftCrew still reads).
         let mut harmless = CommandKind::Modify;
         if let Some(rule) = PARAM_RULES.iter().find(|r| r.app.is_none_or(|a| a == app) && r.command == id) {
             if let Effect::OnlyRiskyWhen(otherwise) = rule.effect {
@@ -214,7 +214,7 @@ impl Policy {
                 Write::Safe => {}
                 Write::Unverifiable => unverifiable = true,
                 Write::OverExisting(path) => {
-                    let why = format!("{} već postoji van {}", path.display(), self.workspace.display());
+                    let why = format!("{} already exists outside {}", path.display(), self.workspace.display());
                     return (risky(Risk::Overwrite, ""), Some(why));
                 }
             }
@@ -253,7 +253,7 @@ fn risky(risk: Risk, note: &'static str) -> Classification {
 }
 
 fn risky_reason(name: &str, id: &str, class: &Classification, why: Option<&str>) -> String {
-    let what = class.risk.map_or("rizična radnja", Risk::label);
+    let what = class.risk.map_or("is a risky action", Risk::label);
     match why.or(class.note.as_deref()) {
         Some(detail) => format!("{name}: `{id}` {what} ({detail})"),
         None => format!("{name}: `{id}` {what}"),
@@ -287,7 +287,7 @@ fn has(params: &Value, key: &str) -> bool {
     params.get(key).is_some_and(|v| !v.is_null())
 }
 
-/// Conditions from `docs/APLIKACIJE.md` › Rizične radnje ("uz `force: true`", …).
+/// Conditions from `docs/APPS.md` › risky actions ("with `force: true`", …).
 const PARAM_RULES: &[ParamRule] = {
     use CommandKind::{Modify, Read};
     use CraftApp::{FilmCraft, LightCraft, PhotoCraft, VectorCraft};
@@ -298,7 +298,7 @@ const PARAM_RULES: &[ParamRule] = {
             command: "ui.dialog.set",
             risky_when: |p| p.get("field").and_then(Value::as_str) == Some("discard") && flag(p, "value"),
             effect: RiskyWhen(Risk::Discard),
-            note: "dijalog će odbaciti nesačuvane izmene",
+            note: "the dialog will drop unsaved changes",
         },
         ParamRule { app: Some(VectorCraft), command: "file.revert", risky_when: |p| flag(p, "confirmed"), effect: OnlyRiskyWhen(Modify), note: "" },
         ParamRule {
@@ -306,7 +306,7 @@ const PARAM_RULES: &[ParamRule] = {
             command: "ui.clickWidget",
             risky_when: |p| matches!(p.get("id").and_then(Value::as_str), Some("button:quitAnyway" | "button:libraryTemporary")),
             effect: RiskyWhen(Risk::Discard),
-            note: "dugme gubi neupisane izmene",
+            note: "the button loses unwritten changes",
         },
         ParamRule {
             app: Some(LightCraft),
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(normalize(Path::new("/../a")), PathBuf::from("/a"));
         let tmp = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(tmp.path()).unwrap();
-        assert_eq!(resolve(&tmp.path().join("nema/x.png")), real.join("nema/x.png"));
+        assert_eq!(resolve(&tmp.path().join("missing/x.png")), real.join("missing/x.png"));
     }
 
     #[test]
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn overwriting_on_purpose_is_risky_even_in_the_workspace() {
         let policy = Policy::new("/w");
-        let path = Path::new("/w/razmena/logo.png");
+        let path = Path::new("/w/exchange/logo.png");
         let app = CraftApp::PhotoCraft;
         assert_eq!(policy.overwrite(PermissionMode::Dangerous, app, path), Decision::Allow);
         assert!(matches!(policy.overwrite(PermissionMode::Standard, app, path), Decision::NeedsApproval { risk: Some(Risk::Overwrite), .. }));

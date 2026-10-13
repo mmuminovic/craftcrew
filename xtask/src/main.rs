@@ -12,21 +12,21 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "\
-upotreba: cargo xtask <komanda>
+usage: cargo xtask <command>
 
-komande:
-  ci       fmt --check, clippy -D warnings, testovi, layers, no-api (staje na prvoj grešci)
-  layers   proveri slojeve: egui/eframe samo u orkestar-ui-egui i orkestar, a
-           orkestar-ui-egui samo uz orkestar-proto i orkestar-ipc (docs/ARHITEKTURA.md)
-  smoke    ceo lanac sa pravim VectorCraft-om, PhotoCraft-om, Claude-om i Codex-om (troši malo
-           pretplate; ručno, nije deo ci) → rezultat u docs/SMOKE.md
+commands:
+  ci       fmt --check, clippy -D warnings, tests, layers, no-api (stops at the first error)
+  layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew, and
+           craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
+  smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
+           of the subscription; by hand, not part of ci) → result in docs/SMOKE.md
   record-fixtures
-           snimi šta pravi claude i codex ispisuju na jedan read-only prompt (troši malo
-           pretplate; ručno, nije deo ci) → crates/testkit/fixtures/real/
+           record what the real claude and codex print for one read-only prompt (spends a little
+           of the subscription; by hand, not part of ci) → crates/testkit/fixtures/real/
   recipe-schema
-           napiši recipes/schema.json (JSON Schema recepata, za dopunjavanje u editoru)
-  no-api   samo pretplata: nijedan paket sa `anthropic`/`openai` u imenu, nijedan API host
-           u kodu, claude/codex se pokreću samo kroz spawn_agent_process
+           write recipes/schema.json (JSON Schema of recipes, for completion in the editor)
+  no-api   subscription only: no package with `anthropic`/`openai` in its name, no API host
+           in the code, claude/codex start only through spawn_agent_process
 ";
 
 /// `cargo xtask ci` steps run before `layers` and `no-api`.
@@ -46,29 +46,29 @@ fn main() -> ExitCode {
             print!("{USAGE}");
             Ok(())
         }
-        Some(other) => Err(format!("nepoznata komanda `{other}`\n\n{USAGE}")),
+        Some(other) => Err(format!("unknown command `{other}`\n\n{USAGE}")),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("greška: {e}");
+            eprintln!("error: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// `recipes/schema.json` from the recipe structures (a test of `orkestar-recipes` fails while it
+/// `recipes/schema.json` from the recipe structures (a test of `craftcrew-recipes` fails while it
 /// is out of date).
 fn cmd_recipe_schema(root: &Path) -> Result<(), String> {
     let path = root.join("recipes/schema.json");
-    std::fs::write(&path, orkestar_recipes::schema_json()).map_err(|e| format!("{}: {e}", path.display()))?;
-    println!("napisano: {}", path.display());
+    std::fs::write(&path, craftcrew_recipes::schema_json()).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("written: {}", path.display());
     Ok(())
 }
 
 /// Workspace root (parent of the xtask crate).
 fn root() -> Result<PathBuf, String> {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).ok_or_else(|| "xtask nema nadređeni folder".to_owned())
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).ok_or_else(|| "xtask has no parent folder".to_owned())
 }
 
 fn cargo() -> Result<Command, String> {
@@ -79,8 +79,8 @@ fn cargo() -> Result<Command, String> {
 
 fn run(mut cmd: Command, what: &str) -> Result<(), String> {
     eprintln!("$ {what}");
-    let status = cmd.status().map_err(|e| format!("{what}: ne mogu da pokrenem: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("{what}: završeno sa {status}")) }
+    let status = cmd.status().map_err(|e| format!("{what}: cannot start: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("{what}: exited with {status}")) }
 }
 
 fn cmd_ci() -> Result<(), String> {
@@ -93,7 +93,7 @@ fn cmd_ci() -> Result<(), String> {
     cmd_layers()?;
     eprintln!("$ cargo xtask no-api");
     cmd_no_api()?;
-    eprintln!("\nci: sve provere su prošle");
+    eprintln!("\nci: all checks passed");
     Ok(())
 }
 
@@ -101,15 +101,15 @@ fn cmd_ci() -> Result<(), String> {
 fn metadata() -> Result<serde_json::Value, String> {
     let out = cargo()?.args(["metadata", "--format-version", "1"]).output().map_err(|e| format!("cargo metadata: {e}"))?;
     if !out.status.success() {
-        return Err(format!("cargo metadata nije uspeo:\n{}", String::from_utf8_lossy(&out.stderr)));
+        return Err(format!("cargo metadata failed:\n{}", String::from_utf8_lossy(&out.stderr)));
     }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: neispravan JSON: {e}"))
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: invalid JSON: {e}"))
 }
 
 fn cmd_layers() -> Result<(), String> {
     let graph = layers::from_metadata(&metadata()?)?;
-    println!("Slojevi (docs/ARHITEKTURA.md › Struktura repoa i slojevi)\n");
-    println!("{:<20} workspace zavisnosti", "crate");
+    println!("Layers (docs/ARCHITECTURE.md › Repo structure and layers)\n");
+    println!("{:<20} workspace dependencies", "crate");
     let members = graph.member_names();
     for name in &members {
         let Some(id) = graph.member_id(name) else {
@@ -135,14 +135,14 @@ fn cmd_layers() -> Result<(), String> {
     let violations = layers::check(&graph);
     println!();
     if violations.is_empty() {
-        println!("OK: {} crate-ova, nema prekršaja slojeva.", members.len());
+        println!("OK: {} crates, no layer violations.", members.len());
         Ok(())
     } else {
-        println!("Prekršaji ({}):", violations.len());
+        println!("Violations ({}):", violations.len());
         for v in &violations {
             println!("  - {v}");
         }
-        Err(format!("{} prekršaj(a) slojeva", violations.len()))
+        Err(format!("{} layer violation(s)", violations.len()))
     }
 }
 
@@ -156,15 +156,15 @@ fn cmd_no_api() -> Result<(), String> {
         let text = std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
         violations.extend(no_api::scan_source(rel, &String::from_utf8_lossy(&text)));
     }
-    println!("Samo pretplata (docs/ARHITEKTURA.md › Tvrda pravila, pravilo 2)\n");
+    println!("Subscription only (docs/ARCHITECTURE.md › Hard rules, rule 2)\n");
     if violations.is_empty() {
-        println!("OK: {} paketa i {} fajlova koda, nema API zavisnosti.", packages.len(), files.len());
+        println!("OK: {} packages and {} code files, no API dependencies.", packages.len(), files.len());
         Ok(())
     } else {
-        println!("Prekršaji ({}):", violations.len());
+        println!("Violations ({}):", violations.len());
         for v in &violations {
             println!("  - {v}");
         }
-        Err(format!("{} prekršaj(a) pravila „samo pretplata“", violations.len()))
+        Err(format!("{} violation(s) of the \"subscription only\" rule", violations.len()))
     }
 }

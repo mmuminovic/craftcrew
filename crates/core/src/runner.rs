@@ -1,4 +1,4 @@
-//! The task queue's rules (the daemon runs them, `orkestar_daemon::runner`): what a prompt turns
+//! The task queue's rules (the daemon runs them, `craftcrew_daemon::runner`): what a prompt turns
 //! into ([`enqueue`]), which waiting task may start now ([`pick`]) and what the agent is told
 //! ([`instructions`]).
 //!
@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
 use rusqlite::Connection;
 
 use crate::config::{Concurrency, Config};
@@ -25,7 +25,7 @@ use crate::repo::{NewTask, Task, insert_task, set_task_options};
 pub const AGENT_PROMPT: &str = include_str!("prompts/agent.md");
 
 /// The prompt that resumes a task stopped by the usage limit (or the daemon going down).
-pub const RESUME_PROMPT: &str = "Nastavi zadatak tamo gde si stao. Na kraju napiši kratak sažetak.";
+pub const RESUME_PROMPT: &str = "Continue the task where you left off. At the end write a short summary.";
 
 /// What a prompt is to become.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub struct TaskSpec {
     /// The mode of the recipe step it runs for (after an explicit choice, before the apps'
     /// defaults).
     pub step_permission: Option<PermissionMode>,
-    /// „Oba“: a task for Claude and one for Codex (`agent` is then not used), each headless.
+    /// "Both": a task for Claude and one for Codex (`agent` is then not used), each headless.
     pub both: bool,
     /// In headless sessions of the official CLIs, on copies in the task folder, not in the apps'
     /// windows.
@@ -55,10 +55,10 @@ pub struct TaskSpec {
 /// Add the tasks for `spec` (`Queued`), one per app or one for all.
 pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Vec<Task>, String> {
     if spec.prompt.trim().is_empty() {
-        return Err("prompt je prazan".into());
+        return Err("the prompt is empty".into());
     }
     if spec.apps.is_empty() {
-        return Err("zadatak mora imati bar jednu aplikaciju".into());
+        return Err("a task needs at least one app".into());
     }
     let groups: Vec<Vec<CraftApp>> = match spec.mode {
         RunMode::PerApp => spec.apps.iter().map(|a| vec![*a]).collect(),
@@ -165,39 +165,57 @@ pub fn pick(waiting: &[&Task], active: &[&Task], limits: Limits, limited: &dyn F
     picked
 }
 
-/// `~/Orkestar/zadaci/<id>/`.
+/// `~/CraftCrew/tasks/<id>/`.
 pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
-    task.workdir.clone().unwrap_or_else(|| workspace.join("zadaci").join(&task.id))
+    task.workdir.clone().unwrap_or_else(|| workspace.join("tasks").join(&task.id))
 }
 
-/// The agent's instructions for `task`.
-pub fn instructions(task: &Task, workspace: &Path) -> String {
+/// What the agent should know about saving and opening files in an app, where the usual
+/// commands do not work under automation.
+pub const APP_NOTES: &[(CraftApp, &str)] = &[(
+    CraftApp::PhotoCraft,
+    "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
+     `file.saveACopy`, `file.export.*`, `layer.exportAs`). Open with the `app_call` method `app.open {\"path\": …}`, and save \
+     and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
+     flattened), with paths in ~/CraftCrew; send to another app with the `transfer` tool.",
+)];
+
+/// The agent's instructions for `task`, which may take `max_turns` turns.
+pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
     let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
     let dir = task_dir(task, workspace);
     let mut text = AGENT_PROMPT
         .replace("{apps}", &apps.join(", "))
         .replace("{task_folder}", &dir.display().to_string())
-        .replace("{exchange}", &workspace.join("razmena").display().to_string())
-        .replace("{mode}", &format!("{} ({})", task.permission.label_sr(), task.permission));
+        .replace("{exchange}", &workspace.join("exchange").display().to_string())
+        .replace("{mode}", &format!("{} ({})", task.permission.label(), task.permission))
+        .replace("{max_turns}", &max_turns.to_string());
+    let notes: Vec<&str> = APP_NOTES.iter().filter(|(app, _)| task.apps.contains(app)).map(|(_, note)| *note).collect();
+    if !notes.is_empty() {
+        text.push_str("\n## Notes for the apps\n\n");
+        for note in notes {
+            text.push_str(&format!("- {note}\n"));
+        }
+    }
     if task.headless {
         let inputs: Vec<String> = std::fs::read_dir(&dir)
             .map(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file()).map(|p| format!("`{}`", p.display())).collect())
             .unwrap_or_default();
-        let inputs = if inputs.is_empty() { "nema ih".to_owned() } else { inputs.join(", ") };
+        let inputs = if inputs.is_empty() { "none".to_owned() } else { inputs.join(", ") };
         text.push_str(&HEADLESS_PROMPT.replace("{task_folder}", &dir.display().to_string()).replace("{inputs}", &inputs));
     }
     text
 }
 
-/// Added for a headless task (`ork run --agent both`, a recipe's `headless` step).
+/// Added for a headless task (`craftcrew run --agent both`, a recipe's `headless` step).
 pub const HEADLESS_PROMPT: &str = "
 
-## Headless sesija
+## Headless session
 
-Aplikacije ovde nemaju prozor: svaka radi u svojoj headless sesiji zvaničnog CLI-ja, odvojeno od
-korisnikovih otvorenih dokumenata, i vidi samo folder ovog zadatka (`{task_folder}`). Radiš nad
-kopijama u tom folderu (ulazni fajlovi: {inputs}): otvori ih alatima aplikacije, uradi zadatak i
-izvezi rezultat u isti folder kao `rezultat.<format>`. Snimke pravi sa `app_screenshot`.
+The apps have no window here: each runs in its own headless session of the official CLI, apart from
+the user's open documents, and sees only this task's folder (`{task_folder}`). You work on copies
+in that folder (input files: {inputs}): open them with the app's tools, do the task and export the
+result into the same folder as `result.<format>`. Take screenshots with `app_screenshot`.
 ";
 
 #[cfg(test)]
@@ -210,7 +228,7 @@ mod tests {
             mode,
             apps: apps.to_vec(),
             agent,
-            prompt: "Nacrtaj logo".into(),
+            prompt: "Draw a logo".into(),
             permission: None,
             max_turns: Some(12),
             model: Some("sonnet".into()),
@@ -355,30 +373,38 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut t = task("h1", Claude, &[VectorCraft], 0);
         t.headless = true;
-        let dir = tmp.path().join("zadaci/h1");
-        std::fs::create_dir_all(dir.join("snimci")).unwrap();
+        let dir = tmp.path().join("tasks/h1");
+        std::fs::create_dir_all(dir.join("screenshots")).unwrap();
         std::fs::write(dir.join("logo.svg"), "<svg/>").unwrap();
-        let text = instructions(&t, tmp.path());
-        assert!(text.contains("## Headless sesija"), "{text}");
-        assert!(text.contains(&format!("ulazni fajlovi: `{}`", dir.join("logo.svg").display())), "{text}");
-        assert!(text.contains("`rezultat.<format>`"));
+        let text = instructions(&t, tmp.path(), 40);
+        assert!(text.contains("## Headless session"), "{text}");
+        assert!(text.contains(&format!("input files: `{}`", dir.join("logo.svg").display())), "{text}");
+        assert!(text.contains("`result.<format>`"));
         t.headless = false;
-        assert!(!instructions(&t, tmp.path()).contains("Headless"));
+        assert!(!instructions(&t, tmp.path(), 40).contains("Headless"));
     }
 
     #[test]
     fn the_instructions() {
         let mut t = task("abc123", Claude, &[VectorCraft, PhotoCraft], 0);
         t.permission = PermissionMode::Dangerous;
-        let text = instructions(&t, Path::new("/Users/ana/Orkestar"));
-        assert!(text.contains("aplikacijama (VectorCraft, PhotoCraft) preko alata MCP servera\n`orkestar`"), "{text}");
-        assert!(text.contains("`apps_list`, pa `app_commands`"));
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        assert!(text.contains("apps (VectorCraft, PhotoCraft) through the tools of the MCP server\n`craftcrew`"), "{text}");
+        assert!(text.contains("`apps_list`, then `app_commands`"));
+        assert!(text.contains("you need with `filter`") && text.contains("The `transfer` tool moves a file"), "{text}");
+        assert!(text.contains("You have at most 40 turns"), "{text}");
+        // PhotoCraft's own way of saving, only where PhotoCraft is.
+        assert!(text.contains("## Notes for the apps") && text.contains("`app.save {\"path\": …}`"), "{text}");
+        t.apps = vec![VectorCraft];
+        assert!(!instructions(&t, Path::new("/Users/ana/CraftCrew"), 40).contains("Notes for the apps"));
         assert!(text.contains("`app_screenshot`"));
-        assert!(text.contains("Ne gasi aplikacije i ne zatvaraj dokumente bez čuvanja"));
-        assert!(text.contains("`/Users/ana/Orkestar/zadaci/abc123`"));
-        assert!(text.contains("`/Users/ana/Orkestar/razmena`"));
+        assert!(text.contains("Do not quit the apps and do not close documents without saving"));
+        assert!(text.contains("`/Users/ana/CraftCrew/tasks/abc123`"));
+        assert!(text.contains("`/Users/ana/CraftCrew/exchange`"));
         assert!(text.contains("Dangerously skip permissions (dangerous)"));
-        assert!(text.contains("kratak sažetak"));
-        assert!(!text.contains('{'), "every placeholder filled: {text}");
+        assert!(text.contains("short summary in English"));
+        for placeholder in ["{apps}", "{task_folder}", "{exchange}", "{mode}", "{max_turns}"] {
+            assert!(!text.contains(placeholder), "{placeholder} filled: {text}");
+        }
     }
 }

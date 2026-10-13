@@ -1,27 +1,27 @@
-//! The Updates screen with `egui_kittest`, linked to a fake daemon (an in-process `orkestar-ipc`
+//! The Updates screen with `egui_kittest`, linked to a fake daemon (an in-process `craftcrew-ipc`
 //! server): the table, nothing without a confirmation, live progress, rollback, the CLI, the count.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craftcrew_ipc::{Ctx, Handler, Server};
+use craftcrew_proto::ipc::{InstallProgress, PROTOCOL_VERSION, Push};
+use craftcrew_proto::{CraftApp, InstallAction};
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Dialog, Screen, UiState};
+use craftcrew_ui_egui::updates_screen::available;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use orkestar_ipc::{Ctx, Handler, Server};
-use orkestar_proto::ipc::{InstallProgress, PROTOCOL_VERSION, Push};
-use orkestar_proto::{CraftApp, InstallAction};
-use orkestar_ui_egui::OrkestarApp;
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::state::{Dialog, Screen, UiState};
-use orkestar_ui_egui::updates_screen::available;
 use serde_json::{Value, json};
 
-fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-        |ui, app: &mut OrkestarApp| {
+        |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
         },
@@ -29,7 +29,7 @@ fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
     )
 }
 
-fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
     let started = Instant::now();
     loop {
         h.step();
@@ -71,7 +71,7 @@ impl Handler for FakeDaemon {
         match method {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
             "tasks.list" | "approvals.list" => Ok(json!([])),
-            "config.get" => Err("nema".into()),
+            "config.get" => Err("none".into()),
             "apps.list" => Ok(json!([
                 status("vectorcraft", Some("0.9.0"), true, None),
                 status("photocraft", Some("0.7.0"), false, Some("0.7.0")),
@@ -92,14 +92,14 @@ impl Handler for FakeDaemon {
             "updates.prepare" => {
                 let action = params["action"].as_str().unwrap_or_default();
                 let (from, to, steps) = match action {
-                    "rollback" => ("0.9.0", "0.8.0", vec!["Vratiću VectorCraft-0.8.0.app na njegovo mesto."]),
-                    "install_cli" => ("0.9.0", "0.9.0", vec!["Raspakovaću vectorcraft-cli 0.9.0."]),
+                    "rollback" => ("0.9.0", "0.8.0", vec!["I will put VectorCraft-0.8.0.app back in its place."]),
+                    "install_cli" => ("0.9.0", "0.9.0", vec!["I will unpack vectorcraft-cli 0.9.0."]),
                     _ => (
                         "0.9.0",
                         "0.10.0",
                         vec![
-                            "Premestiću VectorCraft.app (0.9.0) u ~/.orkestar/stare-verzije/VectorCraft-0.9.0.app.",
-                            "Kopiraću VectorCraft 0.10.0 iz DMG-a na njegovo mesto.",
+                            "I will move VectorCraft.app (0.9.0) to ~/.craftcrew/old-versions/VectorCraft-0.9.0.app.",
+                            "I will copy VectorCraft 0.10.0 from the DMG into its place.",
                         ],
                     ),
                 };
@@ -119,10 +119,10 @@ impl Handler for FakeDaemon {
                 }
                 Ok(json!({"app": params["app"], "action": params["action"], "from_version": params["from_version"],
                     "to_version": params["to_version"], "app_path": "/Applications/VectorCraft.app",
-                    "old_path": "/h/stare-verzije/VectorCraft-0.9.0.app", "cli_path": null, "cli_version": null, "restarted": true,
-                    "warnings": ["Gatekeeper (spctl) ne prihvata VectorCraft"]}))
+                    "old_path": "/h/old-versions/VectorCraft-0.9.0.app", "cli_path": null, "cli_version": null, "restarted": true,
+                    "warnings": ["Gatekeeper (spctl) does not accept VectorCraft"]}))
             }
-            other => Err(format!("nepoznata metoda „{other}“")),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
@@ -140,7 +140,7 @@ impl FakeDaemon {
 #[test]
 fn updates_need_a_confirmation_and_show_their_progress() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle = server.handle();
     let daemon = FakeDaemon::default();
@@ -148,7 +148,7 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6);
     h.state_mut().state.screen = Screen::Updates;
     // Opening the screen asks `updates.list`.
@@ -158,25 +158,25 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     assert_eq!(available(&h.state().state), 2);
 
     // The table.
-    for head in ["Aplikacija", "Instalirano", "Najnovije zvanično", "MCP CLI"] {
+    for head in ["App", "Installed", "Latest official", "MCP CLI"] {
         h.get_by_label(head);
     }
     h.get_by_label("photocraft-cli 0.7.0");
-    h.get_by_label("Najnovije");
-    h.get_by_role_and_label(Role::Button, "Instaliraj 0.6.0");
-    h.get_by_role_and_label(Role::Button, "Vrati prethodnu (0.8.0)");
+    h.get_by_label("Latest");
+    h.get_by_role_and_label(Role::Button, "Install 0.6.0");
+    h.get_by_role_and_label(Role::Button, "Roll back (0.8.0)");
 
     // Update: downloaded and checked first, the plan shown, nothing done before the answer.
-    h.get_by_role_and_label(Role::Button, "Ažuriraj na 0.10.0").click();
+    h.get_by_role_and_label(Role::Button, "Update to 0.10.0").click();
     until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     assert_eq!(daemon.last("updates.prepare").unwrap(), json!({"app": "vectorcraft", "action": "update"}));
-    h.get_by_label("Ažurirati VectorCraft sa 0.9.0 na 0.10.0?");
+    h.get_by_label("Update VectorCraft from 0.9.0 to 0.10.0?");
     h.get_by_label("vectorcraft-0.10.0-macos-universal.dmg · 265 kB · SHA256 4082ea61446676b8…");
-    h.get_by_label("2. Kopiraću VectorCraft 0.10.0 iz DMG-a na njegovo mesto.");
-    h.get_by_label("VectorCraft je otvoren: Orkestar ga zatvara regularno (pitaće te za nesačuvane izmene), pa ga posle ponovo pokreće.");
+    h.get_by_label("2. I will copy VectorCraft 0.10.0 from the DMG into its place.");
+    h.get_by_label("VectorCraft is open: CraftCrew closes it normally (it will ask you about unsaved changes), then starts it again.");
     h.run_steps(20);
     assert_eq!(daemon.count("updates.apply"), 0, "nothing without the confirmation");
-    h.get_by_role_and_label(Role::Button, "Potvrdi ažuriranje").click();
+    h.get_by_role_and_label(Role::Button, "Confirm update").click();
     until(&mut h, "applying", |_| daemon.count("updates.apply") == 1);
     assert_eq!(
         daemon.last("updates.apply").unwrap(),
@@ -186,40 +186,40 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     handle.push(&Push::Progress(InstallProgress {
         app: CraftApp::VectorCraft,
         action: InstallAction::Update,
-        step: "Preuzimam vectorcraft-0.10.0-macos-universal.dmg".into(),
+        step: "Downloading vectorcraft-0.10.0-macos-universal.dmg".into(),
         done: Some(132_500),
         total: Some(265_000),
     }));
     until(&mut h, "progress", |a| a.state.progress.contains_key(&CraftApp::VectorCraft));
-    h.get_by_label("Preuzimam vectorcraft-0.10.0-macos-universal.dmg");
+    h.get_by_label("Downloading vectorcraft-0.10.0-macos-universal.dmg");
     // The bar (beside the spinner) is half full (in percent).
     let bars: Vec<Option<f64>> = h.query_all_by_role(Role::ProgressIndicator).map(|n| n.accesskit_node().numeric_value()).collect();
     assert!(bars.iter().any(|v| v.is_some_and(|v| (v - 50.0).abs() < 0.5)), "{bars:?}");
     *daemon.release_apply.lock().unwrap() = true;
     until(&mut h, "done", |a| a.state.busy.is_empty() && a.state.app_results.contains_key(&CraftApp::VectorCraft));
-    h.get_by_label("VectorCraft je ažuriran na 0.10.0. Prethodna verzija je u /h/stare-verzije/VectorCraft-0.9.0.app.");
-    h.get_by_label("Upozorenje: Gatekeeper (spctl) ne prihvata VectorCraft");
+    h.get_by_label("VectorCraft is updated to 0.10.0. The previous version is in /h/old-versions/VectorCraft-0.9.0.app.");
+    h.get_by_label("Warning: Gatekeeper (spctl) does not accept VectorCraft");
     assert!(h.state().state.progress.is_empty());
 
     // Rollback: its own question; cancelled, nothing happens.
-    h.get_by_role_and_label(Role::Button, "Vrati prethodnu (0.8.0)").click();
+    h.get_by_role_and_label(Role::Button, "Roll back (0.8.0)").click();
     until(&mut h, "rollback plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
-    h.get_by_label("Vratiti VectorCraft sa 0.9.0 na 0.8.0?");
-    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.get_by_label("Roll back VectorCraft from 0.9.0 to 0.8.0?");
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(3);
     assert!(h.state().state.dialog.is_none());
     assert_eq!(daemon.count("updates.apply"), 1);
 
     // The CLI of an installed app.
-    h.get_by_role_and_label(Role::Button, "Instaliraj").click();
+    h.get_by_role_and_label(Role::Button, "Install").click();
     until(&mut h, "cli plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     assert_eq!(daemon.last("updates.prepare").unwrap(), json!({"app": "vectorcraft", "action": "install_cli"}));
-    h.get_by_label("Instalirati vectorcraft-cli 0.9.0?");
-    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.get_by_label("Install vectorcraft-cli 0.9.0?");
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(3);
 
-    // „Proveri sada“ asks GitHub again.
-    h.get_by_role_and_label(Role::Button, "Proveri sada").click();
+    // "Check now" asks GitHub again.
+    h.get_by_role_and_label(Role::Button, "Check now").click();
     until(&mut h, "refresh", |_| daemon.last("updates.list") == Some(json!({"refresh": true})));
     handle.stop();
 }

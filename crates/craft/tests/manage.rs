@@ -1,16 +1,16 @@
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use orkestar_craft::manage::{ManageConfig, ManageError, always_on, restart, start, stop};
-use orkestar_craft::probe::call;
-use orkestar_craft::{AppSettings, ScanConfig, process, status_of};
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AppState, ChannelState, QuitHow};
-use orkestar_testkit::{fake_launchctl, fake_osascript, make_fake_app_bundle};
+use craftcrew_craft::manage::{ManageConfig, ManageError, always_on, restart, start, stop};
+use craftcrew_craft::probe::call;
+use craftcrew_craft::{AppSettings, ScanConfig, process, status_of};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AppState, ChannelState, QuitHow};
+use craftcrew_testkit::{fake_launchctl, fake_osascript, make_fake_app_bundle};
 use serde_json::json;
 
 /// Fake bundles in a temp folder, fake `osascript`/`launchctl`, every app on a free port: no
@@ -32,7 +32,7 @@ impl Lab {
             app_dirs: vec![apps_dir],
             apps: CraftApp::ALL
                 .iter()
-                .zip(orkestar_testkit::unused_ports(CraftApp::ALL.len()))
+                .zip(craftcrew_testkit::unused_ports(CraftApp::ALL.len()))
                 .map(|(a, port)| (*a, AppSettings { control_port: Some(port), ..AppSettings::default() }))
                 .collect(),
             bin_dir: tmp.path().join("bin"),
@@ -43,7 +43,7 @@ impl Lab {
             scan,
             logs_dir: tmp.path().join("logs/apps"),
             default_read_root: tmp.path().join("home"),
-            default_write_root: tmp.path().join("Orkestar"),
+            default_write_root: tmp.path().join("CraftCrew"),
             osascript: fake_osascript(tmp.path()).unwrap(),
             launchctl: fake_launchctl(tmp.path()).unwrap(),
             channel_timeout: Duration::from_secs(10),
@@ -108,14 +108,14 @@ fn start_runs_the_installed_app_with_its_channel_and_attaches_later() {
 
     let exe = lab.bundle(CraftApp::VectorCraft).join("Contents/MacOS/VectorCraft");
     let home = lab.tmp.path().join("home");
-    let orkestar = lab.tmp.path().join("Orkestar");
+    let craftcrew = lab.tmp.path().join("CraftCrew");
     assert_eq!(
         lab.command_line(CraftApp::VectorCraft),
-        format!("{} --control {port} --automation-read-root {} --automation-write-root {}", exe.display(), home.display(), orkestar.display())
+        format!("{} --control {port} --automation-read-root {} --automation-write-root {}", exe.display(), home.display(), craftcrew.display())
     );
-    assert!(orkestar.is_dir(), "the write root is created");
+    assert!(craftcrew.is_dir(), "the write root is created");
     let log = std::fs::read_to_string(lab.cfg.logs_dir.join("vectorcraft.log")).unwrap();
-    assert!(log.contains(&format!("orkestar: {} --control {port}", exe.display())), "{log}");
+    assert!(log.contains(&format!("craftcrew: {} --control {port}", exe.display())), "{log}");
     assert!(log.contains("vectorcraft: control server listening"), "{log}");
 
     let again = start(&lab.cfg, CraftApp::VectorCraft).unwrap();
@@ -167,7 +167,7 @@ fn an_app_without_channel_is_reported_and_restarted_only_when_confirmed() {
 
     let e = start(&lab.cfg, CraftApp::VectorCraft).unwrap_err();
     assert!(matches!(e, ManageError::RunningWithoutChannel { pid: p, .. } if p == pid), "{e:?}");
-    assert!(e.to_string().contains("`ork apps restart vectorcraft`"), "{e}");
+    assert!(e.to_string().contains("`craftcrew apps restart vectorcraft`"), "{e}");
     let e = restart(&lab.cfg, CraftApp::VectorCraft, false, false).unwrap_err();
     assert!(matches!(e, ManageError::NeedsConfirmation { .. }), "{e:?}");
     assert!(process::is_alive(pid), "nothing happens without confirmation");
@@ -216,7 +216,7 @@ fn stop_waits_for_the_user_and_only_force_kills() {
     // The app asks about the changed document and waits.
     let e = stop(&lab.cfg, CraftApp::VectorCraft, false).unwrap_err();
     assert!(matches!(e, ManageError::StillRunning { .. }), "{e:?}");
-    assert!(e.to_string().contains("čeka da odlučite"), "{e}");
+    assert!(e.to_string().contains("waiting for you to decide"), "{e}");
     assert!(process::is_alive(pid));
     let stopped = stop(&lab.cfg, CraftApp::VectorCraft, true).unwrap();
     assert_eq!(stopped.how, Some(QuitHow::Signal));
@@ -228,7 +228,7 @@ fn apps_that_are_not_installed() {
     let lab = Lab::new(&[]);
     assert!(matches!(start(&lab.cfg, CraftApp::LightCraft), Err(ManageError::NotInstalled(CraftApp::LightCraft))));
     assert!(matches!(stop(&lab.cfg, CraftApp::LightCraft, false), Err(ManageError::NotInstalled(_))));
-    assert_eq!(start(&lab.cfg, CraftApp::EffectCraft).unwrap_err().to_string(), "EffectCraft nije instaliran");
+    assert_eq!(start(&lab.cfg, CraftApp::EffectCraft).unwrap_err().to_string(), "EffectCraft is not installed");
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn always_on_sets_and_removes_the_launchctl_variables() {
          setenv PHOTOCRAFT_AUTOMATION_WRITE_ROOT {}\n",
         token.display(),
         lab.tmp.path().join("home").display(),
-        lab.tmp.path().join("Orkestar").display()
+        lab.tmp.path().join("CraftCrew").display()
     );
     assert_eq!(lab.log("launchctl.log"), expected);
 

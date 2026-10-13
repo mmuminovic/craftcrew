@@ -857,6 +857,186 @@ dependencies = [
 ]
 
 [[package]]
+name = "craftcrew"
+version = "0.1.0"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "clap",
+ "craftcrew-core",
+ "craftcrew-craft",
+ "craftcrew-daemon",
+ "craftcrew-ipc",
+ "craftcrew-mcp",
+ "craftcrew-proto",
+ "craftcrew-recipes",
+ "craftcrew-testkit",
+ "ctrlc",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "craftcrew-agents"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-proto",
+ "craftcrew-testkit",
+ "jiff",
+ "log",
+ "rustix 1.1.5",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "craftcrew-app"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-core",
+ "craftcrew-ipc",
+ "craftcrew-proto",
+ "craftcrew-ui-egui",
+ "eframe",
+ "egui",
+ "env_logger",
+ "log",
+ "notify-rust",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "craftcrew-core"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-craft",
+ "craftcrew-mcp",
+ "craftcrew-proto",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "toml_edit",
+]
+
+[[package]]
+name = "craftcrew-craft"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-proto",
+ "craftcrew-testkit",
+ "log",
+ "plist",
+ "rustix 1.1.5",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craftcrew-daemon"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-agents",
+ "craftcrew-core",
+ "craftcrew-craft",
+ "craftcrew-ipc",
+ "craftcrew-mcp",
+ "craftcrew-proto",
+ "craftcrew-recipes",
+ "craftcrew-testkit",
+ "env_logger",
+ "jiff",
+ "log",
+ "rustix 1.1.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craftcrew-ipc"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-proto",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craftcrew-mcp"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
+name = "craftcrew-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craftcrew-recipes"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-proto",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "toml_edit",
+]
+
+[[package]]
+name = "craftcrew-testkit"
+version = "0.1.0"
+dependencies = [
+ "craftcrew-proto",
+ "escargot",
+ "plist",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "craftcrew-ui-egui"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "craft-ui",
+ "craftcrew-ipc",
+ "craftcrew-proto",
+ "egui",
+ "egui_commonmark",
+ "egui_extras",
+ "egui_kittest",
+ "log",
+ "png",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "crc32fast"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2580,186 +2760,6 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
-]
-
-[[package]]
-name = "ork"
-version = "0.1.0"
-dependencies = [
- "anstream",
- "anstyle",
- "clap",
- "ctrlc",
- "orkestar-core",
- "orkestar-craft",
- "orkestar-daemon",
- "orkestar-ipc",
- "orkestar-mcp",
- "orkestar-proto",
- "orkestar-recipes",
- "orkestar-testkit",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "orkestar"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "egui",
- "env_logger",
- "log",
- "notify-rust",
- "orkestar-core",
- "orkestar-ipc",
- "orkestar-proto",
- "orkestar-ui-egui",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "orkestar-agents"
-version = "0.1.0"
-dependencies = [
- "jiff",
- "log",
- "orkestar-proto",
- "orkestar-testkit",
- "rustix 1.1.5",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "orkestar-core"
-version = "0.1.0"
-dependencies = [
- "log",
- "orkestar-craft",
- "orkestar-mcp",
- "orkestar-proto",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
- "toml_edit",
-]
-
-[[package]]
-name = "orkestar-craft"
-version = "0.1.0"
-dependencies = [
- "log",
- "orkestar-proto",
- "orkestar-testkit",
- "plist",
- "rustix 1.1.5",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "orkestar-daemon"
-version = "0.1.0"
-dependencies = [
- "env_logger",
- "jiff",
- "log",
- "orkestar-agents",
- "orkestar-core",
- "orkestar-craft",
- "orkestar-ipc",
- "orkestar-mcp",
- "orkestar-proto",
- "orkestar-recipes",
- "orkestar-testkit",
- "rustix 1.1.5",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "orkestar-ipc"
-version = "0.1.0"
-dependencies = [
- "orkestar-proto",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "orkestar-mcp"
-version = "0.1.0"
-dependencies = [
- "log",
- "proptest",
- "serde_json",
-]
-
-[[package]]
-name = "orkestar-proto"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "orkestar-recipes"
-version = "0.1.0"
-dependencies = [
- "orkestar-proto",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
- "toml_edit",
-]
-
-[[package]]
-name = "orkestar-testkit"
-version = "0.1.0"
-dependencies = [
- "escargot",
- "orkestar-proto",
- "plist",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "orkestar-ui-egui"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "craft-ui",
- "egui",
- "egui_commonmark",
- "egui_extras",
- "egui_kittest",
- "log",
- "orkestar-ipc",
- "orkestar-proto",
- "png",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -4839,9 +4839,9 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
- "orkestar-agents",
- "orkestar-proto",
- "orkestar-recipes",
+ "craftcrew-agents",
+ "craftcrew-proto",
+ "craftcrew-recipes",
  "serde_json",
 ]
 

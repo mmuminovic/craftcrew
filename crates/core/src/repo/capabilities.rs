@@ -1,7 +1,7 @@
 //! `capabilities`: what one version of an app can do (`engine.commands`, and the official
 //! MCP's `tools/list` when its `<app>-cli` is installed).
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 

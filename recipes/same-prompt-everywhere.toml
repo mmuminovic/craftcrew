@@ -1,0 +1,30 @@
+#:schema ./schema.json
+# The same task in every installed ArtCraft app: an agent per app, all at once, then a shared
+# summary (summary.md) with a screenshot from each.
+#
+#   craftcrew recipe run same-prompt-everywhere --var prompt="Export the active document as PDF to the exchange folder."
+
+name = "Same prompt everywhere"
+description = "The same task in every installed app (an agent per app), then a summary with a screenshot from each."
+
+[vars.prompt]
+description = "What the agent should do in each app"
+
+[[steps]]
+id = "everywhere"
+kind = "agent"
+# Every installed app gets its own agent; apps that are not installed are not started.
+foreach = "installed"
+mode = "per_app"
+# One app that fails does not stop the summary of the others.
+on_fail = "continue"
+prompt = """
+{{vars.prompt}}
+
+You are working in {{app}}. When you are done, take a screenshot (app_screenshot), then write in \
+one or two sentences what was done."""
+
+[[steps]]
+id = "summary"
+kind = "summary"
+needs = ["everywhere"]

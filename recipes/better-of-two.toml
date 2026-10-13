@@ -1,0 +1,80 @@
+#:schema ./schema.json
+# Better of two: Claude (a) and Codex (b) do the same task at the same time, each in its own
+# headless session of the official <app>-cli (no window, separate from your open documents), on
+# its own copy of the input file. A judge (an agent, read only) compares their exports and
+# screenshots and returns {winner, reasons}. You pick, and the chosen result opens in the app
+# with a window:
+#
+#   craftcrew recipe run better-of-two --var input=/Users/name/CraftCrew/exchange/logo.svg \
+#       --var task="Simplify the logo for a small screen"
+#   craftcrew recipe pick <id> a      (or b)
+#
+# Needs an installed <app>-cli from the same release as the app (`craftcrew install-cli <app>`).
+
+name = "Better of two"
+description = "Claude and Codex do the same task, each in its own headless session; a judge picks the better one, and you open the chosen result."
+
+[vars.task]
+description = "What needs to be done"
+
+[vars.input]
+description = "The file they work on (absolute path; each gets its own copy)"
+
+[vars.app]
+description = "The app they work in"
+default = "vectorcraft"
+
+[vars.format]
+description = "Format of the result"
+default = "svg"
+
+[[steps]]
+id = "a"
+kind = "agent"
+agent = "claude"
+apps = ["{{vars.app}}"]
+headless = true
+input = "{{vars.input}}"
+prompt = """
+{{vars.task}}
+
+Open the copy of the input file from the task folder, do the task, export the result to the task \
+folder as `result.{{vars.format}}` and take a screenshot (app_screenshot). At the end write in two \
+or three sentences what you did."""
+
+[[steps]]
+id = "b"
+kind = "agent"
+agent = "codex"
+apps = ["{{vars.app}}"]
+headless = true
+input = "{{vars.input}}"
+prompt = """
+{{vars.task}}
+
+Open the copy of the input file from the task folder, do the task, export the result to the task \
+folder as `result.{{vars.format}}` and take a screenshot (app_screenshot). At the end write in two \
+or three sentences what you did."""
+
+[[steps]]
+id = "judge"
+kind = "agent"
+agent = "claude"
+apps = ["{{vars.app}}"]
+headless = true
+permission = "read"
+needs = ["a", "b"]
+prompt = """
+Compare the two solutions of the same task: "{{vars.task}}".
+
+Solution a (Claude) — files:
+{{steps.a.files}}
+It said: {{steps.a.output}}
+
+Solution b (Codex) — files:
+{{steps.b.files}}
+It said: {{steps.b.output}}
+
+Look at the exports (`result.*`) and the screenshots (`screenshots/*.png`) of both solutions and judge \
+which one does the task better. Do not change anything. Answer only with JSON, no other text:
+{"winner": "a" or "b", "reasons": ["…", "…"]}"""

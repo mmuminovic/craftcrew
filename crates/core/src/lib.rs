@@ -1,12 +1,13 @@
-//! `orkestar-core` (L2): the heart of Orkestar.
+//! `craftcrew-core` (L2): the heart of CraftCrew.
 //!
-//! Configuration (`~/.orkestar/config.toml`), the workspace (`~/Orkestar/`), SQLite storage,
-//! the task runner and queue, the permission policy for app commands, the Orkestar MCP hub,
+//! Configuration (`~/.craftcrew/config.toml`), the workspace (`~/CraftCrew/`), SQLite storage,
+//! the task runner and queue, the permission policy for app commands, the CraftCrew MCP hub,
 //! file transfers between apps and the audit log.
 
 pub mod config;
 pub mod db;
 pub mod hub;
+pub mod legacy;
 pub mod paths;
 pub mod permissions;
 pub mod policy;

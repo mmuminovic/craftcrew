@@ -69,14 +69,14 @@ mod tests {
         db.with(|c| {
             let t = task(c)?;
             let other = task(c)?;
-            let first = insert_event(c, &t, "text", &json!({"text": "Zdravo"}))?;
+            let first = insert_event(c, &t, "text", &json!({"text": "Hello"}))?;
             let second = insert_event(c, &t, "tool_call", &json!({"name": "app_screenshot", "input": {}}))?;
-            insert_event(c, &other, "text", &json!({"text": "drugi"}))?;
+            insert_event(c, &other, "text", &json!({"text": "other"}))?;
             assert!(second > first);
 
             let events = list_events(c, &t, 0, None)?;
             assert_eq!(events.len(), 2);
-            assert_eq!((events[0].id, events[0].kind.as_str(), &events[0].payload), (first, "text", &json!({"text": "Zdravo"})));
+            assert_eq!((events[0].id, events[0].kind.as_str(), &events[0].payload), (first, "text", &json!({"text": "Hello"})));
             assert_eq!(events[1].task_id, t);
             assert!(events[0].ts > 0 && events[1].ts >= events[0].ts);
             assert_eq!(list_events(c, &t, first, None)?.iter().map(|e| e.id).collect::<Vec<_>>(), [second]);
@@ -103,13 +103,13 @@ mod tests {
         let start = Instant::now();
         db.transaction(|tx| {
             for i in 0..10_000 {
-                insert_event(tx, &t, "text", &json!({"text": "Korak", "i": i}))?;
+                insert_event(tx, &t, "text", &json!({"text": "Step", "i": i}))?;
             }
             Ok(())
         })
         .unwrap();
         let took = start.elapsed();
-        assert!(took < Duration::from_secs(1), "10 000 događaja: {took:?}");
+        assert!(took < Duration::from_secs(1), "10 000 events: {took:?}");
         assert_eq!(db.with(|c| count_events(c, &t)).unwrap(), 10_000);
     }
 
@@ -134,7 +134,7 @@ mod tests {
                 })
             })
             .collect();
-        let path = tmp.path().join("orkestar.db");
+        let path = tmp.path().join("craftcrew.db");
         let own: Vec<_> = tasks
             .iter()
             .cloned()

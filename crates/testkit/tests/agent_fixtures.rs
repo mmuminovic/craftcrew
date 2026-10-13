@@ -2,14 +2,14 @@
 //! (`fixtures/real/`, `cargo xtask record-fixtures`): every line of a kind the real output has
 //! may only use fields the real one has, at the top and inside `message`, `item` and `usage`.
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use orkestar_proto::AgentKind;
-use orkestar_testkit::agent_fixture;
+use craftcrew_proto::AgentKind;
+use craftcrew_testkit::agent_fixture;
 use serde_json::Value;
 
 const NAMES: &[(AgentKind, &[&str])] =

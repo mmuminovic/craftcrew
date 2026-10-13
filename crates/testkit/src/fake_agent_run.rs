@@ -75,7 +75,7 @@ pub struct McpServer {
 }
 
 /// What Codex passes on to a stdio MCP server of the agent's environment without `env_vars`
-/// (seen on codex-cli 0.162.1: a server that dumps `env` got only these, no `ORKESTAR_HOME`).
+/// (seen on codex-cli 0.162.1: a server that dumps `env` got only these, no `CRAFTCREW_HOME`).
 pub const CODEX_MCP_ENV: &[&str] = &["HOME", "LOGNAME", "PATH", "SHELL", "USER", "__CF_USER_TEXT_ENCODING", "LANG", "LC_ALL", "TERM", "TMPDIR", "TZ"];
 
 /// One `tools/call` from `FAKE_MCP_CALLS`.
@@ -117,13 +117,13 @@ fn replace_placeholder(v: &mut Value, word: &str, value: &str) {
     }
 }
 
-/// `FAKE_MCP_CALLS`: `[{"tool": "app_inspect", "arguments": {…}, "server": "orkestar"}]`
+/// `FAKE_MCP_CALLS`: `[{"tool": "app_inspect", "arguments": {…}, "server": "craftcrew"}]`
 /// (`name` works for `tool`).
 pub fn parse_calls(text: &str) -> Result<Vec<McpCall>, String> {
-    let list: Vec<Value> = serde_json::from_str(text).map_err(|e| format!("FAKE_MCP_CALLS nije JSON lista: {e}"))?;
+    let list: Vec<Value> = serde_json::from_str(text).map_err(|e| format!("FAKE_MCP_CALLS is not a JSON list: {e}"))?;
     list.iter()
         .map(|c| {
-            let tool = c.get("tool").or_else(|| c.get("name")).and_then(Value::as_str).ok_or("FAKE_MCP_CALLS: poziv bez `tool`")?;
+            let tool = c.get("tool").or_else(|| c.get("name")).and_then(Value::as_str).ok_or("FAKE_MCP_CALLS: a call without `tool`")?;
             Ok(McpCall {
                 server: c.get("server").and_then(Value::as_str).map(str::to_owned),
                 tool: tool.to_owned(),
@@ -138,7 +138,7 @@ pub fn mcp_servers(agent: &str, args: &[String]) -> Result<Vec<McpServer>, Strin
     match agent {
         "claude" => claude_servers(args),
         "codex" => codex_servers(args),
-        other => Err(format!("ne znam agenta {other}")),
+        other => Err(format!("unknown agent {other}")),
     }
 }
 
@@ -161,7 +161,7 @@ fn claude_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
             } else {
                 std::fs::read_to_string(value).map_err(|e| format!("--mcp-config {value}: {e}"))?
             };
-            let config: Value = serde_json::from_str(&text).map_err(|e| format!("--mcp-config: neispravan JSON: {e}"))?;
+            let config: Value = serde_json::from_str(&text).map_err(|e| format!("--mcp-config: invalid JSON: {e}"))?;
             if let Some(map) = config.get("mcpServers").and_then(Value::as_object) {
                 for (name, s) in map {
                     servers.push(server_from_json(name, s, false)?);
@@ -173,7 +173,7 @@ fn claude_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
 }
 
 fn server_from_json(name: &str, s: &Value, codex: bool) -> Result<McpServer, String> {
-    let command = s.get("command").and_then(Value::as_str).ok_or_else(|| format!("MCP server {name} nema `command`"))?;
+    let command = s.get("command").and_then(Value::as_str).ok_or_else(|| format!("MCP server {name} has no `command`"))?;
     let strings = |v: Option<&Value>| -> Vec<String> {
         v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
     };
@@ -208,7 +208,7 @@ fn codex_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
                 table.insert(field.to_owned(), value);
             }
             (None, Value::Object(map)) => table.extend(map),
-            (None, _) => return Err(format!("-c mcp_servers.{name}: očekivana tabela")),
+            (None, _) => return Err(format!("-c mcp_servers.{name}: expected a table")),
         }
     }
     tables.iter().map(|(name, t)| server_from_json(name, &Value::Object(t.clone()), true)).collect()
@@ -262,7 +262,7 @@ pub fn codex_stream(outcomes: &[CallOutcome]) -> Vec<Value> {
         };
         lines.push(json!({"type": "item.started", "item": item("in_progress", Value::Null, Value::Null)}));
         let done = if o.is_error {
-            let message = o.content.get(0).and_then(|c| c.get("text")).and_then(Value::as_str).unwrap_or("greška");
+            let message = o.content.get(0).and_then(|c| c.get("text")).and_then(Value::as_str).unwrap_or("error");
             item("failed", Value::Null, json!({"message": message}))
         } else {
             item("completed", json!({"content": o.content, "structured_content": o.structured}), Value::Null)
@@ -278,7 +278,7 @@ pub fn codex_stream(outcomes: &[CallOutcome]) -> Vec<Value> {
 
 fn done_text(outcomes: &[CallOutcome]) -> String {
     let failed = outcomes.iter().filter(|o| o.is_error).count();
-    format!("Pozvao sam {} MCP alat(a), neuspešnih: {failed}.", outcomes.len())
+    format!("Called {} MCP tool(s), failed: {failed}.", outcomes.len())
 }
 
 // ---- talking to the MCP server -----------------------------------------------------------------
@@ -306,13 +306,13 @@ impl Session {
             .map_err(|e| format!("MCP server {} ({}): {e}", server.name, server.command))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
-            return Err("MCP server bez cevi".into());
+            return Err("MCP server without pipes".into());
         };
         Ok(Self { child, stdin, stdout: BufReader::new(stdout), next_id: 1 })
     }
 
     fn send(&mut self, message: &Value) -> Result<(), String> {
-        writeln!(self.stdin, "{message}").and_then(|()| self.stdin.flush()).map_err(|e| format!("MCP server: pisanje: {e}"))
+        writeln!(self.stdin, "{message}").and_then(|()| self.stdin.flush()).map_err(|e| format!("MCP server: writing: {e}"))
     }
 
     /// Send a request and wait for its response (skipping notifications and other ids).
@@ -323,9 +323,9 @@ impl Session {
         let mut line = String::new();
         loop {
             line.clear();
-            let n = self.stdout.read_line(&mut line).map_err(|e| format!("MCP server: čitanje: {e}"))?;
+            let n = self.stdout.read_line(&mut line).map_err(|e| format!("MCP server: reading: {e}"))?;
             if n == 0 {
-                return Err(format!("MCP server je zatvorio izlaz pre odgovora na {method}"));
+                return Err(format!("MCP server closed its output before answering {method}"));
             }
             let Ok(reply) = serde_json::from_str::<Value>(line.trim()) else { continue };
             if reply.get("id").and_then(Value::as_u64) == Some(id) {
@@ -358,7 +358,7 @@ pub fn call_server(server: &McpServer, calls: &[&McpCall]) -> Result<Vec<CallOut
         Ok(reply) if reply.get("result").is_some() => reply,
         Ok(reply) => {
             session.finish();
-            return Err(format!("MCP initialize nije uspeo: {reply}"));
+            return Err(format!("MCP initialize failed: {reply}"));
         }
         Err(e) => {
             session.finish();
@@ -406,10 +406,10 @@ pub fn call_server(server: &McpServer, calls: &[&McpCall]) -> Result<Vec<CallOut
                 r.get("isError").and_then(Value::as_bool).unwrap_or(false),
             ),
             (None, Some(e)) => {
-                let message = e.get("message").and_then(Value::as_str).unwrap_or("greška");
+                let message = e.get("message").and_then(Value::as_str).unwrap_or("error");
                 (json!([{"type": "text", "text": message}]), Value::Null, true)
             }
-            (None, None) => (json!([{"type": "text", "text": "prazan odgovor"}]), Value::Null, true),
+            (None, None) => (json!([{"type": "text", "text": "empty reply"}]), Value::Null, true),
         };
         outcomes.push(CallOutcome {
             server: server.name.clone(),
@@ -432,13 +432,13 @@ fn log_debug(text: &str) {
 
 /// Every call, in the order given, each to its server.
 pub fn run_calls(servers: &[McpServer], calls: &[McpCall]) -> Result<Vec<CallOutcome>, String> {
-    let first = servers.first().ok_or("FAKE_MCP_CALLS: u konfiguraciji agenta nema MCP servera (--mcp-config / -c mcp_servers…)")?;
+    let first = servers.first().ok_or("FAKE_MCP_CALLS: the agent's configuration has no MCP servers (--mcp-config / -c mcp_servers…)")?;
     let mut outcomes = Vec::new();
     // Consecutive calls to the same server share one session.
     let mut i = 0;
     while let Some(call) = calls.get(i) {
         let name = call.server.as_deref().unwrap_or(&first.name);
-        let server = servers.iter().find(|s| s.name == name).ok_or_else(|| format!("MCP server {name} nije u konfiguraciji"))?;
+        let server = servers.iter().find(|s| s.name == name).ok_or_else(|| format!("MCP server {name} is not in the configuration"))?;
         let group: Vec<&McpCall> =
             calls.get(i..).unwrap_or_default().iter().take_while(|c| c.server.as_deref().unwrap_or(&first.name) == name).collect();
         i += group.len();
@@ -542,13 +542,14 @@ mod tests {
     fn claude_mcp_config_inline_and_from_a_file() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("mcp.json");
-        std::fs::write(&file, r#"{"mcpServers":{"orkestar":{"command":"/bin/ork","args":["mcp","--task","abc123"],"env":{"X":"1"}}}}"#).unwrap();
+        std::fs::write(&file, r#"{"mcpServers":{"craftcrew":{"command":"/bin/craftcrew","args":["mcp","--task","abc123"],"env":{"X":"1"}}}}"#)
+            .unwrap();
         let servers = mcp_servers("claude", &strings(&["-p", "--mcp-config", file.to_str().unwrap(), "--strict-mcp-config"])).unwrap();
         assert_eq!(
             servers,
             [McpServer {
-                name: "orkestar".into(),
-                command: "/bin/ork".into(),
+                name: "craftcrew".into(),
+                command: "/bin/craftcrew".into(),
                 args: strings(&["mcp", "--task", "abc123"]),
                 env: BTreeMap::from([("X".into(), "1".into())]),
                 inherit: None,
@@ -566,15 +567,15 @@ mod tests {
             "forced_login_method=\"chatgpt\"",
             "exec",
             "-c",
-            "mcp_servers.orkestar.command=\"/bin/ork\"",
+            "mcp_servers.craftcrew.command=\"/bin/craftcrew\"",
             "-c",
-            r#"mcp_servers.orkestar.args=["mcp", "--task", "abc123"]"#,
+            r#"mcp_servers.craftcrew.args=["mcp", "--task", "abc123"]"#,
             "-c",
-            r#"mcp_servers.orkestar.env={X = "1"}"#,
+            r#"mcp_servers.craftcrew.env={X = "1"}"#,
             "-c",
-            r#"mcp_servers.orkestar.env_vars=["ORKESTAR_HOME"]"#,
+            r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME"]"#,
             "-c",
-            r#"mcp_servers.drugi={command = "y", args = []}"#,
+            r#"mcp_servers.another={command = "y", args = []}"#,
             "--json",
         ]);
         let servers = mcp_servers("codex", &args).unwrap();
@@ -582,11 +583,11 @@ mod tests {
         assert_eq!(
             servers[1],
             McpServer {
-                name: "orkestar".into(),
-                command: "/bin/ork".into(),
+                name: "craftcrew".into(),
+                command: "/bin/craftcrew".into(),
                 args: strings(&["mcp", "--task", "abc123"]),
                 env: BTreeMap::from([("X".into(), "1".into())]),
-                inherit: Some(CODEX_MCP_ENV.iter().map(|v| (*v).to_owned()).chain(["ORKESTAR_HOME".to_owned()]).collect()),
+                inherit: Some(CODEX_MCP_ENV.iter().map(|v| (*v).to_owned()).chain(["CRAFTCREW_HOME".to_owned()]).collect()),
             }
         );
         assert_eq!(servers[0].command, "y");
@@ -605,22 +606,22 @@ mod tests {
     #[test]
     fn streams_carry_the_results() {
         let ok = CallOutcome {
-            server: "orkestar".into(),
+            server: "craftcrew".into(),
             tool: "app_inspect".into(),
             arguments: json!({"app": "vectorcraft"}),
             content: json!([{"type": "text", "text": "{}"}]),
             structured: Value::Null,
             is_error: false,
         };
-        let bad = CallOutcome { is_error: true, content: json!([{"type": "text", "text": "ne radi"}]), ..ok.clone() };
+        let bad = CallOutcome { is_error: true, content: json!([{"type": "text", "text": "does not work"}]), ..ok.clone() };
         let claude = claude_stream("/tmp", &[], &[ok.clone(), bad.clone()]);
-        assert_eq!(claude[1]["message"]["content"][0]["name"], "mcp__orkestar__app_inspect");
+        assert_eq!(claude[1]["message"]["content"][0]["name"], "mcp__craftcrew__app_inspect");
         assert_eq!(claude[2]["message"]["content"][0]["tool_use_id"], "toolu_fake1");
         assert_eq!(claude[4]["message"]["content"][0]["is_error"], true);
         assert_eq!(claude.last().unwrap()["num_turns"], 3);
         let codex = codex_stream(&[ok, bad]);
         assert_eq!(codex[3]["item"]["status"], "completed");
-        assert_eq!(codex[5]["item"]["error"]["message"], "ne radi");
+        assert_eq!(codex[5]["item"]["error"]["message"], "does not work");
         assert_eq!(codex.last().unwrap()["type"], "turn.completed");
     }
 }

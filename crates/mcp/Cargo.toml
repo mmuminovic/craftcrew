@@ -1,10 +1,10 @@
 [package]
-name = "orkestar-mcp"
+name = "craftcrew-mcp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "MCP (JSON-RPC 2.0 over stdio): the server behind `ork mcp` and a client for MCP servers"
+description = "MCP (JSON-RPC 2.0 over stdio): the server behind `craftcrew mcp` and a client for MCP servers"
 
 [lints]
 workspace = true

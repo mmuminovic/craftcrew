@@ -1,16 +1,16 @@
 [package]
-name = "orkestar-recipes"
+name = "craftcrew-recipes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar recipes: the TOML format, its validation and templates (combinations across apps)"
+description = "CraftCrew recipes: the TOML format, its validation and templates (combinations across apps)"
 
 [lints]
 workspace = true
 
 [dependencies]
-orkestar-proto = { workspace = true }
+craftcrew-proto = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

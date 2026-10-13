@@ -1,0 +1,298 @@
+# CraftCrew — architecture
+
+CraftCrew is a local program, written in **Rust**, from which the user drives the **official
+ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft)
+installed from DMGs. The user writes a prompt, and **Claude Code** and **Codex**, through the
+user's monthly subscription, work directly in the apps: they run commands, click, take
+screenshots, transfer files from one app to another and run recipes (combinations across
+several apps). CraftCrew watches for new official releases and installs them.
+
+Interfaces: the native egui app `craftcrew-app`, the CLI `craftcrew` and the background process `craftcrew daemon`.
+CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtCraft repos
+(edition 2024, egui/eframe 0.36, `craft-ui`, `cargo xtask ci`).
+
+## Hard rules (never broken in any task)
+
+1. **The ArtCraft apps' code is never changed.** CraftCrew works only with the official releases
+   (`github.com/storytold/<app>`) and through the doors they already have: the control channel
+   and MCP (`<app>-cli mcp`). The repos in `~/Desktop/experiments/*craft` serve **only as
+   documentation** while CraftCrew is being built (they are read, never changed); the finished
+   CraftCrew does not use them.
+2. **Only monthly subscriptions, never the API.** Agents run only as local CLI processes
+   `claude` (`claude.ai` login — Pro/Max) and `codex` ("ChatGPT" login — Plus/Pro). Crates
+   for the Anthropic/OpenAI API and any HTTP call to their APIs are forbidden. Every agent
+   process gets an environment **without** `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+   `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
+   `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`. Before a run it checks:
+   `claude auth status --json` → `loggedIn: true` and `authMethod: "claude.ai"`;
+   `codex login status` → "Logged in using ChatGPT".
+3. **The user chooses permissions, including "Dangerously skip permissions".** The mode is
+   chosen per task, per app and globally. Dangerous mode is fully supported and not locked —
+   it is only clearly marked (red badge) and written to the audit log.
+4. **Nothing happens behind the user's back.** Installing/updating an app, restarting an app
+   that is already open (possible unsaved changes) and deleting files always ask for
+   confirmation.
+5. **Tests don't use the subscription and don't touch the real apps.** They use `fake-agent`
+   (fake `claude`/`codex`) and `fake-craft` (a fake ArtCraft app with a control channel) from
+   `craftcrew-testkit`. Real calls only in the manual `cargo xtask smoke`.
+6. **Never panic in shipped code** (as in the ArtCraft repos): workspace lints forbid
+   `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!` outside tests;
+   `unsafe_code = "deny"`.
+
+## How CraftCrew talks to the ArtCraft apps
+
+```
+You → craftcrew (window) / craftcrew (terminal)
+       │ Unix socket ~/.craftcrew/craftcrew.sock (0600)
+       ▼
+   craftcrew daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
+       │ runs: claude -p / codex exec (subscription), cwd = ~/CraftCrew/tasks/<id>/
+       ▼
+   agent ── MCP (stdio) ──► craftcrew mcp --task <id>  (thin bridge to the daemon)
+                               │
+                  CraftCrew MCP hub in the daemon: permissions, approvals, audit
+                     │                                  │
+     control channel (JSON lines, 127.0.0.1)   official <app>-cli mcp --connect (if installed)
+                     ▼                                  ▼
+          /Applications/<App>.app started with --control <port>
+```
+
+- **The control channel** exists in all 6 official apps: `<App>.app/Contents/MacOS/<exe>
+  --control <port>` (or `<APP>_CONTROL_PORT`), JSON lines on `127.0.0.1`:
+  `{"id","method","params"}` → `{"id","ok","result"|"error"}`. Key methods:
+  `engine.commands` (all commands of that version with parameters), `engine.execute`
+  (run a command), `ui.inspect`, `ui.screenshot`, `ui.click`, `ui.key`, `ui.menu.invoke`.
+  PhotoCraft requires a token (`--control-token-file`, first request `auth`). Some close an
+  idle connection after 30 s. Per-app details: `docs/APPS.md`.
+- **Transport errors:** a change is never resent on its own after an error ("the operation
+  may have been done — check the document"). A read may retry once automatically. A request
+  that did not reach the app is reported as "request not sent". The rules are in
+  `docs/APPS.md` § How CraftCrew sends requests.
+- **Default ports:** vectorcraft 7979, designcraft 7979 (collision — CraftCrew assigns
+  another), lightcraft 7980, photocraft 7878, filmcraft 9876, effectcraft 9877.
+- **The official MCP** (`<app>-cli mcp --connect <port>` / `--bridge`) is not part of the
+  macOS `.app`; it comes as a separate `<app>-cli-<ver>-macos-universal.zip` in the same
+  release. CraftCrew installs it into `~/.craftcrew/bin/<app>/<ver>/` and forwards its richer
+  tools.
+- **Agents only see the CraftCrew MCP hub** (one MCP server `craftcrew`, limited to the task's
+  apps). The hub enforces the permission mode, asks for approvals and logs every call.
+- **New versions:** CraftCrew does not remember what each version can do — on connect it reads
+  `engine.commands` and `tools/list`, so new features are available to agents right away. The
+  list is stored per (app, version) and classified as read / edit / risky
+  (`craftcrew app <app> commands`, `craftcrew app <app> diff <old> <new>`; `docs/APPS.md`
+  § How CraftCrew knows what each version can do).
+  Without a filter the hub (`app_commands`) gives the agent only ids by kind, and descriptions
+  and parameters with `filter` (one or more words, at most 60 commands): the full list with
+  parameters is hundreds of thousands of characters. The agent instructions also have per-app
+  notes (`runner::APP_NOTES`, e.g. how PhotoCraft saves files under automation) and the turn
+  limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
+- **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
+  channel only after confirmation.
+
+## Permission modes
+
+| Mode | Agent (Claude / Codex) | Apps (CraftCrew MCP hub) |
+|---|---|---|
+| `read` — Read only | `--permission-mode plan` / `--sandbox read-only` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | all commands; risky ones ask for the user's approval |
+| `auto` — Auto | `--permission-mode auto` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | all commands; risky ones are denied without asking |
+| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | everything allowed, nothing is asked |
+
+- `<list>` for Claude in standard mode: `Read Glob Grep Edit(//<home>/CraftCrew/**)
+  Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash).
+- **Risky actions in apps:** quitting the app, closing a document without saving, saving over
+  an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
+  per-app command list is in `docs/APPS.md`.
+- **Mode choice:** chosen for the task (`--permissions`, `--read-only`, `--dangerously-skip-permissions`
+  / `--yolo`) > recipe step > `[apps.<app>].default_permission` > `default_permission`. An agent
+  working in several apps without a choice for the task gets the strictest of their modes, and
+  the hub applies each app's own mode in that app. The CLI does not ask for confirmation for
+  dangerous (`confirm_dangerous` applies to the desktop app); every run in that mode is written
+  to the audit (`craftcrew audit --dangerous`).
+- `codex exec resume` has neither `--sandbox` nor `--approve-for-me`; then `-c sandbox_mode="…"` is
+  sent, and in auto mode also `-c approvals_reviewer="auto_review"` (the same thing `--approve-for-me` sets).
+
+## Working modes
+
+- **Agent per app:** the same prompt goes to each chosen app; each gets its own agent, and
+  they work at the same time.
+- **One agent for all:** one agent gets the tools of all chosen apps and combines them
+  itself.
+- **Recipe:** a saved sequence of steps (agent, app command, transfer) across several apps.
+- In one app with a window, one task runs at a time (`concurrency.per_app = 1`), because they
+  share the same window and document.
+- **"Both"** (`craftcrew run --agent both [--input <file>]`, "Both" in the prompt bar, the
+  `better-of-two` recipe): Claude and Codex work on the same task at the same time, each in its
+  own **headless session** of the official `<app>-cli mcp` (VectorCraft `--headless`;
+  VectorCraft, PhotoCraft and EffectCraft with automation roots on the task folder), without a
+  window and separate from the user's open documents, on its own copy of the input file in the
+  task folder. For such a task the hub sends `app_execute`, `app_inspect`, `app_screenshot` and
+  the official tools to the session; window actions (`ui.*`, transfer) don't exist. Headless
+  tasks don't occupy the app in `concurrency.per_app`. It needs `<app>-cli` installed from the
+  app's release; without it "Both" is disabled with an explanation. `craftcrew recipe pick <id> <step>`
+  opens the chosen step's result (`result.*` from its folder) as a new document in the app with
+  a window.
+
+## Transfer between apps
+
+- `craftcrew transfer <from> <to> --format <f> --as place|open` (IPC `transfer`, hub tool `transfer`)
+  exports the source app's active document to `~/CraftCrew/exchange/<document>-<time>.<format>`
+  and places it into the target's active document (`place`) or opens it as a new one (`open`),
+  through the app adapters (`craftcrew_craft::adapters`, without AI). The name comes from the
+  document in `ui.inspect`, the time is UTC, and a taken name gets `-2`, `-3`…, so a transfer
+  never writes over another file.
+- It is a task with `kind = transfer`: every request goes through the task's permission policy
+  and is logged as an event, and at the end a screenshot of the target is taken into
+  `tasks/<id>/screenshots/`. A given name (`--name`) that already exists is risky (saving over an
+  existing file, also inside `~/CraftCrew`).
+- `--with-agent`, or a step the app can't do without AI (e.g. placing into PhotoCraft, a format
+  it doesn't export, a command that version doesn't have), gives a "one agent for all" agent
+  task for both apps, with transfer instructions and checking with screenshots. When this only
+  becomes known during the work, the transfer ends as failed and the agent continues it
+  (`parent`).
+- CraftCrew never deletes files from `exchange/` on its own; `craftcrew exchange clean --older-than <days>`
+  deletes them after confirmation (`--yes` in scripts) and writes it to the audit (`exchange_clean`).
+
+## Recipes (format)
+
+- TOML (`craftcrew-recipes`): `name`, `description`, `permission`, `[vars.<name>]` (`description`,
+  `default`) and `[[steps]]` with `id`, `kind = "agent" | "app" | "transfer"`, `needs`, `permission`
+  (and `dangerous`), `on_fail = "stop" | "continue"`, `foreach` (a list of apps or
+  `"installed"`) and the fields of its kind: agent `apps`, `mode`, `agent`, `prompt`; app `app`,
+  `command`, `params`; transfer `from`, `to`, `format`, `as`. A field of another kind is an error.
+- `kind = "summary"` (no AI, no apps) writes `summary.md` into the folder of the run's first
+  task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
+  screenshot, final text). Instances of one `foreach` step run at the same time, and one that
+  fails doesn't stop the others.
+- Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`.
+- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
+  (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
+- Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors
+  are an unknown field or value, a cycle in `needs`, a missing step, an unknown template or
+  variable. Warnings: an app that isn't installed (the step is skipped), an empty `foreach`, a
+  variable that isn't used.
+- The daemon runs them (`recipes.run|get|runs|resume|cancel`, tables `recipe_runs` and
+  `recipe_steps`):
+  - a step starts as soon as its `needs` are done, unless one of its apps already has
+    `concurrency.per_app` steps of this run;
+  - an agent step goes into the task queue, an app step is the hub's `app_execute` (policy and
+    approvals), and a transfer step is a transfer;
+  - a mode chosen for the run replaces all steps, otherwise the step's or recipe's mode applies
+    (the "recipe step" level), then the default;
+  - a task waiting for approval holds the whole recipe in `waiting_approval`;
+  - steps depending on a failed (`on_fail = "stop"`) or skipped step are skipped;
+  - `resume` reruns only the steps that did not finish as done.
+- `craftcrew recipe list | show | run [--var k=v] [--dry-run] | runs | resume`. Built-in recipes are in
+  the binary (`craftcrew_recipes::catalog::BUILTIN`); user recipes in `~/.craftcrew/recipes/` with
+  the same name replace them.
+- `recipes/schema.json` (JSON Schema, `cargo xtask recipe-schema`) is for completion in the
+  editor: `#:schema ./schema.json` at the top of a recipe in `recipes/`.
+- The "Recipes" screen in the app works only through the daemon:
+  - `recipes.list`: built-in and user recipes with description, apps (including those that
+    aren't installed), variables, steps, modes and errors;
+  - `recipes.preview`: the same as `--dry-run`, as data;
+  - `recipes.run` also accepts `step_permissions` ({step: mode}), which are written into the
+    run's copy of the source as the step's `permission`, so they count as "recipe step";
+  - `recipes.validate {source}` and `recipes.save {key, source}`: checking with line and column;
+    it is saved to `~/.craftcrew/recipes/<key>.toml` only without errors.
+  - a run is followed live: `recipes.get` also gives the `plan` (the steps as the recipe writes
+    them: `needs`, apps, what they do, mode and its source, agent), and the `RecipeStep` push
+    changes the states. The graph is drawn by hand (`egui::Painter`), in layers by `needs` (a
+    step without `needs` stands right before the first one waiting for it); dangerous mode has
+    a red border. Clicking a step shows its details and its tasks. When a step returns a judge's
+    decision (`RecipeVerdict`, `{winner, reasons}`), "Pick A" / "Pick B" are below the graph
+    (`recipes.pick`).
+
+## Folders
+
+- `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
+  screenshots), `exchange/` (the exchange folder for files transferred between apps).
+- `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
+  `<app>-cli`), `tokens/` (0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
+  `prompts/`. For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).
+- Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
+  first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
+  folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It
+  refuses while the old `ork daemon` still answers.
+
+## Stack (Rust, edition 2024, rust-version 1.95, resolver 3)
+
+- CLI: `clap` (derive). Errors: `thiserror`. Logging: `log` + `env_logger`.
+- `serde`, `serde_json`; config and recipes in **TOML** (`toml`, `toml_edit`).
+- Storage: `rusqlite` (feature `bundled`). Concurrency: `std::thread` + channels (no tokio).
+- Time: unix ms without a date crate; only reading the subscription limit reset time
+  ("resets 3pm (Europe/Belgrade)") uses `jiff`, for its time zone database.
+- Processes: `std::process::Command` + `process_group(0)`; killing the group and `statvfs` via
+  `rustix` (safe API). `Info.plist` via `plist`.
+- Network: the control channel over `std::net::TcpStream` (loopback only); GitHub releases and
+  downloads via the system `curl` (no TLS crates); DMGs via `hdiutil`.
+- IPC: Unix socket JSON lines. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
+  `vectorcraft/crates/mcp`.
+- UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
+  `egui_kittest`; the CraftCrew app's own control channel `--control 7990` with
+  `ui.screenshot`, modeled on the Craft apps.
+- Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
+  `no-api`.
+
+## Repo structure and layers
+
+```
+crates/
+  proto/     craftcrew-proto    L0  types: AgentKind, PermissionMode, TaskState, AgentEvent, IPC messages
+  craft/     craftcrew-craft    L1  ArtCraft: .app discovery, launching, ControlClient, capabilities, releases and install
+  agents/    craftcrew-agents   L1  claude/codex adapters, env, auth, limits, permissions → flags
+  ipc/       craftcrew-ipc      L1  Unix socket framing, client, server
+  mcp/       craftcrew-mcp      L1  MCP JSON-RPC: stdio server and client
+  core/      craftcrew-core     L2  config, db, runner and queue, app permission policy, MCP hub, transfer, audit
+  recipes/   craftcrew-recipes  L3  TOML recipes, DAG execution
+  daemon/    craftcrew-daemon   L4  craftcrew daemon: holds all app connections and the runner
+  ui-egui/   craftcrew-ui-egui  L5  screens and controls; depends ONLY on proto + ipc
+  testkit/   craftcrew-testkit      fake-agent, fake-craft, fixtures
+apps/
+  craftcrew/       CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`)
+  craftcrew-app/   desktop app `craftcrew-app` (eframe)
+xtask/       ci, layers, no-api, record-fixtures, smoke, bundle
+recipes/     built-in recipes (*.toml)
+```
+
+`cargo xtask layers`: nothing except `craftcrew-ui-egui` and `apps/craftcrew-app` depends on
+egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the workspace
+crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
+workspace when some task first needs them. The CLI has been a daemon client from day one
+(`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
+
+## Key types (craftcrew-proto)
+
+```rust
+pub enum AgentKind { Claude, Codex }
+pub enum PermissionMode { Read, Standard, Auto, Dangerous }
+pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft }
+
+pub enum AgentEvent {
+    SessionStarted { session_id: String },
+    Text { text: String },
+    ToolCall { name: String, input: serde_json::Value },
+    ToolResult { name: Option<String>, ok: bool, summary: String },
+    Screenshot { app: CraftApp, path: String },
+    FileWritten { path: String },
+    Usage { input_tokens: Option<u64>, output_tokens: Option<u64>, turns: Option<u32> },
+    LimitReached { resets_at_ms: Option<i64>, raw: String },
+    ApprovalNeeded { request_id: String, app: CraftApp, action: String },
+    Error { message: String },
+    Done { ok: bool, final_text: Option<String> },
+}
+```
+
+Time is stored as unix milliseconds (`i64`).
+
+## Phases
+
+1. **Foundation and apps (CLI)** — workspace, daemon, app documentation, discovery, launching
+   and managing the official apps, updates.
+2. **AI agents** — subscription only, permission modes, adapters, CraftCrew MCP hub, `craftcrew run`.
+3. **Desktop app (egui)** — screens from the sketch: Apps, Tasks, Updates, Settings, Audit,
+   prompt bar.
+4. **Transfer and combinations** — transferring files between apps, TOML recipes, built-in
+   recipes, "Both" via headless sessions, the "Recipes" screen (list, variables, mode per step,
+   dry run, editor for user recipes, live run graph).

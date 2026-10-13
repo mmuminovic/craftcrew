@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::parse;
@@ -14,7 +14,7 @@ pub struct AppRecord {
     /// The `.app` bundle.
     pub path: PathBuf,
     pub version: Option<String>,
-    /// The official `<app>-cli` Orkestar installed, if any.
+    /// The official `<app>-cli` CraftCrew installed, if any.
     pub cli_version: Option<String>,
     pub control_port: Option<u16>,
     pub last_seen: i64,

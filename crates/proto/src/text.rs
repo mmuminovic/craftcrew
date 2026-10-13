@@ -1,14 +1,14 @@
-//! Lines for people (the CLI's live output, the desktop app's task stream), in Serbian where
-//! they are words. One place, so `ork run` and the window say the same.
+//! Lines for people (the CLI's live output, the desktop app's task stream), in plain English where
+//! they are words. One place, so `craftcrew run` and the window say the same.
 
 use serde_json::Value;
 
 use crate::{CraftApp, TaskState};
 
 /// A tool call as a line: `→ vectorcraft engine.execute shape.rectangle`. The hub's own events
-/// say it best; the agent's report of the same call (`mcp__orkestar__…`) is not shown twice.
+/// say it best; the agent's report of the same call (`mcp__craftcrew__…`) is not shown twice.
 pub fn tool_line(name: &str, input: &Value) -> Option<String> {
-    if name.starts_with("mcp__orkestar__") {
+    if name.starts_with("mcp__craftcrew__") {
         return None;
     }
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("?");
@@ -40,16 +40,16 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
 }
 
 impl TaskState {
-    /// „radi“, „gotovo“, …
-    pub const fn label_sr(self) -> &'static str {
+    /// "running", "done", …
+    pub const fn label(self) -> &'static str {
         match self {
-            Self::Queued => "u redu",
-            Self::Running => "radi",
-            Self::WaitingApproval => "čeka odobrenje",
-            Self::Done => "gotovo",
-            Self::Failed => "neuspeh",
-            Self::Limited => "čeka limit pretplate",
-            Self::Cancelled => "otkazan",
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::WaitingApproval => "waiting for approval",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Limited => "waiting for plan limit",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -79,6 +79,6 @@ mod tests {
             line("transfer", json!({"from_app": "photocraft", "to_app": "vectorcraft", "format": "png", "as": "place"})).unwrap(),
             "→ transfer photocraft vectorcraft png (place)"
         );
-        assert_eq!(line("mcp__orkestar__app_execute", json!({})), None, "the hub reports it");
+        assert_eq!(line("mcp__craftcrew__app_execute", json!({})), None, "the hub reports it");
     }
 }

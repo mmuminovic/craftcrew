@@ -1,10 +1,10 @@
-//! The frame every screen sits in, after the sketch: the top bar (Orkestar, the subscription
-//! badges, „Zaustavi sve“), the left menu, the screen, and a status line with the daemon link.
+//! The frame every screen sits in, after the sketch: the top bar (CraftCrew, the subscription
+//! badges, "Stop all"), the left menu, the screen, and a status line with the daemon link.
 //! The panels' own separator lines (`widgets.noninteractive.bg_stroke`) border them.
 
+use craftcrew_proto::{ApprovalDecision, CraftApp, PermissionMode};
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::CommonMarkCache;
-use orkestar_proto::{ApprovalDecision, CraftApp, PermissionMode};
 
 use crate::state::{AppOp, BadgeState, Connection, Screen, UiState};
 use crate::theme::{RADIUS, TOKENS};
@@ -28,7 +28,7 @@ pub enum Action {
     Transfer(serde_json::Value),
     /// A request of the Recipes screen.
     Recipes(crate::recipes_screen::RecipeCall),
-    /// `config.set key value` (e.g. „Ne pitaj ponovo“ → `confirm_dangerous = false`).
+    /// `config.set key value` (e.g. "Don't ask again" → `confirm_dangerous = false`).
     SetConfig(String, String),
     /// `approvals.decide`.
     Decide(i64, ApprovalDecision),
@@ -55,16 +55,16 @@ pub enum Action {
 /// Draw the frame and the current screen.
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache) -> Vec<Action> {
     let mut actions = Vec::new();
-    egui::Panel::top("orkestar-top-bar")
+    egui::Panel::top("craftcrew-top-bar")
         .exact_size(TOP_BAR_HEIGHT)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(14, 8)))
         .show(ui, |ui| top_bar(ui, state, &mut actions));
-    egui::Panel::bottom("orkestar-status")
+    egui::Panel::bottom("craftcrew-status")
         .exact_size(STATUS_HEIGHT)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(12, 4)))
         .show(ui, |ui| status_line(ui, state));
-    egui::Panel::bottom("orkestar-prompt-bar").resizable(false).frame(Frame::NONE).show(ui, |ui| crate::prompt_bar::show(ui, state, &mut actions));
-    egui::Panel::left("orkestar-menu")
+    egui::Panel::bottom("craftcrew-prompt-bar").resizable(false).frame(Frame::NONE).show(ui, |ui| crate::prompt_bar::show(ui, state, &mut actions));
+    egui::Panel::left("craftcrew-menu")
         .exact_size(MENU_WIDTH)
         .resizable(false)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(8, 10)))
@@ -98,7 +98,7 @@ fn pill(ui: &mut egui::Ui, text: &str, color: Color32, border: Color32, dot: Opt
 fn top_bar(ui: &mut egui::Ui, state: &mut UiState, _actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.horizontal_centered(|ui| {
-        ui.label(RichText::new("Orkestar").size(15.0).strong().color(t.text));
+        ui.label(RichText::new("CraftCrew").size(15.0).strong().color(t.text));
         ui.add_space(8.0);
         for badge in state.badges() {
             let (color, dot) = match badge.state {
@@ -115,16 +115,16 @@ fn top_bar(ui: &mut egui::Ui, state: &mut UiState, _actions: &mut Vec<Action>) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let active = state.active_tasks();
             let enabled = state.connection.shows_content() && active > 0;
-            let button = egui::Button::new(RichText::new("Zaustavi sve").color(if enabled { t.danger } else { t.muted }))
+            let button = egui::Button::new(RichText::new("Stop all").color(if enabled { t.danger } else { t.muted }))
                 .fill(Color32::TRANSPARENT)
                 .stroke(Stroke::new(1.0, if enabled { t.danger.gamma_multiply(0.55) } else { t.line }))
                 .corner_radius(CornerRadius::same(7));
             let hint = if !state.connection.shows_content() {
-                "Daemon nije povezan.".to_owned()
+                "The daemon is not connected.".to_owned()
             } else if active == 0 {
-                "Nijedan zadatak ne radi niti čeka.".to_owned()
+                "No task is running or waiting.".to_owned()
             } else {
-                format!("Otkaži sve zadatke koji rade ili čekaju ({active}); prvo pita.")
+                format!("Cancel every task that is running or waiting ({active}); asks first.")
             };
             if ui.add_enabled(enabled, button).on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
                 state.dialog = Some(crate::state::Dialog::StopAll);
@@ -194,12 +194,12 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
     ui.add_space(8.0);
     match &state.connection {
         Connection::Connected { .. } | Connection::Demo => {
-            ui.label(RichText::new("Sadržaj ovog ekrana stiže u sledećim koracima.").color(t.muted));
+            ui.label(RichText::new("This screen's content comes in later steps.").color(t.muted));
         }
         other => {
             let (color, title) = match other {
-                Connection::Unavailable(_) => (t.danger, "Orkestar ne radi bez daemon-a"),
-                _ => (t.muted, "Povezivanje sa daemon-om"),
+                Connection::Unavailable(_) => (t.danger, "CraftCrew does not work without the daemon"),
+                _ => (t.muted, "Connecting to the daemon"),
             };
             Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(14)).show(
                 ui,
@@ -207,7 +207,11 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
                     ui.set_max_width(560.0);
                     ui.label(RichText::new(title).strong().color(color));
                     ui.label(other.describe());
-                    ui.label(RichText::new("Orkestar sam pokušava ponovo. Daemon možeš pokrenuti i ručno: `ork daemon`.").color(t.muted).size(12.0));
+                    ui.label(
+                        RichText::new("CraftCrew keeps retrying on its own. You can also start the daemon by hand: `craftcrew daemon`.")
+                            .color(t.muted)
+                            .size(12.0),
+                    );
                 },
             );
         }

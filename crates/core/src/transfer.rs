@@ -1,9 +1,9 @@
-//! Transfers between apps without AI (`ork transfer`, the daemon's `transfer`, the hub's
-//! `transfer` tool): the active document of one app exported into `~/Orkestar/razmena/` (or a
+//! Transfers between apps without AI (`craftcrew transfer`, the daemon's `transfer`, the hub's
+//! `transfer` tool): the active document of one app exported into `~/CraftCrew/exchange/` (or a
 //! file, e.g. one a task made, copied there), then placed into the other app's active document or
-//! opened there as a new one, through the apps' adapters (`orkestar_craft::adapters`).
+//! opened there as a new one, through the apps' adapters (`craftcrew_craft::adapters`).
 //!
-//! - The file is named after the source document, `<dokument>-<vreme>.<format>` (UTC
+//! - The file is named after the source document, `<document>-<time>.<format>` (UTC
 //!   `YYYYMMDD-HHMMSS`; `-2`, `-3`, … when taken), so a transfer never writes over another file.
 //!   Given a `name`, that one is used, and writing over an existing file is risky
 //!   ([`crate::policy::Policy::overwrite`]).
@@ -11,15 +11,15 @@
 //!   recorded as an event of the task; at the end, a screenshot of the destination.
 //! - What an app (or its installed version) cannot do is [`TransferError::Unsupported`]: the
 //!   transfer then goes to an agent, told what to do by [`agent_prompt`].
-//! - Files in `razmena/` are never deleted here; `ork razmena clean` does that ([`stale_files`]).
+//! - Files in `exchange/` are never deleted here; `craftcrew exchange clean` does that ([`stale_files`]).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use orkestar_craft::adapters::{Call, Plan, adapter, check};
-use orkestar_proto::ipc::{OpenDocument, TransferOptions, TransferRequest};
-use orkestar_proto::{AgentEvent, CommandKind, CraftApp, TransferAs};
+use craftcrew_craft::adapters::{Call, Plan, adapter, check};
+use craftcrew_proto::ipc::{OpenDocument, TransferOptions, TransferRequest};
+use craftcrew_proto::{AgentEvent, CommandKind, CraftApp, TransferAs};
 use serde_json::{Value, json};
 
 use crate::hub::{Hub, HubBackend, reserve_numbered, short};
@@ -32,7 +32,7 @@ pub const EXPORT_WAIT: Duration = Duration::from_secs(120);
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TransferError {
     /// An app cannot do a step without AI: an agent can.
-    #[error("prenos bez AI nije podržan: {0}")]
+    #[error("transfer without AI is not supported: {0}")]
     Unsupported(String),
     #[error("{0}")]
     Failed(String),
@@ -41,34 +41,36 @@ pub enum TransferError {
 /// A finished transfer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transferred {
-    /// In `razmena/`.
+    /// In `exchange/`.
     pub file: PathBuf,
     /// The source document's name, as the app said it.
     pub document: String,
-    /// The destination after it, in the task's `snimci/`.
+    /// The destination after it, in the task's `screenshots/`.
     pub screenshot: Option<PathBuf>,
 }
 
 impl Transferred {
-    /// For people, in Serbian.
-    pub fn summary_sr(&self, t: &TransferRequest) -> String {
+    /// For people.
+    pub fn summary_text(&self, t: &TransferRequest) -> String {
         let done = match t.as_ {
-            TransferAs::Place => "postavljen u aktivni dokument",
-            TransferAs::Open => "otvoren kao novi dokument",
+            TransferAs::Place => "placed into the active document",
+            TransferAs::Open => "opened as a new document",
         };
         let mut text = match t.from {
             Some(from) => format!(
-                "{} → {}: „{}“ izvezen kao {} i {done} ({}).",
+                "{} → {}: \"{}\" exported as {} and {done} ({}).",
                 from.display_name(),
                 t.to.display_name(),
                 self.document,
                 format_name(&t.format),
                 self.file.display()
             ),
-            None => format!("Fajl „{}“ → {}: kopiran u razmenu i {done} ({}).", self.document, t.to.display_name(), self.file.display()),
+            None => {
+                format!("File \"{}\" → {}: copied to the exchange folder and {done} ({}).", self.document, t.to.display_name(), self.file.display())
+            }
         };
         if let Some(shot) = &self.screenshot {
-            text.push_str(&format!(" Snimak: {}", shot.display()));
+            text.push_str(&format!(" Screenshot: {}", shot.display()));
         }
         text
     }
@@ -88,7 +90,7 @@ pub fn document_name(inspect: &Value) -> Option<String> {
 }
 
 /// `name` as a file name stem: without its extension and without the time of an earlier transfer
-/// (`Zalazak-20261012-195724` is `Zalazak`), letters and digits kept (any script), everything
+/// (`Sunset-20261012-195724` is `Sunset`), letters and digits kept (any script), everything
 /// else a single `-`, at most 60 characters; `fallback` when nothing is left.
 pub fn file_stem(name: &str, fallback: &str) -> String {
     let name = name.trim();
@@ -138,11 +140,11 @@ pub fn apps(t: &TransferRequest) -> Vec<CraftApp> {
     }
 }
 
-/// Where it comes from, for people: `PhotoCraft` or `fajl logo.svg`.
-pub fn source_sr(t: &TransferRequest) -> String {
+/// Where it comes from, for people: `PhotoCraft` or `file logo.svg`.
+pub fn source_text(t: &TransferRequest) -> String {
     match (t.from, &t.file) {
         (Some(from), _) => from.display_name().to_owned(),
-        (None, Some(file)) => format!("fajl {}", Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or(file)),
+        (None, Some(file)) => format!("file {}", Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or(file)),
         (None, None) => "?".to_owned(),
     }
 }
@@ -150,19 +152,19 @@ pub fn source_sr(t: &TransferRequest) -> String {
 /// The request makes sense: an app or a file to start from (an existing one), and a format.
 pub fn validate(t: &TransferRequest) -> Result<(), String> {
     match (t.from, &t.file) {
-        (Some(_), Some(_)) => Err("prenos ide iz aplikacije ili iz fajla, ne iz oba".into()),
-        (None, None) => Err("prenos traži izvor: aplikaciju ili fajl".into()),
+        (Some(_), Some(_)) => Err("a transfer starts from an app or from a file, not both".into()),
+        (None, None) => Err("a transfer needs a source: an app or a file".into()),
         (None, Some(file)) => {
             let path = Path::new(file);
             if !path.is_absolute() || !path.is_file() {
-                return Err(format!("{file}: nije postojeći fajl"));
+                return Err(format!("{file}: not an existing file"));
             }
             if file_format(t).is_empty() {
-                return Err(format!("{file}: fajl nema ekstenziju, pa se ne zna format"));
+                return Err(format!("{file}: the file has no extension, so the format is unknown"));
             }
             Ok(())
         }
-        (Some(_), None) if format_name(&t.format).is_empty() => Err("prenos traži format (png, svg, pdf, …)".into()),
+        (Some(_), None) if format_name(&t.format).is_empty() => Err("a transfer needs a format (png, svg, pdf, …)".into()),
         (Some(_), None) => Ok(()),
     }
 }
@@ -180,13 +182,13 @@ fn file_format(t: &TransferRequest) -> String {
 pub fn supported(t: &TransferRequest, from_commands: &BTreeSet<String>, to_commands: &BTreeSet<String>) -> Result<(), String> {
     let file = match t.from {
         Some(from) => {
-            let export = check(from, adapter(from).export(Path::new("/razmena/primer"), &format_name(&t.format)), from_commands);
+            let export = check(from, adapter(from).export(Path::new("/exchange/primer"), &format_name(&t.format)), from_commands);
             match export.target() {
                 Some(file) => file,
-                None => return Err(unsupported_text(&export).unwrap_or_else(|| format!("{} ne kaže gde izvozi", from.display_name()))),
+                None => return Err(unsupported_text(&export).unwrap_or_else(|| format!("{} does not say where it exports", from.display_name()))),
             }
         }
-        None => PathBuf::from(format!("/razmena/primer.{}", file_format(t))),
+        None => PathBuf::from(format!("/exchange/primer.{}", file_format(t))),
     };
     let import = check(t.to, adapter(t.to).plan(operation(t.as_), &file, ""), to_commands);
     match unsupported_text(&import) {
@@ -228,7 +230,7 @@ pub fn documents(inspect: &Value) -> Vec<OpenDocument> {
 /// and opens, checked against `commands` (its installed version's) when known.
 pub fn options(app: CraftApp, commands: Option<&BTreeSet<String>>) -> TransferOptions {
     let a = adapter(app);
-    let place = Path::new("/razmena/primer");
+    let place = Path::new("/exchange/primer");
     let checked = |plan: Plan| match commands {
         Some(ids) => check(app, plan, ids),
         // Without the version's list only the documented methods are checked.
@@ -238,7 +240,7 @@ pub fn options(app: CraftApp, commands: Option<&BTreeSet<String>>) -> TransferOp
         },
     };
     let formats = a.export_formats().iter().filter(|f| checked(a.export(place, f)).is_supported()).map(|f| (*f).to_owned()).collect();
-    let file = Path::new("/razmena/primer.png");
+    let file = Path::new("/exchange/primer.png");
     TransferOptions {
         app,
         documents: Vec::new(),
@@ -271,10 +273,10 @@ fn unsupported_text(plan: &Plan) -> Option<String> {
     }
 }
 
-fn operation(as_: TransferAs) -> orkestar_craft::adapters::Operation {
+fn operation(as_: TransferAs) -> craftcrew_craft::adapters::Operation {
     match as_ {
-        TransferAs::Place => orkestar_craft::adapters::Operation::ImportOrPlace,
-        TransferAs::Open => orkestar_craft::adapters::Operation::Open,
+        TransferAs::Place => craftcrew_craft::adapters::Operation::ImportOrPlace,
+        TransferAs::Open => craftcrew_craft::adapters::Operation::Open,
     }
 }
 
@@ -295,55 +297,55 @@ pub fn unique_export(
             return Err(TransferError::Unsupported(why));
         }
         let Some(file) = plan.target() else {
-            return Err(TransferError::Failed(format!("{} ne kaže gde izvozi", from.display_name())));
+            return Err(TransferError::Failed(format!("{} does not say where it exports", from.display_name())));
         };
         if !file.exists() {
             return Ok((file, plan));
         }
     }
-    Err(TransferError::Failed(format!("{}: nema slobodnog imena za {stem}-{stamp}", dir.display())))
+    Err(TransferError::Failed(format!("{}: no free name for {stem}-{stamp}", dir.display())))
 }
 
-/// What an agent is told when it does the transfer („jedan agent za sve“), in Serbian; `why`:
+/// What an agent is told when it does the transfer ("One agent for all"); `why`:
 /// what could not be done without it.
 pub fn agent_prompt(t: &TransferRequest, exchange: &Path, why: Option<&str>) -> String {
     let to = t.to.display_name();
     let what = match t.as_ {
-        TransferAs::Place => format!("postavi ga u aktivni dokument {to}-a"),
-        TransferAs::Open => format!("otvori ga u {to}-u kao novi dokument"),
+        TransferAs::Place => format!("place it into the active document of {to}"),
+        TransferAs::Open => format!("open it in {to} as a new document"),
     };
     let (Some(from), None) = (t.from, &t.file) else {
         let file = t.file.as_deref().unwrap_or("?");
         let mut prompt = format!(
-            "Prenesi fajl {file} u {to}.\n\n\
-             1. Kopiraj ga u folder {exchange} (novo ime ako je zauzeto; ne briši i ne piši preko postojećih fajlova).\n\
-             2. Zatim {what}.\n\
-             3. Proveri rezultat snimkom ekrana {to}-a (app_screenshot).\n\n\
-             Na kraju napiši kratak sažetak sa putanjom fajla.",
+            "Transfer the file {file} to {to}.\n\n\
+             1. Copy it into the folder {exchange} (a new name if it is taken; do not delete or write over existing files).\n\
+             2. Then {what}.\n\
+             3. Check the result with a screenshot of {to} (app_screenshot).\n\n\
+             At the end write a short summary with the file's path.",
             exchange = exchange.display()
         );
         if let Some(why) = why {
-            prompt.push_str(&format!("\n\nOrkestar ovo ne može bez agenta: {why}."));
+            prompt.push_str(&format!("\n\nCraftCrew cannot do this without an agent: {why}."));
         }
         return prompt;
     };
     let from = from.display_name();
     let format = format_name(&t.format);
     let name = t.name.as_deref().map_or_else(
-        || format!("`<ime dokumenta>-<vreme>.{format}`, kao novi fajl"),
-        |n| format!("`{}` (ako taj fajl već postoji, snimanje preko njega traži odobrenje)", file_stem(n, "prenos")),
+        || format!("`<document name>-<time>.{format}`, as a new file"),
+        |n| format!("`{}` (if that file already exists, saving over it needs approval)", file_stem(n, "transfer")),
     );
     let mut prompt = format!(
-        "Prenesi aktivni dokument iz {from} u {to}.\n\n\
-         1. Izvezi aktivni dokument {from}-a kao {format} u folder {exchange}, pod imenom {name}. Ne briši fajlove u tom folderu i ne piši preko postojećih.\n\
-         2. Zatim {what}.\n\
-         3. Proveri rezultat snimcima ekrana obe aplikacije (app_screenshot): fajl je izvezen, a u {to}-u se vidi.\n\n\
-         Alat `transfer` radi ovo bez koraka; ako on ne može, uradi korake komandama aplikacija (app_commands, app_execute). \
-         Na kraju napiši kratak sažetak sa putanjom fajla.",
+        "Transfer the active document from {from} to {to}.\n\n\
+         1. Export the active document of {from} as {format} into the folder {exchange}, named {name}. Do not delete files in that folder or write over existing ones.\n\
+         2. Then {what}.\n\
+         3. Check the result with screenshots of both apps (app_screenshot): the file is exported and shows in {to}.\n\n\
+         The `transfer` tool does this in one step; if it cannot, do the steps with the apps' commands (app_commands, app_execute). \
+         At the end write a short summary with the file's path.",
         exchange = exchange.display()
     );
     if let Some(why) = why {
-        prompt.push_str(&format!("\n\nOrkestar ovo ne može bez agenta: {why}."));
+        prompt.push_str(&format!("\n\nCraftCrew cannot do this without an agent: {why}."));
     }
     prompt
 }
@@ -364,17 +366,17 @@ pub fn run(hub: &Hub, backend: &mut dyn HubBackend, t: &TransferRequest) -> Resu
     let (from_ids, to_ids) = (ids(t.from)?, ids(Some(t.to))?);
     // Nothing is done when a step cannot be.
     supported(t, &from_ids, &to_ids).map_err(Unsupported)?;
-    let dir = hub.task().workspace.join("razmena");
+    let dir = hub.task().workspace.join("exchange");
     std::fs::create_dir_all(&dir).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
     let (file, document) = match (t.from, &t.file) {
         (Some(from), _) => export(hub, backend, t, from, &from_ids, &dir)?,
         (None, Some(source)) => {
             let source = Path::new(source);
             let name = source.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
-            let stem = file_stem(t.name.as_deref().unwrap_or(&name), "fajl");
+            let stem = file_stem(t.name.as_deref().unwrap_or(&name), "file");
             (copy_in(source, &dir, &stem, &crate::time::utc_stamp(crate::db::now_ms()), &file_format(t)).map_err(Failed)?, name)
         }
-        (None, None) => return Err(Failed("prenos traži izvor: aplikaciju ili fajl".into())),
+        (None, None) => return Err(Failed("a transfer needs a source: an app or a file".into())),
     };
     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
 
@@ -384,7 +386,7 @@ pub fn run(hub: &Hub, backend: &mut dyn HubBackend, t: &TransferRequest) -> Resu
     let screenshot = match destination_shot(hub, backend, t.to) {
         Ok(path) => Some(path),
         Err(e) => {
-            backend.event(AgentEvent::Text { text: format!("Snimak odredišta nije napravljen: {e}") });
+            backend.event(AgentEvent::Text { text: format!("No screenshot of the destination was taken: {e}") });
             None
         }
     };
@@ -411,7 +413,7 @@ pub fn copy_in(source: &Path, dir: &Path, stem: &str, stamp: &str, ext: &str) ->
             }
         };
     }
-    Err(format!("{}: nema slobodnog imena za {stem}-{stamp}", dir.display()))
+    Err(format!("{}: no free name for {stem}-{stamp}", dir.display()))
 }
 
 /// The active document of `from` exported into `dir`: the file and the document's name.
@@ -437,7 +439,7 @@ fn export(
         None => unique_export(dir, &stem, &crate::time::utc_stamp(crate::db::now_ms()), from, &format, from_ids)?,
         Some(_) => {
             let plan = check(from, adapter(from).export(&dir.join(&stem), &format), from_ids);
-            let file = plan.target().ok_or_else(|| Failed(format!("{} ne kaže gde izvozi", from.display_name())))?;
+            let file = plan.target().ok_or_else(|| Failed(format!("{} does not say where it exports", from.display_name())))?;
             if file.exists() {
                 let decision = hub.policy().overwrite(backend.mode(from), from, &file);
                 hub.settle(backend, from, "transfer", &json!({"path": file}), decision).map_err(Failed)?;
@@ -487,9 +489,9 @@ fn request(hub: &Hub, backend: &mut dyn HubBackend, app: CraftApp, call: Call, c
     result.map_err(|e| TransferError::Failed(format!("{} `{method}`: {e}", app.display_name())))
 }
 
-/// A screenshot of `app` into the task's `snimci/`, decided and recorded.
+/// A screenshot of `app` into the task's `screenshots/`, decided and recorded.
 fn destination_shot(hub: &Hub, backend: &mut dyn HubBackend, app: CraftApp) -> Result<PathBuf, String> {
-    let out = reserve_numbered(&hub.task().workdir.join("snimci"), app)?;
+    let out = reserve_numbered(&hub.task().workdir.join("screenshots"), app)?;
     let params = json!({"path": out});
     let shot = hub.allowed(backend, app, "ui.screenshot", &params, None).and_then(|_| backend.screenshot(app, &out));
     let reply = match shot {
@@ -516,8 +518,8 @@ pub fn wait_for_file(path: &Path, limit: Duration) -> Result<(), String> {
         }
         if started.elapsed() > limit {
             return Err(match size {
-                Some(_) => format!("{} se još upisuje posle {} s", path.display(), limit.as_secs()),
-                None => format!("izvoz nije napravio {} za {} s", path.display(), limit.as_secs()),
+                Some(_) => format!("{} is still being written after {} s", path.display(), limit.as_secs()),
+                None => format!("the export did not create {} within {} s", path.display(), limit.as_secs()),
             });
         }
         last = size;
@@ -526,7 +528,7 @@ pub fn wait_for_file(path: &Path, limit: Duration) -> Result<(), String> {
 }
 
 /// The files in `dir` (not in its folders) last changed more than `older_than` before `now`,
-/// oldest first, with their sizes: what `ork razmena clean` deletes.
+/// oldest first, with their sizes: what `craftcrew exchange clean` deletes.
 pub fn stale_files(dir: &Path, older_than: Duration, now: SystemTime) -> Result<Vec<(PathBuf, u64)>, String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
@@ -571,18 +573,20 @@ mod tests {
         let logo = tmp.path().join("logo.svg");
         std::fs::write(&logo, "<svg/>").unwrap();
         let t = from_file(&logo, CraftApp::PhotoCraft, TransferAs::Open);
-        assert_eq!((validate(&t), apps(&t), source_sr(&t)), (Ok(()), vec![CraftApp::PhotoCraft], "fajl logo.svg".to_owned()));
+        assert_eq!((validate(&t), apps(&t), source_text(&t)), (Ok(()), vec![CraftApp::PhotoCraft], "file logo.svg".to_owned()));
         assert_eq!(supported(&t, &ids(&[]), &ids(&[])), Ok(()));
         let place = from_file(&logo, CraftApp::PhotoCraft, TransferAs::Place);
         assert!(supported(&place, &ids(&[]), &ids(&[])).is_err(), "PhotoCraft cannot place");
-        assert!(validate(&from_file(&tmp.path().join("nema.png"), CraftApp::VectorCraft, TransferAs::Open)).unwrap_err().contains("nije postojeći"));
+        assert!(
+            validate(&from_file(&tmp.path().join("missing.png"), CraftApp::VectorCraft, TransferAs::Open)).unwrap_err().contains("not an existing")
+        );
         let both = TransferRequest { from: Some(CraftApp::VectorCraft), ..t.clone() };
         assert!(validate(&both).is_err());
-        let prompt = agent_prompt(&t, Path::new("/w/razmena"), None);
-        assert!(prompt.starts_with(&format!("Prenesi fajl {} u PhotoCraft.", logo.display())), "{prompt}");
+        let prompt = agent_prompt(&t, Path::new("/w/exchange"), None);
+        assert!(prompt.starts_with(&format!("Transfer the file {} to PhotoCraft.", logo.display())), "{prompt}");
 
         // Copied in, never over another file.
-        let dir = tmp.path().join("razmena");
+        let dir = tmp.path().join("exchange");
         std::fs::create_dir(&dir).unwrap();
         let first = copy_in(&logo, &dir, "logo", "20261012-210000", "svg").unwrap();
         let second = copy_in(&logo, &dir, "logo", "20261012-210000", "svg").unwrap();
@@ -595,11 +599,11 @@ mod tests {
 
     #[test]
     fn open_documents_and_options() {
-        let pc = json!({"session": {"active": 1, "documents": [{"name": "koncert.jpg", "width": 1200, "height": 800, "dirty": false}, {"name": "portret.psd", "width": 600.0, "height": 900.0, "dirty": true}]}});
+        let pc = json!({"session": {"active": 1, "documents": [{"name": "concert.jpg", "width": 1200, "height": 800, "dirty": false}, {"name": "portrait.psd", "width": 600.0, "height": 900.0, "dirty": true}]}});
         let docs = documents(&pc);
         assert_eq!(
             docs.iter().map(|d| (d.title.as_str(), d.active, d.dirty)).collect::<Vec<_>>(),
-            [("koncert.jpg", false, false), ("portret.psd", true, true)]
+            [("concert.jpg", false, false), ("portrait.psd", true, true)]
         );
         assert_eq!(docs[0].size.as_deref(), Some("1200 × 800"));
         let vc = json!({"documents": [{"title": "poster.svg", "dirty": false}], "activeDocument": 0});
@@ -621,18 +625,18 @@ mod tests {
 
     #[test]
     fn names_of_documents_and_files() {
-        assert_eq!(document_name(&json!({"document": {"name": "Portret"}})), Some("Portret".into()));
+        assert_eq!(document_name(&json!({"document": {"name": "Portrait"}})), Some("Portrait".into()));
         assert_eq!(document_name(&json!({"documents": [{"title": "a.svg"}, {"title": "logo.svg"}], "activeDocument": 1})), Some("logo.svg".into()));
         assert_eq!(document_name(&json!({"document": null, "documents": []})), None);
         assert_eq!(file_stem("logo.svg", "x"), "logo");
-        assert_eq!(file_stem("Moj portret (2).pcraft", "x"), "Moj-portret-2");
+        assert_eq!(file_stem("My portrait (2).pcraft", "x"), "My-portrait-2");
         assert_eq!(file_stem("Šljiva ćup", "x"), "Šljiva-ćup");
         assert_eq!(file_stem("../../etc/passwd", "x"), "passwd");
         assert_eq!(file_stem("…", "photocraft"), "photocraft");
         // A document from an earlier transfer keeps its own name.
-        assert_eq!(file_stem("Zalazak-20261012-195724.png", "x"), "Zalazak");
-        assert_eq!(file_stem("Zalazak-20261012-195724-2", "x"), "Zalazak");
-        assert_eq!(file_stem("Moj-plakat-20261012-195724", "x"), "Moj-plakat");
+        assert_eq!(file_stem("Sunset-20261012-195724.png", "x"), "Sunset");
+        assert_eq!(file_stem("Sunset-20261012-195724-2", "x"), "Sunset");
+        assert_eq!(file_stem("My-poster-20261012-195724", "x"), "My-poster");
         assert_eq!(file_stem("20261012-195724", "vectorcraft"), "20261012-195724");
         assert_eq!(file_stem("plan-2026-10", "x"), "plan-2026-10");
         assert_eq!(file_stem(&"a".repeat(100), "x").len(), 60);
@@ -643,14 +647,14 @@ mod tests {
     fn names_never_collide() {
         let tmp = tempfile::tempdir().unwrap();
         let cmds = ids(&[]);
-        let (first, _) = unique_export(tmp.path(), "foto", "20261012-203400", CraftApp::PhotoCraft, "png", &cmds).unwrap();
-        assert_eq!(first, tmp.path().join("foto-20261012-203400.png"));
+        let (first, _) = unique_export(tmp.path(), "photo", "20261012-203400", CraftApp::PhotoCraft, "png", &cmds).unwrap();
+        assert_eq!(first, tmp.path().join("photo-20261012-203400.png"));
         std::fs::write(&first, "x").unwrap();
-        let (second, plan) = unique_export(tmp.path(), "foto", "20261012-203400", CraftApp::PhotoCraft, "png", &cmds).unwrap();
-        assert_eq!(second, tmp.path().join("foto-20261012-203400-2.png"));
+        let (second, plan) = unique_export(tmp.path(), "photo", "20261012-203400", CraftApp::PhotoCraft, "png", &cmds).unwrap();
+        assert_eq!(second, tmp.path().join("photo-20261012-203400-2.png"));
         assert_eq!(plan.target(), Some(second));
         assert!(matches!(
-            unique_export(tmp.path(), "foto", "s", CraftApp::PhotoCraft, "mp4", &cmds),
+            unique_export(tmp.path(), "photo", "s", CraftApp::PhotoCraft, "mp4", &cmds),
             Err(TransferError::Unsupported(why)) if why.contains("mp4")
         ));
     }
@@ -663,7 +667,7 @@ mod tests {
         assert_eq!(supported(&request(CraftApp::PhotoCraft, CraftApp::VectorCraft, "png", TransferAs::Open), &pc, &vc), Ok(()));
         // PhotoCraft's automation cannot place.
         let why = supported(&request(CraftApp::VectorCraft, CraftApp::PhotoCraft, "png", TransferAs::Place), &vc, &pc).unwrap_err();
-        assert!(why.contains("postavljanje radi agent"), "{why}");
+        assert!(why.contains("file.placeEmbedded"), "{why}");
         // But it opens.
         assert_eq!(supported(&request(CraftApp::VectorCraft, CraftApp::PhotoCraft, "png", TransferAs::Open), &vc, &pc), Ok(()));
         // A version without the command.
@@ -676,12 +680,12 @@ mod tests {
     #[test]
     fn the_agent_is_told_what_to_do() {
         let t = request(CraftApp::VectorCraft, CraftApp::PhotoCraft, "PNG", TransferAs::Place);
-        let prompt = agent_prompt(&t, Path::new("/w/razmena"), Some("PhotoCraft ne postavlja"));
-        assert!(prompt.contains("iz VectorCraft u PhotoCraft"));
-        assert!(prompt.contains("kao png u folder /w/razmena"));
-        assert!(prompt.contains("postavi ga u aktivni dokument PhotoCraft-a"));
+        let prompt = agent_prompt(&t, Path::new("/w/exchange"), Some("PhotoCraft does not place"));
+        assert!(prompt.contains("from VectorCraft to PhotoCraft"));
+        assert!(prompt.contains("as png into the folder /w/exchange"));
+        assert!(prompt.contains("place it into the active document of PhotoCraft"));
         assert!(prompt.contains("app_screenshot"));
-        assert!(prompt.ends_with("Orkestar ovo ne može bez agenta: PhotoCraft ne postavlja."));
+        assert!(prompt.ends_with("CraftCrew cannot do this without an agent: PhotoCraft does not place."));
     }
 
     #[test]
@@ -693,14 +697,14 @@ mod tests {
         assert!(stale_files(tmp.path(), Duration::from_secs(3600), now).unwrap().is_empty());
         let later = now + Duration::from_secs(2 * 86_400);
         assert_eq!(stale_files(tmp.path(), Duration::from_secs(86_400), later).unwrap(), [(tmp.path().join("a.png"), 2)]);
-        assert!(stale_files(&tmp.path().join("nema"), Duration::ZERO, now).unwrap().is_empty());
+        assert!(stale_files(&tmp.path().join("missing"), Duration::ZERO, now).unwrap().is_empty());
     }
 
     #[test]
     fn waiting_for_an_export() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("x.png");
-        assert!(wait_for_file(&file, Duration::from_millis(200)).unwrap_err().contains("nije napravio"));
+        assert!(wait_for_file(&file, Duration::from_millis(200)).unwrap_err().contains("did not create"));
         std::fs::write(&file, "png").unwrap();
         wait_for_file(&file, Duration::from_secs(5)).unwrap();
     }

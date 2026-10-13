@@ -1,10 +1,10 @@
-//! Every agent output in `orkestar-testkit/fixtures/limits` against its expected result.
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+//! Every agent output in `craftcrew-testkit/fixtures/limits` against its expected result.
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use craftcrew_agents::limits::{LimitTracker, UNKNOWN_RESET_WAIT_MS, detect_limit_at};
+use craftcrew_proto::{AgentEvent, AgentKind};
 use jiff::tz::TimeZone;
-use orkestar_agents::limits::{LimitTracker, UNKNOWN_RESET_WAIT_MS, detect_limit_at};
-use orkestar_proto::{AgentEvent, AgentKind};
 use serde_json::Value;
 
 struct Case {
@@ -16,7 +16,7 @@ struct Case {
 }
 
 fn cases() -> (i64, TimeZone, Vec<Case>) {
-    let dir = orkestar_testkit::limit_fixtures_dir();
+    let dir = craftcrew_testkit::limit_fixtures_dir();
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("cases.json")).unwrap()).unwrap();
     let cases = manifest["cases"]
         .as_array()
@@ -40,7 +40,7 @@ fn cases() -> (i64, TimeZone, Vec<Case>) {
 fn every_fixture_gives_its_expected_result() {
     let (now, tz, cases) = cases();
     // Every file in the folder is listed.
-    let mut files: Vec<String> = std::fs::read_dir(orkestar_testkit::limit_fixtures_dir())
+    let mut files: Vec<String> = std::fs::read_dir(craftcrew_testkit::limit_fixtures_dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|f| f != "cases.json")

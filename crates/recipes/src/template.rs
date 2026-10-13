@@ -1,6 +1,6 @@
-//! Templates in a recipe's texts: `{{vars.<ime>}}`, `{{steps.<id>.output}}` (a step's final
+//! Templates in a recipe's texts: `{{vars.<name>}}`, `{{steps.<id>.output}}` (a step's final
 //! text), `{{steps.<id>.files}}` (the files it made, one per line), `{{app}}` (the app of a
-//! `foreach` over apps), `{{item}}` (the value of a `foreach`) and `{{workspace}}` (`~/Orkestar`,
+//! `foreach` over apps), `{{item}}` (the value of a `foreach`) and `{{workspace}}` (`~/CraftCrew`,
 //! absolute: apps need whole paths). Spaces inside the braces are allowed (`{{ app }}`); anything else in braces is
 //! an error.
 
@@ -16,7 +16,7 @@ pub enum Ref {
 }
 
 impl Ref {
-    /// As written, `{{steps.retus.output}}`.
+    /// As written, `{{steps.retouch.output}}`.
     pub fn text(&self) -> String {
         match self {
             Ref::Var(name) => format!("{{{{vars.{name}}}}}"),
@@ -45,7 +45,7 @@ pub enum Part<'a> {
     Ref(Ref, usize),
 }
 
-/// A template that could not be read: why (Serbian), and its byte offset in the text.
+/// A template that could not be read: why (for people), and its byte offset in the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateError {
     pub message: String,
@@ -69,9 +69,9 @@ fn reference(inner: &str) -> Result<Ref, String> {
         ["vars", name] if name_ok(name) => Ok(Ref::Var((*name).to_owned())),
         ["steps", id, "output"] if name_ok(id) => Ok(Ref::Output((*id).to_owned())),
         ["steps", id, "files"] if name_ok(id) => Ok(Ref::Files((*id).to_owned())),
-        ["steps", id, other] if name_ok(id) => Err(format!("`{{{{{expr}}}}}`: korak ima samo `output` i `files`, ne `{other}`")),
+        ["steps", id, other] if name_ok(id) => Err(format!("`{{{{{expr}}}}}`: a step has only `output` and `files`, not `{other}`")),
         _ => Err(format!(
-            "`{{{{{expr}}}}}` nije poznat šablon (postoje `{{{{vars.<ime>}}}}`, `{{{{steps.<id>.output}}}}`, `{{{{steps.<id>.files}}}}`, `{{{{app}}}}`, `{{{{item}}}}` i `{{{{workspace}}}}`)"
+            "`{{{{{expr}}}}}` is not a known template (there are `{{{{vars.<name>}}}}`, `{{{{steps.<id>.output}}}}`, `{{{{steps.<id>.files}}}}`, `{{{{app}}}}`, `{{{{item}}}}` and `{{{{workspace}}}}`)"
         )),
     }
 }
@@ -87,7 +87,7 @@ pub fn parse(text: &str) -> Result<Vec<Part<'_>>, TemplateError> {
         }
         let after = rest.get(start + 2..).unwrap_or_default();
         let Some(end) = after.find("}}") else {
-            return Err(TemplateError { message: "`{{` bez `}}`".into(), offset: offset + start });
+            return Err(TemplateError { message: "`{{` without `}}`".into(), offset: offset + start });
         };
         let inner = after.get(..end).unwrap_or_default();
         let r = reference(inner).map_err(|message| TemplateError { message, offset: offset + start })?;
@@ -121,7 +121,7 @@ pub fn render(text: &str, value: impl Fn(&Ref) -> Option<String>) -> Result<Stri
             Part::Text(t) => out.push_str(t),
             Part::Ref(r, _) => match value(&r) {
                 Some(v) => out.push_str(&v),
-                None => return Err(format!("{} nema vrednost", r.text())),
+                None => return Err(format!("{} has no value", r.text())),
             },
         }
     }
@@ -134,37 +134,37 @@ mod tests {
 
     #[test]
     fn templates_are_read() {
-        let parts = parse("Obradi {{ vars.foto }} iz {{steps.razvij.files}} u {{app}}.").unwrap();
+        let parts = parse("Process {{ vars.photo }} from {{steps.develop.files}} in {{app}}.").unwrap();
         assert_eq!(
             parts,
             [
-                Part::Text("Obradi "),
-                Part::Ref(Ref::Var("foto".into()), 7),
-                Part::Text(" iz "),
-                Part::Ref(Ref::Files("razvij".into()), 26),
-                Part::Text(" u "),
-                Part::Ref(Ref::App, 51),
+                Part::Text("Process "),
+                Part::Ref(Ref::Var("photo".into()), 8),
+                Part::Text(" from "),
+                Part::Ref(Ref::Files("develop".into()), 30),
+                Part::Text(" in "),
+                Part::Ref(Ref::App, 57),
                 Part::Text("."),
             ]
         );
-        assert_eq!(parse("bez šablona").unwrap(), [Part::Text("bez šablona")]);
+        assert_eq!(parse("no templates").unwrap(), [Part::Text("no templates")]);
         assert_eq!(refs("{{steps.a.output}}{{steps.a.output}}").unwrap().len(), 2);
-        assert!(parse("{{vars.x").unwrap_err().message.contains("bez `}}`"));
-        assert!(parse("{{steps.a.izlaz}}").unwrap_err().message.contains("samo `output` i `files`"));
-        let e = parse("ab {{nesto}}").unwrap_err();
-        assert!(e.message.contains("nije poznat šablon") && e.offset == 3, "{e:?}");
+        assert!(parse("{{vars.x").unwrap_err().message.contains("without `}}`"));
+        assert!(parse("{{steps.a.result}}").unwrap_err().message.contains("only `output` and `files`"));
+        let e = parse("ab {{something}}").unwrap_err();
+        assert!(e.message.contains("is not a known template") && e.offset == 3, "{e:?}");
         assert!(parse("{{vars.}}").is_err());
     }
 
     #[test]
     fn templates_are_filled_in() {
         let value = |r: &Ref| match r {
-            Ref::Var(n) if n == "foto" => Some("koncert.jpg".to_owned()),
+            Ref::Var(n) if n == "photo" => Some("concert.jpg".to_owned()),
             Ref::App => Some("photocraft".to_owned()),
             _ => None,
         };
-        assert_eq!(render("{{vars.foto}} u {{ app }}", value).unwrap(), "koncert.jpg u photocraft");
-        assert_eq!(render("{{steps.x.output}}", value).unwrap_err(), "{{steps.x.output}} nema vrednost");
+        assert_eq!(render("{{vars.photo}} in {{ app }}", value).unwrap(), "concert.jpg in photocraft");
+        assert_eq!(render("{{steps.x.output}}", value).unwrap_err(), "{{steps.x.output}} has no value");
         assert_eq!(Ref::Output("x".into()).text(), "{{steps.x.output}}");
     }
 }

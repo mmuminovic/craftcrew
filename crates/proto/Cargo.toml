@@ -1,10 +1,10 @@
 [package]
-name = "orkestar-proto"
+name = "craftcrew-proto"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar shared types: agents, permission modes, task states, events and IPC messages"
+description = "CraftCrew shared types: agents, permission modes, task states, events and IPC messages"
 
 [lints]
 workspace = true

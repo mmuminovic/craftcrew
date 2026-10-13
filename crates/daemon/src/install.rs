@@ -1,19 +1,19 @@
-//! `updates.prepare` and `updates.apply`: `ork install|update|install-cli|rollback`. The work is
-//! `orkestar_craft::install`; here are the releases it needs, and the records: every change in
+//! `updates.prepare` and `updates.apply`: `craftcrew install|update|install-cli|rollback`. The work is
+//! `craftcrew_craft::install`; here are the releases it needs, and the records: every change in
 //! `updates` and `audit`, the app as it is now in `apps`.
 
 use std::path::PathBuf;
 use std::sync::PoisonError;
 
-use orkestar_core::config::load_config;
-use orkestar_core::db::now_ms;
-use orkestar_core::paths::{Dir, expand_tilde, user_home};
-use orkestar_core::repo::{AppRecord, NewUpdate, insert_audit, insert_update, set_update_result, upsert_app};
-use orkestar_craft::install::{Reporter, Setup, Tools, execute, prepare as plan};
-use orkestar_craft::releases::check;
-use orkestar_craft::status_of;
-use orkestar_proto::ipc::{InstallDone, InstallPlan, InstallProgress, Push, Release};
-use orkestar_proto::{CraftApp, InstallAction};
+use craftcrew_core::config::load_config;
+use craftcrew_core::db::now_ms;
+use craftcrew_core::paths::{Dir, expand_tilde, user_home};
+use craftcrew_core::repo::{AppRecord, NewUpdate, insert_audit, insert_update, set_update_result, upsert_app};
+use craftcrew_craft::install::{Reporter, Setup, Tools, execute, prepare as plan};
+use craftcrew_craft::releases::check;
+use craftcrew_craft::status_of;
+use craftcrew_proto::ipc::{InstallDone, InstallPlan, InstallProgress, Push, Release};
+use craftcrew_proto::{CraftApp, InstallAction};
 use serde_json::json;
 
 use crate::Daemon;
@@ -52,12 +52,12 @@ fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction) 
             let name = app.display_name();
             let version = match (status.installed, status.version) {
                 (true, Some(v)) => v,
-                (true, None) => return Err(format!("instalirana verzija aplikacije {name} je nepoznata")),
-                (false, _) => return Err(format!("{name} nije instaliran; `ork install {app}` ga instalira zajedno sa {app}-cli")),
+                (true, None) => return Err(format!("the installed version of {name} is unknown")),
+                (false, _) => return Err(format!("{name} is not installed; `craftcrew install {app}` installs it together with {app}-cli")),
             };
             let config = load_config(&d.paths).map_err(|e| e.to_string())?;
             let url = config.updates.release_tag_url.replace("{app}", app.as_str()).replace("{version}", &version);
-            check(&crate::updates::curl(), app, &url).map(Some).map_err(|e| format!("izdanje {name} {version}: {e}"))
+            check(&crate::updates::curl(), app, &url).map(Some).map_err(|e| format!("release {name} {version}: {e}"))
         }
     }
 }
@@ -84,15 +84,14 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
         InstallAction::Rollback => None,
         _ => {
             let file = saved_release(&setup, app, to);
-            let text =
-                std::fs::read_to_string(&file).map_err(|_| format!("{} {to} nije pripremljen; pokrenite komandu ponovo", app.display_name()))?;
+            let text = std::fs::read_to_string(&file).map_err(|_| format!("{} {to} is not prepared; run the command again", app.display_name()))?;
             Some(serde_json::from_str::<Release>(&text).map_err(|e| format!("{}: {e}", file.display()))?)
         }
     };
     let planned = plan(&setup, app, action, release.as_ref()).map_err(|e| e.to_string())?;
     if planned.from_version != from || planned.to_version != to {
         return Err(format!(
-            "{}: stanje se promenilo od pripreme ({} → {to}, sada {} → {}); pokrenite komandu ponovo",
+            "{}: the state changed since it was prepared ({} → {to}, now {} → {}); run the command again",
             app.display_name(),
             from.as_deref().unwrap_or("—"),
             planned.from_version.as_deref().unwrap_or("—"),
@@ -124,7 +123,7 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
         Ok(())
     });
     if let Err(e) = recorded {
-        log::warn!("{}: zapis o promeni nije sačuvan: {e}", app.display_name());
+        log::warn!("{}: the record of the change was not saved: {e}", app.display_name());
     }
     let done = result.map_err(|e| e.to_string())?;
     log::info!("{}: {} {} → {}", app.display_name(), action, planned.from_version.as_deref().unwrap_or("—"), planned.to_version);
@@ -151,7 +150,7 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with(&format!("{app}-")) && name != keep && entry.path().is_dir() {
                 match std::fs::remove_dir_all(entry.path()) {
-                    Ok(()) => log::info!("obrisana preuzimanja {}", entry.path().display()),
+                    Ok(()) => log::info!("deleted downloads {}", entry.path().display()),
                     Err(e) => log::warn!("{}: {e}", entry.path().display()),
                 }
             }

@@ -1,25 +1,25 @@
 //! The history of the Tasks screen with `egui_kittest`, linked to a fake daemon: today's numbers,
 //! the table (no money anywhere), filters, search, pages.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craftcrew_ipc::{Ctx, Handler, Server};
+use craftcrew_proto::ipc::PROTOCOL_VERSION;
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use orkestar_ipc::{Ctx, Handler, Server};
-use orkestar_proto::ipc::PROTOCOL_VERSION;
-use orkestar_ui_egui::OrkestarApp;
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::state::{Screen, UiState};
 use serde_json::{Value, json};
 
-fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1500.0, 1400.0)).build_ui_state(
-        |ui, app: &mut OrkestarApp| {
+        |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
         },
@@ -27,7 +27,7 @@ fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
     )
 }
 
-fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
     let started = Instant::now();
     loop {
         h.step();
@@ -51,7 +51,7 @@ impl Handler for FakeDaemon {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
             "tasks.list" | "apps.list" => Ok(json!([])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
-            "config.get" => Err("nema".into()),
+            "config.get" => Err("none".into()),
             "tasks.stats" => Ok(json!({"since": 0, "total": 13, "by_agent": [["claude", 8], ["codex", 5]],
                 "by_app": [["vectorcraft", 9], ["photocraft", 4]], "done": 11, "failed": 1, "cancelled": 0, "active": 1, "limit_hits": 2})),
             "tasks.history" => {
@@ -62,7 +62,7 @@ impl Handler for FakeDaemon {
                         let n = offset + i;
                         json!({"id": format!("t{n:05}"), "kind": "agent", "state": if n == 1 { "failed" } else { "done" },
                             "apps": ["vectorcraft"], "agent": if n.is_multiple_of(2) { "claude" } else { "codex" },
-                            "permission": if n == 2 { "dangerous" } else { "standard" }, "title": format!("Zadatak broj {n}"),
+                            "permission": if n == 2 { "dangerous" } else { "standard" }, "title": format!("Task number {n}"),
                             "created_at": 0, "started_at": 0, "finished_at": 65_000,
                             "usage": if n == 0 { json!({"input_tokens": 12_400, "output_tokens": 830, "turns": 3}) } else { json!(null) },
                             "when": "12.10. 20:34"})
@@ -70,7 +70,7 @@ impl Handler for FakeDaemon {
                     .collect();
                 Ok(json!({"total": 60, "offset": offset, "tasks": rows}))
             }
-            other => Err(format!("nepoznata metoda „{other}“")),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
@@ -78,7 +78,7 @@ impl Handler for FakeDaemon {
 #[test]
 fn the_history_its_numbers_filters_and_pages() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle = server.handle();
     let daemon = FakeDaemon::default();
@@ -86,7 +86,7 @@ fn the_history_its_numbers_filters_and_pages() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
     until(&mut h, "connected", |a| a.state.connection.is_connected());
     h.state_mut().state.screen = Screen::Tasks;
     until(&mut h, "history", |a| a.state.history.result.is_some() && a.state.history.stats.is_some());
@@ -94,32 +94,32 @@ fn the_history_its_numbers_filters_and_pages() {
     assert_eq!(last(), json!({"offset": 0, "limit": 25}));
 
     // Today's numbers.
-    h.get_by_role_and_label(Role::Label, "Danas");
+    h.get_by_role_and_label(Role::Label, "Today");
     h.get_by_label("13");
-    h.get_by_label("gotovo 11 · neuspeh 1 · radi 1");
+    h.get_by_label("done 11 · failed 1 · running 1");
     h.get_by_label("Claude 8 · Codex 5");
     h.get_by_label("VectorCraft 9 · PhotoCraft 4");
     h.get_by_label("92 %");
     h.get_by_label("2×");
 
     // The table: duration, turns and tokens as reported; a dangerous row's badge; no money.
-    h.get_by_label("Zadatak broj 0");
-    h.get_by_label("12.400 / 830");
+    h.get_by_label("Task number 0");
+    h.get_by_label("12,400 / 830");
     h.get_by_label("3");
     assert!(h.query_all_by_label("1 min 05 s").count() >= 25);
     h.get_by_label("SKIP PERMISSIONS");
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("$")).next().is_none());
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("USD")).next().is_none());
-    h.get_by_label("1–25 od 60");
+    h.get_by_label("1–25 of 60");
 
     // Pages.
-    h.get_by_role_and_label(Role::Button, "Sledeća").click();
+    h.get_by_role_and_label(Role::Button, "Next").click();
     until(&mut h, "page 2", |_| last()["offset"] == 25);
-    h.get_by_label("Zadatak broj 25");
-    h.get_by_label("26–50 od 60");
-    h.get_by_role_and_label(Role::Button, "Sledeća").click();
+    h.get_by_label("Task number 25");
+    h.get_by_label("26–50 of 60");
+    h.get_by_role_and_label(Role::Button, "Next").click();
     until(&mut h, "page 3", |_| last()["offset"] == 50);
-    assert!(h.get_by_role_and_label(Role::Button, "Sledeća").accesskit_node().is_disabled(), "the last page");
+    assert!(h.get_by_role_and_label(Role::Button, "Next").accesskit_node().is_disabled(), "the last page");
 
     // Filters start from the first page again.
     // The first combo box is the app's.
@@ -128,7 +128,7 @@ fn the_history_its_numbers_filters_and_pages() {
     h.get_by_label("PhotoCraft").click();
     until(&mut h, "app", |_| last().get("app").is_some());
     assert_eq!(last(), json!({"offset": 0, "limit": 25, "app": "photocraft"}));
-    h.get_by_role_and_label(Role::Button, "Danas").click();
+    h.get_by_role_and_label(Role::Button, "Today").click();
     until(&mut h, "today", |_| last().get("days").is_some());
     assert_eq!(last()["days"], 1);
     h.get_by_role(Role::TextInput).focus();
@@ -137,11 +137,11 @@ fn the_history_its_numbers_filters_and_pages() {
     until(&mut h, "search", |_| last().get("query").is_some());
     assert_eq!(last()["query"], "logo");
 
-    // A row opens its task; „Svi zadaci“ goes back.
-    h.get_by_label("Zadatak broj 0").click();
+    // A row opens its task; "All tasks" goes back.
+    h.get_by_label("Task number 0").click();
     h.run_steps(2);
     assert_eq!(h.state().state.open_task.as_deref(), Some("t00000"));
-    h.get_by_role_and_label(Role::Button, "Svi zadaci").click();
+    h.get_by_role_and_label(Role::Button, "All tasks").click();
     h.run_steps(2);
     assert_eq!(h.state().state.open_task, None);
     handle.stop();

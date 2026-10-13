@@ -1,18 +1,18 @@
 //! The Claude adapter end to end with `fake-agent` as `claude`: fixtures through the runner, the
 //! environment it gets, real MCP calls; and the installed `claude` accepting every flag.
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use orkestar_agents::adapter::{AgentAdapter, AgentRunOptions};
-use orkestar_agents::claude::{ClaudeAdapter, mcp_config, write_mcp_config};
-use orkestar_agents::run::{AgentResult, run_adapter};
-use orkestar_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
-use orkestar_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
-use orkestar_testkit::{agent_fixture, fake_bin_dir, fake_craft_bin, spawn_fake_craft};
+use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions};
+use craftcrew_agents::claude::{ClaudeAdapter, mcp_config, write_mcp_config};
+use craftcrew_agents::run::{AgentResult, run_adapter};
+use craftcrew_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
+use craftcrew_testkit::{agent_fixture, fake_bin_dir, fake_craft_bin, spawn_fake_craft};
 use serde_json::{Value, json};
 
 const SESSION: &str = "5f0c2a8e-1b7d-4e39-9a64-2c8d1e7f3b90";
@@ -28,7 +28,7 @@ impl Lab {
     }
 
     fn opts(&self, env: &[(&str, String)]) -> AgentRunOptions {
-        let mut o = AgentRunOptions::new(self.work.path(), self.work.path().join("Orkestar"), "Napravi nov dokument", PermissionMode::Standard);
+        let mut o = AgentRunOptions::new(self.work.path(), self.work.path().join("CraftCrew"), "Make a new document", PermissionMode::Standard);
         o.bin = Some(self.bins.path().join("claude"));
         o.extra_env = env.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect();
         o
@@ -64,31 +64,31 @@ fn success() {
 #[test]
 fn mcp_tools_and_a_screenshot() {
     let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("mcp-tools"))]);
-    let shot = "/Users/ana/Orkestar/zadaci/abc123/vectorcraft-20261012-144240.png";
+    let shot = "/Users/ana/CraftCrew/tasks/abc123/vectorcraft-20261012-144240.png";
     assert_eq!(
         events,
         [
             AgentEvent::SessionStarted { session_id: SESSION.into() },
-            AgentEvent::Text { text: "Pravim nov dokument u VectorCraft-u.".into() },
+            AgentEvent::Text { text: "Making a new document in VectorCraft.".into() },
             AgentEvent::ToolCall {
-                name: "mcp__orkestar__app_execute".into(),
+                name: "mcp__craftcrew__app_execute".into(),
                 input: json!({"app": "vectorcraft", "command": "file.new", "params": {}})
             },
             AgentEvent::ToolResult {
-                name: Some("mcp__orkestar__app_execute".into()),
+                name: Some("mcp__craftcrew__app_execute".into()),
                 ok: true,
                 summary: r#"{"ok":true,"result":{"document":"Untitled-1"}}"#.into()
             },
-            AgentEvent::ToolCall { name: "mcp__orkestar__app_screenshot".into(), input: json!({"app": "vectorcraft"}) },
+            AgentEvent::ToolCall { name: "mcp__craftcrew__app_screenshot".into(), input: json!({"app": "vectorcraft"}) },
             AgentEvent::ToolResult {
-                name: Some("mcp__orkestar__app_screenshot".into()),
+                name: Some("mcp__craftcrew__app_screenshot".into()),
                 ok: true,
                 summary: format!(r#"{{"path":"{shot}","width":1440,"height":900}}"#)
             },
             AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: shot.into() },
-            AgentEvent::Text { text: "Napravio sam nov dokument i snimak ekrana.".into() },
+            AgentEvent::Text { text: "I made a new document and a screenshot.".into() },
             AgentEvent::Usage { input_tokens: Some(12 + 31_407), output_tokens: Some(184), turns: Some(3) },
-            AgentEvent::Done { ok: true, final_text: Some("Napravio sam nov dokument i snimak ekrana.".into()) },
+            AgentEvent::Done { ok: true, final_text: Some("I made a new document and a screenshot.".into()) },
         ]
     );
     assert!(result.ok);
@@ -98,11 +98,11 @@ fn mcp_tools_and_a_screenshot() {
 fn max_turns() {
     let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("max-turns")), ("FAKE_EXIT", "1".into())]);
     assert!(events.contains(&AgentEvent::ToolResult {
-        name: Some("mcp__orkestar__app_execute".into()),
+        name: Some("mcp__craftcrew__app_execute".into()),
         ok: false,
-        summary: "Odbijeno: korisnik nije odobrio radnju.".into()
+        summary: "Denied: the user did not approve the action.".into()
     }));
-    assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some("Reached maximum number of turns (2)".into()) }));
+    assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some(craftcrew_agents::adapter::turns_exceeded(Some(2))) }));
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Error { .. } | AgentEvent::LimitReached { .. })), "{events:?}");
     assert!(!result.ok);
     assert_eq!(result.limit, None);
@@ -126,22 +126,22 @@ fn the_process_gets_no_api_variable_and_the_prompt_on_stdin() {
     let lab = Lab::new();
     let out = lab.work.path().join("args.jsonl");
     let mut env: Vec<(&str, String)> = vec![("FAKE_ARGS_OUT", out.display().to_string())];
-    for var in orkestar_agents::env::REMOVED_VARS {
-        env.push((var, "tajna".into()));
+    for var in craftcrew_agents::env::REMOVED_VARS {
+        env.push((var, "secret".into()));
     }
     env.push(("CLAUDE_CODE_USE_FOUNDRY", "1".into()));
     let mut opts = lab.opts(&env);
     let prompts = lab.work.path().join("prompts");
-    opts.mcp_config_path = Some(write_mcp_config(&prompts, "abc123", Path::new("/usr/local/bin/ork")).unwrap());
+    opts.mcp_config_path = Some(write_mcp_config(&prompts, "abc123", Path::new("/usr/local/bin/craftcrew")).unwrap());
     let run = run_adapter(&ClaudeAdapter, &opts).unwrap();
     let _: Vec<AgentEvent> = run.events.iter().collect();
     assert!(run.wait().ok);
 
     let recorded: Value = serde_json::from_str(std::fs::read_to_string(&out).unwrap().trim()).unwrap();
     assert_eq!(recorded["agent"], "claude");
-    assert_eq!(recorded["stdin"], "Napravi nov dokument");
+    assert_eq!(recorded["stdin"], "Make a new document");
     let present: Vec<&String> = recorded["api_vars"].as_object().unwrap().iter().filter(|(_, v)| **v == true).map(|(k, _)| k).collect();
-    assert!(present.is_empty(), "API promenljive su stigle do agenta: {present:?}");
+    assert!(present.is_empty(), "API variables reached the agent: {present:?}");
     let argv: Vec<String> = serde_json::from_value(recorded["argv"].clone()).unwrap();
     assert_eq!(argv, ClaudeAdapter.build_command(&opts).args);
 }
@@ -151,21 +151,21 @@ fn real_mcp_calls_reach_the_server() {
     let craft = spawn_fake_craft(CraftApp::VectorCraft).unwrap();
     let lab = Lab::new();
     let config = lab.work.path().join("mcp.json");
-    let server = json!({"mcpServers": {"orkestar": {"command": fake_craft_bin().unwrap(), "args": ["mcp", "--connect", craft.port().to_string()]}}});
+    let server = json!({"mcpServers": {"craftcrew": {"command": fake_craft_bin().unwrap(), "args": ["mcp", "--connect", craft.port().to_string()]}}});
     std::fs::write(&config, server.to_string()).unwrap();
     let mut opts = lab.opts(&[("FAKE_MCP_CALLS", r#"[{"tool":"command_run","arguments":{"id":"file.new"}}]"#.into())]);
     opts.mcp_config_path = Some(config);
     let run = run_adapter(&ClaudeAdapter, &opts).unwrap();
     let events: Vec<AgentEvent> = run.events.iter().collect();
     assert!(run.wait().ok);
-    assert!(events.contains(&AgentEvent::ToolCall { name: "mcp__orkestar__command_run".into(), input: json!({"id": "file.new"}) }), "{events:?}");
-    assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolResult { name: Some(n), ok: true, .. } if n == "mcp__orkestar__command_run")));
+    assert!(events.contains(&AgentEvent::ToolCall { name: "mcp__craftcrew__command_run".into(), input: json!({"id": "file.new"}) }), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolResult { name: Some(n), ok: true, .. } if n == "mcp__craftcrew__command_run")));
     assert_eq!(craft.executed().unwrap().iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["file.new"]);
 }
 
 #[test]
 fn the_mcp_config_names_ork_mcp() {
-    assert_eq!(mcp_config(Path::new("/x/ork"), "t1")["mcpServers"]["orkestar"]["args"], json!(["mcp", "--task", "t1"]));
+    assert_eq!(mcp_config(Path::new("/x/craftcrew"), "t1")["mcpServers"]["craftcrew"]["args"], json!(["mcp", "--task", "t1"]));
 }
 
 fn on_path(name: &str) -> Option<PathBuf> {
@@ -177,15 +177,15 @@ fn on_path(name: &str) -> Option<PathBuf> {
 #[test]
 fn the_installed_claude_accepts_every_flag() {
     let Some(claude) = on_path("claude") else {
-        eprintln!("claude nije na PATH-u: test preskočen");
+        eprintln!("claude is not on PATH: test skipped");
         return;
     };
     let lab = Lab::new();
     let system = lab.work.path().join("system.md");
-    std::fs::write(&system, "Ti si Orkestar agent.").unwrap();
+    std::fs::write(&system, "You are an CraftCrew agent.").unwrap();
     let config = lab.work.path().join("mcp.json");
     std::fs::write(&config, r#"{"mcpServers":{}}"#).unwrap();
-    let exchange = lab.work.path().join("Orkestar/razmena");
+    let exchange = lab.work.path().join("CraftCrew/exchange");
     std::fs::create_dir_all(&exchange).unwrap();
     let mut opts = lab.opts(&[]);
     opts.bin = None;

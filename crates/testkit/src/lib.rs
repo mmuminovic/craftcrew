@@ -1,8 +1,8 @@
-//! `orkestar-testkit`: test helpers that never spend a subscription or touch real apps.
+//! `craftcrew-testkit`: test helpers that never spend a subscription or touch real apps.
 //!
 //! Home for `fake-agent` (a stand-in `claude` / `codex` CLI), `fake-craft` (a stand-in
 //! ArtCraft app with a control channel) and shared fixtures. Other crates use it only as a
-//! dev-dependency, with `ORKESTAR_HOME` and `ORKESTAR_WORKSPACE` pointed at temporary folders.
+//! dev-dependency, with `CRAFTCREW_HOME` and `CRAFTCREW_WORKSPACE` pointed at temporary folders.
 //!
 //! - [`spawn_fake_craft`] starts a fake app on a free port and records every request.
 //! - [`make_fake_app_bundle`] makes a `<App>.app` whose executable is `fake-craft`.
@@ -28,7 +28,7 @@ pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_c
 
 /// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec
 /// --json` print (`success`, `mcp-tools`, `max-turns` / `error`, `limit`), for `FAKE_FIXTURE`.
-pub fn agent_fixture(agent: orkestar_proto::AgentKind, name: &str) -> PathBuf {
+pub fn agent_fixture(agent: craftcrew_proto::AgentKind, name: &str) -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures")).join(agent.as_str()).join(format!("{name}.jsonl"))
 }
 
@@ -80,16 +80,16 @@ pub fn unused_ports(n: usize) -> Vec<u16> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum TestkitError {
-    #[error("ne mogu da napravim fake-craft: {0}")]
+    #[error("cannot build fake-craft: {0}")]
     Build(String),
-    #[error("ne mogu da napravim fake-agent: {0}")]
+    #[error("cannot build fake-agent: {0}")]
     BuildAgent(String),
-    #[error("ne mogu da pokrenem fake-craft: {0}")]
+    #[error("cannot start fake-craft: {0}")]
     Spawn(std::io::Error),
-    #[error("fake-craft nije javio port za {timeout_s} s; stderr:\n{stderr}")]
+    #[error("fake-craft did not report its port within {timeout_s} s; stderr:\n{stderr}")]
     NotReady { timeout_s: u64, stderr: String },
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: std::io::Error },
-    #[error("neispravan JSON u {path}: {source}")]
+    #[error("invalid JSON in {path}: {source}")]
     Json { path: PathBuf, source: serde_json::Error },
 }

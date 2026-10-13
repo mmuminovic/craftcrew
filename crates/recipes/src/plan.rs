@@ -1,6 +1,6 @@
 //! The order of a run, without I/O: which steps may start now, which are skipped because a step
 //! they need did not succeed, and how the run ended. The daemon's runner asks these after every
-//! change (`orkestar_daemon::recipes`).
+//! change (`craftcrew_daemon::recipes`).
 //!
 //! A step a later one needs is **satisfied** when it is done, or failed with
 //! `on_fail = "continue"` (its output is then empty). It **blocks** when it failed with
@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use orkestar_proto::{RecipeStepState, TaskState};
+use craftcrew_proto::{RecipeStepState, TaskState};
 
 use crate::model::{OnFail, Recipe, Step};
 
@@ -17,7 +17,7 @@ use crate::model::{OnFail, Recipe, Step};
 pub struct Next {
     /// Pending steps whose `needs` are all satisfied, in [`order`].
     pub ready: Vec<String>,
-    /// Pending steps that will not run, and why (Serbian).
+    /// Pending steps that will not run, and why (for people).
     pub skip: Vec<(String, String)>,
 }
 
@@ -53,9 +53,9 @@ fn on_fail(recipe: &Recipe, id: &str) -> OnFail {
 /// Why `need` keeps a later step from running, if it does.
 fn blocks(recipe: &Recipe, need: &str, state: Option<RecipeStepState>) -> Option<String> {
     match state? {
-        RecipeStepState::Failed if on_fail(recipe, need) == OnFail::Stop => Some(format!("korak `{need}` nije uspeo")),
-        RecipeStepState::Skipped => Some(format!("korak `{need}` je preskočen")),
-        RecipeStepState::Cancelled => Some(format!("korak `{need}` je otkazan")),
+        RecipeStepState::Failed if on_fail(recipe, need) == OnFail::Stop => Some(format!("step `{need}` failed")),
+        RecipeStepState::Skipped => Some(format!("step `{need}` was skipped")),
+        RecipeStepState::Cancelled => Some(format!("step `{need}` was cancelled")),
         _ => None,
     }
 }
@@ -78,7 +78,7 @@ pub fn next(recipe: &Recipe, states: &BTreeMap<String, RecipeStepState>) -> Next
         }
         let Some(step) = recipe.steps.iter().find(|s| s.id == id) else { continue };
         if let Some(why) = step.needs.iter().find_map(|n| blocks(recipe, n, states.get(n).copied())) {
-            out.skip.push((id, format!("Preskočen: {why}")));
+            out.skip.push((id, format!("Skipped: {why}")));
             continue;
         }
         if step.needs.iter().all(|n| satisfied(states.get(n).copied(), on_fail(recipe, n) == OnFail::Continue)) {
@@ -147,11 +147,11 @@ mod tests {
     fn failures_skip_or_continue() {
         let r = recipe(&[("a", &[], "stop"), ("b", &["a"], "stop"), ("c", &["b"], "stop"), ("x", &[], "continue"), ("y", &["x"], "stop")]);
         let n = next(&r, &states(&[("a", Failed), ("x", Failed)]));
-        assert_eq!(n.skip, [("b".to_owned(), "Preskočen: korak `a` nije uspeo".to_owned())]);
+        assert_eq!(n.skip, [("b".to_owned(), "Skipped: step `a` failed".to_owned())]);
         assert_eq!(n.ready, ["y"], "x continues");
         // Down the line.
         let n = next(&r, &states(&[("a", Failed), ("b", Skipped), ("x", Failed), ("y", Done)]));
-        assert_eq!(n.skip, [("c".to_owned(), "Preskočen: korak `b` je preskočen".to_owned())]);
+        assert_eq!(n.skip, [("c".to_owned(), "Skipped: step `b` was skipped".to_owned())]);
         let end = states(&[("a", Failed), ("b", Skipped), ("c", Skipped), ("x", Failed), ("y", Done)]);
         assert_eq!(outcome(&r, &end), TaskState::Failed);
         // Only the one that continues failed: the run is done.

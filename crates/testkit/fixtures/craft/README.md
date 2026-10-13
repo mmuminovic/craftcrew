@@ -1,12 +1,12 @@
-# Fixture-i za `fake-craft`
+# Fixtures for `fake-craft`
 
-`<app>/commands.json` je odgovor na `engine.commands` koji vraća `fake-craft --app <app>`: desetak pravih komandi te aplikacije, uključujući otvaranje i izvoz. Oblik je kao kod pravih aplikacija: `{id, label, menu, shortcut, params, enabled}`, a komande iz UI tabele imaju i `"ui": true` (`vectorcraft/crates/engine/src/cmd/mod.rs:115-124`; `vectorcraft/crates/ui-egui/src/control.rs:73-79`).
+`<app>/commands.json` is the answer to `engine.commands` that `fake-craft --app <app>` returns: about ten real commands of that app, opening and exporting included. The shape is as in the real apps: `{id, label, menu, shortcut, params, enabled}`, and the commands from the UI table also have `"ui": true` (`vectorcraft/crates/engine/src/cmd/mod.rs:115-124`; `vectorcraft/crates/ui-egui/src/control.rs:73-79`).
 
-Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u `docs/APLIKACIJE.md`). Tamo gde tabela UI komandi nema opis parametara, `params` je preuzet iz `docs/APLIKACIJE.md`.
+The source of each command (paths relative to `~/Desktop/experiments/`, state as in `docs/APPS.md`). Where the UI command table has no description of the parameters, `params` is taken from `docs/APPS.md`.
 
 ## vectorcraft
 
-| id | izvor |
+| id | source |
 |---|---|
 | `file.new` | `vectorcraft/crates/engine/src/cmd/edit.rs:16` |
 | `document.open` | `vectorcraft/crates/engine/src/cmd/fileio/mod.rs:81` |
@@ -22,7 +22,7 @@ Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u
 
 ## photocraft
 
-| id | izvor |
+| id | source |
 |---|---|
 | `file.new` | `photocraft/crates/engine/src/commands.rs:342` |
 | `file.open` | `photocraft/crates/ui-egui/src/menus.rs:35` |
@@ -39,7 +39,7 @@ Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u
 
 ## lightcraft
 
-| id | izvor |
+| id | source |
 |---|---|
 | `library.import` | `lightcraft/crates/engine/src/cmd/library.rs:1367` |
 | `library.importPreview` | `lightcraft/crates/engine/src/cmd/library.rs:1350` |
@@ -51,13 +51,13 @@ Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u
 | `edit.undo` | `lightcraft/crates/engine/src/cmd/edit.rs:7` |
 | `library.compact` | `lightcraft/crates/engine/src/cmd/library.rs:1447` |
 | `activity.list` | `lightcraft/crates/engine/src/cmd/activity.rs:9` |
-| `app.newLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:193 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
-| `app.openLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:194 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
-| `app.export` | `lightcraft/crates/ui-egui/src/menus.rs:213 (params: `docs/APLIKACIJE.md` § LightCraft › Komande za dokumente)` |
+| `app.newLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:193 (params: `docs/APPS.md` § LightCraft › Document commands)` |
+| `app.openLibrary` | `lightcraft/crates/ui-egui/src/menus.rs:194 (params: `docs/APPS.md` § LightCraft › Document commands)` |
+| `app.export` | `lightcraft/crates/ui-egui/src/menus.rs:213 (params: `docs/APPS.md` § LightCraft › Document commands)` |
 
 ## designcraft
 
-| id | izvor |
+| id | source |
 |---|---|
 | `file.new` | `designcraft/crates/engine/src/cmd/file.rs:15` |
 | `file.open` | `designcraft/crates/engine/src/cmd/file.rs:20` |
@@ -72,7 +72,7 @@ Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u
 
 ## effectcraft
 
-| id | izvor |
+| id | source |
 |---|---|
 | `file.newProject` | `effectcraft/crates/engine/src/commands/file.rs:710` |
 | `file.open` | `effectcraft/crates/engine/src/commands/file.rs:712` |
@@ -87,7 +87,7 @@ Izvor svake komande (putanje relativne na `~/Desktop/experiments/`, stanje kao u
 
 ## filmcraft
 
-| id | izvor |
+| id | source |
 |---|---|
 | `file.newProject` | `filmcraft/crates/engine/src/commands.rs:844` |
 | `file.open` | `filmcraft/crates/engine/src/commands.rs:1200` |

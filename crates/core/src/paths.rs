@@ -1,7 +1,7 @@
-//! Where Orkestar keeps things.
+//! Where CraftCrew keeps things.
 //!
-//! - `~/.orkestar/` (`ORKESTAR_HOME`): internal data, private to the user (0700).
-//! - `~/Orkestar/` (`ORKESTAR_WORKSPACE`): what the user is meant to see: task results,
+//! - `~/.craftcrew/` (`CRAFTCREW_HOME`): internal data, private to the user (0700).
+//! - `~/CraftCrew/` (`CRAFTCREW_WORKSPACE`): what the user is meant to see: task results,
 //!   files moved between apps, screenshots.
 //!
 //! Folders are created when first needed, never up front.
@@ -11,43 +11,45 @@ use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-/// Overrides `~/.orkestar` (tests, a second profile).
-pub const HOME_ENV: &str = "ORKESTAR_HOME";
-/// Overrides `~/Orkestar`.
-pub const WORKSPACE_ENV: &str = "ORKESTAR_WORKSPACE";
+/// Overrides `~/.craftcrew` (tests, a second profile).
+pub const HOME_ENV: &str = "CRAFTCREW_HOME";
+/// Overrides `~/CraftCrew`.
+pub const WORKSPACE_ENV: &str = "CRAFTCREW_WORKSPACE";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PathsError {
-    #[error("ne znam gde je početni folder: HOME nije postavljen (postavi {HOME_ENV} i {WORKSPACE_ENV})")]
+    #[error("cannot find the home folder: HOME is not set (set {HOME_ENV} and {WORKSPACE_ENV})")]
     NoHome,
-    #[error("ne znam gde je trenutni folder za relativnu putanju {path}: {source}")]
+    #[error("cannot find the current folder for the relative path {path}: {source}")]
     Relative { path: PathBuf, source: std::io::Error },
-    #[error("ne mogu da napravim folder {path}: {source}")]
+    #[error("cannot create the folder {path}: {source}")]
     CreateDir { path: PathBuf, source: std::io::Error },
+    #[error("moving the data from Orkestar to CraftCrew: {0}")]
+    Legacy(String),
 }
 
-/// Folders inside `~/.orkestar` and `~/Orkestar`.
+/// Folders inside `~/.craftcrew` and `~/CraftCrew`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dir {
-    /// `~/.orkestar/bin/`: official `<app>-cli` binaries.
+    /// `~/.craftcrew/bin/`: official `<app>-cli` binaries.
     Bin,
-    /// `~/.orkestar/tokens/`: control channel tokens (0700).
+    /// `~/.craftcrew/tokens/`: control channel tokens (0700).
     Tokens,
-    /// `~/.orkestar/stare-verzije/`: previous `.app` versions, for rolling back.
+    /// `~/.craftcrew/old-versions/`: previous `.app` versions, for rolling back.
     OldVersions,
-    /// `~/.orkestar/cache/`: downloads and release metadata.
+    /// `~/.craftcrew/cache/`: downloads and release metadata.
     Cache,
-    /// `~/.orkestar/logs/`.
+    /// `~/.craftcrew/logs/`.
     Logs,
-    /// `~/.orkestar/prompts/`.
+    /// `~/.craftcrew/prompts/`.
     Prompts,
-    /// `~/.orkestar/recipes/`: the user's recipes (`*.toml`); one named like a built-in replaces it.
+    /// `~/.craftcrew/recipes/`: the user's recipes (`*.toml`); one named like a built-in replaces it.
     Recipes,
-    /// `~/Orkestar/zadaci/`: one working folder per task.
+    /// `~/CraftCrew/tasks/`: one working folder per task.
     Tasks,
-    /// `~/Orkestar/razmena/`: files moved from one app to another.
+    /// `~/CraftCrew/exchange/`: files moved from one app to another.
     Exchange,
-    /// `~/Orkestar/snimci/`: screenshots.
+    /// `~/CraftCrew/screenshots/`: screenshots.
     Screenshots,
 }
 
@@ -60,14 +62,14 @@ impl Dir {
         match self {
             Dir::Bin => "bin",
             Dir::Tokens => "tokens",
-            Dir::OldVersions => "stare-verzije",
+            Dir::OldVersions => "old-versions",
             Dir::Cache => "cache",
             Dir::Logs => "logs",
             Dir::Prompts => "prompts",
             Dir::Recipes => "recipes",
-            Dir::Tasks => "zadaci",
-            Dir::Exchange => "razmena",
-            Dir::Screenshots => "snimci",
+            Dir::Tasks => "tasks",
+            Dir::Exchange => "exchange",
+            Dir::Screenshots => "screenshots",
         }
     }
 
@@ -80,14 +82,14 @@ impl Dir {
     }
 }
 
-/// `$ORKESTAR_HOME`, or `~/.orkestar`.
-pub fn orkestar_home() -> Result<PathBuf, PathsError> {
-    resolve(std::env::var_os(HOME_ENV), std::env::var_os("HOME"), ".orkestar")
+/// `$CRAFTCREW_HOME`, or `~/.craftcrew`.
+pub fn craftcrew_home() -> Result<PathBuf, PathsError> {
+    resolve(std::env::var_os(HOME_ENV), std::env::var_os("HOME"), ".craftcrew")
 }
 
-/// `$ORKESTAR_WORKSPACE`, or `~/Orkestar`.
+/// `$CRAFTCREW_WORKSPACE`, or `~/CraftCrew`.
 pub fn workspace_dir() -> Result<PathBuf, PathsError> {
-    resolve(std::env::var_os(WORKSPACE_ENV), std::env::var_os("HOME"), "Orkestar")
+    resolve(std::env::var_os(WORKSPACE_ENV), std::env::var_os("HOME"), "CraftCrew")
 }
 
 /// The override if it is set and not empty, else `<user home>/<default_name>`; always absolute.
@@ -112,7 +114,7 @@ pub fn user_home() -> Result<PathBuf, PathsError> {
     std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(PathsError::NoHome)
 }
 
-/// The two Orkestar roots and everything inside them.
+/// The two CraftCrew roots and everything inside them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     home: PathBuf,
@@ -120,38 +122,47 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// From `ORKESTAR_HOME` / `ORKESTAR_WORKSPACE`, falling back to `~/.orkestar` / `~/Orkestar`.
+    /// From `CRAFTCREW_HOME` / `CRAFTCREW_WORKSPACE`, falling back to `~/.craftcrew` / `~/CraftCrew`.
+    /// The first time, data from before the rename (`~/.orkestar`, `~/Orkestar`) is moved to the
+    /// default places ([`crate::legacy`]); never with overrides.
     pub fn from_env() -> Result<Self, PathsError> {
-        Ok(Self { home: orkestar_home()?, workspace: workspace_dir()? })
+        let overridden = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+        if !overridden(HOME_ENV) && !overridden(WORKSPACE_ENV) {
+            let legacy = crate::legacy::Legacy::under(&user_home()?);
+            for done in legacy.migrate().map_err(PathsError::Legacy)? {
+                log::info!("moved from Orkestar: {done}");
+            }
+        }
+        Ok(Self { home: craftcrew_home()?, workspace: workspace_dir()? })
     }
 
     pub fn new(home: impl Into<PathBuf>, workspace: impl Into<PathBuf>) -> Self {
         Self { home: home.into(), workspace: workspace.into() }
     }
 
-    /// `~/.orkestar`.
+    /// `~/.craftcrew`.
     pub fn home(&self) -> &Path {
         &self.home
     }
 
-    /// `~/Orkestar`.
+    /// `~/CraftCrew`.
     pub fn workspace(&self) -> &Path {
         &self.workspace
     }
 
-    /// `~/.orkestar/config.toml`.
+    /// `~/.craftcrew/config.toml`.
     pub fn config_file(&self) -> PathBuf {
         self.home.join("config.toml")
     }
 
-    /// `~/.orkestar/orkestar.db`.
+    /// `~/.craftcrew/craftcrew.db`.
     pub fn db_file(&self) -> PathBuf {
-        self.home.join("orkestar.db")
+        self.home.join("craftcrew.db")
     }
 
-    /// `~/.orkestar/ork.sock`.
+    /// `~/.craftcrew/craftcrew.sock`.
     pub fn socket(&self) -> PathBuf {
-        self.home.join("ork.sock")
+        self.home.join("craftcrew.sock")
     }
 
     /// Path of `dir`, without creating it.
@@ -159,13 +170,13 @@ impl Paths {
         if dir.in_workspace() { self.workspace.join(dir.name()) } else { self.home.join(dir.name()) }
     }
 
-    /// Create `~/.orkestar` if needed and make it private (0700).
+    /// Create `~/.craftcrew` if needed and make it private (0700).
     pub fn ensure_home(&self) -> Result<&Path, PathsError> {
         create_dir(&self.home, true)?;
         Ok(&self.home)
     }
 
-    /// Create `~/Orkestar` with `zadaci/`, `razmena/` and `snimci/` if needed.
+    /// Create `~/CraftCrew` with `tasks/`, `exchange/` and `screenshots/` if needed.
     pub fn ensure_workspace(&self) -> Result<&Path, PathsError> {
         create_dir(&self.workspace, false)?;
         for dir in Dir::WORKSPACE {
@@ -212,23 +223,23 @@ mod tests {
 
     #[test]
     fn env_override_wins_over_home() {
-        assert_eq!(resolve(os("/tmp/ork-home"), os("/Users/x"), ".orkestar").unwrap(), Path::new("/tmp/ork-home"));
-        assert_eq!(resolve(None, os("/Users/x"), ".orkestar").unwrap(), Path::new("/Users/x/.orkestar"));
-        assert_eq!(resolve(os(""), os("/Users/x"), "Orkestar").unwrap(), Path::new("/Users/x/Orkestar"));
+        assert_eq!(resolve(os("/tmp/craftcrew-home"), os("/Users/x"), ".craftcrew").unwrap(), Path::new("/tmp/craftcrew-home"));
+        assert_eq!(resolve(None, os("/Users/x"), ".craftcrew").unwrap(), Path::new("/Users/x/.craftcrew"));
+        assert_eq!(resolve(os(""), os("/Users/x"), "CraftCrew").unwrap(), Path::new("/Users/x/CraftCrew"));
     }
 
     #[test]
     fn relative_override_becomes_absolute() {
-        let p = resolve(os("rel/home"), None, ".orkestar").unwrap();
+        let p = resolve(os("rel/home"), None, ".craftcrew").unwrap();
         assert!(p.is_absolute() && p.ends_with("rel/home"), "{p:?}");
     }
 
     #[test]
     fn missing_home_is_an_error() {
-        let e = resolve(None, None, ".orkestar").unwrap_err();
+        let e = resolve(None, None, ".craftcrew").unwrap_err();
         assert!(matches!(e, PathsError::NoHome));
-        assert!(e.to_string().contains("ORKESTAR_HOME"));
-        assert!(matches!(resolve(None, os(""), "Orkestar"), Err(PathsError::NoHome)));
+        assert!(e.to_string().contains("CRAFTCREW_HOME"));
+        assert!(matches!(resolve(None, os(""), "CraftCrew"), Err(PathsError::NoHome)));
     }
 
     #[test]
@@ -244,13 +255,13 @@ mod tests {
     fn layout() {
         let p = Paths::new("/h", "/w");
         assert_eq!(p.config_file(), Path::new("/h/config.toml"));
-        assert_eq!(p.db_file(), Path::new("/h/orkestar.db"));
-        assert_eq!(p.socket(), Path::new("/h/ork.sock"));
+        assert_eq!(p.db_file(), Path::new("/h/craftcrew.db"));
+        assert_eq!(p.socket(), Path::new("/h/craftcrew.sock"));
         let home: Vec<PathBuf> = Dir::HOME.iter().map(|d| p.dir(*d)).collect();
-        let expected = ["bin", "tokens", "stare-verzije", "cache", "logs", "prompts", "recipes"].map(|n| Path::new("/h").join(n));
+        let expected = ["bin", "tokens", "old-versions", "cache", "logs", "prompts", "recipes"].map(|n| Path::new("/h").join(n));
         assert_eq!(home, expected);
         let ws: Vec<PathBuf> = Dir::WORKSPACE.iter().map(|d| p.dir(*d)).collect();
-        assert_eq!(ws, ["zadaci", "razmena", "snimci"].map(|n| Path::new("/w").join(n)));
+        assert_eq!(ws, ["tasks", "exchange", "screenshots"].map(|n| Path::new("/w").join(n)));
     }
 
     #[test]

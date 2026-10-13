@@ -7,23 +7,23 @@
 
 use std::path::PathBuf;
 
-use orkestar_core::config::load_config;
-use orkestar_core::db::now_ms;
-use orkestar_core::paths::Dir;
-use orkestar_core::repo::{ReleaseCheck, get_release_check, put_release, put_release_error};
-use orkestar_craft::discover::{Found, find};
-use orkestar_craft::releases::{check, release_url, update_state};
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AppUpdate, Release};
+use craftcrew_core::config::load_config;
+use craftcrew_core::db::now_ms;
+use craftcrew_core::paths::Dir;
+use craftcrew_core::repo::{ReleaseCheck, get_release_check, put_release, put_release_error};
+use craftcrew_craft::discover::{Found, find};
+use craftcrew_craft::releases::{check, release_url, update_state};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AppUpdate, Release};
 
 use crate::Daemon;
 
 /// After a failed check, how long the cache is used before asking again (unless `refresh`).
 pub const RETRY_AFTER_ERROR_MS: i64 = 15 * 60 * 1000;
 
-/// The `curl` Orkestar runs: `/usr/bin/curl`, or `ORKESTAR_CURL` (tests).
+/// The `curl` CraftCrew runs: `/usr/bin/curl`, or `CRAFTCREW_CURL` (tests).
 pub(crate) fn curl() -> PathBuf {
-    std::env::var_os("ORKESTAR_CURL").filter(|v| !v.is_empty()).map_or_else(|| "/usr/bin/curl".into(), Into::into)
+    std::env::var_os("CRAFTCREW_CURL").filter(|v| !v.is_empty()).map_or_else(|| "/usr/bin/curl".into(), Into::into)
 }
 
 /// Whether `app` must be asked again rather than answered from `cached`.
@@ -47,7 +47,7 @@ pub fn latest(d: &Daemon, app: CraftApp) -> Result<Release, String> {
         }
         Err(e) => {
             d.db.with(|c| put_release_error(c, app, &url, &e.to_string(), now)).map_err(|e| e.to_string())?;
-            Err(format!("{}: provera izdanja nije uspela: {e}", app.display_name()))
+            Err(format!("{}: release check failed: {e}", app.display_name()))
         }
     }
 }
@@ -94,11 +94,11 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
     for (app, url, answer) in &answers {
         let stored = match answer {
             Ok(release) => {
-                log::info!("{}: najnovije zvanično izdanje {}", app.display_name(), release.version);
+                log::info!("{}: latest official release {}", app.display_name(), release.version);
                 d.db.with(|c| put_release(c, *app, url, release, now))
             }
             Err(e) => {
-                log::warn!("{}: provera izdanja nije uspela: {e}", app.display_name());
+                log::warn!("{}: release check failed: {e}", app.display_name());
                 d.db.with(|c| put_release_error(c, *app, url, &e.to_string(), now))
             }
         };
@@ -114,7 +114,7 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
         let check = stored(app)?;
         let latest = check.as_ref().and_then(|c| c.release.clone());
         // What a rollback goes back to (the list is newest first).
-        let previous = orkestar_craft::install::old_versions(&d.paths.dir(Dir::OldVersions), app)
+        let previous = craftcrew_craft::install::old_versions(&d.paths.dir(Dir::OldVersions), app)
             .into_iter()
             .map(|(v, _)| v)
             .find(|v| installed.as_deref() != Some(v.as_str()));
@@ -155,6 +155,6 @@ mod tests {
         let failed = cached(Some(now - 7 * hour), now - 60_000, Some("403"));
         assert!(!due(Some(&failed), "u", now, every, false));
         assert!(due(Some(&failed), "u", now, every, true));
-        assert!(due(Some(&cached(None, now - RETRY_AFTER_ERROR_MS, Some("nema mreže"))), "u", now, every, false));
+        assert!(due(Some(&cached(None, now - RETRY_AFTER_ERROR_MS, Some("no network"))), "u", now, every, false));
     }
 }

@@ -1,8 +1,8 @@
-//! Subscription only, never an API (docs/ARHITEKTURA.md › Tvrda pravila, rule 2).
+//! Subscription only, never an API (docs/ARCHITECTURE.md › Hard rules, rule 2).
 //!
 //! - No package in the resolved dependency graph may have `anthropic` or `openai` in its name.
 //! - No source file may mention the API hosts (see [`forbidden_hosts`]).
-//! - Agent processes start only through `orkestar_agents::spawn::spawn_agent_process`: no other
+//! - Agent processes start only through `craftcrew_agents::spawn::spawn_agent_process`: no other
 //!   file in `crates/agents/src` creates a `Command`, and no Rust file anywhere else creates one
 //!   for the `claude` or `codex` binary by name.
 //!
@@ -40,7 +40,7 @@ pub fn package_violations<'a>(packages: impl IntoIterator<Item = (&'a str, &'a s
             let lower = name.to_ascii_lowercase();
             FORBIDDEN_NAME_PARTS.iter().any(|part| lower.contains(part))
         })
-        .map(|(name, version)| format!("paket {name} {version} je API klijent (zabranjeno: {})", FORBIDDEN_NAME_PARTS.join(", ")))
+        .map(|(name, version)| format!("package {name} {version} is an API client (forbidden: {})", FORBIDDEN_NAME_PARTS.join(", ")))
         .collect();
     out.sort_unstable();
     out.dedup();
@@ -49,7 +49,7 @@ pub fn package_violations<'a>(packages: impl IntoIterator<Item = (&'a str, &'a s
 
 /// `(name, version)` of every package in `cargo metadata --format-version 1`.
 pub fn packages_from_metadata(meta: &Value) -> Result<Vec<(&str, &str)>, String> {
-    let packages = meta.get("packages").and_then(Value::as_array).ok_or("cargo metadata: nema `packages`")?;
+    let packages = meta.get("packages").and_then(Value::as_array).ok_or("cargo metadata: no `packages`")?;
     Ok(packages.iter().filter_map(|p| Some((p.get("name")?.as_str()?, p.get("version").and_then(Value::as_str).unwrap_or("?")))).collect())
 }
 
@@ -62,7 +62,7 @@ pub fn scan_source(rel_path: &str, text: &str) -> Vec<String> {
         let at = format!("{rel_path}:{}", i + 1);
         for host in &hosts {
             if line.contains(host.as_str()) {
-                out.push(format!("{at}: pominje {host} (agenti rade samo preko pretplate, bez API-ja)"));
+                out.push(format!("{at}: mentions {host} (agents work only through the subscription, no API)"));
             }
         }
         if !is_rust || rel_path == SPAWN_FILE {
@@ -71,9 +71,9 @@ pub fn scan_source(rel_path: &str, text: &str) -> Vec<String> {
         for (pos, _) in line.match_indices("Command::new(") {
             let rest = line.get(pos..).unwrap_or_default();
             if rel_path.starts_with(AGENTS_SRC) {
-                out.push(format!("{at}: agent proces se pokreće samo kroz spawn_agent_process ({SPAWN_FILE})"));
+                out.push(format!("{at}: agent processes start only through spawn_agent_process ({SPAWN_FILE})"));
             } else if AGENT_BINARIES.iter().any(|bin| rest.contains(&format!("\"{bin}\""))) {
-                out.push(format!("{at}: claude/codex se pokreću samo kroz orkestar_agents::spawn_agent_process"));
+                out.push(format!("{at}: claude/codex start only through craftcrew_agents::spawn_agent_process"));
             }
         }
     }
@@ -118,9 +118,9 @@ mod tests {
         assert_eq!(
             found,
             [
-                "paket Anthropic-SDK 0.1.0 je API klijent (zabranjeno: anthropic, openai)",
-                "paket async-openai 0.20.0 je API klijent (zabranjeno: anthropic, openai)",
-                "paket misanthropic 0.3.0 je API klijent (zabranjeno: anthropic, openai)",
+                "package Anthropic-SDK 0.1.0 is an API client (forbidden: anthropic, openai)",
+                "package async-openai 0.20.0 is an API client (forbidden: anthropic, openai)",
+                "package misanthropic 0.3.0 is an API client (forbidden: anthropic, openai)",
             ]
         );
         assert!(package_violations([("serde", "1"), ("rusqlite", "0.40")]).is_empty());
@@ -141,7 +141,7 @@ mod tests {
         let rs = format!("fn main() {{\n    let url = \"https://{anthropic}/v1/messages\";\n}}\n");
         assert_eq!(
             scan_source("crates/core/src/x.rs", &rs),
-            [format!("crates/core/src/x.rs:2: pominje {anthropic} (agenti rade samo preko pretplate, bez API-ja)")]
+            [format!("crates/core/src/x.rs:2: mentions {anthropic} (agents work only through the subscription, no API)")]
         );
         assert_eq!(scan_source("config/base.toml", &format!("url = \"{openai}\"")).len(), 1);
         assert!(scan_source("crates/core/src/x.rs", "let url = \"https://claude.ai\";").is_empty());

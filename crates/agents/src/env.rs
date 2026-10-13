@@ -1,7 +1,7 @@
 //! The environment an agent process gets: the user's, minus everything that would bill an API
 //! instead of the subscription.
 //!
-//! Removed (docs/ARHITEKTURA.md › Tvrda pravila, rule 2):
+//! Removed (docs/ARCHITECTURE.md › Hard rules, rule 2):
 //! - every name in [`REMOVED_VARS`];
 //! - every name matching `^(ANTHROPIC|OPENAI|CODEX)_.*(KEY|TOKEN|BASE_URL)$`;
 //! - every name starting with `CLAUDE_CODE_USE_` (Bedrock, Vertex, Foundry, …).
@@ -62,11 +62,11 @@ pub fn process_env() -> Vec<(String, String)> {
         .filter_map(|(name, value)| match (name.into_string(), value.into_string()) {
             (Ok(name), Ok(value)) => Some((name, value)),
             (Ok(name), Err(_)) => {
-                log::warn!("agent okruženje: promenljiva {name} nije UTF-8, izostavljena");
+                log::warn!("agent environment: variable {name} is not UTF-8, left out");
                 None
             }
             (Err(name), _) => {
-                log::warn!("agent okruženje: ime promenljive {} nije UTF-8, izostavljena", name.to_string_lossy());
+                log::warn!("agent environment: a variable name {} is not UTF-8, left out", name.to_string_lossy());
                 None
             }
         })
@@ -127,9 +127,9 @@ mod tests {
     #[test]
     fn extra_overrides_base_but_cannot_add_a_key() {
         let base = vars(&[("PATH", "/bin"), ("TERM", "xterm")]);
-        let extra = vars(&[("TERM", "dumb"), ("OPENAI_API_KEY", "sk-x"), ("ORKESTAR_TASK", "7")]);
+        let extra = vars(&[("TERM", "dumb"), ("OPENAI_API_KEY", "sk-x"), ("CRAFTCREW_TASK", "7")]);
         let (env, removed) = build_agent_env(base, &extra);
-        assert_eq!(env, vars(&[("ORKESTAR_TASK", "7"), ("PATH", "/bin"), ("TERM", "dumb")]));
+        assert_eq!(env, vars(&[("CRAFTCREW_TASK", "7"), ("PATH", "/bin"), ("TERM", "dumb")]));
         assert_eq!(removed, ["OPENAI_API_KEY"]);
     }
 

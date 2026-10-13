@@ -1,7 +1,7 @@
-//! `orkestar-proto` (L0): the types every Orkestar crate and process agrees on.
+//! `craftcrew-proto` (L0): the types every CraftCrew crate and process agrees on.
 //!
 //! Agent kinds, permission modes, task states, agent events, ArtCraft app identifiers and the
-//! messages exchanged between `ork`, the desktop app and `ork daemon` over the local socket.
+//! messages exchanged between `craftcrew`, the desktop app and `craftcrew daemon` over the local socket.
 //! Plain data only (serde), no I/O, so the thin UI can depend on it.
 
 use std::fmt;
@@ -14,9 +14,9 @@ pub mod text;
 
 /// A value that is not one of an enum's names.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("nepoznata vrednost „{value}“ za {what}; dozvoljene vrednosti: {}", .allowed.join(", "))]
+#[error("unknown value \"{value}\" for {what}; allowed values: {}", .allowed.join(", "))]
 pub struct ParseError {
-    /// What was being parsed, in Serbian (`"agent"`, `"režim dozvola"`, …).
+    /// What was being parsed, for people (`"agent"`, `"permission mode"`, …).
     pub what: &'static str,
     pub value: String,
     pub allowed: &'static [&'static str],
@@ -93,9 +93,9 @@ named_enum! {
 }
 
 named_enum! {
-    /// How much an agent may do, both in its own sandbox and in the apps (Orkestar MCP hub).
+    /// How much an agent may do, both in its own sandbox and in the apps (CraftCrew MCP hub).
     #[derive(Default)]
-    pub enum PermissionMode ("režim dozvola") {
+    pub enum PermissionMode ("permission mode") {
         /// Read only: inspect, screenshots, command lists.
         Read = "read",
         /// All commands; risky ones ask the user.
@@ -109,25 +109,27 @@ named_enum! {
 }
 
 impl PermissionMode {
-    /// The name people see, in Serbian; `dangerous` keeps the name users know from the CLIs.
-    pub const fn label_sr(self) -> &'static str {
+    /// The name people see; `dangerous` keeps the name users know from the CLIs.
+    pub const fn label(self) -> &'static str {
         match self {
-            Self::Read => "Samo čitanje",
-            Self::Standard => "Standardno",
-            Self::Auto => "Automatski",
+            Self::Read => "Read only",
+            Self::Standard => "Standard",
+            Self::Auto => "Auto",
             Self::Dangerous => "Dangerously skip permissions",
         }
     }
 
     /// One sentence on what the mode allows, for the agent and in the apps.
-    pub const fn description_sr(self) -> &'static str {
+    pub const fn description(self) -> &'static str {
         match self {
-            Self::Read => "Agent samo gleda: čita fajlove i stanje aplikacija, pravi snimke ekrana, ništa ne menja.",
+            Self::Read => "The agent only looks: it reads files and app state and takes screenshots, but changes nothing.",
             Self::Standard => {
-                "Agent menja fajlove samo u ~/Orkestar i koristi alate aplikacija, bez shell-a; rizične radnje u aplikacijama traže tvoje odobrenje."
+                "The agent changes files only in ~/CraftCrew and uses the apps' tools, without a shell; risky actions in the apps ask for your approval."
             }
-            Self::Auto => "Agent radi sam, bez pitanja; rizične radnje u aplikacijama se odbijaju umesto da te pitaju.",
-            Self::Dangerous => "Sve je dozvoljeno i ništa se ne pita: agent radi bez sandbox-a i bez odobrenja. Svaki zadatak se upisuje u audit.",
+            Self::Auto => "The agent works on its own, without asking; risky actions in the apps are refused instead of asking you.",
+            Self::Dangerous => {
+                "Everything is allowed and nothing is asked: the agent works without a sandbox and without approvals. Every task is written to the audit log."
+            }
         }
     }
 
@@ -139,7 +141,7 @@ impl PermissionMode {
 
 named_enum! {
     /// Where a task's permission mode came from, strongest first.
-    pub enum PermissionSource ("izvor režima") {
+    pub enum PermissionSource ("permission source") {
         /// Chosen for this task (`--permissions`, `--dangerously-skip-permissions`, the prompt bar).
         Explicit = "explicit",
         /// The recipe step's own mode.
@@ -152,20 +154,20 @@ named_enum! {
 }
 
 impl PermissionSource {
-    /// For people, in Serbian.
-    pub const fn label_sr(self) -> &'static str {
+    /// For people.
+    pub const fn label(self) -> &'static str {
         match self {
-            Self::Explicit => "izabrano za zadatak",
-            Self::RecipeStep => "korak recepta",
-            Self::AppDefault => "podrazumevano za aplikaciju",
-            Self::Global => "globalno podrazumevano",
+            Self::Explicit => "chosen for the task",
+            Self::RecipeStep => "recipe step",
+            Self::AppDefault => "app default",
+            Self::Global => "global default",
         }
     }
 }
 
 named_enum! {
     /// An official ArtCraft app.
-    pub enum CraftApp ("aplikacija") {
+    pub enum CraftApp ("app") {
         VectorCraft = "vectorcraft",
         PhotoCraft = "photocraft",
         LightCraft = "lightcraft",
@@ -192,7 +194,7 @@ impl CraftApp {
 
 named_enum! {
     /// What a transfer does with the exported file in the destination app.
-    pub enum TransferAs ("način prenosa") {
+    pub enum TransferAs ("transfer mode") {
         /// Into the active document (place / import).
         Place = "place",
         /// As a new document.
@@ -201,42 +203,42 @@ named_enum! {
 }
 
 impl TransferAs {
-    /// For people, in Serbian.
-    pub const fn label_sr(self) -> &'static str {
+    /// For people.
+    pub const fn label(self) -> &'static str {
         match self {
-            Self::Place => "postavi u aktivni dokument",
-            Self::Open => "otvori kao novi dokument",
+            Self::Place => "place into the active document",
+            Self::Open => "open as a new document",
         }
     }
 }
 
 named_enum! {
-    /// What a command of an app does, for the permission policy (`docs/ARHITEKTURA.md`
-    /// § Režimi dozvola).
-    pub enum CommandKind ("vrsta komande") {
+    /// What a command of an app does, for the permission policy (`docs/ARCHITECTURE.md`
+    /// § Permission modes).
+    pub enum CommandKind ("command kind") {
         /// Only looks: inspecting, listing, the command catalog.
         Read = "read",
         /// Changes the document or the app's state; the user can undo or redo it in the app.
         Modify = "modify",
-        /// One of the risky actions (`docs/APLIKACIJE.md` § Rizične radnje).
+        /// One of the risky actions (`docs/APPS.md` § Risky actions).
         Risky = "risky",
     }
 }
 
 impl CommandKind {
-    /// For people, in Serbian.
+    /// For people.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Read => "čitanje",
-            Self::Modify => "izmena",
-            Self::Risky => "rizično",
+            Self::Read => "read",
+            Self::Modify => "modify",
+            Self::Risky => "risky",
         }
     }
 }
 
 named_enum! {
-    /// Why a command is risky: the columns of `docs/APLIKACIJE.md` § Rizične radnje.
-    pub enum Risk ("rizik") {
+    /// Why a command is risky: the columns of `docs/APPS.md` § Risky actions.
+    pub enum Risk ("risk") {
         /// Quits the app.
         Quit = "quit",
         /// Closes or replaces a document and drops its unsaved changes.
@@ -256,43 +258,43 @@ named_enum! {
 
 impl Risk {
     /// What the agent wants to do, as an imperative for the approval question
-    /// („PhotoCraft želi: zatvori dokument bez čuvanja“).
-    pub const fn wish_sr(self) -> &'static str {
+    /// ("PhotoCraft wants to: close the document without saving").
+    pub const fn wish(self) -> &'static str {
         match self {
-            Self::Quit => "ugasi aplikaciju",
-            Self::Discard => "zatvori dokument bez čuvanja",
-            Self::Overwrite => "snimi preko postojećeg fajla",
-            Self::Files => "obriši ili premesti fajlove",
-            Self::Code => "instaliraj ili pokreni kod",
-            Self::Profile => "trajno promeni podešavanja",
-            Self::Outside => "izađi van aplikacije",
+            Self::Quit => "quit the app",
+            Self::Discard => "close the document without saving",
+            Self::Overwrite => "save over an existing file",
+            Self::Files => "delete or move files",
+            Self::Code => "install or run code",
+            Self::Profile => "change settings for good",
+            Self::Outside => "reach outside the app",
         }
     }
 
-    /// For people, in Serbian.
+    /// For people.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Quit => "gasi aplikaciju",
-            Self::Discard => "odbacuje nesačuvane izmene",
-            Self::Overwrite => "piše preko postojećeg fajla",
-            Self::Files => "briše ili premešta fajlove",
-            Self::Code => "instalira ili pokreće kod",
-            Self::Profile => "trajno menja podešavanja",
-            Self::Outside => "izlazi van aplikacije",
+            Self::Quit => "quits the app",
+            Self::Discard => "drops unsaved changes",
+            Self::Overwrite => "writes over an existing file",
+            Self::Files => "deletes or moves files",
+            Self::Code => "installs or runs code",
+            Self::Profile => "changes settings for good",
+            Self::Outside => "reaches outside the app",
         }
     }
 }
 
 named_enum! {
-    /// What `ork install|update|install-cli|rollback` does to an app.
-    pub enum InstallAction ("radnja") {
+    /// What `craftcrew install|update|install-cli|rollback` does to an app.
+    pub enum InstallAction ("action") {
         /// The latest official release of an app that is not installed, with its `<app>-cli`.
         Install = "install",
         /// The installed app (and its `<app>-cli`) to the latest official release.
         Update = "update",
         /// The `<app>-cli` of the installed version.
         InstallCli = "install_cli",
-        /// Back to the previous version kept in `~/.orkestar/stare-verzije`.
+        /// Back to the previous version kept in `~/.craftcrew/old-versions`.
         Rollback = "rollback",
     }
 }
@@ -300,7 +302,7 @@ named_enum! {
 named_enum! {
     /// How a prompt is spread over the chosen apps.
     #[derive(Default)]
-    pub enum RunMode ("način rada") {
+    pub enum RunMode ("run mode") {
         /// One agent per app, all working at once.
         #[default]
         PerApp = "per_app",
@@ -311,7 +313,7 @@ named_enum! {
 
 named_enum! {
     /// Where a task is in its life.
-    pub enum TaskState ("stanje zadatka") {
+    pub enum TaskState ("task state") {
         Queued = "queued",
         Running = "running",
         /// Stopped until the user approves or denies a risky action.
@@ -333,7 +335,7 @@ impl TaskState {
 
 named_enum! {
     /// Where a step of a recipe run is.
-    pub enum RecipeStepState ("stanje koraka") {
+    pub enum RecipeStepState ("step state") {
         /// Not started: its `needs` are not done yet, or an app it needs is busy.
         Pending = "pending",
         Running = "running",
@@ -353,23 +355,23 @@ impl RecipeStepState {
         matches!(self, Self::Done | Self::Failed | Self::Skipped | Self::Cancelled)
     }
 
-    /// For people, in Serbian.
-    pub const fn label_sr(self) -> &'static str {
+    /// For people.
+    pub const fn label(self) -> &'static str {
         match self {
-            Self::Pending => "čeka",
-            Self::Running => "radi",
-            Self::WaitingApproval => "čeka odobrenje",
-            Self::Done => "gotovo",
-            Self::Failed => "neuspeh",
-            Self::Skipped => "preskočen",
-            Self::Cancelled => "otkazan",
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::WaitingApproval => "waiting for approval",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Skipped => "skipped",
+            Self::Cancelled => "cancelled",
         }
     }
 }
 
 named_enum! {
     /// What a task does.
-    pub enum TaskKind ("vrsta zadatka") {
+    pub enum TaskKind ("task kind") {
         /// A Claude Code or Codex agent working from a prompt.
         Agent = "agent",
         /// One command run directly in an app.
@@ -383,7 +385,7 @@ named_enum! {
 
 named_enum! {
     /// The user's answer to a risky action.
-    pub enum ApprovalDecision ("odluka") {
+    pub enum ApprovalDecision ("decision") {
         Approved = "approved",
         Denied = "denied",
         /// Approved, and the same action is approved from now on.
@@ -394,7 +396,7 @@ named_enum! {
 }
 
 /// What an agent reports while it works (parsed from `claude` / `codex` output, or from the
-/// Orkestar MCP hub). Times are unix milliseconds.
+/// CraftCrew MCP hub). Times are unix milliseconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
@@ -458,13 +460,13 @@ mod tests {
 
     #[test]
     fn permission_mode_labels() {
-        assert_eq!(PermissionMode::Dangerous.label_sr(), "Dangerously skip permissions");
+        assert_eq!(PermissionMode::Dangerous.label(), "Dangerously skip permissions");
         assert_eq!(
-            PermissionMode::ALL.iter().map(|m| m.label_sr()).collect::<Vec<_>>(),
-            ["Samo čitanje", "Standardno", "Automatski", "Dangerously skip permissions"]
+            PermissionMode::ALL.iter().map(|m| m.label()).collect::<Vec<_>>(),
+            ["Read only", "Standard", "Auto", "Dangerously skip permissions"]
         );
         assert_eq!(PermissionMode::ALL.iter().filter(|m| m.is_dangerous()).count(), 1);
-        assert!(PermissionMode::ALL.iter().all(|m| !m.description_sr().is_empty()));
+        assert!(PermissionMode::ALL.iter().all(|m| !m.description().is_empty()));
     }
 
     #[test]
@@ -474,11 +476,11 @@ mod tests {
     }
 
     #[test]
-    fn unknown_name_lists_allowed_values_in_serbian() {
+    fn unknown_name_lists_allowed_values() {
         let e = "sometimes".parse::<PermissionMode>().unwrap_err();
-        assert_eq!(e.to_string(), "nepoznata vrednost „sometimes“ za režim dozvola; dozvoljene vrednosti: read, standard, auto, dangerous");
+        assert_eq!(e.to_string(), "unknown value \"sometimes\" for permission mode; allowed values: read, standard, auto, dangerous");
         let e = serde_json::from_str::<CraftApp>("\"VectorCraft\"").unwrap_err();
-        assert!(e.to_string().contains("dozvoljene vrednosti: vectorcraft, photocraft"), "{e}");
+        assert!(e.to_string().contains("allowed values: vectorcraft, photocraft"), "{e}");
     }
 
     #[test]

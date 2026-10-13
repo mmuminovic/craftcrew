@@ -1,13 +1,13 @@
 //! The Tasks screen: the list of tasks, and the open one. Its header (apps, agent, the mode
-//! badge — dangerous always red —, state, duration), the approvals waiting (Dozvoli / Odbij /
-//! Uvek za ovaj zadatak), the stream grouped by app (collapsible), the screenshots (larger on a
-//! click), the files of its folder (shown in Finder), the final text as markdown, and „Nastavi“ /
-//! „Otkaži“.
+//! badge — dangerous always red —, state, duration), the approvals waiting (Approve / Deny /
+//! Always for this task), the stream grouped by app (collapsible), the screenshots (larger on a
+//! click), the files of its folder (shown in Finder), the final text as markdown, and "Continue" /
+//! "Cancel".
 
+use craftcrew_proto::ipc::{ApprovalInfo, TaskSummary};
+use craftcrew_proto::{AgentKind, ApprovalDecision, PermissionMode, TaskState};
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
-use orkestar_proto::ipc::{ApprovalInfo, TaskSummary};
-use orkestar_proto::{AgentKind, ApprovalDecision, PermissionMode, TaskState};
 
 use crate::shell::Action;
 use crate::state::{StreamLine, UiState, agent_name};
@@ -65,9 +65,9 @@ fn agent_color(agent: AgentKind) -> Color32 {
 /// The mode badge: dangerous is red, filled and always shown.
 pub fn mode_badge(ui: &mut egui::Ui, mode: PermissionMode) -> egui::Response {
     if mode.is_dangerous() {
-        pill(ui, mode.label_sr(), TOKENS.danger, true).on_hover_text(crate::permission_select::DANGEROUS_TOOLTIP)
+        pill(ui, mode.label(), TOKENS.danger, true).on_hover_text(crate::permission_select::DANGEROUS_TOOLTIP)
     } else {
-        pill(ui, mode.label_sr(), TOKENS.muted, false).on_hover_text(mode.description_sr())
+        pill(ui, mode.label(), TOKENS.muted, false).on_hover_text(mode.description())
     }
 }
 
@@ -83,14 +83,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         return;
     }
     ui.horizontal(|ui| {
-        if ui.button("Svi zadaci").on_hover_text("Nazad na istoriju sa filterima").clicked() {
+        if ui.button("All tasks").on_hover_text("Back to the history with filters").clicked() {
             state.open_task = None;
             state.history.dirty = true;
         }
-        ui.label(RichText::new("Zadaci").heading().strong());
+        ui.label(RichText::new("Tasks").heading().strong());
     });
     ui.add_space(8.0);
-    egui::Panel::left("orkestar-task-list")
+    egui::Panel::left("craftcrew-task-list")
         .exact_size(LIST_WIDTH)
         .resizable(false)
         .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
@@ -105,7 +105,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
                 }
             }
             None => {
-                let text = if state.open_task.is_some() { "Učitavam zadatak…" } else { "Izaberi zadatak sa spiska." };
+                let text = if state.open_task.is_some() { "Loading task…" } else { "Pick a task from the list." };
                 ui.label(RichText::new(text).color(TOKENS.muted));
             }
         }
@@ -116,7 +116,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
 fn list(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
     if state.tasks.is_empty() {
-        ui.label(RichText::new("Još nema zadataka. Napiši prompt u traci ispod.").size(12.0).color(t.muted));
+        ui.label(RichText::new("No tasks yet. Write a prompt in the bar below.").size(12.0).color(t.muted));
         return;
     }
     egui::ScrollArea::vertical().id_salt("task-list").auto_shrink([false, false]).show(ui, |ui| {
@@ -133,7 +133,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
             }
             painter.text(rect.left_top() + Vec2::new(10.0, 7.0), Align2::LEFT_TOP, &title, FontId::proportional(13.0), t.text);
             let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
-            let sub = format!("{} · {} · {}", apps.join(" + "), task.agent.map_or("—", agent_name), task.state.label_sr());
+            let sub = format!("{} · {} · {}", apps.join(" + "), task.agent.map_or("—", agent_name), task.state.label());
             painter.text(rect.left_bottom() + Vec2::new(10.0, -7.0), Align2::LEFT_BOTTOM, sub, FontId::proportional(11.0), t.muted);
             let dot = rect.right_center() - Vec2::new(12.0, 0.0);
             painter.circle_filled(dot, 3.5, state_color(task.state));
@@ -186,15 +186,15 @@ fn detail_view(
             for app in &task.apps {
                 pill(ui, app.display_name(), t.text, false);
             }
-            pill(ui, task.state.label_sr(), state_color(task.state), false);
+            pill(ui, task.state.label(), state_color(task.state), false);
             if let Some(time) = duration(&task) {
                 ui.label(RichText::new(time).size(12.0).color(t.muted));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !task.state.is_terminal()
                     && ui
-                        .add(egui::Button::new(RichText::new("Otkaži").color(t.danger)).stroke(Stroke::new(1.0, t.danger.gamma_multiply(0.55))))
-                        .on_hover_text("Zaustavlja agenta (Ctrl+C, pa SIGTERM).")
+                        .add(egui::Button::new(RichText::new("Cancel").color(t.danger)).stroke(Stroke::new(1.0, t.danger.gamma_multiply(0.55))))
+                        .on_hover_text("Stops the agent (Ctrl+C, then SIGTERM).")
                         .clicked()
                 {
                     actions.push(Action::Cancel(task.id.clone()));
@@ -227,7 +227,7 @@ fn detail_view(
         }
         // The end.
         if let Some(text) = &d.info.final_text {
-            section(ui, "Završni tekst");
+            section(ui, "Final text");
             Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(12)).show(
                 ui,
                 |ui| {
@@ -239,7 +239,7 @@ fn detail_view(
         if let Some(error) = &d.info.error
             && task.state != TaskState::Done
         {
-            ui.label(RichText::new(format!("Greška: {error}")).color(t.danger));
+            ui.label(RichText::new(format!("Error: {error}")).color(t.danger));
         }
         continue_row(ui, d, actions);
     });
@@ -259,7 +259,7 @@ fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut Vec<Action>)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new(format!("{} želi: {}", a.app.display_name(), a.action)).strong().color(t.warn));
+            ui.label(RichText::new(format!("{} wants: {}", a.app.display_name(), a.action)).strong().color(t.warn));
             if let Some(reason) = &a.reason {
                 ui.label(reason);
             }
@@ -272,15 +272,15 @@ fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut Vec<Action>)
             }
             ui.horizontal(|ui| {
                 let primary =
-                    egui::Button::new(RichText::new("Dozvoli").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
+                    egui::Button::new(RichText::new("Approve").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
                 if ui.add(primary).clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Approved));
                 }
-                if ui.add(egui::Button::new("Odbij").corner_radius(CornerRadius::same(7))).clicked() {
+                if ui.add(egui::Button::new("Deny").corner_radius(CornerRadius::same(7))).clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Denied));
                 }
-                let always = ui.add(egui::Button::new("Uvek za ovaj zadatak").corner_radius(CornerRadius::same(7))).on_hover_text(format!(
-                    "Dozvoljava „{}“ u {} do kraja ovog zadatka bez pitanja.",
+                let always = ui.add(egui::Button::new("Always for this task").corner_radius(CornerRadius::same(7))).on_hover_text(format!(
+                    "Allows \"{}\" in {} until this task ends, without asking.",
                     a.action,
                     a.app.display_name()
                 ));
@@ -293,15 +293,15 @@ fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut Vec<Action>)
 
 fn stream(ui: &mut egui::Ui, d: &TaskDetail) {
     let t = TOKENS;
-    section(ui, "Tok rada");
+    section(ui, "Activity");
     let groups = d.groups();
     if groups.is_empty() {
-        ui.label(RichText::new("Agent još ništa nije javio.").size(12.0).color(t.muted));
+        ui.label(RichText::new("The agent has not reported anything yet.").size(12.0).color(t.muted));
         return;
     }
     for (i, group) in groups.iter().enumerate() {
         let name = group.app.map_or("Agent", |a| a.display_name());
-        let title = RichText::new(format!("{name} · {} {}", group.lines.len(), if group.lines.len() == 1 { "korak" } else { "koraka" }))
+        let title = RichText::new(format!("{name} · {} {}", group.lines.len(), if group.lines.len() == 1 { "step" } else { "steps" }))
             .strong()
             .color(if group.app.is_some() { t.accent } else { t.text });
         egui::CollapsingHeader::new(title).id_salt(("group", d.id(), i)).default_open(true).show(ui, |ui| {
@@ -328,9 +328,9 @@ fn stream(ui: &mut egui::Ui, d: &TaskDetail) {
 
 fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    section(ui, &format!("Snimci ({})", d.shots.len()));
+    section(ui, &format!("Screenshots ({})", d.shots.len()));
     if d.shots.is_empty() {
-        ui.label(RichText::new("Nema snimaka.").size(12.0).color(t.muted));
+        ui.label(RichText::new("No screenshots.").size(12.0).color(t.muted));
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(8.0);
@@ -355,15 +355,15 @@ fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumb
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(12.0), t.muted);
                 }
             }
-            if response.on_hover_text(format!("{name} — klik za uvećanje")).clicked() {
+            if response.on_hover_text(format!("{name} — click to enlarge")).clicked() {
                 state.zoom = Some(path.clone());
             }
         }
     });
     ui.add_space(4.0);
-    section(ui, &format!("Fajlovi ({})", d.files.len()));
+    section(ui, &format!("Files ({})", d.files.len()));
     if d.files.is_empty() {
-        ui.label(RichText::new("Agent još nije napravio fajlove.").size(12.0).color(t.muted));
+        ui.label(RichText::new("The agent has not made any files yet.").size(12.0).color(t.muted));
     }
     for f in &d.files {
         ui.horizontal(|ui| {
@@ -373,13 +373,13 @@ fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumb
                 ui.label(RichText::new(size_text(f.size)).size(11.0).color(t.muted));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Prikaži").on_hover_text("Prikazuje fajl u Finder-u.").clicked() {
+                if ui.small_button("Show").on_hover_text("Shows the file in Finder.").clicked() {
                     actions.push(Action::Reveal(f.path.clone()));
                 }
                 if !f.dir
                     && ui
-                        .small_button("Prebaci u…")
-                        .on_hover_text("Otvara Prenos sa ovim fajlom: postavi ga ili otvori u drugoj aplikaciji.")
+                        .small_button("Transfer to…")
+                        .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
                         .clicked()
                 {
                     crate::transfer_screen::open_with_file(state, &f.path);
@@ -387,7 +387,7 @@ fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumb
             });
         });
     }
-    if ui.button("Otvori u Finder-u").on_hover_text(d.info.workdir.clone()).clicked() {
+    if ui.button("Open in Finder").on_hover_text(d.info.workdir.clone()).clicked() {
         actions.push(Action::OpenFolder(d.info.workdir.clone()));
     }
 }
@@ -398,20 +398,20 @@ fn continue_row(ui: &mut egui::Ui, d: &mut TaskDetail, actions: &mut Vec<Action>
     if !task.state.is_terminal() {
         return;
     }
-    section(ui, "Nastavi");
+    section(ui, "Continue");
     if d.info.session_id.is_none() {
-        ui.label(RichText::new("Zadatak nema sesiju agenta, pa ne može da se nastavi.").size(12.0).color(t.muted));
+        ui.label(RichText::new("The task has no agent session, so it cannot be continued.").size(12.0).color(t.muted));
         return;
     }
     ui.horizontal(|ui| {
         let field = egui::TextEdit::singleline(&mut d.continue_text)
             .id_salt(("continue", task.id.as_str()))
-            .hint_text("Šta dalje? Agent nastavlja istu sesiju u istom folderu.")
+            .hint_text("What next? The agent continues the same session in the same folder.")
             .desired_width(ui.available_width() - 110.0);
         let response = ui.add(field);
         let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let ready = !d.continue_text.trim().is_empty();
-        let button = egui::Button::new(RichText::new("Nastavi").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
+        let button = egui::Button::new(RichText::new("Continue").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
         if (ui.add_enabled(ready, button).clicked() || (enter && ready)) && ready {
             actions.push(Action::Continue(task.id.clone(), d.continue_text.trim().to_owned()));
             d.continue_text.clear();
@@ -424,7 +424,7 @@ fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
     let Some(path) = state.zoom.clone() else { return };
     let screen = ctx.content_rect();
     let response =
-        egui::Modal::new(egui::Id::new("orkestar-zoom")).frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::same(8))).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::new("craftcrew-zoom")).frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::same(8))).show(ctx, |ui| {
             let max = screen.size() * 0.85;
             match thumbs.get_sized(ctx, &path, ZOOM_WIDTH) {
                 Some(texture) => {
@@ -433,10 +433,10 @@ fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
                     ui.add(egui::Image::new((texture.id(), size * scale)).sense(Sense::click())).on_hover_text(path.clone()).clicked()
                 }
                 None => {
-                    let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Snimak nije pročitan." } else { "Učitavam snimak…" };
+                    let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Could not read the screenshot." } else { "Loading screenshot…" };
                     ui.label(RichText::new(text).color(TOKENS.muted));
                     ui.label(RichText::new(path.as_str()).size(11.0).color(TOKENS.muted));
-                    ui.button("Zatvori").clicked()
+                    ui.button("Close").clicked()
                 }
             }
         });

@@ -2,15 +2,15 @@
 //! `permission_args` uses must be in their `--help`. Skipped when a CLI is not on PATH. Only
 //! `--help` and `codex login status` run: nothing spends the subscription.
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use orkestar_agents::permissions::{PermissionArgsOpts, permission_args};
-use orkestar_agents::spawn::{SpawnOptions, spawn_agent_process};
-use orkestar_proto::{AgentKind, PermissionMode};
+use craftcrew_agents::permissions::{PermissionArgsOpts, permission_args};
+use craftcrew_agents::spawn::{SpawnOptions, spawn_agent_process};
+use craftcrew_proto::{AgentKind, PermissionMode};
 
 fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
@@ -31,7 +31,7 @@ fn run(bin: &Path, args: &[&str]) -> String {
 
 /// Every argument of every mode, new session and resume.
 fn all_args(agent: AgentKind, is_resume: bool) -> Vec<String> {
-    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/Orkestar"), is_resume };
+    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume };
     PermissionMode::ALL.iter().flat_map(|m| permission_args(agent, *m, &opts)).collect()
 }
 
@@ -43,17 +43,17 @@ fn has_flag(help: &str, flag: &str) -> bool {
 #[test]
 fn claude_knows_every_flag_and_value() {
     let Some(claude) = on_path("claude") else {
-        eprintln!("claude nije na PATH-u: test preskočen");
+        eprintln!("claude is not on PATH: test skipped");
         return;
     };
     let help = run(&claude, &["--help"]);
     let args = all_args(AgentKind::Claude, false);
     for flag in args.iter().filter(|a| a.starts_with("--")) {
-        assert!(has_flag(&help, flag), "claude --help nema {flag}");
+        assert!(has_flag(&help, flag), "claude --help has no {flag}");
     }
     for (flag, value) in args.windows(2).filter_map(|w| Some((w.first()?, w.get(1)?))) {
         if flag == "--permission-mode" || flag == "--permission-prompts" {
-            assert!(help.contains(&format!("\"{value}\"")), "claude --help: {flag} ne nudi \"{value}\"");
+            assert!(help.contains(&format!("\"{value}\"")), "claude --help: {flag} does not offer \"{value}\"");
         }
     }
     assert_eq!(all_args(AgentKind::Claude, true), args, "resuming changes nothing for Claude");
@@ -62,18 +62,18 @@ fn claude_knows_every_flag_and_value() {
 #[test]
 fn codex_knows_every_flag_and_value() {
     let Some(codex) = on_path("codex") else {
-        eprintln!("codex nije na PATH-u: test preskočen");
+        eprintln!("codex is not on PATH: test skipped");
         return;
     };
     let exec = run(&codex, &["exec", "--help"]);
     let resume = run(&codex, &["exec", "resume", "--help"]);
     for (help, args, what) in [(&exec, all_args(AgentKind::Codex, false), "exec"), (&resume, all_args(AgentKind::Codex, true), "exec resume")] {
         for flag in args.iter().filter(|a| a.starts_with('-')) {
-            assert!(has_flag(help, flag), "codex {what} --help nema {flag}");
+            assert!(has_flag(help, flag), "codex {what} --help has no {flag}");
         }
         for (flag, value) in args.windows(2).filter_map(|w| Some((w.first()?, w.get(1)?))) {
             if flag == "--sandbox" {
-                assert!(help.contains("possible values:") && has_flag(help, value), "codex {what} --help: --sandbox ne nudi {value}");
+                assert!(help.contains("possible values:") && has_flag(help, value), "codex {what} --help: --sandbox does not offer {value}");
             }
         }
     }
@@ -83,7 +83,7 @@ fn codex_knows_every_flag_and_value() {
     let mut check: Vec<&str> = settings.iter().filter(|a| a.starts_with("-c") || a.contains('=')).map(String::as_str).collect();
     check.extend(["login", "status"]);
     let out = run(&codex, &check);
-    assert!(!out.contains("Error loading configuration"), "codex ne prihvata {settings:?}: {out}");
+    assert!(!out.contains("Error loading configuration"), "codex does not accept {settings:?}: {out}");
     // And it does refuse a wrong value, so the check above means something.
     let out = run(&codex, &["-c", "approvals_reviewer=\"bogus\"", "login", "status"]);
     assert!(out.contains("Error loading configuration"), "{out}");

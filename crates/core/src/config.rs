@@ -1,4 +1,4 @@
-//! `~/.orkestar/config.toml`: the one configuration every part of Orkestar reads.
+//! `~/.craftcrew/config.toml`: the one configuration every part of CraftCrew reads.
 //!
 //! The file is created with commented defaults on first use. `set` and `save` edit it through
 //! `toml_edit`, so the user's comments and layout survive; every edit is re-parsed before it
@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
@@ -33,7 +33,7 @@ pub struct Config {
     pub max_turns: u32,
     /// Seconds to wait for the user to approve a risky action before refusing it.
     pub approval_timeout_s: u64,
-    /// Agents get only the Orkestar MCP hub, none of the user's own MCP servers
+    /// Agents get only the CraftCrew MCP hub, none of the user's own MCP servers
     /// (`claude --strict-mcp-config`).
     pub isolate_mcp: bool,
     pub concurrency: Concurrency,
@@ -93,16 +93,16 @@ pub struct AppConfig {
     /// Control channel token (PhotoCraft).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_file: Option<PathBuf>,
-    /// Folders the app may read files from when driven by Orkestar.
+    /// Folders the app may read files from when driven by CraftCrew.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub automation_read_roots: Vec<PathBuf>,
-    /// Folders the app may write files to when driven by Orkestar.
+    /// Folders the app may write files to when driven by CraftCrew.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub automation_write_roots: Vec<PathBuf>,
     /// Permission mode for this app, instead of the global `default_permission`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_permission: Option<PermissionMode>,
-    /// The official `<app>-cli`, instead of the one Orkestar installed.
+    /// The official `<app>-cli`, instead of the one CraftCrew installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cli_path: Option<PathBuf>,
     /// Turn the control channel on even when the app is opened from the Dock or Finder
@@ -118,10 +118,10 @@ pub struct Updates {
     pub check_every_hours: u32,
     /// Latest release of an app; `{app}` is replaced by its name. Tests use a local `file://`.
     pub release_url: String,
-    /// The release of one version (`ork install-cli` takes the installed one); `{app}` and
+    /// The release of one version (`craftcrew install-cli` takes the installed one); `{app}` and
     /// `{version}` are replaced.
     pub release_tag_url: String,
-    /// Previous `.app` versions kept in `~/.orkestar/stare-verzije` for rolling back.
+    /// Previous `.app` versions kept in `~/.craftcrew/old-versions` for rolling back.
     pub keep_old_versions: u32,
 }
 
@@ -136,7 +136,7 @@ impl Default for Updates {
     }
 }
 
-/// The Orkestar desktop app.
+/// The CraftCrew desktop app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ui {
@@ -154,69 +154,69 @@ impl Default for Ui {
 }
 
 /// The file written on first use: `Config::default()`, explained.
-pub const DEFAULT_TOML: &str = r#"# Orkestar — podešavanja.
-# Menjaj ih ovde ili komandom `ork config set <ključ> <vrednost>`; komentari ostaju.
+pub const DEFAULT_TOML: &str = r#"# CraftCrew — settings.
+# Change them here or with `craftcrew config set <key> <value>`; comments stay.
 
-# Folderi u kojima Orkestar traži instalirane ArtCraft aplikacije (~ je tvoj početni folder).
+# Folders where CraftCrew looks for installed ArtCraft apps (~ is your home folder).
 app_dirs = ["/Applications", "~/Applications"]
-# Gde se instaliraju nova zvanična izdanja.
+# Where new official releases are installed.
 install_dir = "/Applications"
 
-# Agent kad zadatak ne kaže drugačije: claude | codex
+# Agent when a task does not say otherwise: claude | codex
 default_agent = "claude"
-# Način rada: per_app (agent po aplikaciji) | single (jedan agent za sve aplikacije)
+# How tasks run: per_app (agent per app) | single (one agent for all apps)
 default_mode = "per_app"
-# Režim dozvola: read | standard | auto | dangerous („Dangerously skip permissions“)
+# Permission mode: read | standard | auto | dangerous ("Dangerously skip permissions")
 default_permission = "standard"
-# Desktop aplikacija traži potvrdu pre rada u režimu dangerous (CLI ne pita).
+# The desktop app asks for confirmation before working in dangerous mode (the CLI does not ask).
 confirm_dangerous = true
-# Najviše koraka (turn-ova) agenta u jednom zadatku.
+# Most turns an agent may take in one task.
 max_turns = 40
-# Koliko sekundi se čeka da odobriš rizičnu radnju pre nego što se odbije.
+# How many seconds to wait for you to approve a risky action before it is denied.
 approval_timeout_s = 300
-# Agenti dobijaju samo Orkestar MCP hub, bez tvojih drugih MCP servera.
+# Agents get only the CraftCrew MCP hub, none of your other MCP servers.
 isolate_mcp = true
 
-# Koliko zadataka sme da radi u isto vreme.
+# How many tasks may run at the same time.
 [concurrency]
-# ukupno
+# in total
 global = 3
-# po aplikaciji sa prozorom (zadaci dele isti prozor i dokument)
+# per app with a window (tasks share the same window and document)
 per_app = 1
-# Claude Code agenata
+# Claude Code agents
 claude = 2
-# Codex agenata
+# Codex agents
 codex = 2
 
-# Podešavanja po aplikaciji: [apps.vectorcraft], [apps.photocraft], [apps.lightcraft],
-# [apps.designcraft], [apps.effectcraft], [apps.filmcraft]. Sve je opciono, na primer:
+# Per-app settings: [apps.vectorcraft], [apps.photocraft], [apps.lightcraft],
+# [apps.designcraft], [apps.effectcraft], [apps.filmcraft]. Everything is optional, for example:
 #
 # [apps.photocraft]
-# path = "/Volumes/Alati/PhotoCraft.app"   # paket van foldera iz app_dirs
-# control_port = 7878                      # port kontrolnog kanala
-# token_file = "/putanja/do/tokena"        # token kontrolnog kanala
-# automation_read_roots = ["~/Orkestar"]   # odakle aplikacija sme da čita fajlove
-# automation_write_roots = ["~/Orkestar"]  # gde aplikacija sme da upisuje fajlove
-# default_permission = "read"              # režim dozvola samo za ovu aplikaciju
-# cli_path = "/putanja/do/photocraft-cli"  # zvanični <app>-cli
-# always_on = true                         # kanal i kad se otvori iz Dock-a (ork apps always-on)
+# path = "/Volumes/Tools/PhotoCraft.app"   # bundle outside the app_dirs folders
+# control_port = 7878                      # control channel port
+# token_file = "/path/to/token"            # control channel token
+# automation_read_roots = ["~/CraftCrew"]   # where the app may read files from
+# automation_write_roots = ["~/CraftCrew"]  # where the app may write files
+# default_permission = "read"              # permission mode for this app only
+# cli_path = "/path/to/photocraft-cli"     # the official <app>-cli
+# always_on = true                         # channel even when opened from the Dock (craftcrew apps always-on)
 
-# Zvanična izdanja i ažuriranja.
+# Official releases and updates.
 [updates]
-# Na koliko sati se proverava da li ima novih izdanja.
+# Every how many hours to check for new releases.
 check_every_hours = 6
-# Odakle se čita poslednje izdanje; {app} je ime aplikacije.
+# Where the latest release is read from; {app} is the app name.
 release_url = "https://api.github.com/repos/storytold/{app}/releases/latest"
-# Izdanje jedne verzije (ork install-cli uzima instaliranu); {version} je verzija.
+# The release of one version (craftcrew install-cli takes the installed one); {version} is the version.
 release_tag_url = "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}"
-# Koliko prethodnih verzija aplikacije se čuva za vraćanje (~/.orkestar/stare-verzije).
+# How many previous app versions are kept for rolling back (~/.craftcrew/old-versions).
 keep_old_versions = 2
 
-# Desktop aplikacija Orkestar.
+# The CraftCrew desktop app.
 [ui]
-# Port kontrolnog kanala same aplikacije.
+# Port of the app's own control channel.
 control_port = 7990
-# macOS obaveštenja (zadatak završen, pao, čeka odobrenje, limit pretplate, novo izdanje).
+# macOS notifications (task done, failed, waiting for approval, plan limit, new release).
 notifications = false
 "#;
 
@@ -224,23 +224,23 @@ notifications = false
 pub enum ConfigError {
     #[error(transparent)]
     Paths(#[from] PathsError),
-    #[error("ne mogu da pročitam {path}: {source}")]
+    #[error("cannot read {path}: {source}")]
     Read { path: PathBuf, source: std::io::Error },
-    #[error("ne mogu da upišem {path}: {source}")]
+    #[error("cannot write {path}: {source}")]
     Write { path: PathBuf, source: std::io::Error },
-    #[error("{path} nije ispravan: {message}")]
+    #[error("{path} is not valid: {message}")]
     Syntax { path: PathBuf, message: String },
     #[error("{path}: {source}")]
     InFile { path: PathBuf, source: Box<ConfigError> },
-    #[error("nepoznato podešavanje „{key}“; postoje: {}", known_keys())]
+    #[error("unknown setting \"{key}\"; there are: {}", known_keys())]
     UnknownKey { key: String },
-    #[error("nepoznata aplikacija „{app}“ u „{key}“; dozvoljene vrednosti: {}", CraftApp::NAMES.join(", "))]
+    #[error("unknown app \"{app}\" in \"{key}\"; allowed values: {}", CraftApp::NAMES.join(", "))]
     UnknownApp { key: String, app: String },
-    #[error("neispravna vrednost „{value}“ za „{key}“; {expected}")]
+    #[error("invalid value \"{value}\" for \"{key}\"; {expected}")]
     InvalidValue { key: String, value: String, expected: String },
-    #[error("„{key}“ nije tabela, pa ne može da sadrži „{child}“")]
+    #[error("\"{key}\" is not a table, so it cannot hold \"{child}\"")]
     NotATable { key: String, child: String },
-    #[error("ne mogu da zapišem podešavanja: {0}")]
+    #[error("cannot write the settings: {0}")]
     Serialize(String),
 }
 
@@ -289,18 +289,18 @@ const KEYS: &[(&str, Kind)] = &[
 ];
 
 fn known_keys() -> String {
-    KEYS.iter().map(|(k, _)| k.replace('*', "<aplikacija>")).collect::<Vec<_>>().join(", ")
+    KEYS.iter().map(|(k, _)| k.replace('*', "<app>")).collect::<Vec<_>>().join(", ")
 }
 
 impl Kind {
-    /// What is allowed, in Serbian, for error messages.
+    /// What is allowed, for error messages.
     fn expected(self) -> String {
         match self {
-            Kind::Text => "očekuje se tekst".into(),
-            Kind::TextList => r#"očekuje se lista, npr. ["/Applications", "~/Applications"] ili /Applications,~/Applications"#.into(),
-            Kind::Bool => "dozvoljene vrednosti: true, false".into(),
-            Kind::Int { min, max } => format!("očekuje se ceo broj od {min} do {max}"),
-            Kind::Choice(names) => format!("dozvoljene vrednosti: {}", names.join(", ")),
+            Kind::Text => "text expected".into(),
+            Kind::TextList => r#"a list expected, e.g. ["/Applications", "~/Applications"] or /Applications,~/Applications"#.into(),
+            Kind::Bool => "allowed values: true, false".into(),
+            Kind::Int { min, max } => format!("a whole number from {min} to {max} expected"),
+            Kind::Choice(names) => format!("allowed values: {}", names.join(", ")),
         }
     }
 
@@ -375,7 +375,7 @@ fn check_known(key: &str) -> Result<(), ConfigError> {
     if known { Ok(()) } else { Err(ConfigError::UnknownKey { key: key.to_owned() }) }
 }
 
-/// Make sure `~/.orkestar` (0700) with `config.toml`, and `~/Orkestar` with its folders, exist.
+/// Make sure `~/.craftcrew` (0700) with `config.toml`, and `~/CraftCrew` with its folders, exist.
 /// Returns the config file's path. An existing file is left as it is.
 pub fn init(paths: &Paths) -> Result<PathBuf, ConfigError> {
     paths.ensure_home()?;
@@ -477,7 +477,7 @@ fn parse_document(text: &str, path: &Path) -> Result<DocumentMut, ConfigError> {
     text.parse().map_err(|e: toml_edit::TomlError| ConfigError::Syntax { path: path.to_owned(), message: e.to_string() })
 }
 
-/// Parse and check a whole file: settings first (Serbian messages naming the key), then the
+/// Parse and check a whole file: settings first (messages naming the key), then the
 /// structure.
 fn parse(text: &str, path: &Path) -> Result<Config, ConfigError> {
     let doc = parse_document(text, path)?;
@@ -634,7 +634,7 @@ mod tests {
 
     fn temp() -> (tempfile::TempDir, Paths) {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(tmp.path().join("home"), tmp.path().join("Orkestar"));
+        let paths = Paths::new(tmp.path().join("home"), tmp.path().join("CraftCrew"));
         (tmp, paths)
     }
 
@@ -653,8 +653,8 @@ mod tests {
         let (_tmp, paths) = temp();
         assert_eq!(load_config(&paths).unwrap(), Config::default());
         assert_eq!(file(&paths), DEFAULT_TOML);
-        assert!(file(&paths).contains("# Režim dozvola: read | standard | auto | dangerous"));
-        for dir in ["zadaci", "razmena", "snimci"] {
+        assert!(file(&paths).contains("# Permission mode: read | standard | auto | dangerous"));
+        for dir in ["tasks", "exchange", "screenshots"] {
             assert!(paths.workspace().join(dir).is_dir(), "{dir}");
         }
         use std::os::unix::fs::PermissionsExt;
@@ -686,13 +686,13 @@ mod tests {
     fn set_keeps_trailing_comment_and_formats_values() {
         let (_tmp, paths) = temp();
         paths.ensure_home().unwrap();
-        fs::write(paths.config_file(), "[concurrency]\nglobal = 3   # ukupno\n").unwrap();
+        fs::write(paths.config_file(), "[concurrency]\nglobal = 3   # in total\n").unwrap();
         set(&paths, "concurrency.global", "5").unwrap();
         set(&paths, "app_dirs", "/Applications, ~/Apps").unwrap();
         set(&paths, "confirm_dangerous", "false").unwrap();
         set(&paths, "updates.release_url", "file:///tmp/{app}.json").unwrap();
         let text = file(&paths);
-        assert!(text.contains("global = 5   # ukupno"), "{text}");
+        assert!(text.contains("global = 5   # in total"), "{text}");
         let config = load_config(&paths).unwrap();
         assert_eq!(config.concurrency.global, 5);
         assert_eq!(config.app_dirs, [PathBuf::from("/Applications"), PathBuf::from("~/Apps")]);
@@ -713,18 +713,18 @@ mod tests {
         assert_eq!(config.apps[&CraftApp::PhotoCraft].control_port, Some(7900), "the rest stays");
         unset(&paths, "apps.lightcraft.control_port").unwrap();
         unset(&paths, "max_turns").unwrap();
-        assert!(unset(&paths, "nema.ga").is_err());
+        assert!(unset(&paths, "no.such").is_err());
     }
 
     #[test]
     fn set_accepts_toml_syntax() {
         let (_tmp, paths) = temp();
         set(&paths, "app_dirs", r#"["/A", "/B"]"#).unwrap();
-        set(&paths, "install_dir", r#""/Moje Aplikacije""#).unwrap();
+        set(&paths, "install_dir", r#""/My Apps""#).unwrap();
         set(&paths, "default_agent", "'codex'").unwrap();
         let config = load_config(&paths).unwrap();
         assert_eq!(config.app_dirs, [PathBuf::from("/A"), PathBuf::from("/B")]);
-        assert_eq!(config.install_dir, PathBuf::from("/Moje Aplikacije"));
+        assert_eq!(config.install_dir, PathBuf::from("/My Apps"));
         assert_eq!(config.default_agent, AgentKind::Codex);
     }
 
@@ -747,26 +747,26 @@ mod tests {
     }
 
     #[test]
-    fn invalid_values_are_refused_in_serbian_and_file_stays() {
+    fn invalid_values_are_refused_and_file_stays() {
         let (_tmp, paths) = temp();
         set(&paths, "max_turns", "12").unwrap();
         let before = file(&paths);
         let cases = [
-            ("default_permission", "ponekad", "dozvoljene vrednosti: read, standard, auto, dangerous"),
-            ("default_agent", "gpt", "dozvoljene vrednosti: claude, codex"),
-            ("default_mode", "oba", "dozvoljene vrednosti: per_app, single"),
-            ("apps.lightcraft.default_permission", "sve", "dozvoljene vrednosti: read, standard, auto, dangerous"),
-            ("confirm_dangerous", "da", "dozvoljene vrednosti: true, false"),
-            ("max_turns", "0", "očekuje se ceo broj od 1 do 4294967295"),
-            ("concurrency.global", "tri", "očekuje se ceo broj od 1"),
-            ("ui.control_port", "70000", "očekuje se ceo broj od 1 do 65535"),
-            ("app_dirs", "[1, 2]", "očekuje se lista"),
+            ("default_permission", "sometimes", "allowed values: read, standard, auto, dangerous"),
+            ("default_agent", "gpt", "allowed values: claude, codex"),
+            ("default_mode", "both", "allowed values: per_app, single"),
+            ("apps.lightcraft.default_permission", "all", "allowed values: read, standard, auto, dangerous"),
+            ("confirm_dangerous", "yes", "allowed values: true, false"),
+            ("max_turns", "0", "a whole number from 1 to 4294967295 expected"),
+            ("concurrency.global", "three", "a whole number from 1"),
+            ("ui.control_port", "70000", "a whole number from 1 to 65535 expected"),
+            ("app_dirs", "[1, 2]", "a list expected"),
         ];
         for (key, value, allowed) in cases {
             let e = set(&paths, key, value).unwrap_err();
             let msg = e.to_string();
             assert!(matches!(e, ConfigError::InvalidValue { .. }), "{key}: {e:?}");
-            assert!(msg.starts_with(&format!("neispravna vrednost „{value}“ za „{key}“; ")), "{msg}");
+            assert!(msg.starts_with(&format!("invalid value \"{value}\" for \"{key}\"; ")), "{msg}");
             assert!(msg.contains(allowed), "{msg}");
         }
         assert_eq!(file(&paths), before);
@@ -777,15 +777,15 @@ mod tests {
         let (_tmp, paths) = temp();
         let e = set(&paths, "default_permision", "dangerous").unwrap_err();
         assert!(matches!(e, ConfigError::UnknownKey { .. }));
-        assert!(e.to_string().contains("nepoznato podešavanje „default_permision“; postoje: app_dirs"), "{e}");
-        assert!(e.to_string().contains("apps.<aplikacija>.control_port"), "{e}");
+        assert!(e.to_string().contains("unknown setting \"default_permision\"; there are: app_dirs"), "{e}");
+        assert!(e.to_string().contains("apps.<app>.control_port"), "{e}");
         let e = set(&paths, "apps.illustrator.control_port", "1").unwrap_err();
-        assert!(e.to_string().contains("nepoznata aplikacija „illustrator“"), "{e}");
+        assert!(e.to_string().contains("unknown app \"illustrator\""), "{e}");
         assert!(e.to_string().contains("vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft"), "{e}");
-        assert!(set(&paths, "apps.vectorcraft.putanja", "/x").is_err());
+        assert!(set(&paths, "apps.vectorcraft.location", "/x").is_err());
         assert!(set(&paths, "concurrency", "3").is_err());
         assert!(set(&paths, "", "3").is_err());
-        assert!(get(&paths, "nema").is_err());
+        assert!(get(&paths, "nothing").is_err());
         assert!(get(&paths, "concurrency").unwrap().unwrap().contains("global = 3"));
     }
 
@@ -815,31 +815,31 @@ mod tests {
     fn hand_edited_mistakes_are_reported_with_the_key() {
         let (_tmp, paths) = temp();
         paths.ensure_home().unwrap();
-        fs::write(paths.config_file(), "[apps.photocraft]\ndefault_permission = \"svašta\"\n").unwrap();
+        fs::write(paths.config_file(), "[apps.photocraft]\ndefault_permission = \"whatever\"\n").unwrap();
         let e = load_config(&paths).unwrap_err().to_string();
-        assert!(e.contains("config.toml: neispravna vrednost „svašta“ za „apps.photocraft.default_permission“"), "{e}");
+        assert!(e.contains("config.toml: invalid value \"whatever\" for \"apps.photocraft.default_permission\""), "{e}");
         assert!(e.contains("read, standard, auto, dangerous"), "{e}");
 
         fs::write(paths.config_file(), "[apps.gimp]\ncontrol_port = 1\n").unwrap();
-        assert!(load_config(&paths).unwrap_err().to_string().contains("nepoznata aplikacija „gimp“"));
+        assert!(load_config(&paths).unwrap_err().to_string().contains("unknown app \"gimp\""));
 
         fs::write(paths.config_file(), "max_turns = \n").unwrap();
         assert!(matches!(load_config(&paths), Err(ConfigError::Syntax { .. })));
 
         // Fixing the value with `set` works even though the file does not load.
-        fs::write(paths.config_file(), "# moj komentar\ndefault_permission = \"svašta\"\n").unwrap();
+        fs::write(paths.config_file(), "# my comment\ndefault_permission = \"whatever\"\n").unwrap();
         set(&paths, "default_permission", "auto").unwrap();
-        assert_eq!(file(&paths), "# moj komentar\ndefault_permission = \"auto\"\n");
+        assert_eq!(file(&paths), "# my comment\ndefault_permission = \"auto\"\n");
     }
 
     #[test]
     fn unknown_settings_in_the_file_are_kept() {
         let (_tmp, paths) = temp();
         paths.ensure_home().unwrap();
-        fs::write(paths.config_file(), "buduce_podesavanje = 1\n").unwrap();
+        fs::write(paths.config_file(), "future_setting = 1\n").unwrap();
         assert_eq!(load_config(&paths).unwrap(), Config::default());
         set(&paths, "max_turns", "9").unwrap();
-        assert!(file(&paths).contains("buduce_podesavanje = 1"));
+        assert!(file(&paths).contains("future_setting = 1"));
     }
 
     #[test]
@@ -851,8 +851,8 @@ mod tests {
         config.apps.insert(CraftApp::VectorCraft, AppConfig { control_port: Some(7981), ..AppConfig::default() });
         save(&paths, &config).unwrap();
         let text = file(&paths);
-        assert!(text.contains("(„Dangerously skip permissions“)\ndefault_permission = \"dangerous\"\n"), "{text}");
-        assert!(text.contains("# Codex agenata\ncodex = 4\n"), "{text}");
+        assert!(text.contains("(\"Dangerously skip permissions\")\ndefault_permission = \"dangerous\"\n"), "{text}");
+        assert!(text.contains("# Codex agents\ncodex = 4\n"), "{text}");
         assert!(text.contains("[apps.vectorcraft]\ncontrol_port = 7981\n"), "{text}");
         assert_eq!(load_config(&paths).unwrap(), config);
 
@@ -870,7 +870,7 @@ mod tests {
     fn save_keeps_how_unchanged_values_are_written() {
         let (_tmp, paths) = temp();
         paths.ensure_home().unwrap();
-        let text = "app_dirs = [\n  '/Applications', # sistem\n  '~/Applications',\n]\nmax_turns = 40\n";
+        let text = "app_dirs = [\n  '/Applications', # system\n  '~/Applications',\n]\nmax_turns = 40\n";
         fs::write(paths.config_file(), text).unwrap();
         let config = load_config(&paths).unwrap();
         save(&paths, &config).unwrap();

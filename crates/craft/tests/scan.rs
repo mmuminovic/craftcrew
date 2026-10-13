@@ -1,14 +1,14 @@
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use orkestar_craft::{AppSettings, ScanConfig, process, scan};
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AppStatus, ChannelState};
-use orkestar_testkit::make_fake_app_bundle;
+use craftcrew_craft::{AppSettings, ScanConfig, process, scan};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AppStatus, ChannelState};
+use craftcrew_testkit::make_fake_app_bundle;
 
 /// A fake app the test itself started (discovery never starts anything); killed on drop.
 struct Started {
@@ -46,7 +46,7 @@ fn config(dirs: &[PathBuf], tmp: &Path) -> ScanConfig {
         app_dirs: dirs.to_vec(),
         apps: CraftApp::ALL
             .iter()
-            .zip(orkestar_testkit::unused_ports(CraftApp::ALL.len()))
+            .zip(craftcrew_testkit::unused_ports(CraftApp::ALL.len()))
             .map(|(app, port)| (*app, AppSettings { control_port: Some(port), ..AppSettings::default() }))
             .collect(),
         bin_dir: tmp.join("bin"),
@@ -129,7 +129,7 @@ fn search_order_configured_paths_and_cli() {
     let tmp = tempfile::tempdir().unwrap();
     let first = tmp.path().join("first");
     let second = tmp.path().join("second");
-    let elsewhere = tmp.path().join("Volumes/Alati");
+    let elsewhere = tmp.path().join("Volumes/Tools");
     for d in [&first, &second, &elsewhere] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -149,8 +149,8 @@ fn search_order_configured_paths_and_cli() {
     let l = status(&scan(&cfg), CraftApp::LightCraft).clone();
     assert_eq!((l.installed, l.path.as_deref(), l.cli_version.as_deref()), (true, lc.to_str(), Some("0.6.1")));
 
-    cfg.apps.get_mut(&CraftApp::FilmCraft).unwrap().path = Some(tmp.path().join("nema/FilmCraft.app"));
+    cfg.apps.get_mut(&CraftApp::FilmCraft).unwrap().path = Some(tmp.path().join("missing/FilmCraft.app"));
     let f = status(&scan(&cfg), CraftApp::FilmCraft).clone();
     assert!(!f.installed);
-    assert!(f.problem.unwrap().contains("a tamo nema paketa"));
+    assert!(f.problem.unwrap().contains("but there is no bundle there"));
 }

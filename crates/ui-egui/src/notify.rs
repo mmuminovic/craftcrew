@@ -6,8 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use orkestar_proto::ipc::{Push, TaskSummary, UpdateState};
-use orkestar_proto::{CraftApp, TaskState};
+use craftcrew_proto::ipc::{Push, TaskSummary, UpdateState};
+use craftcrew_proto::{CraftApp, TaskState};
 
 use crate::state::{LinkEvent, UiState, agent_name};
 
@@ -46,18 +46,18 @@ pub fn notices(state: &UiState, event: &LinkEvent, told: &mut Told) -> Vec<Notic
                 return Vec::new();
             }
             match t.state {
-                TaskState::Done => vec![notice("Zadatak je završen", task_line(t))],
-                TaskState::Failed => vec![notice("Zadatak nije uspeo", task_line(t))],
+                TaskState::Done => vec![notice("Task done", task_line(t))],
+                TaskState::Failed => vec![notice("Task failed", task_line(t))],
                 TaskState::Limited => vec![notice(
-                    "Limit pretplate",
-                    format!("{} je dostigao limit; zadatak čeka da se limit resetuje: {}", t.agent.map_or("Agent", agent_name), task_line(t)),
+                    "Plan limit",
+                    format!("{} hit its limit; the task waits for the limit to reset: {}", t.agent.map_or("Agent", agent_name), task_line(t)),
                 )],
                 _ => Vec::new(),
             }
         }
         LinkEvent::Push(Push::Approval(a)) => {
-            let task = state.tasks.iter().find(|t| t.id == a.task_id).map(task_line).unwrap_or_else(|| format!("zadatak {}", a.task_id));
-            vec![notice("Čeka odobrenje", format!("{} želi: {}. {task}", a.app.display_name(), a.action))]
+            let task = state.tasks.iter().find(|t| t.id == a.task_id).map(task_line).unwrap_or_else(|| format!("task {}", a.task_id));
+            vec![notice("Waiting for approval", format!("{} wants: {}. {task}", a.app.display_name(), a.action))]
         }
         LinkEvent::Updates(list) => list
             .iter()
@@ -66,9 +66,9 @@ pub fn notices(state: &UiState, event: &LinkEvent, told: &mut Told) -> Vec<Notic
                 let latest = u.latest.as_ref()?.version.clone();
                 told.releases.insert((u.app, latest.clone())).then(|| {
                     notice(
-                        "Novo zvanično izdanje",
+                        "New official release",
                         format!(
-                            "{} {latest} (instalirano {}); ažurira se na ekranu Ažuriranja.",
+                            "{} {latest} (installed {}); update it on the Updates screen.",
                             u.app.display_name(),
                             u.installed.as_deref().unwrap_or("—")
                         ),
@@ -83,8 +83,8 @@ pub fn notices(state: &UiState, event: &LinkEvent, told: &mut Told) -> Vec<Notic
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use orkestar_proto::ipc::{AppUpdate, ApprovalRequest, Release};
-    use orkestar_proto::{AgentKind, PermissionMode, TaskKind};
+    use craftcrew_proto::ipc::{AppUpdate, ApprovalRequest, Release};
+    use craftcrew_proto::{AgentKind, PermissionMode, TaskKind};
     use serde_json::json;
 
     use super::*;
@@ -97,7 +97,7 @@ mod tests {
             apps: vec![CraftApp::VectorCraft],
             agent: Some(AgentKind::Claude),
             permission: PermissionMode::Standard,
-            title: "Nacrtaj logo\nsa detaljima".into(),
+            title: "Draw a logo\nwith details".into(),
             created_at: 0,
             started_at: None,
             finished_at: None,
@@ -109,9 +109,9 @@ mod tests {
         let mut told = Told::default();
         let state = UiState { tasks: vec![task(TaskState::Running)], ..UiState::default() };
         let done = notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Done))), &mut told);
-        assert_eq!(done, [Notice { title: "Zadatak je završen".into(), body: "Nacrtaj logo (VectorCraft · Claude)".into() }]);
-        assert_eq!(notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Failed))), &mut told)[0].title, "Zadatak nije uspeo");
-        assert!(notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Limited))), &mut told)[0].body.starts_with("Claude je dostigao limit"));
+        assert_eq!(done, [Notice { title: "Task done".into(), body: "Draw a logo (VectorCraft · Claude)".into() }]);
+        assert_eq!(notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Failed))), &mut told)[0].title, "Task failed");
+        assert!(notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Limited))), &mut told)[0].body.starts_with("Claude hit its limit"));
         // The same state again, or a state worth nothing: silence.
         assert!(notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Running))), &mut told).is_empty());
         assert!(notices(&state, &LinkEvent::Push(Push::Task(task(TaskState::Cancelled))), &mut told).is_empty());
@@ -121,13 +121,13 @@ mod tests {
             task_id: "t1".into(),
             app: CraftApp::VectorCraft,
             action: "file.close".into(),
-            params: json!({"document": "tajni-ugovor.svg"}),
-            reason: Some("Zatvara tajni-ugovor.svg".into()),
+            params: json!({"document": "secret-contract.svg"}),
+            reason: Some("Closes secret-contract.svg".into()),
             created_at: 0,
         };
         let asked = notices(&state, &LinkEvent::Push(Push::Approval(approval)), &mut told);
-        assert_eq!(asked[0].body, "VectorCraft želi: file.close. Nacrtaj logo (VectorCraft · Claude)");
-        assert!(!asked[0].body.contains("tajni"), "nothing of the document");
+        assert_eq!(asked[0].body, "VectorCraft wants: file.close. Draw a logo (VectorCraft · Claude)");
+        assert!(!asked[0].body.contains("secret"), "nothing of the document");
 
         let update = AppUpdate {
             app: CraftApp::VectorCraft,
@@ -149,7 +149,7 @@ mod tests {
             previous: None,
         };
         let first = notices(&state, &LinkEvent::Updates(vec![update.clone()]), &mut told);
-        assert_eq!(first[0].body, "VectorCraft 0.10.0 (instalirano 0.9.0); ažurira se na ekranu Ažuriranja.");
+        assert_eq!(first[0].body, "VectorCraft 0.10.0 (installed 0.9.0); update it on the Updates screen.");
         assert!(notices(&state, &LinkEvent::Updates(vec![update]), &mut told).is_empty(), "once");
     }
 }

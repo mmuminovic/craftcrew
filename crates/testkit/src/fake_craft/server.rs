@@ -1,5 +1,5 @@
 //! The control channel: TCP on 127.0.0.1, one JSON object per line each way
-//! (`docs/APLIKACIJE.md` › Zajednički protokol).
+//! (`docs/APPS.md` › Common protocol).
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use serde_json::{Value, json};
 
 use super::{MAX_CONNECTIONS, Profile, fixture_commands};
@@ -78,9 +78,9 @@ impl Shared {
 pub fn run(config: Config) -> Result<(), String> {
     let app = config.profile.app;
     let log = match &config.log {
-        Some(path) => Some(Mutex::new(
-            OpenOptions::new().create(true).append(true).open(path).map_err(|e| format!("ne mogu da otvorim {}: {e}", path.display()))?,
-        )),
+        Some(path) => {
+            Some(Mutex::new(OpenOptions::new().create(true).append(true).open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?))
+        }
         None => None,
     };
     let Some(port) = config.port else {
@@ -291,8 +291,8 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
     }
 }
 
-/// The document methods of the channel, for the apps that have them (`docs/APLIKACIJE.md` ›
-/// Zajednički protokol: `app.open` / `app.save` in VectorCraft, PhotoCraft and DesignCraft;
+/// The document methods of the channel, for the apps that have them (`docs/APPS.md` ›
+/// Common protocol: `app.open` / `app.save` in VectorCraft, PhotoCraft and DesignCraft;
 /// `app.export` in VectorCraft and DesignCraft).
 fn has_method(app: CraftApp, method: &str) -> bool {
     match method {

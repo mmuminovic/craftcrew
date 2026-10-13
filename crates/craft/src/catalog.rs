@@ -1,9 +1,9 @@
-//! The six official apps, from `docs/APLIKACIJE.md` (sources there: each app's
+//! The six official apps, from `docs/APPS.md` (sources there: each app's
 //! `packaging/macos/Info.plist.in`, `apps/<app>/src/main.rs` and `docs/control-protocol.md`).
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 
-/// How `<app>-cli mcp` reaches a running app (`docs/APLIKACIJE.md` › Zbirna tabela).
+/// How `<app>-cli mcp` reaches a running app (`docs/APPS.md` › Summary table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpMode {
     /// `--connect <port>` (VectorCraft, LightCraft, DesignCraft).
@@ -12,8 +12,8 @@ pub enum McpMode {
     Bridge,
 }
 
-/// How Orkestar asks a running app to quit so the user can still save
-/// (`docs/APLIKACIJE.md` › Rizične radnje). Without a channel it is always [`Quit::Os`].
+/// How CraftCrew asks a running app to quit so the user can still save
+/// (`docs/APPS.md` › Risky actions). Without a channel it is always [`Quit::Os`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quit {
     /// The channel method `app.quit`, which asks about unsaved changes.
@@ -42,7 +42,7 @@ pub struct CatalogEntry {
     pub cli: &'static str,
     /// Turns the control channel on, like `--control <port>`.
     pub port_env: &'static str,
-    /// The port Orkestar uses unless `apps.<app>.control_port` says otherwise. None of the
+    /// The port CraftCrew uses unless `apps.<app>.control_port` says otherwise. None of the
     /// apps has a built-in default; these are the ports their documentation uses, except
     /// DesignCraft, whose documented 7979 is VectorCraft's too.
     pub default_port: u16,

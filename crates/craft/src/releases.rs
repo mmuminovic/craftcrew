@@ -1,16 +1,16 @@
 //! Official releases (`github.com/storytold/<app>/releases`): the latest one of an app, read
 //! with the system `curl` (no TLS crate), and its version against the installed one.
 //!
-//! The files Orkestar uses on macOS are recognized by name (`docs/APLIKACIJE.md` › Paketi i
-//! izdanja): `<app>-<v>-macos-universal.dmg`, `<app>-cli-<v>-macos-universal.zip` and
+//! The files CraftCrew uses on macOS are recognized by name (`docs/APPS.md` › Packages and
+//! releases): `<app>-<v>-macos-universal.dmg`, `<app>-cli-<v>-macos-universal.zip` and
 //! `SHA256SUMS.txt`, all from the same release.
 
 use std::cmp::Ordering;
 use std::path::Path;
 use std::process::Command;
 
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{Release, ReleaseAsset, UpdateState};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{Release, ReleaseAsset, UpdateState};
 use serde_json::Value;
 
 /// How long one request may take, in seconds (`curl --max-time`).
@@ -20,9 +20,9 @@ pub const TIMEOUT_S: u32 = 20;
 pub enum ReleaseError {
     #[error("{0}")]
     Curl(String),
-    #[error("odgovor nije ispravan JSON: {0}")]
+    #[error("the response is not valid JSON: {0}")]
     Json(String),
-    #[error("odgovor nema `tag_name`; to nije opis izdanja")]
+    #[error("the response has no `tag_name`; it is not a release description")]
     NoTag,
 }
 
@@ -36,34 +36,34 @@ pub fn check(curl: &Path, app: CraftApp, url: &str) -> Result<Release, ReleaseEr
     parse(app, &fetch(curl, url)?)
 }
 
-/// `curl -fsSL --max-time 20 -H "User-Agent: orkestar" <url>`, as JSON.
+/// `curl -fsSL --max-time 20 -H "User-Agent: craftcrew" <url>`, as JSON.
 pub fn fetch(curl: &Path, url: &str) -> Result<Value, ReleaseError> {
     let out = Command::new(curl)
-        .args(["-fsSL", "--max-time", &TIMEOUT_S.to_string(), "-H", "User-Agent: orkestar", url])
+        .args(["-fsSL", "--max-time", &TIMEOUT_S.to_string(), "-H", "User-Agent: craftcrew", url])
         .output()
-        .map_err(|e| ReleaseError::Curl(format!("ne mogu da pokrenem {}: {e}", curl.display())))?;
+        .map_err(|e| ReleaseError::Curl(format!("cannot run {}: {e}", curl.display())))?;
     if !out.status.success() {
         return Err(ReleaseError::Curl(curl_failure(out.status.code(), String::from_utf8_lossy(&out.stderr).trim(), url)));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| ReleaseError::Json(e.to_string()))
 }
 
-/// What a failed `curl` means, in Serbian (exit codes from `man curl`).
+/// What a failed `curl` means, for people (exit codes from `man curl`).
 pub(crate) fn curl_failure(code: Option<i32>, stderr: &str, url: &str) -> String {
     let http = stderr.split("error: ").nth(1).and_then(|rest| rest.get(..3)).and_then(|c| c.parse::<u16>().ok());
     match (code, http) {
         (Some(22), Some(403 | 429)) => {
-            format!("GitHub je odbio upit ({}); bez prijave dozvoljava 60 upita na sat, pokušaj kasnije", http.unwrap_or_default())
+            format!("GitHub refused the request ({}); without signing in it allows 60 requests an hour, try again later", http.unwrap_or_default())
         }
-        (Some(22), Some(404)) => format!("izdanje nije nađeno (404): {url}"),
-        (Some(22), Some(status)) => format!("server je vratio grešku {status}: {url}"),
-        (Some(6), _) => "nema mreže: adresa servera nije nađena".to_owned(),
-        (Some(7), _) => "nema veze sa serverom".to_owned(),
-        (Some(28), _) => format!("server nije odgovorio za {TIMEOUT_S} s"),
-        (Some(35 | 60), _) => format!("TLS veza nije uspela: {stderr}"),
-        (Some(37), _) => format!("ne mogu da pročitam {url}"),
-        (Some(c), _) => format!("curl je završio sa kodom {c}: {stderr}"),
-        (None, _) => "curl je prekinut".to_owned(),
+        (Some(22), Some(404)) => format!("release not found (404): {url}"),
+        (Some(22), Some(status)) => format!("the server returned error {status}: {url}"),
+        (Some(6), _) => "no network: the server address was not found".to_owned(),
+        (Some(7), _) => "no connection to the server".to_owned(),
+        (Some(28), _) => format!("the server did not answer in {TIMEOUT_S} s"),
+        (Some(35 | 60), _) => format!("the TLS connection failed: {stderr}"),
+        (Some(37), _) => format!("cannot read {url}"),
+        (Some(c), _) => format!("curl ended with code {c}: {stderr}"),
+        (None, _) => "curl was interrupted".to_owned(),
     }
 }
 
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn versions_order_as_semver() {
-        // From semver.org § 11, then the ones Orkestar meets.
+        // From semver.org § 11, then the ones CraftCrew meets.
         let ordered = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"];
         for pair in ordered.windows(2) {
             assert!(v(pair[0]) < v(pair[1]), "{} < {}", pair[0], pair[1]);
@@ -260,12 +260,12 @@ mod tests {
     }
 
     #[test]
-    fn failures_in_serbian() {
+    fn failures_for_people() {
         let url = "https://api.github.com/repos/storytold/x/releases/latest";
-        assert!(curl_failure(Some(22), "curl: (22) The requested URL returned error: 403", url).contains("60 upita na sat"));
-        assert_eq!(curl_failure(Some(22), "curl: (22) The requested URL returned error: 404", url), format!("izdanje nije nađeno (404): {url}"));
-        assert_eq!(curl_failure(Some(6), "curl: (6) Could not resolve host: api.github.com", url), "nema mreže: adresa servera nije nađena");
-        assert_eq!(curl_failure(Some(28), "", url), "server nije odgovorio za 20 s");
+        assert!(curl_failure(Some(22), "curl: (22) The requested URL returned error: 403", url).contains("60 requests an hour"));
+        assert_eq!(curl_failure(Some(22), "curl: (22) The requested URL returned error: 404", url), format!("release not found (404): {url}"));
+        assert_eq!(curl_failure(Some(6), "curl: (6) Could not resolve host: api.github.com", url), "no network: the server address was not found");
+        assert_eq!(curl_failure(Some(28), "", url), "the server did not answer in 20 s");
         assert_eq!(
             release_url("https://api.github.com/repos/storytold/{app}/releases/latest", CraftApp::FilmCraft),
             "https://api.github.com/repos/storytold/filmcraft/releases/latest"

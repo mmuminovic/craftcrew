@@ -1,31 +1,31 @@
-//! `orkestar-recipes` (L3): recipes, the „combinations“ across apps. A recipe is a TOML file of
+//! `craftcrew-recipes` (L3): recipes, the "combinations" across apps. A recipe is a TOML file of
 //! steps (an agent in one or more apps, one command of an app without AI, a transfer), their
 //! dependencies (`needs`) and what they pass on (templates), with a permission mode per step,
-//! „Dangerously skip permissions“ included. Built-in recipes are in `recipes/`, the user's in
-//! `~/.orkestar/recipes/`; the daemon runs them (later).
+//! "Dangerously skip permissions" included. Built-in recipes are in `recipes/`, the user's in
+//! `~/.craftcrew/recipes/`; the daemon runs them (later).
 //!
 //! ```toml
 //! #:schema ./schema.json
-//! name = "RAW do PDF-a"
-//! description = "Razvij RAW u LightCraft-u, retuširaj u PhotoCraft-u, prelomi u DesignCraft-u."
+//! name = "RAW to PDF"
+//! description = "Develop the RAW in LightCraft, retouch it in PhotoCraft, lay it out in DesignCraft."
 //! permission = "standard"
 //!
-//! [vars.foto]
-//! description = "RAW fotografija"
+//! [vars.photo]
+//! description = "RAW photo"
 //!
 //! [[steps]]
-//! id = "razvij"
+//! id = "develop"
 //! kind = "agent"
 //! apps = ["lightcraft"]
-//! prompt = "Razvij {{vars.foto}} i izvezi JPG u razmenu."
+//! prompt = "Develop {{vars.photo}} and export a JPG to the exchange folder."
 //!
 //! [[steps]]
-//! id = "retus"
+//! id = "retouch"
 //! kind = "agent"
 //! apps = ["photocraft"]
-//! needs = ["razvij"]
+//! needs = ["develop"]
 //! permission = "dangerous"
-//! prompt = "Retuširaj {{steps.razvij.files}}."
+//! prompt = "Retouch {{steps.develop.files}}."
 //! ```
 //!
 //! - [`edit`]: the apps a recipe needs, modes written into its steps;

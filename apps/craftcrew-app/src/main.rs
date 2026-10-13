@@ -1,0 +1,150 @@
+//! `craftcrew-app`: the desktop app. One window for the official ArtCraft apps, Claude Code and Codex;
+//! everything it shows and does goes through `craftcrew daemon` (`craftcrew-ui-egui`).
+//!
+//! Usage: `craftcrew-app [--control <port>] [--demo]`
+//!
+//! - The daemon is reached on its socket (`$CRAFTCREW_HOME/craftcrew.sock`); when nothing answers, the
+//!   app starts it with `craftcrew daemon` (the `craftcrew` next to this binary, else the one on `PATH`).
+//! - `--control <port>` (or `CRAFTCREW_CONTROL_PORT`) starts the control channel on 127.0.0.1
+//!   only: JSON lines, `ui.state`, `ui.screenshot`, … (see `craftcrew_ui_egui::control`).
+//! - `--demo` shows a made-up state (the sketch's example) without a daemon, to look at the
+//!   screens; nothing is started or changed.
+
+mod control_server;
+mod daemon_start;
+
+use std::time::Duration;
+
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::UiState;
+
+const USAGE: &str = "Usage: craftcrew-app [--control <port>] [--demo]
+
+  --control <port>   control channel on 127.0.0.1:<port> (JSON lines: ui.state, ui.screenshot, …);
+                     same as CRAFTCREW_CONTROL_PORT
+  --demo             sample state without the daemon (to look at the screens); nothing is started";
+
+#[derive(Debug)]
+struct Args {
+    control: Option<u16>,
+    demo: bool,
+}
+
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
+    let mut control = match std::env::var("CRAFTCREW_CONTROL_PORT") {
+        Ok(p) if !p.is_empty() => Some(p.parse().map_err(|_| format!("CRAFTCREW_CONTROL_PORT is not a port: {p}"))?),
+        _ => None,
+    };
+    let mut demo = false;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--demo" => demo = true,
+            "--control" => {
+                let port = args.next().ok_or("--control needs a port")?;
+                control = Some(port.parse().map_err(|_| format!("--control: \"{port}\" is not a port"))?);
+            }
+            "-h" | "--help" => return Ok(None),
+            other => return Err(format!("unknown argument \"{other}\"\n\n{USAGE}")),
+        }
+    }
+    Ok(Some(Args { control, demo }))
+}
+
+struct App {
+    app: CraftCrewApp,
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.app.logic(ctx);
+    }
+
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.app.raw_input_hook(raw);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.app.ui(ui);
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let args = match parse_args(std::env::args().skip(1)) {
+        Ok(Some(args)) => args,
+        Ok(None) => {
+            println!("{USAGE}");
+            return std::process::ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    let socket = craftcrew_core::paths::Paths::from_env().map(|p| p.socket());
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "CraftCrew",
+        options,
+        Box::new(move |cc| {
+            craftcrew_ui_egui::theme::apply(&cc.egui_ctx);
+            let mut app = match socket {
+                _ if args.demo => CraftCrewApp::demo(),
+                Ok(socket) => {
+                    let config = LinkConfig {
+                        socket,
+                        client: format!("craftcrew-app {}", env!("CARGO_PKG_VERSION")),
+                        starter: Some(Box::new(daemon_start::start)),
+                        retry: Duration::from_secs(3),
+                    };
+                    CraftCrewApp::new(UiState::default()).with_link(DaemonLink::spawn(config, cc.egui_ctx.clone()))
+                }
+                Err(e) => CraftCrewApp::new(UiState::unavailable(e.to_string())),
+            };
+            // Shown on a thread of its own: delivering one may take a moment.
+            app = app.with_notifier(|notice: &craftcrew_ui_egui::notify::Notice| {
+                let (title, body) = (notice.title.clone(), notice.body.clone());
+                std::thread::spawn(move || {
+                    if let Err(e) = notify_rust::Notification::new().summary(&title).body(&body).appname("CraftCrew").show() {
+                        log::warn!("notification not shown: {e}");
+                    }
+                });
+            });
+            if let Some(port) = args.control {
+                app = app.with_control(control_server::start(port, cc.egui_ctx.clone()));
+            }
+            Ok(Box::new(App { app }))
+        }),
+    );
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: the window did not open: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Option<Args>, String> {
+        parse_args(args.iter().map(|a| (*a).to_owned()))
+    }
+
+    #[test]
+    fn arguments() {
+        assert_eq!(parse(&["--control", "7990"]).unwrap().unwrap().control, Some(7990));
+        assert!(parse(&["--help"]).unwrap().is_none());
+        assert!(parse(&["--demo"]).unwrap().unwrap().demo);
+        assert!(!parse(&[]).unwrap().unwrap().demo);
+        assert!(parse(&["--control"]).unwrap_err().contains("needs a port"));
+        assert!(parse(&["--control", "x"]).unwrap_err().contains("is not a port"));
+        assert!(parse(&["--nesto"]).unwrap_err().contains("unknown argument"));
+    }
+}

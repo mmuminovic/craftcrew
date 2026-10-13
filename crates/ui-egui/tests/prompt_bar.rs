@@ -1,28 +1,28 @@
 //! The prompt bar with `egui_kittest`: choices, errors, dangerous mode with its question, ⌘ Enter,
-//! and what reaches a fake daemon (an in-process `orkestar-ipc` server).
+//! and what reaches a fake daemon (an in-process `craftcrew-ipc` server).
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craftcrew_ipc::{Ctx, Handler, Server};
+use craftcrew_proto::ipc::{HelloReply, PROTOCOL_VERSION};
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::permission_select::DANGEROUS_TOOLTIP;
+use craftcrew_ui_egui::prompt_bar::DANGER_NOTE;
+use craftcrew_ui_egui::state::{Connection, LinkEvent, Screen, UiState};
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use orkestar_ipc::{Ctx, Handler, Server};
-use orkestar_proto::ipc::{HelloReply, PROTOCOL_VERSION};
-use orkestar_ui_egui::OrkestarApp;
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::permission_select::DANGEROUS_TOOLTIP;
-use orkestar_ui_egui::prompt_bar::DANGER_NOTE;
-use orkestar_ui_egui::state::{Connection, LinkEvent, Screen, UiState};
 use serde_json::{Value, json};
 
-fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1280.0, 860.0)).build_ui_state(
-        |ui, app: &mut OrkestarApp| {
+        |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
         },
@@ -30,7 +30,7 @@ fn harness(app: OrkestarApp) -> Harness<'static, OrkestarApp> {
     )
 }
 
-fn until(h: &mut Harness<'static, OrkestarApp>, what: &str, done: impl Fn(&OrkestarApp) -> bool) {
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
     let started = Instant::now();
     loop {
         h.step();
@@ -67,36 +67,36 @@ fn offline() -> UiState {
     s
 }
 
-fn prompt_field<'a>(h: &'a Harness<'static, OrkestarApp>) -> egui_kittest::Node<'a> {
+fn prompt_field<'a>(h: &'a Harness<'static, CraftCrewApp>) -> egui_kittest::Node<'a> {
     h.get_by_role(Role::MultilineTextInput)
 }
 
 #[test]
 fn choices_and_reasons_not_to_send() {
-    let mut h = harness(OrkestarApp::new(offline()));
+    let mut h = harness(CraftCrewApp::new(offline()));
     h.run_steps(3);
     // Installed apps are chips (both chosen at first); the others ask to be installed.
     assert_eq!(h.state().state.prompt.apps.len(), 2);
     h.get_by_role_and_label(Role::Button, "VectorCraft");
     h.get_by_role_and_label(Role::Button, "PhotoCraft");
     for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft"] {
-        h.get_by_role_and_label(Role::Button, &format!("{app} · instaliraj"));
+        h.get_by_role_and_label(Role::Button, &format!("{app} · install"));
     }
-    h.get_by_role_and_label(Role::Button, "Jedan agent za sve");
-    h.get_by_role_and_label(Role::Button, "Agent po aplikaciji");
+    h.get_by_role_and_label(Role::Button, "One agent for all");
+    h.get_by_role_and_label(Role::Button, "Agent per app");
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
-    assert!(h.get_by_role_and_label(Role::Button, "Oba").accesskit_node().is_disabled(), "„Oba“ needs the apps' CLIs");
-    h.get_by_role_and_label(Role::Button, "Standardno  ⏷");
+    assert!(h.get_by_role_and_label(Role::Button, "Both").accesskit_node().is_disabled(), "\"Both\" needs the apps' CLIs");
+    h.get_by_role_and_label(Role::Button, "Standard  ⏷");
 
     // An empty prompt.
-    h.get_by_role_and_label(Role::Button, "Pošalji  ⌘ Enter").click();
+    h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
     h.run_steps(2);
-    h.get_by_label("Napiši šta agent treba da uradi.");
+    h.get_by_label("Write what the agent should do.");
     // No app.
     prompt_field(&h).focus();
     h.run_steps(1);
-    prompt_field(&h).type_text("Nacrtaj logo");
+    prompt_field(&h).type_text("Draw a logo");
     h.run_steps(1);
     h.get_by_role_and_label(Role::Button, "VectorCraft").click();
     h.run_steps(1);
@@ -104,17 +104,17 @@ fn choices_and_reasons_not_to_send() {
     h.run_steps(1);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
-    assert_eq!(h.state().state.prompt.text, "Nacrtaj logo", "⌘ Enter is not a new line");
-    h.get_by_label("Izaberi bar jednu instaliranu aplikaciju.");
+    assert_eq!(h.state().state.prompt.text, "Draw a logo", "⌘ Enter is not a new line");
+    h.get_by_label("Pick at least one installed app.");
     // Without a daemon nothing goes out, and the bar says so.
     h.get_by_role_and_label(Role::Button, "PhotoCraft").click();
     h.run_steps(1);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
-    h.get_by_label("Daemon nije povezan.");
+    h.get_by_label("The daemon is not connected.");
     // A chip of an app that is not installed leads to the Apps screen.
     h.state_mut().state.screen = Screen::Tasks;
-    h.get_by_role_and_label(Role::Button, "LightCraft · instaliraj").click();
+    h.get_by_role_and_label(Role::Button, "LightCraft · install").click();
     h.run_steps(2);
     assert_eq!(h.state().state.screen, Screen::Apps);
 }
@@ -137,7 +137,7 @@ impl Handler for FakeDaemon {
                 Some("default_mode") => "single",
                 Some("default_permission") => "standard",
                 Some("confirm_dangerous") => "true",
-                _ => return Err("nepoznat ključ".into()),
+                _ => return Err("unknown key".into()),
             }})),
             "config.set" => Ok(json!({"value": params["value"]})),
             "tasks.enqueue" => {
@@ -157,7 +157,7 @@ impl Handler for FakeDaemon {
                         .collect(),
                 ))
             }
-            other => Err(format!("nepoznata metoda „{other}“")),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
@@ -170,7 +170,7 @@ fn count(daemon: &FakeDaemon, method: &str) -> usize {
     daemon.asked.lock().unwrap().iter().filter(|(m, _)| m == method).count()
 }
 
-fn write(h: &mut Harness<'static, OrkestarApp>, text: &str) {
+fn write(h: &mut Harness<'static, CraftCrewApp>, text: &str) {
     prompt_field(h).focus();
     h.run_steps(1);
     prompt_field(h).type_text(text);
@@ -180,7 +180,7 @@ fn write(h: &mut Harness<'static, OrkestarApp>, text: &str) {
 #[test]
 fn sending_standard_then_dangerous_with_its_question() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let server = Server::bind(&socket).unwrap();
     let handle = server.handle();
     let daemon = FakeDaemon::default();
@@ -188,27 +188,27 @@ fn sending_standard_then_dangerous_with_its_question() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(OrkestarApp::new(UiState::default()).with_link(link));
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 5);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
-    write(&mut h, "Nacrtaj logo");
-    h.get_by_role_and_label(Role::Button, "Pošalji  ⌘ Enter").click();
+    write(&mut h, "Draw a logo");
+    h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
     until(&mut h, "sent", |a| a.state.prompt.sent.is_some());
     assert_eq!(
         last(&daemon, "tasks.enqueue").unwrap(),
-        json!({"prompt": "Nacrtaj logo", "apps": ["vectorcraft", "photocraft"], "mode": "single", "agent": "claude"})
+        json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "mode": "single", "agent": "claude"})
     );
     // Sent: the bar says so, is empty again, and the task is opened.
-    h.get_by_label("Poslato: zadatak t10 (VectorCraft + PhotoCraft · Claude)");
+    h.get_by_label("Sent: task t10 (VectorCraft + PhotoCraft · Claude)");
     assert_eq!(h.state().state.prompt.text, "");
     assert_eq!((h.state().state.screen, h.state().state.open_task.as_deref()), (Screen::Tasks, Some("t10")));
 
     // Agent per app, Codex, dangerous.
-    h.get_by_role_and_label(Role::Button, "Agent po aplikaciji").click();
+    h.get_by_role_and_label(Role::Button, "Agent per app").click();
     h.get_by_role_and_label(Role::Button, "Codex").click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Standardno  ⏷").click();
+    h.get_by_role_and_label(Role::Button, "Standard  ⏷").click();
     h.run_steps(2);
     h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = 0.0);
     let item = h.get_by_role_and_label(Role::Button, "Dangerously skip permissions");
@@ -219,36 +219,36 @@ fn sending_standard_then_dangerous_with_its_question() {
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Dangerously skip permissions  ⏷");
     h.get_by_label(DANGER_NOTE);
-    write(&mut h, "Zatvori sve");
+    write(&mut h, "Close everything");
     // ⌘ Enter: the question first, nothing sent.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
     assert!(h.state().state.prompt.confirming);
-    h.get_by_label("Pokrenuti bez ikakvih pitanja?");
+    h.get_by_label("Run without asking anything?");
     assert_eq!(count(&daemon, "tasks.enqueue"), 1);
     // Cancelled: still nothing.
-    h.get_by_role_and_label(Role::Button, "Otkaži").click();
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(2);
     assert!(!h.state().state.prompt.confirming);
     assert_eq!(count(&daemon, "tasks.enqueue"), 1);
-    // Again, with „Ne pitaj ponovo“.
+    // Again, with "Don't ask again".
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
-    h.get_by_role_and_label(Role::CheckBox, "Ne pitaj ponovo").click();
+    h.get_by_role_and_label(Role::CheckBox, "Don't ask again").click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Pošalji bez pitanja").click();
+    h.get_by_role_and_label(Role::Button, "Send without asking").click();
     until(&mut h, "dangerous sent", |a| count(&daemon, "tasks.enqueue") == 2 && a.state.prompt.sent.is_some());
     assert_eq!(
         last(&daemon, "tasks.enqueue").unwrap(),
-        json!({"prompt": "Zatvori sve", "apps": ["vectorcraft", "photocraft"], "mode": "per_app", "agent": "codex", "permission": "dangerous"})
+        json!({"prompt": "Close everything", "apps": ["vectorcraft", "photocraft"], "mode": "per_app", "agent": "codex", "permission": "dangerous"})
     );
     until(&mut h, "config.set", |_| last(&daemon, "config.set").is_some());
     assert_eq!(last(&daemon, "config.set").unwrap(), json!({"key": "confirm_dangerous", "value": "false"}));
-    h.get_by_label("Poslato: 2 zadatka: t20 (VectorCraft · Codex), t21 (PhotoCraft · Codex)");
+    h.get_by_label("Sent: 2 tasks: t20 (VectorCraft · Codex), t21 (PhotoCraft · Codex)");
     assert!(h.state().state.tasks.iter().filter(|t| t.id.starts_with("t2")).all(|t| t.permission.is_dangerous()));
 
     // Not asked any more.
-    write(&mut h, "Još jednom");
+    write(&mut h, "One more time");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     until(&mut h, "third", |_| count(&daemon, "tasks.enqueue") == 3);
     assert!(!h.state().state.prompt.confirming);
@@ -259,35 +259,35 @@ fn sending_standard_then_dangerous_with_its_question() {
 #[test]
 fn both_agents_when_the_apps_cli_is_there() {
     let mut state = offline();
-    // Only VectorCraft chosen, and its CLI is not installed: „Oba“ says why not.
-    state.prompt.apps = [orkestar_proto::CraftApp::VectorCraft].into_iter().collect();
-    let mut h = harness(OrkestarApp::new(state));
+    // Only VectorCraft chosen, and its CLI is not installed: "Both" says why not.
+    state.prompt.apps = [craftcrew_proto::CraftApp::VectorCraft].into_iter().collect();
+    let mut h = harness(CraftCrewApp::new(state));
     h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = 0.0);
     h.run_steps(3);
-    assert!(h.get_by_role_and_label(Role::Button, "Oba").accesskit_node().is_disabled());
+    assert!(h.get_by_role_and_label(Role::Button, "Both").accesskit_node().is_disabled());
     assert_eq!(
-        orkestar_ui_egui::prompt_bar::both_unavailable(&h.state().state).as_deref(),
-        Some("„Oba“ traži zvanični CLI (vectorcraft-cli): `ork install-cli vectorcraft`.")
+        craftcrew_ui_egui::prompt_bar::both_unavailable(&h.state().state).as_deref(),
+        Some("\"Both\" needs the official CLI (vectorcraft-cli): `craftcrew install-cli vectorcraft`.")
     );
     // With vectorcraft-cli: enabled; chosen, the request asks for both agents.
     let mut apps = apps();
     apps[0]["cli_version"] = json!("1.0");
     h.state_mut().state.apply(LinkEvent::Apps(serde_json::from_value(apps).unwrap()));
     h.run_steps(2);
-    let oba = h.get_by_role_and_label(Role::Button, "Oba");
-    assert!(!oba.accesskit_node().is_disabled());
-    oba.click();
+    let both = h.get_by_role_and_label(Role::Button, "Both");
+    assert!(!both.accesskit_node().is_disabled());
+    both.click();
     h.run_steps(2);
     assert!(h.state().state.prompt.both);
-    h.state_mut().state.prompt.text = "Pojednostavi logo".into();
+    h.state_mut().state.prompt.text = "Simplify the logo".into();
     let params = h.state().state.prompt_request().unwrap();
     assert_eq!(params["both"], true);
     assert_eq!(params["apps"], json!(["vectorcraft"]));
     // PhotoCraft added (no CLI): not sent, and why.
-    h.state_mut().state.prompt.apps.insert(orkestar_proto::CraftApp::PhotoCraft);
+    h.state_mut().state.prompt.apps.insert(craftcrew_proto::CraftApp::PhotoCraft);
     assert!(h.state().state.prompt_request().unwrap_err().contains("photocraft-cli"));
     // Back to one agent.
-    h.state_mut().state.prompt.apps.remove(&orkestar_proto::CraftApp::PhotoCraft);
+    h.state_mut().state.prompt.apps.remove(&craftcrew_proto::CraftApp::PhotoCraft);
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Codex").click();
     h.run_steps(2);

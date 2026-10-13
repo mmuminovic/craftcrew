@@ -1,5 +1,5 @@
 //! Release fixtures: real `/releases/latest` answers from `api.github.com` (2026-10-11), trimmed
-//! to the fields Orkestar reads (`fixtures/releases/<app>.json`), served as `file://` URLs so
+//! to the fields CraftCrew reads (`fixtures/releases/<app>.json`), served as `file://` URLs so
 //! tests never reach the network; and whole fake releases to install ([`make_fake_release`]).
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use serde_json::{Value, json};
 
 use crate::TestkitError;
@@ -72,11 +72,11 @@ pub fn make_fake_release(dir: &Path, app: CraftApp, version: &str) -> Result<Val
     std::fs::create_dir_all(&cli_dir).map_err(io(&cli_dir))?;
     let cli = cli_dir.join(format!("{app}-cli"));
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in -V|--version) echo \"{app}-cli {version}\" ;; *) echo \"{app}-cli {version}: lažni CLI za testove\" >&2; exit 2 ;; esac\n"
+        "#!/bin/sh\ncase \"$1\" in -V|--version) echo \"{app}-cli {version}\" ;; *) echo \"{app}-cli {version}: fake CLI for tests\" >&2; exit 2 ;; esac\n"
     );
     std::fs::write(&cli, script).map_err(io(&cli))?;
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).map_err(io(&cli))?;
-    std::fs::write(cli_dir.join("README.md"), "lažni CLI\n").map_err(io(&cli_dir))?;
+    std::fs::write(cli_dir.join("README.md"), "fake CLI\n").map_err(io(&cli_dir))?;
     let zip = dir.join(&zip_name);
     tool("ditto", Command::new("/usr/bin/ditto").args(["-c", "-k", "--keepParent"]).arg(&cli_dir).arg(&zip))?;
 
@@ -109,12 +109,12 @@ fn tool(name: &str, cmd: &mut Command) -> Result<String, TestkitError> {
 }
 
 /// A DMG with the fake `<App>.app` at `version`. `hdiutil create` takes seconds, so the images
-/// are kept in the temp folder (`orkestar-testkit-dmg/`) for every later test run on this machine.
+/// are kept in the temp folder (`craftcrew-testkit-dmg/`) for every later test run on this machine.
 fn cached_dmg(app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
     let bin = fake_craft_bin()?;
     let mut hasher = DefaultHasher::new();
     bin.hash(&mut hasher);
-    let cache = std::env::temp_dir().join("orkestar-testkit-dmg");
+    let cache = std::env::temp_dir().join("craftcrew-testkit-dmg");
     std::fs::create_dir_all(&cache).map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
     let dmg = cache.join(format!("{app}-{version}-{:016x}.dmg", hasher.finish()));
     if dmg.is_file() {

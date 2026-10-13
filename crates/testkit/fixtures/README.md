@@ -1,67 +1,68 @@
-# Fixture-i za testove
+# Test fixtures
 
-Testovi nikad ne pokreću prave `claude` / `codex` i ne troše pretplatu. Umesto njih radi
-`fake-agent` (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
+Tests never run the real `claude` / `codex` and never use the subscription. `fake-agent` runs in
+their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
 
-## Verzije
+## Versions
 
-| CLI | verzija | snimljeno |
+| CLI | version | recorded |
 |---|---|---|
 | Claude Code | 2.1.296 | 2026-10-12, `cargo xtask record-fixtures` |
 | Codex | codex-cli 0.162.1 | 2026-10-12, `cargo xtask record-fixtures` |
 
-Kad se CLI ažurira, ponovo pokreni `cargo xtask record-fixtures` (troši malo pretplate, nije deo
-`ci`). Zatim pokreni `cargo test -p orkestar-testkit --test agent_fixtures`: ako novi izlaz nema
-neko polje koje ručni fixture koristi, test to javlja.
+When a CLI updates, run `cargo xtask record-fixtures` again (it uses a little of the subscription
+and is not part of `ci`). Then run `cargo test -p craftcrew-testkit --test agent_fixtures`: if the
+new output lacks a field a hand-written fixture uses, the test says so.
 
-## Folderi
+## Folders
 
-- `real/` — stvarni izlaz na prompt „Odgovori samo: OK“, u privremenom folderu, read-only, bez
-  MCP servera:
+- `real/` — the real output for the prompt "Reply only: OK", in a temporary folder, read-only,
+  without MCP servers:
   - `claude -p --output-format stream-json --verbose --permission-mode plan --strict-mcp-config --mcp-config '{"mcpServers":{}}'`
   - `codex exec --json --sandbox read-only --skip-git-repo-check -`
 
-  Home folder je zamenjen sa `~`, a privremeni folder sa `<cwd>`. U Claude `system/init` su
-  korisnikovi spiskovi (`slash_commands`, `skills`, `plugins`, `capabilities`) ispražnjeni. Tačne
-  komande i izlazni kodovi su u `real/versions.txt`.
+  The home folder is replaced with `~`, and the temporary folder with `<cwd>`. In Claude's
+  `system/init` the user's lists (`slash_commands`, `skills`, `plugins`, `capabilities`) are
+  emptied. The exact commands and exit codes are in `real/versions.txt`.
 - `claude/` — `--output-format stream-json`:
   - `success` — `system/init`, `assistant` (text), `rate_limit_event`, `result/success`;
-  - `mcp-tools` — `assistant` sa `tool_use` `mcp__orkestar__app_execute` i `app_screenshot`, `user`
-    sa `tool_result`, `result/success` (`num_turns` 3);
-  - `max-turns` — `tool_result` sa `is_error`, `result/error_max_turns` (bez `result`, sa
-    `errors: ["Reached maximum number of turns (2)"]`, kao u 2.1.296);
-  - `limit` — `rate_limit_event` sa `status: "rejected"`, sintetička `assistant` poruka i
-    `result/success` sa `is_error: true`, `api_error_status: 429` i tekstom
-    „You've hit your session limit · resets 5pm (Europe/Belgrade)“.
+  - `mcp-tools` — `assistant` with `tool_use` `mcp__craftcrew__app_execute` and `app_screenshot`,
+    `user` with `tool_result`, `result/success` (`num_turns` 3);
+  - `max-turns` — `tool_result` with `is_error`, `result/error_max_turns` (no `result`, with
+    `errors: ["Reached maximum number of turns (2)"]`, as in 2.1.296);
+  - `limit` — `rate_limit_event` with `status: "rejected"`, a synthetic `assistant` message and
+    `result/success` with `is_error: true`, `api_error_status: 429` and the text
+    "You've hit your session limit · resets 5pm (Europe/Belgrade)".
 - `codex/` — `exec --json`:
-  - `success` — isto kao stvarni izlaz: `thread.started`, `turn.started`, `item.completed`
+  - `success` — the same as the real output: `thread.started`, `turn.started`, `item.completed`
     (`agent_message`), `turn.completed` (`usage`);
-  - `mcp-tools` — `reasoning`, `item.started` / `item.completed` za `mcp_tool_call` (`server`,
+  - `mcp-tools` — `reasoning`, `item.started` / `item.completed` for `mcp_tool_call` (`server`,
     `tool`, `arguments`, `result {content, structured_content}`, `error`, `status`), `agent_message`;
-  - `error` — neuspeo `mcp_tool_call` (`status: "failed"`, `error.message`), `error`, `turn.failed`;
-  - `limit` — `error` i `turn.failed` sa „You've hit your usage limit. … try again at Oct 14th,
-    2026 3:05 PM.“.
-- `limits/` — tekstovi poruka o limitu (`orkestar_agents::limits`).
-- `craft/`, `releases/` — lažne ArtCraft aplikacije i izdanja.
+  - `error` — a failed `mcp_tool_call` (`status: "failed"`, `error.message`), `error`, `turn.failed`;
+  - `limit` — `error` and `turn.failed` with "You've hit your usage limit. … try again at Oct 14th,
+    2026 3:05 PM.".
+- `limits/` — texts of limit messages (`craftcrew_agents::limits`).
+- `craft/`, `releases/` — fake ArtCraft apps and releases.
 
-Oblici koje „OK“ prompt ne pokazuje (`tool_use`/`tool_result`, `error_max_turns`, limit, Codex
-`mcp_tool_call`/`reasoning`/`turn.failed`/`error`) uzeti su iz koda samih CLI-jeva iste verzije:
-šema `result` poruke u `claude` 2.1.296 i imena polja `exec --json` događaja u `codex` 0.162.1.
-Test `agent_fixtures` za svaku vrstu linije koja postoji i u `real/` proverava da ručni fixture ne
-koristi polja kojih u stvarnom izlazu nema.
+The shapes the "OK" prompt does not show (`tool_use`/`tool_result`, `error_max_turns`, limit, Codex
+`mcp_tool_call`/`reasoning`/`turn.failed`/`error`) are taken from the code of the CLIs themselves,
+same version: the schema of the `result` message in `claude` 2.1.296 and the field names of the
+`exec --json` events in `codex` 0.162.1. For every kind of line that also exists in `real/`, the
+`agent_fixtures` test checks that the hand-written fixture uses no fields the real output lacks.
 
 ## `fake-agent`
 
-Poziva se kao `claude` ili `codex` (symlink iz `fake_bin_dir()`); kao `fake-agent` bira ga `FAKE_AGENT_AS`.
+It is called as `claude` or `codex` (a symlink from `fake_bin_dir()`); as `fake-agent`,
+`FAKE_AGENT_AS` picks which.
 
-| promenljiva | značenje |
+| variable | meaning |
 |---|---|
-| `FAKE_AUTH`, `FAKE_AUTH_CLAUDE`, `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE` | `subscription` \| `api` \| `none` za `auth status` / `login status` |
-| `FAKE_FIXTURE` | JSONL koji `-p` / `exec` ispisuje (podrazumevano `<agent>/success.jsonl`) |
-| `FAKE_DELAY_MS` | pauza pre svake linije |
-| `FAKE_EXIT` | izlazni kod (podrazumevano 0) |
-| `FAKE_STDERR` | tekst na stderr na kraju |
-| `FAKE_ARGS_OUT` | dopisuje JSON red `{agent, argv, cwd, stdin, api_vars: {IME: prisutna}}` |
-| `FAKE_MCP_CALLS` | `[{"tool", "arguments", "server"?}]`: pokreće MCP server iz `--mcp-config` (Claude) ili `-c mcp_servers.<ime>.command/args/env` (Codex), šalje `initialize` i `tools/call`, pa ispisuje odgovarajuće `tool_use`/`tool_result` odnosno `mcp_tool_call` događaje |
-| `FAKE_AGENT_LOG` | svaki poziv: `{agent, args, api_vars}` |
-| `FAKE_AGENT_VERSION` | verzija za `--version` |
+| `FAKE_AUTH`, `FAKE_AUTH_CLAUDE`, `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE` | `subscription` \| `api` \| `none` for `auth status` / `login status` |
+| `FAKE_FIXTURE` | the JSONL that `-p` / `exec` prints (default `<agent>/success.jsonl`) |
+| `FAKE_DELAY_MS` | a pause before each line |
+| `FAKE_EXIT` | the exit code (default 0) |
+| `FAKE_STDERR` | text on stderr at the end |
+| `FAKE_ARGS_OUT` | appends a JSON line `{agent, argv, cwd, stdin, api_vars: {NAME: present}}` |
+| `FAKE_MCP_CALLS` | `[{"tool", "arguments", "server"?}]`: starts the MCP server from `--mcp-config` (Claude) or `-c mcp_servers.<name>.command/args/env` (Codex), sends `initialize` and `tools/call`, then prints the matching `tool_use`/`tool_result` or `mcp_tool_call` events |
+| `FAKE_AGENT_LOG` | every call: `{agent, args, api_vars}` |
+| `FAKE_AGENT_VERSION` | the version for `--version` |

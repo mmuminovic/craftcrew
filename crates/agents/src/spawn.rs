@@ -47,7 +47,7 @@ pub enum AgentStdin {
 
 #[derive(Debug, Clone, Default)]
 pub struct SpawnOptions {
-    /// Working directory (`~/Orkestar/zadaci/<id>/`); `None` keeps Orkestar's.
+    /// Working directory (`~/CraftCrew/tasks/<id>/`); `None` keeps CraftCrew's.
     pub cwd: Option<PathBuf>,
     pub stdin: AgentStdin,
     /// Laid over the user's environment; removed variables stay removed.
@@ -56,9 +56,9 @@ pub struct SpawnOptions {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SpawnError {
-    #[error("ne mogu da pokrenem agenta {}: {source}", bin.display())]
+    #[error("cannot start the agent {}: {source}", bin.display())]
     Spawn { bin: PathBuf, source: std::io::Error },
-    #[error("ne mogu da pokrenem nit za ulaz agenta: {0}")]
+    #[error("cannot start a thread for the agent's input: {0}")]
     StdinThread(std::io::Error),
 }
 
@@ -82,7 +82,7 @@ impl AgentProcess {
         let pgid = i32::try_from(self.pid())
             .ok()
             .and_then(rustix::process::Pid::from_raw)
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "neispravan pid agenta"))?;
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid agent pid"))?;
         rustix::process::kill_process_group(pgid, signal).map_err(std::io::Error::from)
     }
 }
@@ -96,7 +96,7 @@ pub fn spawn_agent_process(bin: &Path, args: &[String], options: SpawnOptions) -
 fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec<(String, String)>) -> Result<AgentProcess, SpawnError> {
     let (env, removed_env) = build_agent_env(base, &options.extra_env);
     if !removed_env.is_empty() {
-        log::warn!("agent {}: iz okruženja uklonjeno (naplata ide preko pretplate): {}", bin.display(), removed_env.join(", "));
+        log::warn!("agent {}: removed from the environment (billing goes through the subscription): {}", bin.display(), removed_env.join(", "));
     }
     let args = agent_args(bin, args);
 
@@ -117,7 +117,7 @@ fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec
         let writer = std::thread::Builder::new().name("agent-stdin".into()).spawn(move || {
             // The agent may exit before reading everything; that shows up in its exit status.
             if let Err(e) = stdin.write_all(&bytes) {
-                log::debug!("ulaz agenta nije ceo upisan: {e}");
+                log::debug!("the agent's input was not fully written: {e}");
             }
         });
         if let Err(e) = writer {
@@ -184,13 +184,13 @@ mod tests {
             .map(|kv| (kv[0].clone(), kv[1].clone()))
             .collect();
         let opts =
-            SpawnOptions { extra_env: vec![("OPENAI_API_KEY".into(), "sk".into()), ("ORKESTAR_TASK".into(), "7".into())], ..Default::default() };
+            SpawnOptions { extra_env: vec![("OPENAI_API_KEY".into(), "sk".into()), ("CRAFTCREW_TASK".into(), "7".into())], ..Default::default() };
         let p = spawn_with_base(Path::new("/usr/bin/env"), &[], opts, base).unwrap();
         assert_eq!(p.removed_env, ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
         let mut lines: Vec<String> = output(p).lines().map(str::to_owned).collect();
         lines.sort();
         // Nothing of this test process's own environment (e.g. CARGO, USER) leaks through.
-        assert_eq!(lines, ["ANTHROPIC_MODEL=opus", "HOME=/Users/x", "ORKESTAR_TASK=7", "PATH=/usr/bin:/bin"]);
+        assert_eq!(lines, ["ANTHROPIC_MODEL=opus", "CRAFTCREW_TASK=7", "HOME=/Users/x", "PATH=/usr/bin:/bin"]);
     }
 
     #[test]
@@ -225,8 +225,8 @@ mod tests {
     #[test]
     fn stdin_bytes_and_cwd() {
         let dir = tempfile::tempdir().unwrap();
-        let opts = SpawnOptions { stdin: AgentStdin::Bytes(b"zdravo".to_vec()), ..Default::default() };
-        assert_eq!(output(spawn_agent_process(Path::new("/bin/cat"), &[], opts).unwrap()), "zdravo");
+        let opts = SpawnOptions { stdin: AgentStdin::Bytes(b"hello".to_vec()), ..Default::default() };
+        assert_eq!(output(spawn_agent_process(Path::new("/bin/cat"), &[], opts).unwrap()), "hello");
         let opts = SpawnOptions { cwd: Some(dir.path().to_owned()), ..Default::default() };
         let out = output(spawn_agent_process(Path::new("/bin/pwd"), &strings(&["-P"]), opts).unwrap());
         assert_eq!(Path::new(out.trim()), dir.path().canonicalize().unwrap());

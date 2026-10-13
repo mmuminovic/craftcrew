@@ -1,4 +1,4 @@
-//! `orkestar-mcp` (L1): the Model Context Protocol over stdio, hand-written JSON-RPC 2.0 after
+//! `craftcrew-mcp` (L1): the Model Context Protocol over stdio, hand-written JSON-RPC 2.0 after
 //! `vectorcraft/crates/mcp/src/server.rs`.
 //!
 //! - [`Server`] answers `initialize`, `ping`, `tools/list` and `tools/call` (and the

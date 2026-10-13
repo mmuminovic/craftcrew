@@ -49,7 +49,7 @@ pub fn read_message<R: BufRead, T: DeserializeOwned>(r: &mut R) -> Result<Option
 mod tests {
     use std::io::Cursor;
 
-    use orkestar_proto::ipc::Request;
+    use craftcrew_proto::ipc::Request;
     use serde_json::json;
 
     use super::*;

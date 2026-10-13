@@ -1,15 +1,15 @@
-//! Installing official releases (`ork install|update|install-cli|rollback`), at least as safely as
+//! Installing official releases (`craftcrew install|update|install-cli|rollback`), at least as safely as
 //! by hand:
 //!
-//! - **Checked files.** Downloads go to `~/.orkestar/cache/downloads/<app>-<version>/` and must
+//! - **Checked files.** Downloads go to `~/.craftcrew/cache/downloads/<app>-<version>/` and must
 //!   match the release's `SHA256SUMS.txt`; a mismatch stops everything before any change.
 //! - **Nothing without asking.** [`prepare`] downloads, checks and lists the steps. Only
 //!   [`execute`], once the user agreed, changes anything. A running app is asked to quit the
 //!   regular way (the user can save) and is never killed.
-//! - **Always a way back.** The replaced `.app` moves to `~/.orkestar/stare-verzije/<App>-<v>.app`
+//! - **Always a way back.** The replaced `.app` moves to `~/.craftcrew/old-versions/<App>-<v>.app`
 //!   (the newest `keep_old_versions` stay); a rollback puts it back. Each `<app>-cli` version
-//!   keeps its folder in `~/.orkestar/bin/<app>/`, `current` points to the one in use.
-//! - **No root.** A folder Orkestar may not write to is reported, never worked around with
+//!   keeps its folder in `~/.craftcrew/bin/<app>/`, `current` points to the one in use.
+//! - **No root.** A folder CraftCrew may not write to is reported, never worked around with
 //!   `sudo`. Gatekeeper's verdict (`spctl`) on a new `.app` is reported, never bypassed.
 
 use std::collections::BTreeMap;
@@ -19,8 +19,8 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use orkestar_proto::ipc::{AppState, InstallDone, InstallPlan, Release, ReleaseAsset, UpdateState, VerifiedFile};
-use orkestar_proto::{CraftApp, InstallAction};
+use craftcrew_proto::ipc::{AppState, InstallDone, InstallPlan, Release, ReleaseAsset, UpdateState, VerifiedFile};
+use craftcrew_proto::{CraftApp, InstallAction};
 
 use crate::catalog::entry;
 use crate::discover::read_bundle;
@@ -53,12 +53,12 @@ impl Tools {
 /// Where things go, and what stops and starts apps.
 #[derive(Debug, Clone)]
 pub struct Setup {
-    /// Finding apps (`scan.bin_dir` is `~/.orkestar/bin`), quitting and starting them.
+    /// Finding apps (`scan.bin_dir` is `~/.craftcrew/bin`), quitting and starting them.
     pub manage: ManageConfig,
     pub tools: Tools,
-    /// `~/.orkestar/cache/downloads`.
+    /// `~/.craftcrew/cache/downloads`.
     pub downloads: PathBuf,
-    /// `~/.orkestar/stare-verzije`.
+    /// `~/.craftcrew/old-versions`.
     pub old_versions: PathBuf,
     /// Where an app that is not installed yet goes (`install_dir`).
     pub install_dir: PathBuf,
@@ -70,7 +70,7 @@ pub struct Setup {
 /// What an install is doing now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
-    /// In Serbian: „Preuzimam …“, „Proveravam SHA256 …“, „Kopiram … iz DMG-a“.
+    /// For people: "Downloading …", "Checking the SHA256 …", "Copying … from the DMG".
     pub step: String,
     /// Bytes of a download so far, and its size when the release says.
     pub done: Option<u64>,
@@ -108,44 +108,44 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
-    #[error("{} je već instaliran ({version}); novu verziju instalira `ork update {app}`", .app.display_name())]
+    #[error("{} is already installed ({version}); `craftcrew update {app}` installs a new version", .app.display_name())]
     AlreadyInstalled { app: CraftApp, version: String },
-    #[error("{name} nije instaliran; `ork install {id}` ga instalira", name = .0.display_name(), id = .0)]
+    #[error("{name} is not installed; `craftcrew install {id}` installs it", name = .0.display_name(), id = .0)]
     NotInstalled(CraftApp),
-    #[error("{} {version} je najnovija zvanična verzija", .app.display_name())]
+    #[error("{} {version} is the latest official version", .app.display_name())]
     UpToDate { app: CraftApp, version: String },
     #[error(
-        "instalirani {} {installed} je noviji od zvaničnog {latest}; za prethodnu sačuvanu verziju postoji `ork rollback {app}`",
+        "the installed {} {installed} is newer than the official {latest}; for the previous saved version there is `craftcrew rollback {app}`",
         .app.display_name()
     )]
     NewerInstalled { app: CraftApp, installed: String, latest: String },
-    #[error("{} {installed} i izdanje {release} nisu ista verzija", .app.display_name())]
+    #[error("{} {installed} and release {release} are not the same version", .app.display_name())]
     OtherRelease { app: CraftApp, installed: String, release: String },
-    #[error("instalirana verzija aplikacije {} je nepoznata (Info.plist)", .0.display_name())]
+    #[error("the installed version of {} is unknown (Info.plist)", .0.display_name())]
     UnknownVersion(CraftApp),
-    #[error("izdanje {} {version} nema {what}", .app.display_name())]
+    #[error("release {} {version} has no {what}", .app.display_name())]
     MissingAsset { app: CraftApp, version: String, what: String },
-    #[error("{name} nije u SHA256SUMS.txt izdanja; bez provere se ne instalira")]
+    #[error("{name} is not in the release's SHA256SUMS.txt; nothing is installed without a check")]
     NotInSums { name: String },
-    #[error("SHA256 za {name} se ne slaže sa SHA256SUMS.txt (očekivano {expected}, dobijeno {actual}); fajl je obrisan i ništa nije promenjeno")]
+    #[error("the SHA256 of {name} does not match SHA256SUMS.txt (expected {expected}, got {actual}); the file was deleted and nothing was changed")]
     Checksum { name: String, expected: String, actual: String },
-    #[error("preuzimanje {name}: {message}")]
+    #[error("downloading {name}: {message}")]
     Download { name: String, message: String },
     #[error(
-        "Orkestar nema prava da piše u {}. Bez sudo-a: podesite `install_dir` na folder u koji smete da pišete (npr. ~/Applications) ili instalirajte ručno iz DMG-a",
+        "CraftCrew may not write to {}. Without sudo: set `install_dir` to a folder you may write to (e.g. ~/Applications) or install by hand from the DMG",
         .dir.display()
     )]
     NoPermission { dir: PathBuf },
-    #[error("u {} već postoji {}.app, a Orkestar ga ne vidi; dodajte taj folder u `app_dirs` ili ga uklonite", .dir.display(), .app.display_name())]
+    #[error("{} already has {}.app, but CraftCrew does not see it; add that folder to `app_dirs` or remove it", .dir.display(), .app.display_name())]
     TargetExists { app: CraftApp, dir: PathBuf },
-    #[error("u DMG-u {} nema {bundle}", .dmg.display())]
+    #[error("the DMG {} has no {bundle}", .dmg.display())]
     NotInDmg { dmg: PathBuf, bundle: String },
-    #[error("{} nije {} {version}: {found}", .path.display(), .app.display_name())]
+    #[error("{} is not {} {version}: {found}", .path.display(), .app.display_name())]
     WrongBundle { app: CraftApp, path: PathBuf, version: String, found: String },
-    #[error("nema prethodne verzije aplikacije {} u {}", .app.display_name(), .dir.display())]
+    #[error("no previous version of {} in {}", .app.display_name(), .dir.display())]
     NoOldVersion { app: CraftApp, dir: PathBuf },
     #[error(
-        "{} (pid {pid}) se nije zatvorio za {secs} s; verovatno čeka da odlučite o nesačuvanim izmenama. Prekinuto je i ništa nije promenjeno: zatvorite aplikaciju pa pokušajte ponovo",
+        "{} (pid {pid}) did not quit within {secs} s; it is probably waiting for you to decide about unsaved changes. Stopped, and nothing was changed: quit the app and try again",
         .app.display_name()
     )]
     StillRunning { app: CraftApp, pid: u32, secs: u64 },
@@ -177,12 +177,12 @@ fn run(tool: &Path, args: &[&std::ffi::OsStr]) -> Result<String, InstallError> {
         .args(args)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| InstallError::Tool { tool: name.clone(), message: format!("ne mogu da ga pokrenem: {e}") })?;
+        .map_err(|e| InstallError::Tool { tool: name.clone(), message: format!("cannot run it: {e}") })?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    let message = if stderr.is_empty() { format!("završio sa {}", out.status) } else { stderr };
+    let message = if stderr.is_empty() { format!("ended with {}", out.status) } else { stderr };
     Err(InstallError::Tool { tool: name, message })
 }
 
@@ -197,7 +197,7 @@ pub fn sha256(tools: &Tools, path: &Path) -> Result<String, InstallError> {
         .next()
         .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
         .map(str::to_ascii_lowercase)
-        .ok_or_else(|| InstallError::Tool { tool: "shasum".into(), message: format!("neočekivan izlaz: {out}") })
+        .ok_or_else(|| InstallError::Tool { tool: "shasum".into(), message: format!("unexpected output: {out}") })
 }
 
 /// `SHA256SUMS.txt`: file name → lowercase hex (`<hash>  <name>`, or `<hash> *<name>`).
@@ -218,17 +218,17 @@ fn download(tools: &Tools, report: &Reporter, asset: &ReleaseAsset, dir: &Path) 
     let path = dir.join(&asset.name);
     let part = dir.join(format!("{}.part", asset.name));
     let failed = |message: String| InstallError::Download { name: asset.name.clone(), message };
-    let step = format!("Preuzimam {}", asset.name);
+    let step = format!("Downloading {}", asset.name);
     report.send(&step, Some(0), asset.size);
     let mut child = Command::new(&tools.curl)
-        .args(["-fL", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "20", "-H", "User-Agent: orkestar", "-o"])
+        .args(["-fL", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "20", "-H", "User-Agent: craftcrew", "-o"])
         .arg(&part)
         .arg(&asset.url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| failed(format!("ne mogu da pokrenem curl: {e}")))?;
+        .map_err(|e| failed(format!("cannot run curl: {e}")))?;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -262,12 +262,12 @@ fn fetch_verified(setup: &Setup, asset: &ReleaseAsset, sums: &BTreeMap<String, S
     let expected = sums.get(&asset.name).ok_or_else(|| InstallError::NotInSums { name: asset.name.clone() })?;
     let path = dir.join(&asset.name);
     let cached = path.is_file() && {
-        setup.report.step(&format!("Proveravam SHA256 već preuzetog {}", asset.name));
+        setup.report.step(&format!("Checking the SHA256 of the already downloaded {}", asset.name));
         sha256(tools, &path).is_ok_and(|h| &h == expected)
     };
     if !cached {
         download(tools, &setup.report, asset, dir)?;
-        setup.report.step(&format!("Proveravam SHA256 za {}", asset.name));
+        setup.report.step(&format!("Checking the SHA256 of {}", asset.name));
         let actual = sha256(tools, &path)?;
         if &actual != expected {
             let _ = std::fs::remove_file(&path);
@@ -312,7 +312,7 @@ impl Drop for Mounted<'_> {
             run(&self.tools.hdiutil, &args)
         };
         if let Err(e) = detach(&[]) {
-            log::warn!("hdiutil detach {}: {e}; pokušavam sa -force", self.point.display());
+            log::warn!("hdiutil detach {}: {e}; trying with -force", self.point.display());
             if let Err(e) = detach(&[os("-force")]) {
                 log::warn!("hdiutil detach -force {}: {e}", self.point.display());
             }
@@ -323,7 +323,7 @@ impl Drop for Mounted<'_> {
 
 /// The folder next to `target` where a new `.app` is put together before it replaces the old.
 fn staging_dir(target: &Path, app: CraftApp, version: &str) -> PathBuf {
-    target.parent().unwrap_or(target).join(format!(".orkestar-{app}-{version}"))
+    target.parent().unwrap_or(target).join(format!(".craftcrew-{app}-{version}"))
 }
 
 /// Copy `<App>.app` out of `dmg` (`ditto`) into a staging folder next to `target` and check it
@@ -354,7 +354,7 @@ fn stage_app(setup: &Setup, app: CraftApp, dmg: &Path, target: &Path, version: &
                 app,
                 path: staged.clone(),
                 version: version.to_owned(),
-                found: problem.unwrap_or_else(|| format!("verzija {}", v.unwrap_or("nepoznata"))),
+                found: problem.unwrap_or_else(|| format!("version {}", v.unwrap_or("unknown"))),
             }),
         }
     })();
@@ -371,10 +371,10 @@ fn gatekeeper(tools: &Tools, app: CraftApp, path: &Path) -> Option<String> {
     let out = match out {
         Ok(out) if out.status.success() => return None,
         Ok(out) => String::from_utf8_lossy(&out.stderr).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("; "),
-        Err(e) => format!("spctl se ne može pokrenuti: {e}"),
+        Err(e) => format!("spctl cannot be run: {e}"),
     };
     Some(format!(
-        "Gatekeeper (spctl) ne prihvata {}: {out}. Orkestar ne menja podešavanja Gatekeeper-a; proverite izdanje pre otvaranja",
+        "Gatekeeper (spctl) does not accept {}: {out}. CraftCrew does not change Gatekeeper settings; check the release before opening it",
         app.display_name()
     ))
 }
@@ -435,7 +435,7 @@ fn swap_app(setup: &Setup, app: CraftApp, new: &Path, target: &Path, old_version
         if let Some(kept) = &old
             && let Err(back) = move_dir(&setup.tools, kept, target)
         {
-            log::error!("{} nije vraćen na {}: {back}", kept.display(), target.display());
+            log::error!("{} was not put back at {}: {back}", kept.display(), target.display());
         }
         return Err(e);
     }
@@ -470,10 +470,10 @@ pub fn link_current(app_bin: &Path, version: &str) -> Result<(), InstallError> {
 /// folder.
 fn install_cli(setup: &Setup, app: CraftApp, zip: &Path, version: &str) -> Result<PathBuf, InstallError> {
     let cli = entry(app).cli;
-    setup.report.step(&format!("Postavljam {cli} {version}"));
+    setup.report.step(&format!("Setting up {cli} {version}"));
     let app_bin = setup.manage.scan.bin_dir.join(app.as_str());
     std::fs::create_dir_all(&app_bin).map_err(|e| InstallError::io(&app_bin, e))?;
-    let unpack = app_bin.join(format!(".raspakivanje-{version}"));
+    let unpack = app_bin.join(format!(".unpacking-{version}"));
     if unpack.exists() {
         std::fs::remove_dir_all(&unpack).map_err(|e| InstallError::io(&unpack, e))?;
     }
@@ -487,7 +487,7 @@ fn install_cli(setup: &Setup, app: CraftApp, zip: &Path, version: &str) -> Resul
                 .filter_map(Result::ok)
                 .map(|e| e.path())
                 .find(|p| p.join(cli).is_file())
-                .ok_or_else(|| InstallError::MissingAsset { app, version: version.to_owned(), what: format!("{cli} u {}", zip.display()) })?
+                .ok_or_else(|| InstallError::MissingAsset { app, version: version.to_owned(), what: format!("{cli} in {}", zip.display()) })?
         };
         let dest = app_bin.join(version);
         if dest.exists() {
@@ -555,13 +555,13 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
     let closing = |steps: &mut Vec<String>| {
         if let Some(pid) = now.pid {
             steps.push(format!(
-                "Zatvoriću {name} regularno (pid {pid}); moći ćete da sačuvate izmene. Ako ostane otvoren, sve se prekida bez izmena."
+                "I will quit {name} the regular way (pid {pid}); you can save your changes. If it stays open, everything stops without changes."
             ));
         }
     };
     let reopening = |steps: &mut Vec<String>| {
         if now.pid.is_some() {
-            steps.push(format!("Ponovo ću pokrenuti {name} sa kontrolnim kanalom."));
+            steps.push(format!("I will start {name} again with the control channel."));
         }
     };
 
@@ -574,19 +574,19 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
             .find(|(v, _)| *v != from)
             .ok_or_else(|| InstallError::NoOldVersion { app, dir: setup.old_versions.clone() })?;
         closing(&mut steps);
-        steps.push(format!("Premestiću {} ({from}) u {}.", bundle.display(), old_version_path(&setup.old_versions, app, &from).display()));
-        steps.push(format!("Vratiću {} ({to}) na njegovo mesto.", kept.display()));
+        steps.push(format!("I will move {} ({from}) to {}.", bundle.display(), old_version_path(&setup.old_versions, app, &from).display()));
+        steps.push(format!("I will put {} ({to}) back in its place.", kept.display()));
         let app_bin = setup.manage.scan.bin_dir.join(app.as_str());
         if app_bin.join(&to).join(cli).is_file() {
-            steps.push(format!("{cli} {to} ({}) postaje trenutni.", app_bin.join(&to).display()));
+            steps.push(format!("{cli} {to} ({}) becomes the current one.", app_bin.join(&to).display()));
         } else {
-            warnings.push(format!("{cli} {to} nije sačuvan; posle vraćanja ga instalira `ork install-cli {app}`"));
+            warnings.push(format!("{cli} {to} was not kept; after the rollback `craftcrew install-cli {app}` installs it"));
         }
         reopening(&mut steps);
         return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: Vec::new(), warnings });
     }
 
-    let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "opis izdanja".into() })?;
+    let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "release description".into() })?;
     let to = release.version.clone();
     match action {
         InstallAction::Install => {
@@ -622,21 +622,21 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
     let sums = parse_sums(&std::fs::read_to_string(&sums_path).map_err(|e| InstallError::io(&sums_path, e))?);
     let mut files = Vec::new();
     if action != InstallAction::InstallCli {
-        files.push(fetch_verified(setup, need(app, release, &release.dmg, "DMG za macOS")?, &sums, &dir)?);
+        files.push(fetch_verified(setup, need(app, release, &release.dmg, "DMG for macOS")?, &sums, &dir)?);
     }
     match (&release.cli_zip, action) {
         (Some(zip), _) => files.push(fetch_verified(setup, zip, &sums, &dir)?),
         (None, InstallAction::InstallCli) => {
-            return Err(InstallError::MissingAsset { app, version: to, what: format!("{cli} za macOS") });
+            return Err(InstallError::MissingAsset { app, version: to, what: format!("{cli} for macOS") });
         }
-        (None, _) => warnings.push(format!("izdanje {to} nema {cli} za macOS; instaliraće se samo aplikacija")),
+        (None, _) => warnings.push(format!("release {to} has no {cli} for macOS; only the app will be installed")),
     }
 
     let app_bin = setup.manage.scan.bin_dir.join(app.as_str());
     let cli_step = |steps: &mut Vec<String>| {
         if release.cli_zip.is_some() {
             steps.push(format!(
-                "Raspakovaću {cli} {to} u {} i postaviti ga kao trenutni ({}).",
+                "I will unpack {cli} {to} to {} and make it the current one ({}).",
                 app_bin.join(&to).display(),
                 app_bin.join("current").display()
             ));
@@ -645,22 +645,22 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
     match action {
         InstallAction::Install => {
             let target = setup.install_dir.join(entry(app).bundle);
-            steps.push(format!("Kopiraću {name} {to} iz DMG-a u {}.", target.display()));
+            steps.push(format!("I will copy {name} {to} from the DMG to {}.", target.display()));
             cli_step(&mut steps);
             if !setup.manage.scan.app_dirs.contains(&setup.install_dir) {
-                warnings.push(format!("{} nije u `app_dirs`, pa Orkestar neće videti instaliranu aplikaciju", setup.install_dir.display()));
+                warnings.push(format!("{} is not in `app_dirs`, so CraftCrew will not see the installed app", setup.install_dir.display()));
             }
         }
         InstallAction::Update => {
             let (Some(from), Some(bundle)) = (&installed, &now.bundle) else { return Err(InstallError::NotInstalled(app)) };
             closing(&mut steps);
-            steps.push(format!("Premestiću {} ({from}) u {}.", bundle.display(), old_version_path(&setup.old_versions, app, from).display()));
-            steps.push(format!("Kopiraću {name} {to} iz DMG-a na njegovo mesto."));
+            steps.push(format!("I will move {} ({from}) to {}.", bundle.display(), old_version_path(&setup.old_versions, app, from).display()));
+            steps.push(format!("I will copy {name} {to} from the DMG into its place."));
             cli_step(&mut steps);
             let pruned = beyond_keep(setup, app, Some(from));
             if !pruned.is_empty() {
                 let names: Vec<String> = pruned.iter().map(|(v, _)| format!("{name} {v}")).collect();
-                steps.push(format!("Obrisaću starije sačuvane verzije (`keep_old_versions` = {}): {}.", setup.keep_old_versions, names.join(", ")));
+                steps.push(format!("I will delete older saved versions (`keep_old_versions` = {}): {}.", setup.keep_old_versions, names.join(", ")));
             }
             reopening(&mut steps);
         }
@@ -676,7 +676,7 @@ pub fn execute(setup: &Setup, plan: &InstallPlan) -> Result<InstallDone, Install
     let changes_app = plan.action != InstallAction::InstallCli;
     let was_running = changes_app && now.pid.is_some();
     if was_running {
-        setup.report.step(&format!("Zatvaram {} (možeš da sačuvaš izmene)", app.display_name()));
+        setup.report.step(&format!("Quitting {} (you can save your changes)", app.display_name()));
         match manage::stop(&setup.manage, app, false) {
             Ok(_) => {}
             Err(ManageError::StillRunning { pid, secs, .. }) => return Err(InstallError::StillRunning { app, pid, secs }),
@@ -697,10 +697,10 @@ pub fn execute(setup: &Setup, plan: &InstallPlan) -> Result<InstallDone, Install
     };
     let result = change(setup, plan, &now, &mut done);
     if was_running {
-        setup.report.step(&format!("Ponovo pokrećem {} sa kanalom", app.display_name()));
+        setup.report.step(&format!("Starting {} again with the channel", app.display_name()));
         match manage::start(&setup.manage, app) {
             Ok(_) => done.restarted = true,
-            Err(e) => done.warnings.push(format!("{} nije ponovo pokrenut: {e}", app.display_name())),
+            Err(e) => done.warnings.push(format!("{} was not started again: {e}", app.display_name())),
         }
     }
     result.map(|()| done)
@@ -721,13 +721,13 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
                 _ => setup.install_dir.join(entry(app).bundle),
             };
             let dmg = file(plan, ".dmg").ok_or_else(|| InstallError::MissingAsset { app, version: to.to_owned(), what: "DMG".into() })?;
-            setup.report.step(&format!("Kopiram {} {to} iz DMG-a", app.display_name()));
+            setup.report.step(&format!("Copying {} {to} from the DMG", app.display_name()));
             let staged = stage_app(setup, app, dmg, &target, to)?;
-            setup.report.step("Proveravam potpis (Gatekeeper)");
+            setup.report.step("Checking the signature (Gatekeeper)");
             done.warnings.extend(gatekeeper(&setup.tools, app, &staged));
             setup.report.step(&match &plan.from_version {
-                Some(from) => format!("Menjam {} {from} sa {to}; stara verzija ide u {}", app.display_name(), setup.old_versions.display()),
-                None => format!("Postavljam {} u {}", app.display_name(), target.display()),
+                Some(from) => format!("Replacing {} {from} with {to}; the old version goes to {}", app.display_name(), setup.old_versions.display()),
+                None => format!("Placing {} in {}", app.display_name(), target.display()),
             });
             let swapped = swap_app(setup, app, &staged, &target, plan.from_version.as_deref());
             let _ = std::fs::remove_dir_all(staging_dir(&target, app, to));
@@ -735,8 +735,8 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
             done.app_path = Some(target.display().to_string());
             for (version, path) in beyond_keep(setup, app, None) {
                 match std::fs::remove_dir_all(&path) {
-                    Ok(()) => log::info!("{} {version}: obrisana sačuvana verzija {}", app.display_name(), path.display()),
-                    Err(e) => done.warnings.push(format!("{} se ne može obrisati: {e}", path.display())),
+                    Ok(()) => log::info!("{} {version}: deleted the saved version {}", app.display_name(), path.display()),
+                    Err(e) => done.warnings.push(format!("{} cannot be deleted: {e}", path.display())),
                 }
             }
             if let Some(zip) = file(plan, ".zip") {
@@ -745,7 +745,7 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
                         done.cli_version = cli_reports(&path);
                         done.cli_path = Some(path.display().to_string());
                     }
-                    Err(e) => done.warnings.push(format!("{cli} {to} nije instaliran: {e}; `ork install-cli {app}` pokušava ponovo")),
+                    Err(e) => done.warnings.push(format!("{cli} {to} was not installed: {e}; `craftcrew install-cli {app}` tries again")),
                 }
             }
         }
@@ -757,7 +757,7 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
         }
         InstallAction::Rollback => {
             let target = now.bundle.clone().ok_or(InstallError::NotInstalled(app))?;
-            setup.report.step(&format!("Vraćam {} {to}", app.display_name()));
+            setup.report.step(&format!("Rolling back to {} {to}", app.display_name()));
             let kept = old_version_path(&setup.old_versions, app, to);
             let found = read_bundle(app, &kept);
             if found.version.as_deref() != Some(to) {
@@ -765,7 +765,7 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
                     app,
                     path: kept,
                     version: to.to_owned(),
-                    found: format!("verzija {}", found.version.unwrap_or_default()),
+                    found: format!("version {}", found.version.unwrap_or_default()),
                 });
             }
             // The kept one leaves the folder before the current one moves in.

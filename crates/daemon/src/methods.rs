@@ -1,16 +1,16 @@
 //! The methods every daemon answers. Later tasks add theirs to the same [`Registry`].
 
-use orkestar_core::config::{self, Config};
-use orkestar_core::db::now_ms;
-use orkestar_core::paths::{Dir, expand_tilde, user_home};
-use orkestar_core::permissions::resolve_permission;
-use orkestar_core::repo::{AppRecord, delete_app, list_audit, upsert_app};
-use orkestar_craft::manage::{self, CHANNEL_TIMEOUT, ManageConfig, STOP_TIMEOUT};
-use orkestar_craft::{AppSettings, ScanConfig};
-use orkestar_proto::ipc::{
+use craftcrew_core::config::{self, Config};
+use craftcrew_core::db::now_ms;
+use craftcrew_core::paths::{Dir, expand_tilde, user_home};
+use craftcrew_core::permissions::resolve_permission;
+use craftcrew_core::repo::{AppRecord, delete_app, list_audit, upsert_app};
+use craftcrew_craft::manage::{self, CHANNEL_TIMEOUT, ManageConfig, STOP_TIMEOUT};
+use craftcrew_craft::{AppSettings, ScanConfig};
+use craftcrew_proto::ipc::{
     AppPermission, AppStatus, AuditRecord, DaemonStatus, HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, ResolvedPermission,
 };
-use orkestar_proto::{CraftApp, InstallAction, PermissionMode};
+use craftcrew_proto::{CraftApp, InstallAction, PermissionMode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use crate::{Daemon, Registry, VERSION};
 /// Typed params; `null` counts as `{}`.
 fn params<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, String> {
     let params = if params.is_null() { json!({}) } else { params };
-    serde_json::from_value(params).map_err(|e| format!("neispravni parametri za {method}: {e}"))
+    serde_json::from_value(params).map_err(|e| format!("invalid params for {method}: {e}"))
 }
 
 #[derive(Deserialize)]
@@ -103,16 +103,16 @@ struct HubParams {
 
 #[derive(Deserialize)]
 struct EnqueueParams {
-    mode: Option<orkestar_proto::RunMode>,
+    mode: Option<craftcrew_proto::RunMode>,
     apps: Vec<CraftApp>,
-    agent: Option<orkestar_proto::AgentKind>,
+    agent: Option<craftcrew_proto::AgentKind>,
     prompt: String,
     permission: Option<PermissionMode>,
     max_turns: Option<u32>,
     model: Option<String>,
     batch_id: Option<String>,
     parent: Option<String>,
-    /// „Oba“: Claude and Codex, each in headless sessions.
+    /// "Both": Claude and Codex, each in headless sessions.
     #[serde(default)]
     both: bool,
     #[serde(default)]
@@ -128,7 +128,7 @@ struct TaskParams {
 
 #[derive(Deserialize, Default)]
 struct ListParams {
-    state: Option<orkestar_proto::TaskState>,
+    state: Option<craftcrew_proto::TaskState>,
     app: Option<CraftApp>,
     /// A batch id or its prefix.
     batch: Option<String>,
@@ -140,8 +140,8 @@ struct ListParams {
 #[derive(Deserialize, Default)]
 struct HistoryParams {
     app: Option<CraftApp>,
-    agent: Option<orkestar_proto::AgentKind>,
-    state: Option<orkestar_proto::TaskState>,
+    agent: Option<craftcrew_proto::AgentKind>,
+    state: Option<craftcrew_proto::TaskState>,
     permission: Option<PermissionMode>,
     /// The first local day (`2026-10-01`).
     from: Option<String>,
@@ -159,7 +159,7 @@ struct HistoryParams {
 
 /// The start of local day `day` (`2026-10-12`), or of the day after it, in unix ms.
 fn day_start(day: &str, after: bool) -> Result<i64, String> {
-    let date: jiff::civil::Date = day.trim().parse().map_err(|_| format!("„{day}“ nije datum (GGGG-MM-DD)"))?;
+    let date: jiff::civil::Date = day.trim().parse().map_err(|_| format!("\"{day}\" is not a date (YYYY-MM-DD)"))?;
     let date = if after { date.tomorrow().map_err(|e| e.to_string())? } else { date };
     Ok(date.to_zoned(jiff::tz::TimeZone::system()).map_err(|e| e.to_string())?.timestamp().as_millisecond())
 }
@@ -202,7 +202,7 @@ struct ApprovalsParams {
     all: bool,
     task_id: Option<String>,
     id: Option<i64>,
-    decision: Option<orkestar_proto::ApprovalDecision>,
+    decision: Option<craftcrew_proto::ApprovalDecision>,
 }
 
 #[derive(Deserialize, Default)]
@@ -278,11 +278,11 @@ pub fn builtin() -> Registry {
         let hello: Hello = params(HELLO, p)?;
         if hello.protocol != PROTOCOL_VERSION {
             return Err(format!(
-                "klijent „{}“ govori protokol {}, a daemon {PROTOCOL_VERSION}; zaustavi daemon sa `ork daemon --stop`",
+                "client \"{}\" speaks protocol {}, but the daemon speaks {PROTOCOL_VERSION}; stop the daemon with `craftcrew daemon --stop`",
                 hello.client, hello.protocol
             ));
         }
-        log::debug!("veza {}: {}", ctx.connection, hello.client);
+        log::debug!("connection {}: {}", ctx.connection, hello.client);
         to_value(HelloReply { protocol: PROTOCOL_VERSION, version: VERSION.to_owned(), pid: std::process::id() })
     });
     r.add("status", |d, _, _| status(d));
@@ -310,11 +310,11 @@ pub fn builtin() -> Registry {
     r.add("apps.new_token", |d, _, p| {
         let AppParams { app, .. } = params("apps.new_token", p)?;
         let cfg = manage_config(d)?;
-        let file = cfg.scan.token_file(app).ok_or_else(|| format!("{} nema token kontrolnog kanala", app.display_name()))?;
+        let file = cfg.scan.token_file(app).ok_or_else(|| format!("{} has no control channel token", app.display_name()))?;
         manage::new_token(&file).map_err(|e| e.to_string())?;
-        let running = orkestar_craft::status_of(&cfg.scan, app).running;
-        d.db.with(|c| orkestar_core::repo::insert_audit(c, "token", None, &json!({"app": app, "path": file}))).map_err(|e| e.to_string())?;
-        log::info!("{app}: nov token u {}", file.display());
+        let running = craftcrew_craft::status_of(&cfg.scan, app).running;
+        d.db.with(|c| craftcrew_core::repo::insert_audit(c, "token", None, &json!({"app": app, "path": file}))).map_err(|e| e.to_string())?;
+        log::info!("{app}: new token in {}", file.display());
         Ok(json!({"app": app, "path": file, "running": running}))
     });
     r.add("agents.limits", |d, _, _| Ok(crate::runner::limits(d)));
@@ -353,7 +353,7 @@ pub fn builtin() -> Registry {
     });
     r.add("hub.call", |d, _, p| {
         let HubParams { task_id, name, arguments } = params("hub.call", p)?;
-        crate::hub::call(d, &task_id, &name.ok_or("hub.call: nedostaje `name`")?, &arguments)
+        crate::hub::call(d, &task_id, &name.ok_or("hub.call: missing `name`")?, &arguments)
     });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };
@@ -378,7 +378,7 @@ pub fn builtin() -> Registry {
     });
     r.add("updates.apply", |d, _, p| {
         let InstallParams { app, action, from_version, to_version } = params("updates.apply", p)?;
-        let to = to_version.ok_or("updates.apply: nedostaje `to_version`")?;
+        let to = to_version.ok_or("updates.apply: missing `to_version`")?;
         let done = crate::install::apply(d, app, action, from_version, &to);
         push_app(d, app);
         to_value(done?)
@@ -397,7 +397,7 @@ pub fn builtin() -> Registry {
     });
     r.add("apps.status", |d, _, p| {
         let AppParams { app, .. } = params("apps.status", p)?;
-        to_value(orkestar_craft::status_of(&manage_config(d)?.scan, app))
+        to_value(craftcrew_craft::status_of(&manage_config(d)?.scan, app))
     });
     r.add("apps.start", |d, _, p| {
         let AppParams { app, .. } = params("apps.start", p)?;
@@ -409,7 +409,7 @@ pub fn builtin() -> Registry {
         let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string());
         push_app(d, app);
         let stopped = stopped?;
-        log::info!("{app}: zaustavljen ({:?})", stopped.how);
+        log::info!("{app}: stopped ({:?})", stopped.how);
         to_value(stopped)
     });
     r.add("apps.restart", |d, _, p| {
@@ -420,7 +420,7 @@ pub fn builtin() -> Registry {
         let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent, both, headless, input } =
             params("tasks.enqueue", p)?;
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
-        let spec = orkestar_core::runner::TaskSpec {
+        let spec = craftcrew_core::runner::TaskSpec {
             mode: mode.unwrap_or(config.default_mode),
             apps,
             agent: agent.unwrap_or(config.default_agent),
@@ -473,21 +473,21 @@ pub fn builtin() -> Registry {
         let AppOnly { app } = params("transfer.options", p)?;
         to_value(crate::transfer::options(d, app)?)
     });
-    r.add("razmena.clean", |d, _, p| {
-        let CleanParams { older_than_days, dry_run } = params("razmena.clean", p)?;
+    r.add("exchange.clean", |d, _, p| {
+        let CleanParams { older_than_days, dry_run } = params("exchange.clean", p)?;
         to_value(crate::transfer::clean(d, older_than_days, dry_run)?)
     });
     r.add("tasks.get", |d, _, p| {
         let TaskParams { id } = params("tasks.get", p)?;
         let id = crate::runner::resolve(d, &id)?;
-        let task = d.db.with(|c| orkestar_core::repo::get_task(c, &id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+        let task = d.db.with(|c| craftcrew_core::repo::get_task(c, &id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
         to_value(crate::runner::info(d, &task))
     });
     r.add("tasks.list", |d, _, p| {
         let ListParams { state, app, batch, parent, limit } = if p.is_null() { ListParams::default() } else { params("tasks.list", p)? };
         let parent = parent.map(|p| crate::runner::resolve(d, &p)).transpose()?;
-        let filter = orkestar_core::repo::TaskFilter { state, parent_task_id: parent, ..Default::default() };
-        let tasks = d.db.with(|c| orkestar_core::repo::list_tasks(c, &filter)).map_err(|e| e.to_string())?;
+        let filter = craftcrew_core::repo::TaskFilter { state, parent_task_id: parent, ..Default::default() };
+        let tasks = d.db.with(|c| craftcrew_core::repo::list_tasks(c, &filter)).map_err(|e| e.to_string())?;
         let shown: Vec<_> = tasks
             .iter()
             .filter(|t| app.is_none_or(|a| t.apps.contains(&a)))
@@ -499,7 +499,7 @@ pub fn builtin() -> Registry {
     });
     r.add("tasks.history", |d, _, p| {
         let h: HistoryParams = if p.is_null() { HistoryParams::default() } else { params("tasks.history", p)? };
-        let query = orkestar_core::repo::TaskQuery {
+        let query = craftcrew_core::repo::TaskQuery {
             app: h.app,
             agent: h.agent,
             state: h.state,
@@ -514,13 +514,13 @@ pub fn builtin() -> Registry {
             offset: h.offset,
             limit: h.limit,
         };
-        let (total, tasks) = d.db.with(|c| orkestar_core::repo::search_tasks(c, &query)).map_err(|e| e.to_string())?;
-        let rows: Vec<orkestar_proto::ipc::HistoryRow> = tasks
+        let (total, tasks) = d.db.with(|c| craftcrew_core::repo::search_tasks(c, &query)).map_err(|e| e.to_string())?;
+        let rows: Vec<craftcrew_proto::ipc::HistoryRow> = tasks
             .iter()
-            .map(|t| orkestar_proto::ipc::HistoryRow {
+            .map(|t| craftcrew_proto::ipc::HistoryRow {
                 summary: crate::runner::summary(t),
                 // Only the counts the CLI reported; a money amount is never kept or shown.
-                usage: t.usage.as_ref().map(|u| orkestar_proto::ipc::TaskUsage {
+                usage: t.usage.as_ref().map(|u| craftcrew_proto::ipc::TaskUsage {
                     input_tokens: u.get("input_tokens").and_then(Value::as_u64),
                     output_tokens: u.get("output_tokens").and_then(Value::as_u64),
                     turns: u.get("turns").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
@@ -528,7 +528,7 @@ pub fn builtin() -> Registry {
                 when: local_time(t.created_at),
             })
             .collect();
-        to_value(orkestar_proto::ipc::HistoryPage { total, offset: h.offset, tasks: rows })
+        to_value(craftcrew_proto::ipc::HistoryPage { total, offset: h.offset, tasks: rows })
     });
     r.add("tasks.stats", |d, _, p| {
         let from = p.get("from").and_then(Value::as_str).map(str::to_owned);
@@ -536,16 +536,16 @@ pub fn builtin() -> Registry {
             Some(day) => day_start(&day, false)?,
             None => today_start()?,
         };
-        to_value(d.db.with(|c| orkestar_core::repo::task_stats(c, since)).map_err(|e| e.to_string())?)
+        to_value(d.db.with(|c| craftcrew_core::repo::task_stats(c, since)).map_err(|e| e.to_string())?)
     });
     r.add("tasks.events", |d, _, p| {
         let EventsParams { id, after, limit } = params("tasks.events", p)?;
         let id = crate::runner::resolve(d, &id)?;
-        let events = d.db.with(|c| orkestar_core::repo::list_events(c, &id, after, limit)).map_err(|e| e.to_string())?;
+        let events = d.db.with(|c| craftcrew_core::repo::list_events(c, &id, after, limit)).map_err(|e| e.to_string())?;
         // An event this version cannot read (written by a newer one) is left out.
-        let events: Vec<orkestar_proto::ipc::TaskEvent> = events
+        let events: Vec<craftcrew_proto::ipc::TaskEvent> = events
             .into_iter()
-            .filter_map(|e| Some(orkestar_proto::ipc::TaskEvent { id: e.id, ts: e.ts, event: serde_json::from_value(e.payload).ok()? }))
+            .filter_map(|e| Some(craftcrew_proto::ipc::TaskEvent { id: e.id, ts: e.ts, event: serde_json::from_value(e.payload).ok()? }))
             .collect();
         to_value(events)
     });
@@ -568,8 +568,8 @@ pub fn builtin() -> Registry {
     });
     r.add("approvals.decide", |d, _, p| {
         let ApprovalsParams { id, decision, .. } = params("approvals.decide", p)?;
-        let id = id.ok_or("approvals.decide: nedostaje `id`")?;
-        let decision = decision.ok_or("approvals.decide: nedostaje `decision` (approved, denied, always)")?;
+        let id = id.ok_or("approvals.decide: missing `id`")?;
+        let decision = decision.ok_or("approvals.decide: missing `decision` (approved, denied, always)")?;
         to_value(crate::approvals::decide(d, id, decision)?)
     });
     r.add("apps.always_on", |d, _, p| {
@@ -579,18 +579,18 @@ pub fn builtin() -> Registry {
             remember_port(d, app, port)?;
         }
         set_config(d, &format!("apps.{app}.always_on"), if on { "true" } else { "false" })?;
-        log::info!("{app}: always-on {}", if on { "uključen" } else { "isključen" });
+        log::info!("{app}: always-on {}", if on { "on" } else { "off" });
         to_value(result)
     });
     r.add("shutdown", |_, ctx, _| {
-        log::info!("zaustavljanje na zahtev (veza {})", ctx.connection);
+        log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();
         Ok(json!({"stopping": true}))
     });
     r
 }
 
-fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<orkestar_proto::ipc::AppStarted, String> {
+fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string());
     push_app(d, app);
@@ -598,19 +598,19 @@ fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<or
     if started.port_changed {
         remember_port(d, app, started.port)?;
     }
-    log::info!("{app}: ponovo pokrenut na portu {}", started.port);
+    log::info!("{app}: restarted on port {}", started.port);
     crate::commands::after_start(d, app);
     Ok(started)
 }
 
 /// Quit `app` regularly and start it with its channel, the user having approved it.
-pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::ipc::AppStarted, String> {
+pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     restart(d, app, true, false)
 }
 
 /// Start `app` with its control channel (or attach to it), remember a changed port and read its
 /// commands.
-pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::ipc::AppStarted, String> {
+pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string());
     push_app(d, app);
@@ -618,7 +618,7 @@ pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<orkestar_proto::ipc
     if started.port_changed {
         remember_port(d, app, started.port)?;
     }
-    log::info!("{app}: {} na portu {}", if started.attached { "prikačen" } else { "pokrenut" }, started.port);
+    log::info!("{app}: {} on port {}", if started.attached { "attached" } else { "started" }, started.port);
     crate::commands::after_start(d, app);
     Ok(started)
 }
@@ -630,7 +630,7 @@ fn set_config(d: &Daemon, key: &str, value: &str) -> Result<(), String> {
 
 /// A port that had to change is kept in `config.toml`, so it stays unique next time.
 fn remember_port(d: &Daemon, app: CraftApp, port: u16) -> Result<(), String> {
-    log::info!("{app}: port {port} upisan u podešavanja");
+    log::info!("{app}: port {port} saved to settings");
     set_config(d, &format!("apps.{app}.control_port"), &port.to_string())
 }
 
@@ -643,20 +643,20 @@ fn with_method(mut p: Value) -> Value {
 }
 
 /// Start/stop settings: the scan settings, logs, default automation roots (`~` to read,
-/// `~/Orkestar` to write) and the macOS tools (`ORKESTAR_OSASCRIPT` / `ORKESTAR_LAUNCHCTL`
+/// `~/CraftCrew` to write) and the macOS tools (`CRAFTCREW_OSASCRIPT` / `CRAFTCREW_LAUNCHCTL`
 /// replace them in tests).
-/// Tell every client how `app` is now (after Orkestar started, stopped or installed it, or
+/// Tell every client how `app` is now (after CraftCrew started, stopped or installed it, or
 /// tried to: a failed attempt may still have changed something).
 pub(crate) fn push_app(d: &Daemon, app: CraftApp) {
     match manage_config(d) {
-        Ok(c) => d.server.push(&Push::App(orkestar_craft::status_of(&c.scan, app))),
-        Err(e) => log::warn!("{app}: stanje nije poslato: {e}"),
+        Ok(c) => d.server.push(&Push::App(craftcrew_craft::status_of(&c.scan, app))),
+        Err(e) => log::warn!("{app}: status was not sent: {e}"),
     }
 }
 
 /// The apps' read root when none is configured: the home folder, or the workspace when it is not
-/// inside it (`ORKESTAR_WORKSPACE` elsewhere). An app reads only below its one read root, and
-/// files moved between apps (`razmena/`) must be readable.
+/// inside it (`CRAFTCREW_WORKSPACE` elsewhere). An app reads only below its one read root, and
+/// files moved between apps (`exchange/`) must be readable.
 fn read_root(home: &std::path::Path, workspace: &std::path::Path) -> std::path::PathBuf {
     if workspace.starts_with(home) { home.to_owned() } else { workspace.to_owned() }
 }
@@ -669,8 +669,8 @@ pub(crate) fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
         logs_dir: d.paths.dir(Dir::Logs).join("apps"),
         default_read_root: read_root(&user_home().map_err(|e| e.to_string())?, d.paths.workspace()),
         default_write_root: d.paths.workspace().to_owned(),
-        osascript: tool("ORKESTAR_OSASCRIPT", "/usr/bin/osascript"),
-        launchctl: tool("ORKESTAR_LAUNCHCTL", "/bin/launchctl"),
+        osascript: tool("CRAFTCREW_OSASCRIPT", "/usr/bin/osascript"),
+        launchctl: tool("CRAFTCREW_LAUNCHCTL", "/bin/launchctl"),
         channel_timeout: CHANNEL_TIMEOUT,
         stop_timeout: STOP_TIMEOUT,
     })
@@ -687,7 +687,7 @@ pub fn reapply_always_on(d: &Daemon) {
         Ok(cfg) => {
             for app in apps {
                 match manage::always_on(&cfg, app, true) {
-                    Ok(_) => log::info!("{app}: always-on ponovo primenjen"),
+                    Ok(_) => log::info!("{app}: always-on applied again"),
                     Err(e) => log::warn!("{app}: always-on: {e}"),
                 }
             }
@@ -731,7 +731,7 @@ fn apps_list(d: &Daemon) -> Result<Value, String> {
 /// [`apps_list`] as data (also for `doctor`).
 pub(crate) fn scan_apps(d: &Daemon) -> Result<Vec<AppStatus>, String> {
     let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
-    let statuses: Vec<AppStatus> = orkestar_craft::scan(&scan_config(d, &config)?);
+    let statuses: Vec<AppStatus> = craftcrew_craft::scan(&scan_config(d, &config)?);
     let now = now_ms();
     d.db.transaction(|tx| {
         for s in &statuses {
@@ -786,7 +786,7 @@ mod tests {
 
     #[test]
     fn the_read_root_covers_the_workspace() {
-        assert_eq!(read_root(Path::new("/Users/a"), Path::new("/Users/a/Orkestar")), Path::new("/Users/a"));
+        assert_eq!(read_root(Path::new("/Users/a"), Path::new("/Users/a/CraftCrew")), Path::new("/Users/a"));
         assert_eq!(read_root(Path::new("/Users/a"), Path::new("/var/folders/x/w")), Path::new("/var/folders/x/w"));
         assert_eq!(read_root(Path::new("/Users/a"), Path::new("/Users/ab/w")), Path::new("/Users/ab/w"));
     }

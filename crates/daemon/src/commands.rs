@@ -1,15 +1,15 @@
 //! `app.commands` and `app.diff`: what each app version can do. The list (`engine.commands`) is
-//! read from the app whenever Orkestar connects to it anew and its installed version has none
+//! read from the app whenever CraftCrew connects to it anew and its installed version has none
 //! stored yet, so an update is noticed at the first connection after it. Lists are kept per
 //! (app, version) in `capabilities`.
 
-use orkestar_core::db::now_ms;
-use orkestar_core::repo::{Capabilities, get_capabilities, list_capabilities, put_capabilities};
-use orkestar_craft::capabilities::{diff, fetch, filter, parse};
-use orkestar_craft::control::ControlClient;
-use orkestar_craft::discover::{Found, find};
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AppCommands, CommandsDiff};
+use craftcrew_core::db::now_ms;
+use craftcrew_core::repo::{Capabilities, get_capabilities, list_capabilities, put_capabilities};
+use craftcrew_craft::capabilities::{diff, fetch, filter, parse};
+use craftcrew_craft::control::ControlClient;
+use craftcrew_craft::discover::{Found, find};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AppCommands, CommandsDiff};
 
 use crate::Daemon;
 
@@ -18,8 +18,8 @@ pub fn installed_version(d: &Daemon, app: CraftApp) -> Result<String, String> {
     let scan = crate::methods::manage_config(d)?.scan;
     let name = app.display_name();
     match find(app, &scan.app_dirs, scan.settings(app).path.as_deref()) {
-        Found::Installed(i) => i.version.ok_or_else(|| format!("{name}: Info.plist nema verziju ({})", i.bundle.display())),
-        Found::Missing { problem } => Err(problem.unwrap_or_else(|| format!("{name} nije instaliran"))),
+        Found::Installed(i) => i.version.ok_or_else(|| format!("{name}: Info.plist has no version ({})", i.bundle.display())),
+        Found::Missing { problem } => Err(problem.unwrap_or_else(|| format!("{name} is not installed"))),
     }
 }
 
@@ -33,7 +33,7 @@ fn store(d: &Daemon, app: CraftApp, version: String, commands: serde_json::Value
     let tools = stored(d, app, &version)?.and_then(|c| c.tools);
     let caps = Capabilities { app, version, commands, tools, fetched_at: now_ms() };
     d.db.with(|c| put_capabilities(c, &caps)).map_err(|e| e.to_string())?;
-    log::info!("{} {}: pročitano {} komandi", app.display_name(), caps.version, parse(app, &caps.commands).len());
+    log::info!("{} {}: read {} commands", app.display_name(), caps.version, parse(app, &caps.commands).len());
     Ok(caps)
 }
 
@@ -45,11 +45,11 @@ pub fn on_connect(d: &Daemon, app: CraftApp, client: &mut ControlClient) {
         None => store(d, app, version, fetch(client).map_err(|e| e.to_string())?).map(drop),
     });
     if let Err(e) = result {
-        log::warn!("{}: komande nisu pročitane: {e}", app.display_name());
+        log::warn!("{}: commands were not read: {e}", app.display_name());
     }
 }
 
-/// After `ork apps start|restart` (Orkestar now reaches the app): read the commands of a version
+/// After `craftcrew apps start|restart` (CraftCrew now reaches the app): read the commands of a version
 /// seen for the first time. A failure is only logged.
 pub fn after_start(d: &Daemon, app: CraftApp) {
     let result = installed_version(d, app).and_then(|version| {
@@ -60,7 +60,7 @@ pub fn after_start(d: &Daemon, app: CraftApp) {
         store(d, app, version, commands).map(drop)
     });
     if let Err(e) = result {
-        log::warn!("{}: komande nisu pročitane: {e}", app.display_name());
+        log::warn!("{}: commands were not read: {e}", app.display_name());
     }
 }
 
@@ -80,10 +80,10 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
             let name = app.display_name();
             match crate::app_calls::with_client_quietly(d, app, fetch) {
                 Ok(Ok(commands)) => store(d, app, version, commands)?,
-                Ok(Err(e)) => return Err(format!("{name} {version}: komande nisu pročitane ({e})")),
+                Ok(Err(e)) => return Err(format!("{name} {version}: commands were not read ({e})")),
                 // No channel: say what is stored, unless the user asked to read again.
                 Err(_) if before.is_none() => return Err(not_stored(d, app, &version)),
-                Err(e) => return Err(format!("{name} {version}: komande nisu pročitane ({e})")),
+                Err(e) => return Err(format!("{name} {version}: commands were not read ({e})")),
             }
         }
     };
@@ -103,12 +103,12 @@ pub fn diff_versions(d: &Daemon, app: CraftApp, old: &str, new: &str) -> Result<
     Ok(diff(app, old, &before.commands, new, &after.commands))
 }
 
-/// „Nothing stored for that version“, with the versions that are.
+/// "Nothing stored for that version", with the versions that are.
 fn not_stored(d: &Daemon, app: CraftApp, version: &str) -> String {
     let name = app.display_name();
     let versions: Vec<String> = d.db.with(|c| list_capabilities(c, app)).unwrap_or_default().into_iter().map(|c| c.version).collect();
-    let known = if versions.is_empty() { "nijedna".to_owned() } else { versions.join(", ") };
+    let known = if versions.is_empty() { "none".to_owned() } else { versions.join(", ") };
     format!(
-        "za {name} {version} nema sačuvanih komandi (sačuvane verzije: {known}). Orkestar čita komande instalirane verzije kad se poveže sa aplikacijom: `ork apps start {app}`"
+        "no commands stored for {name} {version} (stored versions: {known}). CraftCrew reads the installed version's commands when it connects to the app: `craftcrew apps start {app}`"
     )
 }

@@ -23,10 +23,10 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use craftcrew_proto::{AgentEvent, AgentKind};
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
-use orkestar_proto::{AgentEvent, AgentKind};
 
 /// How long an agent waits when its limit gave no reset time.
 pub const UNKNOWN_RESET_WAIT_MS: i64 = 30 * 60 * 1000;
@@ -45,7 +45,7 @@ pub struct LimitPattern {
     pub all: &'static [&'static str],
 }
 
-/// Every wording Orkestar knows; add new ones here.
+/// Every wording CraftCrew knows; add new ones here.
 pub const PATTERNS: &[LimitPattern] = &[
     // Claude Code
     LimitPattern { name: "claude-epoch", agent: Some(AgentKind::Claude), all: &["usage limit reached|"] },

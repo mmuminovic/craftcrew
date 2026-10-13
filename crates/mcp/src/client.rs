@@ -28,11 +28,11 @@ pub enum McpError {
 impl std::fmt::Display for McpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Start(e) => write!(f, "MCP server nije pokrenut: {e}"),
+            Self::Start(e) => write!(f, "the MCP server did not start: {e}"),
             Self::Io(e) => write!(f, "MCP server: {e}"),
-            Self::Closed => f.write_str("MCP server je zatvorio izlaz"),
-            Self::Timeout(d) => write!(f, "MCP server nije odgovorio za {} s", d.as_secs()),
-            Self::Rpc { code, message } => write!(f, "MCP greška {code}: {message}"),
+            Self::Closed => f.write_str("the MCP server closed its output"),
+            Self::Timeout(d) => write!(f, "the MCP server did not answer within {} s", d.as_secs()),
+            Self::Rpc { code, message } => write!(f, "MCP error {code}: {message}"),
         }
     }
 }
@@ -73,13 +73,13 @@ impl StdioClient {
             .map_err(|e| McpError::Start(format!("{}: {e}", command.display())))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
-            return Err(McpError::Start("bez cevi".into()));
+            return Err(McpError::Start("no pipes".into()));
         };
         let lines = read_lines(stdout);
         let mut client = Self { child, stdin, lines, next_id: 1, timeout, server: Value::Null };
         let init = client.request(
             "initialize",
-            json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "orkestar", "version": env!("CARGO_PKG_VERSION")}}),
+            json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "craftcrew", "version": env!("CARGO_PKG_VERSION")}}),
         )?;
         client.server = init;
         client.notify("notifications/initialized", json!({}))?;
@@ -197,7 +197,7 @@ impl McpProcess {
         let alive = self.client.as_mut().is_some_and(|c| matches!(c.child.try_wait(), Ok(None)));
         if !alive {
             if let Some(dead) = self.client.take() {
-                log::warn!("MCP server {} je pao; pokrećem ga ponovo", self.spec.command.display());
+                log::warn!("MCP server {} crashed; starting it again", self.spec.command.display());
                 dead.close();
             }
             let started = StdioClient::start(&self.spec.command, &self.spec.args, &self.spec.envs, self.spec.timeout)?;

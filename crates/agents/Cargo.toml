@@ -1,17 +1,17 @@
 [package]
-name = "orkestar-agents"
+name = "craftcrew-agents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar's side of the agent CLIs (claude, codex): subscription-only environment and process spawning"
+description = "CraftCrew's side of the agent CLIs (claude, codex): subscription-only environment and process spawning"
 
 [lints]
 workspace = true
 
 [dependencies]
 jiff = { workspace = true }
-orkestar-proto = { workspace = true }
+craftcrew-proto = { workspace = true }
 serde_json = { workspace = true }
 rustix = { workspace = true }
 thiserror = { workspace = true }
@@ -19,5 +19,5 @@ log = { workspace = true }
 
 [dev-dependencies]
 toml = { workspace = true }
-orkestar-testkit = { workspace = true }
+craftcrew-testkit = { workspace = true }
 tempfile = { workspace = true }

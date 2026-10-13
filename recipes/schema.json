@@ -1,19 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Orkestar recept",
-  "description": "Kombinacija koraka kroz više ArtCraft aplikacija (docs/ARHITEKTURA.md › Recepti).",
+  "title": "CraftCrew recipe",
+  "description": "A combination of steps across several ArtCraft apps (docs/ARCHITECTURE.md › Recipes).",
   "type": "object",
   "properties": {
     "description": {
-      "description": "Šta recept radi, jednom ili dve rečenice.",
+      "description": "What the recipe does, in one or two sentences.",
       "type": "string"
     },
     "name": {
-      "description": "Ime recepta (`ork recipe run <ime>`).",
+      "description": "The recipe's name (`craftcrew recipe run <name>`).",
       "type": "string"
     },
     "permission": {
-      "description": "Režim dozvola za sve korake koji nemaju svoj.",
+      "description": "The permission mode for every step that has none of its own.",
       "type": "string",
       "enum": [
         "read",
@@ -23,14 +23,14 @@
       ]
     },
     "steps": {
-      "description": "Koraci, `[[steps]]`.",
+      "description": "The steps, `[[steps]]`.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Step"
       }
     },
     "vars": {
-      "description": "Promenljive: `[vars.<ime>]`, u šablonima `{{vars.<ime>}}`.",
+      "description": "Variables: `[vars.<name>]`, in templates `{{vars.<name>}}`.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/$defs/Var"
@@ -44,7 +44,7 @@
   ],
   "$defs": {
     "Foreach": {
-      "description": "Korak se izvršava jednom za svaku vrednost: lista aplikacija ili \"installed\" (sve instalirane; `{{app}}`, neinstalirane se preskaču), ili tekst sa vrednostima odvojenim zarezom, obično promenljiva (\"{{vars.velicine}}\"; `{{item}}`).",
+      "description": "The step runs once for each value: a list of apps or \"installed\" (every installed app; `{{app}}`, the ones not installed are skipped), or a text of values separated by commas, usually a variable (\"{{vars.sizes}}\"; `{{item}}`).",
       "anyOf": [
         {
           "type": "array",
@@ -73,12 +73,12 @@
       "description": "What a failed step means for the rest.",
       "oneOf": [
         {
-          "description": "Koraci koji zavise od njega se preskaču, a recept završava kao neuspeh (podrazumevano).",
+          "description": "The steps that depend on it are skipped, and the recipe ends as failed (the default).",
           "type": "string",
           "const": "stop"
         },
         {
-          "description": "Zavisni koraci ipak rade (njegov izlaz je prazan); recept može da uspe.",
+          "description": "The dependent steps run anyway (its output is empty); the recipe can succeed.",
           "type": "string",
           "const": "continue"
         }
@@ -89,7 +89,7 @@
       "type": "object",
       "properties": {
         "agent": {
-          "description": "[agent] `claude` ili `codex` (podrazumevano `default_agent`).",
+          "description": "[agent] `claude` or `codex` (default `default_agent`).",
           "type": "string",
           "enum": [
             "claude",
@@ -97,7 +97,7 @@
           ]
         },
         "app": {
-          "description": "[app] Aplikacija (uz `foreach` podrazumevano `{{app}}`).",
+          "description": "[app] The app (with `foreach` the default is `{{app}}`).",
           "anyOf": [
             {
               "type": "string",
@@ -117,7 +117,7 @@
           ]
         },
         "apps": {
-          "description": "[agent] Aplikacije agenta (uz `foreach` podrazumevano `[\"{{app}}\"]`).",
+          "description": "[agent] The agent's apps (with `foreach` the default is `[\"{{app}}\"]`).",
           "type": "array",
           "items": {
             "anyOf": [
@@ -140,7 +140,7 @@
           }
         },
         "as": {
-          "description": "[transfer] `place` (postavi u dokument) ili `open` (otvori kao novi).",
+          "description": "[transfer] `place` (place into the document) or `open` (open as new).",
           "type": "string",
           "enum": [
             "place",
@@ -148,21 +148,21 @@
           ]
         },
         "command": {
-          "description": "[app] Komanda iz `engine.commands` te aplikacije, npr. `file.new`.",
+          "description": "[app] A command from that app's `engine.commands`, e.g. `file.new`.",
           "type": [
             "string",
             "null"
           ]
         },
         "fail_message": {
-          "description": "Poruka korisniku kad ovaj korak ne uspe (razlog ide iza nje), npr. „Otvori logo u\nVectorCraft-u pa pokreni ponovo“.",
+          "description": "A message to the user when this step fails (the reason follows it), e.g. \"Open the logo\nin VectorCraft and run again\".",
           "type": [
             "string",
             "null"
           ]
         },
         "foreach": {
-          "description": "Jednom za svaku od ovih aplikacija, sa `{{app}}`.",
+          "description": "Once for each of these apps, with `{{app}}`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Foreach"
@@ -173,14 +173,14 @@
           ]
         },
         "format": {
-          "description": "[transfer] Format izvoza, kako ga izvorna aplikacija zove (png, svg, pdf, …).",
+          "description": "[transfer] The export format, as the source app names it (png, svg, pdf, …).",
           "type": [
             "string",
             "null"
           ]
         },
         "from": {
-          "description": "[transfer] Aplikacija iz koje se izvozi aktivni dokument.",
+          "description": "[transfer] The app whose active document is exported.",
           "anyOf": [
             {
               "type": "string",
@@ -200,26 +200,26 @@
           ]
         },
         "headless": {
-          "description": "[agent] U headless sesijama zvaničnih CLI-jeva (`<app>-cli mcp`), bez prozora\naplikacija, nad kopijama u folderu zadatka; dva takva koraka rade u istoj aplikaciji\nistovremeno. Traži instaliran `<app>-cli`.",
+          "description": "[agent] In headless sessions of the official CLIs (`<app>-cli mcp`), without app\nwindows, on copies in the task folder; two such steps work in the same app at the same\ntime. Needs an installed `<app>-cli`.",
           "type": "boolean"
         },
         "id": {
-          "description": "Jedinstveni id koraka (slova, cifre, `_`, `-`), za `needs` i `{{steps.<id>.…}}`.",
+          "description": "The step's unique id (letters, digits, `_`, `-`), for `needs` and `{{steps.<id>.…}}`.",
           "type": "string"
         },
         "input": {
-          "description": "[agent] Fajl koji se kopira u folder zadatka, da agent radi nad kopijom.",
+          "description": "[agent] A file copied into the task folder, so the agent works on the copy.",
           "type": [
             "string",
             "null"
           ]
         },
         "kind": {
-          "description": "`agent`, `app`, `transfer` ili `summary`.",
+          "description": "`agent`, `app`, `transfer` or `summary`.",
           "$ref": "#/$defs/StepKind"
         },
         "mode": {
-          "description": "[agent] `single` (jedan agent za sve) ili `per_app` (agent po aplikaciji).",
+          "description": "[agent] `single` (one agent for all) or `per_app` (an agent per app).",
           "type": "string",
           "enum": [
             "per_app",
@@ -227,18 +227,18 @@
           ]
         },
         "needs": {
-          "description": "Koraci koji moraju da se završe pre ovog.",
+          "description": "The steps that must finish before this one.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "on_fail": {
-          "description": "Kad ovaj korak ne uspe: `stop` (zavisni se preskaču) ili `continue`.",
+          "description": "When this step fails: `stop` (the dependent ones are skipped) or `continue`.",
           "$ref": "#/$defs/OnFail"
         },
         "params": {
-          "description": "[app] Parametri komande.",
+          "description": "[app] The command's parameters.",
           "type": [
             "object",
             "null"
@@ -246,7 +246,7 @@
           "additionalProperties": true
         },
         "permission": {
-          "description": "Režim dozvola ovog koraka (zamenjuje režim recepta); `dangerous` = Dangerously skip permissions.",
+          "description": "This step's permission mode (replaces the recipe's); `dangerous` = Dangerously skip permissions.",
           "type": "string",
           "enum": [
             "read",
@@ -256,14 +256,14 @@
           ]
         },
         "prompt": {
-          "description": "[agent] Šta agent treba da uradi.",
+          "description": "[agent] What the agent should do.",
           "type": [
             "string",
             "null"
           ]
         },
         "to": {
-          "description": "[transfer] Aplikacija u koju ide.",
+          "description": "[transfer] The app it goes to.",
           "anyOf": [
             {
               "type": "string",
@@ -293,40 +293,40 @@
       "description": "What a step does.",
       "oneOf": [
         {
-          "description": "Agent (Claude / Codex) u jednoj ili više aplikacija: `apps`, `prompt`, `mode`, `agent`.",
+          "description": "An agent (Claude / Codex) in one or more apps: `apps`, `prompt`, `mode`, `agent`.",
           "type": "string",
           "const": "agent"
         },
         {
-          "description": "Jedna komanda aplikacije, bez AI: `app`, `command`, `params`.",
+          "description": "One command of an app, without AI: `app`, `command`, `params`.",
           "type": "string",
           "const": "app"
         },
         {
-          "description": "Prenos između aplikacija: `from`, `to`, `format`, `as`.",
+          "description": "A transfer between apps: `from`, `to`, `format`, `as`.",
           "type": "string",
           "const": "transfer"
         },
         {
-          "description": "Rezime koraka iz `needs`, bez AI: `rezime.md` sa tabelom (aplikacija, stanje, snimci,\nposlednji snimak, završni tekst) u folderu prvog zadatka pokretanja.",
+          "description": "A summary of the steps in `needs`, without AI: `summary.md` with a table (app, state,\nscreenshots, last screenshot, final text) in the folder of the run's first task.",
           "type": "string",
           "const": "summary"
         }
       ]
     },
     "Var": {
-      "description": "A variable of the recipe, given at run time (`--var ime=vrednost`).",
+      "description": "A variable of the recipe, given at run time (`--var name=value`).",
       "type": "object",
       "properties": {
         "default": {
-          "description": "Vrednost kad nije zadata; bez nje promenljiva se mora zadati.",
+          "description": "The value when none is given; without it the variable must be given.",
           "type": [
             "string",
             "null"
           ]
         },
         "description": {
-          "description": "Šta je ova promenljiva.",
+          "description": "What this variable is.",
           "type": [
             "string",
             "null"

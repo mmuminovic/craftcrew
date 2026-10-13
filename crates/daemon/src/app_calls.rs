@@ -5,14 +5,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use orkestar_core::db::now_ms;
-use orkestar_core::paths::Dir;
-use orkestar_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_event, insert_task, set_task_state};
-use orkestar_core::time::utc_stamp;
-use orkestar_craft::catalog::entry;
-use orkestar_craft::control::{ControlClient, ControlError, base64_decode, png_size};
-use orkestar_proto::ipc::{AppState, ChannelState, Push};
-use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, TaskKind, TaskState};
+use craftcrew_core::db::now_ms;
+use craftcrew_core::paths::Dir;
+use craftcrew_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_event, insert_task, set_task_state};
+use craftcrew_core::time::utc_stamp;
+use craftcrew_craft::catalog::entry;
+use craftcrew_craft::control::{ControlClient, ControlError, base64_decode, png_size};
+use craftcrew_proto::ipc::{AppState, ChannelState, Push};
+use craftcrew_proto::{AgentEvent, CraftApp, PermissionMode, TaskKind, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -29,19 +29,21 @@ fn client(d: &Daemon, app: CraftApp, fresh: bool) -> Result<Arc<Mutex<ControlCli
         }
     }
     let cfg = crate::methods::manage_config(d)?;
-    let status = orkestar_craft::status_of(&cfg.scan, app);
+    let status = craftcrew_craft::status_of(&cfg.scan, app);
     let name = app.display_name();
     match status.state {
-        AppState::NotInstalled => return Err(format!("{name} nije instaliran")),
-        AppState::NotRunning => return Err(format!("{name} ne radi; pokreni ga sa `ork apps start {app}`")),
+        AppState::NotInstalled => return Err(format!("{name} is not installed")),
+        AppState::NotRunning => return Err(format!("{name} is not running; start it with `craftcrew apps start {app}`")),
         AppState::RunningWithoutChannel => {
-            return Err(format!("{name} radi bez kontrolnog kanala; `ork apps restart {app}` ga pokreće sa kanalom"));
+            return Err(format!("{name} is running without the control channel; `craftcrew apps restart {app}` starts it with the channel"));
         }
         AppState::RunningWithChannel => {}
     }
     match status.channel {
-        ChannelState::TokenMissing => return Err(format!("{name} traži token, a Orkestar ga nema ({:?})", cfg.scan.token_file(app))),
-        ChannelState::TokenRejected => return Err(format!("{name} odbija Orkestrov token")),
+        ChannelState::TokenMissing => {
+            return Err(format!("{name} requires a token, and CraftCrew does not have it ({:?})", cfg.scan.token_file(app)));
+        }
+        ChannelState::TokenRejected => return Err(format!("{name} rejects CraftCrew's token")),
         ChannelState::Responds | ChannelState::NoAnswer => {}
     }
     let port = status.control_port.unwrap_or_else(|| cfg.scan.port(app));
@@ -107,7 +109,7 @@ fn begin(d: &Daemon, app: CraftApp, method: &str, params: &Value, task_id: Optio
     let name = format!("{app}:{method}");
     let (task_id, own) = match task_id {
         Some(id) => {
-            d.db.with(|c| get_task(c, &id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+            d.db.with(|c| get_task(c, &id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
             (id, false)
         }
         None => {
@@ -119,7 +121,7 @@ fn begin(d: &Daemon, app: CraftApp, method: &str, params: &Value, task_id: Optio
                 apps: vec![app],
                 agent: None,
                 permission: PermissionMode::Standard,
-                permission_source: Some("ork app".into()),
+                permission_source: Some("craftcrew app".into()),
                 prompt,
                 workdir: None,
                 parent_task_id: None,
@@ -148,7 +150,7 @@ fn event(d: &Daemon, rec: &Recorded, event: AgentEvent) {
 pub(crate) fn record_event(d: &Daemon, task_id: &str, event: AgentEvent) {
     let kind = serde_json::to_value(&event).ok().and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
     if let Err(e) = d.db.with(|c| insert_event(c, task_id, &kind, &event)) {
-        log::warn!("događaj za zadatak {task_id}: {e}");
+        log::warn!("event for task {task_id}: {e}");
     }
     d.server.push(&Push::Event { task_id: task_id.to_owned(), event });
 }
@@ -172,7 +174,7 @@ fn end(d: &Daemon, rec: &Recorded, outcome: &Result<Value, String>) {
             usage: None,
         };
         if let Err(e) = d.db.with(|c| finish_task(c, &rec.task_id, &done)) {
-            log::warn!("zadatak {}: {e}", rec.task_id);
+            log::warn!("task {}: {e}", rec.task_id);
         }
     }
 }
@@ -216,8 +218,8 @@ pub fn inspect(d: &Daemon, app: CraftApp, task_id: Option<String>) -> Result<Val
     recorded(d, app, "ui.inspect", &json!({}), task_id, || text(with_client(d, app, |c| c.call_read("ui.inspect", json!({})))?))
 }
 
-/// `app.screenshot`: a PNG of the app's window in `~/Orkestar/snimci/<app>-<time>.png`, or at
-/// `out`. The app writes into `~/Orkestar` (inside its write root); a file for `out` is moved
+/// `app.screenshot`: a PNG of the app's window in `~/CraftCrew/screenshots/<app>-<time>.png`, or at
+/// `out`. The app writes into `~/CraftCrew` (inside its write root); a file for `out` is moved
 /// there afterwards. If the app refuses the path (another write root in the config), the PNG is
 /// asked for as base64 instead.
 ///
@@ -279,11 +281,11 @@ pub(crate) fn shoot(d: &Daemon, app: CraftApp, target: &Path, focus: bool) -> Re
     // Still the empty reservation: the app answered with the PNG itself.
     if std::fs::metadata(target).map_or(true, |m| m.len() == 0) {
         let data = ["base64", "pngBase64", "dataBase64"].iter().find_map(|k| reply.get(*k).and_then(Value::as_str));
-        let bytes = data.and_then(base64_decode).ok_or_else(|| format!("{} nije napravio snimak: {reply}", app.display_name()))?;
+        let bytes = data.and_then(base64_decode).ok_or_else(|| format!("{} did not take a screenshot: {reply}", app.display_name()))?;
         std::fs::write(target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     }
     let png = std::fs::read(target).map_err(|e| format!("{}: {e}", target.display()))?;
-    let (width, height) = png_size(&png).ok_or_else(|| format!("{} nije PNG", target.display()))?;
+    let (width, height) = png_size(&png).ok_or_else(|| format!("{} is not a PNG", target.display()))?;
     Ok(json!({"path": target, "width": width, "height": height, "bytes": png.len()}))
 }
 
@@ -307,7 +309,7 @@ fn reserve(dir: &Path, stem: &str) -> Result<PathBuf, String> {
             Err(e) => return Err(format!("{}: {e}", path.display())),
         }
     }
-    Err(format!("{}: nema slobodnog imena za snimak {stem}", dir.display()))
+    Err(format!("{}: no free name for screenshot {stem}", dir.display()))
 }
 
 #[cfg(test)]
@@ -321,6 +323,6 @@ mod tests {
         assert_eq!(reserve(tmp.path(), "a").unwrap(), tmp.path().join("a-2.png"));
         std::fs::write(tmp.path().join("a-3.png"), "x").unwrap();
         assert_eq!(reserve(tmp.path(), "a").unwrap(), tmp.path().join("a-4.png"));
-        assert!(reserve(&tmp.path().join("nema"), "a").is_err());
+        assert!(reserve(&tmp.path().join("missing"), "a").is_err());
     }
 }

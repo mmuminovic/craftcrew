@@ -1,6 +1,6 @@
 [2026-10-12T10:00:01] OpenAI Codex v0.162.1 (research preview)
 --------
-workdir: /Users/x/Orkestar/zadaci/abc123
+workdir: /Users/x/CraftCrew/tasks/abc123
 model: gpt-5.5-codex
 --------
 ERROR: You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Oct 14th, 2026 3:05 PM.

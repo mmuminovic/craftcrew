@@ -1,4 +1,4 @@
-//! `DangerBadge`: the red „SKIP PERMISSIONS“ pill, wherever an agent works in dangerous mode (the
+//! `DangerBadge`: the red "SKIP PERMISSIONS" pill, wherever an agent works in dangerous mode (the
 //! top bar with how many, each card, each task). Always the same look, always with what it means
 //! on hover.
 
@@ -9,7 +9,7 @@ use crate::theme::TOKENS;
 
 pub const SKIP: &str = "SKIP PERMISSIONS";
 
-/// The text of the badge: „SKIP PERMISSIONS“, or „SKIP PERMISSIONS · 2“ with a count.
+/// The text of the badge: "SKIP PERMISSIONS", or "SKIP PERMISSIONS · 2" with a count.
 pub fn text(count: Option<usize>) -> String {
     count.map_or_else(|| SKIP.to_owned(), |n| format!("{SKIP} · {n}"))
 }

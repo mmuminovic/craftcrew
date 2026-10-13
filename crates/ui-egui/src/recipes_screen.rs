@@ -1,15 +1,15 @@
-//! The Recipes screen (the sketch's „Recepti“): the built-in recipes and the user's, each with
+//! The Recipes screen (the sketch's "Recipes"): the built-in recipes and the user's, each with
 //! what it needs; for the chosen one its variables, a mode for the whole recipe and one per step
-//! („Dangerously skip permissions“ included), „Probaj bez pokretanja“ (the dry run) and
-//! „Pokreni“; and an editor for the user's recipes (`~/.orkestar/recipes/`) that shows the
+//! ("Dangerously skip permissions" included), "Dry run" and
+//! "Run"; and an editor for the user's recipes (`~/.craftcrew/recipes/`) that shows the
 //! daemon's errors with line and column. Everything goes through the daemon: `recipes.list`,
 //! `recipes.preview`, `recipes.run`, `recipes.validate`, `recipes.save`.
 
 use std::collections::BTreeMap;
 
+use craftcrew_proto::PermissionMode;
+use craftcrew_proto::ipc::{RecipeCheck, RecipeEntry, RecipePreview, RecipeRunSummary};
 use egui::{Align, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
-use orkestar_proto::PermissionMode;
-use orkestar_proto::ipc::{RecipeCheck, RecipeEntry, RecipePreview, RecipeRunSummary};
 use serde_json::{Value, json};
 
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
@@ -160,9 +160,9 @@ pub fn step_mode(state: &UiState, e: &RecipeEntry, id: &str) -> PermissionMode {
 
 /// The `recipes.run` / `recipes.preview` params, or why not.
 pub fn request(state: &UiState) -> Result<Value, String> {
-    let e = state.recipes.entry().ok_or("Izaberi recept.")?;
+    let e = state.recipes.entry().ok_or("Pick a recipe.")?;
     if let Some(first) = e.errors.first() {
-        return Err(format!("Recept nije ispravan: {first}"));
+        return Err(format!("The recipe is not valid: {first}"));
     }
     let mut vars = serde_json::Map::new();
     for v in &e.vars {
@@ -170,13 +170,13 @@ pub fn request(state: &UiState) -> Result<Value, String> {
             Some(value) => {
                 vars.insert(v.name.clone(), json!(value));
             }
-            None if v.default.is_none() => return Err(format!("Popuni promenljivu „{}“.", v.name)),
+            None if v.default.is_none() => return Err(format!("Fill in the variable \"{}\".", v.name)),
             None => {}
         }
     }
     // Every step's mode as shown, so what is seen is what runs.
     let modes: serde_json::Map<String, Value> = e.steps.iter().map(|s| (s.id.clone(), json!(step_mode(state, e, &s.id)))).collect();
-    let path = if e.builtin { format!("ugrađen: {}.toml", e.key) } else { e.origin.clone() };
+    let path = if e.builtin { format!("built-in: {}.toml", e.key) } else { e.origin.clone() };
     Ok(json!({"source": e.source, "path": path, "vars": vars, "step_permissions": modes}))
 }
 
@@ -203,20 +203,20 @@ fn run(state: &mut UiState, actions: &mut Vec<Action>) {
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Recepti").heading().strong());
+        ui.label(RichText::new("Recipes").heading().strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("Novi recept").on_hover_text("Tvoj recept u ~/.orkestar/recipes/").clicked() {
-                state.recipes.editor = Some(Editor { key: "moj-recept".into(), source: NEW_RECIPE.into(), ..Editor::default() });
+            if ui.button("New recipe").on_hover_text("Your recipe in ~/.craftcrew/recipes/").clicked() {
+                state.recipes.editor = Some(Editor { key: "my-recipe".into(), source: NEW_RECIPE.into(), ..Editor::default() });
             }
-            if ui.small_button("Osveži").clicked() {
+            if ui.small_button("Refresh").clicked() {
                 state.recipes.dirty = true;
             }
-            ui.label(RichText::new("Kombinacije kroz više aplikacija, korak po korak").size(12.0).color(t.muted));
+            ui.label(RichText::new("Combinations across several apps, step by step").size(12.0).color(t.muted));
         });
     });
     ui.add_space(10.0);
     let Some(list) = state.recipes.list.clone() else {
-        ui.label(RichText::new("Učitavam recepte…").color(t.muted));
+        ui.label(RichText::new("Loading recipes…").color(t.muted));
         return;
     };
     if state.recipes.run.is_some() {
@@ -239,7 +239,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         });
     }
     if state.recipes.confirming {
-        match crate::prompt_bar::ask_dangerous(ui.ctx(), "orkestar-recipe-dangerous", &mut state.recipes.dont_ask, "Pokreni bez pitanja") {
+        match crate::prompt_bar::ask_dangerous(ui.ctx(), "craftcrew-recipe-dangerous", &mut state.recipes.dont_ask, "Run without asking") {
             Some(true) => {
                 if state.recipes.dont_ask {
                     state.defaults.confirm_dangerous = false;
@@ -280,7 +280,7 @@ fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry], act
     ui.set_width(LIST_WIDTH);
     ui.spacing_mut().item_spacing.y = 6.0;
     if list.is_empty() {
-        ui.label(RichText::new("Nema recepata.").color(t.muted));
+        ui.label(RichText::new("No recipes.").color(t.muted));
     }
     let chosen = state.recipes.entry().map(|e| e.key.clone());
     for e in list {
@@ -290,17 +290,16 @@ fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry], act
             let n = e.apps.len();
             let mut sub = match n {
                 0 => String::new(),
-                1 => "1 aplikacija · ".to_owned(),
-                2..=4 => format!("{n} aplikacije · "),
-                _ => format!("{n} aplikacija · "),
+                1 => "1 app · ".to_owned(),
+                _ => format!("{n} apps · "),
             };
-            sub.push_str(if e.builtin { "ugrađen" } else { "moj" });
+            sub.push_str(if e.builtin { "built-in" } else { "yours" });
             ui.label(RichText::new(sub).size(11.5).color(t.muted));
             if !e.errors.is_empty() {
-                ui.label(RichText::new("neispravan").size(11.5).color(t.danger));
+                ui.label(RichText::new("not valid").size(11.5).color(t.danger));
             } else if !e.missing.is_empty() {
                 let names: Vec<&str> = e.missing.iter().map(|a| a.display_name()).collect();
-                ui.label(RichText::new(format!("treba instalirati: {}", names.join(", "))).size(11.5).color(t.warn));
+                ui.label(RichText::new(format!("not installed: {}", names.join(", "))).size(11.5).color(t.warn));
             }
         });
         if response.clicked() {
@@ -317,15 +316,15 @@ fn run_list(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let Some(runs) = state.recipes.runs.clone().filter(|r| !r.is_empty()) else { return };
     ui.add_space(8.0);
-    caption(ui, "Pokretanja");
+    caption(ui, "Runs");
     let watched = state.recipes.run.as_ref().map(|v| v.id().to_owned());
     for r in runs.iter().take(8) {
         let on = watched.as_deref() == Some(r.id.as_str());
-        let response = row(ui, on, &format!("run-{}", r.id), &format!("Pokretanje {}", r.id), |ui| {
+        let response = row(ui, on, &format!("run-{}", r.id), &format!("Run {}", r.id), |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&r.name).size(12.5));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(r.state.label_sr()).size(11.5).color(crate::recipe_run::run_color(r.state)));
+                    ui.label(RichText::new(r.state.label()).size(11.5).color(crate::recipe_run::run_color(r.state)));
                 });
             });
             ui.label(RichText::new(&r.id).font(FontId::monospace(10.5)).color(t.muted));
@@ -355,12 +354,12 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(&e.name).size(16.0).strong());
-            ui.label(RichText::new(if e.builtin { "ugrađen" } else { "moj" }).size(11.5).color(t.muted)).on_hover_text(&e.origin);
+            ui.label(RichText::new(if e.builtin { "built-in" } else { "yours" }).size(11.5).color(t.muted)).on_hover_text(&e.origin);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let (label, hint) = if e.builtin {
-                    ("Napravi svoju kopiju", "Kopija u ~/.orkestar/recipes/ sa istim imenom zamenjuje ugrađeni recept.")
+                    ("Make your own copy", "A copy in ~/.craftcrew/recipes/ with the same name replaces the built-in recipe.")
                 } else {
-                    ("Uredi", "Izmeni ovaj recept.")
+                    ("Edit", "Change this recipe.")
                 };
                 if ui.button(label).on_hover_text(hint).clicked() {
                     state.recipes.editor = Some(Editor { key: e.key.clone(), source: e.source.clone(), ..Editor::default() });
@@ -376,7 +375,7 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             for app in &e.apps {
                 let missing = e.missing.contains(app);
                 let (text, color) =
-                    if missing { (format!("{} · treba instalirati", app.display_name()), t.warn) } else { (app.display_name().to_owned(), t.text) };
+                    if missing { (format!("{} · not installed", app.display_name()), t.warn) } else { (app.display_name().to_owned(), t.text) };
                 Frame::NONE
                     .stroke(Stroke::new(1.0, if missing { t.warn.gamma_multiply(0.6) } else { t.line }))
                     .corner_radius(CornerRadius::same(255))
@@ -396,7 +395,7 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     ui.add_space(8.0);
     if !e.vars.is_empty() {
         card(ui, |ui| {
-            caption(ui, "Promenljive");
+            caption(ui, "Variables");
             egui::Grid::new("recipe-vars").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 for v in &e.vars {
                     let required = v.default.is_none();
@@ -415,22 +414,22 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     }
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            caption(ui, "Dozvole");
+            caption(ui, "Permissions");
             ui.add_space(8.0);
-            ui.label("Ceo recept:");
+            ui.label("Whole recipe:");
             let mut whole = whole_mode(state, &e);
             if permission_select(ui, "recipe-whole", &mut whole).changed() {
                 state.recipes.whole = Some(whole);
             }
         });
         egui::Grid::new("recipe-steps").num_columns(5).striped(true).spacing([14.0, 6.0]).show(ui, |ui| {
-            for title in ["Korak", "Vrsta", "Aplikacije", "Posle", "Režim"] {
+            for title in ["Step", "Kind", "Apps", "After", "Mode"] {
                 ui.label(RichText::new(title).size(12.0).color(t.muted));
             }
             ui.end_row();
             for s in &e.steps {
                 ui.label(RichText::new(&s.id).font(FontId::monospace(12.5)));
-                ui.label(kind_sr(&s.kind));
+                ui.label(kind_label(&s.kind));
                 ui.label(if s.apps.is_empty() { "—".to_owned() } else { s.apps.join(", ") });
                 ui.label(if s.needs.is_empty() { "—".to_owned() } else { s.needs.join(", ") });
                 let mut mode = step_mode(state, &e, &s.id);
@@ -448,8 +447,8 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             let busy = state.recipes.busy;
             let online = state.connection.shows_content();
             if ui
-                .add_enabled(!busy && online, egui::Button::new("Probaj bez pokretanja"))
-                .on_hover_text("Prikaže korake, aplikacije, promptove i režime; ništa ne pokreće.")
+                .add_enabled(!busy && online, egui::Button::new("Dry run"))
+                .on_hover_text("Shows the steps, apps, prompts and modes; runs nothing.")
                 .clicked()
             {
                 match request(state) {
@@ -461,7 +460,7 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     Err(e) => state.recipes.error = Some(e),
                 }
             }
-            let start = egui::Button::new(RichText::new(if busy { "Šaljem…" } else { "Pokreni" }).strong().color(t.on_accent))
+            let start = egui::Button::new(RichText::new(if busy { "Sending…" } else { "Run" }).strong().color(t.on_accent))
                 .fill(if dangerous { t.danger } else { t.accent })
                 .corner_radius(CornerRadius::same(7));
             if ui.add_enabled(!busy && online, start).clicked() {
@@ -473,13 +472,13 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         }
         if let Some(run) = &state.recipes.started {
             let color = match run.state {
-                orkestar_proto::TaskState::Done => t.ok,
-                orkestar_proto::TaskState::Failed | orkestar_proto::TaskState::Cancelled => t.danger,
+                craftcrew_proto::TaskState::Done => t.ok,
+                craftcrew_proto::TaskState::Failed | craftcrew_proto::TaskState::Cancelled => t.danger,
                 _ => t.muted,
             };
             ui.horizontal(|ui| {
-                ui.label(format!("Pokrenut „{}“ ({}):", run.name, run.id));
-                ui.label(RichText::new(run.state.label_sr()).color(color));
+                ui.label(format!("Started \"{}\" ({}):", run.name, run.id));
+                ui.label(RichText::new(run.state.label()).color(color));
             });
             if let Some(err) = &run.error {
                 ui.label(RichText::new(err).size(12.0).color(t.danger));
@@ -492,19 +491,19 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     }
 }
 
-fn kind_sr(kind: &str) -> &'static str {
+fn kind_label(kind: &str) -> &'static str {
     match kind {
         "agent" => "agent",
-        "app" => "komanda",
-        "transfer" => "prenos",
-        "summary" => "rezime",
+        "app" => "command",
+        "transfer" => "transfer",
+        "summary" => "summary",
         _ => "?",
     }
 }
 
 fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
     let t = TOKENS;
-    caption(ui, "Probno pokretanje (ništa se ne pokreće)");
+    caption(ui, "Dry run (nothing runs)");
     let p = match preview {
         Ok(p) => p,
         Err(e) => {
@@ -516,13 +515,13 @@ fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
         ui.label(RichText::new(w).size(12.0).color(t.warn));
     }
     for (n, s) in p.steps.iter().enumerate() {
-        let after = if s.needs.is_empty() { String::new() } else { format!(" (posle: {})", s.needs.join(", ")) };
-        ui.label(RichText::new(format!("{}. {} · {}{after}", n + 1, s.id, kind_sr(&s.kind))).strong());
+        let after = if s.needs.is_empty() { String::new() } else { format!(" (after: {})", s.needs.join(", ")) };
+        ui.label(RichText::new(format!("{}. {} · {}{after}", n + 1, s.id, kind_label(&s.kind))).strong());
         if let Some(why) = &s.skipped {
-            ui.label(RichText::new(format!("preskače se: {why}")).size(12.0).color(t.warn));
+            ui.label(RichText::new(format!("skipped: {why}")).size(12.0).color(t.warn));
         }
         if let Some(e) = &s.error {
-            ui.label(RichText::new(format!("ne može: {e}")).size(12.0).color(t.danger));
+            ui.label(RichText::new(format!("cannot: {e}")).size(12.0).color(t.danger));
         }
         for i in &s.instances {
             let apps: Vec<&str> = i.apps.iter().map(|a| a.display_name()).collect();
@@ -530,7 +529,7 @@ fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
             let agent = i.agent.map(|a| format!(" · {}", crate::state::agent_name(a))).unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(format!("{each}{}{agent}", if apps.is_empty() { "—".to_owned() } else { apps.join(", ") })).size(12.0));
-                let mode = RichText::new(format!("{} ({})", i.permission.label_sr(), i.permission_source)).size(12.0);
+                let mode = RichText::new(format!("{} ({})", i.permission.label(), i.permission_source)).size(12.0);
                 ui.label(if i.permission.is_dangerous() { mode.color(t.danger).strong() } else { mode.color(t.muted) });
             });
             ui.label(RichText::new(&i.text).font(FontId::monospace(11.5)).color(t.muted));
@@ -540,14 +539,14 @@ fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
 
 /// A starting point for a new recipe.
 pub const NEW_RECIPE: &str = r#"#:schema ./schema.json
-name = "Moj recept"
-description = "Šta recept radi."
+name = "My recipe"
+description = "What the recipe does."
 
 [vars.prompt]
-description = "Šta agent treba da uradi"
+description = "What the agent should do"
 
 [[steps]]
-id = "posao"
+id = "job"
 kind = "agent"
 apps = ["vectorcraft"]
 prompt = "{{vars.prompt}}"
@@ -559,10 +558,10 @@ fn editor(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let mut close = false;
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Moj recept").size(16.0).strong());
-            ui.label("fajl:");
+            ui.label(RichText::new("My recipe").size(16.0).strong());
+            ui.label("file:");
             ui.add(egui::TextEdit::singleline(&mut ed.key).desired_width(180.0).font(FontId::monospace(12.5)));
-            ui.label(RichText::new(".toml u ~/.orkestar/recipes/").size(12.0).color(t.muted));
+            ui.label(RichText::new(".toml in ~/.craftcrew/recipes/").size(12.0).color(t.muted));
         });
         let edited = ui.add(
             egui::TextEdit::multiline(&mut ed.source)
@@ -577,18 +576,18 @@ fn editor(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         }
         ui.horizontal(|ui| {
             let online = state.connection.shows_content();
-            if ui.add_enabled(!ed.busy && online, egui::Button::new("Proveri")).clicked() {
+            if ui.add_enabled(!ed.busy && online, egui::Button::new("Check")).clicked() {
                 ed.busy = true;
                 ed.error = None;
                 actions.push(Action::Recipes(RecipeCall::Validate(ed.source.clone())));
             }
-            let save = egui::Button::new(RichText::new("Sačuvaj").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
-            if ui.add_enabled(!ed.busy && online, save).on_hover_text("Daemon ga prvo proveri; sa greškama se ne čuva.").clicked() {
+            let save = egui::Button::new(RichText::new("Save").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
+            if ui.add_enabled(!ed.busy && online, save).on_hover_text("The daemon checks it first; it is not saved with errors.").clicked() {
                 ed.busy = true;
                 ed.error = None;
                 actions.push(Action::Recipes(RecipeCall::Save { key: ed.key.clone(), source: ed.source.clone() }));
             }
-            if ui.button("Zatvori").clicked() {
+            if ui.button("Close").clicked() {
                 close = true;
             }
         });
@@ -598,8 +597,8 @@ fn editor(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         if let Some(check) = &ed.check {
             if check.errors.is_empty() {
                 let text = match &check.saved {
-                    Some(path) => format!("Sačuvano: {path}"),
-                    None => "Recept je ispravan.".to_owned(),
+                    Some(path) => format!("Saved: {path}"),
+                    None => "The recipe is valid.".to_owned(),
                 };
                 ui.label(RichText::new(text).size(12.0).color(t.ok));
             }

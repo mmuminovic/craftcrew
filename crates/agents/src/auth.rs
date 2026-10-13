@@ -1,4 +1,4 @@
-//! Is each agent CLI signed in through the subscription? (docs/ARHITEKTURA.md › Tvrda pravila,
+//! Is each agent CLI signed in through the subscription? (docs/ARCHITECTURE.md › hard rules,
 //! rule 2)
 //!
 //! - Claude Code: `claude auth status --json` must say `loggedIn: true` and
@@ -18,17 +18,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use orkestar_proto::AgentKind;
-use orkestar_proto::ipc::{AgentLogin, AgentStatus};
+use craftcrew_proto::AgentKind;
+use craftcrew_proto::ipc::{AgentLogin, AgentStatus};
 use serde_json::Value;
 
 use crate::spawn::{SpawnOptions, spawn_agent_process};
 
 pub const CLAUDE_NOT_SUBSCRIPTION: &str =
-    "Claude Code nije prijavljen preko pretplate. Pokreni `claude auth login` i izaberi Claude.ai nalog (Pro/Max).";
-pub const CODEX_API_KEY: &str = "Codex koristi API ključ. Pokreni `codex logout` pa `codex login` i izaberi ChatGPT.";
-pub const CODEX_NOT_LOGGED_IN: &str =
-    "Codex nije prijavljen preko ChatGPT naloga (prijava API ključem se ne računa). Pokreni `codex logout` pa `codex login` i izaberi ChatGPT.";
+    "Claude Code is not signed in through a subscription. Run `claude auth login` and choose a Claude.ai account (Pro/Max).";
+pub const CODEX_API_KEY: &str = "Codex uses an API key. Run `codex logout`, then `codex login`, and choose ChatGPT.";
+pub const CODEX_NOT_LOGGED_IN: &str = "Codex is not signed in with a ChatGPT account (signing in with an API key does not count). Run `codex logout`, then `codex login`, and choose ChatGPT.";
 
 /// How long a passed [`assert_subscription`] is trusted.
 pub const ASSERT_TTL: Duration = Duration::from_secs(5 * 60);
@@ -93,7 +92,7 @@ fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Result<Answer, 
             Ok(None) => {
                 let _ = process.signal_group(rustix::process::Signal::KILL);
                 let _ = process.child.wait();
-                return Err(format!("`{shown}` nije odgovorio za {} s", QUESTION_TIMEOUT.as_secs()));
+                return Err(format!("`{shown}` did not answer within {} s", QUESTION_TIMEOUT.as_secs()));
             }
             Err(e) => return Err(format!("`{shown}`: {e}")),
         }
@@ -178,7 +177,7 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
         AgentStatus { agent, path: None, version: None, login: AgentLogin::Unknown, auth_method: None, subscription_type: None, problem: None };
     let Some(bin) = bin else {
         status.problem = Some(format!(
-            "{} (`{}`) nije pronađen ni na PATH-u ni u uobičajenim folderima. Instaliraj ga i prijavi se preko pretplate.",
+            "{} (`{}`) was not found on PATH or in the usual folders. Install it and sign in through your subscription.",
             display_name(agent),
             bin_name(agent)
         ));
@@ -193,7 +192,7 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
     let answer = match ask(bin, question, extra_env) {
         Ok(answer) => answer,
         Err(e) => {
-            status.problem = Some(format!("{}: provera prijave nije uspela: {e}", display_name(agent)));
+            status.problem = Some(format!("{}: the sign-in check failed: {e}", display_name(agent)));
             return status;
         }
     };
@@ -219,7 +218,7 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
                 AgentKind::Claude => CLAUDE_NOT_SUBSCRIPTION,
                 AgentKind::Codex => CODEX_NOT_LOGGED_IN,
             };
-            Some(format!("Neočekivan odgovor na `{} {}`: „{said}“. {what_to_do}", bin_name(agent), question.join(" ")))
+            Some(format!("Unexpected answer to `{} {}`: \"{said}\". {what_to_do}", bin_name(agent), question.join(" ")))
         }
     };
     status
@@ -258,7 +257,7 @@ impl AuthCache {
             if let Some(entry) = passed.get_mut(slot) {
                 *entry = None;
             }
-            Err(status.problem.unwrap_or_else(|| format!("{} nije prijavljen preko pretplate", display_name(agent))))
+            Err(status.problem.unwrap_or_else(|| format!("{} is not signed in through a subscription", display_name(agent))))
         }
     }
 }
@@ -279,7 +278,7 @@ mod tests {
     fn versions() {
         assert_eq!(parse_version("2.1.296 (Claude Code)\n").as_deref(), Some("2.1.296"));
         assert_eq!(parse_version("codex-cli 0.162.1\n").as_deref(), Some("0.162.1"));
-        assert_eq!(parse_version("nema verzije"), None);
+        assert_eq!(parse_version("no version"), None);
     }
 
     #[test]

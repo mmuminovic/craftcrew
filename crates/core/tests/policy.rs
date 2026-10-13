@@ -1,12 +1,12 @@
 //! The permission policy for the apps, as a table: every call in all four modes.
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use orkestar_core::config::{AppConfig, Config};
-use orkestar_core::policy::{AppCall, Classification, Decision, Policy, effective_mode};
-use orkestar_craft::capabilities::classify;
-use orkestar_proto::{CraftApp, PermissionMode};
+use craftcrew_core::config::{AppConfig, Config};
+use craftcrew_core::policy::{AppCall, Classification, Decision, Policy, effective_mode};
+use craftcrew_craft::capabilities::classify;
+use craftcrew_proto::{CraftApp, PermissionMode};
 use serde_json::{Value, json};
 
 use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
@@ -23,14 +23,14 @@ struct Lab {
     outside: std::path::PathBuf,
 }
 
-/// `~/Orkestar` and a folder outside it, each with an existing file.
+/// `~/CraftCrew` and a folder outside it, each with an existing file.
 fn lab() -> Lab {
     let tmp = tempfile::tempdir().unwrap();
-    let workspace = tmp.path().join("Orkestar");
+    let workspace = tmp.path().join("CraftCrew");
     let outside = tmp.path().join("Desktop");
     for dir in [&workspace, &outside] {
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(dir.join("postoji.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("exists.svg"), "<svg/>").unwrap();
     }
     Lab { _tmp: tmp, workspace, outside }
 }
@@ -65,7 +65,7 @@ fn check(lab: &Lab, app: CraftApp, (method, params, known): Call, expect: Expect
     let class: Option<Classification> = known.then(|| classify(app, id).into());
     for (mode, expected) in PermissionMode::ALL.iter().zip(expect) {
         let d = policy.decide(*mode, app, &call, class.as_ref());
-        assert_eq!(letter(&d), expected, "{what}: {app} {method} {params} u režimu {mode}: {d:?}");
+        assert_eq!(letter(&d), expected, "{what}: {app} {method} {params} in mode {mode}: {d:?}");
     }
 }
 
@@ -81,81 +81,81 @@ fn the_table() {
 
     let rows: Vec<(CraftApp, Call, Expect, &str)> = vec![
         // Reading
-        (VectorCraft, method("ui.inspect", json!({})), READ, "stanje interfejsa"),
-        (VectorCraft, method("engine.commands", json!({})), READ, "spisak komandi"),
-        (DesignCraft, method("ui.screenshot", json!({"focus": false})), READ, "snimak bez putanje"),
-        (VectorCraft, command("layers.list", json!({})), READ, "komanda za čitanje"),
-        (PhotoCraft, method("ui.screenshot", json!({})), READ, "PhotoCraft snimak bez path-a nije rizičan"),
+        (VectorCraft, method("ui.inspect", json!({})), READ, "UI state"),
+        (VectorCraft, method("engine.commands", json!({})), READ, "command list"),
+        (DesignCraft, method("ui.screenshot", json!({"focus": false})), READ, "screenshot without a path"),
+        (VectorCraft, command("layers.list", json!({})), READ, "read command"),
+        (PhotoCraft, method("ui.screenshot", json!({})), READ, "PhotoCraft screenshot without a path is not risky"),
         // Changes
-        (VectorCraft, command("shape.rect", json!({"x": 0, "y": 0, "w": 10, "h": 10})), CHANGE, "izmena dokumenta"),
-        (VectorCraft, method("ui.click", json!({"x": 10, "y": 20})), CHANGE, "klik"),
-        (VectorCraft, command("layer.delete", json!({})), CHANGE, "brisanje sloja se poništava"),
-        (VectorCraft, command("file.open", json!({"path": out("postoji.svg")})), CHANGE, "otvaranje čita fajl"),
-        (LightCraft, command("photo.deletePermanently", json!({})), CHANGE, "briše samo iz kataloga"),
+        (VectorCraft, command("shape.rect", json!({"x": 0, "y": 0, "w": 10, "h": 10})), CHANGE, "document change"),
+        (VectorCraft, method("ui.click", json!({"x": 10, "y": 20})), CHANGE, "click"),
+        (VectorCraft, command("layer.delete", json!({})), CHANGE, "deleting a layer can be undone"),
+        (VectorCraft, command("file.open", json!({"path": out("exists.svg")})), CHANGE, "opening reads a file"),
+        (LightCraft, command("photo.deletePermanently", json!({})), CHANGE, "deletes only from the catalog"),
         // Unknown command: refused only in read; elsewhere by its name
-        (VectorCraft, unknown("experimental.frobnicate"), UNKNOWN, "nepoznata komanda"),
-        (VectorCraft, unknown("app.quit"), RISKY, "nepoznata, ali po imenu gasi aplikaciju"),
+        (VectorCraft, unknown("experimental.frobnicate"), UNKNOWN, "unknown command"),
+        (VectorCraft, unknown("app.quit"), RISKY, "unknown, but by its name quits the app"),
         // Risky: quitting
-        (PhotoCraft, method("app.quit", json!({})), RISKY, "gašenje"),
-        (FilmCraft, command("app.quit", json!({})), RISKY, "gašenje (komanda)"),
+        (PhotoCraft, method("app.quit", json!({})), RISKY, "quitting"),
+        (FilmCraft, command("app.quit", json!({})), RISKY, "quitting (command)"),
         // Risky: closing without saving
-        (DesignCraft, command("file.close", json!({})), RISKY, "zatvaranje bez čuvanja"),
-        (EffectCraft, command("file.newProject", json!({})), RISKY, "novi projekat odbacuje izmene"),
-        (VectorCraft, method("ui.dialog.set", json!({"field": "discard", "value": true})), RISKY, "dijalog: odbaci izmene"),
-        (VectorCraft, method("ui.dialog.set", json!({"field": "name", "value": "x"})), CHANGE, "dijalog: drugo polje"),
+        (DesignCraft, command("file.close", json!({})), RISKY, "closing without saving"),
+        (EffectCraft, command("file.newProject", json!({})), RISKY, "a new project drops changes"),
+        (VectorCraft, method("ui.dialog.set", json!({"field": "discard", "value": true})), RISKY, "dialog: discard changes"),
+        (VectorCraft, method("ui.dialog.set", json!({"field": "name", "value": "x"})), CHANGE, "dialog: another field"),
         (LightCraft, method("ui.clickWidget", json!({"id": "button:quitAnyway"})), RISKY, "Quit Anyway"),
         (LightCraft, method("ui.clickWidget", json!({"id": "button:quitCancel"})), CHANGE, "Cancel"),
-        (FilmCraft, command("file.closeProject", json!({"force": true})), RISKY, "zatvaranje uz force"),
-        (FilmCraft, command("file.closeProject", json!({})), CHANGE, "bez force pita korisnika"),
-        (VectorCraft, command("file.revert", json!({"confirmed": true})), RISKY, "revert uz confirmed"),
-        (VectorCraft, command("file.revert", json!({})), CHANGE, "revert pita"),
-        // Risky: writing over an existing file outside ~/Orkestar
-        (DesignCraft, command("file.saveAs", json!({"path": out("postoji.svg")})), RISKY, "preko postojećeg van radnog prostora"),
-        (DesignCraft, command("file.saveAs", json!({"path": out("novi.svg")})), CHANGE, "nov fajl van radnog prostora"),
-        (DesignCraft, command("file.saveAs", json!({"path": ws("postoji.svg")})), CHANGE, "preko fajla u ~/Orkestar"),
+        (FilmCraft, command("file.closeProject", json!({"force": true})), RISKY, "closing with force"),
+        (FilmCraft, command("file.closeProject", json!({})), CHANGE, "without force it asks the user"),
+        (VectorCraft, command("file.revert", json!({"confirmed": true})), RISKY, "revert with confirmed"),
+        (VectorCraft, command("file.revert", json!({})), CHANGE, "revert asks"),
+        // Risky: writing over an existing file outside ~/CraftCrew
+        (DesignCraft, command("file.saveAs", json!({"path": out("exists.svg")})), RISKY, "over an existing file outside the workspace"),
+        (DesignCraft, command("file.saveAs", json!({"path": out("new.svg")})), CHANGE, "a new file outside the workspace"),
+        (DesignCraft, command("file.saveAs", json!({"path": ws("exists.svg")})), CHANGE, "over a file in ~/CraftCrew"),
         (
             DesignCraft,
-            command("file.saveAs", json!({"path": format!("{}/../Desktop/postoji.svg", lab.workspace.display())})),
+            command("file.saveAs", json!({"path": format!("{}/../Desktop/exists.svg", lab.workspace.display())})),
             RISKY,
-            "`..` izlazi iz radnog prostora",
+            "`..` leaves the workspace",
         ),
-        (DesignCraft, command("file.save", json!({})), RISKY, "čuvanje bez putanje: ne zna se gde"),
-        (DesignCraft, command("file.saveAs", json!({"path": "relativno.svg"})), RISKY, "relativna putanja se ne može proveriti"),
-        (VectorCraft, command("document.export", json!({"path": out("postoji.svg"), "format": "svg"})), RISKY, "izvoz preko postojećeg"),
-        (VectorCraft, command("document.export", json!({"path": ws("izvoz.png"), "format": "png"})), CHANGE, "izvoz u ~/Orkestar"),
-        (PhotoCraft, method("app.save", json!({"path": out("postoji.svg")})), RISKY, "app.save sa path"),
-        (PhotoCraft, method("ui.screenshot", json!({"path": out("postoji.svg")})), RISKY, "snimak preko postojećeg"),
-        (PhotoCraft, method("ui.screenshot", json!({"path": ws("snimak.png")})), READ, "snimak u ~/Orkestar"),
-        (VectorCraft, method("ui.screenshot", json!({"path": out("postoji.svg")})), RISKY, "i snimak za čitanje piše fajl"),
-        (VectorCraft, command("shape.rect", json!({"out": out("postoji.svg")})), RISKY, "izlazni parametar bilo koje komande"),
-        (LightCraft, method("app.export", json!({"dir": lab.outside.display().to_string()})), CHANGE, "izvoz u folder, conflict=unique"),
+        (DesignCraft, command("file.save", json!({})), RISKY, "saving without a path: where is unknown"),
+        (DesignCraft, command("file.saveAs", json!({"path": "relative.svg"})), RISKY, "a relative path cannot be checked"),
+        (VectorCraft, command("document.export", json!({"path": out("exists.svg"), "format": "svg"})), RISKY, "export over an existing file"),
+        (VectorCraft, command("document.export", json!({"path": ws("export.png"), "format": "png"})), CHANGE, "export into ~/CraftCrew"),
+        (PhotoCraft, method("app.save", json!({"path": out("exists.svg")})), RISKY, "app.save with path"),
+        (PhotoCraft, method("ui.screenshot", json!({"path": out("exists.svg")})), RISKY, "screenshot over an existing file"),
+        (PhotoCraft, method("ui.screenshot", json!({"path": ws("shot.png")})), READ, "screenshot into ~/CraftCrew"),
+        (VectorCraft, method("ui.screenshot", json!({"path": out("exists.svg")})), RISKY, "even a read screenshot writes a file"),
+        (VectorCraft, command("shape.rect", json!({"out": out("exists.svg")})), RISKY, "an output parameter of any command"),
+        (LightCraft, method("app.export", json!({"dir": lab.outside.display().to_string()})), CHANGE, "export into a folder, conflict=unique"),
         (
             LightCraft,
             method("app.export", json!({"dir": lab.outside.display().to_string(), "conflict": "overwrite"})),
             RISKY,
-            "izvoz u folder, conflict=overwrite",
+            "export into a folder, conflict=overwrite",
         ),
         // Risky: deleting files
-        (VectorCraft, command("library.delete", json!({})), RISKY, "brisanje biblioteke"),
-        (FilmCraft, command("media.makeOffline", json!({"deleteFiles": true})), RISKY, "briše medije"),
-        (FilmCraft, command("media.makeOffline", json!({})), CHANGE, "samo offline"),
-        (LightCraft, command("library.import", json!({"mode": "move"})), RISKY, "uvoz premeštanjem"),
-        (LightCraft, command("library.import", json!({"mode": "copy"})), CHANGE, "uvoz kopiranjem"),
+        (VectorCraft, command("library.delete", json!({})), RISKY, "deleting the library"),
+        (FilmCraft, command("media.makeOffline", json!({"deleteFiles": true})), RISKY, "deletes media"),
+        (FilmCraft, command("media.makeOffline", json!({})), CHANGE, "offline only"),
+        (LightCraft, command("library.import", json!({"mode": "move"})), RISKY, "import by moving"),
+        (LightCraft, command("library.import", json!({"mode": "copy"})), CHANGE, "import by copying"),
         // Risky: plug-ins and code
-        (VectorCraft, command("plugin.install", json!({"path": ws("p.wasm")})), RISKY, "instalacija plug-in-a"),
-        (EffectCraft, command("script.run", json!({})), RISKY, "skripta"),
+        (VectorCraft, command("plugin.install", json!({"path": ws("p.wasm")})), RISKY, "installing a plug-in"),
+        (EffectCraft, command("script.run", json!({})), RISKY, "script"),
         // A batch is as strict as its strictest step
         (
             VectorCraft,
             command("command.batch", json!({"commands": [{"command": "shape.rect"}, {"command": "file.close"}]})),
             RISKY,
-            "batch sa file.close",
+            "batch with file.close",
         ),
         (
             VectorCraft,
             command("command.batch", json!({"commands": [{"command": "shape.rect"}, {"command": "layers.list"}]})),
             CHANGE,
-            "batch samo izmena",
+            "batch, changes only",
         ),
     ];
     for (app, call, expect, what) in rows {
@@ -164,17 +164,20 @@ fn the_table() {
 }
 
 #[test]
-fn reasons_say_what_and_why_in_serbian() {
+fn reasons_say_what_and_why() {
     let lab = lab();
     let policy = Policy::new(&lab.workspace);
-    let path = lab.outside.join("postoji.svg").display().to_string();
+    let path = lab.outside.join("exists.svg").display().to_string();
     let params = json!({"command": "file.saveAs", "params": {"path": path}});
     let call = AppCall::new("engine.execute", &params);
     let class: Classification = classify(DesignCraft, "file.saveAs").into();
     let Decision::NeedsApproval { reason, .. } = policy.decide(PermissionMode::Standard, DesignCraft, &call, Some(&class)) else { panic!() };
-    assert_eq!(reason, format!("DesignCraft: `file.saveAs` piše preko postojećeg fajla ({path} već postoji van {})", lab.workspace.display()));
+    assert_eq!(
+        reason,
+        format!("DesignCraft: `file.saveAs` writes over an existing file ({path} already exists outside {})", lab.workspace.display())
+    );
     let Decision::Deny { reason } = policy.decide(PermissionMode::Auto, DesignCraft, &call, Some(&class)) else { panic!() };
-    assert!(reason.ends_with("u režimu Automatski rizične radnje se odbijaju bez pitanja"), "{reason}");
+    assert!(reason.ends_with("in Auto mode risky actions are denied without asking"), "{reason}");
 
     let params = json!({});
     let quit = AppCall::new("app.quit", &params);
@@ -182,24 +185,24 @@ fn reasons_say_what_and_why_in_serbian() {
     assert_eq!(
         policy.decide(PermissionMode::Standard, PhotoCraft, &quit, Some(&class)),
         Decision::NeedsApproval {
-            reason: "PhotoCraft: `app.quit` gasi aplikaciju (ne pita; nesačuvani dokumenti se gube)".into(),
-            risk: Some(orkestar_proto::Risk::Quit)
+            reason: format!("PhotoCraft: `app.quit` quits the app ({})", class.note.clone().unwrap()),
+            risk: Some(craftcrew_proto::Risk::Quit)
         }
     );
     let Decision::Deny { reason } = policy.decide(PermissionMode::Read, PhotoCraft, &quit, Some(&class)) else { panic!() };
-    assert_eq!(reason, "PhotoCraft: `app.quit` je rizično, a režim Samo čitanje dozvoljava samo čitanje");
+    assert_eq!(reason, "PhotoCraft: `app.quit` is a risky command, and the Read only mode allows only reading");
 
-    let params = json!({"command": "nova.komanda"});
+    let params = json!({"command": "new.command"});
     let unknown = AppCall::new("engine.execute", &params);
     let Decision::Deny { reason } = policy.decide(PermissionMode::Read, VectorCraft, &unknown, None) else { panic!() };
-    assert!(reason.contains("`nova.komanda` nije u spisku komandi ove verzije"), "{reason}");
+    assert!(reason.contains("the command `new.command` is not in this version's command list"), "{reason}");
 }
 
 #[test]
 fn a_symlink_out_of_the_workspace_is_outside() {
     let lab = lab();
-    std::os::unix::fs::symlink(&lab.outside, lab.workspace.join("prečica")).unwrap();
-    let params = json!({"command": "file.saveAs", "params": {"path": lab.workspace.join("prečica/postoji.svg")}});
+    std::os::unix::fs::symlink(&lab.outside, lab.workspace.join("shortcut")).unwrap();
+    let params = json!({"command": "file.saveAs", "params": {"path": lab.workspace.join("shortcut/exists.svg")}});
     let call = AppCall::new("engine.execute", &params);
     let class: Classification = classify(DesignCraft, "file.saveAs").into();
     assert!(matches!(Policy::new(&lab.workspace).decide(PermissionMode::Standard, DesignCraft, &call, Some(&class)), Decision::NeedsApproval { .. }));

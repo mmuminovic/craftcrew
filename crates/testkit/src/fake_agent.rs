@@ -103,7 +103,7 @@ pub fn reply(call: &Call) -> Reply {
     match call.agent.as_str() {
         "claude" => claude(call, &args),
         "codex" => codex(call, &args),
-        other => Reply::err(format!("fake-agent: ne znam ko je „{other}“ (pozovi me kao claude ili codex, ili postavi FAKE_AGENT_AS)\n"), 2),
+        other => Reply::err(format!("fake-agent: I do not know who \"{other}\" is (call me as claude or codex, or set FAKE_AGENT_AS)\n"), 2),
     }
 }
 
@@ -151,7 +151,7 @@ fn codex(call: &Call, args: &[&str]) -> Reply {
 }
 
 fn unknown(call: &Call) -> Reply {
-    Reply::err(format!("fake-agent ({}): nepoznata komanda: {}\n", call.agent, call.args.join(" ")), 2)
+    Reply::err(format!("fake-agent ({}): unknown command: {}\n", call.agent, call.args.join(" ")), 2)
 }
 
 /// The state for `agent` in a `FAKE_AUTH_FILE`: its own `agent=<state>` line, else a bare
@@ -176,7 +176,7 @@ pub fn main() -> ExitCode {
         None => Auth::Subscription,
         Some(Some(auth)) => auth,
         Some(None) => {
-            eprintln!("fake-agent: FAKE_AUTH mora biti subscription, api ili none");
+            eprintln!("fake-agent: FAKE_AUTH must be subscription, api or none");
             return ExitCode::from(2);
         }
     };
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(none.code, 1);
         assert!(none.stdout.contains(r#""loggedIn": false"#));
         assert_eq!(call("claude", &["--version"], Auth::None).stdout, "2.1.0 (Claude Code)\n");
-        assert_eq!(call("claude", &["-p", "zdravo"], Auth::Subscription).code, 2);
+        assert_eq!(call("claude", &["-p", "hello"], Auth::Subscription).code, 2);
     }
 
     #[test]

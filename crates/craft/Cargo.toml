@@ -1,16 +1,16 @@
 [package]
-name = "orkestar-craft"
+name = "craftcrew-craft"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar's side of the official ArtCraft apps: discovery, launching, control channel, releases and installation"
+description = "CraftCrew's side of the official ArtCraft apps: discovery, launching, control channel, releases and installation"
 
 [lints]
 workspace = true
 
 [dependencies]
-orkestar-proto = { workspace = true }
+craftcrew-proto = { workspace = true }
 plist = { workspace = true }
 rustix = { workspace = true }
 serde_json = { workspace = true }
@@ -18,5 +18,5 @@ thiserror = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
-orkestar-testkit = { workspace = true }
+craftcrew-testkit = { workspace = true }
 tempfile = { workspace = true }

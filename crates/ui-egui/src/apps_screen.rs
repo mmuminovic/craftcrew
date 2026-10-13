@@ -2,9 +2,9 @@
 //! its version and path, its state, the task working in it (agent, mode, the last lines of its
 //! stream), a thumbnail of its last screenshot, and the buttons its state allows.
 
+use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState};
+use craftcrew_proto::{AgentKind, CraftApp, InstallAction, PermissionMode};
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Shape, Stroke, Vec2};
-use orkestar_proto::ipc::{AppState, AppStatus, ChannelState};
-use orkestar_proto::{AgentKind, CraftApp, InstallAction, PermissionMode};
 
 use crate::shell::Action;
 use crate::state::{AppOp, Dialog, StreamLine, UiState, agent_name};
@@ -47,20 +47,20 @@ pub fn state_pill(a: &AppStatus) -> (String, Color32) {
     let port = a.control_port.map(|p| format!(" · :{p}")).unwrap_or_default();
     match a.state {
         AppState::RunningWithChannel => match a.channel {
-            ChannelState::TokenMissing => (format!("Kanal bez tokena{port}"), t.warn),
-            ChannelState::TokenRejected => (format!("Token odbijen{port}"), t.danger),
-            _ => (format!("Radi sa kanalom{port}"), t.ok),
+            ChannelState::TokenMissing => (format!("Channel without token{port}"), t.warn),
+            ChannelState::TokenRejected => (format!("Token rejected{port}"), t.danger),
+            _ => (format!("Running with channel{port}"), t.ok),
         },
-        AppState::RunningWithoutChannel => ("Otvorena bez kanala".into(), t.warn),
-        AppState::NotRunning => ("Ne radi".into(), t.muted),
-        AppState::NotInstalled => ("Nije instalirana".into(), t.muted),
+        AppState::RunningWithoutChannel => ("Open without channel".into(), t.warn),
+        AppState::NotRunning => ("Not running".into(), t.muted),
+        AppState::NotInstalled => ("Not installed".into(), t.muted),
     }
 }
 
-/// „0.9.0 · /Applications“: the version and the folder the app is in.
+/// "0.9.0 · /Applications": the version and the folder the app is in.
 fn where_line(a: &AppStatus) -> String {
     if !a.installed {
-        return a.control_port.map_or_else(|| "nije instalirana".into(), |p| format!("nije instalirana · port :{p}"));
+        return a.control_port.map_or_else(|| "not installed".into(), |p| format!("not installed · port :{p}"));
     }
     let folder = a.path.as_deref().map(|p| std::path::Path::new(p).parent().map_or_else(|| p.to_owned(), |d| d.display().to_string()));
     [a.version.clone(), folder].into_iter().flatten().collect::<Vec<_>>().join(" · ")
@@ -72,10 +72,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
     let connected = all.iter().filter(|a| a.state == AppState::RunningWithChannel).count();
     let missing = all.iter().filter(|a| !a.installed).count();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Aplikacije").heading().strong());
+        ui.label(RichText::new("Apps").heading().strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
-                RichText::new(format!("povezane: {connected} · nisu instalirane: {missing} · zvanične verzije iz /Applications"))
+                RichText::new(format!("connected: {connected} · not installed: {missing} · official versions from /Applications"))
                     .size(12.0)
                     .color(t.muted),
             );
@@ -135,7 +135,7 @@ fn card(
             preview(ui, state, thumbs, a.app);
             task(ui, state, a.app);
         } else {
-            ui.label(RichText::new(format!("Zvanično izdanje: DMG i {}-cli iz istog izdanja.", a.app.as_str())).size(12.0).color(t.muted));
+            ui.label(RichText::new(format!("Official release: the DMG and {}-cli from the same release.", a.app.as_str())).size(12.0).color(t.muted));
         }
         outcome(ui, state, a.app);
         buttons(ui, state, a, actions);
@@ -198,11 +198,11 @@ fn preview(ui: &mut egui::Ui, state: &UiState, thumbs: &mut Thumbnails, app: Cra
             ui.interact(rect, ui.id().with(("shot", app.as_str())), Sense::hover()).on_hover_text(path);
         }
         (Some(path), None) => {
-            let text = if thumbs.failed(&path) { "Snimak nije pročitan" } else { "Učitavam snimak…" };
+            let text = if thumbs.failed(&path) { "Could not read the screenshot" } else { "Loading screenshot…" };
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), t.muted);
         }
         (None, _) => {
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Još nema snimka", FontId::proportional(12.0), t.muted);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "No screenshot yet", FontId::proportional(12.0), t.muted);
         }
     }
 }
@@ -221,7 +221,7 @@ pub fn cover_uv(size: Vec2, area: Vec2) -> egui::Rect {
 fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
     let t = TOKENS;
     let Some(task) = state.running_task(app) else {
-        ui.label(RichText::new("Nijedan zadatak ne radi u ovoj aplikaciji.").size(12.0).color(t.muted));
+        ui.label(RichText::new("No task is running in this app.").size(12.0).color(t.muted));
         return;
     };
     ui.horizontal(|ui| {
@@ -239,10 +239,10 @@ fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
         if dangerous {
             crate::danger_badge::danger_badge(ui, None);
         } else {
-            ui.label(RichText::new(task.permission.label_sr()).size(11.5).color(t.muted));
+            ui.label(RichText::new(task.permission.label()).size(11.5).color(t.muted));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(task.state.label_sr()).size(11.5).color(t.muted));
+            ui.label(RichText::new(task.state.label()).size(11.5).color(t.muted));
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
             ui.painter().circle_filled(rect.center(), 3.5, t.ok);
         });
@@ -252,7 +252,7 @@ fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 2.0;
         if lines.is_empty() {
-            ui.label(RichText::new("Čekam prve korake agenta…").size(11.5).color(t.muted));
+            ui.label(RichText::new("Waiting for the agent's first steps…").size(11.5).color(t.muted));
         }
         let own = format!("→ {} ", app.as_str());
         for line in lines {
@@ -274,7 +274,7 @@ fn outcome(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
     } else if let Some((ok, text)) = state.app_results.get(&app) {
         ui.add(egui::Label::new(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger })).wrap());
         for warning in state.app_warnings.get(&app).into_iter().flatten() {
-            ui.add(egui::Label::new(RichText::new(format!("Upozorenje: {warning}")).size(12.0).color(t.warn)).wrap());
+            ui.add(egui::Label::new(RichText::new(format!("Warning: {warning}")).size(12.0).color(t.warn)).wrap());
         }
     }
 }
@@ -294,23 +294,23 @@ fn buttons(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &mut 
     let name = a.app.display_name();
     ui.horizontal_wrapped(|ui| match a.state {
         AppState::NotInstalled => {
-            let text = state.latest(a.app).map_or_else(|| "Instaliraj".to_owned(), |v| format!("Instaliraj {v}"));
-            if clicked(ui, &text, true, "Preuzima zvanično izdanje i proverava SHA256; instalira tek kad potvrdiš.") {
+            let text = state.latest(a.app).map_or_else(|| "Install".to_owned(), |v| format!("Install {v}"));
+            if clicked(ui, &text, true, "Downloads the official release and checks its SHA256; installs only after you confirm.") {
                 actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::Install)));
             }
         }
         AppState::NotRunning => {
-            if clicked(ui, "Pokreni", true, &format!("Otvara {name} iz /Applications sa Orkestrovim kanalom.")) {
+            if clicked(ui, "Start", true, &format!("Opens {name} from /Applications with CraftCrew's channel.")) {
                 actions.push(Action::App(a.app, AppOp::Start));
             }
         }
         AppState::RunningWithoutChannel => {
-            if clicked(ui, "Ponovo pokreni sa kanalom", true, &format!("Zatvara {name} i otvara ga sa kanalom; prvo pita.")) {
+            if clicked(ui, "Restart with channel", true, &format!("Closes {name} and opens it with the channel; asks first.")) {
                 state.dialog = Some(Dialog::Restart(a.app));
             }
         }
         AppState::RunningWithChannel => {
-            if clicked(ui, "Zaustavi", false, &format!("Zatvara {name} kao Quit; nesačuvane izmene aplikacija sama pita.")) {
+            if clicked(ui, "Stop", false, &format!("Closes {name} like Quit; the app itself asks about unsaved changes.")) {
                 actions.push(Action::App(a.app, AppOp::Stop));
             }
         }
@@ -322,7 +322,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
     let t = TOKENS;
     let Some(dialog) = state.dialog.clone() else { return };
     let mut close = false;
-    let modal = egui::Modal::new(egui::Id::new("orkestar-dialog"))
+    let modal = egui::Modal::new(egui::Id::new("craftcrew-dialog"))
         .frame(Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(18)));
     let response = modal.show(ctx, |ui| {
         ui.set_max_width(460.0);
@@ -330,52 +330,52 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
         match &dialog {
             Dialog::StopAll => {
                 let active: Vec<_> = state.tasks.iter().filter(|t| !t.state.is_terminal()).cloned().collect();
-                ui.label(RichText::new(format!("Zaustaviti sve zadatke ({})?", active.len())).heading().strong());
-                ui.label("Svaki agent dobija Ctrl+C, pa SIGTERM ako ne stane; zadaci koji čekaju se otkazuju. Izmene koje su već napravili ostaju.");
+                ui.label(RichText::new(format!("Stop all tasks ({})?", active.len())).heading().strong());
+                ui.label("Each agent gets Ctrl+C, then SIGTERM if it does not stop; waiting tasks are cancelled. Changes they already made stay.");
                 for task in active.iter().take(8) {
                     ui.horizontal(|ui| {
                         let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
                         let title: String = task.title.lines().next().unwrap_or_default().chars().take(48).collect();
-                        ui.label(RichText::new(format!("{title} · {} · {}", apps.join(" + "), task.state.label_sr())).size(12.0));
+                        ui.label(RichText::new(format!("{title} · {} · {}", apps.join(" + "), task.state.label())).size(12.0));
                         if task.permission.is_dangerous() {
                             crate::danger_badge::danger_badge(ui, None);
                         }
                     });
                 }
                 if active.len() > 8 {
-                    ui.label(RichText::new(format!("… i još {}", active.len() - 8)).size(12.0).color(t.muted));
+                    ui.label(RichText::new(format!("… and {} more", active.len() - 8)).size(12.0).color(t.muted));
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let stop = egui::Button::new(RichText::new(format!("Zaustavi sve ({})", active.len())).strong().color(t.on_accent))
+                    let stop = egui::Button::new(RichText::new(format!("Stop all ({})", active.len())).strong().color(t.on_accent))
                         .fill(t.danger)
                         .corner_radius(CornerRadius::same(7));
                     if ui.add(stop).clicked() {
                         actions.push(Action::StopAll);
                         close = true;
                     }
-                    if ui.add(button("Otkaži", false)).clicked() {
+                    if ui.add(button("Cancel", false)).clicked() {
                         close = true;
                     }
                 });
             }
             Dialog::Restart(app) => {
                 let name = app.display_name();
-                ui.label(RichText::new(format!("Ponovo pokrenuti {name} sa kanalom?")).heading().strong());
+                ui.label(RichText::new(format!("Restart {name} with the channel?")).heading().strong());
                 ui.label(format!(
-                    "{name} je otvoren bez Orkestrovog kanala (iz Dock-a ili Finder-a). Orkestar ga zatvara kao da si izabrao Quit, \
-                     pa ga otvara sa kanalom."
+                    "{name} is open without CraftCrew's channel (from the Dock or Finder). CraftCrew closes it as if you chose Quit, \
+                     then opens it with the channel."
                 ));
                 ui.label(
-                    RichText::new("Ako imaš nesačuvane izmene, aplikacija će te pitati da ih sačuvaš; ništa se ne gubi bez pitanja.").color(t.warn),
+                    RichText::new("If you have unsaved changes, the app will ask you to save them; nothing is lost without asking.").color(t.warn),
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.add(button("Ponovo pokreni", true)).clicked() {
+                    if ui.add(button("Restart", true)).clicked() {
                         actions.push(Action::App(*app, AppOp::Restart));
                         close = true;
                     }
-                    if ui.add(button("Otkaži", false)).clicked() {
+                    if ui.add(button("Cancel", false)).clicked() {
                         close = true;
                     }
                 });
@@ -385,7 +385,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                 ui.label(RichText::new(crate::updates_screen::title(plan)).heading().strong());
                 // Downloaded and checked already: nothing is changed before the answer.
                 if !plan.files.is_empty() {
-                    ui.label(RichText::new("Preuzeto i provereno (SHA256 iz SHA256SUMS.txt):").color(t.muted));
+                    ui.label(RichText::new("Downloaded and checked (SHA256 from SHA256SUMS.txt):").color(t.muted));
                     for f in &plan.files {
                         ui.label(
                             RichText::new(format!(
@@ -400,7 +400,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                         .on_hover_text(format!("{}\nSHA256 {}", f.path, f.sha256));
                     }
                 }
-                ui.label(RichText::new("Koraci:").color(t.muted));
+                ui.label(RichText::new("Steps:").color(t.muted));
                 for (i, step) in plan.steps.iter().enumerate() {
                     ui.label(format!("{}. {step}", i + 1));
                 }
@@ -408,7 +408,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                 if running && plan.action != InstallAction::InstallCli {
                     ui.label(
                         RichText::new(format!(
-                            "{} je otvoren: Orkestar ga zatvara regularno (pitaće te za nesačuvane izmene), pa ga posle ponovo pokreće.",
+                            "{} is open: CraftCrew closes it normally (it will ask you about unsaved changes), then starts it again.",
                             plan.app.display_name()
                         ))
                         .color(t.warn),
@@ -426,7 +426,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                         ));
                         close = true;
                     }
-                    if ui.add(button("Otkaži", false)).clicked() {
+                    if ui.add(button("Cancel", false)).clicked() {
                         close = true;
                     }
                 });

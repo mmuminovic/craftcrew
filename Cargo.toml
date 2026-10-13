@@ -9,16 +9,16 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 # internal
-orkestar-proto = { path = "crates/proto" }
-orkestar-craft = { path = "crates/craft" }
-orkestar-agents = { path = "crates/agents" }
-orkestar-core = { path = "crates/core" }
-orkestar-ipc = { path = "crates/ipc" }
-orkestar-mcp = { path = "crates/mcp" }
-orkestar-daemon = { path = "crates/daemon" }
-orkestar-testkit = { path = "crates/testkit" }
-orkestar-ui-egui = { path = "crates/ui-egui" }
-orkestar-recipes = { path = "crates/recipes" }
+craftcrew-proto = { path = "crates/proto" }
+craftcrew-craft = { path = "crates/craft" }
+craftcrew-agents = { path = "crates/agents" }
+craftcrew-core = { path = "crates/core" }
+craftcrew-ipc = { path = "crates/ipc" }
+craftcrew-mcp = { path = "crates/mcp" }
+craftcrew-daemon = { path = "crates/daemon" }
+craftcrew-testkit = { path = "crates/testkit" }
+craftcrew-ui-egui = { path = "crates/ui-egui" }
+craftcrew-recipes = { path = "crates/recipes" }
 
 # foundation
 serde = { version = "1", features = ["derive"] }
@@ -27,10 +27,10 @@ thiserror = "2"
 log = "0.4"
 env_logger = "0.11"
 clap = { version = "4.6", features = ["derive"] }
-# Colors that turn themselves off when the output is not a terminal (`ork run`).
+# Colors that turn themselves off when the output is not a terminal (`craftcrew run`).
 anstream = "1"
 anstyle = "1"
-# Ctrl+C in `ork run` cancels the batch.
+# Ctrl+C in `craftcrew run` cancels the batch.
 ctrlc = "3"
 toml = "1.1"
 toml_edit = "0.25"
@@ -69,7 +69,7 @@ unsafe_code = "deny"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
-# Orkestar never crashes: shipped code returns `Result`/`Option` instead of panicking (see
+# CraftCrew never crashes: shipped code returns `Result`/`Option` instead of panicking (see
 # AGENTS.md › Pravila). Tests may unwrap (clippy.toml).
 unwrap_used = "deny"
 expect_used = "deny"

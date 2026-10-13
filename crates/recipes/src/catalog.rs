@@ -1,15 +1,15 @@
-//! The recipes `ork recipe` knows: the built-in ones (`recipes/*.toml`, in the binary with
-//! `include_str!`) and the user's (`~/.orkestar/recipes/*.toml`). A user's recipe with the same
+//! The recipes `craftcrew recipe` knows: the built-in ones (`recipes/*.toml`, in the binary with
+//! `include_str!`) and the user's (`~/.craftcrew/recipes/*.toml`). A user's recipe with the same
 //! file name or the same `name` as a built-in one replaces it.
 
 use std::path::{Path, PathBuf};
 
 /// The built-in recipes: `(file name, TOML)`. The ready-made recipes add themselves here.
 pub const BUILTIN: &[(&str, &str)] = &[
-    ("isti-prompt-svuda.toml", include_str!("../../../recipes/isti-prompt-svuda.toml")),
-    ("raw-do-pdf.toml", include_str!("../../../recipes/raw-do-pdf.toml")),
-    ("logo-svuda.toml", include_str!("../../../recipes/logo-svuda.toml")),
-    ("bolji-od-dva.toml", include_str!("../../../recipes/bolji-od-dva.toml")),
+    ("same-prompt-everywhere.toml", include_str!("../../../recipes/same-prompt-everywhere.toml")),
+    ("raw-to-pdf.toml", include_str!("../../../recipes/raw-to-pdf.toml")),
+    ("logo-everywhere.toml", include_str!("../../../recipes/logo-everywhere.toml")),
+    ("better-of-two.toml", include_str!("../../../recipes/better-of-two.toml")),
 ];
 
 /// Where a recipe comes from.
@@ -22,10 +22,10 @@ pub enum Origin {
 }
 
 impl Origin {
-    /// For people: `ugrađen` or the path.
+    /// For people: `built-in` or the path.
     pub fn describe(&self) -> String {
         match self {
-            Origin::Builtin(_) => "ugrađen".to_owned(),
+            Origin::Builtin(_) => "built-in".to_owned(),
             Origin::File(path) => path.display().to_string(),
         }
     }
@@ -34,7 +34,7 @@ impl Origin {
 /// One recipe of the catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// The file name without `.toml`: what `ork recipe run <ime>` takes.
+    /// The file name without `.toml`: what `craftcrew recipe run <name>` takes.
     pub key: String,
     /// Its `name` (the key when it cannot be read).
     pub name: String,
@@ -103,8 +103,8 @@ pub fn find(entries: &[Entry], query: &str) -> Result<Entry, String> {
     let q = query.trim().trim_end_matches(".toml");
     entries.iter().find(|e| e.key.eq_ignore_ascii_case(q) || e.name.eq_ignore_ascii_case(q)).cloned().ok_or_else(|| {
         let known: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
-        let known = if known.is_empty() { "nijedan".to_owned() } else { known.join(", ") };
-        format!("nema recepta „{query}“ (postoje: {known}); može i putanja do .toml fajla")
+        let known = if known.is_empty() { "none".to_owned() } else { known.join(", ") };
+        format!("no recipe \"{query}\" (there are: {known}); a path to a .toml file works too")
     })
 }
 
@@ -112,32 +112,32 @@ pub fn find(entries: &[Entry], query: &str) -> Result<Entry, String> {
 mod tests {
     use super::*;
 
-    const SIMPLE: &str = "name = \"Logo u svim formatima\"\ndescription = \"Izvoz.\"\nsteps = []\n";
+    const SIMPLE: &str = "name = \"Logo in every format\"\ndescription = \"Export.\"\nsteps = []\n";
 
     #[test]
     fn user_recipes_replace_built_in_ones() {
         let tmp = tempfile::tempdir().unwrap();
-        let builtin = [("logo-formati.toml", SIMPLE), ("isti-prompt.toml", "name = \"Isti prompt\"\nsteps = []\n")];
-        let (all, problems) = catalog(&builtin, &tmp.path().join("nema"));
+        let builtin = [("logo-formats.toml", SIMPLE), ("same-prompt.toml", "name = \"Same prompt\"\nsteps = []\n")];
+        let (all, problems) = catalog(&builtin, &tmp.path().join("missing"));
         assert!(problems.is_empty());
         assert_eq!(
             all.iter().map(|e| (e.key.as_str(), e.origin.describe())).collect::<Vec<_>>(),
-            [("isti-prompt", "ugrađen".to_owned()), ("logo-formati", "ugrađen".to_owned())]
+            [("logo-formats", "built-in".to_owned()), ("same-prompt", "built-in".to_owned())]
         );
         // The same file name, or the same `name`, replaces; a new one is added; a broken one is
         // listed by its file name.
-        std::fs::write(tmp.path().join("logo-formati.toml"), "name = \"Moj logo\"\nsteps = []\n").unwrap();
-        std::fs::write(tmp.path().join("drugi.toml"), "name = \"Isti prompt\"\nsteps = []\n").unwrap();
-        std::fs::write(tmp.path().join("pokvaren.toml"), "name = [\n").unwrap();
-        std::fs::write(tmp.path().join("beleska.txt"), "x").unwrap();
+        std::fs::write(tmp.path().join("logo-formats.toml"), "name = \"My logo\"\nsteps = []\n").unwrap();
+        std::fs::write(tmp.path().join("other.toml"), "name = \"Same prompt\"\nsteps = []\n").unwrap();
+        std::fs::write(tmp.path().join("broken.toml"), "name = [\n").unwrap();
+        std::fs::write(tmp.path().join("note.txt"), "x").unwrap();
         let (all, _) = catalog(&builtin, tmp.path());
         let keys: Vec<(&str, &str, bool)> = all.iter().map(|e| (e.key.as_str(), e.name.as_str(), matches!(e.origin, Origin::File(_)))).collect();
-        assert_eq!(keys, [("drugi", "Isti prompt", true), ("logo-formati", "Moj logo", true), ("pokvaren", "pokvaren", true)]);
+        assert_eq!(keys, [("broken", "broken", true), ("logo-formats", "My logo", true), ("other", "Same prompt", true)]);
 
-        assert_eq!(find(&all, "Moj logo").unwrap().key, "logo-formati");
-        assert_eq!(find(&all, "DRUGI").unwrap().name, "Isti prompt");
-        assert!(find(&all, "nema").unwrap_err().contains("postoje: drugi, logo-formati, pokvaren"));
-        let file = tmp.path().join("pokvaren.toml");
+        assert_eq!(find(&all, "My logo").unwrap().key, "logo-formats");
+        assert_eq!(find(&all, "OTHER").unwrap().name, "Same prompt");
+        assert!(find(&all, "missing").unwrap_err().contains("there are: broken, logo-formats, other"));
+        let file = tmp.path().join("broken.toml");
         assert_eq!(find(&[], file.to_str().unwrap()).unwrap().origin, Origin::File(file));
     }
 }

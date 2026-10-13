@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 
 use crate::catalog::entry;
 
@@ -20,7 +20,7 @@ pub struct Installed {
     pub version: Option<String>,
     /// `CFBundleIdentifier`.
     pub bundle_id: Option<String>,
-    /// What is wrong with the bundle, in Serbian.
+    /// What is wrong with the bundle, for people.
     pub problem: Option<String>,
 }
 
@@ -41,7 +41,7 @@ pub fn find(app: CraftApp, dirs: &[PathBuf], path: Option<&Path>) -> Found {
         return if path.is_dir() {
             Found::Installed(read_bundle(app, path))
         } else {
-            Found::Missing { problem: Some(format!("apps.{app}.path pokazuje na {}, a tamo nema paketa", path.display())) }
+            Found::Missing { problem: Some(format!("apps.{app}.path points to {}, but there is no bundle there", path.display())) }
         };
     }
     let bundle = entry(app).bundle;
@@ -59,11 +59,11 @@ pub fn read_bundle(app: CraftApp, bundle: &Path) -> Installed {
     let info = match plist::Value::from_file(&plist_path) {
         Ok(plist::Value::Dictionary(d)) => Some(d),
         Ok(_) => {
-            problems.push(format!("{} nije rečnik", plist_path.display()));
+            problems.push(format!("{} is not a dictionary", plist_path.display()));
             None
         }
         Err(e) => {
-            problems.push(format!("ne mogu da pročitam {}: {e}", plist_path.display()));
+            problems.push(format!("cannot read {}: {e}", plist_path.display()));
             None
         }
     };
@@ -72,23 +72,23 @@ pub fn read_bundle(app: CraftApp, bundle: &Path) -> Installed {
     let bundle_id = get("CFBundleIdentifier");
     let executable_name = get("CFBundleExecutable").unwrap_or_else(|| expected.executable.to_owned());
     if info.is_some() && version.is_none() {
-        problems.push("Info.plist nema CFBundleShortVersionString".to_owned());
+        problems.push("Info.plist has no CFBundleShortVersionString".to_owned());
     }
     if let Some(id) = &bundle_id
         && id != expected.bundle_id
     {
-        problems.push(format!("bundle id je {id}, a očekuje se {}", expected.bundle_id));
+        problems.push(format!("the bundle id is {id}, but {} is expected", expected.bundle_id));
     }
     let executable = bundle.join("Contents").join("MacOS").join(&executable_name);
     match std::fs::metadata(&executable) {
         Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => {}
-        Ok(_) => problems.push(format!("{} nije izvršni fajl", executable.display())),
-        Err(_) => problems.push(format!("nema izvršnog fajla {}", executable.display())),
+        Ok(_) => problems.push(format!("{} is not an executable file", executable.display())),
+        Err(_) => problems.push(format!("no executable file {}", executable.display())),
     }
     Installed { app, bundle: bundle.to_owned(), executable, version, bundle_id, problem: (!problems.is_empty()).then(|| problems.join("; ")) }
 }
 
-/// The `<app>-cli` Orkestar installed: `<bin_dir>/<app>/<version>/<app>-cli`, the one
+/// The `<app>-cli` CraftCrew installed: `<bin_dir>/<app>/<version>/<app>-cli`, the one
 /// `<bin_dir>/<app>/current` points to, else the newest.
 pub fn installed_cli(app: CraftApp, bin_dir: &Path) -> Option<(String, PathBuf)> {
     let cli = entry(app).cli;
@@ -159,7 +159,7 @@ mod tests {
         let (version, path) = installed_cli(CraftApp::VectorCraft, tmp.path()).unwrap();
         assert_eq!(version, "0.10.0");
         assert!(path.ends_with("vectorcraft/0.10.0/vectorcraft-cli"));
-        // `current` wins (`ork install-cli`, `ork rollback`).
+        // `current` wins (`craftcrew install-cli`, `craftcrew rollback`).
         std::os::unix::fs::symlink("0.9.0", tmp.path().join("vectorcraft/current")).unwrap();
         let (version, path) = installed_cli(CraftApp::VectorCraft, tmp.path()).unwrap();
         assert_eq!(version, "0.9.0");
@@ -174,7 +174,7 @@ mod tests {
         let i = read_bundle(CraftApp::LightCraft, &bundle);
         assert_eq!(i.version, None);
         let problem = i.problem.unwrap();
-        assert!(problem.contains("ne mogu da pročitam") && problem.contains("nema izvršnog fajla"), "{problem}");
+        assert!(problem.contains("cannot read") && problem.contains("no executable file"), "{problem}");
 
         std::fs::write(
             bundle.join("Contents/Info.plist"),
@@ -188,14 +188,17 @@ mod tests {
         let i = read_bundle(CraftApp::LightCraft, &bundle);
         assert_eq!(i.version.as_deref(), Some("1.0"));
         let problem = i.problem.unwrap();
-        assert!(problem.contains("bundle id je com.example.other, a očekuje se ai.storyteller.lightcraft"), "{problem}");
-        assert!(problem.contains("nije izvršni fajl"), "{problem}");
+        assert!(problem.contains("the bundle id is com.example.other, but ai.storyteller.lightcraft is expected"), "{problem}");
+        assert!(problem.contains("is not an executable file"), "{problem}");
     }
 
     #[test]
     fn a_configured_path_that_is_not_there() {
-        let found = find(CraftApp::FilmCraft, &[], Some(Path::new("/nema/FilmCraft.app")));
-        assert_eq!(found, Found::Missing { problem: Some("apps.filmcraft.path pokazuje na /nema/FilmCraft.app, a tamo nema paketa".into()) });
-        assert_eq!(find(CraftApp::FilmCraft, &[PathBuf::from("/nema")], None), Found::Missing { problem: None });
+        let found = find(CraftApp::FilmCraft, &[], Some(Path::new("/missing/FilmCraft.app")));
+        assert_eq!(
+            found,
+            Found::Missing { problem: Some("apps.filmcraft.path points to /missing/FilmCraft.app, but there is no bundle there".into()) }
+        );
+        assert_eq!(find(CraftApp::FilmCraft, &[PathBuf::from("/missing")], None), Found::Missing { problem: None });
     }
 }

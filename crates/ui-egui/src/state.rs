@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use orkestar_proto::ipc::{
+use craftcrew_proto::ipc::{
     AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, HistoryPage, InstallPlan, InstallProgress,
     Push, TaskStats, TaskSummary,
 };
-use orkestar_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
 use serde_json::{Value, json};
 
 use crate::task_detail::TaskDetail;
@@ -33,12 +33,12 @@ impl Screen {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Screen::Apps => "Aplikacije",
-            Screen::Tasks => "Zadaci",
-            Screen::Transfer => "Prenos",
-            Screen::Recipes => "Recepti",
-            Screen::Updates => "Ažuriranja",
-            Screen::Settings => "Podešavanja",
+            Screen::Apps => "Apps",
+            Screen::Tasks => "Tasks",
+            Screen::Transfer => "Transfer",
+            Screen::Recipes => "Recipes",
+            Screen::Updates => "Updates",
+            Screen::Settings => "Settings",
             Screen::Audit => "Audit",
         }
     }
@@ -66,7 +66,7 @@ impl Screen {
     }
 }
 
-/// The link to `ork daemon`.
+/// The link to `craftcrew daemon`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Connection {
     /// Trying to connect.
@@ -80,7 +80,7 @@ pub enum Connection {
     },
     /// Neither reached nor started; why, in Serbian. The link keeps trying.
     Unavailable(String),
-    /// A made-up state to look at (`orkestar --demo`): no daemon, nothing runs.
+    /// A made-up state to look at (`craftcrew-app --demo`): no daemon, nothing runs.
     Demo,
 }
 
@@ -97,11 +97,11 @@ impl Connection {
     /// One line for the window, in Serbian.
     pub fn describe(&self) -> String {
         match self {
-            Connection::Connecting => "Povezujem se sa daemon-om…".into(),
-            Connection::Starting => "Daemon ne radi; pokrećem ga…".into(),
-            Connection::Connected { version, pid } => format!("Povezano sa daemon-om {version} (pid {pid})"),
-            Connection::Unavailable(why) => format!("Daemon nije dostupan: {why}"),
-            Connection::Demo => "Primer stanja (orkestar --demo): daemon nije povezan, ništa se ne pokreće".into(),
+            Connection::Connecting => "Connecting to the daemon…".into(),
+            Connection::Starting => "The daemon is not running; starting it…".into(),
+            Connection::Connected { version, pid } => format!("Connected to daemon {version} (pid {pid})"),
+            Connection::Unavailable(why) => format!("The daemon is not available: {why}"),
+            Connection::Demo => "Sample state (craftcrew-app --demo): no daemon connected, nothing runs".into(),
         }
     }
 
@@ -191,23 +191,23 @@ pub enum LinkEvent {
         error: String,
     },
     /// `transfer.options {app}` (the Transfer screen).
-    TransferOptions(orkestar_proto::ipc::TransferOptions),
+    TransferOptions(craftcrew_proto::ipc::TransferOptions),
     /// The answer to `transfer`: the task doing it, or why not.
-    TransferStarted(Result<orkestar_proto::ipc::TransferStarted, String>),
+    TransferStarted(Result<craftcrew_proto::ipc::TransferStarted, String>),
     /// `recipes.list`.
-    Recipes(Vec<orkestar_proto::ipc::RecipeEntry>),
+    Recipes(Vec<craftcrew_proto::ipc::RecipeEntry>),
     /// `recipes.preview`.
-    RecipePreview(Result<orkestar_proto::ipc::RecipePreview, String>),
+    RecipePreview(Result<craftcrew_proto::ipc::RecipePreview, String>),
     /// `recipes.run`: the run started, or why not.
-    RecipeStarted(Result<orkestar_proto::ipc::RecipeRunInfo, String>),
+    RecipeStarted(Result<craftcrew_proto::ipc::RecipeRunInfo, String>),
     /// `recipes.validate` / `recipes.save`.
-    RecipeChecked(Result<orkestar_proto::ipc::RecipeCheck, String>),
+    RecipeChecked(Result<craftcrew_proto::ipc::RecipeCheck, String>),
     /// `recipes.runs`.
-    RecipeRuns(Vec<orkestar_proto::ipc::RecipeRunSummary>),
+    RecipeRuns(Vec<craftcrew_proto::ipc::RecipeRunSummary>),
     /// `recipes.get` / `recipes.cancel` / `recipes.resume`: the run to watch.
-    RecipeRun(Result<orkestar_proto::ipc::RecipeRunInfo, String>),
+    RecipeRun(Result<craftcrew_proto::ipc::RecipeRunInfo, String>),
     /// `recipes.pick`.
-    RecipePicked(Result<orkestar_proto::ipc::TransferStarted, String>),
+    RecipePicked(Result<craftcrew_proto::ipc::TransferStarted, String>),
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -288,10 +288,10 @@ pub enum Period {
 pub struct HistoryState {
     pub app: Option<CraftApp>,
     pub agent: Option<AgentKind>,
-    pub state: Option<orkestar_proto::TaskState>,
+    pub state: Option<craftcrew_proto::TaskState>,
     pub permission: Option<PermissionMode>,
     pub period: Period,
-    /// `GGGG-MM-DD` (local days) for [`Period::Dates`].
+    /// `YYYY-MM-DD` (local days) for [`Period::Dates`].
     pub from: String,
     pub to: String,
     /// In the prompt.
@@ -387,7 +387,7 @@ pub struct PromptState {
     /// `None`: as the defaults say until the user picks.
     pub mode: Option<RunMode>,
     pub agent: Option<AgentKind>,
-    /// „Oba“: Claude and Codex, each in headless sessions.
+    /// "Both": Claude and Codex, each in headless sessions.
     pub both: bool,
     /// `None`: the default mode, which `[apps.<app>]` may set per app (the daemon resolves it).
     pub permission: Option<PermissionMode>,
@@ -399,7 +399,7 @@ pub struct PromptState {
     pub sending: bool,
     /// The dangerous-mode question is open.
     pub confirming: bool,
-    /// „Ne pitaj ponovo“ in that question.
+    /// "Don't ask again" in that question.
     pub dont_ask: bool,
 }
 
@@ -435,14 +435,14 @@ impl AppOp {
     /// Shown on the card while the daemon works.
     pub const fn busy_label(&self) -> &'static str {
         match self {
-            AppOp::Start => "Pokrećem…",
-            AppOp::Stop => "Zatvaram…",
-            AppOp::Restart => "Zatvaram i ponovo pokrećem sa kanalom…",
-            AppOp::Prepare(InstallAction::Rollback) => "Proveravam sačuvanu verziju…",
-            AppOp::Prepare(_) => "Preuzimam i proveravam zvanično izdanje…",
-            AppOp::Apply { action: InstallAction::Update, .. } => "Ažuriram…",
-            AppOp::Apply { action: InstallAction::Rollback, .. } => "Vraćam prethodnu verziju…",
-            AppOp::Apply { .. } => "Instaliram…",
+            AppOp::Start => "Starting…",
+            AppOp::Stop => "Closing…",
+            AppOp::Restart => "Closing and restarting with the channel…",
+            AppOp::Prepare(InstallAction::Rollback) => "Checking the saved version…",
+            AppOp::Prepare(_) => "Downloading and checking the official release…",
+            AppOp::Apply { action: InstallAction::Update, .. } => "Updating…",
+            AppOp::Apply { action: InstallAction::Rollback, .. } => "Restoring the previous version…",
+            AppOp::Apply { .. } => "Installing…",
         }
     }
 
@@ -451,24 +451,24 @@ impl AppOp {
         let name = app.display_name();
         match self {
             AppOp::Start | AppOp::Restart => match serde_json::from_value::<AppStarted>(result.clone()) {
-                Ok(s) if s.attached => format!("{name} već radi sa kanalom na portu {}; Orkestar ga koristi.", s.port),
-                Ok(s) => format!("{name} radi sa kanalom na portu {}.", s.port),
-                Err(_) => format!("{name} radi sa kanalom."),
+                Ok(s) if s.attached => format!("{name} is already running with the channel on port {}; CraftCrew uses it.", s.port),
+                Ok(s) => format!("{name} is running with the channel on port {}.", s.port),
+                Err(_) => format!("{name} is running with the channel."),
             },
             AppOp::Stop => match result.get("was_running").and_then(Value::as_bool) {
-                Some(false) => format!("{name} nije radio."),
-                _ => format!("{name} je zatvoren."),
+                Some(false) => format!("{name} was not running."),
+                _ => format!("{name} is closed."),
             },
             AppOp::Prepare(_) => String::new(),
             AppOp::Apply { action, to, .. } => {
                 let mut text = match action {
-                    InstallAction::Install => format!("{name} {to} je instaliran."),
-                    InstallAction::Update => format!("{name} je ažuriran na {to}."),
-                    InstallAction::InstallCli => format!("{}-cli {to} je instaliran.", app.as_str()),
-                    InstallAction::Rollback => format!("{name} je vraćen na {to}."),
+                    InstallAction::Install => format!("{name} {to} is installed."),
+                    InstallAction::Update => format!("{name} is updated to {to}."),
+                    InstallAction::InstallCli => format!("{}-cli {to} is installed.", app.as_str()),
+                    InstallAction::Rollback => format!("{name} is rolled back to {to}."),
                 };
                 if let Some(old) = result.get("old_path").and_then(Value::as_str) {
-                    text.push_str(&format!(" Prethodna verzija je u {old}."));
+                    text.push_str(&format!(" The previous version is in {old}."));
                 }
                 text
             }
@@ -483,7 +483,7 @@ pub enum Dialog {
     Restart(CraftApp),
     /// Install what this plan says.
     Install(InstallPlan),
-    /// „Zaustavi sve“: cancel every task that runs or waits.
+    /// "Stop all": cancel every task that runs or waits.
     StopAll,
 }
 
@@ -505,16 +505,16 @@ impl StreamLine {
     }
 }
 
-/// The stream lines of `event` (as `ork run` shows them).
+/// The stream lines of `event` (as `craftcrew run` shows them).
 pub fn stream_lines(event: &AgentEvent) -> Vec<StreamLine> {
     match event {
         AgentEvent::Text { text } => text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| StreamLine::Say(l.to_owned())).collect(),
-        AgentEvent::ToolCall { name, input } => orkestar_proto::text::tool_line(name, input).map(StreamLine::Tool).into_iter().collect(),
-        AgentEvent::ToolResult { name, ok: false, summary } if !name.as_deref().is_some_and(|n| n.starts_with("mcp__orkestar__")) => {
-            vec![StreamLine::Error(format!("✗ {}: {summary}", name.as_deref().unwrap_or("alat")))]
+        AgentEvent::ToolCall { name, input } => craftcrew_proto::text::tool_line(name, input).map(StreamLine::Tool).into_iter().collect(),
+        AgentEvent::ToolResult { name, ok: false, summary } if !name.as_deref().is_some_and(|n| n.starts_with("mcp__craftcrew__")) => {
+            vec![StreamLine::Error(format!("✗ {}: {summary}", name.as_deref().unwrap_or("tool")))]
         }
-        AgentEvent::ApprovalNeeded { action, .. } => vec![StreamLine::Error(format!("čeka odobrenje: {action}"))],
-        AgentEvent::LimitReached { .. } => vec![StreamLine::Error("limit pretplate; zadatak čeka".into())],
+        AgentEvent::ApprovalNeeded { action, .. } => vec![StreamLine::Error(format!("waiting for approval: {action}"))],
+        AgentEvent::LimitReached { .. } => vec![StreamLine::Error("plan limit; the task is waiting".into())],
         AgentEvent::Error { message } => vec![StreamLine::Error(message.clone())],
         _ => Vec::new(),
     }
@@ -533,7 +533,7 @@ pub enum BadgeState {
 pub struct Badge {
     pub agent: AgentKind,
     pub state: BadgeState,
-    /// „Claude · claude.ai“.
+    /// "Claude · claude.ai".
     pub text: String,
     /// The problem, or where the CLI is.
     pub tooltip: String,
@@ -550,7 +550,7 @@ pub struct UiState {
     pub tasks: Vec<TaskSummary>,
     /// The last error of something the window asked for.
     pub notice: Option<String>,
-    /// From `doctor` (the cache of `updates.list`): the version „Instaliraj“ offers.
+    /// From `doctor` (the cache of `updates.list`): the version "Install" offers.
     pub updates: Vec<AppUpdate>,
     /// The last lines of each task's stream, by task id.
     pub streams: HashMap<String, VecDeque<StreamLine>>,
@@ -880,7 +880,7 @@ impl UiState {
                             self.dialog = Some(Dialog::Install(plan));
                         }
                         Err(e) => {
-                            self.app_results.insert(app, (false, format!("neočekivan plan instalacije: {e}")));
+                            self.app_results.insert(app, (false, format!("unexpected install plan: {e}")));
                         }
                     },
                     Ok(v) => {
@@ -916,11 +916,11 @@ impl UiState {
     pub fn prompt_request(&self) -> Result<Value, String> {
         let text = self.prompt.text.trim();
         if text.is_empty() {
-            return Err("Napiši šta agent treba da uradi.".into());
+            return Err("Write what the agent should do.".into());
         }
         let apps: Vec<CraftApp> = self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect();
         if apps.is_empty() {
-            return Err("Izaberi bar jednu instaliranu aplikaciju.".into());
+            return Err("Pick at least one installed app.".into());
         }
         let mut params = json!({"prompt": text, "apps": apps, "mode": self.prompt_mode(), "agent": self.prompt_agent()});
         if self.prompt.both {
@@ -940,14 +940,14 @@ impl UiState {
     pub fn app(&self, app: CraftApp) -> AppStatus {
         self.apps.iter().find(|a| a.app == app).cloned().unwrap_or(AppStatus {
             app,
-            state: orkestar_proto::ipc::AppState::NotInstalled,
+            state: craftcrew_proto::ipc::AppState::NotInstalled,
             installed: false,
             path: None,
             version: None,
             running: false,
             pid: None,
             control_port: None,
-            channel: orkestar_proto::ipc::ChannelState::NoAnswer,
+            channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
             problem: None,
         })
@@ -968,7 +968,7 @@ impl UiState {
         self.streams.get(task_id).map(|s| s.iter().skip(s.len().saturating_sub(n)).collect()).unwrap_or_default()
     }
 
-    /// Tasks that still run or wait (what „Zaustavi sve“ stops).
+    /// Tasks that still run or wait (what "Stop all" stops).
     pub fn active_tasks(&self) -> usize {
         self.tasks.iter().filter(|t| !t.state.is_terminal()).count()
     }
@@ -980,18 +980,20 @@ impl UiState {
             .map(|&agent| {
                 let name = agent_name(agent);
                 match self.agents.iter().find(|a| a.agent == agent) {
-                    None => Badge { agent, state: BadgeState::Unknown, text: format!("{name} · …"), tooltip: "Proveravam pretplatu…".into() },
+                    None => {
+                        Badge { agent, state: BadgeState::Unknown, text: format!("{name} · …"), tooltip: "Checking the subscription…".into() }
+                    }
                     Some(a) if a.ok() => Badge {
                         agent,
                         state: BadgeState::Ok,
-                        text: format!("{name} · {}", a.auth_method.as_deref().unwrap_or("pretplata")),
+                        text: format!("{name} · {}", a.auth_method.as_deref().unwrap_or("subscription")),
                         tooltip: format!("{} {}", a.path.as_deref().unwrap_or(name), a.version.as_deref().unwrap_or_default()).trim().to_owned(),
                     },
                     Some(a) => Badge {
                         agent,
                         state: BadgeState::Problem,
-                        text: format!("{name} · bez pretplate"),
-                        tooltip: a.problem.clone().unwrap_or_else(|| "Agent ne može da radi preko pretplate.".into()),
+                        text: format!("{name} · no subscription"),
+                        tooltip: a.problem.clone().unwrap_or_else(|| "The agent cannot run on a subscription.".into()),
                     },
                 }
             })
@@ -1029,24 +1031,24 @@ impl UiState {
     }
 }
 
-/// „Poslato: zadatak abc123 (VectorCraft · Claude)“.
+/// "Sent: task abc123 (VectorCraft · Claude)".
 fn sent_text(tasks: &[TaskSummary]) -> String {
     let one = |t: &TaskSummary| {
         let apps: Vec<&str> = t.apps.iter().map(|a| a.display_name()).collect();
         format!("{} ({} · {})", t.id, apps.join(" + "), t.agent.map_or("?", agent_name))
     };
     match tasks {
-        [] => "Poslato.".into(),
-        [t] => format!("Poslato: zadatak {}", one(t)),
-        many => format!("Poslato: {} zadatka: {}", many.len(), many.iter().map(one).collect::<Vec<_>>().join(", ")),
+        [] => "Sent.".into(),
+        [t] => format!("Sent: task {}", one(t)),
+        many => format!("Sent: {} tasks: {}", many.len(), many.iter().map(one).collect::<Vec<_>>().join(", ")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use orkestar_proto::ipc::AgentLogin;
-    use orkestar_proto::{PermissionMode, TaskKind, TaskState};
+    use craftcrew_proto::ipc::AgentLogin;
+    use craftcrew_proto::{PermissionMode, TaskKind, TaskState};
 
     use super::*;
 
@@ -1058,7 +1060,7 @@ mod tests {
             login,
             auth_method: Some(if agent == AgentKind::Claude { "claude.ai" } else { "ChatGPT" }.into()),
             subscription_type: None,
-            problem: (login != AgentLogin::Subscription).then(|| "Prijavi se: codex login".into()),
+            problem: (login != AgentLogin::Subscription).then(|| "Log in: codex login".into()),
         }
     }
 
@@ -1083,7 +1085,7 @@ mod tests {
             assert_eq!(Screen::parse(s.id()), Some(s));
             assert_eq!(Screen::parse(s.label()), Some(s));
         }
-        assert_eq!(Screen::parse("nema"), None);
+        assert_eq!(Screen::parse("none"), None);
     }
 
     #[test]
@@ -1100,8 +1102,8 @@ mod tests {
         s.apply(LinkEvent::Doctor(report));
         let b = s.badges();
         assert_eq!((b[0].state, b[0].text.as_str()), (BadgeState::Ok, "Claude · claude.ai"));
-        assert_eq!((b[1].state, b[1].text.as_str()), (BadgeState::Problem, "Codex · bez pretplate"));
-        assert_eq!(b[1].tooltip, "Prijavi se: codex login");
+        assert_eq!((b[1].state, b[1].text.as_str()), (BadgeState::Problem, "Codex · no subscription"));
+        assert_eq!(b[1].tooltip, "Log in: codex login");
     }
 
     #[test]
@@ -1116,12 +1118,12 @@ mod tests {
 
     #[test]
     fn connection_and_notice() {
-        let mut s = UiState::unavailable("nema ork-a");
+        let mut s = UiState::unavailable("no craftcrew");
         assert_eq!(s.to_json()["daemon"]["state"], "unavailable");
         s.apply(LinkEvent::Failed { method: "tasks.cancel_all".into(), error: "x".into() });
         assert_eq!(s.notice.as_deref(), Some("tasks.cancel_all: x"));
         s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7 }));
         assert!(s.connection.is_connected() && s.notice.is_none());
-        assert_eq!(s.to_json()["daemon"]["message"], "Povezano sa daemon-om 0.1.0 (pid 7)");
+        assert_eq!(s.to_json()["daemon"]["message"], "Connected to daemon 0.1.0 (pid 7)");
     }
 }

@@ -1,16 +1,16 @@
 //! The Settings screen: everything of `config.toml`, saved through the daemon (`config.set`,
 //! `config.unset`) as soon as a choice is made or a field is left.
 //!
-//! - **Pretplate** (from `doctor`): Claude (claude.ai) and Codex (ChatGPT), their versions, the
+//! - **Subscriptions** (from `doctor`): Claude (claude.ai) and Codex (ChatGPT), their versions, the
 //!   subscription limit of each and how many of its tasks may run at once.
-//! - **Globalno**: agent, way of working, permission mode (`PermissionSelect`, „Dangerously skip
-//!   permissions“ too), `confirm_dangerous`, concurrency, approval timeout, release checks.
-//! - **Po aplikaciji**: port, the app's own mode, automation roots, channel always on, a new
+//! - **Global**: agent, way of working, permission mode (`PermissionSelect`, "Dangerously skip
+//!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
+//! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
 //!   PhotoCraft token.
 
+use craftcrew_proto::ipc::AgentStatus;
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
-use orkestar_proto::ipc::AgentStatus;
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
 
 use crate::permission_select::permission_select;
 use crate::prompt_bar::segmented;
@@ -20,16 +20,16 @@ use crate::theme::TOKENS;
 
 /// The note the subscriptions panel always shows.
 pub const NO_API_KEYS: &str =
-    "Orkestar ne koristi API ključeve: agenti rade samo preko tvoje pretplate (Claude Code preko claude.ai, Codex preko ChatGPT-a).";
+    "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT).";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// „još 2 h 05 min“ until `until`.
+/// "2 h 05 min left" until `until`.
 pub fn remaining(until: i64, now: i64) -> String {
     let min = ((until - now).max(0) + 59_999) / 60_000;
-    if min >= 60 { format!("još {} h {:02} min", min / 60, min % 60) } else { format!("još {min} min") }
+    if min >= 60 { format!("{} h {:02} min left", min / 60, min % 60) } else { format!("{min} min left") }
 }
 
 fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
@@ -87,13 +87,13 @@ fn folders(ui: &mut egui::Ui, s: &mut SettingsState, key: &str, hint: &str, acti
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    ui.label(RichText::new("Podešavanja").heading().strong());
+    ui.label(RichText::new("Settings").heading().strong());
     if let Some(path) = &state.settings.path {
-        ui.label(RichText::new(format!("Čuva se u {path}")).size(12.0).color(t.muted));
+        ui.label(RichText::new(format!("Saved in {path}")).size(12.0).color(t.muted));
     }
     ui.add_space(10.0);
     if state.settings.config.is_none() {
-        ui.label(RichText::new("Učitavam podešavanja…").color(t.muted));
+        ui.label(RichText::new("Loading settings…").color(t.muted));
         return;
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -107,7 +107,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
 fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let agents = state.agents.clone();
-    section(ui, "Pretplate", |ui| {
+    section(ui, "Subscriptions", |ui| {
         ui.label(RichText::new(NO_API_KEYS).color(t.ok));
         ui.add_space(6.0);
         for kind in AgentKind::ALL {
@@ -129,40 +129,38 @@ fn agent_row(ui: &mut egui::Ui, s: &mut SettingsState, kind: AgentKind, status: 
         ui.label(RichText::new(name).strong());
         match status {
             None => {
-                ui.label(RichText::new("proveravam…").color(t.muted));
+                ui.label(RichText::new("checking…").color(t.muted));
             }
             Some(a) if a.ok() => {
                 let plan = a.subscription_type.as_deref().map(|p| format!(" ({p})")).unwrap_or_default();
-                ui.label(RichText::new(format!("pretplata preko {}{plan}", a.auth_method.as_deref().unwrap_or(login))).color(t.ok));
+                ui.label(RichText::new(format!("subscription through {}{plan}", a.auth_method.as_deref().unwrap_or(login))).color(t.ok));
             }
             Some(a) => {
-                ui.label(RichText::new(a.problem.clone().unwrap_or_else(|| format!("nije prijavljen preko {login}"))).color(t.danger));
+                ui.label(RichText::new(a.problem.clone().unwrap_or_else(|| format!("not logged in through {login}"))).color(t.danger));
             }
         }
     });
     if let Some(a) = status {
         let version = [a.version.as_deref(), a.path.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        ui.label(RichText::new(if version.is_empty() { "CLI nije pronađen".to_owned() } else { version }).size(12.0).color(t.muted));
+        ui.label(RichText::new(if version.is_empty() { "CLI not found".to_owned() } else { version }).size(12.0).color(t.muted));
     }
     ui.horizontal(|ui| {
         let limited = s.limits.iter().find(|(a, _)| *a == kind).and_then(|(_, until)| *until).filter(|u| *u > now_ms());
         match limited {
-            Some(until) => {
-                ui.label(RichText::new(format!("Limit pretplate dostignut: zadaci čekaju ({})", remaining(until, now_ms()))).color(t.warn))
-            }
-            None => ui.label(RichText::new("Limit pretplate nije dostignut").color(t.muted)),
+            Some(until) => ui.label(RichText::new(format!("Plan limit reached: tasks are waiting ({})", remaining(until, now_ms()))).color(t.warn)),
+            None => ui.label(RichText::new("Plan limit not reached").color(t.muted)),
         };
         ui.add_space(16.0);
-        ui.label("Najviše zadataka odjednom:");
+        ui.label("Most tasks at once:");
         number(ui, s, &format!("concurrency.{}", kind.as_str()), 1..=16, "", actions);
     });
 }
 
 fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let s = &mut state.settings;
-    section(ui, "Globalno", |ui| {
+    section(ui, "Global", |ui| {
         egui::Grid::new("settings-global").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
-            ui.label("Podrazumevani agent");
+            ui.label("Default agent");
             ui.horizontal(|ui| {
                 let agent: AgentKind = s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(AgentKind::Claude);
                 if let Some(a) = segmented(ui, &[(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)], agent) {
@@ -172,10 +170,10 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
             ui.end_row();
 
-            ui.label("Način rada");
+            ui.label("Way of working");
             ui.horizontal(|ui| {
                 let mode: RunMode = s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(RunMode::PerApp);
-                let options = [(RunMode::PerApp, "Agent po aplikaciji", None), (RunMode::Single, "Jedan agent za sve", None)];
+                let options = [(RunMode::PerApp, "Agent per app", None), (RunMode::Single, "One agent for all", None)];
                 if let Some(m) = segmented(ui, &options, mode) {
                     actions.push(Action::SetConfig("default_mode".into(), m.as_str().into()));
                 }
@@ -183,7 +181,7 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
             ui.end_row();
 
-            ui.label("Režim dozvola");
+            ui.label("Permission mode");
             ui.horizontal(|ui| {
                 let mut mode: PermissionMode = s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(PermissionMode::Standard);
                 if permission_select(ui, "settings-global", &mut mode).changed() {
@@ -193,50 +191,50 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
             ui.end_row();
 
-            ui.label("Potvrda za dangerous");
+            ui.label("Confirm dangerous");
             ui.horizontal(|ui| {
                 let mut on = s.flag("confirm_dangerous").unwrap_or(true);
-                if ui.checkbox(&mut on, "Pitaj pre slanja u režimu „Dangerously skip permissions“").changed() {
+                if ui.checkbox(&mut on, "Ask before sending in \"Dangerously skip permissions\" mode").changed() {
                     actions.push(Action::SetConfig("confirm_dangerous".into(), on.to_string()));
                 }
                 result(ui, s, "confirm_dangerous");
             });
             ui.end_row();
 
-            ui.label("Paralelizam");
+            ui.label("Concurrency");
             ui.horizontal(|ui| {
-                ui.label("ukupno");
+                ui.label("total");
                 number(ui, s, "concurrency.global", 1..=32, "", actions);
-                ui.label("po aplikaciji");
+                ui.label("per app");
                 number(ui, s, "concurrency.per_app", 1..=8, "", actions);
             });
             ui.end_row();
 
-            ui.label("Najviše koraka agenta");
+            ui.label("Max agent turns");
             ui.horizontal(|ui| number(ui, s, "max_turns", 1..=500, "", actions));
             ui.end_row();
 
-            ui.label("Rok za odobrenja");
+            ui.label("Approval timeout");
             ui.horizontal(|ui| {
                 number(ui, s, "approval_timeout_s", 10..=86_400, " s", actions);
-                ui.label(RichText::new("posle toga se rizična radnja odbija").size(12.0).color(TOKENS.muted));
+                ui.label(RichText::new("after that the risky action is denied").size(12.0).color(TOKENS.muted));
             });
             ui.end_row();
 
-            ui.label("Provera izdanja");
+            ui.label("Release checks");
             ui.horizontal(|ui| {
-                ui.label("na svakih");
+                ui.label("every");
                 number(ui, s, "updates.check_every_hours", 1..=720, " h", actions);
-                ui.label("čuvaj starih verzija");
+                ui.label("old versions to keep");
                 number(ui, s, "updates.keep_old_versions", 0..=20, "", actions);
             });
             ui.end_row();
 
-            ui.label("Obaveštenja");
+            ui.label("Notifications");
             ui.horizontal(|ui| {
                 let mut on = s.flag("ui.notifications").unwrap_or(false);
-                let check = ui.checkbox(&mut on, "macOS obaveštenja");
-                let hint = "Zadatak završen ili pao, čeka odobrenje, limit pretplate, novo zvanično izdanje. Samo imena aplikacije i zadatka, nikad sadržaj dokumenata.";
+                let check = ui.checkbox(&mut on, "macOS notifications");
+                let hint = "Task done or failed, waiting for approval, plan limit, new official release. Only the app and task names, never document contents.";
                 if check.on_hover_text(hint).changed() {
                     actions.push(Action::SetConfig("ui.notifications".into(), on.to_string()));
                 }
@@ -244,10 +242,10 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
             ui.end_row();
 
-            ui.label("MCP serveri agenata");
+            ui.label("Agent MCP servers");
             ui.horizontal(|ui| {
                 let mut on = s.flag("isolate_mcp").unwrap_or(true);
-                if ui.checkbox(&mut on, "Samo Orkestrov hub (bez tvojih MCP servera)").changed() {
+                if ui.checkbox(&mut on, "Only CraftCrew's hub (without your MCP servers)").changed() {
                     actions.push(Action::SetConfig("isolate_mcp".into(), on.to_string()));
                 }
                 result(ui, s, "isolate_mcp");
@@ -261,14 +259,14 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let statuses: Vec<_> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
     let s = &mut state.settings;
-    section(ui, "Po aplikaciji", |ui| {
+    section(ui, "Per app", |ui| {
         for status in &statuses {
             let app = status.app;
             let id = app.as_str();
-            let title = if status.installed { app.display_name().to_owned() } else { format!("{} (nije instalirana)", app.display_name()) };
+            let title = if status.installed { app.display_name().to_owned() } else { format!("{} (not installed)", app.display_name()) };
             egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("settings-app", id)).default_open(status.installed).show(ui, |ui| {
                 egui::Grid::new(("settings-app-grid", id)).num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
-                    ui.label("Port kanala");
+                    ui.label("Channel port");
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.control_port");
                         if s.number(&key).is_none() && !s.drafts.contains_key(&key) {
@@ -278,18 +276,18 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                             }
                         }
                         number(ui, s, &key, 1024..=65_535, "", actions);
-                        if s.number(&key).is_some() && ui.small_button("Podrazumevani").on_hover_text("Briše port iz config.toml.").clicked() {
+                        if s.number(&key).is_some() && ui.small_button("Default").on_hover_text("Removes the port from config.toml.").clicked() {
                             actions.push(Action::UnsetConfig(key.clone()));
                         }
                     });
                     ui.end_row();
 
-                    ui.label("Režim dozvola");
+                    ui.label("Permission mode");
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.default_permission");
                         let own: Option<PermissionMode> = s.text(&key).and_then(|v| v.parse().ok());
                         let mut separate = own.is_some();
-                        if ui.checkbox(&mut separate, "poseban za ovu aplikaciju").changed() {
+                        if ui.checkbox(&mut separate, "separate for this app").changed() {
                             if separate {
                                 let global = s.text("default_permission").unwrap_or("standard").to_owned();
                                 actions.push(Action::SetConfig(key.clone(), global));
@@ -306,20 +304,20 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     });
                     ui.end_row();
 
-                    ui.label("Automation roots (čitanje)");
-                    folders(ui, s, &format!("apps.{id}.automation_read_roots"), "podrazumevano: tvoj home; jedan folder po redu", actions);
+                    ui.label("Automation roots (read)");
+                    folders(ui, s, &format!("apps.{id}.automation_read_roots"), "default: your home; one folder per line", actions);
                     ui.end_row();
-                    ui.label("Automation roots (pisanje)");
-                    folders(ui, s, &format!("apps.{id}.automation_write_roots"), "podrazumevano: ~/Orkestar; jedan folder po redu", actions);
+                    ui.label("Automation roots (write)");
+                    folders(ui, s, &format!("apps.{id}.automation_write_roots"), "default: ~/CraftCrew; one folder per line", actions);
                     ui.end_row();
 
-                    ui.label("Kanal uvek uključen");
+                    ui.label("Channel always on");
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.always_on");
                         let mut on = s.flag(&key).unwrap_or(false);
-                        let hint = "I kad otvoriš aplikaciju iz Dock-a ili Finder-a (launchctl setenv; važi do odjave, daemon ga ponovo primenjuje).";
-                        let check = ui.add_enabled(status.installed, egui::Checkbox::new(&mut on, "i iz Dock-a i Finder-a"));
-                        if check.on_hover_text(hint).on_disabled_hover_text("Aplikacija nije instalirana.").changed() {
+                        let hint = "Also when you open the app from the Dock or Finder (launchctl setenv; lasts until logout, the daemon applies it again).";
+                        let check = ui.add_enabled(status.installed, egui::Checkbox::new(&mut on, "also from the Dock and Finder"));
+                        if check.on_hover_text(hint).on_disabled_hover_text("The app is not installed.").changed() {
                             actions.push(Action::AlwaysOn(app, on));
                         }
                         result(ui, s, &key);
@@ -327,10 +325,10 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     ui.end_row();
 
                     if app == CraftApp::PhotoCraft {
-                        ui.label("Token kanala");
+                        ui.label("Channel token");
                         ui.horizontal(|ui| {
-                            let b = ui.button("Novi token").on_hover_text(
-                                "PhotoCraft traži token na kontrolnom kanalu. Novi token zamenjuje stari; aplikacija ga koristi od sledećeg pokretanja.",
+                            let b = ui.button("New token").on_hover_text(
+                                "PhotoCraft asks for a token on the control channel. A new token replaces the old one; the app uses it from its next start.",
                             );
                             if b.clicked() {
                                 actions.push(Action::NewToken(app));
@@ -343,7 +341,11 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
         }
         ui.add_space(4.0);
-        ui.label(RichText::new("Izmene se čuvaju u config.toml odmah: izbor čim ga napraviš, polja kad ih napustiš.").size(12.0).color(t.muted));
+        ui.label(
+            RichText::new("Changes are saved to config.toml right away: a choice as soon as you make it, fields when you leave them.")
+                .size(12.0)
+                .color(t.muted),
+        );
     });
 }
 
@@ -353,8 +355,8 @@ mod tests {
 
     #[test]
     fn remaining_reads_well() {
-        assert_eq!(remaining(10 * 60_000, 0), "još 10 min");
-        assert_eq!(remaining(125 * 60_000, 0), "još 2 h 05 min");
-        assert_eq!(remaining(30_000, 0), "još 1 min");
+        assert_eq!(remaining(10 * 60_000, 0), "10 min left");
+        assert_eq!(remaining(125 * 60_000, 0), "2 h 05 min left");
+        assert_eq!(remaining(30_000, 0), "1 min left");
     }
 }

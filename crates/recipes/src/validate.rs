@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Range;
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use toml_edit::{Document, Item, Table};
 
 use crate::model::{Foreach, Recipe, Step, StepKind};
@@ -28,7 +28,7 @@ pub struct Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.line, self.column) {
-            (Some(line), Some(column)) => write!(f, "red {line}, kolona {column}: {}", self.message),
+            (Some(line), Some(column)) => write!(f, "line {line}, column {column}: {}", self.message),
             _ => f.write_str(&self.message),
         }
     }
@@ -65,7 +65,7 @@ pub fn check(text: &str, installed: Option<&BTreeSet<CraftApp>>) -> Checked {
     let doc = match Document::parse(text.to_owned()) {
         Ok(doc) => doc,
         Err(e) => {
-            let message = format!("TOML nije ispravan: {}", e.message().trim());
+            let message = format!("TOML is not valid: {}", e.message().trim());
             return Checked { errors: vec![at.at_span(e.span(), message, None)], ..Checked::default() };
         }
     };
@@ -86,7 +86,7 @@ pub fn check(text: &str, installed: Option<&BTreeSet<CraftApp>>) -> Checked {
     Checked { recipe: Some(recipe), errors, warnings }
 }
 
-/// The parser's English, in Serbian where it says the usual things.
+/// The parser's messages, in plainer words where it says the usual things.
 fn serde_message(message: &str) -> String {
     let message = message.trim();
     let quoted = |rest: &str| rest.split('`').nth(1).map(str::to_owned);
@@ -94,25 +94,25 @@ fn serde_message(message: &str) -> String {
     if let Some(rest) = message.strip_prefix("unknown field") {
         let field = quoted(rest).unwrap_or_default();
         return match after(rest, "expected one of") {
-            Some(allowed) => format!("nepoznato polje `{field}`; dozvoljena polja: {allowed}"),
-            None => format!("nepoznato polje `{field}`"),
+            Some(allowed) => format!("unknown field `{field}`; allowed fields: {allowed}"),
+            None => format!("unknown field `{field}`"),
         };
     }
     if let Some(rest) = message.strip_prefix("missing field") {
-        return format!("nedostaje polje `{}`", quoted(rest).unwrap_or_default());
+        return format!("missing field `{}`", quoted(rest).unwrap_or_default());
     }
     if let Some(rest) = message.strip_prefix("unknown variant") {
         let value = quoted(rest).unwrap_or_default();
         return match after(rest, "expected one of").or_else(|| after(rest, "expected")) {
-            Some(allowed) => format!("nepoznata vrednost `{value}`; dozvoljene: {allowed}"),
-            None => format!("nepoznata vrednost `{value}`"),
+            Some(allowed) => format!("unknown value `{value}`; allowed: {allowed}"),
+            None => format!("unknown value `{value}`"),
         };
     }
     if message.contains("untagged enum Foreach") {
-        return "`foreach` je lista aplikacija (npr. [\"vectorcraft\", \"photocraft\"]), \"installed\" ili tekst sa vrednostima odvojenim zarezom (\"{{vars.velicine}}\")".into();
+        return "`foreach` is a list of apps (e.g. [\"vectorcraft\", \"photocraft\"]), \"installed\" or a text of values separated by commas (\"{{vars.sizes}}\")".into();
     }
     if let Some(rest) = message.strip_prefix("invalid type:") {
-        return format!("pogrešan tip vrednosti:{}", rest.replace(", expected", ", očekivano"));
+        return format!("wrong value type:{}", rest);
     }
     message.to_owned()
 }
@@ -228,14 +228,14 @@ impl Checker<'_> {
     fn recipe_level(&mut self) {
         let r = self.recipe;
         if r.name.trim().is_empty() {
-            self.error(Loc::Key("name"), "Recept nema ime (`name`)".into(), None);
+            self.error(Loc::Key("name"), "The recipe has no name (`name`)".into(), None);
         }
         if r.steps.is_empty() {
-            self.error(Loc::Key("steps"), "Recept nema nijedan korak (`[[steps]]`)".into(), None);
+            self.error(Loc::Key("steps"), "The recipe has no steps (`[[steps]]`)".into(), None);
         }
         for name in r.vars.keys() {
             if !id_ok(name) {
-                self.error(Loc::Var(name), format!("Ime promenljive `{name}` sme da ima samo slova, cifre, `_` i `-`"), None);
+                self.error(Loc::Var(name), format!("The variable name `{name}` may only have letters, digits, `_` and `-`"), None);
             }
         }
     }
@@ -250,12 +250,12 @@ impl Checker<'_> {
             let id = s.id.as_str();
             let step = Some(id);
             if !id_ok(id) {
-                self.error(Loc::Field(i, "id"), format!("Id koraka `{id}` sme da ima samo slova, cifre, `_` i `-`"), step);
+                self.error(Loc::Field(i, "id"), format!("The step id `{id}` may only have letters, digits, `_` and `-`"), step);
             }
             if let Some(first) = seen.get(id).copied() {
                 let line = self.at.span(Loc::Step(first)).map(|s| self.at.line_col(s.start).0);
-                let where_ = line.map(|l| format!(" (red {l})")).unwrap_or_default();
-                self.error(Loc::Field(i, "id"), format!("Korak `{id}` je već definisan{where_}"), step);
+                let where_ = line.map(|l| format!(" (line {l})")).unwrap_or_default();
+                self.error(Loc::Field(i, "id"), format!("Step `{id}` is already defined{where_}"), step);
             } else {
                 seen.insert(id, i);
             }
@@ -263,21 +263,25 @@ impl Checker<'_> {
             for field in STEP_FIELDS {
                 if s.has(field) && !kind.fields().contains(field) {
                     let belongs = [StepKind::Agent, StepKind::App, StepKind::Transfer].into_iter().find(|k| k.fields().contains(field));
-                    let hint = belongs.map(|k| format!(" (pripada koraku vrste `{}`)", k.as_str())).unwrap_or_default();
-                    self.error(Loc::Field(i, field), format!("Polje `{field}` ne važi za korak `{id}` vrste `{}`{hint}", kind.as_str()), step);
+                    let hint = belongs.map(|k| format!(" (it belongs to a step of kind `{}`)", k.as_str())).unwrap_or_default();
+                    self.error(
+                        Loc::Field(i, field),
+                        format!("Field `{field}` does not apply to step `{id}` of kind `{}`{hint}", kind.as_str()),
+                        step,
+                    );
                 }
             }
             self.required(i, s);
             self.app_names(i, s);
             for (j, need) in s.needs.iter().enumerate() {
                 if need == id {
-                    self.error(Loc::Item(i, "needs", j), format!("Korak `{id}` zavisi sam od sebe"), step);
+                    self.error(Loc::Item(i, "needs", j), format!("Step `{id}` depends on itself"), step);
                 } else if self.index(need).is_none() {
-                    self.error(Loc::Item(i, "needs", j), format!("Korak `{id}` zavisi od nepostojećeg koraka `{need}`"), step);
+                    self.error(Loc::Item(i, "needs", j), format!("Step `{id}` depends on a step that does not exist, `{need}`"), step);
                 }
             }
             if matches!(&s.foreach, Some(Foreach::Apps(list)) if list.is_empty()) {
-                self.warn(Loc::Field(i, "foreach"), format!("Korak `{id}`: `foreach` je prazan, pa se korak preskače"), step);
+                self.warn(Loc::Field(i, "foreach"), format!("Step `{id}`: `foreach` is empty, so the step is skipped"), step);
             }
         }
     }
@@ -292,28 +296,26 @@ impl Checker<'_> {
             StepKind::Agent => {
                 let mut m = Vec::new();
                 if s.prompt.as_deref().is_none_or(|p| p.trim().is_empty()) {
-                    m.push(("prompt", "šta agent treba da uradi"));
+                    m.push(("prompt", "what the agent should do"));
                 }
                 if s.apps.is_empty() && !each_app {
-                    m.push(("apps", "aplikacije agenta, ili `foreach`"));
+                    m.push(("apps", "the agent's apps, or `foreach`"));
                 }
                 m
             }
             StepKind::App => {
                 let mut m = Vec::new();
                 if s.app.is_none() && !each_app {
-                    m.push(("app", "aplikaciju, ili `foreach`"));
+                    m.push(("app", "the app, or `foreach`"));
                 }
                 if s.command.as_deref().is_none_or(|c| c.trim().is_empty()) {
-                    m.push(("command", "komandu aplikacije, npr. `file.new`"));
+                    m.push(("command", "the app's command, e.g. `file.new`"));
                 }
                 m
             }
             StepKind::Transfer => {
                 let mut m = Vec::new();
-                for (key, what) in
-                    [("from", "aplikaciju iz koje se izvozi"), ("to", "aplikaciju u koju ide"), ("format", "format izvoza, npr. `png`")]
-                {
+                for (key, what) in [("from", "the app to export from"), ("to", "the app it goes to"), ("format", "the export format, e.g. `png`")] {
                     if !s.has(key) {
                         m.push((key, what));
                     }
@@ -322,13 +324,13 @@ impl Checker<'_> {
             }
             StepKind::Summary => {
                 if each {
-                    self.error(Loc::Field(i, "foreach"), format!("Polje `foreach` ne važi za korak `{id}` vrste `summary`"), Some(id));
+                    self.error(Loc::Field(i, "foreach"), format!("Field `foreach` does not apply to step `{id}` of kind `summary`"), Some(id));
                 }
-                if s.needs.is_empty() { vec![("needs", "korake čiji se rezime pravi")] } else { Vec::new() }
+                if s.needs.is_empty() { vec![("needs", "the steps to summarize")] } else { Vec::new() }
             }
         };
         for (key, what) in missing {
-            self.error(Loc::Step(i), format!("Korak `{id}` ({}) nema `{key}`: {what}", s.kind.as_str()), Some(id));
+            self.error(Loc::Step(i), format!("Step `{id}` ({}) has no `{key}`: {what}", s.kind.as_str()), Some(id));
         }
     }
 
@@ -339,7 +341,7 @@ impl Checker<'_> {
         let allowed = CraftApp::NAMES.join(", ");
         for (j, app) in s.apps.iter().enumerate() {
             if unknown(app) {
-                self.error(Loc::Item(i, "apps", j), format!("Nepoznata aplikacija `{app}` u koraku `{id}` (dozvoljene: {allowed})"), Some(id));
+                self.error(Loc::Item(i, "apps", j), format!("Unknown app `{app}` in step `{id}` (allowed: {allowed})"), Some(id));
             }
         }
         for key in ["app", "from", "to"] {
@@ -351,7 +353,7 @@ impl Checker<'_> {
             if let Some(app) = value
                 && unknown(app)
             {
-                self.error(Loc::Field(i, key), format!("Nepoznata aplikacija `{app}` u koraku `{id}` (dozvoljene: {allowed})"), Some(id));
+                self.error(Loc::Field(i, key), format!("Unknown app `{app}` in step `{id}` (allowed: {allowed})"), Some(id));
             }
         }
     }
@@ -373,7 +375,7 @@ impl Checker<'_> {
             let names: Vec<String> = circle.iter().filter_map(|i| steps.get(*i)).map(|s| format!("`{}`", s.id)).collect();
             let Some(first) = circle.first().copied() else { continue };
             let first_id = steps.get(first).map(|s| s.id.as_str());
-            let text = format!("Koraci čine krug u `needs`: {} → {}", names.join(" → "), names.first().cloned().unwrap_or_default());
+            let text = format!("The steps form a cycle in `needs`: {} → {}", names.join(" → "), names.first().cloned().unwrap_or_default());
             self.error(Loc::Field(first, "needs"), text, first_id);
         }
     }
@@ -412,7 +414,7 @@ impl Checker<'_> {
                     Err(e) => {
                         let n = text.get(..e.offset).map_or(0, |b| b.matches("{{").count());
                         let span = self.at.template_span(loc, n).or_else(|| self.at.span(loc));
-                        let p = self.at.at_span(span, format!("Korak `{id}`, `{key}`: {}", e.message), Some(id));
+                        let p = self.at.at_span(span, format!("Step `{id}`, `{key}`: {}", e.message), Some(id));
                         self.errors.push(p);
                         continue;
                     }
@@ -422,25 +424,25 @@ impl Checker<'_> {
                         Ref::Var(name) => {
                             used_vars.insert(name.clone());
                             (!self.recipe.vars.contains_key(name))
-                                .then(|| format!("Korak `{id}` koristi `{}`, a promenljiva `{name}` nije definisana u `[vars]`", r.text()))
+                                .then(|| format!("Step `{id}` uses `{}`, but the variable `{name}` is not defined in `[vars]`", r.text()))
                         }
                         Ref::Output(other) | Ref::Files(other) => match self.index(other) {
-                            None => Some(format!("Korak `{id}` koristi {} nepostojećeg koraka `{other}`", r.text())),
+                            None => Some(format!("Step `{id}` uses {} of a step that does not exist, `{other}`", r.text())),
                             Some(j) if !ancestors.contains(&j) => {
-                                Some(format!("Korak `{id}` koristi {} koraka `{other}`, a ne zavisi od njega (dodaj `{other}` u `needs`)", r.text()))
+                                Some(format!("Step `{id}` uses {} of step `{other}`, but does not depend on it (add `{other}` to `needs`)", r.text()))
                             }
                             Some(_) => None,
                         },
                         // The `foreach` list itself has no instance yet.
-                        Ref::App | Ref::Item if field == "foreach" => Some(format!("Korak `{id}`: `{}` ne može u samom `foreach`", r.text())),
+                        Ref::App | Ref::Item if field == "foreach" => Some(format!("Step `{id}`: `{}` cannot be used in `foreach` itself", r.text())),
                         Ref::App => match &s.foreach {
-                            None => Some(format!("Korak `{id}` koristi `{{{{app}}}}`, a nema `foreach`")),
+                            None => Some(format!("Step `{id}` uses `{{{{app}}}}`, but has no `foreach`")),
                             Some(Foreach::Values(_)) => {
-                                Some(format!("Korak `{id}` koristi `{{{{app}}}}`, a `foreach` nije po aplikacijama (vrednost je `{{{{item}}}}`)"))
+                                Some(format!("Step `{id}` uses `{{{{app}}}}`, but its `foreach` is not over apps (the value is `{{{{item}}}}`)"))
                             }
                             Some(_) => None,
                         },
-                        Ref::Item if s.foreach.is_none() => Some(format!("Korak `{id}` koristi `{{{{item}}}}`, a nema `foreach`")),
+                        Ref::Item if s.foreach.is_none() => Some(format!("Step `{id}` uses `{{{{item}}}}`, but has no `foreach`")),
                         Ref::Item | Ref::Workspace => None,
                     };
                     if let Some(message) = message {
@@ -453,7 +455,7 @@ impl Checker<'_> {
         }
         for name in self.recipe.vars.keys() {
             if !used_vars.contains(name) {
-                self.warn(Loc::Var(name), format!("Promenljiva `{name}` se nigde ne koristi"), None);
+                self.warn(Loc::Var(name), format!("The variable `{name}` is not used anywhere"), None);
             }
         }
     }
@@ -515,7 +517,7 @@ fn names(apps: &[CraftApp]) -> String {
     apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", ")
 }
 
-/// What of `step` is skipped because an app is not installed, and why (Serbian).
+/// What of `step` is skipped because an app is not installed, and why (for people).
 pub fn skips(step: &Step, installed: &BTreeSet<CraftApp>) -> Vec<Skip> {
     let id = &step.id;
     let mut out = Vec::new();
@@ -526,20 +528,20 @@ pub fn skips(step: &Step, installed: &BTreeSet<CraftApp>) -> Vec<Skip> {
                 out.push(Skip {
                     field: "foreach",
                     whole: true,
-                    message: format!("Korak `{id}`: nijedna aplikacija iz `foreach` nije instalirana ({}), pa se korak preskače", names(&missing)),
+                    message: format!("Step `{id}`: none of the apps in `foreach` is installed ({}), so the step is skipped", names(&missing)),
                 });
             } else if !missing.is_empty() {
                 out.push(Skip {
                     field: "foreach",
                     whole: false,
-                    message: format!("Korak `{id}`: {} nije instaliran(o), pa se za to preskače", names(&missing)),
+                    message: format!("Step `{id}`: not installed ({}), so it is skipped for those apps", names(&missing)),
                 });
             }
         }
         Some(Foreach::Every(_)) if installed.is_empty() => out.push(Skip {
             field: "foreach",
             whole: true,
-            message: format!("Korak `{id}`: `foreach = \"installed\"`, a nijedna aplikacija nije instalirana, pa se korak preskače"),
+            message: format!("Step `{id}`: `foreach = \"installed\"`, but no app is installed, so the step is skipped"),
         }),
         _ => {}
     }
@@ -553,7 +555,7 @@ pub fn skips(step: &Step, installed: &BTreeSet<CraftApp>) -> Vec<Skip> {
         if let Ok(app) = value.parse::<CraftApp>()
             && !installed.contains(&app)
         {
-            out.push(Skip { field, whole: true, message: format!("Korak `{id}`: {} nije instaliran, pa se korak preskače", app.display_name()) });
+            out.push(Skip { field, whole: true, message: format!("Step `{id}`: {} is not installed, so the step is skipped", app.display_name()) });
         }
     }
     out
@@ -564,11 +566,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parser_messages_in_serbian() {
-        assert_eq!(serde_message("missing field `id`"), "nedostaje polje `id`");
-        assert_eq!(serde_message("unknown field `comand`, expected one of `id`, `kind`"), "nepoznato polje `comand`; dozvoljena polja: `id`, `kind`");
-        assert_eq!(serde_message("unknown variant `agnt`, expected one of `agent`, `app`"), "nepoznata vrednost `agnt`; dozvoljene: `agent`, `app`");
-        assert_eq!(serde_message("invalid type: integer `3`, expected a string"), "pogrešan tip vrednosti: integer `3`, očekivano a string");
+    fn parser_messages() {
+        assert_eq!(serde_message("missing field `id`"), "missing field `id`");
+        assert_eq!(serde_message("unknown field `comand`, expected one of `id`, `kind`"), "unknown field `comand`; allowed fields: `id`, `kind`");
+        assert_eq!(serde_message("unknown variant `agnt`, expected one of `agent`, `app`"), "unknown value `agnt`; allowed: `agent`, `app`");
+        assert_eq!(serde_message("invalid type: integer `3`, expected a string"), "wrong value type: integer `3`, expected a string");
     }
 
     #[test]

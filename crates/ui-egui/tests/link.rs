@@ -1,17 +1,17 @@
-//! The link to the daemon against an in-process `orkestar-ipc` server standing in for it.
+//! The link to the daemon against an in-process `craftcrew-ipc` server standing in for it.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use orkestar_ipc::{Ctx, Handler, Server, ServerHandle};
-use orkestar_proto::ipc::{PROTOCOL_VERSION, Push, TaskSummary};
-use orkestar_proto::{AgentKind, PermissionMode, TaskKind, TaskState};
-use orkestar_ui_egui::link::{DaemonLink, LinkConfig};
-use orkestar_ui_egui::state::{Connection, LinkEvent, UiState};
+use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
+use craftcrew_proto::ipc::{PROTOCOL_VERSION, Push, TaskSummary};
+use craftcrew_proto::{AgentKind, PermissionMode, TaskKind, TaskState};
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Connection, LinkEvent, UiState};
 use serde_json::{Value, json};
 
 /// Records the methods asked for.
@@ -27,7 +27,7 @@ impl Handler for FakeDaemon {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 4242})),
             "tasks.list" | "apps.list" | "tasks.cancel_all" => Ok(json!([])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
-            other => Err(format!("nepoznata metoda „{other}“")),
+            other => Err(format!("unknown method \"{other}\"")),
         }
     }
 }
@@ -77,7 +77,7 @@ fn task() -> TaskSummary {
 #[test]
 fn starts_the_daemon_forwards_pushes_and_reconnects() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("ork.sock");
+    let socket = dir.path().join("craftcrew.sock");
     let daemon = FakeDaemon::default();
     let servers: Arc<Mutex<Vec<ServerHandle>>> = Arc::default();
     let starts = Arc::new(Mutex::new(0));
@@ -116,14 +116,14 @@ fn starts_the_daemon_forwards_pushes_and_reconnects() {
         assert!(started.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(10));
     }
-    link.request("nema.metode", Value::Null);
+    link.request("no.method", Value::Null);
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Failed { .. }));
-    assert_eq!(state.notice.as_deref(), Some("nema.metode: nepoznata metoda „nema.metode“"));
+    assert_eq!(state.notice.as_deref(), Some("no.method: unknown method \"no.method\""));
 
     // The daemon goes away: the window hears it, and the link starts it again.
     servers.lock().unwrap()[0].stop();
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Unavailable(_)));
-    assert_eq!(state.connection, Connection::Unavailable("daemon je zatvorio vezu".into()));
+    assert_eq!(state.connection, Connection::Unavailable("the daemon closed the connection".into()));
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Connected(_)));
     assert_eq!(*starts.lock().unwrap(), 2);
 }
@@ -132,15 +132,15 @@ fn starts_the_daemon_forwards_pushes_and_reconnects() {
 fn without_a_starter_it_only_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let link = DaemonLink::spawn(
-        LinkConfig { socket: dir.path().join("ork.sock"), client: "test".into(), starter: None, retry: Duration::from_secs(60) },
+        LinkConfig { socket: dir.path().join("craftcrew.sock"), client: "test".into(), starter: None, retry: Duration::from_secs(60) },
         egui::Context::default(),
     );
     let (mut state, mut seen) = (UiState::default(), Vec::new());
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Unavailable(_)));
     let Connection::Unavailable(why) = &state.connection else { panic!("{:?}", state.connection) };
-    assert!(why.contains("ork.sock"), "{why}");
+    assert!(why.contains("craftcrew.sock"), "{why}");
     assert!(!link.is_connected());
     link.request("tasks.cancel_all", json!({}));
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Failed { .. }));
-    assert_eq!(state.notice.as_deref(), Some("tasks.cancel_all: daemon nije povezan"));
+    assert_eq!(state.notice.as_deref(), Some("tasks.cancel_all: the daemon is not connected"));
 }

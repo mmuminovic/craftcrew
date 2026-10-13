@@ -1,18 +1,18 @@
 [package]
-name = "orkestar-ui-egui"
+name = "craftcrew-ui-egui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar's screens and controls (egui + craft-ui); thin: talks to the daemon only, through orkestar-ipc"
+description = "CraftCrew's screens and controls (egui + craft-ui); thin: talks to the daemon only, through craftcrew-ipc"
 
 [lints]
 workspace = true
 
 [dependencies]
 # Only these two workspace crates (cargo xtask layers): everything else goes through the daemon.
-orkestar-proto = { workspace = true }
-orkestar-ipc = { workspace = true }
+craftcrew-proto = { workspace = true }
+craftcrew-ipc = { workspace = true }
 egui = { workspace = true }
 craft-ui = { workspace = true }
 serde_json = { workspace = true }

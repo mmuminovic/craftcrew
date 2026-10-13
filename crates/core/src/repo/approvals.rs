@@ -1,6 +1,6 @@
 //! `approvals`: risky actions waiting for (or given) the user's decision.
 
-use orkestar_proto::{ApprovalDecision, CraftApp};
+use craftcrew_proto::{ApprovalDecision, CraftApp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
@@ -21,7 +21,7 @@ pub struct NewApproval {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
-    /// The number the user types (`ork approve <id>`).
+    /// The number the user types (`craftcrew approve <id>`).
     pub id: i64,
     pub task_id: String,
     pub app: CraftApp,
@@ -106,11 +106,11 @@ mod tests {
                 app: CraftApp::PhotoCraft,
                 action: "app.quit".into(),
                 params: json!({}),
-                reason: Some("gašenje aplikacije".into()),
+                reason: Some("quitting the app".into()),
             };
             let a = insert_approval(c, &quit)?;
             assert_eq!((a.decision, a.decided_at), (None, None));
-            assert_eq!((a.app, a.action.as_str(), a.reason.as_deref()), (CraftApp::PhotoCraft, "app.quit", Some("gašenje aplikacije")));
+            assert_eq!((a.app, a.action.as_str(), a.reason.as_deref()), (CraftApp::PhotoCraft, "app.quit", Some("quitting the app")));
             let b = insert_approval(c, &NewApproval { action: "file.close".into(), params: json!({"save": false}), reason: None, ..quit })?;
             assert_eq!(get_approval(c, a.id)?, Some(a.clone()));
             assert_eq!(pending_approvals(c)?.iter().map(|x| x.id).collect::<Vec<_>>(), [a.id, b.id]);

@@ -2,22 +2,22 @@
 //!
 //! ```text
 //! codex -c forced_login_method="chatgpt" exec --json --skip-git-repo-check -C <task folder>
-//!       --add-dir ~/Orkestar/razmena [--add-dir …] <mode flags>
-//!       -c mcp_servers.orkestar.command="<ork>" -c mcp_servers.orkestar.args=["mcp","--task","<id>"]
-//!       -c mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]
+//!       --add-dir ~/CraftCrew/exchange [--add-dir …] <mode flags>
+//!       -c mcp_servers.craftcrew.command="<craftcrew>" -c mcp_servers.craftcrew.args=["mcp","--task","<id>"]
+//!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
 //!       [-m <model>] [--output-schema <file>] -
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
 //!       <-c sandbox_mode=… | dangerous flag> <the same -c mcp_servers…> [-m <model>] [--output-schema <file>] -
 //! ```
 //!
 //! - The MCP hub is given with `-c`, so the user's `~/.codex/config.toml` stays untouched. Checked
-//!   on codex-cli 0.162.1: `codex -c 'mcp_servers.orkestar.command="/usr/local/bin/ork"' -c
-//!   'mcp_servers.orkestar.args=["mcp","--task","abc123"]' mcp list` lists `orkestar
-//!   /usr/local/bin/ork mcp --task abc123 enabled` (and `mcp get orkestar` the same), so no
+//!   on codex-cli 0.162.1: `codex -c 'mcp_servers.craftcrew.command="/usr/local/bin/craftcrew"' -c
+//!   'mcp_servers.craftcrew.args=["mcp","--task","abc123"]' mcp list` lists `craftcrew
+//!   /usr/local/bin/craftcrew mcp --task abc123 enabled` (and `mcp get craftcrew` the same), so no
 //!   temporary `CODEX_HOME` is needed. The values are TOML; a path is written as a JSON string,
 //!   which is also a valid TOML basic string.
 //! - Codex starts a stdio MCP server with only a few of its own variables (`HOME`, `PATH`,
-//!   `LANG`, … — on 0.162.1 a server that dumps `env` saw no `ORKESTAR_HOME`), so `ork mcp` would
+//!   `LANG`, … — on 0.162.1 a server that dumps `env` saw no `CRAFTCREW_HOME`), so `craftcrew mcp` would
 //!   look for the daemon of the default home. `env_vars` passes [`HUB_ENV_VARS`] on by name (a
 //!   variable that is not set is left out); their values never land in the arguments.
 //! - Unlike Claude there is no "only these servers": `-c mcp_servers={…}` is merged into the
@@ -28,7 +28,7 @@
 //!   working directory (the runner always starts it there) and keeps the session's folders.
 //! - `--skip-git-repo-check`: the task folder is not a git repository, and Codex refuses to run
 //!   in one that is not without it.
-//! - Orkestar's instructions go at the start of the prompt of a new session (Codex has no system
+//! - CraftCrew's instructions go at the start of the prompt of a new session (Codex has no system
 //!   prompt file); a resumed session already has them.
 //! - Codex has no `--max-turns`: the parser counts the finished items (all but reasoning) and asks
 //!   the runner to stop the process when there are more than `max_turns`.
@@ -41,7 +41,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use orkestar_proto::{AgentEvent, AgentKind, CraftApp};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
 use serde_json::Value;
 
 use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
@@ -50,8 +50,8 @@ use crate::limits::detect_limit;
 use crate::permissions::{PermissionArgsOpts, permission_args};
 use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 
-/// What `ork mcp` needs of the agent's environment to reach the right daemon.
-pub const HUB_ENV_VARS: &[&str] = &["ORKESTAR_HOME", "ORKESTAR_WORKSPACE"];
+/// What `craftcrew mcp` needs of the agent's environment to reach the right daemon.
+pub const HUB_ENV_VARS: &[&str] = &["CRAFTCREW_HOME", "CRAFTCREW_WORKSPACE"];
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CodexAdapter;
@@ -77,11 +77,11 @@ impl AgentAdapter for CodexAdapter {
         }
         args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
         if let Some(hub) = &opts.mcp_hub {
-            args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.command={}", toml_string(&hub.ork.display().to_string()))]);
+            args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.command={}", toml_string(&hub.craftcrew.display().to_string()))]);
             let list: Vec<String> = hub.args().iter().map(|a| toml_string(a)).collect();
-            args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.args=[{}]", list.join(","))]);
+            args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.args=[{}]", list.join(","))]);
             let vars: Vec<String> = HUB_ENV_VARS.iter().map(|v| toml_string(v)).collect();
-            args.extend(["-c".to_owned(), format!("mcp_servers.orkestar.env_vars=[{}]", vars.join(","))]);
+            args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.env_vars=[{}]", vars.join(","))]);
         }
         if let Some(model) = &opts.model {
             args.extend(["-m".to_owned(), model.clone()]);
@@ -159,7 +159,7 @@ impl CodexParser {
                     events.push(AgentEvent::ToolCall { name: Self::tool_name(item), input: item["arguments"].clone() });
                 }
                 let ok = item["status"] == "completed" && item["error"].is_null();
-                let text = if ok { result_text(&item["result"]) } else { item["error"]["message"].as_str().unwrap_or("greška").to_owned() };
+                let text = if ok { result_text(&item["result"]) } else { item["error"]["message"].as_str().unwrap_or("error").to_owned() };
                 events.push(AgentEvent::ToolResult { name: Some(Self::tool_name(item)), ok, summary: summarize(&text) });
                 if ok && item["tool"] == SCREENSHOT_TOOL {
                     events.extend(screenshot(&item["arguments"], &text));
@@ -172,7 +172,7 @@ impl CodexParser {
             && self.steps > max
             && self.stop.is_none()
         {
-            let why = format!("Prekoračen je najveći broj koraka ({max})");
+            let why = crate::adapter::turns_exceeded(Some(max));
             self.stop = Some(why.clone());
             events.push(AgentEvent::Done { ok: false, final_text: Some(why) });
         }
@@ -199,7 +199,7 @@ impl LineParser for CodexParser {
             return Vec::new();
         }
         let Ok(v) = serde_json::from_str::<Value>(line) else {
-            log::debug!("codex: nije JSON: {line}");
+            log::debug!("codex: not JSON: {line}");
             return Vec::new();
         };
         match v["type"].as_str() {
@@ -220,9 +220,9 @@ impl LineParser for CodexParser {
                     AgentEvent::Done { ok: true, final_text: self.last_message.clone() },
                 ]
             }
-            Some("error") => self.failure(v["message"].as_str().unwrap_or("greška")),
+            Some("error") => self.failure(v["message"].as_str().unwrap_or("error")),
             Some("turn.failed") => {
-                let message = v["error"]["message"].as_str().unwrap_or("Codex nije završio zadatak").to_owned();
+                let message = v["error"]["message"].as_str().unwrap_or("Codex did not finish the task").to_owned();
                 let mut events = self.failure(&message);
                 events.push(AgentEvent::Done { ok: false, final_text: Some(message) });
                 events
@@ -236,14 +236,14 @@ impl LineParser for CodexParser {
     }
 }
 
-/// The text of an MCP result: its text items (`[slika]` for an image).
+/// The text of an MCP result: its text items (`[image]` for an image).
 fn result_text(result: &Value) -> String {
     let Some(content) = result["content"].as_array() else { return String::new() };
     content
         .iter()
         .map(|c| match c["type"].as_str() {
             Some("text") => c["text"].as_str().unwrap_or_default().to_owned(),
-            Some("image") => "[slika]".to_owned(),
+            Some("image") => "[image]".to_owned(),
             _ => String::new(),
         })
         .filter(|t| !t.is_empty())
@@ -259,15 +259,15 @@ fn screenshot(arguments: &Value, result: &str) -> Option<AgentEvent> {
 
 #[cfg(test)]
 mod tests {
-    use orkestar_proto::PermissionMode;
+    use craftcrew_proto::PermissionMode;
 
     use super::*;
     use crate::adapter::McpHub;
 
     fn opts() -> AgentRunOptions {
-        let mut o = AgentRunOptions::new("/Users/ana/Orkestar/zadaci/abc123", "/Users/ana/Orkestar", "Nacrtaj logo", PermissionMode::Standard);
-        o.mcp_hub = Some(McpHub { ork: "/Applications/Orkestar.app/Contents/MacOS/ork".into(), task_id: "abc123".into() });
-        o.instructions = Some("Ti si Orkestar agent. Radi samo kroz alate aplikacija.\n".into());
+        let mut o = AgentRunOptions::new("/Users/ana/CraftCrew/tasks/abc123", "/Users/ana/CraftCrew", "Draw a logo", PermissionMode::Standard);
+        o.mcp_hub = Some(McpHub { craftcrew: "/Applications/CraftCrew.app/Contents/MacOS/craftcrew".into(), task_id: "abc123".into() });
+        o.instructions = Some("You are an CraftCrew agent. Work only through the apps' tools.\n".into());
         o
     }
 
@@ -288,22 +288,22 @@ mod tests {
                 "--json",
                 "--skip-git-repo-check",
                 "-C",
-                "/Users/ana/Orkestar/zadaci/abc123",
+                "/Users/ana/CraftCrew/tasks/abc123",
                 "--add-dir",
-                "/Users/ana/Orkestar/razmena",
+                "/Users/ana/CraftCrew/exchange",
                 "--sandbox",
                 "workspace-write",
                 "-c",
-                r#"mcp_servers.orkestar.command="/Applications/Orkestar.app/Contents/MacOS/ork""#,
+                r#"mcp_servers.craftcrew.command="/Applications/CraftCrew.app/Contents/MacOS/craftcrew""#,
                 "-c",
-                r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#,
+                r#"mcp_servers.craftcrew.args=["mcp","--task","abc123"]"#,
                 "-c",
-                r#"mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]"#,
+                r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-",
             ])
         );
-        // Orkestar's instructions first, then the user's prompt.
-        assert_eq!(spec.stdin.as_deref(), Some("Ti si Orkestar agent. Radi samo kroz alate aplikacija.\n\n---\n\nNacrtaj logo"));
+        // CraftCrew's instructions first, then the user's prompt.
+        assert_eq!(spec.stdin.as_deref(), Some("You are an CraftCrew agent. Work only through the apps' tools.\n\n---\n\nDraw a logo"));
     }
 
     #[test]
@@ -325,24 +325,24 @@ mod tests {
                 "-c",
                 "sandbox_mode=\"workspace-write\"",
                 "-c",
-                r#"mcp_servers.orkestar.command="/Applications/Orkestar.app/Contents/MacOS/ork""#,
+                r#"mcp_servers.craftcrew.command="/Applications/CraftCrew.app/Contents/MacOS/craftcrew""#,
                 "-c",
-                r#"mcp_servers.orkestar.args=["mcp","--task","abc123"]"#,
+                r#"mcp_servers.craftcrew.args=["mcp","--task","abc123"]"#,
                 "-c",
-                r#"mcp_servers.orkestar.env_vars=["ORKESTAR_HOME","ORKESTAR_WORKSPACE"]"#,
+                r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-m",
                 "gpt-5.5-codex",
                 "-",
             ])
         );
-        assert_eq!(spec.stdin.as_deref(), Some("Nacrtaj logo"), "the session keeps the instructions");
+        assert_eq!(spec.stdin.as_deref(), Some("Draw a logo"), "the session keeps the instructions");
         o.permission = PermissionMode::Dangerous;
         assert!(CodexAdapter.build_command(&o).args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
     }
 
     #[test]
     fn paths_are_toml_strings() {
-        assert_eq!(toml_string(r#"/Volumes/Moj "disk"/ork"#), r#""/Volumes/Moj \"disk\"/ork""#);
+        assert_eq!(toml_string(r#"/Volumes/My "disk"/craftcrew"#), r#""/Volumes/My \"disk\"/craftcrew""#);
         let v: toml::Table = toml::from_str(&format!("v = {}", toml_string(r#"C:\a "b""#))).unwrap();
         assert_eq!(v["v"].as_str(), Some(r#"C:\a "b""#));
     }
@@ -356,19 +356,21 @@ mod tests {
         let mut p = CodexParser::new(None);
         let limit = p.parse_line(r#"{"type":"error","message":"You've hit your usage limit. Upgrade to Plus, or try again in 2 hours."}"#);
         assert!(matches!(limit[..], [AgentEvent::LimitReached { resets_at_ms: Some(_), .. }]), "{limit:?}");
-        assert!(p.parse_line("nije json").is_empty());
+        assert!(p.parse_line("not json").is_empty());
         assert!(p.parse_line(r#"{"type":"item.completed","item":{"type":"reasoning","text":"x"}}"#).is_empty());
     }
 
     #[test]
     fn too_many_steps_stop_the_run() {
         let mut p = CodexParser::new(Some(1));
-        let msg = |i: u32| format!(r#"{{"type":"item.completed","item":{{"id":"item_{i}","type":"agent_message","text":"korak {i}"}}}}"#);
+        let msg = |i: u32| format!(r#"{{"type":"item.completed","item":{{"id":"item_{i}","type":"agent_message","text":"step {i}"}}}}"#);
         assert_eq!(p.parse_line(&msg(0)).len(), 1);
         assert_eq!(p.stop_reason(), None);
         let over = p.parse_line(&msg(1));
-        assert_eq!(over.last(), Some(&AgentEvent::Done { ok: false, final_text: Some("Prekoračen je najveći broj koraka (1)".into()) }));
-        assert_eq!(p.stop_reason(), Some("Prekoračen je najveći broj koraka (1)"));
+        let why = crate::adapter::turns_exceeded(Some(1));
+        assert!(why.starts_with("The agent used up its maximum number of turns (1) before finishing."), "{why}");
+        assert_eq!(over.last(), Some(&AgentEvent::Done { ok: false, final_text: Some(why.clone()) }));
+        assert_eq!(p.stop_reason(), Some(why.as_str()));
         assert!(p.parse_line(&msg(2)).is_empty(), "nothing after the stop");
     }
 }

@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use orkestar_proto::ipc::{ApprovalInfo, ApprovalRequest, TaskInfo};
-use orkestar_proto::{AgentEvent, CraftApp};
+use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, TaskInfo};
+use craftcrew_proto::{AgentEvent, CraftApp};
 use serde_json::Value;
 
 use crate::state::{StreamLine, stream_lines};
@@ -34,9 +34,9 @@ pub struct TaskDetail {
     pub approvals: Vec<ApprovalInfo>,
     /// In the task folder, by name (screenshots apart).
     pub files: Vec<FileEntry>,
-    /// `snimci/*.png`, in order.
+    /// `screenshots/*.png`, in order.
     pub shots: Vec<String>,
-    /// The prompt of „Nastavi“.
+    /// The prompt of "Continue".
     pub continue_text: String,
     /// How the last thing asked for this task ended: `(ok, text)`.
     pub message: Option<(bool, String)>,
@@ -60,7 +60,7 @@ impl TaskDetail {
             return;
         }
         self.files = list_files(dir);
-        self.shots = list_shots(&dir.join("snimci"));
+        self.shots = list_shots(&dir.join("screenshots"));
     }
 
     /// A pushed event: kept, and the folder read again when it changed.
@@ -123,7 +123,8 @@ pub fn group_events(events: &[AgentEvent], task_apps: &[CraftApp]) -> Vec<Group>
         }
         let mut lines = stream_lines(event);
         if let AgentEvent::Screenshot { path, .. } = event {
-            lines.push(StreamLine::Tool(format!("snimak: {}", Path::new(path).file_name().map_or(path.as_str(), |n| n.to_str().unwrap_or(path)))));
+            lines
+                .push(StreamLine::Tool(format!("screenshot: {}", Path::new(path).file_name().map_or(path.as_str(), |n| n.to_str().unwrap_or(path)))));
         }
         if lines.is_empty() {
             continue;
@@ -142,7 +143,7 @@ fn list_files(dir: &Path) -> Vec<FileEntry> {
         .filter_map(Result::ok)
         .filter_map(|e| {
             let name = e.file_name().to_str()?.to_owned();
-            if name.starts_with('.') || name == "snimci" {
+            if name.starts_with('.') || name == "screenshots" {
                 return None;
             }
             let meta = e.metadata().ok()?;
@@ -165,11 +166,11 @@ fn list_shots(dir: &Path) -> Vec<String> {
     shots
 }
 
-/// „2,4 MB“.
+/// "2.4 MB".
 pub fn size_text(bytes: u64) -> String {
     let b = bytes as f64;
     if b >= 1_000_000.0 {
-        format!("{:.1} MB", b / 1_000_000.0).replace('.', ",")
+        format!("{:.1} MB", b / 1_000_000.0)
     } else if b >= 1_000.0 {
         format!("{:.0} kB", b / 1_000.0)
     } else {
@@ -177,7 +178,7 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
-/// „2 min 05 s“ for milliseconds.
+/// "2 min 05 s" for milliseconds.
 pub fn duration_text(ms: i64) -> String {
     let s = ms.max(0) / 1000;
     match s {
@@ -205,9 +206,9 @@ mod tests {
     #[test]
     fn the_stream_is_cut_where_the_app_changes() {
         let events = vec![
-            say("Počinjem."),
+            say("Starting."),
             call("vectorcraft", "file.new"),
-            say("Logo je spreman."),
+            say("The logo is ready."),
             AgentEvent::ToolCall { name: "photocraft__command_run".into(), input: json!({"id": "levels"}) },
             AgentEvent::Usage { input_tokens: None, output_tokens: None, turns: None },
             call("vectorcraft", "file.export.svg"),
@@ -215,7 +216,7 @@ mod tests {
         let groups = group_events(&events, &[CraftApp::VectorCraft, CraftApp::PhotoCraft]);
         let apps: Vec<Option<CraftApp>> = groups.iter().map(|g| g.app).collect();
         assert_eq!(apps, [None, Some(CraftApp::VectorCraft), Some(CraftApp::PhotoCraft), Some(CraftApp::VectorCraft)]);
-        assert_eq!(groups[1].lines, [StreamLine::Tool("→ vectorcraft engine.execute file.new".into()), StreamLine::Say("Logo je spreman.".into())]);
+        assert_eq!(groups[1].lines, [StreamLine::Tool("→ vectorcraft engine.execute file.new".into()), StreamLine::Say("The logo is ready.".into())]);
         // With one app, everything is in it from the start.
         let one = group_events(&events[..3], &[CraftApp::VectorCraft]);
         assert_eq!(one.len(), 1);
@@ -225,15 +226,15 @@ mod tests {
     #[test]
     fn the_folder_and_texts() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("snimci")).unwrap();
-        std::fs::write(dir.path().join("snimci/02-vectorcraft.png"), "x").unwrap();
-        std::fs::write(dir.path().join("snimci/01-vectorcraft.png"), "x").unwrap();
+        std::fs::create_dir_all(dir.path().join("screenshots")).unwrap();
+        std::fs::write(dir.path().join("screenshots/02-vectorcraft.png"), "x").unwrap();
+        std::fs::write(dir.path().join("screenshots/01-vectorcraft.png"), "x").unwrap();
         std::fs::write(dir.path().join("logo.svg"), "<svg/>").unwrap();
         std::fs::write(dir.path().join(".DS_Store"), "").unwrap();
         assert_eq!(list_files(dir.path()).iter().map(|f| (f.name.as_str(), f.size)).collect::<Vec<_>>(), [("logo.svg", 6)]);
-        let shots = list_shots(&dir.path().join("snimci"));
+        let shots = list_shots(&dir.path().join("screenshots"));
         assert!(shots[0].ends_with("01-vectorcraft.png") && shots[1].ends_with("02-vectorcraft.png"));
-        assert_eq!((size_text(512), size_text(2_400), size_text(2_400_000)), ("512 B".into(), "2 kB".into(), "2,4 MB".into()));
+        assert_eq!((size_text(512), size_text(2_400), size_text(2_400_000)), ("512 B".into(), "2 kB".into(), "2.4 MB".into()));
         assert_eq!(
             (duration_text(12_400), duration_text(125_000), duration_text(7_500_000)),
             ("12 s".into(), "2 min 05 s".into(), "2 h 05 min".into())

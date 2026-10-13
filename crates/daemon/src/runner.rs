@@ -1,21 +1,21 @@
 //! The task queue in the daemon: a scheduler thread that starts waiting tasks as the limits allow
-//! (`orkestar_core::runner::pick`), and one thread per running task.
+//! (`craftcrew_core::runner::pick`), and one thread per running task.
 //!
 //! A task's thread:
 //! 1. checks the subscription (`assert_subscription`);
-//! 2. gets its apps running with Orkestar's channel: starts one that does not run, and asks the
+//! 2. gets its apps running with CraftCrew's channel: starts one that does not run, and asks the
 //!    user to approve restarting one opened without the channel;
-//! 3. makes `~/Orkestar/zadaci/<id>/` (with `snimci/`), the instructions
-//!    (`~/.orkestar/prompts/<id>.system.md`, from `prompts/agent.md`) and the MCP configuration
-//!    with the Orkestar hub as the only server (`~/.orkestar/prompts/<id>.mcp.json` for Claude,
-//!    `-c mcp_servers.orkestar…` for Codex);
+//! 3. makes `~/CraftCrew/tasks/<id>/` (with `screenshots/`), the instructions
+//!    (`~/.craftcrew/prompts/<id>.system.md`, from `prompts/agent.md`) and the MCP configuration
+//!    with the CraftCrew hub as the only server (`~/.craftcrew/prompts/<id>.mcp.json` for Claude,
+//!    `-c mcp_servers.craftcrew…` for Codex);
 //! 4. runs the agent (`run_adapter`), storing and pushing every event; a dangerous run is written
 //!    to the audit log first (`record_dangerous_run`), every time it starts;
 //! 5. ends the task `Done`, `Failed`, `Cancelled` or `Limited`. A `Limited` task goes on by itself
 //!    (resuming its session) once its agent's limit resets; the other agent works meanwhile.
 //!
 //! At start, tasks found running (the daemon went down under them) become `Failed`
-//! („prekinuto“); `tasks.resume` puts one back in the queue, to resume its session.
+//! ("interrupted"); `tasks.resume` puts one back in the queue, to resume its session.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,21 +23,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use orkestar_agents::adapter::{AgentRunOptions, McpHub, get_adapter};
-use orkestar_agents::claude::write_mcp_config;
-use orkestar_agents::limits::{LimitInfo, LimitTracker};
-use orkestar_agents::run::{CancelTimings, Canceller, run_adapter};
-use orkestar_core::config::load_config;
-use orkestar_core::hub::ApprovalAsk;
-use orkestar_core::paths::Dir;
-use orkestar_core::permissions::record_dangerous_run;
-use orkestar_core::repo::{
+use craftcrew_agents::adapter::{AgentRunOptions, McpHub, get_adapter};
+use craftcrew_agents::claude::write_mcp_config;
+use craftcrew_agents::limits::{LimitInfo, LimitTracker};
+use craftcrew_agents::run::{CancelTimings, Canceller, run_adapter};
+use craftcrew_core::config::load_config;
+use craftcrew_core::hub::ApprovalAsk;
+use craftcrew_core::paths::Dir;
+use craftcrew_core::permissions::record_dangerous_run;
+use craftcrew_core::repo::{
     NewTask, Task, TaskFilter, TaskOutcome, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
     set_task_options, set_task_session, set_task_state,
 };
-use orkestar_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
-use orkestar_proto::ipc::{AppState, Push, TaskInfo, TaskSummary, TransferRequest};
-use orkestar_proto::{AgentEvent, AgentKind, ApprovalDecision, TaskKind, TaskState};
+use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
+use craftcrew_proto::ipc::{AppState, Push, TaskInfo, TaskSummary, TransferRequest};
+use craftcrew_proto::{AgentEvent, AgentKind, ApprovalDecision, TaskKind, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -137,7 +137,7 @@ pub(crate) fn push_task(d: &Daemon, id: &str) {
 
 fn set_state(d: &Daemon, id: &str, state: TaskState) {
     if let Err(e) = d.db.with(|c| set_task_state(c, id, state)) {
-        log::warn!("zadatak {id}: {state}: {e}");
+        log::warn!("task {id}: {state}: {e}");
     }
     push_task(d, id);
 }
@@ -154,22 +154,22 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
     if let Some(input) = &spec.input
         && !input.is_file()
     {
-        return Err(format!("{}: nije fajl", input.display()));
+        return Err(format!("{}: not a file", input.display()));
     }
     let tasks = d.db.with(|c| Ok(enqueue(c, spec, &config))).map_err(|e| e.to_string())??;
     // Each task works on its own copy of the input, in its folder.
     if let Some(input) = &spec.input {
         for t in &tasks {
             let dir = task_dir(t, d.paths.workspace());
-            let name = input.file_name().map_or_else(|| "ulaz".into(), std::ffi::OsStr::to_os_string);
+            let name = input.file_name().map_or_else(|| "input".into(), std::ffi::OsStr::to_os_string);
             let copied = std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(input, dir.join(&name)));
             if let Err(e) = copied {
-                log::warn!("zadatak {}: ulaz {}: {e}", t.id, input.display());
+                log::warn!("task {}: input {}: {e}", t.id, input.display());
             }
         }
     }
     for t in &tasks {
-        log::info!("zadatak {} u redu: {} {:?}", t.id, spec.agent, t.apps);
+        log::info!("task {} queued: {} {:?}", t.id, spec.agent, t.apps);
         d.server.push(&Push::Task(summary(t)));
     }
     d.runner.wake();
@@ -183,16 +183,16 @@ pub fn recover(d: &Daemon) {
         found.extend(d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(state), ..TaskFilter::default() })).unwrap_or_default());
     }
     for t in found {
-        let resumable = if t.session_id.is_some() { " Sesija agenta je sačuvana: `tasks.resume` ga nastavlja." } else { "" };
+        let resumable = if t.session_id.is_some() { " The agent's session is saved: `tasks.resume` resumes it." } else { "" };
         let outcome = TaskOutcome {
             state: TaskState::Failed,
             final_text: None,
-            error: Some(format!("prekinuto: Orkestar daemon je stao dok je zadatak radio.{resumable}")),
+            error: Some(format!("interrupted: the CraftCrew daemon stopped while the task was running.{resumable}")),
             usage: t.usage.clone(),
         };
         match d.db.with(|c| finish_task(c, &t.id, &outcome)) {
-            Ok(()) => log::warn!("zadatak {} je bio u toku kad je daemon stao: prekinut", t.id),
-            Err(e) => log::warn!("zadatak {}: {e}", t.id),
+            Ok(()) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
+            Err(e) => log::warn!("task {}: {e}", t.id),
         }
     }
     // A Limited task waits until its agent's limit resets: the time is in its last event.
@@ -217,7 +217,7 @@ pub fn spawn_scheduler(d: Arc<Daemon>) -> Option<std::thread::JoinHandle<()>> {
         }
         stop_all(&d);
     });
-    spawned.map_err(|e| log::error!("planer zadataka nije pokrenut: {e}")).ok()
+    spawned.map_err(|e| log::error!("task scheduler was not started: {e}")).ok()
 }
 
 /// Agent tasks in `state`, in the order they were added.
@@ -249,14 +249,14 @@ fn schedule(d: &Arc<Daemon>) {
                     .name(format!("transfer-{id}"))
                     .spawn(move || crate::transfer::run_task(&d2, &task_id, &request, &origin));
                 if let Err(e) = spawned {
-                    finish(d, &id, TaskState::Failed, None, Some(format!("nit prenosa nije pokrenuta: {e}")), None);
+                    finish(d, &id, TaskState::Failed, None, Some(format!("transfer thread was not started: {e}")), None);
                 }
             }
             Job::Recipe(run_id) => {
                 let id = run_id.clone();
                 let spawned = std::thread::Builder::new().name(format!("recipe-{run_id}")).spawn(move || crate::recipes::run(&d2, &id));
                 if let Err(e) = spawned {
-                    crate::recipes::fail_run(d, &run_id, &format!("nit recepta nije pokrenuta: {e}"));
+                    crate::recipes::fail_run(d, &run_id, &format!("recipe thread was not started: {e}"));
                 }
             }
         }
@@ -272,7 +272,7 @@ fn schedule(d: &Arc<Daemon>) {
     for id in pick(&waiting, &active, Limits::from(&config.concurrency), &limited) {
         let resumed = waiting.iter().any(|t| t.id == id && t.state == TaskState::Limited);
         if resumed {
-            log::info!("zadatak {id}: limit pretplate je prošao, nastavljam");
+            log::info!("task {id}: the plan limit has passed, resuming");
         }
         set_state(d, &id, TaskState::Running);
         d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Running::default());
@@ -280,7 +280,7 @@ fn schedule(d: &Arc<Daemon>) {
         let task_id = id.clone();
         let spawned = std::thread::Builder::new().name(format!("task-{id}")).spawn(move || run_task(&d2, &task_id));
         if let Err(e) = spawned {
-            finish(d, &id, TaskState::Failed, None, Some(format!("nit zadatka nije pokrenuta: {e}")), None);
+            finish(d, &id, TaskState::Failed, None, Some(format!("task thread was not started: {e}")), None);
         }
     }
 }
@@ -288,12 +288,12 @@ fn schedule(d: &Arc<Daemon>) {
 fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, error: Option<String>, usage: Option<Value>) {
     let outcome = TaskOutcome { state, final_text, error, usage };
     if let Err(e) = d.db.with(|c| finish_task(c, id, &outcome)) {
-        log::warn!("zadatak {id}: kraj: {e}");
+        log::warn!("task {id}: finish: {e}");
     }
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     crate::official::end_headless(d, id);
     push_task(d, id);
-    log::info!("zadatak {id}: {state}");
+    log::info!("task {id}: {state}");
     d.runner.wake();
 }
 
@@ -305,7 +305,7 @@ fn run_task(d: &Daemon, id: &str) {
     let task = match d.db.with(|c| get_task(c, id)) {
         Ok(Some(t)) => t,
         other => {
-            log::warn!("zadatak {id}: nije pročitan ({other:?})");
+            log::warn!("task {id}: could not be read ({other:?})");
             d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
             return;
         }
@@ -315,7 +315,7 @@ fn run_task(d: &Daemon, id: &str) {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
         Ended::Limited(raw, usage) => (TaskState::Limited, None, Some(raw), usage),
-        Ended::Cancelled => (TaskState::Cancelled, None, Some("otkazano".into()), None),
+        Ended::Cancelled => (TaskState::Cancelled, None, Some("cancelled".into()), None),
     };
     if let Some(e) = &error
         && state == TaskState::Failed
@@ -334,15 +334,15 @@ enum Ended {
 
 fn execute(d: &Daemon, task: &Task) -> Ended {
     let fail = |e: String| Ended::Failed(e, None);
-    let Some(agent) = task.agent else { return fail("zadatak nema agenta".into()) };
+    let Some(agent) = task.agent else { return fail("the task has no agent".into()) };
     if cancelled(d, &task.id) {
         return Ended::Cancelled;
     }
     // 1. Only on the subscription.
-    if let Err(e) = orkestar_agents::auth::assert_subscription(agent) {
+    if let Err(e) = craftcrew_agents::auth::assert_subscription(agent) {
         return fail(e);
     }
-    // 2. The apps, with Orkestar's channel; a headless task has its own sessions instead.
+    // 2. The apps, with CraftCrew's channel; a headless task has its own sessions instead.
     for app in task.apps.iter().filter(|_| !task.headless) {
         if let Err(e) = ready(d, task, *app) {
             return fail(e);
@@ -358,34 +358,35 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     };
     let workspace = d.paths.workspace().to_owned();
     let dir = task_dir(task, &workspace);
-    if let Err(e) = std::fs::create_dir_all(dir.join("snimci")) {
+    if let Err(e) = std::fs::create_dir_all(dir.join("screenshots")) {
         return fail(format!("{}: {e}", dir.display()));
     }
     let prompts = match d.paths.ensure(Dir::Prompts) {
         Ok(p) => p,
         Err(e) => return fail(e.to_string()),
     };
-    let text = instructions(task, &workspace);
+    let max_turns = task.max_turns.unwrap_or(config.max_turns);
+    let text = instructions(task, &workspace, max_turns);
     let system_file = prompts.join(format!("{}.system.md", task.id));
     if let Err(e) = std::fs::write(&system_file, &text) {
         return fail(format!("{}: {e}", system_file.display()));
     }
-    let ork = ork_binary();
-    let mcp_config = match write_mcp_config(&prompts, &task.id, &ork) {
+    let craftcrew = craftcrew_binary();
+    let mcp_config = match write_mcp_config(&prompts, &task.id, &craftcrew) {
         Ok(p) => p,
-        Err(e) => return fail(format!("MCP konfiguracija: {e}")),
+        Err(e) => return fail(format!("MCP configuration: {e}")),
     };
     // 4. The agent.
     // A task that ran before (limit, interrupted: it has events) is told to go on; a
-    // continuation (`ork continue`: a new task with its parent's session) brings its own prompt.
+    // continuation (`craftcrew continue`: a new task with its parent's session) brings its own prompt.
     let ran_before = d.db.with(|c| list_events(c, &task.id, 0, Some(1))).is_ok_and(|e| !e.is_empty());
     let prompt = if task.session_id.is_some() && ran_before { RESUME_PROMPT.to_owned() } else { task.prompt.clone() };
     let mut opts = AgentRunOptions::new(&dir, &workspace, prompt, task.permission);
     opts.resume_session_id = task.session_id.clone();
-    opts.max_turns = task.max_turns.or(Some(config.max_turns));
+    opts.max_turns = Some(max_turns);
     opts.model = task.model.clone();
     opts.mcp_config_path = Some(mcp_config);
-    opts.mcp_hub = Some(McpHub { ork, task_id: task.id.clone() });
+    opts.mcp_hub = Some(McpHub { craftcrew, task_id: task.id.clone() });
     opts.append_system_prompt_file = Some(system_file);
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;
@@ -411,7 +412,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         match &event {
             AgentEvent::SessionStarted { session_id } => {
                 if let Err(e) = d.db.with(|c| set_task_session(c, &task.id, session_id)) {
-                    log::warn!("zadatak {}: sesija: {e}", task.id);
+                    log::warn!("task {}: session: {e}", task.id);
                 }
             }
             AgentEvent::Usage { input_tokens, output_tokens, turns } => {
@@ -419,7 +420,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
             }
             AgentEvent::LimitReached { resets_at_ms, raw } => {
                 let until = d.runner.limits.record(&LimitInfo { agent, resets_at_ms: *resets_at_ms, raw: raw.clone(), pattern: "agent" });
-                log::warn!("{agent}: limit pretplate do {} (zadatak {})", orkestar_core::time::utc_minute(until), task.id);
+                log::warn!("{agent}: plan limit until {} (task {})", craftcrew_core::time::utc_minute(until), task.id);
             }
             _ => {}
         }
@@ -439,37 +440,38 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let why = result
         .final_text
         .or_else(|| result.stderr_tail.iter().rev().find(|l| !l.trim().is_empty()).cloned())
-        .unwrap_or_else(|| format!("agent je završio sa kodom {}", result.exit_code.map_or_else(|| "?".into(), |c| c.to_string())));
+        .unwrap_or_else(|| format!("the agent exited with code {}", result.exit_code.map_or_else(|| "?".into(), |c| c.to_string())));
     Ended::Failed(why, usage)
 }
 
-/// `ork`: the daemon runs inside it, so the hub's bridge is this very binary.
-fn ork_binary() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ork"))
+/// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
+fn craftcrew_binary() -> PathBuf {
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("craftcrew"))
 }
 
-/// `app` running with Orkestar's channel before the agent starts.
-fn ready(d: &Daemon, task: &Task, app: orkestar_proto::CraftApp) -> Result<(), String> {
+/// `app` running with CraftCrew's channel before the agent starts.
+fn ready(d: &Daemon, task: &Task, app: craftcrew_proto::CraftApp) -> Result<(), String> {
     let scan = crate::methods::manage_config(d)?.scan;
     let name = app.display_name();
-    match orkestar_craft::status_of(&scan, app).state {
+    match craftcrew_craft::status_of(&scan, app).state {
         AppState::RunningWithChannel => Ok(()),
-        AppState::NotInstalled => Err(format!("{name} nije instaliran (`ork install {app}`)")),
+        AppState::NotInstalled => Err(format!("{name} is not installed (`craftcrew install {app}`)")),
         AppState::NotRunning => crate::methods::start_app(d, app).map(drop),
         AppState::RunningWithoutChannel => {
             let ask = ApprovalAsk {
                 app,
                 action: "apps.restart".into(),
                 params: json!({"app": app}),
-                question:
-                    "ponovo pokreni aplikaciju sa kontrolnim kanalom (otvorena je bez njega; zatvara se regularno, pa pita za nesačuvane izmene)"
-                        .into(),
+                question: "restart the app with the control channel (it is open without it; it quits normally, so it asks about unsaved changes)"
+                    .into(),
             };
             match crate::approvals::ask(d, &task.id, &ask)? {
                 (_, ApprovalDecision::Approved | ApprovalDecision::Always) => crate::methods::restart_app(d, app).map(drop),
-                (id, ApprovalDecision::Denied) => Err(format!("{name} radi bez kontrolnog kanala, a ponovno pokretanje nije dozvoljeno (#{id})")),
+                (id, ApprovalDecision::Denied) => {
+                    Err(format!("{name} is running without the control channel, and restarting it was not allowed (#{id})"))
+                }
                 (id, ApprovalDecision::TimedOut) => {
-                    Err(format!("{name} radi bez kontrolnog kanala; odobrenje za ponovno pokretanje nije stiglo na vreme (#{id})"))
+                    Err(format!("{name} is running without the control channel; the approval to restart it did not arrive in time (#{id})"))
                 }
             }
         }
@@ -485,14 +487,14 @@ pub fn resolve(d: &Daemon, id: &str) -> Result<String, String> {
 /// new task (its parent is the task continued).
 pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, String> {
     if prompt.trim().is_empty() {
-        return Err("prompt je prazan".into());
+        return Err("the prompt is empty".into());
     }
-    let parent = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+    let parent = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
     if !parent.state.is_terminal() {
-        return Err(format!("zadatak {id} još radi ({}); sačekaj ga ili ga otkaži", parent.state));
+        return Err(format!("task {id} is still running ({}); wait for it or cancel it", parent.state));
     }
     let session =
-        parent.session_id.clone().ok_or_else(|| format!("zadatak {id} nema sesiju agenta (agent nije ni počeo), pa se ne može nastaviti"))?;
+        parent.session_id.clone().ok_or_else(|| format!("task {id} has no agent session (the agent never started), so it cannot be continued"))?;
     let workdir = task_dir(&parent, d.paths.workspace());
     let child =
         d.db.transaction(|tx| {
@@ -511,10 +513,10 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, 
             let child = insert_task(tx, &new)?;
             set_task_session(tx, &child.id, &session)?;
             set_task_options(tx, &child.id, parent.model.as_deref(), parent.max_turns)?;
-            get_task(tx, &child.id)?.ok_or_else(|| orkestar_core::db::DbError::TaskNotFound(child.id.clone()))
+            get_task(tx, &child.id)?.ok_or_else(|| craftcrew_core::db::DbError::TaskNotFound(child.id.clone()))
         })
         .map_err(|e| e.to_string())?;
-    log::info!("zadatak {}: nastavak zadatka {} (sesija {session})", child.id, parent.id);
+    log::info!("task {}: continues task {} (session {session})", child.id, parent.id);
     d.server.push(&Push::Task(summary(&child)));
     d.runner.wake();
     Ok(summary(&child))
@@ -523,9 +525,9 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, 
 /// `tasks.cancel`: a waiting task ends at once, a running one stops its agent (and every approval
 /// it waits for is refused).
 pub fn cancel(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
-    let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+    let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
     if task.state.is_terminal() && task.state != TaskState::Limited {
-        return Err(format!("zadatak {id} je već završen ({})", task.state));
+        return Err(format!("task {id} has already ended ({})", task.state));
     }
     let running = {
         let mut map = d.runner.running.lock().unwrap_or_else(PoisonError::into_inner);
@@ -542,12 +544,12 @@ pub fn cancel(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     };
     crate::approvals::deny_for_cancelled(d, id);
     if !running {
-        let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("otkazano".into()), usage: task.usage };
+        let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: task.usage };
         d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())?;
         push_task(d, id);
     }
-    log::info!("zadatak {id}: otkazivanje");
-    let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+    log::info!("task {id}: cancelling");
+    let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
     Ok(summary(&now))
 }
 
@@ -562,17 +564,17 @@ pub fn cancel_all(d: &Daemon) -> Result<Vec<TaskSummary>, String> {
 
 /// `tasks.resume`: back in the queue, to resume its session.
 pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
-    let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+    let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
     if !matches!(task.state, TaskState::Failed | TaskState::Cancelled | TaskState::Limited) {
-        return Err(format!("zadatak {id} je {}; nastaviti se može samo prekinut, otkazan ili ograničen", task.state));
+        return Err(format!("task {id} is {}; only an interrupted, cancelled or limited task can be resumed", task.state));
     }
     if task.session_id.is_none() {
-        return Err(format!("zadatak {id} nema sesiju agenta za nastavak"));
+        return Err(format!("task {id} has no agent session to resume"));
     }
     d.db.with(|c| requeue_task(c, id)).map_err(|e| e.to_string())?;
     push_task(d, id);
     d.runner.wake();
-    let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{id}“"))?;
+    let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
     Ok(summary(&now))
 }
 

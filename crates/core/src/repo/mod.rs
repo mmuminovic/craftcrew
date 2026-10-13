@@ -54,7 +54,7 @@ fn conversion_error(row: &Row<'_>, column: &str, ty: Type, e: impl std::error::E
     rusqlite::Error::FromSqlConversionFailure(index, ty, Box::new(e))
 }
 
-/// A text column holding a name from orkestar-proto (`vectorcraft`, `waiting_approval`, …).
+/// A text column holding a name from craftcrew-proto (`vectorcraft`, `waiting_approval`, …).
 fn parse<T>(row: &Row<'_>, column: &str) -> rusqlite::Result<T>
 where
     T: FromStr,
@@ -89,7 +89,7 @@ fn path_opt(row: &Row<'_>, column: &str) -> rusqlite::Result<Option<PathBuf>> {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind};
+    use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind};
     use rusqlite::Connection;
 
     use super::{NewTask, insert_task};
@@ -97,7 +97,7 @@ pub(crate) mod testing {
 
     pub fn temp_db() -> (tempfile::TempDir, Db) {
         let tmp = tempfile::tempdir().unwrap();
-        let db = Db::open(tmp.path().join("orkestar.db")).unwrap();
+        let db = Db::open(tmp.path().join("craftcrew.db")).unwrap();
         (tmp, db)
     }
 

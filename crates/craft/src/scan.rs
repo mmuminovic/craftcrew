@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{AppState, AppStatus, ChannelState};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState};
 
 use crate::catalog::entry;
 use crate::discover::{Found, cli_version_from_path, find, installed_cli};
@@ -29,9 +29,9 @@ pub struct ScanConfig {
     /// Folders searched for `<App>.app`, `~` already expanded.
     pub app_dirs: Vec<PathBuf>,
     pub apps: BTreeMap<CraftApp, AppSettings>,
-    /// `~/.orkestar/bin`: `<app>/<version>/<app>-cli`.
+    /// `~/.craftcrew/bin`: `<app>/<version>/<app>-cli`.
     pub bin_dir: PathBuf,
-    /// `~/.orkestar/tokens`: `<app>.token`, the token file when none is configured.
+    /// `~/.craftcrew/tokens`: `<app>.token`, the token file when none is configured.
     pub tokens_dir: PathBuf,
     /// How long each channel probe may take; `None` = [`PROBE_TIMEOUT`].
     pub probe_timeout: Option<Duration>,
@@ -42,7 +42,7 @@ impl ScanConfig {
         self.apps.get(&app).cloned().unwrap_or_default()
     }
 
-    /// The port Orkestar uses for `app`: configured, else the catalog's.
+    /// The port CraftCrew uses for `app`: configured, else the catalog's.
     pub fn port(&self, app: CraftApp) -> u16 {
         self.settings(app).control_port.unwrap_or(entry(app).default_port)
     }
@@ -84,7 +84,7 @@ fn processes() -> (Vec<Process>, Option<String>) {
 fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem: Option<&str>) -> AppStatus {
     let settings = config.settings(app);
     let cli_version = match &settings.cli_path {
-        Some(path) => path.is_file().then(|| cli_version_from_path(path).unwrap_or_else(|| "nepoznata".to_owned())),
+        Some(path) => path.is_file().then(|| cli_version_from_path(path).unwrap_or_else(|| "unknown".to_owned())),
         None => installed_cli(app, &config.bin_dir).map(|(version, _)| version),
     };
     let installed = match find(app, &config.app_dirs, settings.path.as_deref()) {
@@ -106,7 +106,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
         }
     };
     let running = find_running(processes, &executable_forms(&installed.bundle, &installed.executable));
-    // An app started with `--control <port>` by hand listens there, whatever Orkestar would use.
+    // An app started with `--control <port>` by hand listens there, whatever CraftCrew would use.
     let port = running.and_then(|p| control_port_from_command(&p.command)).unwrap_or_else(|| config.port(app));
     let token = config.token(app);
     let channel = probe(port, token.as_ref().map(Option::as_deref), config.timeout());
@@ -117,7 +117,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
     };
     let mut problems: Vec<String> = installed.problem.iter().cloned().chain(ps_problem.map(str::to_owned)).collect();
     if running.is_none() && channel != ChannelState::NoAnswer {
-        problems.push(format!("port {port} odgovara, a aplikacija ne radi: koristi ga nešto drugo"));
+        problems.push(format!("port {port} answers, but the app is not running: something else uses it"));
     }
     AppStatus {
         app,

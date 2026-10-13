@@ -1,4 +1,4 @@
-//! The Orkestar MCP hub: the only MCP server agents see (`ork mcp --task <id>` → daemon).
+//! The CraftCrew MCP hub: the only MCP server agents see (`craftcrew mcp --task <id>` → daemon).
 //!
 //! For one task it offers tools limited to the task's apps, puts every call through the
 //! permission policy ([`crate::policy`]), makes sure the app runs with its control channel, and
@@ -12,7 +12,7 @@
 //! | `app_execute` | `engine.execute {command, params}` |
 //! | `app_call` | any control-channel method |
 //! | `app_inspect` | `ui.inspect` |
-//! | `app_screenshot` | PNG of the window into `<task>/snimci/NN-<app>.png`, also as image content |
+//! | `app_screenshot` | PNG of the window into `<task>/screenshots/NN-<app>.png`, also as image content |
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
@@ -24,9 +24,9 @@
 
 use std::path::{Path, PathBuf};
 
-use orkestar_mcp::ToolResult;
-use orkestar_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState};
-use orkestar_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, PermissionMode};
+use craftcrew_mcp::ToolResult;
+use craftcrew_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState};
+use craftcrew_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, PermissionMode};
 use serde_json::{Value, json};
 
 use crate::policy::{AppCall, Classification, Decision, Policy};
@@ -75,7 +75,7 @@ pub struct ApprovalAsk {
     /// "Always for this task" covers the same kind in the same app.
     pub action: String,
     pub params: Value,
-    /// What the agent wants, for the user, in Serbian: „zatvori dokument bez čuvanja (`file.close`)“.
+    /// What the agent wants, for the user: "close the document without saving (`file.close`)".
     pub question: String,
 }
 
@@ -97,9 +97,9 @@ impl Official {
     pub fn describe(&self, app: CraftApp) -> String {
         match self {
             Self::Tools(tools) => format!("{} tools as {app}__<tool>", tools.len()),
-            Self::NoCli => format!("{app}-cli is not installed (`ork install-cli {app}` installs it)"),
+            Self::NoCli => format!("{app}-cli is not installed (`craftcrew install-cli {app}` installs it)"),
             Self::VersionMismatch { app_version, cli_version } => format!(
-                "not used: {app}-cli {cli_version} is not from the release of {} {app_version} (`ork install-cli {app}` installs the matching one)",
+                "not used: {app}-cli {cli_version} is not from the release of {} {app_version} (`craftcrew install-cli {app}` installs the matching one)",
                 app.display_name()
             ),
             Self::Unavailable(why) => format!("not available now: {why}"),
@@ -119,18 +119,19 @@ const CHANNEL_TOOLS: &[&str] = &["ui_control"];
 pub struct HubTask {
     pub id: String,
     pub apps: Vec<CraftApp>,
-    /// `~/Orkestar/zadaci/<id>/`.
+    /// `~/CraftCrew/tasks/<id>/`.
     pub workdir: PathBuf,
-    /// `~/Orkestar`.
+    /// `~/CraftCrew`.
     pub workspace: PathBuf,
 }
 
-pub const INSTRUCTIONS: &str = "Orkestar connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
+pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
 EffectCraft, FilmCraft) through their control channels. Only the apps of this task are available (see apps_list). \
-Before working in an app, call app_commands to learn what its installed version can do; then run commands with \
+Before working in an app, call app_commands to learn what its installed version can do (ids; then with a filter for \
+parameters); then run commands with \
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
-give file paths: files go in the task folder or ~/Orkestar/razmena (see workspace_info). Risky actions (quitting, \
-closing without saving, overwriting files outside ~/Orkestar, deleting files, plug-ins) may need the user's approval \
+give file paths: files go in the task folder or ~/CraftCrew/exchange (see workspace_info). Risky actions (quitting, \
+closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions.";
 
@@ -141,10 +142,10 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
     let object =
         |props: Value, required: &[&str]| json!({"type": "object", "properties": props, "required": required, "additionalProperties": false});
     vec![
-        json!({"name": "apps_list", "description": "The apps of this task: installed version, whether it runs with Orkestar's control channel, and the permission mode.",
+        json!({"name": "apps_list", "description": "The apps of this task: installed version, whether it runs with CraftCrew's control channel, and the permission mode.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "app_commands", "description": "Every command the app's installed version offers (engine.commands), each classified as read, modify or risky. Call this before working in an app: command ids and parameters differ between apps and versions.",
-               "inputSchema": object(json!({"app": app, "filter": {"type": "string", "description": "Only commands whose id or label contains this text."}}), &["app"]),
+        json!({"name": "app_commands", "description": "The commands the app's installed version offers (engine.commands), classified as read, modify or risky. Without a filter: every command id, by kind. With a filter: the matching commands with their labels and parameters. Call it before working in an app (ids and parameters differ between apps and versions), then again with a filter for the commands you need.",
+               "inputSchema": object(json!({"app": app, "filter": {"type": "string", "description": "One or more words (space or comma separated): commands whose id or label contains any of them, e.g. \"export save\"."}}), &["app"]),
                "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_execute", "description": "Run one command of the app (engine.execute), e.g. {\"command\": \"file.new\", \"params\": {}}. Always pass file paths in params; a command without one may open a dialog.",
                "inputSchema": object(json!({"app": app, "command": {"type": "string"}, "params": {"type": "object"}}), &["app", "command"])}),
@@ -152,7 +153,7 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                "inputSchema": object(json!({"app": app, "method": {"type": "string"}, "params": {"type": "object"}}), &["app", "method"])}),
         json!({"name": "app_inspect", "description": "The app's UI state (ui.inspect): windows, documents, panels, selection.",
                "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved in the task's snimci folder and returned as an image.",
+        json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved in the task's screenshots folder and returned as an image.",
                "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_ui", "description": "Real input in the app: click at window coordinates (action click, x, y, count), press a key (action key, key, modifiers) or invoke a menu command as a click on it (action menu, command). Use only when no command does the job.",
                "inputSchema": object(json!({"app": app, "action": {"type": "string", "enum": ["click", "key", "menu"]},
@@ -161,11 +162,11 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/Orkestar/razmena as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
+        json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
                    "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
                    "as": {"type": "string", "enum": ["place", "open"]},
-                   "name": {"type": "string", "description": "A file name in razmena instead of the generated one; writing over an existing file is risky (needs the user's approval or is refused)."}}),
+                   "name": {"type": "string", "description": "A file name in exchange instead of the generated one; writing over an existing file is risky (needs the user's approval or is refused)."}}),
                    &["from_app", "to_app", "format", "as"])}),
     ]
 }
@@ -189,7 +190,7 @@ enum HubCall {
         app: CraftApp,
     },
     /// A transfer between two of the task's apps.
-    Transfer(orkestar_proto::ipc::TransferRequest),
+    Transfer(craftcrew_proto::ipc::TransferRequest),
     /// A tool of the app's official MCP server.
     Official {
         app: CraftApp,
@@ -227,13 +228,13 @@ impl Hub {
         &self.policy
     }
 
-    /// Orkestar's tools, then each app's official ones as `<app>__<tool>`.
+    /// CraftCrew's tools, then each app's official ones as `<app>__<tool>`.
     pub fn tools(&self, backend: &mut dyn HubBackend) -> Vec<Value> {
         let mut tools = tool_definitions(&self.task.apps);
         for app in &self.task.apps {
             match backend.official_tools(*app) {
                 Official::Tools(list) => tools.extend(list.iter().filter_map(|t| official_definition(*app, t))),
-                other => log::info!("hub: {}: zvanični MCP: {}", app.display_name(), other.describe(*app)),
+                other => log::info!("hub: {}: official MCP: {}", app.display_name(), other.describe(*app)),
             }
         }
         tools
@@ -284,33 +285,16 @@ impl Hub {
                 Ok(json_text(&json!({
                     "task_id": self.task.id,
                     "task_folder": self.task.workdir,
-                    "screenshots": self.task.workdir.join("snimci"),
-                    "exchange": self.task.workspace.join("razmena"),
+                    "screenshots": self.task.workdir.join("screenshots"),
+                    "exchange": self.task.workspace.join("exchange"),
                     "workspace": self.task.workspace,
                     "modes": modes,
                 })))
             }
             HubCall::Commands { app, filter } => {
                 self.allowed(backend, app, "engine.commands", &json!({}), Some(&read()))?;
-                let list = backend.commands(app, filter.as_deref())?;
-                let commands: Vec<Value> = list
-                    .commands
-                    .iter()
-                    .map(|c| {
-                        let mut v = json!({"id": c.id, "kind": c.kind});
-                        if let Some(label) = &c.label {
-                            v["label"] = json!(label);
-                        }
-                        if let Some(params) = &c.params {
-                            v["params"] = params.clone();
-                        }
-                        if let Some(risk) = c.risk {
-                            v["risk"] = json!(risk.label());
-                        }
-                        v
-                    })
-                    .collect();
-                Ok(json_text(&json!({"app": app, "version": list.version, "total": list.total, "commands": commands})))
+                let list = backend.commands(app, None)?;
+                Ok(compact_text(&commands_answer(app, &list, filter.as_deref())))
             }
             HubCall::Channel { app, method, params } => {
                 let class = AppCall::new(&method, &params).command().and_then(|(id, _)| self.classification(backend, app, id));
@@ -340,7 +324,7 @@ impl Hub {
                 {
                     (method.to_owned(), arguments.get("params").cloned().unwrap_or_else(|| json!({})), None)
                 } else {
-                    (tool.clone(), arguments.clone(), Some(orkestar_craft::capabilities::classify_tool(definition).into()))
+                    (tool.clone(), arguments.clone(), Some(craftcrew_craft::capabilities::classify_tool(definition).into()))
                 };
                 self.allowed(backend, app, &method, &params, class.as_ref())?;
                 backend.official_call(app, &tool, &arguments)
@@ -348,7 +332,7 @@ impl Hub {
             HubCall::Transfer(t) => {
                 let done = crate::transfer::run(self, backend, &t).map_err(|e| e.to_string())?;
                 let mut result = json_text(&json!({
-                    "file": done.file, "document": done.document, "screenshot": done.screenshot, "summary": done.summary_sr(&t),
+                    "file": done.file, "document": done.document, "screenshot": done.screenshot, "summary": done.summary_text(&t),
                 }));
                 if let Some(png) = done.screenshot.as_ref().and_then(|p| std::fs::read(p).ok()) {
                     result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
@@ -356,7 +340,7 @@ impl Hub {
                 Ok(result)
             }
             HubCall::Screenshot { app } => {
-                let dir = self.task.workdir.join("snimci");
+                let dir = self.task.workdir.join("screenshots");
                 let out = reserve_numbered(&dir, app)?;
                 let params = json!({"path": out});
                 if let Err(e) = self.allowed(backend, app, "ui.screenshot", &params, None) {
@@ -419,8 +403,8 @@ impl Hub {
                     }
                     Ok(app)
                 };
-                let as_ = need("as")?.parse::<orkestar_proto::TransferAs>().map_err(|e| e.to_string())?;
-                HubCall::Transfer(orkestar_proto::ipc::TransferRequest {
+                let as_ = need("as")?.parse::<craftcrew_proto::TransferAs>().map_err(|e| e.to_string())?;
+                HubCall::Transfer(craftcrew_proto::ipc::TransferRequest {
                     from: Some(mine("from_app")?),
                     file: None,
                     to: mine("to_app")?,
@@ -476,7 +460,7 @@ impl Hub {
         match status.state {
             AppState::NotInstalled => Err(format!("{name} is not installed on this Mac.")),
             AppState::NotRunning => {
-                log::info!("hub: pokrećem {name} sa kanalom za zadatak {}", self.task.id);
+                log::info!("hub: starting {name} with its channel for task {}", self.task.id);
                 backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))
             }
             AppState::RunningWithoutChannel => {
@@ -484,26 +468,25 @@ impl Hub {
                     app,
                     action: "apps.restart".into(),
                     params: json!({"app": app}),
-                    question:
-                        "ponovo pokreni aplikaciju sa kontrolnim kanalom (otvorena je bez njega; zatvara se regularno, pa pita za nesačuvane izmene)"
-                            .into(),
+                    question: "restart the app with the control channel (it is open without it; it quits normally, so it asks about unsaved changes)"
+                        .into(),
                 };
                 let (id, decision) = backend.ask_approval(&ask)?;
                 match decision {
                     ApprovalDecision::Approved | ApprovalDecision::Always => {
-                        backend.restart_app(app).map_err(|e| format!("{name} could not be restarted with Orkestar's control channel: {e}"))
+                        backend.restart_app(app).map_err(|e| format!("{name} could not be restarted with CraftCrew's control channel: {e}"))
                     }
                     ApprovalDecision::Denied => Err(format!(
-                        "{name} is open without Orkestar's control channel, and the user did not allow restarting it (request #{id}). It cannot be used in this task; tell the user."
+                        "{name} is open without CraftCrew's control channel, and the user did not allow restarting it (request #{id}). It cannot be used in this task; tell the user."
                     )),
                     ApprovalDecision::TimedOut => Err(format!(
-                        "{name} is open without Orkestar's control channel; restarting it needs the user's approval, and none came in time (request #{id}). It was not restarted."
+                        "{name} is open without CraftCrew's control channel; restarting it needs the user's approval, and none came in time (request #{id}). It was not restarted."
                     )),
                 }
             }
             AppState::RunningWithChannel => match status.channel {
-                ChannelState::TokenMissing => Err(format!("{name} requires a control token that Orkestar does not have.")),
-                ChannelState::TokenRejected => Err(format!("{name} rejected Orkestar's control token.")),
+                ChannelState::TokenMissing => Err(format!("{name} requires a control token that CraftCrew does not have.")),
+                ChannelState::TokenRejected => Err(format!("{name} rejected CraftCrew's control token.")),
                 ChannelState::Responds | ChannelState::NoAnswer => Ok(()),
             },
         }
@@ -529,7 +512,7 @@ impl Hub {
         let (key, _) = call.command().unwrap_or((method, params));
         match self.policy.decide(mode, app, &call, class) {
             Decision::Allow => {
-                let kind = class.map_or_else(|| orkestar_craft::capabilities::classify(app, key).kind, |c| c.kind);
+                let kind = class.map_or_else(|| craftcrew_craft::capabilities::classify(app, key).kind, |c| c.kind);
                 Ok(kind == CommandKind::Read)
             }
             decision => self.settle(backend, app, key, params, decision).map(|()| false),
@@ -542,9 +525,9 @@ impl Hub {
         let mode = backend.mode(app);
         match decision {
             Decision::Allow => Ok(()),
-            Decision::Deny { reason } => Err(format!("Not allowed in mode „{}“: {reason}", mode.label_sr())),
+            Decision::Deny { reason } => Err(format!("Not allowed in mode \"{}\": {reason}", mode.label())),
             Decision::NeedsApproval { reason, risk } => {
-                let wish = risk.map_or("izvrši rizičnu radnju", orkestar_proto::Risk::wish_sr);
+                let wish = risk.map_or("do a risky action", craftcrew_proto::Risk::wish);
                 let ask = ApprovalAsk { app, action: key.to_owned(), params: params.clone(), question: format!("{wish} (`{key}`)") };
                 let (id, decision) = backend.ask_approval(&ask)?;
                 match decision {
@@ -566,7 +549,7 @@ fn official_definition(app: CraftApp, tool: &Value) -> Option<Value> {
     let name = tool.get("name").and_then(Value::as_str)?;
     let mut t = tool.clone();
     if let Some(map) = t.as_object_mut() {
-        map.remove("orkestar");
+        map.remove("craftcrew");
     }
     t["name"] = json!(format!("{app}__{name}"));
     let description = tool.get("description").and_then(Value::as_str).unwrap_or_default();
@@ -576,6 +559,64 @@ fn official_definition(app: CraftApp, tool: &Value) -> Option<Value> {
 
 fn read() -> Classification {
     Classification { kind: CommandKind::Read, risk: None, note: None }
+}
+
+/// Detail (label, parameters) for at most this many commands in one `app_commands` answer.
+pub const COMMANDS_DETAIL: usize = 60;
+
+/// What `app_commands` answers. A whole list with every command's parameters is hundreds of
+/// thousands of characters (PhotoCraft has ~900 commands), more than a model takes at once: without
+/// a filter it is the ids by kind; with one (one or more words, any of them in the id or label)
+/// the matching commands with their parameters, or only their ids when there are too many.
+pub fn commands_answer(app: CraftApp, list: &AppCommands, filter: Option<&str>) -> Value {
+    let words: Vec<String> =
+        filter.unwrap_or_default().split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let matching: Vec<&craftcrew_proto::ipc::CommandInfo> = list
+        .commands
+        .iter()
+        .filter(|c| {
+            words.is_empty()
+                || words.iter().any(|w| c.id.to_lowercase().contains(w) || c.label.as_deref().is_some_and(|l| l.to_lowercase().contains(w)))
+        })
+        .collect();
+    let ids_by_kind = |list: &[&craftcrew_proto::ipc::CommandInfo]| {
+        let mut by: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
+        for c in list {
+            by.entry(c.kind.as_str()).or_default().push(c.id.as_str());
+        }
+        json!(by)
+    };
+    let mut answer = json!({"app": app, "version": list.version, "total": list.total, "matching": matching.len()});
+    if words.is_empty() || matching.len() > COMMANDS_DETAIL {
+        answer["ids"] = ids_by_kind(&matching);
+        answer["note"] = json!(format!(
+            "Only ids, by kind (read, modify, risky). Call app_commands again with `filter` (one or more words, e.g. \"export save\") \
+             for the labels and parameters of up to {COMMANDS_DETAIL} commands."
+        ));
+        return answer;
+    }
+    answer["commands"] = matching
+        .iter()
+        .map(|c| {
+            let mut v = json!({"id": c.id, "kind": c.kind});
+            if let Some(label) = &c.label {
+                v["label"] = json!(label);
+            }
+            if let Some(params) = &c.params {
+                v["params"] = params.clone();
+            }
+            if let Some(risk) = c.risk {
+                v["risk"] = json!(risk.label());
+            }
+            v
+        })
+        .collect();
+    answer
+}
+
+/// JSON on one line: for long answers, where indentation would only cost the model.
+fn compact_text(v: &Value) -> ToolResult {
+    ToolResult::text(v.to_string())
 }
 
 fn json_text(v: &Value) -> ToolResult {
@@ -616,7 +657,7 @@ pub(crate) fn reserve_numbered(dir: &Path, app: CraftApp) -> Result<PathBuf, Str
             Err(e) => return Err(format!("{}: {e}", path.display())),
         }
     }
-    Err(format!("{}: nema slobodnog broja za snimak", dir.display()))
+    Err(format!("{}: no free number for a screenshot", dir.display()))
 }
 
 /// Standard base64 with padding.
@@ -639,6 +680,42 @@ pub fn base64(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    fn command(id: &str, label: &str, kind: &str) -> craftcrew_proto::ipc::CommandInfo {
+        serde_json::from_value(json!({"id": id, "label": label, "shortcut": null, "params": "{path, format?}", "enabled": true,
+            "kind": kind, "risk": null, "note": null, "basis": "test"}))
+        .unwrap()
+    }
+
+    #[test]
+    fn app_commands_is_short_without_a_filter() {
+        let mut commands = vec![
+            command("file.new", "New", "modify"),
+            command("document.export", "Export…", "modify"),
+            command("file.saveAs", "Save As…", "risky"),
+            command("doc.inspect", "Inspect", "read"),
+        ];
+        let list = AppCommands { app: CraftApp::VectorCraft, version: "0.9.0".into(), fetched_at: 0, total: 4, commands: commands.clone() };
+        // Without a filter: ids by kind, no parameters.
+        let all = commands_answer(CraftApp::VectorCraft, &list, None);
+        assert_eq!(all["ids"], json!({"modify": ["file.new", "document.export"], "risky": ["file.saveAs"], "read": ["doc.inspect"]}));
+        assert!(all.get("commands").is_none() && all["note"].as_str().unwrap().contains("`filter`"));
+        assert_eq!((all["total"].as_u64(), all["matching"].as_u64()), (Some(4), Some(4)));
+        // Several words at once, in ids or labels: the matching ones with their parameters.
+        let some = commands_answer(CraftApp::VectorCraft, &list, Some("export, save"));
+        let ids: Vec<&str> = some["commands"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["document.export", "file.saveAs"]);
+        assert_eq!(some["commands"][0]["params"], "{path, format?}");
+        assert_eq!(some["commands"][0]["label"], "Export…");
+        // Too many matches: ids only again.
+        commands.extend((0..COMMANDS_DETAIL).map(|n| command(&format!("filter.f{n}"), "Filter", "modify")));
+        let list = AppCommands { total: commands.len(), commands, ..list };
+        let many = commands_answer(CraftApp::VectorCraft, &list, Some("filter"));
+        assert_eq!(many["matching"].as_u64(), Some(COMMANDS_DETAIL as u64));
+        assert!(many.get("commands").is_some(), "{COMMANDS_DETAIL} still with detail");
+        let more = commands_answer(CraftApp::VectorCraft, &list, Some("filter new"));
+        assert!(more.get("commands").is_none() && more["ids"]["modify"].as_array().unwrap().len() == COMMANDS_DETAIL + 1);
+    }
+
     #[test]
     fn base64_matches_the_standard() {
         assert_eq!(base64(b""), "");
@@ -647,13 +724,13 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
         let all: Vec<u8> = (0..=255).collect();
-        assert_eq!(orkestar_craft::control::base64_decode(&base64(&all)), Some(all));
+        assert_eq!(craftcrew_craft::control::base64_decode(&base64(&all)), Some(all));
     }
 
     #[test]
     fn screenshots_are_numbered() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("snimci");
+        let dir = tmp.path().join("screenshots");
         assert_eq!(reserve_numbered(&dir, CraftApp::VectorCraft).unwrap(), dir.join("01-vectorcraft.png"));
         assert_eq!(reserve_numbered(&dir, CraftApp::PhotoCraft).unwrap(), dir.join("02-photocraft.png"));
         std::fs::write(dir.join("07-x.png"), "").unwrap();
@@ -670,20 +747,20 @@ mod tests {
         );
         assert_eq!(tools[8]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
-        assert!(tools[1]["description"].as_str().unwrap().contains("Call this before working"));
+        assert!(tools[1]["description"].as_str().unwrap().contains("Call it before working"));
     }
 
     #[test]
     fn calls_are_checked() {
-        let hub = Hub::new(HubTask { id: "t".into(), apps: vec![CraftApp::VectorCraft], workdir: "/w/zadaci/t".into(), workspace: "/w".into() });
+        let hub = Hub::new(HubTask { id: "t".into(), apps: vec![CraftApp::VectorCraft], workdir: "/w/tasks/t".into(), workspace: "/w".into() });
         assert!(
             hub.parse("app_execute", &json!({"app": "photocraft", "command": "x"}))
                 .unwrap_err()
                 .contains("is not one of this task's apps (vectorcraft)")
         );
         assert!(hub.parse("app_execute", &json!({"app": "vectorcraft"})).unwrap_err().contains("needs `command`"));
-        assert!(hub.parse("app_execute", &json!({"app": "nema", "command": "x"})).unwrap_err().contains("unknown app"));
-        assert!(hub.parse("nema", &json!({})).unwrap_err().contains("unknown tool"));
+        assert!(hub.parse("app_execute", &json!({"app": "nope", "command": "x"})).unwrap_err().contains("unknown app"));
+        assert!(hub.parse("nope", &json!({})).unwrap_err().contains("unknown tool"));
         assert_eq!(
             hub.parse("app_ui", &json!({"app": "vectorcraft", "action": "menu", "command": "file.new"})).unwrap(),
             HubCall::Channel { app: CraftApp::VectorCraft, method: "ui.menu.invoke".into(), params: json!({"command": "file.new"}) }
@@ -702,7 +779,7 @@ mod tests {
         assert!(hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "x"})).is_err());
         assert!(matches!(
             hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "open", "name": " "})).unwrap(),
-            HubCall::Transfer(t) if t.name.is_none() && t.as_ == orkestar_proto::TransferAs::Open
+            HubCall::Transfer(t) if t.name.is_none() && t.as_ == craftcrew_proto::TransferAs::Open
         ));
     }
 }

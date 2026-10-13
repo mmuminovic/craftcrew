@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use orkestar_proto::ipc::TaskStats;
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
+use craftcrew_proto::ipc::TaskStats;
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
 use rusqlite::{Connection, params, params_from_iter};
 
 use super::tasks::{COLUMNS, Task, from_row};
@@ -127,7 +127,7 @@ mod tests {
     fn task(c: &Connection, prompt: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode) -> String {
         let new = NewTask {
             batch_id: None,
-            kind: orkestar_proto::TaskKind::Agent,
+            kind: craftcrew_proto::TaskKind::Agent,
             mode: None,
             apps: vec![app],
             agent: Some(agent),
@@ -144,25 +144,25 @@ mod tests {
     fn filters_text_and_pages() {
         let (_tmp, db) = temp_db();
         db.with(|c| {
-            let a = task(c, "Nacrtaj logo 100%", CraftApp::VectorCraft, AgentKind::Claude, PermissionMode::Standard);
-            let b = task(c, "Pojačaj kontrast", CraftApp::PhotoCraft, AgentKind::Codex, PermissionMode::Dangerous);
-            let _ = task(c, "Nacrtaj poster", CraftApp::VectorCraft, AgentKind::Codex, PermissionMode::Read);
+            let a = task(c, "Draw a logo 100%", CraftApp::VectorCraft, AgentKind::Claude, PermissionMode::Standard);
+            let b = task(c, "Boost the contrast", CraftApp::PhotoCraft, AgentKind::Codex, PermissionMode::Dangerous);
+            let _ = task(c, "Draw a poster", CraftApp::VectorCraft, AgentKind::Codex, PermissionMode::Read);
             set_task_state(c, &a, TaskState::Done)?;
             set_task_state(c, &b, TaskState::Failed)?;
             let ids = |q: TaskQuery| search_tasks(c, &q).map(|(n, t)| (n, t.into_iter().map(|t| t.prompt).collect::<Vec<_>>()));
             assert_eq!(ids(TaskQuery::default())?.0, 3);
-            assert_eq!(ids(TaskQuery { app: Some(CraftApp::VectorCraft), ..Default::default() })?.1, ["Nacrtaj poster", "Nacrtaj logo 100%"]);
+            assert_eq!(ids(TaskQuery { app: Some(CraftApp::VectorCraft), ..Default::default() })?.1, ["Draw a poster", "Draw a logo 100%"]);
             assert_eq!(
                 ids(TaskQuery { agent: Some(AgentKind::Codex), state: Some(TaskState::Failed), ..Default::default() })?.1,
-                ["Pojačaj kontrast"]
+                ["Boost the contrast"]
             );
-            assert_eq!(ids(TaskQuery { permission: Some(PermissionMode::Dangerous), ..Default::default() })?.1, ["Pojačaj kontrast"]);
-            assert_eq!(ids(TaskQuery { text: Some("nacrtaj".into()), ..Default::default() })?.1.len(), 2, "any case");
-            assert_eq!(ids(TaskQuery { text: Some("100%".into()), ..Default::default() })?.1, ["Nacrtaj logo 100%"]);
+            assert_eq!(ids(TaskQuery { permission: Some(PermissionMode::Dangerous), ..Default::default() })?.1, ["Boost the contrast"]);
+            assert_eq!(ids(TaskQuery { text: Some("draw".into()), ..Default::default() })?.1.len(), 2, "any case");
+            assert_eq!(ids(TaskQuery { text: Some("100%".into()), ..Default::default() })?.1, ["Draw a logo 100%"]);
             assert_eq!(ids(TaskQuery { text: Some("_".into()), ..Default::default() })?.0, 0, "`_` is itself");
             // Pages: newest first, the total stays.
             let (total, page) = ids(TaskQuery { limit: 2, offset: 2, ..Default::default() })?;
-            assert_eq!((total, page), (3, vec!["Nacrtaj logo 100%".to_owned()]));
+            assert_eq!((total, page), (3, vec!["Draw a logo 100%".to_owned()]));
             assert_eq!(ids(TaskQuery { since: Some(i64::MAX), ..Default::default() })?.0, 0);
             assert_eq!(ids(TaskQuery { until: Some(0), ..Default::default() })?.0, 0);
             Ok(())

@@ -1,4 +1,4 @@
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use orkestar_core::paths::Paths;
-use orkestar_daemon::{DaemonError, LockState, builtin, lock_state, run};
-use orkestar_ipc::Client;
-use orkestar_proto::ipc::{DaemonStatus, PROTOCOL_VERSION};
+use craftcrew_core::paths::Paths;
+use craftcrew_daemon::{DaemonError, LockState, builtin, lock_state, run};
+use craftcrew_ipc::Client;
+use craftcrew_proto::ipc::{DaemonStatus, PROTOCOL_VERSION};
 use serde_json::{Value, json};
 
 struct Running {
@@ -21,7 +21,7 @@ struct Running {
 impl Running {
     fn start() -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(tmp.path().join("home"), tmp.path().join("Orkestar"));
+        let paths = Paths::new(tmp.path().join("home"), tmp.path().join("CraftCrew"));
         Self::start_in(tmp, paths)
     }
 
@@ -93,11 +93,11 @@ fn hello_status_and_permissions() {
             "config.set",
             "config.unset",
             "doctor",
+            "exchange.clean",
             "hello",
             "hub.call",
             "hub.list",
             "permissions.resolve",
-            "razmena.clean",
             "recipes.cancel",
             "recipes.get",
             "recipes.list",
@@ -131,19 +131,19 @@ fn hello_status_and_permissions() {
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&d.paths.socket()), 0o600);
     assert_eq!(mode(d.paths.home()), 0o700);
-    assert!(orkestar_daemon::lock_file(&d.paths).is_file());
+    assert!(craftcrew_daemon::lock_file(&d.paths).is_file());
 
     let e = c.request("nope", Value::Null).unwrap_err();
-    assert_eq!(e.to_string(), "nepoznata metoda „nope“");
-    let e = c.request("hello", json!({"protocol": 99, "client": "budućnost"})).unwrap_err();
-    assert!(e.to_string().contains("govori protokol 99"), "{e}");
+    assert_eq!(e.to_string(), "unknown method \"nope\"");
+    let e = c.request("hello", json!({"protocol": 99, "client": "future"})).unwrap_err();
+    assert!(e.to_string().contains("speaks protocol 99"), "{e}");
     let e = c.request("config.get", json!({})).unwrap_err();
-    assert!(e.to_string().starts_with("neispravni parametri za config.get"), "{e}");
+    assert!(e.to_string().starts_with("invalid params for config.get"), "{e}");
 
     d.stop().unwrap();
     assert!(!d.paths.socket().exists(), "the socket is removed on stop");
     // A child process another test thread is starting at this moment can hold the lock file
-    // for an instant; the lock is free right after (as `ork daemon --stop` waits for).
+    // for an instant; the lock is free right after (as `craftcrew daemon --stop` waits for).
     let start = Instant::now();
     while lock_state(&d.paths) != LockState::Free {
         assert!(start.elapsed() < Duration::from_secs(2), "lock still held");
@@ -160,8 +160,9 @@ fn config_goes_through_the_daemon() {
     assert_eq!(c.request("config.get", json!({"key": "default_permission"})).unwrap()["value"], "standard");
     assert_eq!(c.request("config.set", json!({"key": "default_permission", "value": "dangerous"})).unwrap()["value"], "dangerous");
     assert_eq!(c.request("config.get", json!({"key": "apps.photocraft.control_port"})).unwrap()["value"], Value::Null);
-    let e = c.request("config.set", json!({"key": "default_permission", "value": "ponekad"})).unwrap_err();
-    assert!(e.to_string().starts_with("neispravna vrednost „ponekad“ za „default_permission“"), "{e}");
+    let e = c.request("config.set", json!({"key": "default_permission", "value": "sometimes"})).unwrap_err();
+    // The message itself comes from `craftcrew_core::config`.
+    assert!(e.to_string().contains("sometimes") && e.to_string().contains("default_permission"), "{e}");
 
     // The whole effective config at once (the Settings screen), and a key cleared again.
     c.request("config.set", json!({"key": "apps.photocraft.default_permission", "value": "read"})).unwrap();
@@ -182,7 +183,7 @@ fn config_goes_through_the_daemon() {
     let new = std::fs::read_to_string(&path).unwrap();
     assert!(new.trim().len() == 64 && new != old, "{old} {new}");
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert!(c.request("apps.new_token", json!({"app": "vectorcraft"})).unwrap_err().to_string().contains("nema token"));
+    assert!(c.request("apps.new_token", json!({"app": "vectorcraft"})).unwrap_err().to_string().contains("has no control channel token"));
 }
 
 #[test]
@@ -223,7 +224,7 @@ fn a_second_daemon_refuses_to_start() {
     assert_eq!(lock_state(&d.paths), LockState::Held { pid: Some(std::process::id()) });
     let e = run(d.paths.clone(), builtin()).unwrap_err();
     assert!(matches!(e, DaemonError::AlreadyRunning { pid: Some(p) } if p == std::process::id()), "{e:?}");
-    assert_eq!(e.to_string(), format!("daemon već radi (pid {})", std::process::id()));
+    assert_eq!(e.to_string(), format!("daemon is already running (pid {})", std::process::id()));
     // The first one is unaffected.
     d.client().request("status", Value::Null).unwrap();
 }
@@ -231,7 +232,7 @@ fn a_second_daemon_refuses_to_start() {
 #[test]
 fn a_stale_socket_is_removed() {
     let tmp = tempfile::tempdir().unwrap();
-    let paths = Paths::new(tmp.path().join("home"), tmp.path().join("Orkestar"));
+    let paths = Paths::new(tmp.path().join("home"), tmp.path().join("CraftCrew"));
     paths.ensure_home().unwrap();
     // A socket file left behind by a daemon that died.
     drop(UnixListener::bind(paths.socket()).unwrap());
@@ -257,22 +258,22 @@ fn removing_the_socket_stops_the_daemon() {
 
 #[test]
 fn pushes_reach_subscribed_clients() {
-    use orkestar_proto::ipc::{AppStatus, Push};
+    use craftcrew_proto::ipc::{AppStatus, Push};
     let tmp = tempfile::tempdir().unwrap();
-    let paths = Paths::new(tmp.path().join("home"), tmp.path().join("Orkestar"));
+    let paths = Paths::new(tmp.path().join("home"), tmp.path().join("CraftCrew"));
     // A method a later task might add: announce an app to every subscriber.
     let mut registry = builtin();
     registry.add("test.announce", |d, _, _| {
         d.server.push(&Push::App(AppStatus {
-            app: orkestar_proto::CraftApp::LightCraft,
-            state: orkestar_proto::ipc::AppState::NotRunning,
+            app: craftcrew_proto::CraftApp::LightCraft,
+            state: craftcrew_proto::ipc::AppState::NotRunning,
             installed: true,
             path: None,
             version: Some("0.6.0".into()),
             running: false,
             pid: None,
             control_port: None,
-            channel: orkestar_proto::ipc::ChannelState::NoAnswer,
+            channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
             problem: None,
         }));
@@ -292,17 +293,17 @@ fn pushes_reach_subscribed_clients() {
     let other = Client::connect(&paths.socket()).unwrap();
     other.request("test.announce", Value::Null).unwrap();
     let push = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(matches!(push, Push::App(AppStatus { app: orkestar_proto::CraftApp::LightCraft, .. })));
+    assert!(matches!(push, Push::App(AppStatus { app: craftcrew_proto::CraftApp::LightCraft, .. })));
     other.request("shutdown", Value::Null).unwrap();
     thread.join().unwrap().unwrap();
 }
 
 #[test]
 fn apps_list_scans_and_records_the_installed_apps() {
-    use orkestar_core::db::Db;
-    use orkestar_core::repo::list_apps;
-    use orkestar_proto::CraftApp;
-    use orkestar_proto::ipc::{AppStatus, ChannelState};
+    use craftcrew_core::db::Db;
+    use craftcrew_core::repo::list_apps;
+    use craftcrew_proto::CraftApp;
+    use craftcrew_proto::ipc::{AppStatus, ChannelState};
 
     let d = Running::start();
     let c = d.client();
@@ -311,10 +312,10 @@ fn apps_list_scans_and_records_the_installed_apps() {
     // Only fake bundles, and no default port is probed (a real app may listen there).
     c.request("config.set", json!({"key": "app_dirs", "value": apps_dir.to_str().unwrap()})).unwrap();
     for app in CraftApp::ALL {
-        let port = orkestar_testkit::unused_port();
+        let port = craftcrew_testkit::unused_port();
         c.request("config.set", json!({"key": format!("apps.{app}.control_port"), "value": port.to_string()})).unwrap();
     }
-    let vc = orkestar_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let vc = craftcrew_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap();
 
     let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
     assert_eq!(all.len(), 6);

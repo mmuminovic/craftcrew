@@ -1,5 +1,5 @@
 -- Migration 1: the first schema. Times are unix milliseconds; enum columns hold the names
--- from orkestar-proto (`vectorcraft`, `waiting_approval`, ...); *_json columns hold JSON.
+-- from craftcrew-proto (`vectorcraft`, `waiting_approval`, ...); *_json columns hold JSON.
 
 -- Official ArtCraft apps found on this Mac.
 CREATE TABLE apps (

@@ -6,7 +6,7 @@
 //! permissions" can be chosen at every level; it is never locked, only marked
 //! ([`danger_banner`]) and written to the audit log ([`record_dangerous_run`]).
 
-use orkestar_proto::{CraftApp, PermissionMode, PermissionSource};
+use craftcrew_proto::{CraftApp, PermissionMode, PermissionSource};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -65,23 +65,17 @@ pub fn danger_banner(tasks: &[Task]) -> Option<String> {
 
 /// The red line for `n` tasks running in dangerous mode; `None` for none.
 pub fn danger_line(n: usize) -> Option<String> {
-    (n > 0).then(|| format!("⚠ {}: agent radi u aplikacijama bez ikakvog pitanja ({})", PermissionMode::Dangerous.label_sr(), tasks_count(n)))
+    (n > 0).then(|| format!("⚠ {}: an agent works in the apps without asking anything ({})", PermissionMode::Dangerous.label(), tasks_count(n)))
 }
 
-/// `1 zadatak`, `3 zadatka`, `5 zadataka`, `21 zadatak`.
+/// `1 task`, `3 tasks`.
 fn tasks_count(n: usize) -> String {
-    let form = match (n % 10, n % 100) {
-        (_, 11..=14) => "zadataka",
-        (1, _) => "zadatak",
-        (2..=4, _) => "zadatka",
-        _ => "zadataka",
-    };
-    format!("{n} {form}")
+    if n == 1 { format!("{n} task") } else { format!("{n} tasks") }
 }
 
 #[cfg(test)]
 mod tests {
-    use orkestar_proto::{AgentKind, TaskKind, TaskState};
+    use craftcrew_proto::{AgentKind, TaskKind, TaskState};
 
     use super::*;
     use crate::config::AppConfig;
@@ -134,7 +128,7 @@ mod tests {
             agent: Some(AgentKind::Codex),
             permission,
             permission_source: Some(source.as_str().to_owned()),
-            prompt: "Nacrtaj logo".into(),
+            prompt: "Draw a logo".into(),
             workdir: None,
             parent_task_id: None,
         }
@@ -168,12 +162,12 @@ mod tests {
                 tasks.push(insert_task(c, &task(mode, Explicit))?);
             }
             let banner = danger_banner(&tasks);
-            assert_eq!(banner.as_deref(), Some("⚠ Dangerously skip permissions: agent radi u aplikacijama bez ikakvog pitanja (2 zadatka)"));
+            assert_eq!(banner.as_deref(), Some("⚠ Dangerously skip permissions: an agent works in the apps without asking anything (2 tasks)"));
             set_task_state(c, &tasks[0].id, TaskState::Done)?;
             tasks[0].state = TaskState::Done;
             assert_eq!(
                 danger_banner(&tasks).as_deref(),
-                Some("⚠ Dangerously skip permissions: agent radi u aplikacijama bez ikakvog pitanja (1 zadatak)")
+                Some("⚠ Dangerously skip permissions: an agent works in the apps without asking anything (1 task)")
             );
             tasks[1].state = TaskState::Cancelled;
             assert_eq!(danger_banner(&tasks), None);
@@ -183,21 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn serbian_counts() {
-        assert_eq!(
-            [1, 2, 4, 5, 11, 12, 21, 22, 25, 111].map(tasks_count),
-            [
-                "1 zadatak",
-                "2 zadatka",
-                "4 zadatka",
-                "5 zadataka",
-                "11 zadataka",
-                "12 zadataka",
-                "21 zadatak",
-                "22 zadatka",
-                "25 zadataka",
-                "111 zadataka"
-            ]
-        );
+    fn counts() {
+        assert_eq!([0, 1, 2, 11, 21].map(tasks_count), ["0 tasks", "1 task", "2 tasks", "11 tasks", "21 tasks"]);
     }
 }

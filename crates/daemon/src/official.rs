@@ -1,28 +1,28 @@
 //! The official MCP servers of the apps (`<app>-cli mcp`), for the hub.
 //!
 //! - Used only when the installed `<app>-cli` is from the app's own release (same version, as
-//!   `docs/APLIKACIJE.md` requires); otherwise the hub says so and suggests `ork install-cli`.
+//!   `docs/APPS.md` requires); otherwise the hub says so and suggests `craftcrew install-cli`.
 //! - Started as `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft,
 //!   DesignCraft) or `--bridge 127.0.0.1:<port>` (PhotoCraft with `--control-token-file`,
-//!   EffectCraft, FilmCraft), to the app running with Orkestar's channel.
+//!   EffectCraft, FilmCraft), to the app running with CraftCrew's channel.
 //! - One process per app, shared by every task of that app; a new one when the port, the CLI or
 //!   its version changes, and again after a crash ([`McpProcess`]).
-//! - Its tools are stored per app version in `capabilities.tools_json`, each with Orkestar's
-//!   classification (`"orkestar": {"kind", "risk"}`), so `tools/list` needs no process once
+//! - Its tools are stored per app version in `capabilities.tools_json`, each with CraftCrew's
+//!   classification (`"craftcrew": {"kind", "risk"}`), so `tools/list` needs no process once
 //!   they are known.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use orkestar_core::hub::Official;
-use orkestar_core::repo::{get_capabilities, put_tools};
-use orkestar_craft::capabilities::classify_tool;
-use orkestar_craft::catalog::{McpMode, entry};
-use orkestar_craft::discover::{cli_version_from_path, installed_cli};
-use orkestar_mcp::{McpProcess, ServerSpec, ToolResult};
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::AppState;
+use craftcrew_core::hub::Official;
+use craftcrew_core::repo::{get_capabilities, put_tools};
+use craftcrew_craft::capabilities::classify_tool;
+use craftcrew_craft::catalog::{McpMode, entry};
+use craftcrew_craft::discover::{cli_version_from_path, installed_cli};
+use craftcrew_mcp::{McpProcess, ServerSpec, ToolResult};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::AppState;
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -41,7 +41,7 @@ pub struct OfficialServer {
 /// The CLI to use for `app`, or why there is none: `(cli, cli version, app version)`.
 fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official> {
     let scan = crate::methods::manage_config(d).map_err(Official::Unavailable)?.scan;
-    let status = orkestar_craft::status_of(&scan, app);
+    let status = craftcrew_craft::status_of(&scan, app);
     let Some(app_version) = status.version.filter(|_| status.installed) else {
         return Err(Official::Unavailable(format!("{} is not installed", app.display_name())));
     };
@@ -52,7 +52,7 @@ fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official>
     };
     if cli_version != app_version {
         log::warn!(
-            "{}: {}-cli {cli_version} nije iz izdanja aplikacije {app_version}; zvanični MCP se ne koristi (`ork install-cli {app}`)",
+            "{}: {}-cli {cli_version} is not from the app's release {app_version}; the official MCP is not used (`craftcrew install-cli {app}`)",
             app.display_name(),
             app
         );
@@ -77,9 +77,9 @@ pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<St
 /// The shared server for `app`, made (again) for the current CLI and port.
 fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialServer>>, String> {
     let scan = crate::methods::manage_config(d)?.scan;
-    let status = orkestar_craft::status_of(&scan, app);
+    let status = craftcrew_craft::status_of(&scan, app);
     if status.state != AppState::RunningWithChannel {
-        return Err(format!("{} does not run with Orkestar's control channel", app.display_name()));
+        return Err(format!("{} does not run with CraftCrew's control channel", app.display_name()));
     }
     let port = status.control_port.unwrap_or_else(|| scan.port(app));
     let spec = ServerSpec { command: cli, args: mcp_args(app, port, scan.token_file(app)), envs: Vec::new(), timeout: CALL_TIMEOUT };
@@ -90,7 +90,7 @@ fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialS
     {
         return Ok(Arc::clone(s));
     }
-    log::info!("{}: zvanični MCP: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
+    log::info!("{}: official MCP: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec.clone()) }));
     servers.insert(app, (spec, Arc::clone(&fresh)));
     Ok(fresh)
@@ -111,7 +111,7 @@ pub fn tools(d: &Daemon, app: CraftApp) -> Official {
     match ask_tools(d, app, cli, &version) {
         Ok(tools) => Official::Tools(tools),
         Err(e) => {
-            log::warn!("{}: zvanični MCP: {e}", app.display_name());
+            log::warn!("{}: official MCP: {e}", app.display_name());
             Official::Unavailable(e)
         }
     }
@@ -119,9 +119,9 @@ pub fn tools(d: &Daemon, app: CraftApp) -> Official {
 
 fn ask_tools(d: &Daemon, app: CraftApp, cli: PathBuf, version: &str) -> Result<Vec<Value>, String> {
     let scan = crate::methods::manage_config(d)?.scan;
-    match orkestar_craft::status_of(&scan, app).state {
+    match craftcrew_craft::status_of(&scan, app).state {
         AppState::NotRunning => crate::methods::start_app(d, app).map(drop)?,
-        AppState::RunningWithoutChannel => return Err(format!("{} is open without Orkestar's control channel", app.display_name())),
+        AppState::RunningWithoutChannel => return Err(format!("{} is open without CraftCrew's control channel", app.display_name())),
         AppState::NotInstalled => return Err(format!("{} is not installed", app.display_name())),
         AppState::RunningWithChannel => {}
     }
@@ -135,24 +135,24 @@ fn ask_tools(d: &Daemon, app: CraftApp, cli: PathBuf, version: &str) -> Result<V
         stored = d.db.with(|c| put_tools(c, app, version, &Value::Array(classified))).map_err(|e| e.to_string())?;
     }
     if !stored {
-        log::warn!("{} {version}: alati zvaničnog MCP-a nisu sačuvani (nema spiska komandi)", app.display_name());
+        log::warn!("{} {version}: the official MCP's tools were not stored (no command list)", app.display_name());
     }
-    log::info!("{} {version}: zvanični MCP nudi {} alata", app.display_name(), tools.len());
+    log::info!("{} {version}: the official MCP offers {} tools", app.display_name(), tools.len());
     Ok(tools)
 }
 
-/// A tool definition with Orkestar's classification, as stored.
+/// A tool definition with CraftCrew's classification, as stored.
 fn classified(tool: &Value) -> Value {
     let class = classify_tool(tool);
     let mut t = tool.clone();
-    t["orkestar"] = json!({"kind": class.kind, "risk": class.risk});
+    t["craftcrew"] = json!({"kind": class.kind, "risk": class.risk});
     t
 }
 
 /// The definition as the server gave it.
 fn strip(mut tool: Value) -> Value {
     if let Some(map) = tool.as_object_mut() {
-        map.remove("orkestar");
+        map.remove("craftcrew");
     }
     tool
 }
@@ -160,7 +160,7 @@ fn strip(mut tool: Value) -> Value {
 /// Headless sessions: one official server per (task, app), without the app's window.
 pub type Headless = std::collections::HashMap<(String, CraftApp), Arc<Mutex<OfficialServer>>>;
 
-/// `<app>-cli mcp` arguments for a headless session held to `root` (`docs/APLIKACIJE.md` ›
+/// `<app>-cli mcp` arguments for a headless session held to `root` (`docs/APPS.md` ›
 /// `<app>-cli mcp`): VectorCraft needs `--headless` (without it, it looks for the app on 7979);
 /// VectorCraft, PhotoCraft and EffectCraft take automation roots; the others are headless by
 /// default and have no roots.
@@ -183,8 +183,8 @@ pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
 /// not, for people.
 pub fn headless_ready(d: &Daemon, app: CraftApp) -> Result<(), String> {
     cli(d, app).map(drop).map_err(|why| match why {
-        Official::NoCli => format!("„Oba“ i headless sesije traže {app}-cli: `ork install-cli {app}`"),
-        other => format!("headless sesija za {}: {}", app.display_name(), other.describe(app)),
+        Official::NoCli => format!("\"Both\" and headless sessions need {app}-cli: `craftcrew install-cli {app}`"),
+        other => format!("headless session for {}: {}", app.display_name(), other.describe(app)),
     })
 }
 
@@ -197,7 +197,7 @@ fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::P
         return Ok(Arc::clone(s));
     }
     let spec = ServerSpec { command: cli, args: headless_args(app, root), envs: Vec::new(), timeout: CALL_TIMEOUT };
-    log::info!("zadatak {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
+    log::info!("task {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
     sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));
     Ok(fresh)
@@ -223,7 +223,7 @@ pub fn end_headless(d: &Daemon, task_id: &str) {
     let before = sessions.len();
     sessions.retain(|(task, _), _| task != task_id);
     if sessions.len() != before {
-        log::info!("zadatak {task_id}: headless sesije zatvorene");
+        log::info!("task {task_id}: headless sessions closed");
     }
 }
 
@@ -252,17 +252,17 @@ mod tests {
 
     #[test]
     fn headless_arguments_per_app() {
-        let args = |app| headless_args(app, std::path::Path::new("/w/zadaci/t")).join(" ");
-        assert_eq!(args(CraftApp::VectorCraft), "mcp --headless --automation-read-root /w/zadaci/t --automation-write-root /w/zadaci/t");
-        assert_eq!(args(CraftApp::PhotoCraft), "mcp --automation-read-root /w/zadaci/t --automation-write-root /w/zadaci/t");
-        assert_eq!(args(CraftApp::EffectCraft), "mcp --automation-read-root /w/zadaci/t --automation-write-root /w/zadaci/t");
+        let args = |app| headless_args(app, std::path::Path::new("/w/tasks/t")).join(" ");
+        assert_eq!(args(CraftApp::VectorCraft), "mcp --headless --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
+        assert_eq!(args(CraftApp::PhotoCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
+        assert_eq!(args(CraftApp::EffectCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
         assert_eq!((args(CraftApp::LightCraft), args(CraftApp::DesignCraft), args(CraftApp::FilmCraft)), ("mcp".into(), "mcp".into(), "mcp".into()));
     }
 
     #[test]
     fn stored_tools_carry_the_classification_and_are_given_without_it() {
         let t = classified(&json!({"name": "doc_inspect", "description": "x"}));
-        assert_eq!(t["orkestar"], json!({"kind": "read", "risk": null}));
+        assert_eq!(t["craftcrew"], json!({"kind": "read", "risk": null}));
         assert_eq!(strip(t), json!({"name": "doc_inspect", "description": "x"}));
     }
 }

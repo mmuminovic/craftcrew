@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use serde_json::Value;
 
 use crate::TestkitError;
@@ -24,7 +24,7 @@ pub fn fake_craft_bin() -> Result<PathBuf, TestkitError> {
     BIN.get_or_init(|| {
         escargot::CargoBuild::new()
             .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
-            .package("orkestar-testkit")
+            .package("craftcrew-testkit")
             .bin("fake-craft")
             .current_release()
             .run()
@@ -41,7 +41,7 @@ pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
     BIN.get_or_init(|| {
         escargot::CargoBuild::new()
             .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
-            .package("orkestar-testkit")
+            .package("craftcrew-testkit")
             .bin("fake-agent")
             .current_release()
             .run()

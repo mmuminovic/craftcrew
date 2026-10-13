@@ -1,5 +1,5 @@
 //! `fake-craft mcp --connect <addr>`: an MCP server on stdio (JSON-RPC 2.0) that drives a running
-//! app over its control channel, like `<app>-cli mcp --connect` (`docs/APLIKACIJE.md`). It offers
+//! app over its control channel, like `<app>-cli mcp --connect` (`docs/APPS.md`). It offers
 //! a few tools, enough to test forwarding the official MCP.
 
 use std::io::{BufRead, BufReader, Write};
@@ -7,7 +7,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use serde_json::{Value, json};
 
 const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];

@@ -1,10 +1,10 @@
 //! `doctor`: the agents (signed in through the subscription?), the six apps and the updates the
-//! cache knows of, in one answer for `ork doctor` and the desktop app.
+//! cache knows of, in one answer for `craftcrew doctor` and the desktop app.
 
-use orkestar_agents::auth;
-use orkestar_agents::env::{is_removed, process_env};
-use orkestar_proto::AgentKind;
-use orkestar_proto::ipc::{AgentLogin, AgentStatus, DoctorReport};
+use craftcrew_agents::auth;
+use craftcrew_agents::env::{is_removed, process_env};
+use craftcrew_proto::AgentKind;
+use craftcrew_proto::ipc::{AgentLogin, AgentStatus, DoctorReport};
 
 use crate::Daemon;
 
@@ -18,7 +18,7 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
         (agents, apps)
     });
     for a in agents.iter().filter(|a| !a.ok()) {
-        log::warn!("doctor: {}: {}", a.agent, a.problem.as_deref().unwrap_or("nije prijavljen preko pretplate"));
+        log::warn!("doctor: {}: {}", a.agent, a.problem.as_deref().unwrap_or("not signed in through the subscription"));
     }
     Ok(DoctorReport {
         agents,
@@ -45,7 +45,7 @@ fn failed(agent: AgentKind) -> AgentStatus {
         login: AgentLogin::Unknown,
         auth_method: None,
         subscription_type: None,
-        problem: Some("provera prijave nije završena".to_owned()),
+        problem: Some("sign-in check did not finish".to_owned()),
     }
 }
 

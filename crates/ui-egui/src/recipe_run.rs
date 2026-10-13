@@ -1,15 +1,15 @@
 //! A recipe run as it goes (the sketch's LightCraft → PhotoCraft → DesignCraft): the graph of its
 //! steps drawn with the painter, in layers by `needs`, each node with its apps, what it does, its
-//! mode (a red frame for „Dangerously skip permissions“) and its state in color, changing as the
+//! mode (a red frame for "Dangerously skip permissions") and its state in color, changing as the
 //! daemon pushes `RecipeStep`; beside it the chosen step's details and its tasks; under it, when a
-//! step returned a judge's decision („bolji od dva“), the decision and „Izaberi A“ / „Izaberi B“
+//! step returned a judge's decision ("better of two"), the decision and "Pick A" / "Pick B"
 //! (`recipes.pick`).
 
 use std::sync::Arc;
 
+use craftcrew_proto::ipc::{RecipeRunInfo, RecipeStepInfo, RecipeStepPlan, RecipeVerdict, TransferStarted};
+use craftcrew_proto::{AgentKind, CraftApp, RecipeStepState, TaskState};
 use egui::{Align, Color32, CornerRadius, FontId, Frame, Galley, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
-use orkestar_proto::ipc::{RecipeRunInfo, RecipeStepInfo, RecipeStepPlan, RecipeVerdict, TransferStarted};
-use orkestar_proto::{AgentKind, CraftApp, RecipeStepState, TaskState};
 
 use crate::recipes_screen::RecipeCall;
 use crate::shell::Action;
@@ -89,7 +89,7 @@ impl Node {
         }
         let written: Vec<String> =
             self.plan.apps.iter().map(|a| a.parse::<CraftApp>().map_or_else(|_| a.clone(), |app| app.display_name().to_owned())).collect();
-        if written.is_empty() { kind_sr(&self.plan.kind).to_owned() } else { written.join(sep) }
+        if written.is_empty() { kind_label(&self.plan.kind).to_owned() } else { written.join(sep) }
     }
 
     pub fn dangerous(&self) -> bool {
@@ -201,13 +201,13 @@ pub fn run_color(state: TaskState) -> Color32 {
     }
 }
 
-pub fn kind_sr(kind: &str) -> &'static str {
+pub fn kind_label(kind: &str) -> &'static str {
     match kind {
         "agent" => "agent",
-        "app" => "komanda",
-        "transfer" => "prenos",
-        "summary" => "rezime",
-        _ => "korak",
+        "app" => "command",
+        "transfer" => "transfer",
+        "summary" => "summary",
+        _ => "step",
     }
 }
 
@@ -220,7 +220,7 @@ pub fn verdict(info: &RecipeRunInfo) -> Option<(String, RecipeVerdict)> {
         .find_map(|s| RecipeVerdict::parse(s.output.as_deref()?).map(|v| (s.id.clone(), v)))
 }
 
-/// One line of text, cut with „…“ to fit `max`.
+/// One line of text, cut with "…" to fit `max`.
 fn fit(ui: &egui::Ui, text: &str, font: FontId, color: Color32, max: f32) -> Arc<Galley> {
     let painter = ui.painter();
     let galley = painter.layout_no_wrap(text.to_owned(), font.clone(), color);
@@ -251,21 +251,21 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let s = &view.info.summary;
     let mut back = false;
     ui.horizontal(|ui| {
-        if ui.button("← Recepti").clicked() {
+        if ui.button("← Recipes").clicked() {
             back = true;
         }
         ui.label(RichText::new(&s.name).size(16.0).strong());
         ui.label(RichText::new(&s.id).font(FontId::monospace(12.0)).color(t.muted));
-        ui.label(RichText::new(s.state.label_sr()).strong().color(run_color(s.state)));
+        ui.label(RichText::new(s.state.label()).strong().color(run_color(s.state)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let online = state.connection.shows_content();
-            if !s.state.is_terminal() && ui.add_enabled(!view.busy && online, egui::Button::new("Otkaži")).clicked() {
+            if !s.state.is_terminal() && ui.add_enabled(!view.busy && online, egui::Button::new("Cancel")).clicked() {
                 actions.push(Action::Recipes(RecipeCall::CancelRun(s.id.clone())));
             }
             if matches!(s.state, TaskState::Failed | TaskState::Cancelled)
                 && ui
-                    .add_enabled(!view.busy && online, egui::Button::new("Nastavi"))
-                    .on_hover_text("Ponovo pokreće korake koji nisu gotovi.")
+                    .add_enabled(!view.busy && online, egui::Button::new("Resume"))
+                    .on_hover_text("Runs the steps that are not done again.")
                     .clicked()
             {
                 actions.push(Action::Recipes(RecipeCall::Resume(s.id.clone())));
@@ -369,7 +369,7 @@ fn graph(ui: &mut egui::Ui, state: &mut UiState, nodes: &[Node], selected: Optio
         let st = n.state();
         let color = state_color(st);
         let response = ui.interact(*rect, ui.id().with(("recipe-node", id)), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Korak {id}")));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Step {id}")));
         let hovered = response.hovered();
         let fill = if on {
             t.accent.gamma_multiply(0.12)
@@ -392,24 +392,24 @@ fn graph(ui: &mut egui::Ui, state: &mut UiState, nodes: &[Node], selected: Optio
         painter.rect_filled(bar, CornerRadius::same(2), bar_color);
         let inner = rect.width() - 26.0;
         let x = rect.left() + 14.0;
-        let state_text = painter.layout_no_wrap(st.label_sr().to_owned(), FontId::proportional(11.0), color);
+        let state_text = painter.layout_no_wrap(st.label().to_owned(), FontId::proportional(11.0), color);
         let state_width = state_text.size().x;
         painter.galley(Pos2::new(rect.right() - 10.0 - state_width, rect.top() + 9.0), state_text, color);
         let id_text = fit(ui, id, FontId::monospace(11.0), t.muted, inner - state_width - 8.0);
         painter.galley(Pos2::new(x, rect.top() + 9.0), id_text, t.muted);
         let apps = fit(ui, &n.apps(), FontId::proportional(13.5), t.text, inner);
         painter.galley(Pos2::new(x, rect.top() + 28.0), apps, t.text);
-        let what = if n.plan.what.is_empty() { kind_sr(&n.plan.kind).to_owned() } else { n.plan.what.clone() };
+        let what = if n.plan.what.is_empty() { kind_label(&n.plan.kind).to_owned() } else { n.plan.what.clone() };
         let what = fit(ui, &what, FontId::proportional(12.0), t.muted, inner);
         painter.galley(Pos2::new(x, rect.top() + 49.0), what, t.muted);
         let (who, who_color) = match n.plan.agent {
             Some(AgentKind::Claude) => (format!("Claude{}", if n.plan.headless { " · headless" } else { "" }), t.claude),
             Some(AgentKind::Codex) => (format!("Codex{}", if n.plan.headless { " · headless" } else { "" }), t.codex),
-            None => ("bez AI".to_owned(), t.muted),
+            None => ("without AI".to_owned(), t.muted),
         };
         painter.galley(Pos2::new(x, rect.top() + 69.0), fit(ui, &who, FontId::proportional(11.5), who_color, inner), who_color);
         let mode_color = if n.dangerous() { t.danger } else { t.muted };
-        let mode = n.plan.permission.map_or("—", |m| m.label_sr());
+        let mode = n.plan.permission.map_or("—", |m| m.label());
         painter.galley(Pos2::new(x, rect.top() + 87.0), fit(ui, mode, FontId::proportional(11.5), mode_color, inner), mode_color);
         let response = response.on_hover_text(if n.plan.what.is_empty() { id.to_owned() } else { n.plan.what.clone() });
         if response.clicked()
@@ -440,49 +440,49 @@ fn side_panel(ui: &mut egui::Ui, state: &mut UiState, node: &Node) {
         ui.spacing_mut().item_spacing.y = 6.0;
         let st = node.state();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Korak {}", node.plan.id)).strong().size(14.0));
-            ui.label(RichText::new(st.label_sr()).color(state_color(st)).strong());
+            ui.label(RichText::new(format!("Step {}", node.plan.id)).strong().size(14.0));
+            ui.label(RichText::new(st.label()).color(state_color(st)).strong());
         });
-        field(ui, "Vrsta:", kind_sr(&node.plan.kind));
-        field(ui, "Aplikacije:", node.apps());
+        field(ui, "Kind:", kind_label(&node.plan.kind));
+        field(ui, "Apps:", node.apps());
         if !node.plan.what.is_empty() {
-            ui.label(RichText::new("Šta radi:").size(12.0).color(t.muted));
+            ui.label(RichText::new("What it does:").size(12.0).color(t.muted));
             ui.label(RichText::new(&node.plan.what).size(12.5));
         }
         if let Some(mode) = node.plan.permission {
             let from = node.plan.permission_source.as_deref().map(|f| format!(" ({f})")).unwrap_or_default();
-            let text = RichText::new(format!("{}{from}", mode.label_sr()));
-            field(ui, "Režim:", if mode.is_dangerous() { text.color(t.danger).strong() } else { text });
+            let text = RichText::new(format!("{}{from}", mode.label()));
+            field(ui, "Mode:", if mode.is_dangerous() { text.color(t.danger).strong() } else { text });
         }
         if let Some(agent) = node.plan.agent {
             field(ui, "Agent:", format!("{}{}", crate::state::agent_name(agent), if node.plan.headless { " · headless" } else { "" }));
         }
         if !node.plan.needs.is_empty() {
-            field(ui, "Posle:", node.plan.needs.join(", "));
+            field(ui, "After:", node.plan.needs.join(", "));
         }
         let Some(step) = &node.step else { return };
         if let (Some(a), Some(b)) = (step.started_at, step.finished_at) {
-            field(ui, "Trajanje:", format!("{:.1} s", (b - a) as f64 / 1000.0));
+            field(ui, "Duration:", format!("{:.1} s", (b - a) as f64 / 1000.0));
         }
         if let Some(e) = &step.error {
             ui.label(RichText::new(e).size(12.0).color(t.danger));
         }
         if let Some(out) = step.output.as_deref().filter(|o| !o.trim().is_empty()) {
-            ui.label(RichText::new("Izlaz:").size(12.0).color(t.muted));
+            ui.label(RichText::new("Output:").size(12.0).color(t.muted));
             let short: String = out.chars().take(600).collect();
             ui.label(RichText::new(short).font(FontId::monospace(11.5)).color(t.text));
         }
         if !step.files.is_empty() {
-            ui.label(RichText::new("Fajlovi:").size(12.0).color(t.muted));
+            ui.label(RichText::new("Files:").size(12.0).color(t.muted));
             for f in &step.files {
                 ui.label(RichText::new(f).font(FontId::monospace(11.5)));
             }
         }
         if step.tasks.is_empty() {
-            ui.label(RichText::new("Još nema zadatak.").size(12.0).color(t.muted));
+            ui.label(RichText::new("No task yet.").size(12.0).color(t.muted));
         }
         for task in &step.tasks {
-            if ui.button(format!("Otvori zadatak {task}")).clicked() {
+            if ui.button(format!("Open task {task}")).clicked() {
                 open = Some(task.clone());
             }
         }
@@ -514,8 +514,8 @@ fn judge_panel(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new(format!("ODLUKA SUDIJE · korak {judge}")).size(11.0).color(t.muted));
-            ui.label(RichText::new(format!("Sudija predlaže: {}", v.winner.to_uppercase())).size(15.0).strong().color(t.ok));
+            ui.label(RichText::new(format!("JUDGE'S DECISION · step {judge}")).size(11.0).color(t.muted));
+            ui.label(RichText::new(format!("The judge suggests: {}", v.winner.to_uppercase())).size(15.0).strong().color(t.ok));
             for r in &v.reasons {
                 ui.label(format!("• {r}"));
             }
@@ -523,8 +523,7 @@ fn judge_panel(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
             ui.horizontal(|ui| {
                 for c in &candidates {
                     let done = nodes.iter().find(|n| &n.plan.id == c).is_some_and(|n| n.state() == RecipeStepState::Done);
-                    let label =
-                        if picking.as_deref() == Some(c.as_str()) { "Otvaram…".to_owned() } else { format!("Izaberi {}", c.to_uppercase()) };
+                    let label = if picking.as_deref() == Some(c.as_str()) { "Opening…".to_owned() } else { format!("Pick {}", c.to_uppercase()) };
                     let mut button =
                         egui::Button::new(if c == &v.winner { RichText::new(label).strong().color(t.on_accent) } else { RichText::new(label) })
                             .corner_radius(CornerRadius::same(7));
@@ -533,7 +532,7 @@ fn judge_panel(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
                     }
                     let response = ui
                         .add_enabled(done && picking.is_none() && online, button)
-                        .on_hover_text(format!("Otvara rezultat koraka `{c}` kao nov dokument u aplikaciji sa prozorom."));
+                        .on_hover_text(format!("Opens the result of step `{c}` as a new document in the app with a window."));
                     if response.clicked() {
                         pick = Some(c.clone());
                     }
@@ -541,10 +540,10 @@ fn judge_panel(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
             });
             match &picked {
                 Some(Ok(started)) => {
-                    let app = started.task.apps.last().map_or("aplikaciji", |a| a.display_name());
+                    let app = started.task.apps.last().map_or("the app", |a| a.display_name());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Rezultat se otvara u {app}.")).size(12.5).color(t.ok));
-                        if ui.small_button("Otvori zadatak").clicked() {
+                        ui.label(RichText::new(format!("The result opens in {app}.")).size(12.5).color(t.ok));
+                        if ui.small_button("Open task").clicked() {
                             open = Some(started.task.id.clone());
                         }
                     });

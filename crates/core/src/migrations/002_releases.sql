@@ -5,7 +5,7 @@ CREATE TABLE releases (
     app          TEXT PRIMARY KEY,
     -- The URL the release was read from (`updates.release_url` for the app).
     source       TEXT NOT NULL,
-    -- `orkestar_proto::ipc::Release`; NULL until a check succeeds.
+    -- `craftcrew_proto::ipc::Release`; NULL until a check succeeds.
     release_json TEXT,
     -- The last successful check.
     checked_at   INTEGER,

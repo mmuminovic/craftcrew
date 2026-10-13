@@ -88,7 +88,7 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 /// egui's fonts, with the monospace one behind the proportional: it has the arrows (`→`) and
-/// marks the proportional font lacks, so a task title like „Prenos PhotoCraft → VectorCraft“
+/// marks the proportional font lacks, so a task title like "Transfer PhotoCraft → VectorCraft"
 /// reads right.
 pub fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();

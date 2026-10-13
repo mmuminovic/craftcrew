@@ -1,7 +1,7 @@
 //! `fake-agent` as `claude` and `codex` running a task: fixtures replayed, what it was given
 //! recorded, and real MCP calls to a real MCP server (`fake-craft mcp`).
 
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Write as _;
@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use orkestar_proto::{AgentKind, CraftApp};
-use orkestar_testkit::{agent_fixture, fake_bin_dir, fake_craft_bin, spawn_fake_craft};
+use craftcrew_proto::{AgentKind, CraftApp};
+use craftcrew_testkit::{agent_fixture, fake_bin_dir, fake_craft_bin, spawn_fake_craft};
 use serde_json::{Value, json};
 
 /// Run `<dir>/<agent> args` with `env`, `stdin` and `cwd`.
@@ -50,16 +50,16 @@ fn replays_a_fixture_as_claude_and_records_what_it_got() {
             ("FAKE_FIXTURE", fixture.to_str().unwrap()),
             ("FAKE_DELAY_MS", "20"),
             ("FAKE_EXIT", "3"),
-            ("FAKE_STDERR", "upozorenje"),
+            ("FAKE_STDERR", "warning"),
             ("FAKE_ARGS_OUT", args_out.to_str().unwrap()),
             ("ANTHROPIC_API_KEY", "sk-ant-x"),
         ],
-        "Napravi nov dokument",
+        "Make a new document",
         work.path(),
     );
     assert_eq!(out.status.code(), Some(3));
     assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap());
-    assert_eq!(String::from_utf8(out.stderr).unwrap(), "upozorenje\n");
+    assert_eq!(String::from_utf8(out.stderr).unwrap(), "warning\n");
     let lines = std::fs::read_to_string(&fixture).unwrap().lines().count();
     assert!(took >= Duration::from_millis(20 * lines as u64), "{took:?} for {lines} lines");
 
@@ -69,7 +69,7 @@ fn replays_a_fixture_as_claude_and_records_what_it_got() {
     assert_eq!(r["agent"], "claude");
     assert_eq!(r["argv"], json!(["-p", "--output-format", "stream-json", "--verbose"]));
     assert_eq!(Path::new(r["cwd"].as_str().unwrap()).canonicalize().unwrap(), work.path().canonicalize().unwrap());
-    assert_eq!(r["stdin"], "Napravi nov dokument");
+    assert_eq!(r["stdin"], "Make a new document");
     // It reports which API variables it saw (here one was passed on purpose).
     assert_eq!(r["api_vars"]["ANTHROPIC_API_KEY"], true);
     assert_eq!(r["api_vars"]["OPENAI_API_KEY"], false);
@@ -98,12 +98,13 @@ fn replays_as_codex_and_by_default_the_success_fixture() {
 fn a_missing_fixture_is_an_error() {
     let bins = fake_bin_dir().unwrap();
     let work = tempfile::tempdir().unwrap();
-    let (out, _) = run(&agent_bin(&bins, AgentKind::Claude), &["-p"], &[("FAKE_FIXTURE", "/nema.jsonl")], "", work.path());
+    let (out, _) = run(&agent_bin(&bins, AgentKind::Claude), &["-p"], &[("FAKE_FIXTURE", "/missing.jsonl")], "", work.path());
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("/nema.jsonl"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("/missing.jsonl"));
 }
 
-const CALLS: &str = r#"[{"tool":"ui_inspect","arguments":{}},{"tool":"command_run","arguments":{"id":"file.new","params":{}}},{"tool":"nema_ga"}]"#;
+const CALLS: &str =
+    r#"[{"tool":"ui_inspect","arguments":{}},{"tool":"command_run","arguments":{"id":"file.new","params":{}}},{"tool":"no_such_tool"}]"#;
 
 #[test]
 fn claude_calls_the_mcp_server_from_its_mcp_config() {
@@ -132,7 +133,7 @@ fn claude_calls_the_mcp_server_from_its_mcp_config() {
         .collect();
     assert_eq!(
         uses.iter().map(|u| u["name"].as_str().unwrap()).collect::<Vec<_>>(),
-        ["mcp__vectorcraft__ui_inspect", "mcp__vectorcraft__command_run", "mcp__vectorcraft__nema_ga"]
+        ["mcp__vectorcraft__ui_inspect", "mcp__vectorcraft__command_run", "mcp__vectorcraft__no_such_tool"]
     );
     let results: Vec<&Value> = lines.iter().filter(|l| l["type"] == "user").map(|l| &l["message"]["content"][0]).collect();
     assert_eq!(results.iter().map(|r| r["is_error"].as_bool().unwrap()).collect::<Vec<_>>(), [false, false, true]);
@@ -164,7 +165,7 @@ fn codex_calls_the_mcp_server_from_its_config_overrides() {
         lines.iter().filter(|l| l["type"] == "item.completed" && l["item"]["type"] == "mcp_tool_call").map(|l| &l["item"]).collect();
     assert_eq!(
         done.iter().map(|i| (i["tool"].as_str().unwrap(), i["status"].as_str().unwrap())).collect::<Vec<_>>(),
-        [("ui_inspect", "completed"), ("command_run", "completed"), ("nema_ga", "failed")]
+        [("ui_inspect", "completed"), ("command_run", "completed"), ("no_such_tool", "failed")]
     );
     assert_eq!(done[0]["server"], "vectorcraft");
     assert!(done[2]["error"]["message"].as_str().unwrap().contains("unknown tool"));
@@ -179,5 +180,5 @@ fn mcp_calls_without_a_server_fail() {
     let work = tempfile::tempdir().unwrap();
     let (out, _) = run(&agent_bin(&bins, AgentKind::Claude), &["-p"], &[("FAKE_MCP_CALLS", CALLS)], "x", work.path());
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("nema MCP servera"), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("has no MCP servers"), "{out:?}");
 }

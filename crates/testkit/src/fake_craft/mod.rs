@@ -1,10 +1,10 @@
 //! `fake-craft`: a stand-in ArtCraft app for tests. It speaks an app's control channel the way
-//! `docs/APLIKACIJE.md` describes it, keeps the "document" in memory (the commands it was asked
+//! `docs/APPS.md` describes it, keeps the "document" in memory (the commands it was asked
 //! to run) and never touches the real apps.
 //!
 //! ```text
-//! fake-craft --app <ime> [--control <port>] [--control-token-file <putanja>] [--version <v>] [FAJL…]
-//! fake-craft mcp --connect <port|host:port> [--app <ime>] [--control-token-file <putanja>]
+//! fake-craft --app <name> [--control <port>] [--control-token-file <path>] [--version <v>] [FILE…]
+//! fake-craft mcp --connect <port|host:port> [--app <name>] [--control-token-file <path>]
 //! fake-craft mcp [--headless] [--automation-read-root <dir>] [--automation-write-root <dir>]
 //! ```
 //!
@@ -16,7 +16,7 @@
 //! - Authentication (`auth` as the first request) is on for PhotoCraft, and for any app given a
 //!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`.
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
-//!   „no document open“, as VectorCraft's do.
+//!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections; `FAKE_CRAFT_LOG` is a
 //!   JSONL file with every request line received.
 //! - `engine.commands` lists the app's fixture, or `Contents/Resources/fake-commands.json` of
@@ -37,7 +37,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use serde_json::Value;
 
 /// Idle connections are closed after this long unless `FAKE_IDLE_MS` says otherwise.
@@ -62,7 +62,7 @@ pub fn fixture_commands(app: CraftApp) -> Vec<Value> {
     FIXTURES.iter().find(|(a, _)| *a == app).and_then(|(_, text)| serde_json::from_str::<Vec<Value>>(text).ok()).unwrap_or_default()
 }
 
-/// The version on each repo's HEAD (`docs/APLIKACIJE.md`), used when `--version` is not given.
+/// The version on each repo's HEAD (`docs/APPS.md`), used when `--version` is not given.
 pub fn default_version(app: CraftApp) -> &'static str {
     match app {
         CraftApp::VectorCraft => "0.9.0",
@@ -72,7 +72,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
     }
 }
 
-/// How one app's channel differs from the others (`docs/APLIKACIJE.md` › Ograničenja veze).
+/// How one app's channel differs from the others (`docs/APPS.md` › Connection limits).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {
     pub app: CraftApp,
@@ -216,10 +216,10 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
     let mut print_version = false;
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
-        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} traži vrednost"));
+        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match arg.as_str() {
             "--app" => app = Some(value("--app")?.parse::<CraftApp>().map_err(|e| e.to_string())?),
-            "--control" => port = Some(value("--control")?.parse::<u16>().map_err(|_| "--control traži port (0–65535)".to_owned())?),
+            "--control" => port = Some(value("--control")?.parse::<u16>().map_err(|_| "--control needs a port (0–65535)".to_owned())?),
             "--control-token-file" => token_file = Some(PathBuf::from(value("--control-token-file")?)),
             // `--version V` sets the version; a bare `--version` prints it, like the real apps.
             "--version" => match it.next_if(|v| !v.starts_with("--")) {
@@ -230,12 +230,12 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
                 value(flag)?;
             }
             flag if SWITCHES.contains(&flag) => {}
-            flag if flag.starts_with("--") => return Err(format!("nepoznata opcija {flag}")),
+            flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             _ => {}
         }
     }
     let from_bundle = exe.and_then(app_from_exe);
-    let app = app.or(from_bundle).ok_or("nedostaje --app <ime>")?;
+    let app = app.or(from_bundle).ok_or("missing --app <name>")?;
     let version = version
         .or_else(|| if from_bundle == Some(app) { exe.and_then(version_from_bundle) } else { None })
         .unwrap_or_else(|| default_version(app).to_owned());
@@ -247,7 +247,7 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
     if port.is_none()
         && let Some(v) = env_nonempty(&format!("{upper}_CONTROL_PORT"))
     {
-        port = Some(v.trim().parse::<u16>().map_err(|_| format!("{upper}_CONTROL_PORT nije port: {v}"))?);
+        port = Some(v.trim().parse::<u16>().map_err(|_| format!("{upper}_CONTROL_PORT is not a port: {v}"))?);
     }
     if token_file.is_none() && app == CraftApp::PhotoCraft {
         token_file = env_nonempty("PHOTOCRAFT_CONTROL_TOKEN_FILE").map(PathBuf::from);
@@ -264,7 +264,7 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
     let (mut headless, mut read_root, mut write_root) = (false, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} traži vrednost"));
+        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match arg.as_str() {
             "--app" => app = value("--app")?.parse::<CraftApp>().map_err(|e| e.to_string())?,
             "--connect" | "--bridge" => connect = Some(value(arg)?),
@@ -272,16 +272,16 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
             "--headless" => headless = true,
             "--automation-read-root" => read_root = Some(PathBuf::from(value(arg)?)),
             "--automation-write-root" => write_root = Some(PathBuf::from(value(arg)?)),
-            other => return Err(format!("nepoznata opcija za mcp: {other}")),
+            other => return Err(format!("unknown option for mcp: {other}")),
         }
     }
     if headless || connect.is_none() {
         if connect.is_some() {
-            return Err("--headless i --connect/--bridge ne idu zajedno".into());
+            return Err("--headless and --connect/--bridge do not go together".into());
         }
         return Ok(Command::Headless { app, read_root, write_root });
     }
-    let connect = connect.ok_or("mcp traži --connect <port|host:port> ili --bridge <host:port>")?;
+    let connect = connect.ok_or("mcp needs --connect <port|host:port> or --bridge <host:port>")?;
     let connect = if connect.parse::<u16>().is_ok() { format!("127.0.0.1:{connect}") } else { connect };
     Ok(Command::Mcp { app, connect, token_file })
 }
@@ -391,12 +391,12 @@ mod tests {
     }
 
     #[test]
-    fn mistakes_are_reported_in_serbian() {
-        assert!(parse(&args("--control 1"), None, &no_env).unwrap_err().contains("nedostaje --app"));
-        assert!(parse(&args("--app gimp"), None, &no_env).unwrap_err().contains("dozvoljene vrednosti: vectorcraft"));
-        assert!(parse(&args("--app filmcraft --control abc"), None, &no_env).unwrap_err().contains("--control traži port"));
-        assert!(parse(&args("--app filmcraft --bogus"), None, &no_env).unwrap_err().contains("nepoznata opcija --bogus"));
-        assert!(parse(&args("mcp --headless --connect 1"), None, &no_env).unwrap_err().contains("ne idu zajedno"));
+    fn mistakes_are_reported() {
+        assert!(parse(&args("--control 1"), None, &no_env).unwrap_err().contains("missing --app"));
+        assert!(parse(&args("--app gimp"), None, &no_env).unwrap_err().contains("allowed values: vectorcraft"));
+        assert!(parse(&args("--app filmcraft --control abc"), None, &no_env).unwrap_err().contains("--control needs a port"));
+        assert!(parse(&args("--app filmcraft --bogus"), None, &no_env).unwrap_err().contains("unknown option --bogus"));
+        assert!(parse(&args("mcp --headless --connect 1"), None, &no_env).unwrap_err().contains("do not go together"));
         assert_eq!(
             parse(&args("mcp --headless --automation-read-root /r --automation-write-root /w"), None, &no_env).unwrap(),
             Command::Headless { app: CraftApp::VectorCraft, read_root: Some("/r".into()), write_root: Some("/w".into()) }

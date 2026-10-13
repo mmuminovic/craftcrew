@@ -1,10 +1,10 @@
 //! The control channel client: one connection to one app on `127.0.0.1`, JSON lines
-//! (`docs/APLIKACIJE.md` › Zajednički protokol).
+//! (`docs/APPS.md` › Common protocol).
 //!
 //! What is safe to repeat decides everything:
 //! - a request that may have reached the app is never sent again by itself: a broken
-//!   connection or a missing reply is [`ControlError::MaybeApplied`] ("operacija je možda
-//!   izvršena — proveri dokument");
+//!   connection or a missing reply is [`ControlError::MaybeApplied`] ("the operation may have
+//!   been carried out — check the document");
 //! - a connection that could not be made (or `auth` that failed) is
 //!   [`ControlError::NotSent`]: nothing happened in the app;
 //! - [`ControlClient::call_read`], for methods that only read, may try once more on a fresh
@@ -18,7 +18,7 @@ use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::entry;
@@ -39,16 +39,16 @@ const WAIT_METHODS: &[&str] = &["engine.execute", "ui.menu.invoke", "ui.dialog.c
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ControlError {
     /// Nothing reached the app: safe to try again.
-    #[error("{}: zahtev nije poslat ({reason})", .app.display_name())]
+    #[error("{}: the request was not sent ({reason})", .app.display_name())]
     NotSent { app: CraftApp, reason: String },
     /// The request may have been carried out; only the user (or a read) can tell.
-    #[error("{}: {method} — veza je prekinuta pre odgovora ({reason}); operacija je možda izvršena — proveri dokument", .app.display_name())]
+    #[error("{}: {method} — the connection broke before the reply ({reason}); the operation may have been carried out — check the document", .app.display_name())]
     MaybeApplied { app: CraftApp, method: String, reason: String },
     /// The app answered with an error.
     #[error("{}: {method}: {message}", .app.display_name())]
     AppError { app: CraftApp, method: String, message: String },
     /// A long job is still running after [`JOB_TIMEOUT`].
-    #[error("{}: posao {job} ({method}) još radi posle {secs} s; prati ga sa `jobs.list`", .app.display_name())]
+    #[error("{}: job {job} ({method}) is still running after {secs} s; follow it with `jobs.list`", .app.display_name())]
     JobTimeout { app: CraftApp, method: String, job: u64, secs: u64 },
 }
 
@@ -70,7 +70,7 @@ struct Conn {
 pub struct ControlClient {
     app: CraftApp,
     port: u16,
-    /// The app's token; `None` for an app that wants one means Orkestar has none.
+    /// The app's token; `None` for an app that wants one means CraftCrew has none.
     token: Option<String>,
     conn: Option<Conn>,
     /// Connections made so far.
@@ -168,7 +168,7 @@ impl ControlClient {
                     return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message });
                 }
                 Some("cancelled") => {
-                    return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message: "posao je otkazan".into() });
+                    return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message: "the job was cancelled".into() });
                 }
                 _ => std::thread::sleep(JOB_POLL),
             }
@@ -193,25 +193,25 @@ impl ControlClient {
             self.conn = Some(conn);
             self.connections += 1;
         }
-        self.conn.as_mut().ok_or_else(|| ControlError::NotSent { app: self.app, reason: "nema veze".into() })
+        self.conn.as_mut().ok_or_else(|| ControlError::NotSent { app: self.app, reason: "no connection".into() })
     }
 
     fn connect(&self) -> Result<Conn, ControlError> {
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
-        let stream =
-            TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| self.not_sent(format!("nema veze sa 127.0.0.1:{}: {e}", self.port)))?;
+        let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+            .map_err(|e| self.not_sent(format!("no connection to 127.0.0.1:{}: {e}", self.port)))?;
         let setup = |e: std::io::Error| self.not_sent(e.to_string());
         stream.set_nodelay(true).map_err(setup)?;
         stream.set_write_timeout(Some(self.reply_timeout)).map_err(setup)?;
         stream.set_read_timeout(Some(self.reply_timeout)).map_err(setup)?;
         let mut conn = Conn { reader: BufReader::new(stream.try_clone().map_err(setup)?), writer: stream, last_used: Instant::now() };
         if entry(self.app).token {
-            let token = self.token.as_deref().ok_or_else(|| self.not_sent("aplikacija traži token, a Orkestar ga nema"))?;
+            let token = self.token.as_deref().ok_or_else(|| self.not_sent("the app requires a token, and CraftCrew has none"))?;
             let line = format!("{}\n", json!({"id": "auth", "method": "auth", "params": {"token": token}}));
             conn.writer.write_all(line.as_bytes()).map_err(|e| self.not_sent(format!("auth: {e}")))?;
             match read_reply(&mut conn.reader, &json!("auth")) {
                 Ok(Reply::Ok(_)) => {}
-                Ok(Reply::Err(message) | Reply::Refused(message)) => return Err(self.not_sent(format!("token odbijen: {message}"))),
+                Ok(Reply::Err(message) | Reply::Refused(message)) => return Err(self.not_sent(format!("token refused: {message}"))),
                 Err(e) => return Err(self.not_sent(format!("auth: {e}"))),
             }
         }
@@ -243,7 +243,7 @@ impl ControlClient {
                 Err(ReadError::Timeout) => Err(ControlError::MaybeApplied {
                     app,
                     method: method.to_owned(),
-                    reason: format!("nema odgovora za {} s", self.reply_timeout.as_secs()),
+                    reason: format!("no reply for {} s", self.reply_timeout.as_secs()),
                 }),
                 Err(e) => Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: e.to_string() }),
             },
@@ -251,7 +251,7 @@ impl ControlClient {
         match &outcome {
             // A late reply may still come on this connection; it will be skipped by id. Any other
             // transport failure leaves the connection unusable.
-            Err(ControlError::MaybeApplied { reason, .. }) if reason.starts_with("nema odgovora") => {}
+            Err(ControlError::MaybeApplied { reason, .. }) if reason.starts_with("no reply") => {}
             Err(e) if e.is_transport() => self.conn = None,
             _ => {
                 if let Some(c) = self.conn.as_mut() {
@@ -282,7 +282,7 @@ fn write_counting(w: &mut TcpStream, buf: &[u8]) -> Result<(), (usize, std::io::
     let mut written = 0;
     while written < buf.len() {
         match w.write(buf.get(written..).unwrap_or_default()) {
-            Ok(0) => return Err((written, std::io::Error::new(ErrorKind::WriteZero, "veza ne prima podatke"))),
+            Ok(0) => return Err((written, std::io::Error::new(ErrorKind::WriteZero, "the connection does not take data"))),
             Ok(n) => written += n,
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(e) => return Err((written, e)),
@@ -309,9 +309,9 @@ enum ReadError {
 impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ReadError::Timeout => write!(f, "nema odgovora"),
-            ReadError::Closed => write!(f, "aplikacija je zatvorila vezu"),
-            ReadError::Reset => write!(f, "aplikacija je prekinula vezu pre nego što je pročitala zahtev"),
+            ReadError::Timeout => write!(f, "no reply"),
+            ReadError::Closed => write!(f, "the app closed the connection"),
+            ReadError::Reset => write!(f, "the app broke the connection before it read the request"),
             ReadError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -331,7 +331,7 @@ fn read_reply(reader: &mut BufReader<TcpStream>, id: &Value) -> Result<Reply, Re
         }
         let Ok(reply) = serde_json::from_str::<Map<String, Value>>(&line) else { continue };
         let ok = reply.get("ok").and_then(Value::as_bool);
-        let error = || reply.get("error").and_then(Value::as_str).unwrap_or("greška").to_owned();
+        let error = || reply.get("error").and_then(Value::as_str).unwrap_or("error").to_owned();
         match reply.get("id") {
             Some(got) if got == id => {
                 return Ok(match ok {
@@ -397,9 +397,9 @@ mod tests {
     #[test]
     fn errors_say_what_happened() {
         let e = ControlError::MaybeApplied { app: CraftApp::VectorCraft, method: "engine.execute".into(), reason: "x".into() };
-        assert!(e.to_string().ends_with("operacija je možda izvršena — proveri dokument"), "{e}");
+        assert!(e.to_string().ends_with("the operation may have been carried out — check the document"), "{e}");
         let e = ControlError::NotSent { app: CraftApp::PhotoCraft, reason: "y".into() };
-        assert_eq!(e.to_string(), "PhotoCraft: zahtev nije poslat (y)");
+        assert_eq!(e.to_string(), "PhotoCraft: the request was not sent (y)");
         assert!(e.is_transport());
         assert!(!ControlError::AppError { app: CraftApp::FilmCraft, method: "m".into(), message: "z".into() }.is_transport());
     }

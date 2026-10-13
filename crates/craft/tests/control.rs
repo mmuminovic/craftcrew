@@ -1,4 +1,4 @@
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use orkestar_craft::control::{ControlClient, ControlError};
-use orkestar_proto::CraftApp;
-use orkestar_testkit::{FakeCraftConfig, spawn_fake_craft};
+use craftcrew_craft::control::{ControlClient, ControlError};
+use craftcrew_proto::CraftApp;
+use craftcrew_testkit::{FakeCraftConfig, spawn_fake_craft};
 use serde_json::{Value, json};
 
 /// A scripted channel: each connection gets `script(n, line)` for every request line read, and
@@ -93,9 +93,9 @@ fn photocraft_authenticates_on_every_connection() {
     assert_eq!(methods, ["auth", "ui.inspect", "auth", "ui.inspect"]);
 
     let e = ControlClient::new(CraftApp::PhotoCraft, fake.port(), None).call("ui.inspect", json!({})).unwrap_err();
-    assert!(matches!(&e, ControlError::NotSent { reason, .. } if reason.contains("nema")), "{e}");
+    assert!(matches!(&e, ControlError::NotSent { reason, .. } if reason.contains("has none")), "{e}");
     let e = ControlClient::new(CraftApp::PhotoCraft, fake.port(), Some("0".repeat(64))).call("ui.inspect", json!({})).unwrap_err();
-    assert!(e.to_string().starts_with("PhotoCraft: zahtev nije poslat (token odbijen"), "{e}");
+    assert!(e.to_string().starts_with("PhotoCraft: the request was not sent (token refused"), "{e}");
 }
 
 #[test]
@@ -118,9 +118,9 @@ fn nothing_listening_means_not_sent() {
     // A port free a moment ago may meanwhile be taken by some other process; whatever answers,
     // nothing was sent. Some port stays silent.
     let refused = (0..5).any(|_| {
-        let e = ControlClient::new(CraftApp::LightCraft, orkestar_testkit::unused_port(), None).call("engine.execute", json!({})).unwrap_err();
+        let e = ControlClient::new(CraftApp::LightCraft, craftcrew_testkit::unused_port(), None).call("engine.execute", json!({})).unwrap_err();
         assert!(matches!(e, ControlError::NotSent { .. }), "{e:?}");
-        e.to_string().starts_with("LightCraft: zahtev nije poslat (nema veze sa 127.0.0.1:")
+        e.to_string().starts_with("LightCraft: the request was not sent (no connection to 127.0.0.1:")
     });
     assert!(refused);
 }
@@ -128,14 +128,14 @@ fn nothing_listening_means_not_sent() {
 #[test]
 fn an_edit_is_never_sent_twice() {
     // The first connection takes the request and drops; later ones answer.
-    let mock = Mock::start(|n, req| (n > 0).then(|| vec![ok(&req["id"], json!("gotovo"))]));
+    let mock = Mock::start(|n, req| (n > 0).then(|| vec![ok(&req["id"], json!("done"))]));
     let mut c = ControlClient::new(CraftApp::DesignCraft, mock.port, None);
     let e = c.call("engine.execute", json!({"command": "frame.create"})).unwrap_err();
     assert!(matches!(e, ControlError::MaybeApplied { .. }), "{e:?}");
-    assert!(e.to_string().ends_with("operacija je možda izvršena — proveri dokument"), "{e}");
+    assert!(e.to_string().ends_with("the operation may have been carried out — check the document"), "{e}");
     assert_eq!(mock.requests(), 1, "not resent");
     // The next call reconnects.
-    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "gotovo");
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "done");
 }
 
 #[test]
@@ -155,10 +155,10 @@ fn a_read_is_tried_once_more() {
 #[test]
 fn replies_to_other_requests_are_skipped() {
     // A reply to someone else's id and a line that is not JSON come first.
-    let mock = Mock::start(|_, req| Some(vec![ok(&json!(999), json!("tuđe")), "nije json".into(), ok(&req["id"], json!("moje"))]));
+    let mock = Mock::start(|_, req| Some(vec![ok(&json!(999), json!("theirs")), "not json".into(), ok(&req["id"], json!("mine"))]));
     let mut c = ControlClient::new(CraftApp::EffectCraft, mock.port, None);
-    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "moje");
-    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "moje");
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "mine");
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "mine");
 }
 
 #[test]
@@ -166,12 +166,12 @@ fn no_reply_in_time_is_maybe_applied_and_the_late_reply_is_skipped() {
     // The first request is answered late (after the next one arrives), the second at once.
     let mock = Mock::start(|_, req| {
         let id = req["id"].as_u64().unwrap();
-        if id == 1 { Some(vec![]) } else { Some(vec![ok(&json!(1), json!("kasno")), ok(&req["id"], json!("na vreme"))]) }
+        if id == 1 { Some(vec![]) } else { Some(vec![ok(&json!(1), json!("late")), ok(&req["id"], json!("on time"))]) }
     });
     let mut c = ControlClient::new(CraftApp::VectorCraft, mock.port, None).with_reply_timeout(Duration::from_millis(300));
     let e = c.call("engine.execute", json!({})).unwrap_err();
-    assert!(matches!(&e, ControlError::MaybeApplied { reason, .. } if reason.contains("nema odgovora")), "{e:?}");
-    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "na vreme");
+    assert!(matches!(&e, ControlError::MaybeApplied { reason, .. } if reason.contains("no reply")), "{e:?}");
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "on time");
     assert_eq!(mock.requests(), 2);
 }
 
@@ -203,7 +203,7 @@ fn a_refusal_without_id_means_not_sent() {
     for _ in 0..20 {
         let e = ControlClient::new(CraftApp::VectorCraft, port, None).call("engine.execute", json!({})).unwrap_err();
         assert!(
-            matches!(&e, ControlError::NotSent { reason, .. } if reason == "too many control connections" || reason.contains("pre nego što je pročitala")),
+            matches!(&e, ControlError::NotSent { reason, .. } if reason == "too many control connections" || reason.contains("before it read")),
             "{e:?}"
         );
     }

@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use orkestar_proto::{AgentEvent, AgentKind};
+use craftcrew_proto::{AgentEvent, AgentKind};
 use rustix::process::{Pid, Signal};
 
 use crate::adapter::{AgentAdapter, AgentRunOptions, LineParser};
@@ -41,11 +41,11 @@ const STDERR_LINE_CHARS: usize = 4096;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
-    #[error("{} (`{}`) nije pronađen ni na PATH-u ni u uobičajenim folderima", agent_name(*.0), .0.as_str())]
+    #[error("{} (`{}`) was not found on PATH or in the usual folders", agent_name(*.0), .0.as_str())]
     NotFound(AgentKind),
     #[error(transparent)]
     Spawn(#[from] SpawnError),
-    #[error("ne mogu da pokrenem nit za agenta: {0}")]
+    #[error("cannot start a thread for the agent: {0}")]
     Thread(std::io::Error),
 }
 
@@ -123,7 +123,7 @@ impl Canceller {
         if self.cancelled.swap(true, Ordering::SeqCst) {
             return;
         }
-        log::info!("{}: prekid (grupa {})", agent_name(self.agent), self.pid);
+        log::info!("{}: cancelling (group {})", agent_name(self.agent), self.pid);
         stop_group(self.pid, timings);
     }
 }
@@ -162,7 +162,7 @@ impl AgentRun {
             session_id: None,
             final_text: None,
             limit: None,
-            stderr_tail: vec!["orkestar: nit agenta je pukla".into()],
+            stderr_tail: vec!["craftcrew: the agent thread crashed".into()],
         })
     }
 }
@@ -186,7 +186,7 @@ fn stop_group(pid: u32, timings: CancelTimings) {
         }
     };
     if let Err(e) = std::thread::Builder::new().name("agent-stop".into()).spawn(escalate) {
-        log::warn!("zaustavljanje: nit nije pokrenuta ({e}); šaljem SIGKILL odmah");
+        log::warn!("stopping: the thread did not start ({e}); sending SIGKILL now");
         let _ = rustix::process::kill_process_group(group, Signal::KILL);
     }
 }
@@ -303,12 +303,12 @@ fn read_stdout(agent: AgentKind, pid: u32, stdout: Option<impl Read>, mut parser
             Ok(0) => break,
             Ok(_) => {}
             Err(e) => {
-                log::debug!("{agent}: čitanje izlaza prekinuto: {e}");
+                log::debug!("{agent}: reading the output stopped: {e}");
                 break;
             }
         }
         if !buf.ends_with(b"\n") && buf.len() >= MAX_LINE_BYTES {
-            log::debug!("{agent}: linija duža od {MAX_LINE_BYTES} B je preskočena");
+            log::debug!("{agent}: a line longer than {MAX_LINE_BYTES} B was skipped");
             let _ = reader.skip_until(b'\n');
             continue;
         }
@@ -327,7 +327,7 @@ fn read_stdout(agent: AgentKind, pid: u32, stdout: Option<impl Read>, mut parser
         }
         if !stopping && let Some(why) = parser.stop_reason() {
             stopping = true;
-            log::info!("{agent}: zaustavljam (grupa {pid}): {why}");
+            log::info!("{agent}: stopping (group {pid}): {why}");
             stop_group(pid, CancelTimings::default());
         }
     }
@@ -366,7 +366,7 @@ fn finish(
     let (exit_code, signal) = match &status {
         Ok(s) => (s.code(), s.signal()),
         Err(e) => {
-            log::warn!("{agent}: ne mogu da sačekam proces: {e}");
+            log::warn!("{agent}: cannot wait for the process: {e}");
             (None, None)
         }
     };
@@ -381,15 +381,15 @@ fn finish(
         Some(done) => done,
         None => {
             let how = match (exit_code, signal) {
-                _ if cancelled => "prekinut".to_owned(),
-                (Some(code), _) => format!("završio sa kodom {code}"),
-                (None, Some(sig)) => format!("zaustavljen signalom {sig}"),
-                (None, None) => "završio".to_owned(),
+                _ if cancelled => "was cancelled".to_owned(),
+                (Some(code), _) => format!("exited with code {code}"),
+                (None, Some(sig)) => format!("was stopped by signal {sig}"),
+                (None, None) => "exited".to_owned(),
             };
             let last = stderr_tail.iter().rev().find(|l| !l.trim().is_empty());
             let message = match last {
-                Some(line) => format!("{} je {how} bez rezultata: {line}", agent_name(agent)),
-                None => format!("{} je {how} bez rezultata", agent_name(agent)),
+                Some(line) => format!("{} {how} without a result: {line}", agent_name(agent)),
+                None => format!("{} {how} without a result", agent_name(agent)),
             };
             let _ = tx.send(AgentEvent::Error { message });
             let _ = tx.send(AgentEvent::Done { ok: false, final_text: None });

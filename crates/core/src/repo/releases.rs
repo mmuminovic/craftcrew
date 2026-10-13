@@ -1,8 +1,8 @@
 //! `releases`: the latest official release of each app as last checked (a cache in front of
 //! GitHub), and how the last check went.
 
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::Release;
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::Release;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{json_opt, parse, to_json};
@@ -86,9 +86,9 @@ mod tests {
             let app = CraftApp::VectorCraft;
             assert_eq!(get_release_check(c, app)?, None);
             // The first check fails: nothing known yet.
-            put_release_error(c, app, "https://a", "nema mreže", 10)?;
+            put_release_error(c, app, "https://a", "no network", 10)?;
             let check = get_release_check(c, app)?.unwrap();
-            assert_eq!((check.release.clone(), check.checked_at, check.attempted_at, check.error.as_deref()), (None, None, 10, Some("nema mreže")));
+            assert_eq!((check.release.clone(), check.checked_at, check.attempted_at, check.error.as_deref()), (None, None, 10, Some("no network")));
 
             put_release(c, app, "https://a", &release("0.9.0"), 20)?;
             let check = get_release_check(c, app)?.unwrap();

@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use orkestar_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage};
+use craftcrew_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;

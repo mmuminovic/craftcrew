@@ -1,10 +1,10 @@
 [package]
-name = "orkestar-testkit"
+name = "craftcrew-testkit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar test helpers: fake agents, fake ArtCraft apps and fixtures"
+description = "CraftCrew test helpers: fake agents, fake ArtCraft apps and fixtures"
 
 [lints]
 workspace = true
@@ -18,7 +18,7 @@ name = "fake-agent"
 path = "src/bin/fake-agent.rs"
 
 [dependencies]
-orkestar-proto = { workspace = true }
+craftcrew-proto = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 thiserror = { workspace = true }

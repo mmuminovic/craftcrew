@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use orkestar_proto::ipc::{RecipeRunInfo, RecipeRunSummary, RecipeStepInfo};
-use orkestar_proto::{PermissionMode, RecipeStepState, TaskState};
+use craftcrew_proto::ipc::{RecipeRunInfo, RecipeRunSummary, RecipeStepInfo};
+use craftcrew_proto::{PermissionMode, RecipeStepState, TaskState};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{json, limit, parse, parse_opt, to_json};
@@ -214,9 +214,9 @@ mod tests {
         let (_tmp, db) = temp_db();
         db.with(|c| {
             let new = NewRun {
-                name: "Dijamant".into(),
-                source: "name = \"Dijamant\"".into(),
-                path: Some("/r/dijamant.toml".into()),
+                name: "Diamond".into(),
+                source: "name = \"Diamond\"".into(),
+                path: Some("/r/diamond.toml".into()),
                 vars: [("x".to_owned(), "1".to_owned())].into(),
                 permission: Some(PermissionMode::Dangerous),
                 steps: vec![("a".into(), "agent".into()), ("b".into(), "app".into())],
@@ -239,15 +239,15 @@ mod tests {
             steps[0].output = Some("OK".into());
             steps[0].tasks = vec!["t1".into()];
             steps[1].state = RecipeStepState::Failed;
-            steps[1].error = Some("ne".into());
+            steps[1].error = Some("no".into());
             put_step(c, &id, &steps[0])?;
             put_step(c, &id, &steps[1])?;
             add_step_task(c, &id, "a", "t2")?;
             set_step_state(c, &id, "b", RecipeStepState::Failed)?;
             assert_eq!(list_steps(c, &id)?[0].tasks, ["t1", "t2"]);
-            set_run_state(c, &id, TaskState::Failed, Some("korak b"))?;
+            set_run_state(c, &id, TaskState::Failed, Some("step b"))?;
             let info = run_info(c, &id)?.unwrap();
-            assert_eq!((info.summary.state, info.summary.error.as_deref(), info.summary.started_at), (TaskState::Failed, Some("korak b"), started));
+            assert_eq!((info.summary.state, info.summary.error.as_deref(), info.summary.started_at), (TaskState::Failed, Some("step b"), started));
             assert!(info.summary.finished_at.is_some());
             // Resume: only the unfinished one goes back.
             assert_eq!(reset_unfinished(c, &id)?, 1);

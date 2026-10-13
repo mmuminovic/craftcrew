@@ -1,0 +1,92 @@
+#:schema ./schema.json
+# RAW to PDF, through three apps from the sketch: LightCraft develops the RAW, PhotoCraft
+# retouches it, DesignCraft lays out the page and exports the PDF. The creative steps are agents
+# (each in one app); transfers between apps and document commands go without AI, through the
+# adapters.
+#
+#   craftcrew recipe run raw-to-pdf --var raw=/Users/name/Pictures/concert.cr3 \
+#       --var out=/Users/name/CraftCrew/exchange/concert.pdf
+#
+# The permission mode can be set per step (`permission = "read" | "standard" | "auto" |
+# "dangerous"`), or for all steps when running (`--permissions …`).
+
+name = "RAW to PDF"
+description = "LightCraft develops the RAW, PhotoCraft retouches it, DesignCraft lays out the page and exports a PDF."
+
+[vars.raw]
+description = "RAW photo (absolute path)"
+
+[vars.out]
+description = "Where the PDF goes (an absolute path in ~/CraftCrew, because the apps write only there)"
+
+[vars.title]
+description = "Title on the page"
+default = "Concert"
+
+[[steps]]
+id = "develop"
+kind = "agent"
+apps = ["lightcraft"]
+mode = "per_app"
+prompt = """
+Import the RAW photo {{vars.raw}} into the LightCraft library (a copy, do not move the original) \
+and develop it: exposure, white balance, contrast, colors, so it looks natural and clean. \
+At the end leave that photo selected (the next step exports it to JPG) and take a screenshot \
+(app_screenshot). Write in one sentence what you adjusted."""
+
+[[steps]]
+id = "to-photocraft"
+kind = "transfer"
+from = "lightcraft"
+to = "photocraft"
+format = "jpg"
+as = "open"
+needs = ["develop"]
+
+[[steps]]
+id = "retouch"
+kind = "agent"
+apps = ["photocraft"]
+mode = "per_app"
+needs = ["to-photocraft"]
+prompt = """
+The developed photo is open in PhotoCraft ({{steps.to-photocraft.files}}). Retouch it: remove \
+small blemishes, straighten the horizon if needed, sharpen it slightly. Do not close the \
+document and do not open others: the next step exports it. Take a screenshot (app_screenshot) \
+and write in one sentence what you did."""
+
+[[steps]]
+id = "new-document"
+kind = "app"
+app = "designcraft"
+command = "file.new"
+params = { preset = "A4", title = "{{vars.title}}" }
+
+[[steps]]
+id = "to-designcraft"
+kind = "transfer"
+from = "photocraft"
+to = "designcraft"
+format = "png"
+as = "place"
+needs = ["retouch", "new-document"]
+
+[[steps]]
+id = "layout"
+kind = "agent"
+apps = ["designcraft"]
+mode = "per_app"
+needs = ["to-designcraft"]
+prompt = """
+The photo is placed in a new A4 DesignCraft document ({{steps.to-designcraft.files}}). Lay out \
+the page: the photo over most of the page, the title "{{vars.title}}" large, tidy margins. Do \
+not export the PDF: the next step does that. Take a screenshot (app_screenshot) and describe \
+the page in one sentence."""
+
+[[steps]]
+id = "pdf"
+kind = "app"
+app = "designcraft"
+command = "file.exportPdf"
+params = { path = "{{vars.out}}" }
+needs = ["layout"]

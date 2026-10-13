@@ -12,9 +12,9 @@ pub struct Process {
 
 /// Every process of every user: `ps -axww -o pid=,command=` (`ww`: never cut the line).
 pub fn list() -> Result<Vec<Process>, String> {
-    let out = Command::new("ps").args(["-axww", "-o", "pid=,command="]).output().map_err(|e| format!("ne mogu da pokrenem ps: {e}"))?;
+    let out = Command::new("ps").args(["-axww", "-o", "pid=,command="]).output().map_err(|e| format!("cannot run ps: {e}"))?;
     if !out.status.success() {
-        return Err(format!("ps nije uspeo: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!("ps failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(parse_ps(&String::from_utf8_lossy(&out.stdout)))
 }

@@ -1,4 +1,4 @@
-// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -6,9 +6,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use orkestar_proto::CraftApp;
-use orkestar_testkit::png::png_size;
-use orkestar_testkit::{FakeCraft, FakeCraftConfig, fake_craft_bin, fixture_commands, make_fake_app_bundle, spawn_fake_craft};
+use craftcrew_proto::CraftApp;
+use craftcrew_testkit::png::png_size;
+use craftcrew_testkit::{FakeCraft, FakeCraftConfig, fake_craft_bin, fixture_commands, make_fake_app_bundle, spawn_fake_craft};
 use serde_json::{Value, json};
 
 /// A raw control-channel connection (the real client is a separate task).
@@ -364,7 +364,7 @@ fn fake_app_bundle() {
     let out = Command::new(&exe).arg("--version").output().unwrap();
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "vectorcraft 0.9.1\n");
 
-    // Started the way Orkestar starts a real app: port from the environment.
+    // Started the way CraftCrew starts a real app: port from the environment.
     let log = dir.path().join("log.jsonl");
     let mut child = Command::new(&exe).env("VECTORCRAFT_CONTROL_PORT", "0").env("FAKE_CRAFT_LOG", &log).stderr(Stdio::piped()).spawn().unwrap();
     let mut line = String::new();

@@ -1,9 +1,9 @@
-//! `orkestar-ui-egui` (L5): Orkestar's window: the screens and controls, in the Craft apps' look
-//! (egui + `craft-ui`). Thin: it depends only on `orkestar-proto` and `orkestar-ipc` and does
+//! `craftcrew-ui-egui` (L5): CraftCrew's window: the screens and controls, in the Craft apps' look
+//! (egui + `craft-ui`). Thin: it depends only on `craftcrew-proto` and `craftcrew-ipc` and does
 //! everything through the daemon (`cargo xtask layers` checks this).
 //!
-//! - [`OrkestarApp`]: the window; the desktop app (`apps/orkestar`) runs it in eframe.
-//! - [`link`]: the background thread that keeps the link to `ork daemon`.
+//! - [`CraftCrewApp`]: the window; the desktop app (`apps/craftcrew-app`) runs it in eframe.
+//! - [`link`]: the background thread that keeps the link to `craftcrew daemon`.
 //! - [`state`]: what the window shows; [`shell`]: the top bar and the left menu.
 //! - [`control`]: the control channel's methods (`ui.state`, `ui.screenshot`, …).
 
@@ -58,7 +58,7 @@ const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(8);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
 const SCREENSHOT_SETTLE_FRAMES: u32 = 3;
 
-pub struct OrkestarApp {
+pub struct CraftCrewApp {
     pub state: UiState,
     link: Option<DaemonLink>,
     control: Option<Receiver<ControlRequest>>,
@@ -85,16 +85,16 @@ pub struct OrkestarApp {
     history_asked: Option<Instant>,
     /// The screen shown last frame: the Audit screen loads anew each time it is opened.
     last_screen: state::Screen,
-    /// What shows files in Finder: `open`, or `ORKESTAR_OPEN` / [`Self::with_opener`].
+    /// What shows files in Finder: `open`, or `CRAFTCREW_OPEN` / [`Self::with_opener`].
     opener: std::path::PathBuf,
     /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
     notifier: Option<notify::Notifier>,
     told: notify::Told,
-    /// When the releases were last asked for, for the „novo izdanje“ notification.
+    /// When the releases were last asked for, for the "new release" notification.
     releases_checked: Option<Instant>,
 }
 
-impl OrkestarApp {
+impl CraftCrewApp {
     /// A window showing `state`, without a daemon (tests) until [`Self::with_link`].
     pub fn new(state: UiState) -> Self {
         Self {
@@ -118,11 +118,11 @@ impl OrkestarApp {
             notifier: None,
             told: notify::Told::default(),
             releases_checked: None,
-            opener: std::env::var_os("ORKESTAR_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
+            opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
         }
     }
 
-    /// The demo (`orkestar --demo`): a made-up state like the sketch's, no daemon.
+    /// The demo (`craftcrew-app --demo`): a made-up state like the sketch's, no daemon.
     pub fn demo() -> Self {
         let mut app = Self::new(demo::state());
         app.images = demo::images();
@@ -172,8 +172,8 @@ impl OrkestarApp {
                     }
                     // The open task changed state: a push has only its summary. Finished: its
                     // final text, error and session; otherwise the approvals may have been
-                    // answered elsewhere (`ork approve`, a timeout).
-                    LinkEvent::Push(orkestar_proto::ipc::Push::Task(t)) => {
+                    // answered elsewhere (`craftcrew approve`, a timeout).
+                    LinkEvent::Push(craftcrew_proto::ipc::Push::Task(t)) => {
                         if let Some(d) = self.state.detail.as_ref().filter(|d| d.id() == t.id && d.info.summary.state != t.state) {
                             if t.state.is_terminal() {
                                 link.load_task(d.id());
@@ -221,7 +221,7 @@ impl OrkestarApp {
             link.updates(false);
         }
         // With notifications on, the releases are asked for now and then (GitHub only when
-        // `check_every_hours` says), for „Novo zvanično izdanje“.
+        // `check_every_hours` says), for "New official release".
         if self.state.defaults.notifications
             && self.state.connection.is_connected()
             && self.releases_checked.is_none_or(|at| at.elapsed() > RELEASES_EVERY)
@@ -299,11 +299,11 @@ impl OrkestarApp {
                 Action::StopAll => match &self.link {
                     Some(link) => link.call("tasks.cancel_all", json!({}), |r| {
                         Some(match r {
-                            Ok(v) => LinkEvent::Notice(format!("Zaustavljeno zadataka: {}.", v.as_array().map_or(0, Vec::len))),
+                            Ok(v) => LinkEvent::Notice(format!("Tasks stopped: {}.", v.as_array().map_or(0, Vec::len))),
                             Err(e) => LinkEvent::Failed { method: "tasks.cancel_all".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("Daemon nije povezan.".into()),
+                    None => self.state.notice = Some("The daemon is not connected.".into()),
                 },
                 Action::Transfer(params) => match &self.link {
                     Some(link) => link.call("transfer", params, |r| {
@@ -316,7 +316,7 @@ impl OrkestarApp {
                     Some(link) => link.enqueue(params),
                     None => {
                         let why =
-                            if self.state.connection == Connection::Demo { "Primer stanja: ništa se ne pokreće." } else { "Daemon nije povezan." };
+                            if self.state.connection == Connection::Demo { "Sample state: nothing runs." } else { "The daemon is not connected." };
                         self.state.apply(LinkEvent::Sent(Err(why.into())));
                     }
                 },
@@ -350,14 +350,14 @@ impl OrkestarApp {
                 Action::SetConfig(key, value) => match &self.link {
                     Some(link) => {
                         link.save(&key, "config.set", json!({"key": key, "value": value}), |v| match v.get("value").and_then(|v| v.as_str()) {
-                            Some(value) => format!("Sačuvano: {value}"),
-                            None => "Sačuvano".into(),
+                            Some(value) => format!("Saved: {value}"),
+                            None => "Saved".into(),
                         })
                     }
                     None => self.state.apply(LinkEvent::Saved { key, result: Err(self.offline()) }),
                 },
                 Action::UnsetConfig(key) => match &self.link {
-                    Some(link) => link.save(&key, "config.unset", json!({"key": key}), |_| "Vraćeno na podrazumevano".into()),
+                    Some(link) => link.save(&key, "config.unset", json!({"key": key}), |_| "Reset to default".into()),
                     None => self.state.apply(LinkEvent::Saved { key, result: Err(self.offline()) }),
                 },
                 Action::AlwaysOn(app, on) => {
@@ -365,9 +365,9 @@ impl OrkestarApp {
                     match &self.link {
                         Some(link) => link.save(&key, "apps.always_on", json!({"app": app, "on": on}), |v| {
                             match (v.get("on").and_then(|v| v.as_bool()), v.get("port").and_then(|v| v.as_u64())) {
-                                (Some(true), Some(port)) => format!("Uključeno: kanal na portu {port} i iz Dock-a"),
-                                (Some(true), None) => "Uključeno".into(),
-                                _ => "Isključeno".into(),
+                                (Some(true), Some(port)) => format!("On: channel on port {port}, also from the Dock"),
+                                (Some(true), None) => "On".into(),
+                                _ => "Off".into(),
                             }
                         }),
                         None => self.state.apply(LinkEvent::Saved { key, result: Err(self.offline()) }),
@@ -379,9 +379,11 @@ impl OrkestarApp {
                         Some(link) => link.save(&key, "apps.new_token", json!({"app": app}), |v| {
                             let path = v.get("path").and_then(|p| p.as_str()).unwrap_or("?");
                             if v.get("running").and_then(|r| r.as_bool()) == Some(true) {
-                                format!("Nov token je u {path}. PhotoCraft još radi sa starim: ponovo ga pokreni (Aplikacije) da bi Orkestar mogao da se poveže.")
+                                format!(
+                                    "The new token is in {path}. PhotoCraft still runs with the old one: restart it (Apps) so CraftCrew can connect."
+                                )
                             } else {
-                                format!("Nov token je u {path}; PhotoCraft ga koristi od sledećeg pokretanja.")
+                                format!("The new token is in {path}; PhotoCraft uses it from its next start.")
                             }
                         }),
                         None => self.state.apply(LinkEvent::Saved { key, result: Err(self.offline()) }),
@@ -395,7 +397,7 @@ impl OrkestarApp {
                     }
                     None => {
                         let why =
-                            if self.state.connection == Connection::Demo { "primer stanja: ništa se ne pokreće" } else { "daemon nije povezan" };
+                            if self.state.connection == Connection::Demo { "sample state: nothing runs" } else { "the daemon is not connected" };
                         self.state.apply(LinkEvent::AppOp { app, op, result: Err(why.into()) });
                     }
                 },
@@ -405,7 +407,7 @@ impl OrkestarApp {
     }
 
     /// `transfer.options` for the Transfer screen's two apps, once each (again after they change
-    /// or „Osveži“).
+    /// or "Refresh").
     fn ask_transfer_options(&mut self) {
         let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
         let apps = [transfer_screen::from(&self.state), transfer_screen::to(&self.state)];
@@ -494,7 +496,7 @@ impl OrkestarApp {
 
     /// Why nothing reaches a daemon.
     fn offline(&self) -> String {
-        if self.state.connection == Connection::Demo { "primer stanja: ništa se ne pokreće".into() } else { "daemon nije povezan".into() }
+        if self.state.connection == Connection::Demo { "sample state: nothing runs".into() } else { "the daemon is not connected".into() }
     }
 
     /// The open task changed (or the link came back): ask for it in full, once.

@@ -1,6 +1,6 @@
 //! `updates`: installs, updates and rollbacks of official app releases.
 
-use orkestar_proto::CraftApp;
+use craftcrew_proto::CraftApp;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
@@ -97,10 +97,10 @@ mod tests {
             assert_eq!(get_update(c, update.id)?, Some(update.clone()));
             assert_eq!(get_update(c, 999)?, None);
 
-            assert!(set_update_result(c, update.id, "failed", &json!({"error": "SHA256 se ne poklapa"}))?);
+            assert!(set_update_result(c, update.id, "failed", &json!({"error": "SHA256 does not match"}))?);
             assert!(!set_update_result(c, 999, "ok", &json!({}))?);
             let failed = get_update(c, update.id)?.unwrap();
-            assert_eq!((failed.result.as_str(), &failed.details["error"]), ("failed", &json!("SHA256 se ne poklapa")));
+            assert_eq!((failed.result.as_str(), &failed.details["error"]), ("failed", &json!("SHA256 does not match")));
 
             assert_eq!(list_updates(c, None, None)?.iter().map(|u| u.id).collect::<Vec<_>>(), [update.id, install.id]);
             assert_eq!(list_updates(c, Some(CraftApp::PhotoCraft), None)?, [install]);

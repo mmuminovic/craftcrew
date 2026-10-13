@@ -1,10 +1,10 @@
-//! Messages between `ork daemon` and its clients (`ork`, the desktop app, `ork mcp`) over the
-//! Unix socket `~/.orkestar/ork.sock`: one JSON object per line, no HTTP, no tokens.
+//! Messages between `craftcrew daemon` and its clients (`craftcrew`, the desktop app, `craftcrew mcp`) over the
+//! Unix socket `~/.craftcrew/craftcrew.sock`: one JSON object per line, no HTTP, no tokens.
 //!
 //! ```text
-//! client → daemon   {"id": 1, "method": "hello", "params": {"protocol": 1, "client": "ork 0.1.0"}}
+//! client → daemon   {"id": 1, "method": "hello", "params": {"protocol": 1, "client": "craftcrew 0.1.0"}}
 //! daemon → client   {"id": 1, "result": {"protocol": 1, "version": "0.1.0", "pid": 4242}}
-//! daemon → client   {"id": 2, "error": {"message": "nepoznata metoda „x“"}}
+//! daemon → client   {"id": 2, "error": {"message": "unknown method \"x\""}}
 //! daemon → client   {"push": {"type": "task", "id": "abc123", …}}   (after `subscribe`)
 //! ```
 
@@ -90,7 +90,7 @@ pub enum Push {
 pub struct InstallProgress {
     pub app: CraftApp,
     pub action: InstallAction,
-    /// What happens now, in Serbian („Preuzimam vectorcraft-0.9.0-macos-universal.dmg“).
+    /// What happens now, for people ("Downloading vectorcraft-0.9.0-macos-universal.dmg").
     pub step: String,
     /// Bytes so far of a download, with its size when known.
     pub done: Option<u64>,
@@ -195,14 +195,14 @@ pub struct TaskInfo {
     pub permission_source: Option<String>,
     /// The agent's session, for resuming.
     pub session_id: Option<String>,
-    /// `~/Orkestar/zadaci/<id>/`.
+    /// `~/CraftCrew/tasks/<id>/`.
     pub workdir: String,
     pub final_text: Option<String>,
     pub error: Option<String>,
     pub usage: Option<Value>,
     pub model: Option<String>,
     pub max_turns: Option<u32>,
-    /// The task this one continues (`ork continue`).
+    /// The task this one continues (`craftcrew continue`).
     #[serde(default)]
     pub parent: Option<String>,
 }
@@ -218,16 +218,16 @@ pub struct AppStatus {
     pub version: Option<String>,
     pub running: bool,
     pub pid: Option<u32>,
-    /// The port Orkestar uses for the app's control channel.
+    /// The port CraftCrew uses for the app's control channel.
     pub control_port: Option<u16>,
     pub channel: ChannelState,
-    /// The official `<app>-cli` Orkestar can use.
+    /// The official `<app>-cli` CraftCrew can use.
     pub cli_version: Option<String>,
-    /// Something wrong with the installation, in Serbian.
+    /// Something wrong with the installation, for people.
     pub problem: Option<String>,
 }
 
-/// What Orkestar can do with an app right now.
+/// What CraftCrew can do with an app right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppState {
@@ -246,9 +246,9 @@ pub enum ChannelState {
     Responds,
     /// Nothing answered (no channel, or the app is not running).
     NoAnswer,
-    /// The app requires a token and Orkestar has none (PhotoCraft).
+    /// The app requires a token and CraftCrew has none (PhotoCraft).
     TokenMissing,
-    /// The app refused Orkestar's token.
+    /// The app refused CraftCrew's token.
     TokenRejected,
 }
 
@@ -272,7 +272,7 @@ pub struct ApprovalInfo {
     /// The kind of action (`file.close`, `app.quit`, `apps.restart`, …).
     pub action: String,
     pub params: Value,
-    /// What the agent wants, for the user (Serbian).
+    /// What the agent wants, for the user.
     pub reason: Option<String>,
     pub created_at: i64,
     /// `None` while it waits.
@@ -284,7 +284,7 @@ pub struct ApprovalInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
-    /// Who is asking, e.g. `ork 0.1.0`.
+    /// Who is asking, e.g. `craftcrew 0.1.0`.
     pub client: String,
 }
 
@@ -301,7 +301,7 @@ pub struct HelloReply {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppStarted {
     pub status: AppStatus,
-    /// The app already ran with its channel; Orkestar only connected.
+    /// The app already ran with its channel; CraftCrew only connected.
     pub attached: bool,
     pub port: u16,
     /// The configured port was taken, so the app got another one (now in `config.toml`).
@@ -328,7 +328,7 @@ pub struct AppStopped {
     pub how: Option<QuitHow>,
 }
 
-/// One command of one app version, as the app lists it (`engine.commands`) and as Orkestar
+/// One command of one app version, as the app lists it (`engine.commands`) and as CraftCrew
 /// classifies it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CommandInfo {
@@ -348,9 +348,9 @@ pub struct CommandInfo {
     pub kind: CommandKind,
     /// Set for `Risky`.
     pub risk: Option<Risk>,
-    /// When or why, in Serbian, e.g. „uz `force: true`“.
+    /// When or why, for people, e.g. "with `force: true`".
     pub note: Option<String>,
-    /// Where the classification comes from: `docs/APLIKACIJE.md`, a name rule such as `*.list`,
+    /// Where the classification comes from: `docs/APPS.md`, a name rule such as `*.list`,
     /// or the default for an unknown command.
     pub basis: String,
 }
@@ -395,7 +395,7 @@ pub struct ReleaseAsset {
 }
 
 /// The latest official release of an app (`github.com/storytold/<app>/releases`), with the
-/// files Orkestar uses on macOS.
+/// files CraftCrew uses on macOS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     /// `v0.9.0`.
@@ -433,14 +433,14 @@ pub enum UpdateState {
 }
 
 impl UpdateState {
-    /// For people, in Serbian.
+    /// For people.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::UpToDate => "najnovija",
-            Self::UpdateAvailable => "dostupno ažuriranje",
-            Self::Available => "dostupna, nije instalirana",
-            Self::NewerInstalled => "instalirana je novija od zvanične",
-            Self::Unknown => "nepoznato",
+            Self::UpToDate => "latest",
+            Self::UpdateAvailable => "update available",
+            Self::Available => "available, not installed",
+            Self::NewerInstalled => "installed is newer than the official one",
+            Self::Unknown => "unknown",
         }
     }
 }
@@ -456,11 +456,11 @@ pub struct AppUpdate {
     pub state: UpdateState,
     /// When `latest` was fetched (unix ms); `None` before the first successful check.
     pub checked_at: Option<i64>,
-    /// Why the last check failed, in Serbian; `latest` is then the last one known.
+    /// Why the last check failed, for people; `latest` is then the last one known.
     pub error: Option<String>,
     /// Answered from the cache, without asking for the release.
     pub cached: bool,
-    /// The newest version kept in `~/.orkestar/stare-verzije` other than the installed one: what
+    /// The newest version kept in `~/.craftcrew/old-versions` other than the installed one: what
     /// a rollback goes back to.
     #[serde(default)]
     pub previous: Option<String>,
@@ -472,7 +472,7 @@ pub struct ResolvedPermission {
     /// The agent's mode.
     pub mode: PermissionMode,
     pub source: PermissionSource,
-    /// The mode the Orkestar MCP hub applies in each app.
+    /// The mode the CraftCrew MCP hub applies in each app.
     pub apps: Vec<AppPermission>,
 }
 
@@ -495,7 +495,7 @@ pub struct AuditRecord {
     pub details: Value,
 }
 
-/// How an agent CLI is signed in. Orkestar runs an agent only on `Subscription`.
+/// How an agent CLI is signed in. CraftCrew runs an agent only on `Subscription`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentLogin {
@@ -504,7 +504,7 @@ pub enum AgentLogin {
     /// Signed in, but billed through an API key.
     ApiKey,
     NotLoggedIn,
-    /// The CLI is missing, failed, or answered something Orkestar does not know.
+    /// The CLI is missing, failed, or answered something CraftCrew does not know.
     Unknown,
 }
 
@@ -520,7 +520,7 @@ pub struct AgentStatus {
     pub auth_method: Option<String>,
     /// The plan, when the CLI says (`max`, `pro`).
     pub subscription_type: Option<String>,
-    /// Why the agent cannot run on the subscription and what to do, in Serbian.
+    /// Why the agent cannot run on the subscription and what to do, for people.
     pub problem: Option<String>,
 }
 
@@ -531,7 +531,7 @@ impl AgentStatus {
     }
 }
 
-/// `doctor`: everything Orkestar needs, in one answer (`ork doctor`, the desktop app).
+/// `doctor`: everything CraftCrew needs, in one answer (`craftcrew doctor`, the desktop app).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoctorReport {
     /// Claude Code and Codex.
@@ -541,7 +541,7 @@ pub struct DoctorReport {
     /// From the cache only, as `updates.list` last saw them (nothing is asked here).
     pub updates: Vec<AppUpdate>,
     /// API variables (names only) in the environment of the client that asked, e.g. the shell
-    /// `ork doctor` ran from. Agents never get them, but a `claude` / `codex` run by hand would.
+    /// `craftcrew doctor` ran from. Agents never get them, but a `claude` / `codex` run by hand would.
     pub shell_api_vars: Vec<String>,
     /// The same for the daemon's own environment.
     pub daemon_api_vars: Vec<String>,
@@ -551,7 +551,7 @@ pub struct DoctorReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerifiedFile {
     pub name: String,
-    /// In `~/.orkestar/cache/downloads/<app>-<version>/`.
+    /// In `~/.craftcrew/cache/downloads/<app>-<version>/`.
     pub path: String,
     pub sha256: String,
     pub size: u64,
@@ -566,10 +566,10 @@ pub struct InstallPlan {
     /// The installed version (`None` for a first install).
     pub from_version: Option<String>,
     pub to_version: String,
-    /// What will happen, in order, in Serbian.
+    /// What will happen, in order, for people.
     pub steps: Vec<String>,
     pub files: Vec<VerifiedFile>,
-    /// Worth knowing before agreeing, in Serbian.
+    /// Worth knowing before agreeing, for people.
     pub warnings: Vec<String>,
 }
 
@@ -582,7 +582,7 @@ pub struct InstallDone {
     pub to_version: String,
     /// The `.app` now in place.
     pub app_path: Option<String>,
-    /// Where the replaced `.app` went (`~/.orkestar/stare-verzije/<App>-<version>.app`).
+    /// Where the replaced `.app` went (`~/.craftcrew/old-versions/<App>-<version>.app`).
     pub old_path: Option<String>,
     /// The `<app>-cli` now `current`.
     pub cli_path: Option<String>,
@@ -590,7 +590,7 @@ pub struct InstallDone {
     pub cli_version: Option<String>,
     /// The app ran before and was started again with its channel.
     pub restarted: bool,
-    /// E.g. Gatekeeper's verdict, in Serbian.
+    /// E.g. Gatekeeper's verdict, for people.
     pub warnings: Vec<String>,
 }
 
@@ -629,7 +629,7 @@ pub struct TransferRequest {
     /// The app whose active document is exported; `None` with `file`.
     #[serde(default)]
     pub from: Option<CraftApp>,
-    /// A file to move instead (e.g. one a task made): copied into `razmena/`, not exported.
+    /// A file to move instead (e.g. one a task made): copied into `exchange/`, not exported.
     #[serde(default)]
     pub file: Option<String>,
     pub to: CraftApp,
@@ -639,11 +639,11 @@ pub struct TransferRequest {
     pub format: String,
     #[serde(rename = "as")]
     pub as_: TransferAs,
-    /// A file name in `razmena/` instead of `<dokument>-<vreme>`; a taken one is overwritten
+    /// A file name in `exchange/` instead of `<document>-<time>`; a taken one is overwritten
     /// only when the permission mode allows it.
     #[serde(default)]
     pub name: Option<String>,
-    /// Through an agent („jedan agent za sve“), even when it could be done without one.
+    /// Through an agent ("one agent for all"), even when it could be done without one.
     #[serde(default)]
     pub with_agent: bool,
     #[serde(default)]
@@ -823,7 +823,7 @@ pub struct RecipeRunRequest {
     pub path: Option<String>,
     #[serde(default)]
     pub vars: std::collections::BTreeMap<String, String>,
-    /// For every step (`PermissionArgs` of `ork recipe run`).
+    /// For every step (`PermissionArgs` of `craftcrew recipe run`).
     #[serde(default)]
     pub permission: Option<PermissionMode>,
     /// A mode for some steps, by id (the Recipes screen): as if the recipe gave them that
@@ -840,9 +840,9 @@ pub struct RecipeEntry {
     pub name: String,
     #[serde(default)]
     pub description: String,
-    /// In the binary, or a file of the user's (`~/.orkestar/recipes/`).
+    /// In the binary, or a file of the user's (`~/.craftcrew/recipes/`).
     pub builtin: bool,
-    /// `ugrađen` or the file's path.
+    /// `built-in` or the file's path.
     pub origin: String,
     /// The TOML.
     pub source: String,
@@ -905,7 +905,7 @@ pub struct RecipeProblem {
 impl std::fmt::Display for RecipeProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match (self.line, self.column) {
-            (Some(l), Some(c)) => write!(f, "red {l}, kolona {c}: {}", self.message),
+            (Some(l), Some(c)) => write!(f, "line {l}, column {c}: {}", self.message),
             _ => f.write_str(&self.message),
         }
     }
@@ -954,7 +954,7 @@ pub struct PreviewInstance {
     #[serde(default)]
     pub apps: Vec<CraftApp>,
     pub permission: PermissionMode,
-    /// Where the mode comes from, for people (`korak recepta`, `izabrano za zadatak`, …).
+    /// Where the mode comes from, for people (`recipe step`, `chosen for the task`, …).
     pub permission_source: String,
     #[serde(default)]
     pub agent: Option<AgentKind>,
@@ -962,7 +962,7 @@ pub struct PreviewInstance {
     pub text: String,
 }
 
-/// `razmena.clean` result.
+/// `exchange.clean` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExchangeCleaned {
     pub dir: String,
@@ -980,22 +980,22 @@ mod tests {
 
     #[test]
     fn wire_format() {
-        let req = Request { id: 1, method: HELLO.into(), params: json!({"protocol": 1, "client": "ork"}) };
-        assert_eq!(serde_json::to_value(&req).unwrap(), json!({"id": 1, "method": "hello", "params": {"protocol": 1, "client": "ork"}}));
+        let req = Request { id: 1, method: HELLO.into(), params: json!({"protocol": 1, "client": "craftcrew"}) };
+        assert_eq!(serde_json::to_value(&req).unwrap(), json!({"id": 1, "method": "hello", "params": {"protocol": 1, "client": "craftcrew"}}));
         let bare: Request = serde_json::from_str(r#"{"id": 2, "method": "status"}"#).unwrap();
         assert_eq!(bare.params, Value::Null);
 
         assert_eq!(serde_json::to_string(&Response::ok(1, json!({"a": 1}))).unwrap(), r#"{"id":1,"result":{"a":1}}"#);
-        assert_eq!(serde_json::to_string(&Response::err(2, "ne")).unwrap(), r#"{"id":2,"error":{"message":"ne"}}"#);
+        assert_eq!(serde_json::to_string(&Response::err(2, "no")).unwrap(), r#"{"id":2,"error":{"message":"no"}}"#);
         assert_eq!(Response::ok(3, Value::Null).into_result(), Ok(Value::Null));
         assert_eq!(Response::err(3, "x").into_result(), Err("x".to_owned()));
     }
 
     #[test]
     fn pushes_and_responses_are_told_apart() {
-        let push = ServerMessage::Push { push: Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "Zdravo".into() } } };
+        let push = ServerMessage::Push { push: Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "Hello".into() } } };
         let line = serde_json::to_string(&push).unwrap();
-        assert_eq!(line, r#"{"push":{"type":"event","task_id":"abc123","event":{"type":"text","text":"Zdravo"}}}"#);
+        assert_eq!(line, r#"{"push":{"type":"event","task_id":"abc123","event":{"type":"text","text":"Hello"}}}"#);
         assert_eq!(serde_json::from_str::<ServerMessage>(&line).unwrap(), push);
 
         let response: ServerMessage = serde_json::from_str(r#"{"id":7,"result":null}"#).unwrap();
@@ -1012,7 +1012,7 @@ mod tests {
                 apps: vec![CraftApp::VectorCraft],
                 agent: Some(AgentKind::Claude),
                 permission: PermissionMode::Dangerous,
-                title: "Nacrtaj logo".into(),
+                title: "Draw a logo".into(),
                 created_at: 1,
                 started_at: Some(2),
                 finished_at: None,
@@ -1036,7 +1036,7 @@ mod tests {
                 app: CraftApp::PhotoCraft,
                 action: "app.quit".into(),
                 params: json!({}),
-                reason: Some("gašenje".into()),
+                reason: Some("quitting".into()),
                 created_at: 3,
             }),
         ];

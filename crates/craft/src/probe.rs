@@ -1,12 +1,12 @@
 //! Short control-channel calls: does an app's channel answer, and one-off requests such as
 //! `app.quit`. One connection per call: `auth` when the app wants a token, then the request
-//! (`docs/APLIKACIJE.md` › Zajednički protokol). The full client comes with sending commands.
+//! (`docs/APPS.md` › Common protocol). The full client comes with sending commands.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
-use orkestar_proto::ipc::ChannelState;
+use craftcrew_proto::ipc::ChannelState;
 use serde_json::{Value, json};
 
 /// How long the probe waits to connect and for each answer.
@@ -24,7 +24,7 @@ pub enum CallError {
 }
 
 /// Send `method` to the channel on `127.0.0.1:port` and return its result. `token`: `None` for
-/// apps without one, `Some(None)` when the app wants one and Orkestar has none.
+/// apps without one, `Some(None)` when the app wants one and CraftCrew has none.
 pub fn call(port: u16, token: Option<Option<&str>>, method: &str, params: Value, timeout: Duration) -> Result<Value, CallError> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|_| CallError::NoAnswer)?;
@@ -50,7 +50,7 @@ pub fn call(port: u16, token: Option<Option<&str>>, method: &str, params: Value,
     let reply = ask(json!({"id": 1, "method": method, "params": params})).ok_or(CallError::NoAnswer)?;
     match reply.get("ok") {
         Some(Value::Bool(true)) => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
-        Some(Value::Bool(false)) => Err(CallError::Refused(reply.get("error").and_then(Value::as_str).unwrap_or("greška").to_owned())),
+        Some(Value::Bool(false)) => Err(CallError::Refused(reply.get("error").and_then(Value::as_str).unwrap_or("error").to_owned())),
         _ => Err(CallError::NoAnswer),
     }
 }
@@ -69,8 +69,8 @@ pub fn probe(port: u16, token: Option<Option<&str>>, timeout: Duration) -> Chann
 mod tests {
     use std::net::TcpListener;
 
-    use orkestar_proto::CraftApp;
-    use orkestar_testkit::spawn_fake_craft;
+    use craftcrew_proto::CraftApp;
+    use craftcrew_testkit::spawn_fake_craft;
 
     use super::*;
 

@@ -1,14 +1,14 @@
-//! A permission mode as the agent CLI's own flags (docs/ARHITEKTURA.md › Režimi dozvola).
+//! A permission mode as the agent CLI's own flags (docs/ARCHITECTURE.md › permission modes).
 //!
 //! | Mode | Claude Code | Codex (`exec`) | Codex (`exec resume`) |
 //! |---|---|---|---|
 //! | `read` | `--permission-mode plan` | `--sandbox read-only` | `-c sandbox_mode="read-only"` |
-//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Edit(//<ws>/**) Write(//<ws>/**) mcp__orkestar` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
+//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
 //! | `auto` | `--permission-mode auto` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` |
 //!
-//! Agents in Orkestar drive the apps through MCP tools rather than code, so the standard mode
-//! gives Claude no shell: only reading, editing inside `~/Orkestar` and the `orkestar` MCP server.
+//! Agents in CraftCrew drive the apps through MCP tools rather than code, so the standard mode
+//! gives Claude no shell: only reading, editing inside `~/CraftCrew` and the `craftcrew` MCP server.
 //! Leaving `Bash` out of `--allowedTools` is not enough: Claude Code runs a read-only command
 //! (`ls`, `file`, …) without asking in any mode (seen in `cargo xtask smoke`), so it is denied
 //! outright with `--disallowedTools Bash`.
@@ -26,17 +26,17 @@
 
 use std::path::Path;
 
-use orkestar_proto::{AgentKind, PermissionMode};
+use craftcrew_proto::{AgentKind, PermissionMode};
 
 /// The tools Claude may use in the standard mode besides editing in the workspace.
 pub const CLAUDE_STANDARD_TOOLS: &[&str] = &["Read", "Glob", "Grep"];
 
-/// The Orkestar MCP server's tools, as Claude names them.
-pub const ORKESTAR_MCP_TOOLS: &str = "mcp__orkestar";
+/// The CraftCrew MCP server's tools, as Claude names them.
+pub const CRAFTCREW_MCP_TOOLS: &str = "mcp__craftcrew";
 
 #[derive(Debug, Clone, Copy)]
 pub struct PermissionArgsOpts<'a> {
-    /// `~/Orkestar`, absolute: the only place the standard mode may edit.
+    /// `~/CraftCrew`, absolute: the only place the standard mode may edit.
     pub workspace_dir: &'a Path,
     /// Continuing a session (`codex exec resume`) rather than starting one.
     pub is_resume: bool,
@@ -79,7 +79,7 @@ fn claude_args(mode: PermissionMode, workspace: &Path) -> Vec<String> {
             let mut args = strs(&["--permission-mode", "acceptEdits", "--permission-prompts", "none", "--disallowedTools", "Bash", "--allowedTools"]);
             args.extend(strs(CLAUDE_STANDARD_TOOLS));
             args.extend(workspace_rules(workspace));
-            args.push(ORKESTAR_MCP_TOOLS.to_owned());
+            args.push(CRAFTCREW_MCP_TOOLS.to_owned());
             args
         }
     }
@@ -90,7 +90,7 @@ fn claude_args(mode: PermissionMode, workspace: &Path) -> Vec<String> {
 /// rather than one Claude would read relative to the task's folder.
 fn workspace_rules(workspace: &Path) -> Vec<String> {
     if !workspace.is_absolute() {
-        log::warn!("radni prostor {} nije apsolutna putanja; agent u standardnom režimu ne sme ništa da menja", workspace.display());
+        log::warn!("the workspace {} is not an absolute path; an agent in standard mode may not change anything", workspace.display());
         return Vec::new();
     }
     let path = workspace.display().to_string();
@@ -102,7 +102,7 @@ fn workspace_rules(workspace: &Path) -> Vec<String> {
 mod tests {
     use super::*;
 
-    const WS: &str = "/Users/ana/Orkestar";
+    const WS: &str = "/Users/ana/CraftCrew";
 
     fn args(agent: AgentKind, mode: PermissionMode, is_resume: bool) -> Vec<String> {
         permission_args(agent, mode, &PermissionArgsOpts { workspace_dir: Path::new(WS), is_resume })
@@ -124,9 +124,9 @@ mod tests {
             "Read",
             "Glob",
             "Grep",
-            "Edit(//Users/ana/Orkestar/**)",
-            "Write(//Users/ana/Orkestar/**)",
-            "mcp__orkestar",
+            "Edit(//Users/ana/CraftCrew/**)",
+            "Write(//Users/ana/CraftCrew/**)",
+            "mcp__craftcrew",
         ];
         let table: &[(AgentKind, PermissionMode, bool, &[&str])] = &[
             (Claude, Read, false, &["--permission-mode", "plan"]),
@@ -164,19 +164,19 @@ mod tests {
     fn standard_claude_has_no_shell_and_edits_only_the_workspace() {
         let a = args(AgentKind::Claude, PermissionMode::Standard, false);
         let tools: Vec<&str> = a.iter().skip_while(|x| *x != "--allowedTools").skip(1).map(String::as_str).collect();
-        assert_eq!(tools, ["Read", "Glob", "Grep", "Edit(//Users/ana/Orkestar/**)", "Write(//Users/ana/Orkestar/**)", "mcp__orkestar"]);
+        assert_eq!(tools, ["Read", "Glob", "Grep", "Edit(//Users/ana/CraftCrew/**)", "Write(//Users/ana/CraftCrew/**)", "mcp__craftcrew"]);
         assert_eq!(a.iter().filter(|x| x.contains("Bash")).collect::<Vec<_>>(), ["Bash"]);
         assert_eq!(a.iter().skip_while(|x| *x != "--disallowedTools").nth(1).map(String::as_str), Some("Bash"));
         // A trailing slash makes no difference.
-        let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/Orkestar/"), is_resume: false };
+        let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew/"), is_resume: false };
         assert_eq!(permission_args(AgentKind::Claude, PermissionMode::Standard, &opts), a);
     }
 
     #[test]
     fn a_relative_workspace_allows_no_edits() {
-        let opts = PermissionArgsOpts { workspace_dir: Path::new("Orkestar"), is_resume: false };
+        let opts = PermissionArgsOpts { workspace_dir: Path::new("CraftCrew"), is_resume: false };
         let a = permission_args(AgentKind::Claude, PermissionMode::Standard, &opts);
         assert!(!a.iter().any(|x| x.starts_with("Edit") || x.starts_with("Write")), "{a:?}");
-        assert!(a.contains(&"mcp__orkestar".to_owned()));
+        assert!(a.contains(&"mcp__craftcrew".to_owned()));
     }
 }

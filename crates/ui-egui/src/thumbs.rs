@@ -49,7 +49,7 @@ impl Thumbnails {
             let entry = match image {
                 Ok(image) => Entry::Ready(ctx.load_texture(format!("thumb:{key}"), image, TextureOptions::LINEAR)),
                 Err(e) => {
-                    log::warn!("snimak {key}: {e}");
+                    log::warn!("screenshot {key}: {e}");
                     Entry::Failed
                 }
             };
@@ -104,20 +104,20 @@ pub fn decode_png(read: impl std::io::BufRead + std::io::Seek) -> Result<ColorIm
     let mut decoder = png::Decoder::new(read);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-    let size = reader.output_buffer_size().ok_or("PNG je prevelik")?;
+    let size = reader.output_buffer_size().ok_or("the PNG is too large")?;
     let mut buf = vec![0; size];
     let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
-    let bytes = buf.get(..info.buffer_size()).ok_or("PNG je kraći nego što kaže")?;
+    let bytes = buf.get(..info.buffer_size()).ok_or("the PNG is shorter than it says")?;
     let (w, h) = (info.width as usize, info.height as usize);
     let pixels: Vec<Color32> = match info.color_type {
         png::ColorType::Rgba => bytes.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).collect(),
         png::ColorType::Rgb => bytes.as_chunks::<3>().0.iter().map(|&[r, g, b]| Color32::from_rgb(r, g, b)).collect(),
         png::ColorType::GrayscaleAlpha => bytes.as_chunks::<2>().0.iter().map(|&[v, a]| Color32::from_rgba_unmultiplied(v, v, v, a)).collect(),
         png::ColorType::Grayscale => bytes.iter().map(|&g| Color32::from_gray(g)).collect(),
-        png::ColorType::Indexed => return Err("PNG sa paletom nije pretvoren u boje".into()),
+        png::ColorType::Indexed => return Err("a palette PNG was not converted to colors".into()),
     };
     if pixels.len() != w * h {
-        return Err(format!("PNG {w}×{h} ima {} piksela", pixels.len()));
+        return Err(format!("PNG {w}×{h} has {} pixels", pixels.len()));
     }
     Ok(ColorImage::new([w, h], pixels))
 }
@@ -167,19 +167,19 @@ mod tests {
         let small = shrink(&back, MAX_WIDTH);
         assert_eq!(small.size, [434, 4]);
         assert_eq!(small.pixels[0], Color32::from_rgb(200, 10, 10));
-        assert!(decode_png(std::io::Cursor::new(b"nije png".to_vec())).is_err());
+        assert!(decode_png(std::io::Cursor::new(b"not a png".to_vec())).is_err());
     }
 
     #[test]
     fn a_missing_file_fails_once() {
         let ctx = egui::Context::default();
         let mut thumbs = Thumbnails::default();
-        assert!(thumbs.get(&ctx, "/nema/snimka.png").is_none());
+        assert!(thumbs.get(&ctx, "/no/screenshot.png").is_none());
         let started = std::time::Instant::now();
-        while !thumbs.failed("/nema/snimka.png") {
+        while !thumbs.failed("/no/screenshot.png") {
             assert!(started.elapsed() < std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(10));
-            let _ = thumbs.get(&ctx, "/nema/snimka.png");
+            let _ = thumbs.get(&ctx, "/no/screenshot.png");
         }
     }
 }

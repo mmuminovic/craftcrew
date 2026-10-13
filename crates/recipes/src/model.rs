@@ -1,12 +1,12 @@
 //! A recipe as written in TOML: serde structures (unknown keys are refused, so a typo is an error
 //! where it was made) and, through `schemars`, the JSON Schema editors complete from.
 //!
-//! The ArtCraft enums of `orkestar-proto` have no `JsonSchema`; their schemas are made here from
+//! The ArtCraft enums of `craftcrew-proto` have no `JsonSchema`; their schemas are made here from
 //! their `NAMES`, so the schema always offers exactly what the parser accepts.
 
 use std::collections::BTreeMap;
 
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TransferAs};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TransferAs};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,32 +14,32 @@ use serde_json::Value;
 /// A recipe: steps across apps, run by the daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(title = "Orkestar recept", description = "Kombinacija koraka kroz više ArtCraft aplikacija (docs/ARHITEKTURA.md › Recepti).")]
+#[schemars(title = "CraftCrew recipe", description = "A combination of steps across several ArtCraft apps (docs/ARCHITECTURE.md › Recipes).")]
 pub struct Recipe {
-    /// Ime recepta (`ork recipe run <ime>`).
+    /// The recipe's name (`craftcrew recipe run <name>`).
     pub name: String,
-    /// Šta recept radi, jednom ili dve rečenice.
+    /// What the recipe does, in one or two sentences.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// Režim dozvola za sve korake koji nemaju svoj.
+    /// The permission mode for every step that has none of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "permission_schema")]
     pub permission: Option<PermissionMode>,
-    /// Promenljive: `[vars.<ime>]`, u šablonima `{{vars.<ime>}}`.
+    /// Variables: `[vars.<name>]`, in templates `{{vars.<name>}}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub vars: BTreeMap<String, Var>,
-    /// Koraci, `[[steps]]`.
+    /// The steps, `[[steps]]`.
     pub steps: Vec<Step>,
 }
 
-/// A variable of the recipe, given at run time (`--var ime=vrednost`).
+/// A variable of the recipe, given at run time (`--var name=value`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Var {
-    /// Šta je ova promenljiva.
+    /// What this variable is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Vrednost kad nije zadata; bez nje promenljiva se mora zadati.
+    /// The value when none is given; without it the variable must be given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
 }
@@ -48,14 +48,14 @@ pub struct Var {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum StepKind {
-    /// Agent (Claude / Codex) u jednoj ili više aplikacija: `apps`, `prompt`, `mode`, `agent`.
+    /// An agent (Claude / Codex) in one or more apps: `apps`, `prompt`, `mode`, `agent`.
     Agent,
-    /// Jedna komanda aplikacije, bez AI: `app`, `command`, `params`.
+    /// One command of an app, without AI: `app`, `command`, `params`.
     App,
-    /// Prenos između aplikacija: `from`, `to`, `format`, `as`.
+    /// A transfer between apps: `from`, `to`, `format`, `as`.
     Transfer,
-    /// Rezime koraka iz `needs`, bez AI: `rezime.md` sa tabelom (aplikacija, stanje, snimci,
-    /// poslednji snimak, završni tekst) u folderu prvog zadatka pokretanja.
+    /// A summary of the steps in `needs`, without AI: `summary.md` with a table (app, state,
+    /// screenshots, last screenshot, final text) in the folder of the run's first task.
     Summary,
 }
 
@@ -84,10 +84,10 @@ impl StepKind {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum OnFail {
-    /// Koraci koji zavise od njega se preskaču, a recept završava kao neuspeh (podrazumevano).
+    /// The steps that depend on it are skipped, and the recipe ends as failed (the default).
     #[default]
     Stop,
-    /// Zavisni koraci ipak rade (njegov izlaz je prazan); recept može da uspe.
+    /// The dependent steps run anyway (its output is empty); the recipe can succeed.
     Continue,
 }
 
@@ -99,7 +99,7 @@ pub enum Foreach {
     Apps(Vec<CraftApp>),
     /// `"installed"`: every installed app.
     Every(Installed),
-    /// A list in text, usually a variable (`"{{vars.velicine}}"` → `1, 2`): one instance per
+    /// A list in text, usually a variable (`"{{vars.sizes}}"` → `1, 2`): one instance per
     /// value, `{{item}}`.
     Values(String),
 }
@@ -118,7 +118,7 @@ impl JsonSchema for Foreach {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "Korak se izvršava jednom za svaku vrednost: lista aplikacija ili \"installed\" (sve instalirane; `{{app}}`, neinstalirane se preskaču), ili tekst sa vrednostima odvojenim zarezom, obično promenljiva (\"{{vars.velicine}}\"; `{{item}}`).",
+            "description": "The step runs once for each value: a list of apps or \"installed\" (every installed app; `{{app}}`, the ones not installed are skipped), or a text of values separated by commas, usually a variable (\"{{vars.sizes}}\"; `{{item}}`).",
             "anyOf": [
                 {"type": "array", "items": {"type": "string", "enum": CraftApp::NAMES}, "uniqueItems": true},
                 {"const": "installed"},
@@ -133,73 +133,73 @@ impl JsonSchema for Foreach {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
-    /// Jedinstveni id koraka (slova, cifre, `_`, `-`), za `needs` i `{{steps.<id>.…}}`.
+    /// The step's unique id (letters, digits, `_`, `-`), for `needs` and `{{steps.<id>.…}}`.
     pub id: String,
-    /// `agent`, `app`, `transfer` ili `summary`.
+    /// `agent`, `app`, `transfer` or `summary`.
     pub kind: StepKind,
-    /// [agent] Aplikacije agenta (uz `foreach` podrazumevano `["{{app}}"]`).
+    /// [agent] The agent's apps (with `foreach` the default is `["{{app}}"]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(schema_with = "apps_schema")]
     pub apps: Vec<String>,
-    /// [agent] `single` (jedan agent za sve) ili `per_app` (agent po aplikaciji).
+    /// [agent] `single` (one agent for all) or `per_app` (an agent per app).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "mode_schema")]
     pub mode: Option<RunMode>,
-    /// [agent] `claude` ili `codex` (podrazumevano `default_agent`).
+    /// [agent] `claude` or `codex` (default `default_agent`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "agent_schema")]
     pub agent: Option<AgentKind>,
-    /// [agent] Šta agent treba da uradi.
+    /// [agent] What the agent should do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// [agent] U headless sesijama zvaničnih CLI-jeva (`<app>-cli mcp`), bez prozora
-    /// aplikacija, nad kopijama u folderu zadatka; dva takva koraka rade u istoj aplikaciji
-    /// istovremeno. Traži instaliran `<app>-cli`.
+    /// [agent] In headless sessions of the official CLIs (`<app>-cli mcp`), without app
+    /// windows, on copies in the task folder; two such steps work in the same app at the same
+    /// time. Needs an installed `<app>-cli`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub headless: bool,
-    /// [agent] Fajl koji se kopira u folder zadatka, da agent radi nad kopijom.
+    /// [agent] A file copied into the task folder, so the agent works on the copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
-    /// [app] Aplikacija (uz `foreach` podrazumevano `{{app}}`).
+    /// [app] The app (with `foreach` the default is `{{app}}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "app_schema")]
     pub app: Option<String>,
-    /// [app] Komanda iz `engine.commands` te aplikacije, npr. `file.new`.
+    /// [app] A command from that app's `engine.commands`, e.g. `file.new`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// [app] Parametri komande.
+    /// [app] The command's parameters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<serde_json::Map<String, Value>>,
-    /// [transfer] Aplikacija iz koje se izvozi aktivni dokument.
+    /// [transfer] The app whose active document is exported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "app_schema")]
     pub from: Option<String>,
-    /// [transfer] Aplikacija u koju ide.
+    /// [transfer] The app it goes to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "app_schema")]
     pub to: Option<String>,
-    /// [transfer] Format izvoza, kako ga izvorna aplikacija zove (png, svg, pdf, …).
+    /// [transfer] The export format, as the source app names it (png, svg, pdf, …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
-    /// [transfer] `place` (postavi u dokument) ili `open` (otvori kao novi).
+    /// [transfer] `place` (place into the document) or `open` (open as new).
     #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "as_schema")]
     pub as_: Option<TransferAs>,
-    /// Jednom za svaku od ovih aplikacija, sa `{{app}}`.
+    /// Once for each of these apps, with `{{app}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreach: Option<Foreach>,
-    /// Režim dozvola ovog koraka (zamenjuje režim recepta); `dangerous` = Dangerously skip permissions.
+    /// This step's permission mode (replaces the recipe's); `dangerous` = Dangerously skip permissions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "permission_schema")]
     pub permission: Option<PermissionMode>,
-    /// Koraci koji moraju da se završe pre ovog.
+    /// The steps that must finish before this one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
-    /// Kad ovaj korak ne uspe: `stop` (zavisni se preskaču) ili `continue`.
+    /// When this step fails: `stop` (the dependent ones are skipped) or `continue`.
     #[serde(default, skip_serializing_if = "is_stop")]
     pub on_fail: OnFail,
-    /// Poruka korisniku kad ovaj korak ne uspe (razlog ide iza nje), npr. „Otvori logo u
-    /// VectorCraft-u pa pokreni ponovo“.
+    /// A message to the user when this step fails (the reason follows it), e.g. "Open the logo
+    /// in VectorCraft and run again".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fail_message: Option<String>,
 }
@@ -288,20 +288,20 @@ fn named(names: &[&str], description: &str) -> Schema {
 fn permission_schema(_: &mut SchemaGenerator) -> Schema {
     named(
         PermissionMode::NAMES,
-        "read (samo čitanje), standard, auto ili dangerous (Dangerously skip permissions: sve bez pitanja, upisuje se u audit).",
+        "read (read only), standard, auto or dangerous (Dangerously skip permissions: everything without asking, written to the audit log).",
     )
 }
 
 fn mode_schema(_: &mut SchemaGenerator) -> Schema {
-    named(RunMode::NAMES, "single: jedan agent za sve aplikacije; per_app: agent po aplikaciji.")
+    named(RunMode::NAMES, "single: one agent for all apps; per_app: an agent per app.")
 }
 
 fn agent_schema(_: &mut SchemaGenerator) -> Schema {
-    named(AgentKind::NAMES, "claude ili codex.")
+    named(AgentKind::NAMES, "claude or codex.")
 }
 
 fn as_schema(_: &mut SchemaGenerator) -> Schema {
-    named(TransferAs::NAMES, "place: postavi u aktivni dokument; open: otvori kao novi dokument.")
+    named(TransferAs::NAMES, "place: place into the active document; open: open as a new document.")
 }
 
 /// An app, or a template giving one (`{{app}}` in a `foreach` step, `{{vars.x}}`).
@@ -310,7 +310,8 @@ fn app_value() -> Value {
 }
 
 fn app_schema(_: &mut SchemaGenerator) -> Schema {
-    let mut schema = json_schema!({"description": "vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, ili šablon ({{app}})."});
+    let mut schema =
+        json_schema!({"description": "vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, or a template ({{app}})."});
     if let (Some(map), Value::Object(any)) = (schema.as_object_mut(), app_value()) {
         map.extend(any);
     }
@@ -318,5 +319,5 @@ fn app_schema(_: &mut SchemaGenerator) -> Schema {
 }
 
 fn apps_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({"type": "array", "items": app_value(), "description": "Aplikacije agenta, ili [\"{{app}}\"] uz foreach."})
+    json_schema!({"type": "array", "items": app_value(), "description": "The agent's apps, or [\"{{app}}\"] with foreach."})
 }

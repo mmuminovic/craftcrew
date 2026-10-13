@@ -1,9 +1,9 @@
-//! `orkestar-ipc` (L1): the local protocol between `ork daemon` and its clients.
+//! `craftcrew-ipc` (L1): the local protocol between `craftcrew daemon` and its clients.
 //!
-//! JSON lines over the Unix socket `~/.orkestar/ork.sock` (messages in
-//! [`orkestar_proto::ipc`]): [`frame`] reads and writes them, [`Client`] sends requests and
+//! JSON lines over the Unix socket `~/.craftcrew/craftcrew.sock` (messages in
+//! [`craftcrew_proto::ipc`]): [`frame`] reads and writes them, [`Client`] sends requests and
 //! receives pushes, [`Server`] serves a [`Handler`] with one thread per connection. Depends only
-//! on `orkestar-proto`, so the thin UI can use it.
+//! on `craftcrew-proto`, so the thin UI can use it.
 
 mod client;
 pub mod frame;
@@ -19,23 +19,23 @@ pub const MAX_SOCKET_PATH: usize = 103;
 
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
-    #[error("veza sa daemon-om: {0}")]
+    #[error("connection to the daemon: {0}")]
     Io(#[from] std::io::Error),
-    #[error("neispravna poruka: {0}")]
+    #[error("invalid message: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("poruka je duža od {} bajtova", frame::MAX_LINE)]
+    #[error("the message is longer than {} bytes", frame::MAX_LINE)]
     TooLong,
-    #[error("ne mogu da se povežem na {path}: {source}")]
+    #[error("cannot connect to {path}: {source}")]
     Connect { path: PathBuf, source: std::io::Error },
-    #[error("ne mogu da otvorim socket {path}: {source}")]
+    #[error("cannot open the socket {path}: {source}")]
     Bind { path: PathBuf, source: std::io::Error },
-    #[error("putanja do socket-a je predugačka ({len} bajtova, najviše {MAX_SOCKET_PATH}): {path}")]
+    #[error("the socket path is too long ({len} bytes, at most {MAX_SOCKET_PATH}): {path}")]
     PathTooLong { path: PathBuf, len: usize },
-    #[error("daemon je zatvorio vezu")]
+    #[error("the daemon closed the connection")]
     Closed,
-    #[error("daemon nije odgovorio za {0} s")]
+    #[error("the daemon did not answer within {0} s")]
     Timeout(u64),
-    #[error("daemon govori protokol {daemon}, a ovaj klijent {client}; zaustavi ga sa `ork daemon --stop`")]
+    #[error("the daemon speaks protocol {daemon}, and this client {client}; stop it with `craftcrew daemon --stop`")]
     Protocol { daemon: u32, client: u32 },
     /// The daemon answered with an error.
     #[error("{0}")]

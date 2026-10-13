@@ -1,16 +1,16 @@
 [package]
-name = "orkestar-ipc"
+name = "craftcrew-ipc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Orkestar local protocol: JSON lines over the Unix socket, client and server"
+description = "CraftCrew local protocol: JSON lines over the Unix socket, client and server"
 
 [lints]
 workspace = true
 
 [dependencies]
-orkestar-proto = { workspace = true }
+craftcrew-proto = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

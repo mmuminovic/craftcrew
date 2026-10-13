@@ -1,22 +1,22 @@
-//! `hub.list`, `hub.call`: the Orkestar MCP hub (`orkestar_core::hub`) for one task, behind
-//! `ork mcp --task <id>`. Everything is read anew for every call (task, config, app status).
+//! `hub.list`, `hub.call`: the CraftCrew MCP hub (`craftcrew_core::hub`) for one task, behind
+//! `craftcrew mcp --task <id>`. Everything is read anew for every call (task, config, app status).
 
 use std::path::Path;
 
-use orkestar_core::config::{Config, load_config};
-use orkestar_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, Official};
-use orkestar_core::paths::Dir;
-use orkestar_core::permissions::resolve_permission;
-use orkestar_core::repo::{Task, get_task};
-use orkestar_mcp::ToolResult;
-use orkestar_proto::ipc::{AppCommands, AppStatus};
-use orkestar_proto::{AgentEvent, ApprovalDecision, CraftApp, PermissionMode, PermissionSource};
+use craftcrew_core::config::{Config, load_config};
+use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, Official};
+use craftcrew_core::paths::Dir;
+use craftcrew_core::permissions::resolve_permission;
+use craftcrew_core::repo::{Task, get_task};
+use craftcrew_mcp::ToolResult;
+use craftcrew_proto::ipc::{AppCommands, AppStatus};
+use craftcrew_proto::{AgentEvent, ApprovalDecision, CraftApp, PermissionMode, PermissionSource};
 use serde_json::{Value, json};
 
 use crate::Daemon;
 
 fn task(d: &Daemon, task_id: &str) -> Result<Task, String> {
-    d.db.with(|c| get_task(c, task_id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema zadatka „{task_id}“"))
+    d.db.with(|c| get_task(c, task_id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{task_id}\""))
 }
 
 fn hub_task(d: &Daemon, task: &Task) -> HubTask {
@@ -69,7 +69,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
-        Ok(orkestar_craft::status_of(&crate::methods::manage_config(self.d)?.scan, app))
+        Ok(craftcrew_craft::status_of(&crate::methods::manage_config(self.d)?.scan, app))
     }
 
     fn start_app(&mut self, app: CraftApp) -> Result<(), String> {
@@ -144,8 +144,8 @@ fn result_value(r: &ToolResult) -> Value {
 impl DaemonHub<'_> {
     /// The task folder: a headless session sees only it.
     fn root(&self) -> Result<std::path::PathBuf, String> {
-        let dir = orkestar_core::runner::task_dir(&self.task, self.d.paths.workspace());
-        std::fs::create_dir_all(dir.join("snimci")).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let dir = craftcrew_core::runner::task_dir(&self.task, self.d.paths.workspace());
+        std::fs::create_dir_all(dir.join("screenshots")).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(dir)
     }
 
@@ -160,7 +160,7 @@ impl DaemonHub<'_> {
         names
             .iter()
             .find_map(|n| tools.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(n)).cloned())
-            .ok_or_else(|| format!("{}-cli (headless) nema alat za ovo ({})", app, names.join(", ")))
+            .ok_or_else(|| format!("{}-cli (headless) has no tool for this ({})", app, names.join(", ")))
     }
 
     fn run_tool(&self, app: CraftApp, tool: &Value, arguments: &Value) -> Result<ToolResult, String> {
@@ -185,7 +185,7 @@ impl DaemonHub<'_> {
             "engine.commands" => (LIST_TOOLS, json!({"filter": params.get("filter").cloned().unwrap_or(json!(""))})),
             other => {
                 return Err(format!(
-                    "{} radi u headless sesiji, bez prozora: `{other}` ovde ne postoji. Koristi komande (app_execute) i alate {app}__…",
+                    "{} runs in a headless session, without a window: `{other}` does not exist here. Use commands (app_execute) and the {app}__… tools",
                     app.display_name()
                 ));
             }
@@ -209,11 +209,11 @@ impl DaemonHub<'_> {
         if !written {
             let data =
                 r.content.iter().find(|c| c.get("type").and_then(Value::as_str) == Some("image")).and_then(|c| c.get("data")).and_then(Value::as_str);
-            let bytes = data.and_then(orkestar_craft::control::base64_decode).ok_or_else(|| format!("{app}-cli (headless) nije vratio sliku"))?;
+            let bytes = data.and_then(craftcrew_craft::control::base64_decode).ok_or_else(|| format!("{app}-cli (headless) returned no image"))?;
             std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
         }
         let png = std::fs::read(out).map_err(|e| format!("{}: {e}", out.display()))?;
-        let (width, height) = orkestar_craft::control::png_size(&png).ok_or_else(|| format!("{} nije PNG", out.display()))?;
+        let (width, height) = craftcrew_craft::control::png_size(&png).ok_or_else(|| format!("{} is not a PNG", out.display()))?;
         Ok(json!({"path": out, "width": width, "height": height, "bytes": png.len()}))
     }
 }

@@ -1,5 +1,5 @@
-//! Approvals of risky actions: the hub asks and waits, the user answers (`ork run` in a terminal,
-//! `ork approve`, later the desktop app).
+//! Approvals of risky actions: the hub asks and waits, the user answers (`craftcrew run` in a terminal,
+//! `craftcrew approve`, later the desktop app).
 //!
 //! - [`ask`]: an earlier "always for this task" for the same kind of action in the same app
 //!   answers at once. Otherwise the request is stored (or the same one still waiting is reused),
@@ -12,13 +12,13 @@
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
-use orkestar_core::config::load_config;
-use orkestar_core::hub::ApprovalAsk;
-use orkestar_core::repo::{
+use craftcrew_core::config::load_config;
+use craftcrew_core::hub::ApprovalAsk;
+use craftcrew_core::repo::{
     Approval, NewApproval, decide_approval, get_approval, get_task, insert_approval, insert_audit, list_approvals, pending_approvals, set_task_state,
 };
-use orkestar_proto::ipc::{ApprovalInfo, ApprovalRequest, Push};
-use orkestar_proto::{AgentEvent, ApprovalDecision, TaskState};
+use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, Push};
+use craftcrew_proto::{AgentEvent, ApprovalDecision, TaskState};
 use serde_json::json;
 
 use crate::Daemon;
@@ -43,7 +43,7 @@ pub fn info(a: Approval) -> ApprovalInfo {
 fn audit(d: &Daemon, a: &Approval, decision: ApprovalDecision, by: &str) {
     let details = json!({"id": a.id, "app": a.app, "action": a.action, "params": a.params, "reason": a.reason, "decision": decision, "by": by});
     if let Err(e) = d.db.with(|c| insert_audit(c, AUDIT_ACTION, Some(&a.task_id), &details)) {
-        log::warn!("audit odobrenja #{}: {e}", a.id);
+        log::warn!("approval audit #{}: {e}", a.id);
     }
 }
 
@@ -51,8 +51,8 @@ fn audit(d: &Daemon, a: &Approval, decision: ApprovalDecision, by: &str) {
 pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
     let mine = d.db.with(|c| list_approvals(c, task_id)).map_err(|e| e.to_string())?;
     if let Some(always) = mine.iter().find(|a| a.decision == Some(ApprovalDecision::Always) && a.app == ask.app && a.action == ask.action) {
-        log::info!("odobrenje #{}: „uvek za ovaj zadatak“ važi i za {} {}", always.id, ask.app, ask.action);
-        audit(d, always, ApprovalDecision::Always, "ranije „uvek za ovaj zadatak“");
+        log::info!("approval #{}: \"always for this task\" also covers {} {}", always.id, ask.app, ask.action);
+        audit(d, always, ApprovalDecision::Always, "earlier \"always for this task\"");
         return Ok((always.id, ApprovalDecision::Always));
     }
     let approval = match mine.into_iter().find(|a| a.decision.is_none() && a.app == ask.app && a.action == ask.action && a.params == ask.params) {
@@ -66,7 +66,7 @@ pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, Approva
                 reason: Some(ask.question.clone()),
             };
             let a = d.db.with(|c| insert_approval(c, &new)).map_err(|e| e.to_string())?;
-            log::info!("odobrenje #{} za zadatak {task_id}: {} {}", a.id, ask.app.display_name(), ask.question);
+            log::info!("approval #{} for task {task_id}: {} {}", a.id, ask.app.display_name(), ask.question);
             d.server.push(&Push::Approval(ApprovalRequest {
                 id: a.id,
                 task_id: a.task_id.clone(),
@@ -95,8 +95,8 @@ pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, Approva
             // Nobody answered: refused, unless an answer came in just now.
             let decided = d.db.with(|c| decide_approval(c, approval.id, ApprovalDecision::TimedOut)).unwrap_or(false);
             if decided {
-                log::info!("odobrenje #{}: isteklo vreme ({} s), odbijeno", approval.id, timeout.as_secs());
-                audit(d, &approval, ApprovalDecision::TimedOut, "isteklo vreme");
+                log::info!("approval #{}: timed out ({} s), denied", approval.id, timeout.as_secs());
+                audit(d, &approval, ApprovalDecision::TimedOut, "timed out");
             }
             current(d, approval.id).unwrap_or(ApprovalDecision::TimedOut)
         }
@@ -113,7 +113,7 @@ pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, Approva
 
 fn set_state(d: &Daemon, task_id: &str, state: TaskState) {
     if let Err(e) = d.db.with(|c| set_task_state(c, task_id, state)) {
-        log::warn!("zadatak {task_id}: stanje {state}: {e}");
+        log::warn!("task {task_id}: state {state}: {e}");
     }
 }
 
@@ -142,22 +142,22 @@ fn wait(d: &Daemon, id: i64, timeout: Duration) -> Option<ApprovalDecision> {
 /// `approvals.decide`: the user's answer to a waiting request.
 pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision) -> Result<ApprovalInfo, String> {
     if decision == ApprovalDecision::TimedOut {
-        return Err("odluka mora biti approved, denied ili always".into());
+        return Err("the decision must be approved, denied or always".into());
     }
-    let approval = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema odobrenja #{id}"))?;
+    let approval = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no approval #{id}"))?;
     if let Some(done) = approval.decision {
-        return Err(format!("odobrenje #{id} je već rešeno ({done})"));
+        return Err(format!("approval #{id} is already decided ({done})"));
     }
     let decided = d.db.with(|c| decide_approval(c, id, decision)).map_err(|e| e.to_string())?;
     if !decided {
-        return Err(format!("odobrenje #{id} je u međuvremenu rešeno"));
+        return Err(format!("approval #{id} was decided in the meantime"));
     }
-    audit(d, &approval, decision, "korisnik");
-    log::info!("odobrenje #{id}: {decision}");
+    audit(d, &approval, decision, "user");
+    log::info!("approval #{id}: {decision}");
     let (lock, cv) = &d.approvals;
     drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
     cv.notify_all();
-    let after = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("nema odobrenja #{id}"))?;
+    let after = d.db.with(|c| get_approval(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no approval #{id}"))?;
     Ok(info(after))
 }
 
@@ -166,7 +166,7 @@ pub fn deny_for_cancelled(d: &Daemon, task_id: &str) {
     let waiting = d.db.with(|c| list_approvals(c, task_id)).unwrap_or_default();
     for a in waiting.into_iter().filter(|a| a.decision.is_none()) {
         if d.db.with(|c| decide_approval(c, a.id, ApprovalDecision::Denied)).unwrap_or(false) {
-            audit(d, &a, ApprovalDecision::Denied, "zadatak je otkazan");
+            audit(d, &a, ApprovalDecision::Denied, "the task was cancelled");
         }
     }
     let (lock, cv) = &d.approvals;
@@ -181,7 +181,7 @@ pub fn list(d: &Daemon, all: bool, task_id: Option<&str>) -> Result<Vec<Approval
         (false, None) => d.db.with(pending_approvals),
         (true, None) => d.db.with(|c| {
             let mut all = Vec::new();
-            for t in orkestar_core::repo::list_tasks(c, &orkestar_core::repo::TaskFilter::default())? {
+            for t in craftcrew_core::repo::list_tasks(c, &craftcrew_core::repo::TaskFilter::default())? {
                 all.extend(list_approvals(c, &t.id)?);
             }
             all.sort_by_key(|a| a.id);

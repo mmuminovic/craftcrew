@@ -3,11 +3,11 @@
 //! ```text
 //! claude -p --output-format stream-json --verbose [--resume <session>]
 //!        <mode flags> --mcp-config <task>.mcp.json --strict-mcp-config
-//!        [--append-system-prompt-file <file>] --add-dir ~/Orkestar/razmena [--add-dir …]
+//!        [--append-system-prompt-file <file>] --add-dir ~/CraftCrew/exchange [--add-dir …]
 //!        [--max-turns <n>] [--model <model>]
 //! ```
 //!
-//! - The only MCP server is the Orkestar hub (`ork mcp --task <id>`, [`write_mcp_config`]);
+//! - The only MCP server is the CraftCrew hub (`craftcrew mcp --task <id>`, [`write_mcp_config`]);
 //!   `--strict-mcp-config` keeps the user's other servers out (`isolate_mcp`).
 //! - A resumed session keeps its system prompt, so `--append-system-prompt-file` goes only with
 //!   a new one.
@@ -26,16 +26,16 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use orkestar_proto::{AgentEvent, AgentKind, CraftApp};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
 use serde_json::{Value, json};
 
 use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
 use crate::permissions::{PermissionArgsOpts, permission_args};
 
-/// The exchange folder every agent may use besides its task folder: `~/Orkestar/razmena`.
-pub const EXCHANGE_DIR: &str = "razmena";
+/// The exchange folder every agent may use besides its task folder: `~/CraftCrew/exchange`.
+pub const EXCHANGE_DIR: &str = "exchange";
 
-/// The Orkestar hub's tool that takes a screenshot (`mcp__orkestar__app_screenshot`).
+/// The CraftCrew hub's tool that takes a screenshot (`mcp__craftcrew__app_screenshot`).
 pub const SCREENSHOT_TOOL: &str = "app_screenshot";
 
 /// A tool result's summary is at most this many characters.
@@ -87,20 +87,20 @@ impl AgentAdapter for ClaudeAdapter {
     }
 }
 
-/// The MCP configuration with the Orkestar hub as the only server: `ork mcp --task <id>`.
-pub fn mcp_config(ork: &Path, task_id: &str) -> Value {
-    json!({"mcpServers": {"orkestar": {"command": ork.display().to_string(), "args": ["mcp", "--task", task_id]}}})
+/// The MCP configuration with the CraftCrew hub as the only server: `craftcrew mcp --task <id>`.
+pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
+    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id]}}})
 }
 
 /// Write [`mcp_config`] to `<prompts_dir>/<task>.mcp.json` (only the user may read it) and
 /// return its path, for [`AgentRunOptions::mcp_config_path`].
-pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, ork: &Path) -> std::io::Result<PathBuf> {
+pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     std::fs::create_dir_all(prompts_dir)?;
     let path = prompts_dir.join(format!("{task_id}.mcp.json"));
     let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
-    file.write_all(format!("{:#}\n", mcp_config(ork, task_id)).as_bytes())?;
+    file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id)).as_bytes())?;
     Ok(path)
 }
 
@@ -114,7 +114,7 @@ pub struct ClaudeParser {
 impl LineParser for ClaudeParser {
     fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
-            log::debug!("claude: nije JSON: {line}");
+            log::debug!("claude: not JSON: {line}");
             return Vec::new();
         };
         let text = |v: &Value| v.as_str().map(str::to_owned);
@@ -190,7 +190,7 @@ fn screenshot(name: &str, input: &Value, result: &str) -> Option<AgentEvent> {
     Some(AgentEvent::Screenshot { app, path })
 }
 
-/// The text of a tool result: a string, or the text items of a list (`[slika]` for an image).
+/// The text of a tool result: a string, or the text items of a list (`[image]` for an image).
 fn result_text(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
@@ -198,7 +198,7 @@ fn result_text(content: &Value) -> String {
             .iter()
             .map(|i| match i["type"].as_str() {
                 Some("text") => i["text"].as_str().unwrap_or_default().to_owned(),
-                Some("image") => "[slika]".to_owned(),
+                Some("image") => "[image]".to_owned(),
                 _ => String::new(),
             })
             .filter(|t| !t.is_empty())
@@ -228,7 +228,14 @@ fn result(v: &Value) -> Vec<AgentEvent> {
         (!found.is_empty()).then(|| found.iter().sum())
     };
     let ok = v["subtype"] == "success" && v["is_error"] != true;
-    let final_text = v["result"].as_str().map(str::to_owned).or_else(|| {
+    // The turn limit: said for the user, with what to do next. Its number is in the CLI's message,
+    // "Reached maximum number of turns (40)".
+    let over_turns = (v["subtype"] == "error_max_turns").then(|| {
+        let said = v["errors"].as_array().and_then(|e| e.iter().find_map(Value::as_str)).or(v["result"].as_str()).unwrap_or_default();
+        let max = said.rsplit_once('(').and_then(|(_, n)| n.trim_end_matches(')').trim().parse().ok());
+        crate::adapter::turns_exceeded(max)
+    });
+    let final_text = over_turns.or_else(|| v["result"].as_str().map(str::to_owned)).or_else(|| {
         let errors: Vec<&str> = v["errors"].as_array()?.iter().filter_map(Value::as_str).collect();
         (!errors.is_empty()).then(|| errors.join("; "))
     });
@@ -245,14 +252,14 @@ fn result(v: &Value) -> Vec<AgentEvent> {
 
 #[cfg(test)]
 mod tests {
-    use orkestar_proto::PermissionMode;
+    use craftcrew_proto::PermissionMode;
 
     use super::*;
 
     fn opts() -> AgentRunOptions {
-        let mut o = AgentRunOptions::new("/Users/ana/Orkestar/zadaci/abc123", "/Users/ana/Orkestar", "Nacrtaj logo", PermissionMode::Standard);
-        o.mcp_config_path = Some("/Users/ana/.orkestar/prompts/abc123.mcp.json".into());
-        o.append_system_prompt_file = Some("/Users/ana/.orkestar/prompts/abc123.system.md".into());
+        let mut o = AgentRunOptions::new("/Users/ana/CraftCrew/tasks/abc123", "/Users/ana/CraftCrew", "Draw a logo", PermissionMode::Standard);
+        o.mcp_config_path = Some("/Users/ana/.craftcrew/prompts/abc123.mcp.json".into());
+        o.append_system_prompt_file = Some("/Users/ana/.craftcrew/prompts/abc123.system.md".into());
         o.max_turns = Some(40);
         o
     }
@@ -265,7 +272,7 @@ mod tests {
     fn a_new_session() {
         let spec = ClaudeAdapter.build_command(&opts());
         assert_eq!(spec.bin, PathBuf::from("claude"));
-        assert_eq!(spec.stdin.as_deref(), Some("Nacrtaj logo"));
+        assert_eq!(spec.stdin.as_deref(), Some("Draw a logo"));
         assert_eq!(
             spec.args,
             strings(&[
@@ -274,11 +281,11 @@ mod tests {
                 "stream-json",
                 "--verbose",
                 "--mcp-config",
-                "/Users/ana/.orkestar/prompts/abc123.mcp.json",
+                "/Users/ana/.craftcrew/prompts/abc123.mcp.json",
                 "--append-system-prompt-file",
-                "/Users/ana/.orkestar/prompts/abc123.system.md",
+                "/Users/ana/.craftcrew/prompts/abc123.system.md",
                 "--add-dir",
-                "/Users/ana/Orkestar/razmena",
+                "/Users/ana/CraftCrew/exchange",
                 "--max-turns",
                 "40",
                 "--strict-mcp-config",
@@ -292,9 +299,9 @@ mod tests {
                 "Read",
                 "Glob",
                 "Grep",
-                "Edit(//Users/ana/Orkestar/**)",
-                "Write(//Users/ana/Orkestar/**)",
-                "mcp__orkestar",
+                "Edit(//Users/ana/CraftCrew/**)",
+                "Write(//Users/ana/CraftCrew/**)",
+                "mcp__craftcrew",
             ])
         );
     }
@@ -304,7 +311,7 @@ mod tests {
         let mut o = opts();
         o.resume_session_id = Some("5f0c2a8e".into());
         o.model = Some("claude-sonnet-5-5".into());
-        o.extra_dirs = vec!["/Volumes/Projekat".into()];
+        o.extra_dirs = vec!["/Volumes/Project".into()];
         o.permission = PermissionMode::Dangerous;
         o.isolate_mcp = false;
         let args = ClaudeAdapter.build_command(&o).args;
@@ -312,8 +319,8 @@ mod tests {
         assert!(!args.iter().any(|a| a == "--append-system-prompt-file"), "{args:?}");
         assert!(!args.iter().any(|a| a == "--strict-mcp-config"), "{args:?}");
         let pairs: Vec<(&str, &str)> = args.windows(2).filter_map(|w| Some((w.first()?.as_str(), w.get(1)?.as_str()))).collect();
-        assert!(pairs.contains(&("--add-dir", "/Users/ana/Orkestar/razmena")));
-        assert!(pairs.contains(&("--add-dir", "/Volumes/Projekat")));
+        assert!(pairs.contains(&("--add-dir", "/Users/ana/CraftCrew/exchange")));
+        assert!(pairs.contains(&("--add-dir", "/Volumes/Project")));
         assert!(pairs.contains(&("--model", "claude-sonnet-5-5")));
         assert_eq!(args.last().map(String::as_str), Some("--dangerously-skip-permissions"));
     }
@@ -326,12 +333,13 @@ mod tests {
     #[test]
     fn the_hub_is_the_only_server() {
         let dir = tempfile::tempdir().unwrap();
-        let path = write_mcp_config(&dir.path().join("prompts"), "abc123", Path::new("/Applications/Orkestar.app/Contents/MacOS/ork")).unwrap();
+        let path =
+            write_mcp_config(&dir.path().join("prompts"), "abc123", Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew")).unwrap();
         assert_eq!(path, dir.path().join("prompts/abc123.mcp.json"));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
             v,
-            json!({"mcpServers": {"orkestar": {"command": "/Applications/Orkestar.app/Contents/MacOS/ork", "args": ["mcp", "--task", "abc123"]}}})
+            json!({"mcpServers": {"craftcrew": {"command": "/Applications/CraftCrew.app/Contents/MacOS/craftcrew", "args": ["mcp", "--task", "abc123"]}}})
         );
         use std::os::unix::fs::PermissionsExt as _;
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
@@ -343,13 +351,13 @@ mod tests {
         let s = summarize(&long);
         assert_eq!(s.chars().count(), SUMMARY_CHARS);
         assert!(s.ends_with('…'));
-        assert_eq!(summarize("  dva\n reda  "), "dva reda");
+        assert_eq!(summarize("  two\n lines  "), "two lines");
     }
 
     #[test]
     fn unknown_and_broken_lines_give_nothing() {
         let mut p = ClaudeParser::default();
-        assert!(p.parse_line("nije json").is_empty());
+        assert!(p.parse_line("not json").is_empty());
         assert!(p.parse_line(r#"{"type":"system","subtype":"thinking_tokens"}"#).is_empty());
         assert!(p.parse_line(r#"{"type":"stream_event","event":{}}"#).is_empty());
         assert!(p.parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning"}}"#).is_empty());

@@ -1,4 +1,4 @@
-//! The link to `ork daemon`, kept by a background thread: it connects (starting the daemon
+//! The link to `craftcrew daemon`, kept by a background thread: it connects (starting the daemon
 //! through the app's [`Starter`] when nothing answers), subscribes, asks for the first state and
 //! then forwards every push to the window as a [`LinkEvent`], waking it with
 //! `ctx.request_repaint()`. When the daemon goes away it says so and tries again.
@@ -8,9 +8,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use orkestar_ipc::{Client, IpcError};
-use orkestar_proto::CraftApp;
-use orkestar_proto::ipc::{ApprovalInfo, HelloReply, TaskEvent, TaskInfo, TaskSummary};
+use craftcrew_ipc::{Client, IpcError};
+use craftcrew_proto::CraftApp;
+use craftcrew_proto::ipc::{ApprovalInfo, HelloReply, TaskEvent, TaskInfo, TaskSummary};
 use serde_json::{Value, json};
 
 use crate::state::{AppOp, Defaults, LinkEvent};
@@ -31,12 +31,12 @@ const APP_OP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How often the apps are asked for again: the user may quit or open one on their own.
 const APPS_REFRESH: Duration = Duration::from_secs(10);
 
-/// Starts `ork daemon` (the desktop app knows where `ork` is; the UI does not). Returns once
+/// Starts `craftcrew daemon` (the desktop app knows where `craftcrew` is; the UI does not). Returns once
 /// it was asked to start; the link then waits for it to answer.
 pub type Starter = Box<dyn FnMut() -> Result<(), String> + Send>;
 
 pub struct LinkConfig {
-    /// `~/.orkestar/ork.sock`.
+    /// `~/.craftcrew/craftcrew.sock`.
     pub socket: PathBuf,
     /// The name this client gives in `hello`.
     pub client: String,
@@ -66,9 +66,9 @@ impl DaemonLink {
         let (socket, name) = (config.socket.clone(), config.client.clone());
         let (thread_tx, thread_client, thread_ctx) = (tx.clone(), Arc::clone(&client), ctx.clone());
         let spawned =
-            std::thread::Builder::new().name("orkestar-daemon-link".into()).spawn(move || run(config, &thread_tx, &thread_client, &thread_ctx));
+            std::thread::Builder::new().name("craftcrew-daemon-link".into()).spawn(move || run(config, &thread_tx, &thread_client, &thread_ctx));
         if let Err(e) = spawned {
-            let _ = tx.send(LinkEvent::Unavailable(format!("ne mogu da pokrenem nit za vezu sa daemon-om: {e}")));
+            let _ = tx.send(LinkEvent::Unavailable(format!("cannot start the thread for the daemon link: {e}")));
         }
         Self { events: rx, sender: tx, client, ctx, socket, name }
     }
@@ -88,7 +88,7 @@ impl DaemonLink {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (tx, ctx, method) = (self.sender.clone(), self.ctx.clone(), method.to_owned());
         let Some(client) = client else {
-            let _ = tx.send(LinkEvent::Failed { method, error: "daemon nije povezan".into() });
+            let _ = tx.send(LinkEvent::Failed { method, error: "the daemon is not connected".into() });
             return;
         };
         std::thread::spawn(move || {
@@ -107,7 +107,7 @@ impl DaemonLink {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (tx, ctx, method) = (self.sender.clone(), self.ctx.clone(), method.to_owned());
         let Some(client) = client else {
-            if let Some(event) = done(Err("daemon nije povezan".into())) {
+            if let Some(event) = done(Err("the daemon is not connected".into())) {
                 send(&tx, &ctx, event);
             }
             return;
@@ -126,7 +126,7 @@ impl DaemonLink {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (tx, ctx, id) = (self.sender.clone(), self.ctx.clone(), id.to_owned());
         let Some(client) = client else {
-            send(&tx, &ctx, LinkEvent::TaskError { task_id: id, error: "daemon nije povezan".into() });
+            send(&tx, &ctx, LinkEvent::TaskError { task_id: id, error: "the daemon is not connected".into() });
             return;
         };
         std::thread::spawn(move || {
@@ -171,7 +171,7 @@ impl DaemonLink {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (tx, ctx, key, method) = (self.sender.clone(), self.ctx.clone(), key.to_owned(), method.to_owned());
         let Some(client) = client else {
-            send(&tx, &ctx, LinkEvent::Saved { key, result: Err("daemon nije povezan".into()) });
+            send(&tx, &ctx, LinkEvent::Saved { key, result: Err("the daemon is not connected".into()) });
             return;
         };
         std::thread::spawn(move || {
@@ -200,7 +200,7 @@ impl DaemonLink {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
         let Some(client) = client else {
-            send(&tx, &ctx, LinkEvent::Sent(Err("daemon nije povezan".into())));
+            send(&tx, &ctx, LinkEvent::Sent(Err("the daemon is not connected".into())));
             return;
         };
         std::thread::spawn(move || {
@@ -214,7 +214,7 @@ impl DaemonLink {
     pub fn app_op(&self, app: CraftApp, op: AppOp) {
         let (tx, ctx, socket, name) = (self.sender.clone(), self.ctx.clone(), self.socket.clone(), self.name.clone());
         if !self.is_connected() {
-            send(&tx, &ctx, LinkEvent::AppOp { app, op, result: Err("daemon nije povezan".into()) });
+            send(&tx, &ctx, LinkEvent::AppOp { app, op, result: Err("the daemon is not connected".into()) });
             return;
         }
         std::thread::spawn(move || {
@@ -274,7 +274,7 @@ fn reach(config: &mut LinkConfig, tx: &Sender<LinkEvent>, ctx: &egui::Context) -
     loop {
         match connect(config) {
             Ok(ok) => return Ok(ok),
-            Err(e) if Instant::now() >= deadline => return Err(format!("pokrenut je, ali se ne javlja: {e}")),
+            Err(e) if Instant::now() >= deadline => return Err(format!("it started but does not answer: {e}")),
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     }
@@ -317,7 +317,7 @@ fn run(mut config: LinkConfig, tx: &Sender<LinkEvent>, shared: &SharedClient, ct
                         return;
                     }
                 }
-                // Quiet: the apps may have changed without Orkestar (quit or opened by hand).
+                // Quiet: the apps may have changed without CraftCrew (quit or opened by hand).
                 Err(RecvTimeoutError::Timeout) => {
                     if let Ok(apps) = client.call("apps.list", &Value::Null)
                         && !send(tx, ctx, LinkEvent::Apps(apps))
@@ -363,7 +363,7 @@ fn first_state(config: &LinkConfig, client: &Client, tx: &Sender<LinkEvent>, ctx
     });
 }
 
-/// The newest screenshot of each app, from the folder of its newest task (`snimci/NN-<app>.png`),
+/// The newest screenshot of each app, from the folder of its newest task (`screenshots/NN-<app>.png`),
 /// on a thread of its own.
 fn find_shots(config: &LinkConfig, tasks: &[TaskSummary], tx: &Sender<LinkEvent>, ctx: &egui::Context) {
     // Newest first: the first task of each app.
@@ -383,7 +383,7 @@ fn find_shots(config: &LinkConfig, tasks: &[TaskSummary], tx: &Sender<LinkEvent>
         let Ok(client) = open(&socket, &name, HELLO_TIMEOUT) else { return };
         for (app, id) in newest {
             let Ok(info) = client.call::<_, TaskInfo>("tasks.get", &json!({"id": id})) else { continue };
-            if let Some(path) = newest_shot(&PathBuf::from(info.workdir).join("snimci"), app)
+            if let Some(path) = newest_shot(&PathBuf::from(info.workdir).join("screenshots"), app)
                 && !send(&tx, &ctx, LinkEvent::Shot { app, path: path.display().to_string() })
             {
                 return;

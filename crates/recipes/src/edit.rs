@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use orkestar_proto::{CraftApp, PermissionMode};
+use craftcrew_proto::{CraftApp, PermissionMode};
 use toml_edit::{DocumentMut, value};
 
 use crate::model::{Foreach, Recipe};
@@ -35,7 +35,7 @@ pub fn with_step_permissions(source: &str, modes: &BTreeMap<String, PermissionMo
         return Ok(source.to_owned());
     }
     let mut doc: DocumentMut = source.parse().map_err(|e: toml_edit::TomlError| e.message().to_owned())?;
-    let steps = doc.get_mut("steps").and_then(|s| s.as_array_of_tables_mut()).ok_or("recept nema `[[steps]]`")?;
+    let steps = doc.get_mut("steps").and_then(|s| s.as_array_of_tables_mut()).ok_or("the recipe has no `[[steps]]`")?;
     let mut left: BTreeSet<&String> = modes.keys().collect();
     for table in steps.iter_mut() {
         let Some(id) = table.get("id").and_then(|v| v.as_str()).map(str::to_owned) else { continue };
@@ -45,7 +45,7 @@ pub fn with_step_permissions(source: &str, modes: &BTreeMap<String, PermissionMo
         }
     }
     match left.first() {
-        Some(id) => Err(format!("recept nema korak `{id}`")),
+        Some(id) => Err(format!("the recipe has no step `{id}`")),
         None => Ok(doc.to_string()),
     }
 }
@@ -55,7 +55,7 @@ mod tests {
     use super::*;
     use crate::validate::load;
 
-    const R: &str = "# moj\nname = \"r\"\n[vars.app]\ndefault = \"photocraft\"\n\n[[steps]]\nid = \"a\" # prvi\nkind = \"agent\"\napps = [\"{{vars.app}}\"]\nprompt = \"x\"\n\n[[steps]]\nid = \"b\"\nkind = \"transfer\"\nfrom = \"vectorcraft\"\nto = \"lightcraft\"\nformat = \"png\"\npermission = \"read\"\n";
+    const R: &str = "# mine\nname = \"r\"\n[vars.app]\ndefault = \"photocraft\"\n\n[[steps]]\nid = \"a\" # first\nkind = \"agent\"\napps = [\"{{vars.app}}\"]\nprompt = \"x\"\n\n[[steps]]\nid = \"b\"\nkind = \"transfer\"\nfrom = \"vectorcraft\"\nto = \"lightcraft\"\nformat = \"png\"\npermission = \"read\"\n";
 
     #[test]
     fn the_apps_a_recipe_needs() {
@@ -69,10 +69,10 @@ mod tests {
         let edited = with_step_permissions(R, &modes).unwrap();
         let r = load(&edited, None).unwrap().0;
         assert_eq!((r.steps[0].permission, r.steps[1].permission), (Some(PermissionMode::Dangerous), Some(PermissionMode::Standard)));
-        assert!(edited.starts_with("# moj\n") && edited.contains("id = \"a\" # prvi"), "the rest stays: {edited}");
+        assert!(edited.starts_with("# mine\n") && edited.contains("id = \"a\" # first"), "the rest stays: {edited}");
         let none = BTreeMap::new();
         assert_eq!(with_step_permissions(R, &none).unwrap(), R);
         let wrong = [("c".to_owned(), PermissionMode::Read)].into();
-        assert_eq!(with_step_permissions(R, &wrong).unwrap_err(), "recept nema korak `c`");
+        assert_eq!(with_step_permissions(R, &wrong).unwrap_err(), "the recipe has no step `c`");
     }
 }

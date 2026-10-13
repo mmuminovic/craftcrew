@@ -1,4 +1,4 @@
-//! SQLite storage (`~/.orkestar/orkestar.db`): one history for the CLI, the daemon and the
+//! SQLite storage (`~/.craftcrew/craftcrew.db`): one history for the CLI, the daemon and the
 //! desktop app.
 //!
 //! `Db` owns one connection behind a `Mutex`, so it can be shared between threads
@@ -28,23 +28,23 @@ const MIGRATIONS: &[(u32, &str)] = &[
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
-    #[error("ne mogu da otvorim bazu {path}: {source}")]
+    #[error("cannot open the database {path}: {source}")]
     Open { path: PathBuf, source: rusqlite::Error },
-    #[error("baza {path} ne može u WAL režim (dobijeno: {mode})")]
+    #[error("the database {path} cannot switch to WAL mode (got: {mode})")]
     Wal { path: PathBuf, mode: String },
-    #[error("baza je verzije {found}, a ovaj Orkestar zna najviše verziju {known}; ažuriraj Orkestar")]
+    #[error("the database is version {found}, and this CraftCrew knows at most version {known}; update CraftCrew")]
     TooNew { found: u32, known: u32 },
-    #[error("greška u bazi: {0}")]
+    #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
-    #[error("neispravan JSON u bazi: {0}")]
+    #[error("invalid JSON in the database: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("nema zadatka „{0}“")]
+    #[error("no task \"{0}\"")]
     TaskNotFound(String),
-    #[error("„{prefix}“ odgovara za više zadataka ({}); upiši još znakova", .matches.join(", "))]
+    #[error("\"{prefix}\" matches several tasks ({}); type more characters", .matches.join(", "))]
     AmbiguousTaskId { prefix: String, matches: Vec<String> },
-    #[error("neispravan ID zadatka „{0}“: dozvoljena su mala slova i cifre")]
+    #[error("invalid task ID \"{0}\": only lowercase letters and digits are allowed")]
     InvalidTaskId(String),
-    #[error("ne mogu da nađem slobodan ID za zadatak")]
+    #[error("cannot find a free ID for the task")]
     NoFreeTaskId,
 }
 
@@ -53,7 +53,7 @@ pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// The Orkestar database.
+/// The CraftCrew database.
 #[derive(Debug)]
 pub struct Db {
     path: PathBuf,
@@ -158,7 +158,7 @@ mod tests {
 
     fn temp_db() -> (tempfile::TempDir, Db) {
         let tmp = tempfile::tempdir().unwrap();
-        let db = Db::open(tmp.path().join("orkestar.db")).unwrap();
+        let db = Db::open(tmp.path().join("craftcrew.db")).unwrap();
         (tmp, db)
     }
 
@@ -211,7 +211,7 @@ mod tests {
         db.migrate().unwrap();
         db.migrate().unwrap();
         drop(db);
-        let db = Db::open(tmp.path().join("orkestar.db")).unwrap();
+        let db = Db::open(tmp.path().join("craftcrew.db")).unwrap();
         db.migrate().unwrap();
         assert_eq!(db.schema_version().unwrap(), latest_version());
         let rows: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)).unwrap();
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn many_connections_open_a_new_database_at_once() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("orkestar.db");
+        let path = tmp.path().join("craftcrew.db");
         let handles: Vec<_> = (0..8)
             .map(|_| {
                 let path = path.clone();
@@ -238,9 +238,9 @@ mod tests {
         let (tmp, db) = temp_db();
         db.with(|c| Ok(c.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (999, 0)", [])?)).unwrap();
         drop(db);
-        let e = Db::open(tmp.path().join("orkestar.db")).unwrap_err();
+        let e = Db::open(tmp.path().join("craftcrew.db")).unwrap_err();
         assert!(matches!(e, DbError::TooNew { found: 999, .. }), "{e:?}");
-        assert!(e.to_string().contains("ažuriraj Orkestar"));
+        assert!(e.to_string().contains("update CraftCrew"));
     }
 
     #[test]
@@ -248,7 +248,7 @@ mod tests {
         let (_tmp, db) = temp_db();
         let r: Result<(), DbError> = db.transaction(|tx| {
             tx.execute("INSERT INTO audit (ts, action, details_json) VALUES (1, 'x', '{}')", [])?;
-            Err(DbError::TaskNotFound("nema".into()))
+            Err(DbError::TaskNotFound("missing".into()))
         });
         assert!(r.is_err());
         let n: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM audit", [], |r| r.get(0))?)).unwrap();

@@ -4,14 +4,14 @@
 
 use std::path::PathBuf;
 
-use orkestar_proto::{AgentEvent, AgentKind, PermissionMode};
+use craftcrew_proto::{AgentEvent, AgentKind, PermissionMode};
 
 /// What one agent run needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentRunOptions {
-    /// The task's folder (`~/Orkestar/zadaci/<id>/`).
+    /// The task's folder (`~/CraftCrew/tasks/<id>/`).
     pub cwd: PathBuf,
-    /// `~/Orkestar`, absolute: where the standard mode may edit.
+    /// `~/CraftCrew`, absolute: where the standard mode may edit.
     pub workspace_dir: PathBuf,
     /// Goes on stdin, never on the command line.
     pub prompt: String,
@@ -22,11 +22,11 @@ pub struct AgentRunOptions {
     pub resume_session_id: Option<String>,
     pub max_turns: Option<u32>,
     pub model: Option<String>,
-    /// The MCP configuration with the Orkestar hub as the only server (Claude: a file).
+    /// The MCP configuration with the CraftCrew hub as the only server (Claude: a file).
     pub mcp_config_path: Option<PathBuf>,
-    /// The Orkestar hub as an MCP server (Codex: `-c mcp_servers.orkestar…`).
+    /// The CraftCrew hub as an MCP server (Codex: `-c mcp_servers.craftcrew…`).
     pub mcp_hub: Option<McpHub>,
-    /// Orkestar's instructions as text, for a CLI without a system prompt file (Codex: at the
+    /// CraftCrew's instructions as text, for a CLI without a system prompt file (Codex: at the
     /// start of the prompt of a new session).
     pub instructions: Option<String>,
     /// Use only that configuration, none of the user's own MCP servers (config `isolate_mcp`).
@@ -64,11 +64,11 @@ impl AgentRunOptions {
     }
 }
 
-/// The Orkestar MCP hub for one task: `<ork> mcp --task <id>`.
+/// The CraftCrew MCP hub for one task: `<craftcrew> mcp --task <id>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpHub {
-    /// The `ork` binary, absolute.
-    pub ork: PathBuf,
+    /// The `craftcrew` binary, absolute.
+    pub craftcrew: PathBuf,
     pub task_id: String,
 }
 
@@ -126,9 +126,18 @@ pub struct LogOnlyParser {
 
 impl LineParser for LogOnlyParser {
     fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
-        log::debug!("{}: neprepoznata linija: {line}", self.agent.map_or("agent", AgentKind::as_str));
+        log::debug!("{}: unrecognized line: {line}", self.agent.map_or("agent", AgentKind::as_str));
         Vec::new()
     }
+}
+
+/// Why a run stopped at its `max_turns`, for the user: what is done stays, and how to go on.
+pub fn turns_exceeded(max: Option<u32>) -> String {
+    let max = max.map(|m| format!(" ({m})")).unwrap_or_default();
+    format!(
+        "The agent used up its maximum number of turns{max} before finishing. What it did so far stays: \"Continue\" (or `craftcrew continue <id> \"continue\"`) \
+         resumes the same session, and the limit is `max_turns` in Settings (`craftcrew config set max_turns 80`)."
+    )
 }
 
 #[cfg(test)]
@@ -144,13 +153,13 @@ mod tests {
 
     #[test]
     fn build_command_is_pure_and_keeps_the_prompt_off_the_command_line() {
-        let mut opts = AgentRunOptions::new("/tmp/zadatak", "/Users/ana/Orkestar", "Nacrtaj logo; rm -rf ~", PermissionMode::Standard);
+        let mut opts = AgentRunOptions::new("/tmp/task", "/Users/ana/CraftCrew", "Draw a logo; rm -rf ~", PermissionMode::Standard);
         for kind in AgentKind::ALL {
             let a = get_adapter(*kind);
             let spec = a.build_command(&opts);
             assert_eq!(spec, a.build_command(&opts), "{kind}");
-            assert_eq!(spec.stdin.as_deref(), Some("Nacrtaj logo; rm -rf ~"));
-            assert!(!spec.args.iter().any(|x| x.contains("Nacrtaj")), "{kind}: {:?}", spec.args);
+            assert_eq!(spec.stdin.as_deref(), Some("Draw a logo; rm -rf ~"));
+            assert!(!spec.args.iter().any(|x| x.contains("Draw")), "{kind}: {:?}", spec.args);
             assert_eq!(spec.bin, PathBuf::from(kind.as_str()));
         }
         opts.bin = Some("/opt/fake/claude".into());

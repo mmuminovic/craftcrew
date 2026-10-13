@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use orkestar_proto::ipc::{Push, Request, Response, SUBSCRIBE, ServerMessage};
+use craftcrew_proto::ipc::{Push, Request, Response, SUBSCRIBE, ServerMessage};
 use serde_json::{Value, json};
 
 use crate::{IpcError, check_socket_path, frame};
@@ -162,7 +162,7 @@ fn serve(handler: &dyn Handler, handle: &ServerHandle, connection: u64, stream: 
         let request: Request = match serde_json::from_slice(&line) {
             Ok(r) => r,
             Err(e) => {
-                reply(Response::err(0, format!("neispravan zahtev: {e}")))?;
+                reply(Response::err(0, format!("invalid request: {e}")))?;
                 continue;
             }
         };
@@ -190,8 +190,8 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use orkestar_proto::AgentEvent;
-    use orkestar_proto::ipc::{HelloReply, PROTOCOL_VERSION};
+    use craftcrew_proto::AgentEvent;
+    use craftcrew_proto::ipc::{HelloReply, PROTOCOL_VERSION};
 
     use super::*;
     use crate::Client;
@@ -211,7 +211,7 @@ mod tests {
                     ctx.stop_after_reply();
                     Ok(json!("bye"))
                 }
-                other => Err(format!("nepoznata metoda „{other}“")),
+                other => Err(format!("unknown method \"{other}\"")),
             }
         }
     }
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(hello.protocol, PROTOCOL_VERSION);
         assert_eq!(client.request("echo", json!({"a": 1})).unwrap()["params"], json!({"a": 1}));
         let e = client.request("nope", Value::Null).unwrap_err();
-        assert_eq!(e.to_string(), "nepoznata metoda „nope“");
+        assert_eq!(e.to_string(), "unknown method \"nope\"");
         assert_eq!(handle.connections(), 1);
         drop(client);
         handle.stop();
@@ -274,7 +274,7 @@ mod tests {
         let quiet = Client::connect(&path).unwrap();
         quiet.request("echo", Value::Null).unwrap();
         assert_eq!(handle.subscribers(), 1);
-        let push = Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "zdravo".into() } };
+        let push = Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "hello".into() } };
         handle.push(&push);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), push);
         // Requests still work on a subscribed connection.
@@ -308,7 +308,7 @@ mod tests {
         raw.write_all(b"not json\n").unwrap();
         let mut line = String::new();
         BufReader::new(raw.try_clone().unwrap()).read_line(&mut line).unwrap();
-        assert!(line.contains("neispravan zahtev"), "{line}");
+        assert!(line.contains("invalid request"), "{line}");
         handle.stop();
         thread.join().unwrap().unwrap();
     }

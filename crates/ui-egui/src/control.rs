@@ -9,7 +9,7 @@
 //!   true` (or without a path) also as `pngBase64`. Answered once a frame was presented.
 //! - `ui.set {screen}`: show a screen of the left menu (`apps`, `tasks`, … or its label)
 //! - `ui.prompt {text?, apps?: [..], mode?, agent?, permission?, send?: true}`: fill the prompt
-//!   bar (and send it, as „Pošalji“ does: the same checks and dangerous-mode question)
+//!   bar (and send it, as "Send" does: the same checks and dangerous-mode question)
 //! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
 //! - `ui.wheel {x, y, dx?, dy}`: mouse wheel notches over a point (`dy` < 0 scrolls down)
 //! - `ui.resize {width, height}`, `ui.focus`
@@ -19,7 +19,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
-use crate::OrkestarApp;
+use crate::CraftCrewApp;
 use crate::state::Screen;
 
 pub type ControlResponse = Value;
@@ -56,14 +56,14 @@ pub(crate) fn err(e: impl std::fmt::Display) -> Outcome {
 }
 
 /// `ui.state`.
-pub fn state(app: &OrkestarApp, ctx: &egui::Context) -> Value {
+pub fn state(app: &CraftCrewApp, ctx: &egui::Context) -> Value {
     let mut v = app.state.to_json();
     let r = ctx.content_rect();
     v["window"] = json!([r.width(), r.height()]);
     v
 }
 
-pub fn handle(app: &mut OrkestarApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
+pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
     let p = &req.params;
     let s = |k: &str| p.get(k).and_then(Value::as_str);
     let f = |k: &str| p.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
@@ -82,7 +82,7 @@ pub fn handle(app: &mut OrkestarApp, ctx: &egui::Context, req: &ControlRequest) 
                 app.state.prompt.text = text.to_owned();
             }
             if let Some(list) = p.get("apps") {
-                match serde_json::from_value::<Vec<orkestar_proto::CraftApp>>(list.clone()) {
+                match serde_json::from_value::<Vec<craftcrew_proto::CraftApp>>(list.clone()) {
                     Ok(apps) => app.state.prompt.apps = apps.into_iter().collect(),
                     Err(e) => return err(format!("apps: {e}")),
                 }
@@ -200,7 +200,7 @@ mod tests {
     use super::*;
     use crate::state::UiState;
 
-    fn run(app: &mut OrkestarApp, method: &str, params: Value) -> Value {
+    fn run(app: &mut CraftCrewApp, method: &str, params: Value) -> Value {
         let (req, _) = ControlRequest::new(method, params);
         match handle(app, &egui::Context::default(), &req) {
             Outcome::Done(v) => v,
@@ -210,19 +210,19 @@ mod tests {
 
     #[test]
     fn state_and_set_screen() {
-        let mut app = OrkestarApp::new(UiState::unavailable("nema"));
+        let mut app = CraftCrewApp::new(UiState::unavailable("none"));
         let r = run(&mut app, "ui.state", json!({}));
         assert_eq!((r["ok"].clone(), r["result"]["screen"].clone()), (json!(true), json!("apps")));
         assert_eq!(r["result"]["daemon"]["state"], "unavailable");
-        let r = run(&mut app, "ui.set", json!({"screen": "Ažuriranja"}));
+        let r = run(&mut app, "ui.set", json!({"screen": "Updates"}));
         assert_eq!(r["result"]["screen"], "updates");
         assert_eq!(run(&mut app, "ui.set", json!({"screen": "x"}))["ok"], false);
-        assert!(run(&mut app, "nema.metode", json!({}))["error"].as_str().unwrap().contains("unknown method"));
+        assert!(run(&mut app, "no.method", json!({}))["error"].as_str().unwrap().contains("unknown method"));
     }
 
     #[test]
     fn clicks_become_egui_input() {
-        let mut app = OrkestarApp::new(UiState::default());
+        let mut app = CraftCrewApp::new(UiState::default());
         run(&mut app, "ui.click", json!({"x": 10, "y": 20}));
         let mut raw = egui::RawInput::default();
         app.raw_input_hook(&mut raw);
@@ -244,7 +244,7 @@ mod tests {
         assert!(bytes.starts_with(b"\x89PNG"));
         let decoded = base64::engine::general_purpose::STANDARD.decode(r["result"]["pngBase64"].as_str().unwrap()).unwrap();
         assert_eq!(decoded, bytes);
-        let bad = save_screenshot(&image, Some("/nema/takvog/foldera/s.png"), false);
+        let bad = save_screenshot(&image, Some("/no/such/folder/s.png"), false);
         assert_eq!(bad["ok"], false);
     }
 }

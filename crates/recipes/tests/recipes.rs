@@ -1,68 +1,68 @@
 //! Recipes as users write them: what is accepted, what is an error (with line and column), what
 //! is only a warning on this Mac, and the JSON Schema for editors.
 
-// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Pravila).
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 
-use orkestar_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TransferAs};
-use orkestar_recipes::{Foreach, OnFail, Problem, StepKind, check, foreach_apps, load, schema_json, skips};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TransferAs};
+use craftcrew_recipes::{Foreach, OnFail, Problem, StepKind, check, foreach_apps, load, schema_json, skips};
 
-/// The sketch's „RAW do PDF-a“, with every kind of step.
+/// The sketch's "RAW to PDF", with every kind of step.
 const RAW_TO_PDF: &str = r#"#:schema ./schema.json
-name = "RAW do PDF-a"
-description = "Razvij RAW u LightCraft-u, retuširaj u PhotoCraft-u, prelomi u DesignCraft-u."
+name = "RAW to PDF"
+description = "Develop the RAW in LightCraft, retouch it in PhotoCraft, lay it out in DesignCraft."
 permission = "standard"
 
-[vars.foto]
-description = "RAW fotografija"
+[vars.photo]
+description = "RAW photo"
 
-[vars.naslov]
+[vars.title]
 default = "Sarajevo Jazz"
 
 [[steps]]
-id = "razvij"
+id = "develop"
 kind = "agent"
 apps = ["lightcraft"]
-prompt = "Razvij {{vars.foto}} i izvezi JPG u razmenu."
+prompt = "Develop {{vars.photo}} and export a JPG to the exchange folder."
 
 [[steps]]
-id = "prebaci"
+id = "to-photocraft"
 kind = "transfer"
 from = "lightcraft"
 to = "photocraft"
 format = "jpg"
 as = "open"
-needs = ["razvij"]
+needs = ["develop"]
 
 [[steps]]
-id = "retus"
+id = "retouch"
 kind = "agent"
 apps = ["photocraft"]
 agent = "codex"
 permission = "dangerous"
-needs = ["prebaci"]
+needs = ["to-photocraft"]
 on_fail = "continue"
 prompt = """
-Retuširaj fotografiju iz {{steps.razvij.files}}.
-Prethodni korak je rekao: {{steps.razvij.output}}"""
+Retouch the photo from {{steps.develop.files}}.
+The previous step said: {{steps.develop.output}}"""
 
 [[steps]]
-id = "prelom"
+id = "layout"
 kind = "agent"
 apps = ["designcraft", "photocraft"]
 mode = "single"
-needs = ["retus"]
-prompt = "Napravi stranu „{{vars.naslov}}“ sa fotografijom i izvezi PDF."
+needs = ["retouch"]
+prompt = "Make a page titled {{vars.title}} with the photo and export a PDF."
 
 [[steps]]
-id = "snimci"
+id = "screenshots"
 kind = "app"
 foreach = "installed"
 command = "ui.screenshot"
-params = { path = "~/Orkestar/razmena/{{app}}.png", focus = false }
-needs = ["prelom"]
+params = { path = "~/CraftCrew/exchange/{{app}}.png", focus = false }
+needs = ["layout"]
 "#;
 
 fn installed(apps: &[CraftApp]) -> BTreeSet<CraftApp> {
@@ -89,19 +89,19 @@ fn recipe(steps: &str) -> String {
 fn a_whole_recipe_reads() {
     let (r, warnings) = load(RAW_TO_PDF, None).unwrap_or_else(|e| panic!("{:?}", messages(&e)));
     assert!(warnings.is_empty(), "{:?}", messages(&warnings));
-    assert_eq!((r.name.as_str(), r.permission, r.steps.len()), ("RAW do PDF-a", Some(PermissionMode::Standard), 5));
-    assert_eq!(r.vars["naslov"].default.as_deref(), Some("Sarajevo Jazz"));
-    assert_eq!(r.vars["foto"].default, None);
-    let [razvij, prebaci, retus, prelom, snimci] = r.steps.as_slice() else { panic!() };
-    assert_eq!((razvij.kind, razvij.apps.as_slice()), (StepKind::Agent, ["lightcraft".to_owned()].as_slice()));
-    assert_eq!((prebaci.kind, prebaci.as_, prebaci.format.as_deref()), (StepKind::Transfer, Some(TransferAs::Open), Some("jpg")));
+    assert_eq!((r.name.as_str(), r.permission, r.steps.len()), ("RAW to PDF", Some(PermissionMode::Standard), 5));
+    assert_eq!(r.vars["title"].default.as_deref(), Some("Sarajevo Jazz"));
+    assert_eq!(r.vars["photo"].default, None);
+    let [develop, to_photocraft, retouch, layout, screenshots] = r.steps.as_slice() else { panic!() };
+    assert_eq!((develop.kind, develop.apps.as_slice()), (StepKind::Agent, ["lightcraft".to_owned()].as_slice()));
+    assert_eq!((to_photocraft.kind, to_photocraft.as_, to_photocraft.format.as_deref()), (StepKind::Transfer, Some(TransferAs::Open), Some("jpg")));
     // A step of its own mode: Dangerously skip permissions.
-    assert_eq!((retus.permission, retus.agent, retus.on_fail), (Some(PermissionMode::Dangerous), Some(AgentKind::Codex), OnFail::Continue));
-    assert_eq!((prelom.mode, prelom.on_fail), (Some(RunMode::Single), OnFail::Stop));
-    assert_eq!(snimci.foreach, Some(Foreach::Every(orkestar_recipes::model::Installed::Installed)));
-    assert_eq!(snimci.params.as_ref().unwrap()["focus"], false);
+    assert_eq!((retouch.permission, retouch.agent, retouch.on_fail), (Some(PermissionMode::Dangerous), Some(AgentKind::Codex), OnFail::Continue));
+    assert_eq!((layout.mode, layout.on_fail), (Some(RunMode::Single), OnFail::Stop));
+    assert_eq!(screenshots.foreach, Some(Foreach::Every(craftcrew_recipes::model::Installed::Installed)));
+    assert_eq!(screenshots.params.as_ref().unwrap()["focus"], false);
     // Written back, it reads the same.
-    let again: orkestar_recipes::Recipe = toml::from_str(&toml::to_string(&r).unwrap()).unwrap();
+    let again: craftcrew_recipes::Recipe = toml::from_str(&toml::to_string(&r).unwrap()).unwrap();
     assert_eq!(again, r);
 }
 
@@ -113,48 +113,50 @@ fn apps_not_installed_are_warnings_and_their_steps_are_skipped() {
     assert_eq!(
         messages(&c.warnings),
         [
-            "red 15, kolona 8: Korak `razvij`: LightCraft nije instaliran, pa se korak preskače",
-            "red 21, kolona 8: Korak `prebaci`: LightCraft nije instaliran, pa se korak preskače",
-            "red 42, kolona 8: Korak `prelom`: DesignCraft nije instaliran, pa se korak preskače",
+            "line 15, column 8: Step `develop`: LightCraft is not installed, so the step is skipped",
+            "line 21, column 8: Step `to-photocraft`: LightCraft is not installed, so the step is skipped",
+            "line 42, column 8: Step `layout`: DesignCraft is not installed, so the step is skipped",
         ]
     );
-    assert_eq!(c.warnings[0].step.as_deref(), Some("razvij"));
+    assert_eq!(c.warnings[0].step.as_deref(), Some("develop"));
     // `foreach = "installed"` runs for what is installed; with nothing installed it is skipped,
     // a warning, not an error.
     let r = c.recipe.unwrap();
-    let snimci = &r.steps[4];
-    assert_eq!(foreach_apps(snimci, &mac), Some(vec![CraftApp::VectorCraft, CraftApp::PhotoCraft]));
+    let screenshots = &r.steps[4];
+    assert_eq!(foreach_apps(screenshots, &mac), Some(vec![CraftApp::VectorCraft, CraftApp::PhotoCraft]));
     let none = check(RAW_TO_PDF, Some(&BTreeSet::new()));
     assert!(none.is_ok());
-    assert!(messages(&none.warnings).contains(
-        &"red 50, kolona 11: Korak `snimci`: `foreach = \"installed\"`, a nijedna aplikacija nije instalirana, pa se korak preskače".to_owned()
-    ));
+    assert!(
+        messages(&none.warnings).contains(
+            &"line 50, column 11: Step `screenshots`: `foreach = \"installed\"`, but no app is installed, so the step is skipped".to_owned()
+        )
+    );
     // A list: the missing ones are skipped, all missing skips the step.
-    let list = recipe("[[steps]]\nid = \"izvoz\"\nkind = \"app\"\nforeach = [\"vectorcraft\", \"filmcraft\"]\ncommand = \"file.export\"\n");
+    let list = recipe("[[steps]]\nid = \"export\"\nkind = \"app\"\nforeach = [\"vectorcraft\", \"filmcraft\"]\ncommand = \"file.export\"\n");
     let c = check(&list, Some(&mac));
     assert!(c.is_ok());
-    assert_eq!(messages(&c.warnings), ["red 5, kolona 11: Korak `izvoz`: FilmCraft nije instaliran(o), pa se za to preskače"]);
+    assert_eq!(messages(&c.warnings), ["line 5, column 11: Step `export`: not installed (FilmCraft), so it is skipped for those apps"]);
     let step = &c.recipe.unwrap().steps[0];
     assert_eq!(foreach_apps(step, &mac), Some(vec![CraftApp::VectorCraft]));
     let skipped = skips(step, &installed(&[CraftApp::PhotoCraft]));
-    assert!(skipped[0].whole && skipped[0].message.contains("nijedna aplikacija iz `foreach`"), "{skipped:?}");
+    assert!(skipped[0].whole && skipped[0].message.contains("none of the apps in `foreach`"), "{skipped:?}");
     let empty = check(&recipe("[[steps]]\nid = \"x\"\nkind = \"app\"\nforeach = []\ncommand = \"file.new\"\n"), None);
-    assert!(empty.is_ok() && empty.warnings[0].message.contains("`foreach` je prazan"));
+    assert!(empty.is_ok() && empty.warnings[0].message.contains("`foreach` is empty"));
 }
 
 #[test]
 fn a_missing_step_and_a_circle_are_errors() {
-    let missing = recipe("[[steps]]\nid = \"retus\"\nkind = \"agent\"\napps = [\"photocraft\"]\nprompt = \"x\"\nneeds = [\"razvij\"]\n");
-    assert_eq!(error(&missing).to_string(), "red 7, kolona 10: Korak `retus` zavisi od nepostojećeg koraka `razvij`");
-    assert_eq!(error(&missing).step.as_deref(), Some("retus"));
+    let missing = recipe("[[steps]]\nid = \"retouch\"\nkind = \"agent\"\napps = [\"photocraft\"]\nprompt = \"x\"\nneeds = [\"develop\"]\n");
+    assert_eq!(error(&missing).to_string(), "line 7, column 10: Step `retouch` depends on a step that does not exist, `develop`");
+    assert_eq!(error(&missing).step.as_deref(), Some("retouch"));
     assert!(load(&missing, None).is_err());
 
     let step = |id: &str, need: &str| {
         format!("[[steps]]\nid = \"{id}\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"file.new\"\nneeds = [\"{need}\"]\n")
     };
     let circle = recipe(&format!("{}{}{}", step("a", "c"), step("b", "a"), step("c", "b")));
-    assert_eq!(error(&circle).to_string(), "red 7, kolona 9: Koraci čine krug u `needs`: `a` → `c` → `b` → `a`");
-    assert_eq!(error(&recipe(&step("a", "a"))).message, "Korak `a` zavisi sam od sebe");
+    assert_eq!(error(&circle).to_string(), "line 7, column 9: The steps form a cycle in `needs`: `a` → `c` → `b` → `a`");
+    assert_eq!(error(&recipe(&step("a", "a"))).message, "Step `a` depends on itself");
     // A diamond is no circle.
     let diamond = recipe(&format!(
         "{}{}{}{}",
@@ -169,21 +171,21 @@ fn a_missing_step_and_a_circle_are_errors() {
 #[test]
 fn syntax_and_shape_errors_say_where() {
     let e = error("name = \"r\"\n[[steps]]\nid = \"a\nkind = \"agent\"\n");
-    assert!(e.message.starts_with("TOML nije ispravan") && e.line == Some(3), "{e}");
+    assert!(e.message.starts_with("TOML is not valid") && e.line == Some(3), "{e}");
     let e = error(&recipe("[[steps]]\nid = \"a\"\nkind = \"agnt\"\n"));
     assert_eq!((e.line, e.column), (Some(4), Some(8)));
-    assert!(e.message.starts_with("nepoznata vrednost `agnt`; dozvoljene: `agent`, `app`"), "{e}");
+    assert!(e.message.starts_with("unknown value `agnt`; allowed: `agent`, `app`"), "{e}");
     let e = error(&recipe("[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncomand = \"file.new\"\n"));
     assert_eq!((e.line, e.column), (Some(6), Some(1)), "{e}");
-    assert!(e.message.starts_with("nepoznato polje `comand`; dozvoljena polja:"), "{e}");
-    let e = error(&recipe("permission = \"opasno\"\n[[steps]]\nid = \"a\"\nkind = \"app\"\n"));
-    assert!(e.message.contains("nepoznata vrednost „opasno“ za režim dozvola") && e.line == Some(2), "{e}");
+    assert!(e.message.starts_with("unknown field `comand`; allowed fields:"), "{e}");
+    let e = error(&recipe("permission = \"risky\"\n[[steps]]\nid = \"a\"\nkind = \"app\"\n"));
+    assert!(e.message.contains("unknown value \"risky\" for permission mode") && e.line == Some(2), "{e}");
     let e = error("name = \"r\"\n");
-    assert_eq!(e.message, "nedostaje polje `steps`");
+    assert_eq!(e.message, "missing field `steps`");
     let e = error(&recipe("[[steps]]\nid = \"a\"\nkind = \"app\"\nforeach = 3\ncommand = \"x\"\n"));
-    assert!(e.message.contains("`foreach` je lista aplikacija") && e.line == Some(5), "{e}");
+    assert!(e.message.contains("`foreach` is a list of apps") && e.line == Some(5), "{e}");
     let c = check("name = \"\"\nsteps = []\n", None);
-    assert_eq!(messages(&c.errors), ["red 1, kolona 8: Recept nema ime (`name`)", "red 2, kolona 9: Recept nema nijedan korak (`[[steps]]`)"]);
+    assert_eq!(messages(&c.errors), ["line 1, column 8: The recipe has no name (`name`)", "line 2, column 9: The recipe has no steps (`[[steps]]`)"]);
 }
 
 #[test]
@@ -192,9 +194,9 @@ fn what_each_kind_needs_and_allows() {
     assert_eq!(
         messages(&c.errors),
         [
-            "red 5, kolona 11: Polje `command` ne važi za korak `a` vrste `agent` (pripada koraku vrste `app`)",
-            "red 2, kolona 1: Korak `a` (agent) nema `prompt`: šta agent treba da uradi",
-            "red 2, kolona 1: Korak `a` (agent) nema `apps`: aplikacije agenta, ili `foreach`",
+            "line 5, column 11: Field `command` does not apply to step `a` of kind `agent` (it belongs to a step of kind `app`)",
+            "line 2, column 1: Step `a` (agent) has no `prompt`: what the agent should do",
+            "line 2, column 1: Step `a` (agent) has no `apps`: the agent's apps, or `foreach`",
         ]
     );
     let c = check(&recipe("[[steps]]\nid = \"t\"\nkind = \"transfer\"\nfrom = \"photocraft\"\n"), None);
@@ -203,12 +205,12 @@ fn what_each_kind_needs_and_allows() {
     assert_eq!(
         messages(&c.errors),
         [
-            "red 3, kolona 6: Id koraka `a b` sme da ima samo slova, cifre, `_` i `-`",
-            "red 5, kolona 7: Nepoznata aplikacija `vektorkraft` u koraku `a b` (dozvoljene: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft)",
+            "line 3, column 6: The step id `a b` may only have letters, digits, `_` and `-`",
+            "line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft)",
         ]
     );
     let twice = "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n";
-    assert_eq!(error(&recipe(&format!("{twice}{twice}"))).to_string(), "red 8, kolona 6: Korak `a` je već definisan (red 2)");
+    assert_eq!(error(&recipe(&format!("{twice}{twice}"))).to_string(), "line 8, column 6: Step `a` is already defined (line 2)");
 }
 
 #[test]
@@ -220,17 +222,17 @@ fn templates_are_checked() {
     };
     assert!(check(&step("{{vars.x}} {{ steps.a.output }}", "needs = [\"a\"]\n"), None).is_ok());
     assert_eq!(
-        error(&step("Uzmi {{vars.y}}", "")).to_string(),
-        "red 13, kolona 16: Korak `b` koristi `{{vars.y}}`, a promenljiva `y` nije definisana u `[vars]`"
+        error(&step("Take {{vars.y}}", "")).to_string(),
+        "line 13, column 16: Step `b` uses `{{vars.y}}`, but the variable `y` is not defined in `[vars]`"
     );
     assert_eq!(
         error(&step("{{vars.x}} {{steps.a.files}}", "")).to_string(),
-        "red 13, kolona 22: Korak `b` koristi {{steps.a.files}} koraka `a`, a ne zavisi od njega (dodaj `a` u `needs`)"
+        "line 13, column 22: Step `b` uses {{steps.a.files}} of step `a`, but does not depend on it (add `a` to `needs`)"
     );
-    assert_eq!(error(&step("{{vars.x}}{{steps.z.output}}", "")).message, "Korak `b` koristi {{steps.z.output}} nepostojećeg koraka `z`");
-    assert_eq!(error(&step("{{vars.x}} {{app}}", "")).message, "Korak `b` koristi `{{app}}`, a nema `foreach`");
-    let e = error(&step("{{vars.x}} {{izlaz}}", ""));
-    assert!(e.message.starts_with("Korak `b`, `prompt`: `{{izlaz}}` nije poznat šablon") && e.column == Some(22), "{e}");
+    assert_eq!(error(&step("{{vars.x}}{{steps.z.output}}", "")).message, "Step `b` uses {{steps.z.output}} of a step that does not exist, `z`");
+    assert_eq!(error(&step("{{vars.x}} {{app}}", "")).message, "Step `b` uses `{{app}}`, but has no `foreach`");
+    let e = error(&step("{{vars.x}} {{result}}", ""));
+    assert!(e.message.starts_with("Step `b`, `prompt`: `{{result}}` is not a known template") && e.column == Some(22), "{e}");
     // Through a dependency of a dependency, and in params.
     let deep = recipe(
         "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n\
@@ -240,9 +242,9 @@ fn templates_are_checked() {
     );
     assert!(check(&deep, None).is_ok(), "{:?}", messages(&check(&deep, None).errors));
     // An unused variable is a warning.
-    let c = check(&recipe("[vars.niko]\n[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n"), None);
+    let c = check(&recipe("[vars.nobody]\n[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n"), None);
     assert!(c.is_ok());
-    assert_eq!(messages(&c.warnings), ["red 2, kolona 7: Promenljiva `niko` se nigde ne koristi"]);
+    assert_eq!(messages(&c.warnings), ["line 2, column 7: The variable `nobody` is not used anywhere"]);
 }
 
 #[test]
@@ -251,7 +253,7 @@ fn the_schema_for_editors_is_current() {
     let file = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../recipes/schema.json")).unwrap_or_default();
     assert!(file == schema, "recipes/schema.json is out of date: `cargo xtask recipe-schema` writes it");
     let v: serde_json::Value = serde_json::from_str(&schema).unwrap();
-    assert_eq!(v["title"], "Orkestar recept");
+    assert_eq!(v["title"], "CraftCrew recipe");
     assert_eq!(v["required"], serde_json::json!(["name", "steps"]));
     let step = &v["$defs"]["Step"];
     assert_eq!(step["required"], serde_json::json!(["id", "kind"]));
@@ -263,27 +265,27 @@ fn the_schema_for_editors_is_current() {
 
 #[test]
 fn the_built_in_recipes_are_valid() {
-    assert!(!orkestar_recipes::catalog::BUILTIN.is_empty());
-    for (file, source) in orkestar_recipes::catalog::BUILTIN {
+    assert!(!craftcrew_recipes::catalog::BUILTIN.is_empty());
+    for (file, source) in craftcrew_recipes::catalog::BUILTIN {
         let c = check(source, None);
         assert!(c.is_ok() && c.warnings.is_empty(), "{file}: {:?} {:?}", messages(&c.errors), messages(&c.warnings));
         let on_disk = std::fs::read_to_string(format!("{}/../../recipes/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         assert_eq!(&on_disk, source, "{file}");
     }
     // The same prompt everywhere: one agent per installed app, then the summary of them all.
-    let (r, _) = load(include_str!("../../../recipes/isti-prompt-svuda.toml"), None).unwrap();
-    let [svuda, rezime] = r.steps.as_slice() else { panic!() };
-    assert_eq!((svuda.kind, svuda.mode, svuda.on_fail), (StepKind::Agent, Some(RunMode::PerApp), OnFail::Continue));
-    assert_eq!(svuda.foreach, Some(Foreach::Every(orkestar_recipes::model::Installed::Installed)));
-    assert!(svuda.prompt.as_deref().unwrap().contains("{{vars.prompt}}") && svuda.prompt.as_deref().unwrap().contains("{{app}}"));
-    assert_eq!((rezime.kind, rezime.needs.as_slice()), (StepKind::Summary, ["svuda".to_owned()].as_slice()));
+    let (r, _) = load(include_str!("../../../recipes/same-prompt-everywhere.toml"), None).unwrap();
+    let [everywhere, summary] = r.steps.as_slice() else { panic!() };
+    assert_eq!((everywhere.kind, everywhere.mode, everywhere.on_fail), (StepKind::Agent, Some(RunMode::PerApp), OnFail::Continue));
+    assert_eq!(everywhere.foreach, Some(Foreach::Every(craftcrew_recipes::model::Installed::Installed)));
+    assert!(everywhere.prompt.as_deref().unwrap().contains("{{vars.prompt}}") && everywhere.prompt.as_deref().unwrap().contains("{{app}}"));
+    assert_eq!((summary.kind, summary.needs.as_slice()), (StepKind::Summary, ["everywhere".to_owned()].as_slice()));
     assert_eq!(r.vars["prompt"].default, None, "the prompt must be given");
 }
 
 #[test]
 fn a_summary_needs_steps_and_no_apps() {
     let c = check(&recipe("[[steps]]\nid = \"r\"\nkind = \"summary\"\n"), None);
-    assert_eq!(messages(&c.errors), ["red 2, kolona 1: Korak `r` (summary) nema `needs`: korake čiji se rezime pravi"]);
+    assert_eq!(messages(&c.errors), ["line 2, column 1: Step `r` (summary) has no `needs`: the steps to summarize"]);
     let c = check(
         &recipe(
             "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n[[steps]]\nid = \"r\"\nkind = \"summary\"\nneeds = [\"a\"]\nforeach = \"installed\"\nprompt = \"x\"\n",
@@ -291,31 +293,31 @@ fn a_summary_needs_steps_and_no_apps() {
         None,
     );
     assert_eq!(c.errors.len(), 2, "{:?}", messages(&c.errors));
-    assert!(messages(&c.errors).iter().any(|m| m.contains("Polje `prompt` ne važi za korak `r` vrste `summary`")));
-    assert!(messages(&c.errors).iter().any(|m| m.contains("Polje `foreach` ne važi")));
+    assert!(messages(&c.errors).iter().any(|m| m.contains("Field `prompt` does not apply to step `r` of kind `summary`")));
+    assert!(messages(&c.errors).iter().any(|m| m.contains("Field `foreach` does not apply")));
 }
 
 #[test]
 fn foreach_over_a_list_item_and_workspace() {
-    use orkestar_recipes::resolve::{Env, instances};
+    use craftcrew_recipes::resolve::{Env, instances};
     let text = recipe(
-        "[vars.velicine]\ndefault = \"1, 2\"\n\
-         [[steps]]\nid = \"png\"\nkind = \"app\"\napp = \"vectorcraft\"\nforeach = \"{{vars.velicine}}\"\ncommand = \"document.export\"\n\
-         params = { path = \"{{workspace}}/razmena/logo/logo@{{item}}x.png\", format = \"png\", scale = \"{{item}}\" }\n\
-         fail_message = \"Otvori logo u VectorCraft-u pa pokreni ponovo\"\n",
+        "[vars.sizes]\ndefault = \"1, 2\"\n\
+         [[steps]]\nid = \"png\"\nkind = \"app\"\napp = \"vectorcraft\"\nforeach = \"{{vars.sizes}}\"\ncommand = \"document.export\"\n\
+         params = { path = \"{{workspace}}/exchange/logo/logo@{{item}}x.png\", format = \"png\", scale = \"{{item}}\" }\n\
+         fail_message = \"Open the logo in VectorCraft and run again\"\n",
     );
     let (r, warnings) = load(&text, None).unwrap_or_else(|e| panic!("{:?}", messages(&e)));
     assert!(warnings.is_empty());
     let s = &r.steps[0];
-    assert_eq!(s.foreach, Some(Foreach::Values("{{vars.velicine}}".into())));
-    assert_eq!(s.fail_message.as_deref(), Some("Otvori logo u VectorCraft-u pa pokreni ponovo"));
-    let vars = [("velicine".to_owned(), "1, 2 3".to_owned())].into();
+    assert_eq!(s.foreach, Some(Foreach::Values("{{vars.sizes}}".into())));
+    assert_eq!(s.fail_message.as_deref(), Some("Open the logo in VectorCraft and run again"));
+    let vars = [("sizes".to_owned(), "1, 2 3".to_owned())].into();
     let passed = Default::default();
     let installed = [CraftApp::VectorCraft].into();
-    let env = Env { vars: &vars, passed: &passed, installed: &installed, workspace: "/Users/a/Orkestar" };
+    let env = Env { vars: &vars, passed: &passed, installed: &installed, workspace: "/Users/a/CraftCrew" };
     let list = instances(s, &env).unwrap();
     assert_eq!(list.iter().map(|i| i.item.as_deref().unwrap()).collect::<Vec<_>>(), ["1", "2", "3"]);
-    assert_eq!(list[1].params["path"], "/Users/a/Orkestar/razmena/logo/logo@2x.png");
+    assert_eq!(list[1].params["path"], "/Users/a/CraftCrew/exchange/logo/logo@2x.png");
     // A whole-value template that fills in to a number is a number.
     assert_eq!(list[1].params["scale"], serde_json::json!(2));
     assert_eq!(list[1].params["format"], "png");
@@ -330,8 +332,8 @@ fn foreach_over_a_list_item_and_workspace() {
     );
     let c = check(&bad, None);
     let all = messages(&c.errors).join("\n");
-    assert!(all.contains("Korak `a` koristi `{{item}}`, a nema `foreach`"), "{all}");
-    assert!(all.contains("Korak `b` koristi `{{app}}`, a `foreach` nije po aplikacijama"), "{all}");
-    assert!(all.contains("Korak `c`: `{{item}}` ne može u samom `foreach`"), "{all}");
-    assert!(all.contains("Korak `c` (app) nema `app`"), "{all}");
+    assert!(all.contains("Step `a` uses `{{item}}`, but has no `foreach`"), "{all}");
+    assert!(all.contains("Step `b` uses `{{app}}`, but its `foreach` is not over apps"), "{all}");
+    assert!(all.contains("Step `c`: `{{item}}` cannot be used in `foreach` itself"), "{all}");
+    assert!(all.contains("Step `c` (app) has no `app`"), "{all}");
 }

@@ -154,7 +154,7 @@ impl<T: Tools> Server<T> {
         match method {
             "notifications/initialized" => self.initialized = true,
             "notifications/cancelled" | "notifications/progress" | "notifications/roots/list_changed" => {}
-            other => log::debug!("mcp: notifikacija {other} se zanemaruje"),
+            other => log::debug!("mcp: notification {other} is ignored"),
         }
     }
 
@@ -207,7 +207,7 @@ mod tests {
         fn call(&mut self, name: &str, arguments: &Value) -> Result<ToolResult, String> {
             match name {
                 "echo" => Ok(ToolResult::text(arguments.to_string())),
-                "down" => Err("daemon ne radi".into()),
+                "down" => Err("the daemon is not running".into()),
                 other => Ok(ToolResult::error(format!("unknown tool `{other}`"))),
             }
         }
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn broken_messages() {
         let mut s = Server::new(Echo);
-        assert_eq!(reply(&mut s, "{nije json")["error"]["code"], PARSE_ERROR);
+        assert_eq!(reply(&mut s, "{not json")["error"]["code"], PARSE_ERROR);
         assert_eq!(reply(&mut s, "42")["error"]["code"], INVALID_REQUEST);
         assert_eq!(reply(&mut s, "[]")["error"]["code"], INVALID_REQUEST);
         assert_eq!(reply(&mut s, r#"{"jsonrpc":"2.0","id":{"x":1},"method":"ping"}"#)["error"]["code"], INVALID_REQUEST);

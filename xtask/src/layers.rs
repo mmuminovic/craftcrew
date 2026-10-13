@@ -1,8 +1,8 @@
-//! Dependency layering rules (docs/ARHITEKTURA.md › Struktura repoa i slojevi).
+//! Dependency layering rules (docs/ARCHITECTURE.md › Repo structure and layers).
 //!
-//! - Only `orkestar-ui-egui` and the desktop app `orkestar` may depend on `egui` / `eframe`.
-//! - `orkestar-ui-egui` must not depend on `orkestar-core`, and of the workspace's own crates it
-//!   may reach only `orkestar-proto` and `orkestar-ipc` (the UI is thin: everything else goes
+//! - Only `craftcrew-ui-egui` and the desktop app `craftcrew-app` may depend on `egui` / `eframe`.
+//! - `craftcrew-ui-egui` must not depend on `craftcrew-core`, and of the workspace's own crates it
+//!   may reach only `craftcrew-proto` and `craftcrew-ipc` (the UI is thin: everything else goes
 //!   through the daemon).
 //!
 //! Both rules follow the whole resolved graph: a crate that reaches egui through another crate
@@ -18,13 +18,13 @@ use serde_json::Value;
 pub const UI_CRATES: &[&str] = &["egui", "eframe"];
 
 /// The only workspace crates that may use the UI toolkit: the UI crate and the desktop app.
-pub const UI_ALLOWED: &[&str] = &["orkestar-ui-egui", "orkestar"];
+pub const UI_ALLOWED: &[&str] = &["craftcrew-ui-egui", "craftcrew-app"];
 
 /// `(crate, dependency)` pairs that must never be connected.
-pub const FORBIDDEN: &[(&str, &str)] = &[("orkestar-ui-egui", "orkestar-core")];
+pub const FORBIDDEN: &[(&str, &str)] = &[("craftcrew-ui-egui", "craftcrew-core")];
 
 /// `(crate, the only workspace crates it may reach)`.
-pub const ONLY: &[(&str, &[&str])] = &[("orkestar-ui-egui", &["orkestar-proto", "orkestar-ipc"])];
+pub const ONLY: &[(&str, &[&str])] = &[("craftcrew-ui-egui", &["craftcrew-proto", "craftcrew-ipc"])];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DepKind {
@@ -128,16 +128,16 @@ impl std::fmt::Display for Violation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Violation::Ui { krate, path } => {
-                write!(f, "{krate} zavisi od UI biblioteke ({}); egui/eframe smeju da koriste samo {}", path.join(" → "), UI_ALLOWED.join(" i "))
+                write!(f, "{krate} depends on a UI library ({}); only {} may use egui/eframe", path.join(" → "), UI_ALLOWED.join(" and "))
             }
             Violation::Forbidden { krate, path } => {
                 let dep = path.last().map(String::as_str).unwrap_or_default();
-                write!(f, "{krate} ne sme da zavisi od {dep} ({})", path.join(" → "))
+                write!(f, "{krate} must not depend on {dep} ({})", path.join(" → "))
             }
             Violation::NotOnly { krate, path } => {
                 let dep = path.last().map(String::as_str).unwrap_or_default();
-                let allowed = ONLY.iter().find(|(k, _)| k == krate).map(|(_, a)| a.join(" i ")).unwrap_or_default();
-                write!(f, "{krate} sme da zavisi samo od {allowed}, a zavisi od {dep} ({})", path.join(" → "))
+                let allowed = ONLY.iter().find(|(k, _)| k == krate).map(|(_, a)| a.join(" and ")).unwrap_or_default();
+                write!(f, "{krate} may depend only on {allowed}, but depends on {dep} ({})", path.join(" → "))
             }
         }
     }
@@ -184,15 +184,15 @@ pub fn check(graph: &Graph) -> Vec<Violation> {
 pub fn from_metadata(meta: &Value) -> Result<Graph, String> {
     let str_of = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
     let mut names: BTreeMap<String, String> = BTreeMap::new();
-    for p in meta.get("packages").and_then(Value::as_array).ok_or("metadata: nema niza `packages`")? {
-        let id = str_of(p, "id").ok_or("metadata: paket bez `id`")?;
-        let name = str_of(p, "name").ok_or_else(|| format!("metadata: paket {id} bez imena"))?;
+    for p in meta.get("packages").and_then(Value::as_array).ok_or("metadata: no `packages` array")? {
+        let id = str_of(p, "id").ok_or("metadata: package without `id`")?;
+        let name = str_of(p, "name").ok_or_else(|| format!("metadata: package {id} without a name"))?;
         names.insert(id, name);
     }
     let members: Vec<String> = meta
         .get("workspace_members")
         .and_then(Value::as_array)
-        .ok_or("metadata: nema niza `workspace_members`")?
+        .ok_or("metadata: no `workspace_members` array")?
         .iter()
         .filter_map(|m| m.as_str().map(str::to_owned))
         .collect();
@@ -200,14 +200,14 @@ pub fn from_metadata(meta: &Value) -> Result<Graph, String> {
         .get("resolve")
         .and_then(|r| r.get("nodes"))
         .and_then(Value::as_array)
-        .ok_or("metadata: nema grafa zavisnosti (`resolve.nodes`); pokreni bez `--no-deps`")?;
+        .ok_or("metadata: no dependency graph (`resolve.nodes`); run without `--no-deps`")?;
     let mut packages = BTreeMap::new();
     for node in nodes {
-        let id = str_of(node, "id").ok_or("metadata: čvor bez `id`")?;
-        let name = names.get(&id).ok_or_else(|| format!("metadata: nepoznat paket {id}"))?.clone();
+        let id = str_of(node, "id").ok_or("metadata: node without `id`")?;
+        let name = names.get(&id).ok_or_else(|| format!("metadata: unknown package {id}"))?.clone();
         let mut deps = Vec::new();
         for d in node.get("deps").and_then(Value::as_array).into_iter().flatten() {
-            let to = str_of(d, "pkg").ok_or_else(|| format!("metadata: zavisnost paketa {name} bez `pkg`"))?;
+            let to = str_of(d, "pkg").ok_or_else(|| format!("metadata: dependency of package {name} without `pkg`"))?;
             let mut kinds: Vec<DepKind> = d
                 .get("dep_kinds")
                 .and_then(Value::as_array)
@@ -249,27 +249,36 @@ mod tests {
         g
     }
 
-    const ALL: &[&str] =
-        &["orkestar-proto", "orkestar-craft", "orkestar-ipc", "orkestar-core", "orkestar-ui-egui", "orkestar-testkit", "ork", "orkestar", "xtask"];
+    const ALL: &[&str] = &[
+        "craftcrew-proto",
+        "craftcrew-craft",
+        "craftcrew-ipc",
+        "craftcrew-core",
+        "craftcrew-ui-egui",
+        "craftcrew-testkit",
+        "craftcrew",
+        "craftcrew-app",
+        "xtask",
+    ];
 
     #[test]
     fn architecture_graph_passes() {
         let g = graph(
             ALL,
             &[
-                ("orkestar-craft", "orkestar-proto", Normal),
-                ("orkestar-core", "orkestar-craft", Normal),
-                ("orkestar-core", "orkestar-testkit", Dev),
-                ("orkestar-ui-egui", "orkestar-proto", Normal),
-                ("orkestar-ui-egui", "orkestar-ipc", Normal),
-                ("orkestar-ui-egui", "egui", Normal),
-                ("orkestar-ui-egui", "egui_kittest", Dev),
+                ("craftcrew-craft", "craftcrew-proto", Normal),
+                ("craftcrew-core", "craftcrew-craft", Normal),
+                ("craftcrew-core", "craftcrew-testkit", Dev),
+                ("craftcrew-ui-egui", "craftcrew-proto", Normal),
+                ("craftcrew-ui-egui", "craftcrew-ipc", Normal),
+                ("craftcrew-ui-egui", "egui", Normal),
+                ("craftcrew-ui-egui", "egui_kittest", Dev),
                 ("egui_kittest", "egui", Normal),
-                ("orkestar", "orkestar-ui-egui", Normal),
-                ("orkestar", "eframe", Normal),
+                ("craftcrew-app", "craftcrew-ui-egui", Normal),
+                ("craftcrew-app", "eframe", Normal),
                 ("eframe", "egui", Normal),
-                ("ork", "orkestar-core", Normal),
-                ("ork", "clap", Normal),
+                ("craftcrew", "craftcrew-core", Normal),
+                ("craftcrew", "clap", Normal),
                 ("xtask", "serde_json", Normal),
             ],
         );
@@ -278,83 +287,87 @@ mod tests {
 
     #[test]
     fn rules_hold_before_ui_crates_exist() {
-        let g = graph(&["orkestar-proto", "orkestar-core", "ork", "xtask"], &[("ork", "orkestar-core", Normal)]);
+        let g = graph(&["craftcrew-proto", "craftcrew-core", "craftcrew", "xtask"], &[("craftcrew", "craftcrew-core", Normal)]);
         assert!(check(&g).is_empty());
-        let g = graph(&["orkestar-core"], &[("orkestar-core", "eframe", Normal)]);
+        let g = graph(&["craftcrew-core"], &[("craftcrew-core", "eframe", Normal)]);
         assert_eq!(check(&g).len(), 1);
     }
 
     #[test]
     fn direct_ui_dependency_flagged() {
         for ui in UI_CRATES {
-            let v = check(&graph(&["orkestar-core"], &[("orkestar-core", ui, Normal)]));
-            assert!(matches!(&v[..], [Violation::Ui { krate, path }] if krate == "orkestar-core" && path.last().map(String::as_str) == Some(*ui)));
+            let v = check(&graph(&["craftcrew-core"], &[("craftcrew-core", ui, Normal)]));
+            assert!(matches!(&v[..], [Violation::Ui { krate, path }] if krate == "craftcrew-core" && path.last().map(String::as_str) == Some(*ui)));
         }
     }
 
     #[test]
     fn transitive_ui_dependency_flagged_with_path() {
-        let g = graph(&["orkestar-core"], &[("orkestar-core", "some-plot", Normal), ("some-plot", "egui", Normal)]);
+        let g = graph(&["craftcrew-core"], &[("craftcrew-core", "some-plot", Normal), ("some-plot", "egui", Normal)]);
         let v = check(&g);
-        assert_eq!(v, [Violation::Ui { krate: "orkestar-core".into(), path: vec!["orkestar-core".into(), "some-plot".into(), "egui".into()] }]);
-        assert!(v[0].to_string().contains("orkestar-core → some-plot → egui"));
+        assert_eq!(v, [Violation::Ui { krate: "craftcrew-core".into(), path: vec!["craftcrew-core".into(), "some-plot".into(), "egui".into()] }]);
+        assert!(v[0].to_string().contains("craftcrew-core → some-plot → egui"));
     }
 
     #[test]
     fn using_the_ui_crate_counts_as_using_egui() {
-        let g = graph(&["ork", "orkestar-ui-egui"], &[("ork", "orkestar-ui-egui", Normal), ("orkestar-ui-egui", "egui", Normal)]);
+        let g = graph(&["craftcrew", "craftcrew-ui-egui"], &[("craftcrew", "craftcrew-ui-egui", Normal), ("craftcrew-ui-egui", "egui", Normal)]);
         let v = check(&g);
-        assert!(matches!(&v[..], [Violation::Ui { krate, .. }] if krate == "ork"));
+        assert!(matches!(&v[..], [Violation::Ui { krate, .. }] if krate == "craftcrew"));
     }
 
     #[test]
     fn own_dev_and_build_dependencies_count() {
         for kind in [Dev, Build] {
-            let v = check(&graph(&["orkestar-testkit"], &[("orkestar-testkit", "egui_kittest", kind), ("egui_kittest", "egui", Normal)]));
+            let v = check(&graph(&["craftcrew-testkit"], &[("craftcrew-testkit", "egui_kittest", kind), ("egui_kittest", "egui", Normal)]));
             assert_eq!(v.len(), 1, "{kind:?}");
         }
     }
 
     #[test]
     fn dev_dependencies_of_dependencies_ignored() {
-        let g = graph(&["orkestar-core"], &[("orkestar-core", "plist", Normal), ("plist", "egui", Dev)]);
+        let g = graph(&["craftcrew-core"], &[("craftcrew-core", "plist", Normal), ("plist", "egui", Dev)]);
         assert!(check(&g).is_empty());
     }
 
     #[test]
     fn ui_egui_must_not_reach_core() {
-        let v = check(&graph(&["orkestar-ui-egui", "orkestar-core"], &[("orkestar-ui-egui", "orkestar-core", Normal)]));
-        assert!(matches!(&v[..], [Violation::Forbidden { krate, .. }] if krate == "orkestar-ui-egui"));
-        assert!(v[0].to_string().contains("ne sme da zavisi od orkestar-core"));
+        let v = check(&graph(&["craftcrew-ui-egui", "craftcrew-core"], &[("craftcrew-ui-egui", "craftcrew-core", Normal)]));
+        assert!(matches!(&v[..], [Violation::Forbidden { krate, .. }] if krate == "craftcrew-ui-egui"));
+        assert!(v[0].to_string().contains("must not depend on craftcrew-core"));
 
         let g = graph(
-            &["orkestar-ui-egui", "orkestar-daemon", "orkestar-core"],
-            &[("orkestar-ui-egui", "orkestar-daemon", Normal), ("orkestar-daemon", "orkestar-core", Normal)],
+            &["craftcrew-ui-egui", "craftcrew-daemon", "craftcrew-core"],
+            &[("craftcrew-ui-egui", "craftcrew-daemon", Normal), ("craftcrew-daemon", "craftcrew-core", Normal)],
         );
         // Core is forbidden; the daemon is outside proto + ipc.
         let v = check(&g);
         assert_eq!(v.len(), 2, "{v:?}");
         assert!(v.iter().any(|x| matches!(x, Violation::Forbidden { .. })) && v.iter().any(|x| matches!(x, Violation::NotOnly { .. })));
 
-        let g = graph(&["orkestar-ui-egui", "orkestar-core"], &[("orkestar-ui-egui", "orkestar-core", Dev)]);
+        let g = graph(&["craftcrew-ui-egui", "craftcrew-core"], &[("craftcrew-ui-egui", "craftcrew-core", Dev)]);
         assert_eq!(check(&g).len(), 1);
     }
 
     #[test]
     fn ui_egui_reaches_only_proto_and_ipc_of_the_workspace() {
-        let members = ["orkestar-ui-egui", "orkestar-proto", "orkestar-ipc", "orkestar-craft", "orkestar-testkit"];
+        let members = ["craftcrew-ui-egui", "craftcrew-proto", "craftcrew-ipc", "craftcrew-craft", "craftcrew-testkit"];
         let ok = graph(
             &members,
-            &[("orkestar-ui-egui", "orkestar-ipc", Normal), ("orkestar-ipc", "orkestar-proto", Normal), ("orkestar-ui-egui", "serde_json", Normal)],
+            &[
+                ("craftcrew-ui-egui", "craftcrew-ipc", Normal),
+                ("craftcrew-ipc", "craftcrew-proto", Normal),
+                ("craftcrew-ui-egui", "serde_json", Normal),
+            ],
         );
         assert!(check(&ok).is_empty(), "{:?}", check(&ok));
         for kind in [Normal, Dev, Build] {
-            let v = check(&graph(&members, &[("orkestar-ui-egui", "orkestar-testkit", kind)]));
-            assert!(matches!(&v[..], [Violation::NotOnly { krate, .. }] if krate == "orkestar-ui-egui"), "{kind:?}: {v:?}");
-            assert!(v[0].to_string().contains("sme da zavisi samo od orkestar-proto i orkestar-ipc, a zavisi od orkestar-testkit"), "{}", v[0]);
+            let v = check(&graph(&members, &[("craftcrew-ui-egui", "craftcrew-testkit", kind)]));
+            assert!(matches!(&v[..], [Violation::NotOnly { krate, .. }] if krate == "craftcrew-ui-egui"), "{kind:?}: {v:?}");
+            assert!(v[0].to_string().contains("may depend only on craftcrew-proto and craftcrew-ipc, but depends on craftcrew-testkit"), "{}", v[0]);
         }
         // Through a crate outside the workspace, too.
-        let v = check(&graph(&members, &[("orkestar-ui-egui", "some-lib", Normal), ("some-lib", "orkestar-craft", Normal)]));
+        let v = check(&graph(&members, &[("craftcrew-ui-egui", "some-lib", Normal), ("some-lib", "craftcrew-craft", Normal)]));
         assert_eq!(v.len(), 1, "{v:?}");
     }
 
@@ -370,24 +383,24 @@ mod tests {
         let meta: Value = serde_json::from_str(
             r#"{
                 "packages": [
-                    {"id": "path+file:///w/crates/core#orkestar-core@0.1.0", "name": "orkestar-core"},
-                    {"id": "path+file:///w/crates/ui-egui#orkestar-ui-egui@0.1.0", "name": "orkestar-ui-egui"},
+                    {"id": "path+file:///w/crates/core#craftcrew-core@0.1.0", "name": "craftcrew-core"},
+                    {"id": "path+file:///w/crates/ui-egui#craftcrew-ui-egui@0.1.0", "name": "craftcrew-ui-egui"},
                     {"id": "registry+https://github.com/rust-lang/crates.io-index#egui@0.36.0", "name": "egui"},
                     {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "name": "serde"}
                 ],
                 "workspace_members": [
-                    "path+file:///w/crates/core#orkestar-core@0.1.0",
-                    "path+file:///w/crates/ui-egui#orkestar-ui-egui@0.1.0"
+                    "path+file:///w/crates/core#craftcrew-core@0.1.0",
+                    "path+file:///w/crates/ui-egui#craftcrew-ui-egui@0.1.0"
                 ],
                 "resolve": {"nodes": [
-                    {"id": "path+file:///w/crates/core#orkestar-core@0.1.0", "deps": [
+                    {"id": "path+file:///w/crates/core#craftcrew-core@0.1.0", "deps": [
                         {"name": "serde", "pkg": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0",
                          "dep_kinds": [{"kind": null, "target": null}, {"kind": "dev", "target": null}]}
                     ]},
-                    {"id": "path+file:///w/crates/ui-egui#orkestar-ui-egui@0.1.0", "deps": [
+                    {"id": "path+file:///w/crates/ui-egui#craftcrew-ui-egui@0.1.0", "deps": [
                         {"name": "egui", "pkg": "registry+https://github.com/rust-lang/crates.io-index#egui@0.36.0",
                          "dep_kinds": [{"kind": null, "target": null}]},
-                        {"name": "orkestar_core", "pkg": "path+file:///w/crates/core#orkestar-core@0.1.0",
+                        {"name": "craftcrew_core", "pkg": "path+file:///w/crates/core#craftcrew-core@0.1.0",
                          "dep_kinds": [{"kind": "dev", "target": null}]}
                     ]},
                     {"id": "registry+https://github.com/rust-lang/crates.io-index#egui@0.36.0", "deps": []},
@@ -397,13 +410,13 @@ mod tests {
         )
         .unwrap();
         let g = from_metadata(&meta).unwrap();
-        assert_eq!(g.member_names(), ["orkestar-core", "orkestar-ui-egui"]);
-        let core = g.member_id("orkestar-core").unwrap();
+        assert_eq!(g.member_names(), ["craftcrew-core", "craftcrew-ui-egui"]);
+        let core = g.member_id("craftcrew-core").unwrap();
         assert_eq!(g.packages[core].deps[0].kinds, [Normal, Dev]);
-        let ui = g.member_id("orkestar-ui-egui").unwrap();
-        assert_eq!(g.workspace_deps(ui), [("orkestar-core", &[Dev][..])]);
+        let ui = g.member_id("craftcrew-ui-egui").unwrap();
+        assert_eq!(g.workspace_deps(ui), [("craftcrew-core", &[Dev][..])]);
         let v = check(&g);
-        assert!(matches!(&v[..], [Violation::Forbidden { krate, .. }] if krate == "orkestar-ui-egui"), "{v:?}");
+        assert!(matches!(&v[..], [Violation::Forbidden { krate, .. }] if krate == "craftcrew-ui-egui"), "{v:?}");
     }
 
     #[test]
