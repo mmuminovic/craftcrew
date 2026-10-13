@@ -535,6 +535,7 @@ pub fn detail(id: &str) -> Option<TaskDetail> {
         model: None,
         max_turns: None,
         parent: None,
+        folders: vec!["/Users/ana/Pictures/Sarajevo Jazz".into()],
     };
     let (events, approvals, shots, files) = match id {
         "dmo000" => {

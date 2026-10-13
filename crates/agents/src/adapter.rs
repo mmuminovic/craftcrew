@@ -18,6 +18,10 @@ pub struct AgentRunOptions {
     pub permission: PermissionMode,
     /// More folders the agent may use besides `cwd`.
     pub extra_dirs: Vec<PathBuf>,
+    /// Folders the agent reads but does not change (the task's material). Claude gets them with
+    /// `--add-dir` (its edits stay limited by the permission mode); Codex's sandbox already reads
+    /// everywhere, and its `--add-dir` would make them writable, so it gets nothing.
+    pub read_dirs: Vec<PathBuf>,
     /// Continue this session instead of starting one.
     pub resume_session_id: Option<String>,
     pub max_turns: Option<u32>,
@@ -49,6 +53,7 @@ impl AgentRunOptions {
             prompt: prompt.into(),
             permission,
             extra_dirs: Vec::new(),
+            read_dirs: Vec::new(),
             resume_session_id: None,
             max_turns: None,
             model: None,

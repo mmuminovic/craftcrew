@@ -401,6 +401,8 @@ pub struct PromptState {
     pub confirming: bool,
     /// "Don't ask again" in that question.
     pub dont_ask: bool,
+    /// Folders with the material to work from (absolute paths).
+    pub folders: Vec<String>,
 }
 
 /// Something the Apps screen asks the daemon to do with one app.
@@ -823,6 +825,7 @@ impl UiState {
                 match result {
                     Ok(tasks) => {
                         self.prompt.text.clear();
+                        self.prompt.folders.clear();
                         self.prompt.error = None;
                         self.prompt.sent = Some(sent_text(&tasks));
                         if let Some(first) = tasks.first() {
@@ -933,7 +936,26 @@ impl UiState {
         if let Some(permission) = self.prompt.permission {
             params["permission"] = json!(permission);
         }
+        if !self.prompt.folders.is_empty() {
+            params["folders"] = json!(self.prompt.folders);
+        }
         Ok(params)
+    }
+
+    /// Folders picked or dropped as the prompt's material: each once, files and missing paths
+    /// refused with a word.
+    pub fn add_folders(&mut self, paths: impl IntoIterator<Item = std::path::PathBuf>) {
+        for path in paths {
+            if !path.is_dir() {
+                self.prompt.error = Some(format!("{} is not a folder: drop or pick folders with the material.", path.display()));
+                continue;
+            }
+            let text = path.display().to_string();
+            let text = if text.len() > 1 { text.trim_end_matches('/').to_owned() } else { text };
+            if !self.prompt.folders.contains(&text) {
+                self.prompt.folders.push(text);
+            }
+        }
     }
 
     /// The status of `app` (a not installed one while the daemon has not said yet).

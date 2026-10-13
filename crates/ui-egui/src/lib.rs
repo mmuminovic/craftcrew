@@ -87,6 +87,11 @@ pub struct CraftCrewApp {
     last_screen: state::Screen,
     /// What shows files in Finder: `open`, or `CRAFTCREW_OPEN` / [`Self::with_opener`].
     opener: std::path::PathBuf,
+    /// What asks for folders: `osascript` (Finder's chooser), or `CRAFTCREW_PICK` /
+    /// [`Self::with_folder_picker`].
+    picker: std::path::PathBuf,
+    /// The chooser's answer, when it is open.
+    picking: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
     /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
     notifier: Option<notify::Notifier>,
     told: notify::Told,
@@ -119,6 +124,8 @@ impl CraftCrewApp {
             told: notify::Told::default(),
             releases_checked: None,
             opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
+            picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/osascript".into()).into(),
+            picking: None,
         }
     }
 
@@ -132,6 +139,13 @@ impl CraftCrewApp {
     /// Show the notifications through `notify` (when `ui.notifications` is on).
     pub fn with_notifier(mut self, notify: impl FnMut(&notify::Notice) + 'static) -> Self {
         self.notifier = Some(Box::new(notify));
+        self
+    }
+
+    /// Ask for folders with `tool` instead of `osascript` (tests): it gets the same arguments and
+    /// prints one path per line.
+    pub fn with_folder_picker(mut self, tool: impl Into<std::path::PathBuf>) -> Self {
+        self.picker = tool.into();
         self
     }
 
@@ -161,6 +175,22 @@ impl CraftCrewApp {
     /// frame): what the daemon said and the control channel's requests. A screenshot still
     /// waits for a presented frame.
     pub fn logic(&mut self, ctx: &egui::Context) {
+        // Folders dropped on the window, or chosen in Finder: the prompt's material.
+        let dropped: Vec<std::path::PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect());
+        if !dropped.is_empty() {
+            self.state.add_folders(dropped);
+        }
+        if let Some(rx) = &self.picking {
+            match rx.try_recv() {
+                Ok(folders) => {
+                    self.picking = None;
+                    self.state.add_folders(folders);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            }
+        }
         if let Some(link) = &self.link {
             for event in link.drain() {
                 match &event {
@@ -210,6 +240,19 @@ impl CraftCrewApp {
         }
         self.collect_screenshots(&ctx);
         self.load_open_task();
+        // Dragging folders over the window: say what dropping does.
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let rect = ctx.content_rect();
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("craftcrew-drop")));
+            painter.rect_filled(rect, 0.0, theme::TOKENS.bg.gamma_multiply(0.85));
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Drop folders: they become the material of the next prompt",
+                egui::FontId::proportional(20.0),
+                theme::TOKENS.text,
+            );
+        }
         // The Updates screen shows what `updates.list` says now (the cache, or GitHub when it is
         // due), not only doctor's cache.
         if self.state.screen == state::Screen::Updates
@@ -342,6 +385,7 @@ impl CraftCrewApp {
                 },
                 Action::Reveal(path) => open_in_finder(&self.opener, &["-R", &path], &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
+                Action::PickFolders => self.pick_folders(),
                 Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {
                     Some(link) => link.updates(true),
@@ -596,6 +640,40 @@ impl CraftCrewApp {
 }
 
 /// `tool` (`open`) with `args`; a failure goes to the status line.
+/// Finder's chooser for several folders: their POSIX paths, one per line (nothing when cancelled).
+const PICK_FOLDERS: &str = "set chosen to choose folder with prompt \"Folders with the material\" with multiple selections allowed
+set out to \"\"
+repeat with f in chosen
+set out to out & POSIX path of f & linefeed
+end repeat
+return out";
+
+impl CraftCrewApp {
+    /// Ask for folders on a thread (the chooser waits for the user); [`Self::logic`] takes the
+    /// answer.
+    fn pick_folders(&mut self) {
+        if self.picking.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tool = self.picker.clone();
+        std::thread::spawn(move || {
+            let paths = match std::process::Command::new(&tool).args(["-e", PICK_FOLDERS]).output() {
+                Ok(out) if out.status.success() => {
+                    String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(std::path::PathBuf::from).collect()
+                }
+                Ok(_) => Vec::new(),
+                Err(e) => {
+                    log::warn!("{}: {e}", tool.display());
+                    Vec::new()
+                }
+            };
+            let _ = tx.send(paths);
+        });
+        self.picking = Some(rx);
+    }
+}
+
 fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
     if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
         state.notice = Some(format!("{}: {e}", tool.display()));

@@ -1,0 +1,108 @@
+//! Material folders (`craftcrew run --folder`): checked by the daemon, stored with the task, read by
+//! the agent (`--add-dir`, a listing in its instructions), opened by the apps in place, kept by a
+//! continuation; a folder an app cannot read is refused up front.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::path::PathBuf;
+
+use common::{Sandbox, sandbox_with_apps};
+use craftcrew_core::db::Db;
+use craftcrew_core::repo::{Task, TaskFilter, list_tasks};
+use craftcrew_proto::CraftApp;
+use craftcrew_testkit::make_fake_app_bundle;
+use serde_json::{Value, json};
+
+/// The material: a concert folder with a logo and a photo in a subfolder, and a notes folder.
+fn material(s: &Sandbox) -> (PathBuf, PathBuf) {
+    let concert = s.tmp.path().join("Pictures/Concert");
+    std::fs::create_dir_all(concert.join("raw")).unwrap();
+    std::fs::write(concert.join("logo.svg"), "<svg/>").unwrap();
+    std::fs::write(concert.join("raw/stage.jpg"), vec![0u8; 3000]).unwrap();
+    std::fs::write(concert.join(".DS_Store"), "x").unwrap();
+    let notes = s.tmp.path().join("Notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    std::fs::write(notes.join("brief.txt"), "Sarajevo Jazz").unwrap();
+    (concert.canonicalize().unwrap(), notes.canonicalize().unwrap())
+}
+
+fn lab() -> (Sandbox, PathBuf, PathBuf) {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let (concert, notes) = material(&s);
+    s.craftcrew(&["daemon", "--stop"]);
+    let open = json!([{"tool": "app_call", "arguments": {"app": "vectorcraft", "method": "app.open", "params": {"path": concert.join("logo.svg")}}}]);
+    let args = s.tmp.path().join("args.jsonl").display().to_string();
+    let out = s.command(&["daemon"]).env("FAKE_ARGS_OUT", &args).env("FAKE_MCP_CALLS", open.to_string()).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    (s, concert, notes)
+}
+
+fn tasks(s: &Sandbox) -> Vec<Task> {
+    let mut all = Db::open(s.home().join("craftcrew.db")).unwrap().with(|c| list_tasks(c, &TaskFilter::default())).unwrap();
+    all.reverse();
+    all
+}
+
+fn runs(s: &Sandbox) -> Vec<Value> {
+    std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+#[test]
+fn the_agent_reads_and_the_apps_open_the_material() {
+    let (s, concert, notes) = lab();
+    let (c, n) = (concert.display().to_string(), notes.display().to_string());
+    s.ok(&["run", "Make a poster from the material", "--apps", "vectorcraft", "--folder", &c, "--folder", &n, "--folder", &c]);
+    let all = tasks(&s);
+    assert_eq!(all[0].folders, [concert.clone(), notes.clone()], "each once, absolute");
+    // The agent may read them…
+    let argv: Vec<String> = runs(&s)[0]["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect();
+    let added: Vec<&str> = argv.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
+    assert!(added.contains(&c.as_str()) && added.contains(&n.as_str()), "{argv:?}");
+    // …knows what is in them without looking, and that they stay as they are.
+    let system = std::fs::read_to_string(s.home().join(format!("prompts/{}.system.md", all[0].id))).unwrap();
+    assert!(system.contains("## Material") && system.contains("never change, move or delete them"), "{system}");
+    assert!(
+        system.contains(&format!("### `{c}`")) && system.contains("- `logo.svg` (6 B)") && system.contains("- `raw/stage.jpg` (3 KB)"),
+        "{system}"
+    );
+    assert!(system.contains("- `brief.txt`") && !system.contains(".DS_Store"), "{system}");
+    // The app opened the file where it is.
+    let opened: Vec<String> = s
+        .app_requests()
+        .iter()
+        .filter(|r| r["request"]["method"] == "app.open")
+        .filter_map(|r| r["request"]["params"]["path"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(opened, [concert.join("logo.svg").display().to_string()]);
+    assert_eq!(std::fs::read_to_string(concert.join("logo.svg")).unwrap(), "<svg/>", "the original stays");
+    // Shown with the task, and kept by a continuation.
+    let shown = s.ok(&["show", &all[0].id]);
+    assert!(shown.contains(&format!("material:     {c}")) && shown.contains(&format!("material:     {n}")), "{shown}");
+    s.ok(&["continue", &all[0].id, "Now a square version"]);
+    assert_eq!(tasks(&s)[1].folders, [concert, notes]);
+}
+
+#[test]
+fn a_folder_the_apps_cannot_read_is_refused() {
+    let (s, concert, _) = lab();
+    // Outside VectorCraft's read root (the sandbox's home).
+    let elsewhere = tempfile::tempdir().unwrap();
+    let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--folder", elsewhere.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!out.status.success());
+    assert!(err.contains("VectorCraft reads files only below") && err.contains("apps.vectorcraft.automation_read_roots"), "{err}");
+    // Not a folder; not there.
+    let file = concert.join("logo.svg").display().to_string();
+    let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--folder", &file]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a folder"), "{out:?}");
+    let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--folder", "/no/such/folder"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--folder /no/such/folder"), "{out:?}");
+    assert!(tasks(&s).is_empty());
+    // Allowed once it is a read root.
+    s.ok(&["config", "set", "apps.vectorcraft.automation_read_roots", elsewhere.path().to_str().unwrap()]);
+    s.ok(&["run", "x", "--apps", "vectorcraft", "--folder", elsewhere.path().to_str().unwrap()]);
+    assert_eq!(tasks(&s).len(), 1);
+}

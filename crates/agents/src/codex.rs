@@ -276,6 +276,14 @@ mod tests {
     }
 
     #[test]
+    fn material_is_not_made_writable() {
+        let mut o = AgentRunOptions::new("/Users/ana/CraftCrew/tasks/abc123", "/Users/ana/CraftCrew", "x", PermissionMode::Standard);
+        o.read_dirs = vec!["/Users/ana/Pictures/Concert".into()];
+        // Codex's sandbox reads everywhere; `--add-dir` would let it write there.
+        assert!(!CodexAdapter.build_command(&o).args.iter().any(|a| a.contains("Pictures/Concert")));
+    }
+
+    #[test]
     fn a_new_session() {
         let spec = CodexAdapter.build_command(&opts());
         assert_eq!(spec.bin, PathBuf::from("codex"));

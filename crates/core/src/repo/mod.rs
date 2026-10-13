@@ -26,7 +26,7 @@ pub use recipes::{
 pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,
-    set_task_headless, set_task_options, set_task_session, set_task_state,
+    set_task_folders, set_task_headless, set_task_options, set_task_session, set_task_state,
 };
 pub use updates::{NewUpdate, UpdateRecord, get_update, insert_update, list_updates, set_update_result};
 

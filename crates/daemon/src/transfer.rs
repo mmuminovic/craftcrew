@@ -133,6 +133,7 @@ fn to_agent(
         both: false,
         headless: false,
         input: None,
+        folders: Vec::new(),
     };
     crate::runner::submit(d, &spec)?.into_iter().next().ok_or_else(|| "the agent task was not created".to_owned())
 }

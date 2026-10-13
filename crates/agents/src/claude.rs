@@ -65,7 +65,8 @@ impl AgentAdapter for ClaudeAdapter {
         if !is_resume && let Some(file) = &opts.append_system_prompt_file {
             push("--append-system-prompt-file", file.display().to_string());
         }
-        for dir in std::iter::once(opts.workspace_dir.join(EXCHANGE_DIR)).chain(opts.extra_dirs.iter().cloned()) {
+        for dir in std::iter::once(opts.workspace_dir.join(EXCHANGE_DIR)).chain(opts.extra_dirs.iter().cloned()).chain(opts.read_dirs.iter().cloned())
+        {
             push("--add-dir", dir.display().to_string());
         }
         if let Some(turns) = opts.max_turns {
@@ -304,6 +305,17 @@ mod tests {
                 "mcp__craftcrew",
             ])
         );
+    }
+
+    #[test]
+    fn material_is_added_for_reading() {
+        let mut o = opts();
+        o.read_dirs = vec!["/Users/ana/Pictures/Concert".into()];
+        let args = ClaudeAdapter.build_command(&o).args;
+        let added: Vec<&str> = args.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
+        assert_eq!(added, ["/Users/ana/CraftCrew/exchange", "/Users/ana/Pictures/Concert"]);
+        // Edits stay limited to the workspace.
+        assert!(args.contains(&"Edit(//Users/ana/CraftCrew/**)".to_owned()) && !args.iter().any(|a| a.contains("Pictures/Concert/**")), "{args:?}");
     }
 
     #[test]

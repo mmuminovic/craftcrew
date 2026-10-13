@@ -18,7 +18,7 @@
 //! ("interrupted"); `tasks.resume` puts one back in the queue, to resume its session.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
@@ -33,7 +33,7 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::record_dangerous_run;
 use craftcrew_core::repo::{
     NewTask, Task, TaskFilter, TaskOutcome, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
-    set_task_options, set_task_session, set_task_state,
+    set_task_folders, set_task_options, set_task_session, set_task_state,
 };
 use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
 use craftcrew_proto::ipc::{AppState, Push, TaskInfo, TaskSummary, TransferRequest};
@@ -125,6 +125,7 @@ pub fn info(d: &Daemon, t: &Task) -> TaskInfo {
         model: t.model.clone(),
         max_turns: t.max_turns,
         parent: t.parent_task_id.clone(),
+        folders: t.folders.iter().map(|f| f.display().to_string()).collect(),
     }
 }
 
@@ -145,6 +146,8 @@ fn set_state(d: &Daemon, id: &str, state: TaskState) {
 /// `tasks.enqueue`.
 pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let folders = material(d, spec)?;
+    let spec = &TaskSpec { folders: folders.clone(), ..spec.clone() };
     // Headless sessions need each app's official CLI; the input must be a file.
     if spec.both || spec.headless {
         for app in &spec.apps {
@@ -168,12 +171,78 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
             }
         }
     }
+    // A headless task's apps see only its folder: it gets copies of the material.
+    if spec.headless || spec.both {
+        for t in &tasks {
+            let dir = task_dir(t, d.paths.workspace()).join("material");
+            for folder in &folders {
+                let Some(name) = folder.file_name() else { continue };
+                if let Err(e) = copy_dir(folder, &dir.join(name)) {
+                    log::warn!("task {}: material {}: {e}", t.id, folder.display());
+                }
+            }
+        }
+    }
     for t in &tasks {
         log::info!("task {} queued: {} {:?}", t.id, spec.agent, t.apps);
         d.server.push(&Push::Task(summary(t)));
     }
     d.runner.wake();
     Ok(tasks.iter().map(summary).collect())
+}
+
+/// The material folders of `spec`, checked: absolute, existing folders, each readable by the
+/// apps of the task that read files only below their read root (VectorCraft, PhotoCraft).
+fn material(d: &Daemon, spec: &TaskSpec) -> Result<Vec<PathBuf>, String> {
+    if spec.folders.is_empty() {
+        return Ok(Vec::new());
+    }
+    let manage = crate::methods::manage_config(d)?;
+    let mut out: Vec<PathBuf> = Vec::new();
+    for folder in &spec.folders {
+        let path = std::fs::canonicalize(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        if !path.is_dir() {
+            return Err(format!("{}: not a folder", folder.display()));
+        }
+        if spec.headless || spec.both {
+            // The apps read the copies in the task folder.
+        } else {
+            for app in spec.apps.iter().filter(|a| craftcrew_craft::catalog::entry(**a).automation_roots) {
+                let settings = manage.scan.settings(*app);
+                let root = settings.automation_read_roots.first().cloned().unwrap_or_else(|| manage.default_read_root.clone());
+                let root = std::fs::canonicalize(&root).unwrap_or(root);
+                if !path.starts_with(&root) {
+                    return Err(format!(
+                        "{} reads files only below {}, and {} is not there; add the folder to `apps.{}.automation_read_roots` in Settings, or move the material",
+                        app.display_name(),
+                        root.display(),
+                        path.display(),
+                        app.as_str()
+                    ));
+                }
+            }
+        }
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}
+
+/// `cp -R from to` (symlinks are left out: the copy must not reach outside).
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Tasks found running when the daemon starts: the daemon went down under them.
@@ -390,6 +459,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.append_system_prompt_file = Some(system_file);
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;
+    // The material: read in place (a headless task has copies in its own folder).
+    if !task.headless {
+        opts.read_dirs = task.folders.clone();
+    }
     // A dangerous run is in the audit log before the agent starts, or it does not start.
     if let Err(e) = d.db.with(|c| record_dangerous_run(c, task)) {
         return fail(format!("audit: {e}"));
@@ -513,6 +586,9 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, 
             let child = insert_task(tx, &new)?;
             set_task_session(tx, &child.id, &session)?;
             set_task_options(tx, &child.id, parent.model.as_deref(), parent.max_turns)?;
+            if !parent.folders.is_empty() {
+                set_task_folders(tx, &child.id, &parent.folders)?;
+            }
             get_task(tx, &child.id)?.ok_or_else(|| craftcrew_core::db::DbError::TaskNotFound(child.id.clone()))
         })
         .map_err(|e| e.to_string())?;

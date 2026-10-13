@@ -125,7 +125,7 @@ enum Command {
     /// Run an agent: one prompt in one or more apps
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|both] [--input <FILE>] [PERMISSION MODE] [--max-turns <N>] [--model <M>] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model <M>] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = RUN_HELP
@@ -152,6 +152,9 @@ enum Command {
         /// A file every task gets a copy of, in its own folder (with --agent both: each agent its own)
         #[arg(long, value_name = "FILE")]
         input: Option<std::path::PathBuf>,
+        /// A folder with the material to work from (repeatable): the agent reads it, the apps open files from it, results go to the task folder
+        #[arg(long = "folder", value_name = "DIR")]
+        folders: Vec<std::path::PathBuf>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// Maximum agent turns
@@ -960,8 +963,8 @@ enum ConfigCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Some(Command::Run { prompt, file, apps, all, mode, agent, input, permission, max_turns, model, detach, .. }) => {
-            cmd_run(prompt, file, apps, all, mode, agent, input, &permission, max_turns, model, detach)
+        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, permission, max_turns, model, detach, .. }) => {
+            cmd_run(prompt, file, apps, all, mode, agent, input, folders, &permission, max_turns, model, detach)
         }
         Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
             cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
@@ -1632,7 +1635,10 @@ fn cmd_tasks(state: Option<String>, app: Option<String>, limit: u32, json: bool)
 const RUN_HELP: &str = "Examples:\n  craftcrew run \"Draw a logo and export a PNG\" --apps vectorcraft\n  \
                         craftcrew run \"Prepare a campaign\" --apps vectorcraft,photocraft --mode per_app\n  \
                         craftcrew run -f task.md --all --mode single --agent codex\n  \
-                        craftcrew run \"Simplify the logo\" --apps vectorcraft --agent both --input logo.svg\n\n\
+                        craftcrew run \"Simplify the logo\" --apps vectorcraft --agent both --input logo.svg\n  \
+                        craftcrew run \"Retouch every photo and lay them out on an A4 page\" --apps photocraft --folder ~/Pictures/Concert\n\n\
+                        --folder DIR (repeatable): the material to work from. The agent gets the list of its files and reads\n\
+                        them; the apps open files from it; nothing in it is changed, results go to the task folder.\n\n\
                         --agent both: Claude and Codex do the same task at the same time, each in a headless session of the\n\
                         official <app>-cli (no window), on its own copy of the input file. Needs <app>-cli installed.\n\
                         The output is live; approval questions are asked in the terminal (y/n/a). Ctrl+C cancels the batch.\n\
@@ -1647,6 +1653,7 @@ fn cmd_run(
     mode: Option<String>,
     agent: Option<String>,
     input: Option<std::path::PathBuf>,
+    folders: Vec<std::path::PathBuf>,
     permission: &permission_args::PermissionArgs,
     max_turns: Option<u32>,
     model: Option<String>,
@@ -1661,11 +1668,13 @@ fn cmd_run(
         Some(p) => Some(std::fs::canonicalize(&p).map_err(|e| format!("--input {}: {e}", p.display()))?),
         None => None,
     };
+    let folders =
+        folders.iter().map(|f| std::fs::canonicalize(f).map_err(|e| format!("--folder {}: {e}", f.display()))).collect::<Result<Vec<_>, _>>()?;
     let mode =
         mode.map(|m| m.trim().to_ascii_lowercase().replace('-', "_").parse::<craftcrew_proto::RunMode>().map_err(|e| e.to_string())).transpose()?;
     let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
     let prompt = run::read_prompt(prompt, file.as_deref())?;
-    let req = run::RunRequest { prompt, apps, all, mode, agent, both, input, permission: permission.explicit(), max_turns, model, detach };
+    let req = run::RunRequest { prompt, apps, all, mode, agent, both, input, folders, permission: permission.explicit(), max_turns, model, detach };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
 }
 

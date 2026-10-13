@@ -50,6 +50,8 @@ pub enum Action {
     NewToken(CraftApp),
     /// `audit.list`.
     LoadAudit,
+    /// Ask for folders with Finder's chooser (the prompt's material).
+    PickFolders,
 }
 
 /// Draw the frame and the current screen.

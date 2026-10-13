@@ -119,6 +119,9 @@ struct EnqueueParams {
     headless: bool,
     /// A file copied into each task's folder.
     input: Option<std::path::PathBuf>,
+    /// Folders with the material to work from.
+    #[serde(default)]
+    folders: Vec<std::path::PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -417,7 +420,7 @@ pub fn builtin() -> Registry {
         to_value(restart(d, app, confirmed, force)?)
     });
     r.add("tasks.enqueue", |d, _, p| {
-        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent, both, headless, input } =
+        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent, both, headless, input, folders } =
             params("tasks.enqueue", p)?;
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let spec = craftcrew_core::runner::TaskSpec {
@@ -434,6 +437,7 @@ pub fn builtin() -> Registry {
             both,
             headless,
             input,
+            folders,
         };
         to_value(crate::runner::submit(d, &spec)?)
     });

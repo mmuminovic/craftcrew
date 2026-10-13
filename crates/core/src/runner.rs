@@ -50,6 +50,8 @@ pub struct TaskSpec {
     pub headless: bool,
     /// A file copied into the folder of every task, for it to work on (the daemon copies it).
     pub input: Option<PathBuf>,
+    /// Folders with the material to work from (absolute; the daemon checks them).
+    pub folders: Vec<PathBuf>,
 }
 
 /// Add the tasks for `spec` (`Queued`), one per app or one for all.
@@ -88,6 +90,9 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
         set_task_options(conn, &task.id, spec.model.as_deref(), spec.max_turns).map_err(|e: DbError| e.to_string())?;
         if spec.headless || spec.both {
             crate::repo::set_task_headless(conn, &task.id, true).map_err(|e: DbError| e.to_string())?;
+        }
+        if !spec.folders.is_empty() {
+            crate::repo::set_task_folders(conn, &task.id, &spec.folders).map_err(|e: DbError| e.to_string())?;
         }
         tasks.push(crate::repo::get_task(conn, &task.id).map_err(|e| e.to_string())?.unwrap_or(task));
     }
@@ -197,6 +202,14 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
             text.push_str(&format!("- {note}\n"));
         }
     }
+    let folders = material_folders(task, workspace);
+    if !folders.is_empty() {
+        text.push_str(MATERIAL_PROMPT);
+        for folder in &folders {
+            text.push_str(&format!("\n### `{}`\n\n", folder.display()));
+            text.push_str(&listing(folder, MATERIAL_LISTED));
+        }
+    }
     if task.headless {
         let inputs: Vec<String> = std::fs::read_dir(&dir)
             .map(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file()).map(|p| format!("`{}`", p.display())).collect())
@@ -205,6 +218,70 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
         text.push_str(&HEADLESS_PROMPT.replace("{task_folder}", &dir.display().to_string()).replace("{inputs}", &inputs));
     }
     text
+}
+
+/// Where a task finds its material: the folders themselves, or for a headless task (whose apps
+/// see only its folder) their copies in `<task folder>/material/`.
+pub fn material_folders(task: &Task, workspace: &Path) -> Vec<PathBuf> {
+    if !task.headless {
+        return task.folders.clone();
+    }
+    let dir = task_dir(task, workspace).join("material");
+    task.folders.iter().filter_map(|f| f.file_name()).map(|name| dir.join(name)).collect()
+}
+
+/// Files listed per material folder in the instructions.
+pub const MATERIAL_LISTED: usize = 80;
+
+/// Added when a task has material folders.
+pub const MATERIAL_PROMPT: &str = "
+## Material
+
+The user marked these folders as the material to work from. Open the files from here in the apps
+(give their full paths), but never change, move or delete them: save every result in the task
+folder (or the exchange folder when another app needs it). What is in each folder now:
+";
+
+/// The files under `folder` (hidden ones left out), at most `max`, with their sizes; then how many
+/// more there are.
+pub fn listing(folder: &Path, max: usize) -> String {
+    let mut files = Vec::new();
+    let mut stack = vec![folder.to_owned()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).filter(|e| !e.file_name().to_string_lossy().starts_with('.')).collect();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for e in entries.iter().rev() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+            }
+        }
+        for e in entries {
+            let path = e.path();
+            if path.is_file() {
+                let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                files.push((path.strip_prefix(folder).unwrap_or(&path).display().to_string(), size));
+            }
+        }
+    }
+    if files.is_empty() {
+        return "(empty)\n".to_owned();
+    }
+    let mut out: String = files.iter().take(max).map(|(name, size)| format!("- `{name}` ({})\n", human_size(*size))).collect();
+    if files.len() > max {
+        out.push_str(&format!("- … and {} more files\n", files.len() - max));
+    }
+    out
+}
+
+fn human_size(bytes: u64) -> String {
+    match bytes {
+        b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / f64::from(1u32 << 30)),
+        b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / f64::from(1u32 << 20)),
+        b if b >= 1 << 10 => format!("{:.0} KB", b as f64 / 1024.0),
+        b => format!("{b} B"),
+    }
 }
 
 /// Added for a headless task (`craftcrew run --agent both`, a recipe's `headless` step).
@@ -238,6 +315,7 @@ mod tests {
             both: false,
             headless: false,
             input: None,
+            folders: Vec::new(),
         }
     }
 
@@ -297,6 +375,7 @@ mod tests {
             model: None,
             max_turns: None,
             headless: false,
+            folders: Vec::new(),
         }
     }
 
@@ -382,6 +461,28 @@ mod tests {
         assert!(text.contains("`result.<format>`"));
         t.headless = false;
         assert!(!instructions(&t, tmp.path(), 40).contains("Headless"));
+    }
+
+    #[test]
+    fn material_is_listed_for_the_agent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("Concert");
+        std::fs::create_dir_all(folder.join("b")).unwrap();
+        for n in 0..5 {
+            std::fs::write(folder.join(format!("a{n}.jpg")), vec![0u8; 2048]).unwrap();
+        }
+        std::fs::write(folder.join("b/big.tif"), vec![0u8; 3 << 20]).unwrap();
+        std::fs::write(folder.join(".hidden"), "x").unwrap();
+        assert_eq!(listing(&folder, 3), "- `a0.jpg` (2 KB)\n- `a1.jpg` (2 KB)\n- `a2.jpg` (2 KB)\n- … and 3 more files\n");
+        assert!(listing(&folder, 10).contains("- `b/big.tif` (3.0 MB)\n"));
+        assert_eq!(listing(&tmp.path().join("empty"), 10), "(empty)\n");
+        let mut t = task("m1", Claude, &[VectorCraft], 0);
+        t.folders = vec![folder.clone()];
+        let text = instructions(&t, tmp.path(), 40);
+        assert!(text.contains("## Material") && text.contains(&format!("### `{}`", folder.display())), "{text}");
+        // Headless: the copies in the task folder.
+        t.headless = true;
+        assert_eq!(material_folders(&t, tmp.path()), [tmp.path().join("tasks/m1/material/Concert")]);
     }
 
     #[test]

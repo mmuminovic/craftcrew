@@ -37,6 +37,8 @@ pub struct RunRequest {
     pub both: bool,
     /// A file every task gets a copy of, in its folder.
     pub input: Option<PathBuf>,
+    /// Folders with the material to work from.
+    pub folders: Vec<PathBuf>,
     pub permission: Option<PermissionMode>,
     pub max_turns: Option<u32>,
     pub model: Option<String>,
@@ -139,6 +141,7 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
     let spec = json!({
         "mode": req.mode, "apps": apps, "agent": req.agent, "prompt": req.prompt, "permission": req.permission,
         "max_turns": req.max_turns, "model": req.model, "batch_id": batch, "both": req.both, "input": req.input,
+        "folders": req.folders,
     });
     let tasks: Vec<TaskSummary> = client.call("tasks.enqueue", &spec).map_err(|e| e.to_string())?;
     let dangerous = tasks.iter().filter(|t| t.permission.is_dangerous()).count();

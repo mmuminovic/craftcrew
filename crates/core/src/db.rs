@@ -24,6 +24,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (3, include_str!("migrations/003_task_options.sql")),
     (4, include_str!("migrations/004_recipes.sql")),
     (5, include_str!("migrations/005_headless.sql")),
+    (6, include_str!("migrations/006_folders.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]

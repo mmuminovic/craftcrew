@@ -811,6 +811,7 @@ fn agent(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
         both: false,
         headless: w.step.headless,
         input: i.input.as_ref().map(std::path::PathBuf::from),
+        folders: Vec::new(),
     };
     let tasks = crate::runner::submit(w.d, &spec)?;
     let ids: Vec<String> = tasks.into_iter().map(|t| t.id).collect();

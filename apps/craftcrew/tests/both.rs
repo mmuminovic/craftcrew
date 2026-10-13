@@ -167,3 +167,35 @@ fn better_of_two_and_the_pick() {
     let wrong = s.craftcrew(&["recipe", "pick", &id, "c"]);
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("has no step `c` (steps: a, b, judge)"), "{wrong:?}");
 }
+
+#[test]
+fn headless_tasks_get_copies_of_the_material() {
+    let (s, _c, logo) = setup(true);
+    let material = s.tmp.path().join("Concert");
+    std::fs::create_dir_all(material.join("raw")).unwrap();
+    std::fs::write(material.join("brief.txt"), "Sarajevo Jazz").unwrap();
+    std::fs::write(material.join("raw/stage.jpg"), "jpg").unwrap();
+    s.ok(&[
+        "run",
+        "Simplify the logo.",
+        "--apps",
+        "vectorcraft",
+        "--agent",
+        "both",
+        "--input",
+        logo.to_str().unwrap(),
+        "--folder",
+        material.to_str().unwrap(),
+    ]);
+    let all = tasks(&s);
+    assert_eq!(all.len(), 2);
+    for t in &all {
+        // The apps of a headless session see only the task folder: the material is copied in.
+        let copy = task_dir(&s, &t.id).join("material/Concert");
+        assert_eq!(std::fs::read_to_string(copy.join("brief.txt")).unwrap(), "Sarajevo Jazz");
+        assert_eq!(std::fs::read_to_string(copy.join("raw/stage.jpg")).unwrap(), "jpg");
+        let system = std::fs::read_to_string(s.home().join(format!("prompts/{}.system.md", t.id))).unwrap();
+        assert!(system.contains(&format!("### `{}`", copy.display())) && system.contains("- `raw/stage.jpg`"), "{system}");
+    }
+    assert!(material.join("brief.txt").is_file(), "the original stays");
+}

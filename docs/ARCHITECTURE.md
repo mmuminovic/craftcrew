@@ -203,6 +203,18 @@ You → craftcrew (window) / craftcrew (terminal)
     decision (`RecipeVerdict`, `{winner, reasons}`), "Pick A" / "Pick B" are below the graph
     (`recipes.pick`).
 
+## Material folders
+
+A task can be given folders with the material to work from (`craftcrew run --folder DIR`, repeatable;
+"Add folder…" or dropping folders on the window in the desktop app). The daemon checks each one (an
+existing folder; for VectorCraft and PhotoCraft inside their `automation_read_roots`, by default the
+home folder) and stores them with the task (`tasks.folders_json`); a continuation keeps them. The
+agent gets them read-only (Claude `--add-dir`; Codex's sandbox reads everywhere and gets no
+`--add-dir`, which would make them writable) and a listing of their files in its instructions
+(`## Material`, at most 80 files per folder), with the rule to save results in the task folder. The
+apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
+approval. A headless task gets copies in `<task folder>/material/`.
+
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,

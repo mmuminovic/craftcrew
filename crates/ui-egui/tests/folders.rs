@@ -1,0 +1,133 @@
+//! Material folders in the prompt bar with `egui_kittest`: "Add folder…" asks Finder's chooser (a
+//! fake one here), the folders show as chips that can be removed, go to `tasks.enqueue` with the
+//! prompt and are cleared once it is sent; dropped files that are not folders are refused; a task's
+//! folders show in its detail.
+
+// Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use craftcrew_ipc::{Ctx, Handler, Server};
+use craftcrew_proto::ipc::PROTOCOL_VERSION;
+use craftcrew_ui_egui::CraftCrewApp;
+use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
+use craftcrew_ui_egui::state::{Screen, UiState};
+use egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use serde_json::{Value, json};
+
+fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
+    Harness::builder().with_size(egui::vec2(1280.0, 860.0)).build_ui_state(
+        |ui, app: &mut CraftCrewApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    )
+}
+
+fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
+    let started = Instant::now();
+    loop {
+        h.step();
+        if done(h.state()) {
+            h.run_steps(2);
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state.prompt);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[derive(Clone, Default)]
+struct FakeDaemon {
+    enqueued: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Handler for FakeDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" => Ok(json!([])),
+            "apps.list" => Ok(json!([{"app": "photocraft", "state": "not_running", "installed": true, "path": "/Applications/PhotoCraft.app",
+                "version": "0.7.0", "running": false, "pid": null, "control_port": null, "channel": "no_answer"}])),
+            "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "tasks.enqueue" => {
+                self.enqueued.lock().unwrap().push(params);
+                Ok(json!([{"id": "m00001", "kind": "agent", "state": "queued", "apps": ["photocraft"], "agent": "claude",
+                    "permission": "standard", "title": "Retouch", "created_at": 0, "started_at": null, "finished_at": null}]))
+            }
+            "tasks.get" => Ok(json!({"id": "m00001", "kind": "agent", "state": "queued", "apps": ["photocraft"], "agent": "claude",
+                "permission": "standard", "title": "Retouch", "created_at": 0, "started_at": null, "finished_at": null,
+                "batch_id": null, "prompt": "Retouch", "permission_source": null, "session_id": null, "workdir": "/tmp/none",
+                "final_text": null, "error": null, "usage": null, "model": null, "max_turns": null,
+                "folders": ["/Users/ana/Pictures/Concert"]})),
+            "tasks.events" | "approvals.list" => Ok(json!([])),
+            _ => Err("unknown".into()),
+        }
+    }
+}
+
+#[test]
+fn folders_chosen_shown_sent_and_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let (concert, notes) = (dir.path().join("Concert"), dir.path().join("Notes"));
+    std::fs::create_dir_all(&concert).unwrap();
+    std::fs::create_dir_all(&notes).unwrap();
+    // Finder's chooser, as osascript answers: POSIX paths with a trailing slash, one per line.
+    let picker = dir.path().join("pick.sh");
+    std::fs::write(&picker, format!("#!/bin/sh\nprintf '%s/\\n%s/\\n' '{}' '{}'\n", concert.display(), notes.display())).unwrap();
+    std::fs::set_permissions(&picker, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link).with_folder_picker(&picker));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded);
+    h.get_by_label("No material folders (optional)");
+
+    h.get_by_role_and_label(Role::Button, "Add folder…").click();
+    until(&mut h, "picked", |a| a.state.prompt.folders.len() == 2);
+    let (c, n) = (concert.display().to_string(), notes.display().to_string());
+    assert_eq!(h.state().state.prompt.folders, [c.clone(), n.clone()], "without the trailing slash");
+    h.get_by_label("Folder: Concert");
+    h.get_by_label("Folder: Notes");
+    // The same ones again: each once.
+    h.get_by_role_and_label(Role::Button, "Add folder…").click();
+    std::thread::sleep(Duration::from_millis(300));
+    h.run_steps(3);
+    assert_eq!(h.state().state.prompt.folders.len(), 2);
+    // Removed with ×.
+    let removes: Vec<_> = h.query_all_by_role_and_label(Role::Button, "×").collect();
+    assert_eq!(removes.len(), 2);
+    removes.into_iter().max_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x)).unwrap().click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.prompt.folders, std::slice::from_ref(&c));
+    // A file is not material.
+    h.state_mut().state.add_folders([picker.clone()]);
+    h.run_steps(2);
+    h.get_by_label(&format!("{} is not a folder: drop or pick folders with the material.", picker.display()));
+    assert_eq!(h.state().state.prompt.folders, std::slice::from_ref(&c));
+
+    // Sent with the prompt, then cleared.
+    h.state_mut().state.prompt.text = "Retouch every photo".into();
+    h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
+    until(&mut h, "sent", |_| !daemon.enqueued.lock().unwrap().is_empty());
+    assert_eq!(daemon.enqueued.lock().unwrap()[0]["folders"], json!([c]));
+    until(&mut h, "cleared", |a| a.state.prompt.folders.is_empty() && a.state.screen == Screen::Tasks);
+
+    // The task's detail shows its material.
+    until(&mut h, "detail", |a| a.state.detail.as_ref().is_some_and(|d| !d.info.folders.is_empty()));
+    h.get_by_label("MATERIAL (1)");
+    h.get_by_label("/Users/ana/Pictures/Concert");
+    handle.stop();
+}

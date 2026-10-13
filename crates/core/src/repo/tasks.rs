@@ -64,6 +64,8 @@ pub struct Task {
     pub max_turns: Option<u32>,
     /// It works in headless sessions (`<app>-cli mcp`), not in the apps' windows.
     pub headless: bool,
+    /// Folders with the material it works from (absolute).
+    pub folders: Vec<PathBuf>,
 }
 
 /// How a task ended.
@@ -85,7 +87,7 @@ pub struct TaskFilter {
 }
 
 pub(super) const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
-                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless";
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -111,6 +113,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         model: row.get("model")?,
         max_turns: row.get("max_turns")?,
         headless: row.get::<_, i64>("headless")? != 0,
+        folders: json(row, "folders_json")?,
     })
 }
 
@@ -215,6 +218,12 @@ pub fn set_task_options(conn: &Connection, id: &str, model: Option<&str>, max_tu
 /// Make a task work in headless sessions (or not).
 pub fn set_task_headless(conn: &Connection, id: &str, headless: bool) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE tasks SET headless = ?2 WHERE id = ?1")?.execute(params![id, i64::from(headless)])?;
+    found(changed, id)
+}
+
+/// The folders with a task's material.
+pub fn set_task_folders(conn: &Connection, id: &str, folders: &[PathBuf]) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET folders_json = ?2 WHERE id = ?1")?.execute(params![id, to_json(&folders)?])?;
     found(changed, id)
 }
 

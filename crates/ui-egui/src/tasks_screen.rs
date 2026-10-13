@@ -361,6 +361,20 @@ fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumb
         }
     });
     ui.add_space(4.0);
+    if !d.info.folders.is_empty() {
+        section(ui, &format!("Material ({})", d.info.folders.len()));
+        for folder in &d.info.folders {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(folder).font(FontId::monospace(12.0)));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.small_button("Open").on_hover_text("Opens the folder in Finder.").clicked() {
+                        actions.push(Action::OpenFolder(folder.clone()));
+                    }
+                });
+            });
+        }
+        ui.add_space(4.0);
+    }
     section(ui, &format!("Files ({})", d.files.len()));
     if d.files.is_empty() {
         ui.label(RichText::new("The agent has not made any files yet.").size(12.0).color(t.muted));

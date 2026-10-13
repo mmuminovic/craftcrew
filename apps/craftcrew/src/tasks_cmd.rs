@@ -81,6 +81,9 @@ pub fn show(client: &Client, id: &str, json: bool) -> Result<(), String> {
         line("session", session);
     }
     line("folder", &info.workdir);
+    for folder in &info.folders {
+        line("material", folder);
+    }
     let dir = Path::new(&info.workdir);
     let shots: Vec<String> = std::fs::read_dir(dir.join("screenshots"))
         .map(|r| r.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect())

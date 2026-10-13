@@ -205,6 +205,9 @@ pub struct TaskInfo {
     /// The task this one continues (`craftcrew continue`).
     #[serde(default)]
     pub parent: Option<String>,
+    /// Folders with the material it works from.
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 /// One official app on this Mac (`apps.list`).

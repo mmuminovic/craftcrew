@@ -64,6 +64,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 );
             },
         );
+        folders_row(ui, state, actions);
         let mut send = shortcut;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -121,6 +122,43 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         }
     });
     confirm(ui.ctx(), state, actions);
+}
+
+/// The material: the folders chosen, each removable, and "Add folder…" (or drop folders on the
+/// window).
+fn folders_row(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let mut remove = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if ui
+            .small_button("Add folder…")
+            .on_hover_text("Folders with the material to work from: the agent reads them and the apps open files from them; results go to the task folder. You can also drop folders on the window.")
+            .clicked()
+        {
+            actions.push(Action::PickFolders);
+        }
+        if state.prompt.folders.is_empty() {
+            ui.label(RichText::new("No material folders (optional)").size(11.5).color(t.muted));
+        }
+        for (i, folder) in state.prompt.folders.iter().enumerate() {
+            let name = std::path::Path::new(folder).file_name().map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
+            Frame::NONE
+                .stroke(Stroke::new(1.0, t.accent.gamma_multiply(0.6)))
+                .corner_radius(CornerRadius::same(255))
+                .inner_margin(Margin { left: 9, right: 3, top: 1, bottom: 1 })
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.label(RichText::new(format!("Folder: {name}")).size(12.0)).on_hover_text(folder);
+                    if ui.small_button("×").on_hover_text(format!("Remove {folder}")).clicked() {
+                        remove = Some(i);
+                    }
+                });
+        }
+    });
+    if let Some(i) = remove {
+        state.prompt.folders.remove(i);
+    }
 }
 
 /// "Send": a reason not to, the dangerous-mode question, or the request.
