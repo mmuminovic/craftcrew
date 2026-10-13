@@ -128,6 +128,53 @@ pub fn resume(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
     info(d, id)
 }
 
+/// The result a step's task made: `rezultat.*` in its folder (what headless agents are told to
+/// export), else the newest file there (screenshots apart).
+fn result_file(d: &Daemon, step: &RecipeStepInfo) -> Option<std::path::PathBuf> {
+    let mut found: Vec<(std::time::SystemTime, bool, std::path::PathBuf)> = Vec::new();
+    for t in step.tasks.iter().filter_map(|id| d.db.with(|c| get_task(c, id)).ok().flatten()) {
+        let Ok(entries) = std::fs::read_dir(task_dir(&t, d.paths.workspace())) else { continue };
+        for path in entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file()) {
+            let named = path.file_stem().is_some_and(|s| s == "rezultat");
+            let when = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            found.push((when, named, path));
+        }
+    }
+    found.into_iter().max_by_key(|(when, named, _)| (*named, *when)).map(|(_, _, p)| p)
+}
+
+/// `recipes.pick {id, step}`: the result of step `step` of a finished run, opened in its app with
+/// the window (a transfer from the file, so a copy goes into `razmena/`).
+pub fn pick(d: &Daemon, id: &str, step_id: &str) -> Result<orkestar_proto::ipc::TransferStarted, String> {
+    let run = d.db.with(|c| get_run(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))?;
+    if !run.summary.state.is_terminal() {
+        return Err(format!("recept {id} još radi; izbor posle kraja"));
+    }
+    let steps = d.db.with(|c| list_steps(c, id)).map_err(db_err)?;
+    let Some(step) = steps.iter().find(|s| s.id == step_id) else {
+        let known: Vec<&str> = steps.iter().map(|s| s.id.as_str()).collect();
+        return Err(format!("recept {id} nema korak `{step_id}` (koraci: {})", known.join(", ")));
+    };
+    if step.state != RecipeStepState::Done {
+        return Err(format!("korak `{step_id}` nije gotov ({}), nema šta da se otvori", step.state.label_sr()));
+    }
+    let app = *step.apps.first().ok_or_else(|| format!("korak `{step_id}` nema aplikaciju"))?;
+    let file = result_file(d, step).ok_or_else(|| format!("korak `{step_id}` nije ostavio fajl u folderu svog zadatka"))?;
+    log::info!("recept {id}: izabran korak {step_id}: {}", file.display());
+    let request = TransferRequest {
+        from: None,
+        file: Some(file.display().to_string()),
+        to: app,
+        format: String::new(),
+        as_: TransferAs::Open,
+        name: None,
+        with_agent: false,
+        agent: None,
+        permission: None,
+    };
+    crate::transfer::start(d, request)
+}
+
 /// `recipes.cancel`: no new steps; the tasks of running ones are cancelled.
 pub fn cancel(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
     let run = d.db.with(|c| get_run(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))?;
@@ -305,9 +352,11 @@ pub fn run(d: &Daemon, run_id: &str) {
                     };
                     let apps: Vec<CraftApp> = list.iter().flat_map(|i| i.apps.iter().copied()).collect::<BTreeSet<_>>().into_iter().collect();
                     let load = |app: &CraftApp| busy.values().filter(|a| a.contains(app)).count();
-                    if apps.iter().any(|a| load(a) >= per_app) {
+                    // A headless step has its own sessions: it takes up no app's window.
+                    if !step.headless && apps.iter().any(|a| load(a) >= per_app) {
                         continue;
                     }
+                    let holds = if step.headless { Vec::new() } else { apps.clone() };
                     if let Some(mut s) = steps.iter().find(|s| &s.id == id).cloned() {
                         s.state = RecipeStepState::Running;
                         s.apps = apps.clone();
@@ -315,7 +364,7 @@ pub fn run(d: &Daemon, run_id: &str) {
                         write_step(d, run_id, &s);
                     }
                     log::info!("recept {run_id}: korak {id} počinje ({:?})", apps);
-                    busy.insert(id.clone(), apps);
+                    busy.insert(id.clone(), holds);
                     let work = StepWork {
                         d,
                         run_id,
@@ -540,6 +589,9 @@ fn agent(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
         batch_id: Some(w.run_id.to_owned()),
         parent: None,
         step_permission: w.step_permission,
+        both: false,
+        headless: w.step.headless,
+        input: i.input.as_ref().map(std::path::PathBuf::from),
     };
     let tasks = crate::runner::submit(w.d, &spec)?;
     let ids: Vec<String> = tasks.into_iter().map(|t| t.id).collect();

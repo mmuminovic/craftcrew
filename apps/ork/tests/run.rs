@@ -156,7 +156,7 @@ fn errors_before_anything_runs() {
     let s = lab(|_| vec![]);
     let out = s.ork(&["run", "x", "--apps", "vectorcraft", "--agent", "both"]);
     assert!(!out.status.success());
-    assert!(text(&out).contains("„Oba“") && text(&out).contains("Fazi 4"), "{}", text(&out));
+    assert!(text(&out).contains("„Oba“ i headless sesije traže vectorcraft-cli"), "{}", text(&out));
     let out = s.ork(&["run", "x", "--apps", "lightcraft"]);
     assert!(text(&out).contains("LightCraft nije instaliran; instaliraj ga sa `ork install lightcraft`"), "{}", text(&out));
     let out = s.ork(&["run", "x"]);

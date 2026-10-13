@@ -112,6 +112,13 @@ struct EnqueueParams {
     model: Option<String>,
     batch_id: Option<String>,
     parent: Option<String>,
+    /// „Oba“: Claude and Codex, each in headless sessions.
+    #[serde(default)]
+    both: bool,
+    #[serde(default)]
+    headless: bool,
+    /// A file copied into each task's folder.
+    input: Option<std::path::PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -222,6 +229,12 @@ struct DoctorParams {
 #[derive(Deserialize)]
 struct RunId {
     id: String,
+}
+
+#[derive(Deserialize)]
+struct PickParams {
+    id: String,
+    step: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -393,7 +406,8 @@ pub fn builtin() -> Registry {
         to_value(restart(d, app, confirmed, force)?)
     });
     r.add("tasks.enqueue", |d, _, p| {
-        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent } = params("tasks.enqueue", p)?;
+        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent, both, headless, input } =
+            params("tasks.enqueue", p)?;
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let spec = orkestar_core::runner::TaskSpec {
             mode: mode.unwrap_or(config.default_mode),
@@ -406,6 +420,9 @@ pub fn builtin() -> Registry {
             batch_id,
             parent,
             step_permission: None,
+            both,
+            headless,
+            input,
         };
         to_value(crate::runner::submit(d, &spec)?)
     });
@@ -422,6 +439,10 @@ pub fn builtin() -> Registry {
     r.add("recipes.resume", |d, _, p| {
         let RunId { id } = params("recipes.resume", p)?;
         to_value(crate::recipes::resume(d, &id)?)
+    });
+    r.add("recipes.pick", |d, _, p| {
+        let PickParams { id, step } = params("recipes.pick", p)?;
+        to_value(crate::recipes::pick(d, &id, &step)?)
     });
     r.add("recipes.cancel", |d, _, p| {
         let RunId { id } = params("recipes.cancel", p)?;

@@ -373,6 +373,8 @@ pub struct PromptState {
     /// `None`: as the defaults say until the user picks.
     pub mode: Option<RunMode>,
     pub agent: Option<AgentKind>,
+    /// „Oba“: Claude and Codex, each in headless sessions.
+    pub both: bool,
     /// `None`: the default mode, which `[apps.<app>]` may set per app (the daemon resolves it).
     pub permission: Option<PermissionMode>,
     /// Why the prompt was not sent.
@@ -842,6 +844,12 @@ impl UiState {
             return Err("Izaberi bar jednu instaliranu aplikaciju.".into());
         }
         let mut params = json!({"prompt": text, "apps": apps, "mode": self.prompt_mode(), "agent": self.prompt_agent()});
+        if self.prompt.both {
+            if let Some(why) = crate::prompt_bar::both_unavailable(self) {
+                return Err(why);
+            }
+            params["both"] = json!(true);
+        }
         // Picked by the user: for every task; otherwise the daemon applies the defaults per app.
         if let Some(permission) = self.prompt.permission {
             params["permission"] = json!(permission);

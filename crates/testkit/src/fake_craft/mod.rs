@@ -5,6 +5,7 @@
 //! ```text
 //! fake-craft --app <ime> [--control <port>] [--control-token-file <putanja>] [--version <v>] [FAJL…]
 //! fake-craft mcp --connect <port|host:port> [--app <ime>] [--control-token-file <putanja>]
+//! fake-craft mcp [--headless] [--automation-read-root <dir>] [--automation-write-root <dir>]
 //! ```
 //!
 //! - Started as `<App>.app/Contents/MacOS/<App>` (a symlink made by `make_fake_app_bundle`), it
@@ -157,9 +158,29 @@ const SWITCHES: &[&str] = &["--no-demo", "--empty", "--no-recover", "--memory", 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Command {
-    Serve { app: CraftApp, port: Option<u16>, token_file: Option<PathBuf>, version: String, args: Vec<String> },
-    PrintVersion { app: CraftApp, version: String },
-    Mcp { app: CraftApp, connect: String, token_file: Option<PathBuf> },
+    Serve {
+        app: CraftApp,
+        port: Option<u16>,
+        token_file: Option<PathBuf>,
+        version: String,
+        args: Vec<String>,
+    },
+    PrintVersion {
+        app: CraftApp,
+        version: String,
+    },
+    Mcp {
+        app: CraftApp,
+        connect: String,
+        token_file: Option<PathBuf>,
+    },
+    /// `mcp` without `--connect`/`--bridge` (or with `--headless`): a session of its own, no
+    /// window, like the official CLIs' headless mode.
+    Headless {
+        app: CraftApp,
+        read_root: Option<PathBuf>,
+        write_root: Option<PathBuf>,
+    },
 }
 
 /// The app a bundle executable is named after (`…/VectorCraft.app/Contents/MacOS/VectorCraft`).
@@ -240,6 +261,7 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
     let mut app = cli_app.unwrap_or(CraftApp::VectorCraft);
     let mut connect = None;
     let mut token_file = None;
+    let (mut headless, mut read_root, mut write_root) = (false, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} traži vrednost"));
@@ -247,8 +269,17 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
             "--app" => app = value("--app")?.parse::<CraftApp>().map_err(|e| e.to_string())?,
             "--connect" | "--bridge" => connect = Some(value(arg)?),
             "--control-token-file" => token_file = Some(PathBuf::from(value("--control-token-file")?)),
+            "--headless" => headless = true,
+            "--automation-read-root" => read_root = Some(PathBuf::from(value(arg)?)),
+            "--automation-write-root" => write_root = Some(PathBuf::from(value(arg)?)),
             other => return Err(format!("nepoznata opcija za mcp: {other}")),
         }
+    }
+    if headless || connect.is_none() {
+        if connect.is_some() {
+            return Err("--headless i --connect/--bridge ne idu zajedno".into());
+        }
+        return Ok(Command::Headless { app, read_root, write_root });
     }
     let connect = connect.ok_or("mcp traži --connect <port|host:port> ili --bridge <host:port>")?;
     let connect = if connect.parse::<u16>().is_ok() { format!("127.0.0.1:{connect}") } else { connect };
@@ -272,6 +303,7 @@ pub fn main() -> ExitCode {
             Ok(())
         }
         Command::Mcp { app, connect, token_file } => mcp::run(app, &connect, token_file.as_deref()),
+        Command::Headless { app, read_root, write_root } => mcp::run_headless(app, read_root, write_root),
         Command::Serve { app, port, token_file, version, args } => {
             let profile = Profile::of(app);
             let token = match (&token_file, profile.token_by_default) {
@@ -364,7 +396,12 @@ mod tests {
         assert!(parse(&args("--app gimp"), None, &no_env).unwrap_err().contains("dozvoljene vrednosti: vectorcraft"));
         assert!(parse(&args("--app filmcraft --control abc"), None, &no_env).unwrap_err().contains("--control traži port"));
         assert!(parse(&args("--app filmcraft --bogus"), None, &no_env).unwrap_err().contains("nepoznata opcija --bogus"));
-        assert!(parse(&args("mcp"), None, &no_env).unwrap_err().contains("--connect"));
+        assert!(parse(&args("mcp --headless --connect 1"), None, &no_env).unwrap_err().contains("ne idu zajedno"));
+        assert_eq!(
+            parse(&args("mcp --headless --automation-read-root /r --automation-write-root /w"), None, &no_env).unwrap(),
+            Command::Headless { app: CraftApp::VectorCraft, read_root: Some("/r".into()), write_root: Some("/w".into()) }
+        );
+        assert_eq!(parse(&args("mcp"), None, &no_env).unwrap(), Command::Headless { app: CraftApp::VectorCraft, read_root: None, write_root: None });
     }
 
     #[test]

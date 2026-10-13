@@ -125,6 +125,8 @@ pub struct Daemon {
     runner: runner::Runner,
     /// One official MCP server (`<app>-cli mcp`) per app, shared by its tasks.
     official: Mutex<official::Servers>,
+    /// Headless sessions of the official CLIs, per (task, app) (`official::headless_*`).
+    headless: Mutex<official::Headless>,
     methods: Vec<String>,
 }
 
@@ -205,6 +207,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         clients: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),
+        headless: Mutex::new(HashMap::new()),
         runner: runner::Runner::default(),
         methods: registry.names(),
     };

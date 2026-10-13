@@ -129,6 +129,9 @@ fn to_agent(
         batch_id: origin.batch_id.clone(),
         parent,
         step_permission: origin.step_permission,
+        both: false,
+        headless: false,
+        input: None,
     };
     crate::runner::submit(d, &spec)?.into_iter().next().ok_or_else(|| "agent zadatak nije napravljen".to_owned())
 }

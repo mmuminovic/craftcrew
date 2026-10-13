@@ -59,6 +59,12 @@ pub trait HubBackend {
     fn official_tools(&mut self, app: CraftApp) -> Official;
     /// A call to one of them (already allowed by the policy).
     fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String>;
+    /// The task works in headless sessions of the official CLIs, not in the apps' windows: no app
+    /// is started or restarted for it, and `call`, `screenshot` and the official tools go to its
+    /// sessions.
+    fn headless(&self) -> bool {
+        false
+    }
 }
 
 /// One approval to ask for.
@@ -251,7 +257,11 @@ impl Hub {
 
     fn run(&self, backend: &mut dyn HubBackend, name: &str, args: &Value, shot: &mut Option<(CraftApp, String)>) -> Result<ToolResult, String> {
         let call = self.parse(name, args)?;
-        if let Some(app) = call.app() {
+        if backend.headless() {
+            if matches!(call, HubCall::Transfer(_)) {
+                return Err("This task works in headless sessions, without the apps' windows: `transfer` moves documents between windows. Export and open files in the task folder instead.".into());
+            }
+        } else if let Some(app) = call.app() {
             self.ready(backend, app)?;
         }
         match call {

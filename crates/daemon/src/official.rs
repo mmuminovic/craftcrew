@@ -157,6 +157,76 @@ fn strip(mut tool: Value) -> Value {
     tool
 }
 
+/// Headless sessions: one official server per (task, app), without the app's window.
+pub type Headless = std::collections::HashMap<(String, CraftApp), Arc<Mutex<OfficialServer>>>;
+
+/// `<app>-cli mcp` arguments for a headless session held to `root` (`docs/APLIKACIJE.md` ›
+/// `<app>-cli mcp`): VectorCraft needs `--headless` (without it, it looks for the app on 7979);
+/// VectorCraft, PhotoCraft and EffectCraft take automation roots; the others are headless by
+/// default and have no roots.
+pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
+    let root = root.display().to_string();
+    let roots = || ["--automation-read-root".to_owned(), root.clone(), "--automation-write-root".to_owned(), root.clone()];
+    let mut args = vec!["mcp".to_owned()];
+    match app {
+        CraftApp::VectorCraft => {
+            args.push("--headless".to_owned());
+            args.extend(roots());
+        }
+        CraftApp::PhotoCraft | CraftApp::EffectCraft => args.extend(roots()),
+        CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft => {}
+    }
+    args
+}
+
+/// Can `app` have headless sessions here: its `<app>-cli` from the app's release? `Err`: why
+/// not, for people.
+pub fn headless_ready(d: &Daemon, app: CraftApp) -> Result<(), String> {
+    cli(d, app).map(drop).map_err(|why| match why {
+        Official::NoCli => format!("„Oba“ i headless sesije traže {app}-cli: `ork install-cli {app}`"),
+        other => format!("headless sesija za {}: {}", app.display_name(), other.describe(app)),
+    })
+}
+
+/// The headless session of `task_id` in `app`, held to `root` (the task folder); started on
+/// first use.
+fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::Path) -> Result<Arc<Mutex<OfficialServer>>, String> {
+    let (cli, _, _) = cli(d, app).map_err(|why| why.describe(app))?;
+    let mut sessions = d.headless.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(s) = sessions.get(&(task_id.to_owned(), app)) {
+        return Ok(Arc::clone(s));
+    }
+    let spec = ServerSpec { command: cli, args: headless_args(app, root), envs: Vec::new(), timeout: CALL_TIMEOUT };
+    log::info!("zadatak {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
+    let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
+    sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));
+    Ok(fresh)
+}
+
+/// The tools of a task's headless session.
+pub fn headless_tools(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::Path) -> Result<Vec<Value>, String> {
+    let server = headless_server(d, task_id, app, root)?;
+    let mut server = server.lock().unwrap_or_else(PoisonError::into_inner);
+    server.process.list_tools().map_err(|e| e.to_string())
+}
+
+/// One call in a task's headless session.
+pub fn headless_call(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::Path, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+    let server = headless_server(d, task_id, app, root)?;
+    let mut server = server.lock().unwrap_or_else(PoisonError::into_inner);
+    server.process.call_tool(tool, arguments.clone()).map_err(|e| format!("{app}-cli (headless): {e}"))
+}
+
+/// The task ended: its headless sessions go (their processes end with them).
+pub fn end_headless(d: &Daemon, task_id: &str) {
+    let mut sessions = d.headless.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = sessions.len();
+    sessions.retain(|(task, _), _| task != task_id);
+    if sessions.len() != before {
+        log::info!("zadatak {task_id}: headless sesije zatvorene");
+    }
+}
+
 /// One call to `app`'s official server.
 pub fn call(d: &Daemon, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
     let (cli, _, _) = cli(d, app).map_err(|why| why.describe(app))?;
@@ -178,6 +248,15 @@ mod tests {
         assert_eq!(args(CraftApp::PhotoCraft, Some("/t/photocraft.token")), "mcp --bridge 127.0.0.1:7000 --control-token-file /t/photocraft.token");
         assert_eq!(args(CraftApp::EffectCraft, None), "mcp --bridge 127.0.0.1:7000");
         assert_eq!(args(CraftApp::FilmCraft, None), "mcp --bridge 127.0.0.1:7000");
+    }
+
+    #[test]
+    fn headless_arguments_per_app() {
+        let args = |app| headless_args(app, std::path::Path::new("/w/zadaci/t")).join(" ");
+        assert_eq!(args(CraftApp::VectorCraft), "mcp --headless --automation-read-root /w/zadaci/t --automation-write-root /w/zadaci/t");
+        assert_eq!(args(CraftApp::PhotoCraft), "mcp --automation-read-root /w/zadaci/t --automation-write-root /w/zadaci/t");
+        assert_eq!(args(CraftApp::EffectCraft), "mcp --automation-read-root /w/zadaci/t --automation-write-root /w/zadaci/t");
+        assert_eq!((args(CraftApp::LightCraft), args(CraftApp::DesignCraft), args(CraftApp::FilmCraft)), ("mcp".into(), "mcp".into(), "mcp".into()));
     }
 
     #[test]

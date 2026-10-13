@@ -14,8 +14,18 @@ use crate::shell::Action;
 use crate::state::{Screen, UiState};
 use crate::theme::TOKENS;
 
-/// What „Oba“ waits for.
-pub const BOTH_LATER: &str = "„Oba“ (Claude i Codex na istom zadatku, pa poređenje) dolazi u Fazi 4, sa headless sesijama zvaničnih CLI-jeva.";
+/// Why „Oba“ cannot be chosen now: the chosen apps without their `<app>-cli`.
+pub fn both_unavailable(state: &UiState) -> Option<String> {
+    let chosen: Vec<&AppStatus> = state.apps.iter().filter(|a| a.installed && state.prompt.apps.contains(&a.app)).collect();
+    if chosen.is_empty() {
+        return Some("„Oba“: prvo izaberi aplikaciju.".into());
+    }
+    let missing: Vec<&str> = chosen.iter().filter(|a| a.cli_version.is_none()).map(|a| a.app.as_str()).collect();
+    (!missing.is_empty()).then(|| {
+        let install: Vec<String> = missing.iter().map(|a| format!("`ork install-cli {a}`")).collect();
+        format!("„Oba“ traži zvanični CLI ({}): {}.", missing.iter().map(|a| format!("{a}-cli")).collect::<Vec<_>>().join(", "), install.join(", "))
+    })
+}
 
 /// Under the controls while dangerous mode is chosen.
 pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude dobija --dangerously-skip-permissions, Codex \
@@ -64,9 +74,19 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 state.prompt.mode = Some(m);
             }
             let agent = state.prompt_agent();
-            let agents = [(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None), (None, "Oba", Some(BOTH_LATER))];
-            if let Some(Some(a)) = segmented(ui, &agents, Some(agent)) {
-                state.prompt.agent = Some(a);
+            let why_not = both_unavailable(state);
+            let agents = [(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None), (None, "Oba", why_not.as_deref())];
+            let shown = if state.prompt.both && why_not.is_none() { None } else { Some(agent) };
+            match segmented(ui, &agents, shown) {
+                Some(Some(a)) => {
+                    state.prompt.agent = Some(a);
+                    state.prompt.both = false;
+                }
+                Some(None) => {
+                    state.prompt.both = true;
+                    state.prompt.error = None;
+                }
+                None => {}
             }
             let mut permission = state.prompt_permission();
             if permission_select(ui, "prompt", &mut permission).changed() {

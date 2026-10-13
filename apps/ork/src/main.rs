@@ -1,7 +1,7 @@
 //! `ork`: Orkestar from the terminal.
 //!
 //! ```text
-//! ork run "<prompt>" [--apps a,b | --all] [--mode per_app|single] [--agent claude|codex] [--permissions … | --read-only | --dangerously-skip-permissions] [--max-turns n] [--model m] [--detach] [-f prompt.md]
+//! ork run "<prompt>" [--apps a,b | --all] [--mode per_app|single] [--agent claude|codex|both] [--input <fajl>] [--permissions … | --read-only | --dangerously-skip-permissions] [--max-turns n] [--model m] [--detach] [-f prompt.md]
 //! ork tasks [--state <STANJE>] [--app <APLIKACIJA>] [--limit <N>] [--json]
 //! ork show <ID> [--json]
 //! ork attach <ID|SERIJA>
@@ -15,6 +15,7 @@
 //! ork recipe run <IME|FAJL> [--var <K=V>]… [IZBOR REŽIMA] [--dry-run] [--detach]
 //! ork recipe runs [--limit <N>] [--json]
 //! ork recipe resume <ID> [--detach]
+//! ork recipe pick <ID> <KORAK>
 //! ork daemon [--foreground | --stop | --status]
 //! ork apps [--json]
 //! ork apps status <APP> [--json]
@@ -124,7 +125,7 @@ enum Command {
     /// Pokreni agenta: jedan prompt u jednu ili više aplikacija
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "ork run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex] [IZBOR REŽIMA] [--max-turns <N>] [--model <M>] [--detach] [-f <FAJL>]",
+        override_usage = "ork run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|both] [--input <FAJL>] [IZBOR REŽIMA] [--max-turns <N>] [--model <M>] [--detach] [-f <FAJL>]",
         disable_help_flag = true,
         next_help_heading = "Opcije",
         after_help = RUN_HELP
@@ -145,9 +146,12 @@ enum Command {
         /// per_app (agent po aplikaciji, istovremeno) ili single (jedan agent za sve)
         #[arg(long, value_name = "NAČIN")]
         mode: Option<String>,
-        /// claude ili codex (podrazumevano default_agent)
+        /// claude, codex ili both (oba, svaki u headless sesiji; podrazumevano default_agent)
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
+        /// Fajl čiju kopiju dobija svaki zadatak, u svom folderu (uz --agent both: svaki agent svoju)
+        #[arg(long, value_name = "FAJL")]
+        input: Option<std::path::PathBuf>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// Najviše koraka agenta
@@ -854,6 +858,26 @@ enum RecipeCommand {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// Izaberi rezultat jednog koraka (npr. posle „bolji od dva“) i otvori ga u aplikaciji
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork recipe pick <ID> <KORAK>",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Rezultat izabranog koraka (`rezultat.*` u folderu njegovog zadatka) otvara se kao novi dokument u\n\
+                      aplikaciji sa prozorom. Primer: ork recipe pick k3x9p2 b"
+    )]
+    Pick {
+        /// ID pokretanja (`ork recipe runs`)
+        #[arg(value_name = "ID", help_heading = "Argumenti")]
+        id: String,
+        /// Korak čiji rezultat biraš (u receptu bolji-od-dva: a ili b)
+        #[arg(value_name = "KORAK", help_heading = "Argumenti")]
+        step: String,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Ponovo pokreni neuspele i neizvršene korake jednog pokretanja
     #[command(help_template = HELP_TEMPLATE, override_usage = "ork recipe resume <ID> [--detach]", disable_help_flag = true, next_help_heading = "Opcije")]
     Resume {
@@ -936,8 +960,8 @@ enum ConfigCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Some(Command::Run { prompt, file, apps, all, mode, agent, permission, max_turns, model, detach, .. }) => {
-            cmd_run(prompt, file, apps, all, mode, agent, &permission, max_turns, model, detach)
+        Some(Command::Run { prompt, file, apps, all, mode, agent, input, permission, max_turns, model, detach, .. }) => {
+            cmd_run(prompt, file, apps, all, mode, agent, input, &permission, max_turns, model, detach)
         }
         Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
             cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
@@ -1616,7 +1640,10 @@ fn cmd_tasks(state: Option<String>, app: Option<String>, limit: u32, json: bool)
 
 const RUN_HELP: &str = "Primeri:\n  ork run \"Nacrtaj logo i izvezi PNG\" --apps vectorcraft\n  \
                         ork run \"Pripremi kampanju\" --apps vectorcraft,photocraft --mode per_app\n  \
-                        ork run -f zadatak.md --all --mode single --agent codex\n\n\
+                        ork run -f zadatak.md --all --mode single --agent codex\n  \
+                        ork run \"Pojednostavi logo\" --apps vectorcraft --agent both --input logo.svg\n\n\
+                        --agent both: Claude i Codex rade isti zadatak istovremeno, svaki u headless sesiji zvaničnog\n\
+                        <app>-cli (bez prozora), nad svojom kopijom ulaznog fajla. Traži instaliran <app>-cli.\n\
                         Izlaz je uživo; pitanja za odobrenje se postavljaju u terminalu (d/n/u). Ctrl+C otkazuje seriju.\n\
                         Rezultati, snimci i sažetak su u ~/Orkestar/zadaci/<id>/.";
 
@@ -1628,20 +1655,26 @@ fn cmd_run(
     all: bool,
     mode: Option<String>,
     agent: Option<String>,
+    input: Option<std::path::PathBuf>,
     permission: &permission_args::PermissionArgs,
     max_turns: Option<u32>,
     model: Option<String>,
     detach: bool,
 ) -> Result<(), String> {
-    let agent = match agent {
-        Some(a) => run::parse_agent(&a)?,
+    let (agent, both) = match agent.as_deref().map(run::parse_agent).transpose()? {
+        Some(run::AgentChoice::One(a)) => (Some(a), false),
+        Some(run::AgentChoice::Both) => (None, true),
+        None => (None, false),
+    };
+    let input = match input {
+        Some(p) => Some(std::fs::canonicalize(&p).map_err(|e| format!("--input {}: {e}", p.display()))?),
         None => None,
     };
     let mode =
         mode.map(|m| m.trim().to_ascii_lowercase().replace('-', "_").parse::<orkestar_proto::RunMode>().map_err(|e| e.to_string())).transpose()?;
     let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
     let prompt = run::read_prompt(prompt, file.as_deref())?;
-    let req = run::RunRequest { prompt, apps, all, mode, agent, permission: permission.explicit(), max_turns, model, detach };
+    let req = run::RunRequest { prompt, apps, all, mode, agent, both, input, permission: permission.explicit(), max_turns, model, detach };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
 }
 
@@ -1661,6 +1694,7 @@ fn cmd_recipe(action: RecipeCommand) -> Result<(), String> {
             recipe_cmd::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &args)
         }
         RecipeCommand::Runs { limit, json, .. } => recipe_cmd::runs(&daemon()?, limit, json),
+        RecipeCommand::Pick { id, step, .. } => recipe_cmd::pick(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &id, &step),
         RecipeCommand::Resume { id, detach, .. } => recipe_cmd::resume(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &id, detach),
     }
 }
@@ -1678,8 +1712,9 @@ fn cmd_transfer(
     detach: bool,
 ) -> Result<(), String> {
     let as_ = as_.trim().to_ascii_lowercase().parse::<orkestar_proto::TransferAs>().map_err(|e| e.to_string())?;
-    let agent = match agent {
-        Some(a) => run::parse_agent(&a)?,
+    let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
+        Some(run::AgentChoice::One(a)) => Some(a),
+        Some(run::AgentChoice::Both) => return Err("prenos radi jedan agent: --agent claude ili --agent codex".into()),
         None => None,
     };
     let args = transfer_cmd::TransferArgs {

@@ -62,6 +62,8 @@ pub struct Task {
     pub model: Option<String>,
     /// Most turns; `None`: the config's `max_turns`.
     pub max_turns: Option<u32>,
+    /// It works in headless sessions (`<app>-cli mcp`), not in the apps' windows.
+    pub headless: bool,
 }
 
 /// How a task ended.
@@ -83,7 +85,7 @@ pub struct TaskFilter {
 }
 
 pub(super) const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
-                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns";
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -108,6 +110,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         usage: json_opt(row, "usage_json")?,
         model: row.get("model")?,
         max_turns: row.get("max_turns")?,
+        headless: row.get::<_, i64>("headless")? != 0,
     })
 }
 
@@ -206,6 +209,12 @@ pub fn set_task_state(conn: &Connection, id: &str, state: TaskState) -> Result<(
 /// The model and the most turns an agent task asked for.
 pub fn set_task_options(conn: &Connection, id: &str, model: Option<&str>, max_turns: Option<u32>) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE tasks SET model = ?2, max_turns = ?3 WHERE id = ?1")?.execute(params![id, model, max_turns])?;
+    found(changed, id)
+}
+
+/// Make a task work in headless sessions (or not).
+pub fn set_task_headless(conn: &Connection, id: &str, headless: bool) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET headless = ?2 WHERE id = ?1")?.execute(params![id, i64::from(headless)])?;
     found(changed, id)
 }
 

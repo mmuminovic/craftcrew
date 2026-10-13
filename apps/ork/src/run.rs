@@ -33,19 +33,28 @@ pub struct RunRequest {
     pub all: bool,
     pub mode: Option<RunMode>,
     pub agent: Option<AgentKind>,
+    /// „Oba“: Claude and Codex, each in headless sessions of the apps' official CLIs.
+    pub both: bool,
+    /// A file every task gets a copy of, in its folder.
+    pub input: Option<PathBuf>,
     pub permission: Option<PermissionMode>,
     pub max_turns: Option<u32>,
     pub model: Option<String>,
     pub detach: bool,
 }
 
+/// `--agent`: one agent, or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentChoice {
+    One(AgentKind),
+    Both,
+}
+
 /// `--agent claude|codex|both`.
-pub fn parse_agent(text: &str) -> Result<Option<AgentKind>, String> {
+pub fn parse_agent(text: &str) -> Result<AgentChoice, String> {
     match text.trim().to_ascii_lowercase().as_str() {
-        "both" | "oba" => Err("„Oba“ (Claude i Codex na istom zadatku, pa poređenje) dolazi u Fazi 4, sa headless sesijama zvaničnih CLI-jeva. \
-                           Za sada izaberi --agent claude ili --agent codex."
-            .into()),
-        other => other.parse::<AgentKind>().map(Some).map_err(|e| e.to_string()),
+        "both" | "oba" => Ok(AgentChoice::Both),
+        other => other.parse::<AgentKind>().map(AgentChoice::One).map_err(|e| format!("{e}, ili both")),
     }
 }
 
@@ -129,7 +138,7 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
     let batch = format!("r{:x}", now_ms());
     let spec = json!({
         "mode": req.mode, "apps": apps, "agent": req.agent, "prompt": req.prompt, "permission": req.permission,
-        "max_turns": req.max_turns, "model": req.model, "batch_id": batch,
+        "max_turns": req.max_turns, "model": req.model, "batch_id": batch, "both": req.both, "input": req.input,
     });
     let tasks: Vec<TaskSummary> = client.call("tasks.enqueue", &spec).map_err(|e| e.to_string())?;
     let dangerous = tasks.iter().filter(|t| t.permission.is_dangerous()).count();
@@ -340,9 +349,9 @@ mod tests {
 
     #[test]
     fn agents() {
-        assert_eq!(parse_agent("claude"), Ok(Some(AgentKind::Claude)));
-        assert_eq!(parse_agent("Codex"), Ok(Some(AgentKind::Codex)));
-        assert!(parse_agent("both").unwrap_err().contains("Fazi 4"));
+        assert_eq!(parse_agent("claude"), Ok(AgentChoice::One(AgentKind::Claude)));
+        assert_eq!(parse_agent("Codex"), Ok(AgentChoice::One(AgentKind::Codex)));
+        assert_eq!((parse_agent("both"), parse_agent("Oba")), (Ok(AgentChoice::Both), Ok(AgentChoice::Both)));
         assert!(parse_agent("gpt").is_err());
     }
 

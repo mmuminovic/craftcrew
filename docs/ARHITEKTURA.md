@@ -112,8 +112,17 @@ Ti → orkestar (prozor) / ork (terminal)
   kombinuje.
 - **Recept:** sačuvan niz koraka (agent, komanda aplikacije, prenos) kroz više aplikacija.
 - U jednoj aplikaciji sa prozorom radi jedan zadatak u isto vreme (`concurrency.per_app = 1`),
-  jer dele isti prozor i dokument. Paralelno poređenje dva agenta („Oba“) koristi
-  headless sesije zvaničnog CLI-ja (bez prozora) i dolazi u Fazi 4.
+  jer dele isti prozor i dokument.
+- **„Oba“** (`ork run --agent both [--input <fajl>]`, „Oba“ u prompt baru, recept
+  `bolji-od-dva`): Claude i Codex rade isti zadatak istovremeno, svaki u svojoj **headless sesiji**
+  zvaničnog `<app>-cli mcp` (VectorCraft `--headless`; VectorCraft, PhotoCraft i EffectCraft sa
+  korenima za automatizaciju na folder zadatka), bez prozora i odvojeno od korisnikovih
+  otvorenih dokumenata, nad svojom kopijom ulaznog fajla u folderu zadatka. Hub za takav zadatak
+  šalje `app_execute`, `app_inspect`, `app_screenshot` i zvanične alate u sesiju; radnje
+  prozora (`ui.*`, prenos) ne postoje. Headless zadaci ne zauzimaju aplikaciju u
+  `concurrency.per_app`. Traži instaliran `<app>-cli` iz izdanja aplikacije; bez njega je „Oba“
+  onemogućeno uz objašnjenje. `ork recipe pick <id> <korak>` otvara rezultat izabranog koraka
+  (`rezultat.*` iz njegovog foldera) kao nov dokument u aplikaciji sa prozorom.
 
 ## Prenos između aplikacija
 

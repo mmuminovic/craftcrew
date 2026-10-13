@@ -5,7 +5,8 @@
 //! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
 //!   `success.jsonl`), waiting `FAKE_DELAY_MS` before each line.
 //! - With `FAKE_MCP_CALLS` (a JSON list of `{"tool", "arguments", "server"?}`; an argument
-//!   `"$APP"` is the task's first app, asked with `apps_list`): starts the MCP
+//!   `$APP` is the task's first app, asked with `apps_list`, `$TASK_DIR` its folder, asked with
+//!   `workspace_info`): starts the MCP
 //!   server from its own configuration (`--mcp-config <file|json>` for Claude, `-c
 //!   mcp_servers.<name>.command=…`, `.args=…`, `.env=…` for Codex), sends `initialize`, then
 //!   `tools/call` for each, and prints the events the real CLI would (Claude `tool_use` /
@@ -98,20 +99,20 @@ pub struct CallOutcome {
     pub is_error: bool,
 }
 
-fn has_app_placeholder(v: &Value) -> bool {
+fn has_placeholder(v: &Value, word: &str) -> bool {
     match v {
-        Value::String(s) => s == "$APP",
-        Value::Array(a) => a.iter().any(has_app_placeholder),
-        Value::Object(m) => m.values().any(has_app_placeholder),
+        Value::String(s) => s.contains(word),
+        Value::Array(a) => a.iter().any(|x| has_placeholder(x, word)),
+        Value::Object(m) => m.values().any(|x| has_placeholder(x, word)),
         _ => false,
     }
 }
 
-fn replace_app(v: &mut Value, app: &str) {
+fn replace_placeholder(v: &mut Value, word: &str, value: &str) {
     match v {
-        Value::String(s) if s == "$APP" => *s = app.to_owned(),
-        Value::Array(a) => a.iter_mut().for_each(|x| replace_app(x, app)),
-        Value::Object(m) => m.values_mut().for_each(|x| replace_app(x, app)),
+        Value::String(s) if s.contains(word) => *s = s.replace(word, value),
+        Value::Array(a) => a.iter_mut().for_each(|x| replace_placeholder(x, word, value)),
+        Value::Object(m) => m.values_mut().for_each(|x| replace_placeholder(x, word, value)),
         _ => {}
     }
 }
@@ -370,21 +371,26 @@ pub fn call_server(server: &McpServer, calls: &[&McpCall]) -> Result<Vec<CallOut
         return Err(e);
     }
     let mut outcomes = Vec::new();
-    // `"$APP"` in arguments: the task's first app (from `apps_list`), so one list of calls fits
-    // the agents of every app (a recipe's `foreach`).
-    let mut task_app: Option<String> = None;
+    // `$APP` in arguments: the task's first app (from `apps_list`), `$TASK_DIR` its folder (from
+    // `workspace_info`), so one list of calls fits the agent of every task.
+    let mut known: BTreeMap<&str, String> = BTreeMap::new();
     for call in calls {
         let mut arguments = call.arguments.clone();
-        if has_app_placeholder(&arguments) {
-            if task_app.is_none() {
-                task_app = session
-                    .request("tools/call", json!({"name": "apps_list", "arguments": {}}))
+        for (word, tool, pick) in [("$APP", "apps_list", "/apps/0/app"), ("$TASK_DIR", "workspace_info", "/task_folder")] {
+            if !has_placeholder(&arguments, word) {
+                continue;
+            }
+            if !known.contains_key(word) {
+                let value = session
+                    .request("tools/call", json!({"name": tool, "arguments": {}}))
                     .ok()
                     .and_then(|r| r["result"]["content"][0]["text"].as_str().map(str::to_owned))
                     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                    .and_then(|v| v["apps"][0]["app"].as_str().map(str::to_owned));
+                    .and_then(|v| v.pointer(pick).and_then(Value::as_str).map(str::to_owned))
+                    .unwrap_or_default();
+                known.insert(word, value);
             }
-            replace_app(&mut arguments, task_app.as_deref().unwrap_or_default());
+            replace_placeholder(&mut arguments, word, known.get(word).map_or("", String::as_str));
         }
         let reply = match session.request("tools/call", json!({"name": call.tool, "arguments": arguments})) {
             Ok(reply) => reply,

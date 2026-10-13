@@ -1,0 +1,79 @@
+#:schema ./schema.json
+# Bolji od dva: isti zadatak rade Claude (a) i Codex (b) istovremeno, svaki u svojoj headless
+# sesiji zvaničnog <app>-cli (bez prozora, odvojeno od tvojih otvorenih dokumenata), nad svojom
+# kopijom ulaznog fajla. Sudija (agent, samo čitanje) poredi njihove izvoze i snimke i vraća
+# {winner, reasons}. Ti biraš, a izabrani rezultat se otvara u aplikaciji sa prozorom:
+#
+#   ork recipe run bolji-od-dva --var ulaz=/Users/ime/Orkestar/razmena/logo.svg \
+#       --var zadatak="Pojednostavi logo za mali ekran"
+#   ork recipe pick <id> a      (ili b)
+#
+# Traži instaliran <app>-cli iz istog izdanja kao aplikacija (`ork install-cli <app>`).
+
+name = "Bolji od dva"
+description = "Claude i Codex rade isti zadatak, svaki u svojoj headless sesiji; sudija bira bolji, a ti otvaraš izabrani rezultat."
+
+[vars.zadatak]
+description = "Šta treba uraditi"
+
+[vars.ulaz]
+description = "Fajl nad kojim rade (apsolutna putanja; svako dobija svoju kopiju)"
+
+[vars.app]
+description = "Aplikacija u kojoj rade"
+default = "vectorcraft"
+
+[vars.format]
+description = "Format rezultata"
+default = "svg"
+
+[[steps]]
+id = "a"
+kind = "agent"
+agent = "claude"
+apps = ["{{vars.app}}"]
+headless = true
+input = "{{vars.ulaz}}"
+prompt = """
+{{vars.zadatak}}
+
+Otvori kopiju ulaznog fajla iz foldera zadatka, uradi zadatak, izvezi rezultat u folder zadatka \
+kao `rezultat.{{vars.format}}` i napravi snimak (app_screenshot). Na kraju u dve-tri rečenice \
+napiši šta si uradio."""
+
+[[steps]]
+id = "b"
+kind = "agent"
+agent = "codex"
+apps = ["{{vars.app}}"]
+headless = true
+input = "{{vars.ulaz}}"
+prompt = """
+{{vars.zadatak}}
+
+Otvori kopiju ulaznog fajla iz foldera zadatka, uradi zadatak, izvezi rezultat u folder zadatka \
+kao `rezultat.{{vars.format}}` i napravi snimak (app_screenshot). Na kraju u dve-tri rečenice \
+napiši šta si uradio."""
+
+[[steps]]
+id = "sudija"
+kind = "agent"
+agent = "claude"
+apps = ["{{vars.app}}"]
+headless = true
+permission = "read"
+needs = ["a", "b"]
+prompt = """
+Uporedi dva rešenja istog zadatka: „{{vars.zadatak}}“.
+
+Rešenje a (Claude) — fajlovi:
+{{steps.a.files}}
+Rekao je: {{steps.a.output}}
+
+Rešenje b (Codex) — fajlovi:
+{{steps.b.files}}
+Rekao je: {{steps.b.output}}
+
+Pogledaj izvoze (`rezultat.*`) i snimke (`snimci/*.png`) oba rešenja i proceni koje bolje radi \
+zadatak. Ništa ne menjaj. Odgovori samo JSON-om, bez drugog teksta:
+{"winner": "a" ili "b", "reasons": ["…", "…"]}"""

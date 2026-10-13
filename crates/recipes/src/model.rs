@@ -72,7 +72,7 @@ impl StepKind {
     /// The step's own fields; any other kind's field is an error.
     pub const fn fields(self) -> &'static [&'static str] {
         match self {
-            Self::Agent => &["apps", "mode", "agent", "prompt"],
+            Self::Agent => &["apps", "mode", "agent", "prompt", "headless", "input"],
             Self::App => &["app", "command", "params"],
             Self::Transfer => &["from", "to", "format", "as"],
             Self::Summary => &[],
@@ -152,6 +152,14 @@ pub struct Step {
     /// [agent] Šta agent treba da uradi.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// [agent] U headless sesijama zvaničnih CLI-jeva (`<app>-cli mcp`), bez prozora
+    /// aplikacija, nad kopijama u folderu zadatka; dva takva koraka rade u istoj aplikaciji
+    /// istovremeno. Traži instaliran `<app>-cli`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub headless: bool,
+    /// [agent] Fajl koji se kopira u folder zadatka, da agent radi nad kopijom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
     /// [app] Aplikacija (uz `foreach` podrazumevano `{{app}}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "app_schema")]
@@ -208,6 +216,8 @@ impl Step {
             "mode" => self.mode.is_some(),
             "agent" => self.agent.is_some(),
             "prompt" => self.prompt.is_some(),
+            "headless" => self.headless,
+            "input" => self.input.is_some(),
             "app" => self.app.is_some(),
             "command" => self.command.is_some(),
             "params" => self.params.is_some(),
@@ -225,6 +235,7 @@ impl Step {
         let mut out: Vec<(String, &str)> = Vec::new();
         for (key, value) in [
             ("prompt", &self.prompt),
+            ("input", &self.input),
             ("app", &self.app),
             ("command", &self.command),
             ("from", &self.from),

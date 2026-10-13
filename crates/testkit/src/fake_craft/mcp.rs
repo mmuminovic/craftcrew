@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use orkestar_proto::CraftApp;
@@ -35,6 +35,168 @@ pub fn run(app: CraftApp, connect: &str, token_file: Option<&Path>) -> Result<()
         }
     }
     Ok(())
+}
+
+/// `fake-craft mcp --headless`: a session of its own (no window, no channel), with a document in
+/// memory. Its tools: `command_list`, `command_run` (export/save-like commands with a `path`
+/// write the file), `doc_inspect`, `open_file`, `export` and `screenshot` (a PNG). Paths are
+/// held to the automation roots, like the official CLIs'. Each call is logged to
+/// `FAKE_CRAFT_LOG` as `{"headless": app, "tool", "arguments"}`.
+pub fn run_headless(app: CraftApp, read_root: Option<PathBuf>, write_root: Option<PathBuf>) -> Result<(), String> {
+    let mut session = Headless { app, read_root, write_root, path: None, ran: Vec::new() };
+    serve(app, headless_tools(), |name, args| session.call(name, args))
+}
+
+/// The JSON-RPC loop on stdio, with `call` for `tools/call`.
+fn serve(app: CraftApp, tools: Value, mut call: impl FnMut(&str, &Value) -> Option<Value>) -> Result<(), String> {
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let msg: Value = match serde_json::from_str(&line) {
+            Ok(m) => m,
+            Err(e) => {
+                writeln!(stdout, "{}", error(Value::Null, -32700, &format!("Parse error: {e}"))).map_err(|e| e.to_string())?;
+                continue;
+            }
+        };
+        let Some(id) = msg.get("id").cloned() else { continue };
+        let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+        let ok = |result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result});
+        let reply = match method {
+            "initialize" => {
+                let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
+                let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
+                ok(
+                    json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": format!("{app}-cli"), "version": "fake-craft headless"}}),
+                )
+            }
+            "ping" => ok(json!({})),
+            "tools/list" => ok(json!({"tools": tools})),
+            "tools/call" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                match call(name, &args) {
+                    Some(result) => ok(result),
+                    None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
+                }
+            }
+            _ => error(id.clone(), -32601, &format!("Method not found: {method}")),
+        };
+        writeln!(stdout, "{reply}").map_err(|e| e.to_string())?;
+        stdout.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn headless_tools() -> Value {
+    let object = |props: Value, required: &[&str]| json!({"type": "object", "properties": props, "required": required});
+    let path = || json!({"type": "string"});
+    json!([
+        {"name": "command_list", "description": "The app's commands.", "inputSchema": object(json!({"filter": {"type": "string"}}), &[]), "annotations": {"readOnlyHint": true}},
+        {"name": "command_run", "description": "Run one command by id.", "inputSchema": object(json!({"id": {"type": "string"}, "params": {"type": "object"}}), &["id"]), "annotations": {"destructiveHint": true}},
+        {"name": "doc_inspect", "description": "The document.", "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}},
+        {"name": "open_file", "description": "Open a file.", "inputSchema": object(json!({"path": path()}), &["path"])},
+        {"name": "export", "description": "Export the document.", "inputSchema": object(json!({"path": path(), "format": {"type": "string"}}), &["path"])},
+        {"name": "screenshot", "description": "A PNG of the artboard.", "inputSchema": object(json!({"path": path()}), &[]), "annotations": {"readOnlyHint": true}},
+    ])
+}
+
+/// A headless session's state.
+struct Headless {
+    app: CraftApp,
+    read_root: Option<PathBuf>,
+    write_root: Option<PathBuf>,
+    path: Option<String>,
+    ran: Vec<String>,
+}
+
+fn text_result(v: Value, is_error: bool) -> Value {
+    let text = match v {
+        Value::String(s) => s,
+        other => other.to_string(),
+    };
+    json!({"content": [{"type": "text", "text": text}], "isError": is_error})
+}
+
+impl Headless {
+    fn inside(root: &Option<PathBuf>, path: &str, what: &str) -> Result<(), String> {
+        match root {
+            Some(root) if !Path::new(path).starts_with(root) => Err(format!("path outside the automation {what} root: {path}")),
+            _ => Ok(()),
+        }
+    }
+
+    fn write(&self, path: &str) -> Result<(), String> {
+        Self::inside(&self.write_root, path, "write")?;
+        let bytes = if path.to_ascii_lowercase().ends_with(".png") {
+            crate::png::tiny_png(64, 40, [200, 80, 40, 255])
+        } else {
+            format!("fake-craft {} headless\n", self.app).into_bytes()
+        };
+        std::fs::write(path, bytes).map_err(|e| format!("cannot write {path}: {e}"))
+    }
+
+    fn call(&mut self, name: &str, args: &Value) -> Option<Value> {
+        if let Some(log) = std::env::var_os("FAKE_CRAFT_LOG").filter(|v| !v.is_empty())
+            && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log)
+        {
+            // One write per line: two sessions may log at once.
+            let _ = f.write_all(format!("{}\n", json!({"headless": self.app, "tool": name, "arguments": args})).as_bytes());
+        }
+        let path = args.get("path").and_then(Value::as_str).map(str::to_owned);
+        let result = match name {
+            "command_list" => Ok(Value::Array(crate::fake_craft::fixture_commands(self.app))),
+            "doc_inspect" => Ok(
+                json!({"documents": [{"title": self.path.as_deref().and_then(|p| Path::new(p).file_name()?.to_str()).unwrap_or("Untitled"), "path": self.path}], "activeDocument": 0, "ran": self.ran}),
+            ),
+            "open_file" => match path {
+                Some(p) => Self::inside(&self.read_root, &p, "read").map(|()| {
+                    self.path = Some(p.clone());
+                    json!({"opened": p})
+                }),
+                None => Err("missing `path`".into()),
+            },
+            "export" => match path {
+                Some(p) => self.write(&p).map(|()| json!({"path": p})),
+                None => Err("missing `path`".into()),
+            },
+            "screenshot" => {
+                let png = crate::png::tiny_png(64, 40, [40, 40, 40, 255]);
+                match path {
+                    Some(p) => self.write(&p).map(|()| json!({"path": p, "width": 64, "height": 40})),
+                    None => {
+                        let data = crate::png::base64(&png);
+                        return Some(json!({"content": [{"type": "image", "data": data, "mimeType": "image/png"}], "isError": false}));
+                    }
+                }
+            }
+            "command_run" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+                let p = params.get("path").and_then(Value::as_str).map(str::to_owned);
+                let lower = id.to_ascii_lowercase();
+                let done = match (&p, ["save", "export", "render"].iter().any(|w| lower.contains(w))) {
+                    (Some(p), true) => self.write(p),
+                    (Some(p), false) if lower.contains("open") => Self::inside(&self.read_root, p, "read").map(|()| self.path = Some(p.clone())),
+                    _ => Ok(()),
+                };
+                done.map(|()| {
+                    self.ran.push(id.clone());
+                    json!({"command": id, "executed": self.ran.len(), "path": p})
+                })
+            }
+            _ => return None,
+        };
+        Some(match result {
+            Ok(v) => text_result(v, false),
+            Err(e) => text_result(Value::String(e), true),
+        })
+    }
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {

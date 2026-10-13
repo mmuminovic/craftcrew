@@ -4,10 +4,10 @@ id: a0ddd357-7c4e-425e-b0af-1c18af066365
 slug: oba-headless-sesije-i-recept-bolji-od-dva
 title: '„Oba“: headless sesije i recept bolji od dva'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 3672836540fd69b870246ef31d06a0d3beaa9c2a
+git_base: 3672836540fd69b870246ef31d06a0d3beaa9c2a
 acceptance:
   - >-
     Kad je instaliran `<app>-cli`, hub može za zadatak da pokrene headless

@@ -199,9 +199,20 @@
             }
           ]
         },
+        "headless": {
+          "description": "[agent] U headless sesijama zvaničnih CLI-jeva (`<app>-cli mcp`), bez prozora\naplikacija, nad kopijama u folderu zadatka; dva takva koraka rade u istoj aplikaciji\nistovremeno. Traži instaliran `<app>-cli`.",
+          "type": "boolean"
+        },
         "id": {
           "description": "Jedinstveni id koraka (slova, cifre, `_`, `-`), za `needs` i `{{steps.<id>.…}}`.",
           "type": "string"
+        },
+        "input": {
+          "description": "[agent] Fajl koji se kopira u folder zadatka, da agent radi nad kopijom.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "kind": {
           "description": "`agent`, `app`, `transfer` ili `summary`.",

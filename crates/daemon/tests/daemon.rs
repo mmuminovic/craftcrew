@@ -100,6 +100,7 @@ fn hello_status_and_permissions() {
             "razmena.clean",
             "recipes.cancel",
             "recipes.get",
+            "recipes.pick",
             "recipes.resume",
             "recipes.run",
             "recipes.runs",

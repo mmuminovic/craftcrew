@@ -77,6 +77,9 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn call(&mut self, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String> {
+        if self.task.headless {
+            return self.headless_call(app, method, &params);
+        }
         crate::app_calls::channel_call(self.d, app, method, params, read)
     }
 
@@ -85,6 +88,9 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn screenshot(&mut self, app: CraftApp, out: &Path) -> Result<Value, String> {
+        if self.task.headless {
+            return self.headless_shot(app, out);
+        }
         crate::app_calls::shoot(self.d, app, out, false)
     }
 
@@ -101,10 +107,113 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn official_tools(&mut self, app: CraftApp) -> Official {
+        if self.task.headless {
+            return match self.session_tools(app) {
+                Ok(tools) => Official::Tools(tools),
+                Err(e) => Official::Unavailable(e),
+            };
+        }
         crate::official::tools(self.d, app)
     }
 
     fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+        if self.task.headless {
+            let root = self.root()?;
+            return crate::official::headless_call(self.d, &self.task.id, app, &root, tool, arguments);
+        }
         crate::official::call(self.d, app, tool, arguments)
+    }
+
+    fn headless(&self) -> bool {
+        self.task.headless
+    }
+}
+
+/// Official tools that run a command by id, inspect the document, take a picture.
+const RUN_TOOLS: &[&str] = &["command_run", "run_command", "command", "exec"];
+const INSPECT_TOOLS: &[&str] = &["doc_inspect", "inspect_document", "session_list", "project_inspect", "sequence_inspect"];
+const LIST_TOOLS: &[&str] = &["command_list", "list_commands"];
+const SHOT_TOOLS: &[&str] = &["screenshot", "render_preview", "doc_render_preview", "render_frame"];
+
+/// The text of a result, as JSON when it is.
+fn result_value(r: &ToolResult) -> Value {
+    let text: String = r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
+    serde_json::from_str(&text).unwrap_or(Value::String(text))
+}
+
+impl DaemonHub<'_> {
+    /// The task folder: a headless session sees only it.
+    fn root(&self) -> Result<std::path::PathBuf, String> {
+        let dir = orkestar_core::runner::task_dir(&self.task, self.d.paths.workspace());
+        std::fs::create_dir_all(dir.join("snimci")).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(dir)
+    }
+
+    fn session_tools(&self, app: CraftApp) -> Result<Vec<Value>, String> {
+        let root = self.root()?;
+        crate::official::headless_tools(self.d, &self.task.id, app, &root)
+    }
+
+    /// The first of `names` the session offers, with its definition.
+    fn tool(&self, app: CraftApp, names: &[&str]) -> Result<Value, String> {
+        let tools = self.session_tools(app)?;
+        names
+            .iter()
+            .find_map(|n| tools.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(n)).cloned())
+            .ok_or_else(|| format!("{}-cli (headless) nema alat za ovo ({})", app, names.join(", ")))
+    }
+
+    fn run_tool(&self, app: CraftApp, tool: &Value, arguments: &Value) -> Result<ToolResult, String> {
+        let root = self.root()?;
+        let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+        crate::official::headless_call(self.d, &self.task.id, app, &root, name, arguments)
+    }
+
+    /// A control-channel request, done by the session's own tools: a command, the document, the
+    /// command list. Anything of the window (`ui.*`, `app.*`) has no session equivalent.
+    fn headless_call(&self, app: CraftApp, method: &str, params: &Value) -> Result<Value, String> {
+        let (names, arguments) = match method {
+            "engine.execute" | "ui.menu.invoke" => {
+                let tool = self.tool(app, RUN_TOOLS)?;
+                let props = tool.pointer("/inputSchema/properties").cloned().unwrap_or_default();
+                let key = ["id", "command", "command_id"].into_iter().find(|k| props.get(*k).is_some()).unwrap_or("id");
+                let mut args = json!({"params": params.get("params").cloned().unwrap_or_else(|| json!({}))});
+                args[key] = params.get("command").cloned().unwrap_or(Value::Null);
+                (RUN_TOOLS, args)
+            }
+            "ui.inspect" | "document.inspect" => (INSPECT_TOOLS, json!({})),
+            "engine.commands" => (LIST_TOOLS, json!({"filter": params.get("filter").cloned().unwrap_or(json!(""))})),
+            other => {
+                return Err(format!(
+                    "{} radi u headless sesiji, bez prozora: `{other}` ovde ne postoji. Koristi komande (app_execute) i alate {app}__…",
+                    app.display_name()
+                ));
+            }
+        };
+        let tool = self.tool(app, names)?;
+        let r = self.run_tool(app, &tool, &arguments)?;
+        if r.is_error { Err(result_value(&r).as_str().map_or_else(|| result_value(&r).to_string(), str::to_owned)) } else { Ok(result_value(&r)) }
+    }
+
+    /// A picture of the session's document into `out`: by its path when the tool takes one,
+    /// otherwise from the image it returns.
+    fn headless_shot(&self, app: CraftApp, out: &Path) -> Result<Value, String> {
+        let tool = self.tool(app, SHOT_TOOLS)?;
+        let takes_path = tool.pointer("/inputSchema/properties/path").is_some();
+        let arguments = if takes_path { json!({"path": out}) } else { json!({}) };
+        let r = self.run_tool(app, &tool, &arguments)?;
+        if r.is_error {
+            return Err(result_value(&r).to_string());
+        }
+        let written = std::fs::metadata(out).is_ok_and(|m| m.len() > 0);
+        if !written {
+            let data =
+                r.content.iter().find(|c| c.get("type").and_then(Value::as_str) == Some("image")).and_then(|c| c.get("data")).and_then(Value::as_str);
+            let bytes = data.and_then(orkestar_craft::control::base64_decode).ok_or_else(|| format!("{app}-cli (headless) nije vratio sliku"))?;
+            std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+        }
+        let png = std::fs::read(out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let (width, height) = orkestar_craft::control::png_size(&png).ok_or_else(|| format!("{} nije PNG", out.display()))?;
+        Ok(json!({"path": out, "width": width, "height": height, "bytes": png.len()}))
     }
 }

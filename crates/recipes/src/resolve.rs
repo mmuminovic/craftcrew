@@ -72,6 +72,8 @@ pub struct Instance {
     pub apps: Vec<CraftApp>,
     /// [agent] The prompt.
     pub prompt: Option<String>,
+    /// [agent] The file copied into the task folder.
+    pub input: Option<String>,
     /// [app] The command and its params.
     pub command: Option<String>,
     pub params: serde_json::Map<String, Value>,
@@ -126,6 +128,7 @@ pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
             item,
             apps: Vec::new(),
             prompt: None,
+            input: None,
             command: None,
             params: serde_json::Map::new(),
             from: None,
@@ -168,6 +171,7 @@ pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
         item,
         apps,
         prompt: text(&step.prompt)?,
+        input: text(&step.input)?,
         command: text(&step.command)?,
         params,
         from,

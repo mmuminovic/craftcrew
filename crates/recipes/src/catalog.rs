@@ -9,6 +9,7 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ("isti-prompt-svuda.toml", include_str!("../../../recipes/isti-prompt-svuda.toml")),
     ("raw-do-pdf.toml", include_str!("../../../recipes/raw-do-pdf.toml")),
     ("logo-svuda.toml", include_str!("../../../recipes/logo-svuda.toml")),
+    ("bolji-od-dva.toml", include_str!("../../../recipes/bolji-od-dva.toml")),
 ];
 
 /// Where a recipe comes from.

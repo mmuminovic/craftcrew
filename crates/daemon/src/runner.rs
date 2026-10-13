@@ -145,7 +145,29 @@ fn set_state(d: &Daemon, id: &str, state: TaskState) {
 /// `tasks.enqueue`.
 pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    // Headless sessions need each app's official CLI; the input must be a file.
+    if spec.both || spec.headless {
+        for app in &spec.apps {
+            crate::official::headless_ready(d, *app)?;
+        }
+    }
+    if let Some(input) = &spec.input
+        && !input.is_file()
+    {
+        return Err(format!("{}: nije fajl", input.display()));
+    }
     let tasks = d.db.with(|c| Ok(enqueue(c, spec, &config))).map_err(|e| e.to_string())??;
+    // Each task works on its own copy of the input, in its folder.
+    if let Some(input) = &spec.input {
+        for t in &tasks {
+            let dir = task_dir(t, d.paths.workspace());
+            let name = input.file_name().map_or_else(|| "ulaz".into(), std::ffi::OsStr::to_os_string);
+            let copied = std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(input, dir.join(&name)));
+            if let Err(e) = copied {
+                log::warn!("zadatak {}: ulaz {}: {e}", t.id, input.display());
+            }
+        }
+    }
     for t in &tasks {
         log::info!("zadatak {} u redu: {} {:?}", t.id, spec.agent, t.apps);
         d.server.push(&Push::Task(summary(t)));
@@ -269,6 +291,7 @@ fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, er
         log::warn!("zadatak {id}: kraj: {e}");
     }
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+    crate::official::end_headless(d, id);
     push_task(d, id);
     log::info!("zadatak {id}: {state}");
     d.runner.wake();
@@ -319,8 +342,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if let Err(e) = orkestar_agents::auth::assert_subscription(agent) {
         return fail(e);
     }
-    // 2. The apps, with Orkestar's channel.
-    for app in &task.apps {
+    // 2. The apps, with Orkestar's channel; a headless task has its own sessions instead.
+    for app in task.apps.iter().filter(|_| !task.headless) {
         if let Err(e) = ready(d, task, *app) {
             return fail(e);
         }

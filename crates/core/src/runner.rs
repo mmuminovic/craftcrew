@@ -43,6 +43,13 @@ pub struct TaskSpec {
     /// The mode of the recipe step it runs for (after an explicit choice, before the apps'
     /// defaults).
     pub step_permission: Option<PermissionMode>,
+    /// „Oba“: a task for Claude and one for Codex (`agent` is then not used), each headless.
+    pub both: bool,
+    /// In headless sessions of the official CLIs, on copies in the task folder, not in the apps'
+    /// windows.
+    pub headless: bool,
+    /// A file copied into the folder of every task, for it to work on (the daemon copies it).
+    pub input: Option<PathBuf>,
 }
 
 /// Add the tasks for `spec` (`Queued`), one per app or one for all.
@@ -59,15 +66,18 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
     };
     // Tasks started together share a batch.
     let batch_id = spec.batch_id.clone().or_else(|| (groups.len() > 1).then(|| format!("b{:x}", now_ms())));
+    let agents = if spec.both { vec![AgentKind::Claude, AgentKind::Codex] } else { vec![spec.agent] };
+    // Two agents for one prompt share a batch too.
+    let batch_id = batch_id.or_else(|| (agents.len() > 1).then(|| format!("b{:x}", now_ms())));
     let mut tasks = Vec::new();
-    for apps in groups {
+    for (apps, agent) in groups.iter().flat_map(|apps| agents.iter().map(move |a| (apps.clone(), *a))) {
         let (permission, source) = resolve_permission(spec.permission, spec.step_permission, &apps, config);
         let new = NewTask {
             batch_id: batch_id.clone(),
             kind: TaskKind::Agent,
             mode: Some(spec.mode),
             apps,
-            agent: Some(spec.agent),
+            agent: Some(agent),
             permission,
             permission_source: Some(source.as_str().to_owned()),
             prompt: spec.prompt.clone(),
@@ -76,6 +86,9 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
         };
         let task = insert_task(conn, &new).map_err(|e| e.to_string())?;
         set_task_options(conn, &task.id, spec.model.as_deref(), spec.max_turns).map_err(|e: DbError| e.to_string())?;
+        if spec.headless || spec.both {
+            crate::repo::set_task_headless(conn, &task.id, true).map_err(|e: DbError| e.to_string())?;
+        }
         tasks.push(crate::repo::get_task(conn, &task.id).map_err(|e| e.to_string())?.unwrap_or(task));
     }
     Ok(tasks)
@@ -122,7 +135,8 @@ pub fn pick(waiting: &[&Task], active: &[&Task], limits: Limits, limited: &dyn F
         if let Some(a) = t.agent {
             *per_agent.entry(a).or_default() += 1;
         }
-        for app in &t.apps {
+        // A headless task has its own session: it takes up no app's window.
+        for app in t.apps.iter().filter(|_| !t.headless) {
             *per_app.entry(*app).or_default() += 1;
         }
     }
@@ -138,12 +152,12 @@ pub fn pick(waiting: &[&Task], active: &[&Task], limits: Limits, limited: &dyn F
         if limited(agent) || per_agent.get(&agent).copied().unwrap_or(0) >= limits.agent(agent) {
             continue;
         }
-        if t.apps.iter().any(|app| per_app.get(app).copied().unwrap_or(0) >= limits.per_app) {
+        if !t.headless && t.apps.iter().any(|app| per_app.get(app).copied().unwrap_or(0) >= limits.per_app) {
             continue;
         }
         total += 1;
         *per_agent.entry(agent).or_default() += 1;
-        for app in &t.apps {
+        for app in t.apps.iter().filter(|_| !t.headless) {
             *per_app.entry(*app).or_default() += 1;
         }
         picked.push(t.id.clone());
@@ -160,12 +174,31 @@ pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
 pub fn instructions(task: &Task, workspace: &Path) -> String {
     let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
     let dir = task_dir(task, workspace);
-    AGENT_PROMPT
+    let mut text = AGENT_PROMPT
         .replace("{apps}", &apps.join(", "))
         .replace("{task_folder}", &dir.display().to_string())
         .replace("{exchange}", &workspace.join("razmena").display().to_string())
-        .replace("{mode}", &format!("{} ({})", task.permission.label_sr(), task.permission))
+        .replace("{mode}", &format!("{} ({})", task.permission.label_sr(), task.permission));
+    if task.headless {
+        let inputs: Vec<String> = std::fs::read_dir(&dir)
+            .map(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file()).map(|p| format!("`{}`", p.display())).collect())
+            .unwrap_or_default();
+        let inputs = if inputs.is_empty() { "nema ih".to_owned() } else { inputs.join(", ") };
+        text.push_str(&HEADLESS_PROMPT.replace("{task_folder}", &dir.display().to_string()).replace("{inputs}", &inputs));
+    }
+    text
 }
+
+/// Added for a headless task (`ork run --agent both`, a recipe's `headless` step).
+pub const HEADLESS_PROMPT: &str = "
+
+## Headless sesija
+
+Aplikacije ovde nemaju prozor: svaka radi u svojoj headless sesiji zvaničnog CLI-ja, odvojeno od
+korisnikovih otvorenih dokumenata, i vidi samo folder ovog zadatka (`{task_folder}`). Radiš nad
+kopijama u tom folderu (ulazni fajlovi: {inputs}): otvori ih alatima aplikacije, uradi zadatak i
+izvezi rezultat u isti folder kao `rezultat.<format>`. Snimke pravi sa `app_screenshot`.
+";
 
 #[cfg(test)]
 mod tests {
@@ -184,6 +217,9 @@ mod tests {
             batch_id: None,
             parent: None,
             step_permission: None,
+            both: false,
+            headless: false,
+            input: None,
         }
     }
 
@@ -242,6 +278,7 @@ mod tests {
             usage: None,
             model: None,
             max_turns: None,
+            headless: false,
         }
     }
 
@@ -265,6 +302,37 @@ mod tests {
     }
 
     #[test]
+    fn headless_tasks_share_an_app() {
+        // Each in its own headless session: no window to share.
+        let mut a = task("a", Claude, &[VectorCraft], 1);
+        let mut b = task("b", Codex, &[VectorCraft], 2);
+        a.headless = true;
+        b.headless = true;
+        assert_eq!(pick(&[&a, &b], &[], LIMITS, &|_| false), ["a", "b"]);
+        // And they leave the window to a task that needs it.
+        let w2 = task("w2", Codex, &[VectorCraft], 3);
+        assert_eq!(pick(&[&w2], &[&a], LIMITS, &|_| false), ["w2"]);
+    }
+
+    #[test]
+    fn both_agents_headless() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let two = TaskSpec { both: true, ..spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Codex) };
+            let tasks = enqueue(c, &two, &Config::default()).unwrap();
+            assert_eq!(tasks.iter().map(|t| t.agent).collect::<Vec<_>>(), [Some(AgentKind::Claude), Some(AgentKind::Codex)]);
+            assert!(tasks.iter().all(|t| t.headless && t.apps == [CraftApp::VectorCraft]));
+            assert!(tasks[0].batch_id.is_some() && tasks[0].batch_id == tasks[1].batch_id);
+            // Not both: one task, in the window.
+            let one = enqueue(c, &spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Codex), &Config::default()).unwrap();
+            assert_eq!(one.len(), 1);
+            assert!(!one[0].headless);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
     fn global_and_per_agent() {
         let apps = [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::LightCraft, CraftApp::DesignCraft];
         let tasks: Vec<Task> = apps.iter().enumerate().map(|(i, app)| task(&format!("t{i}"), Claude, &[*app], i as i64)).collect();
@@ -280,6 +348,22 @@ mod tests {
         let a = task("a", Claude, &[VectorCraft], 1);
         let b = task("b", Codex, &[PhotoCraft], 2);
         assert_eq!(pick(&[&a, &b], &[], LIMITS, &|agent| agent == Claude), ["b"]);
+    }
+
+    #[test]
+    fn headless_instructions_name_the_copies() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut t = task("h1", Claude, &[VectorCraft], 0);
+        t.headless = true;
+        let dir = tmp.path().join("zadaci/h1");
+        std::fs::create_dir_all(dir.join("snimci")).unwrap();
+        std::fs::write(dir.join("logo.svg"), "<svg/>").unwrap();
+        let text = instructions(&t, tmp.path());
+        assert!(text.contains("## Headless sesija"), "{text}");
+        assert!(text.contains(&format!("ulazni fajlovi: `{}`", dir.join("logo.svg").display())), "{text}");
+        assert!(text.contains("`rezultat.<format>`"));
+        t.headless = false;
+        assert!(!instructions(&t, tmp.path()).contains("Headless"));
     }
 
     #[test]

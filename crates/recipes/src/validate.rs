@@ -212,7 +212,7 @@ fn id_ok(id: &str) -> bool {
 }
 
 /// Every field a step can have, in order.
-const STEP_FIELDS: &[&str] = &["apps", "mode", "agent", "prompt", "app", "command", "params", "from", "to", "format", "as"];
+const STEP_FIELDS: &[&str] = &["apps", "mode", "agent", "prompt", "headless", "input", "app", "command", "params", "from", "to", "format", "as"];
 
 impl Checker<'_> {
     fn error(&mut self, loc: Loc<'_>, message: String, step: Option<&str>) {

@@ -406,6 +406,14 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, run_id: &str) -> R
     let info: RecipeRunInfo = client.call("recipes.get", &json!({"id": run_id})).map_err(|e| e.to_string())?;
     outln!();
     outln!("{}", steps_table(&info.steps));
+    if let Some((winner, reasons)) = info.steps.iter().rev().filter(|s| s.state == RecipeStepState::Done).find_map(|s| verdict(s.output.as_deref()?))
+    {
+        out(BOLD, &format!("Sudija predlaže: {winner}"));
+        for r in reasons {
+            outln!("  - {r}");
+        }
+        outln!("Izaberi rezultat (otvara se u aplikaciji): `ork recipe pick {run_id} <korak>`, npr. `ork recipe pick {run_id} {winner}`.");
+    }
     let s = &info.summary;
     match s.state {
         TaskState::Done => {
@@ -417,6 +425,28 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, run_id: &str) -> R
             Err(format!("recept „{}“: {} ({why}); nastavak: `ork recipe resume {}`", s.name, state.label_sr(), s.id))
         }
     }
+}
+
+/// A judge's `{"winner": …, "reasons": […]}` in a step's output (text around it is allowed).
+pub fn verdict(output: &str) -> Option<(String, Vec<String>)> {
+    let (start, end) = (output.find('{')?, output.rfind('}')?);
+    let v: serde_json::Value = serde_json::from_str(output.get(start..=end)?).ok()?;
+    let winner = v.get("winner")?.as_str()?.to_owned();
+    let reasons = match v.get("reasons") {
+        Some(serde_json::Value::Array(list)) => list.iter().map(|r| r.as_str().map_or_else(|| r.to_string(), str::to_owned)).collect(),
+        Some(serde_json::Value::String(s)) => vec![s.clone()],
+        _ => Vec::new(),
+    };
+    Some((winner, reasons))
+}
+
+/// `ork recipe pick <run> <korak>`: that step's result opened in its app, with the window.
+pub fn pick(client: &Client, id: &str, step: &str) -> Result<(), String> {
+    let pushes = client.subscribe().map_err(|e| e.to_string())?;
+    let started: orkestar_proto::ipc::TransferStarted = client.call("recipes.pick", &json!({"id": id, "step": step})).map_err(|e| e.to_string())?;
+    let to = started.task.apps.last().map_or("aplikaciji", |a| a.display_name());
+    out(DIM, &format!("izabran korak `{step}`: otvaram njegov rezultat u {to}"));
+    crate::run::follow(client, &pushes, std::slice::from_ref(&started.task))
 }
 
 fn took(start: Option<i64>, end: Option<i64>) -> String {
@@ -495,5 +525,11 @@ mod tests {
         assert!(parse_vars(&["=1".into()]).is_err());
         let t = table(&[["a".to_owned(), "bb".to_owned()], ["ccc".to_owned(), "d".to_owned()]]);
         assert_eq!(t, "a    bb\nccc  d");
+        assert_eq!(
+            verdict("Evo:\n{\"winner\": \"b\", \"reasons\": [\"čistije\", \"tačnije\"]}\n"),
+            Some(("b".into(), vec!["čistije".into(), "tačnije".into()]))
+        );
+        assert_eq!(verdict("{\"winner\": \"a\", \"reasons\": \"jedan\"}"), Some(("a".into(), vec!["jedan".into()])));
+        assert_eq!(verdict("bez JSON-a"), None);
     }
 }

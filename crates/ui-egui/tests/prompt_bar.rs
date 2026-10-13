@@ -86,7 +86,7 @@ fn choices_and_reasons_not_to_send() {
     h.get_by_role_and_label(Role::Button, "Agent po aplikaciji");
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
-    assert!(h.get_by_role_and_label(Role::Button, "Oba").accesskit_node().is_disabled(), "„Oba“ waits for Phase 4");
+    assert!(h.get_by_role_and_label(Role::Button, "Oba").accesskit_node().is_disabled(), "„Oba“ needs the apps' CLIs");
     h.get_by_role_and_label(Role::Button, "Standardno  ⏷");
 
     // An empty prompt.
@@ -254,4 +254,43 @@ fn sending_standard_then_dangerous_with_its_question() {
     assert!(!h.state().state.prompt.confirming);
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
+}
+
+#[test]
+fn both_agents_when_the_apps_cli_is_there() {
+    let mut state = offline();
+    // Only VectorCraft chosen, and its CLI is not installed: „Oba“ says why not.
+    state.prompt.apps = [orkestar_proto::CraftApp::VectorCraft].into_iter().collect();
+    let mut h = harness(OrkestarApp::new(state));
+    h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = 0.0);
+    h.run_steps(3);
+    assert!(h.get_by_role_and_label(Role::Button, "Oba").accesskit_node().is_disabled());
+    assert_eq!(
+        orkestar_ui_egui::prompt_bar::both_unavailable(&h.state().state).as_deref(),
+        Some("„Oba“ traži zvanični CLI (vectorcraft-cli): `ork install-cli vectorcraft`.")
+    );
+    // With vectorcraft-cli: enabled; chosen, the request asks for both agents.
+    let mut apps = apps();
+    apps[0]["cli_version"] = json!("1.0");
+    h.state_mut().state.apply(LinkEvent::Apps(serde_json::from_value(apps).unwrap()));
+    h.run_steps(2);
+    let oba = h.get_by_role_and_label(Role::Button, "Oba");
+    assert!(!oba.accesskit_node().is_disabled());
+    oba.click();
+    h.run_steps(2);
+    assert!(h.state().state.prompt.both);
+    h.state_mut().state.prompt.text = "Pojednostavi logo".into();
+    let params = h.state().state.prompt_request().unwrap();
+    assert_eq!(params["both"], true);
+    assert_eq!(params["apps"], json!(["vectorcraft"]));
+    // PhotoCraft added (no CLI): not sent, and why.
+    h.state_mut().state.prompt.apps.insert(orkestar_proto::CraftApp::PhotoCraft);
+    assert!(h.state().state.prompt_request().unwrap_err().contains("photocraft-cli"));
+    // Back to one agent.
+    h.state_mut().state.prompt.apps.remove(&orkestar_proto::CraftApp::PhotoCraft);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Codex").click();
+    h.run_steps(2);
+    assert!(!h.state().state.prompt.both);
+    assert!(h.state().state.prompt_request().unwrap().get("both").is_none());
 }
