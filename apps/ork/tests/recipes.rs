@@ -1,0 +1,278 @@
+//! `ork recipe` end to end: the daemon runs recipes with fake agents in fake apps.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Pravila).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Sandbox, sandbox_with_apps};
+use orkestar_ipc::Client;
+use orkestar_proto::ipc::{RecipeRunInfo, RecipeRunSummary, RecipeStepInfo, TaskInfo};
+use orkestar_proto::{CraftApp, PermissionMode, RecipeStepState, TaskState};
+use orkestar_testkit::make_fake_app_bundle;
+use serde_json::{Value, json};
+
+/// The sandbox with VectorCraft, PhotoCraft and LightCraft installed, the daemon started with
+/// `env` (for the fake agents), and a client.
+fn setup(env: &[(&str, String)]) -> (Sandbox, Client) {
+    let (s, dir, _) = sandbox_with_apps();
+    for app in [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::LightCraft] {
+        make_fake_app_bundle(&dir, app, "0.9.0").unwrap();
+    }
+    s.ork(&["daemon", "--stop"]);
+    let out = s.command(&["daemon"]).envs(env.iter().map(|(k, v)| (*k, v.as_str()))).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    (s, c)
+}
+
+/// `name.toml` in `~/.orkestar/recipes`.
+fn user_recipe(s: &Sandbox, name: &str, text: &str) {
+    let dir = s.home().join("recipes");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.toml")), text).unwrap();
+}
+
+fn get(c: &Client, id: &str) -> RecipeRunInfo {
+    c.call("recipes.get", &json!({"id": id})).unwrap()
+}
+
+fn step<'a>(info: &'a RecipeRunInfo, id: &str) -> &'a RecipeStepInfo {
+    info.steps.iter().find(|s| s.id == id).unwrap()
+}
+
+fn wait_run(c: &Client, id: &str, done: impl Fn(&RecipeRunInfo) -> bool, secs: u64) -> RecipeRunInfo {
+    let started = Instant::now();
+    loop {
+        let info = get(c, id);
+        if done(&info) {
+            return info;
+        }
+        assert!(started.elapsed() < Duration::from_secs(secs), "{id}: {:?}", info);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The newest run.
+fn last_run(c: &Client) -> RecipeRunSummary {
+    let runs: Vec<RecipeRunSummary> = c.call("recipes.runs", &json!({"limit": 1})).unwrap();
+    runs.into_iter().next().unwrap()
+}
+
+fn agent_step(id: &str, app: &str, needs: &[&str], prompt: &str) -> String {
+    let needs: Vec<String> = needs.iter().map(|n| format!("\"{n}\"")).collect();
+    format!("[[steps]]\nid = \"{id}\"\nkind = \"agent\"\napps = [\"{app}\"]\nneeds = [{}]\nprompt = \"{prompt}\"\n\n", needs.join(", "))
+}
+
+/// The prompts the fake agents got (their stdin).
+fn prompts(s: &Sandbox) -> Vec<String> {
+    let log = std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap_or_default();
+    log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["stdin"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+#[test]
+fn list_show_and_dry_run() {
+    let (s, c) = setup(&[]);
+    let recipe = format!(
+        "name = \"Poster\"\ndescription = \"Logo i fotografija.\"\npermission = \"standard\"\n\n[vars.naslov]\ndefault = \"Sarajevo Jazz\"\n[vars.foto]\n\n{}{}[[steps]]\nid = \"film\"\nkind = \"app\"\napp = \"filmcraft\"\ncommand = \"file.new\"\n\n[[steps]]\nid = \"svuda\"\nkind = \"app\"\nforeach = [\"vectorcraft\", \"photocraft\", \"filmcraft\"]\ncommand = \"ui.screenshot\"\nparams = {{ path = \"/tmp/{{{{app}}}}.png\" }}\npermission = \"dangerous\"\n",
+        agent_step("logo", "vectorcraft", &[], "Nacrtaj logo „{{vars.naslov}}“."),
+        agent_step("foto", "photocraft", &["logo"], "Postavi {{steps.logo.files}} na {{vars.foto}}. Logo je rekao: {{steps.logo.output}}"),
+    );
+    user_recipe(&s, "poster", &recipe);
+    user_recipe(&s, "pokvaren", "name = \"Pokvaren\"\n[[steps]]\nid = \"a\"\nkind = \"agent\"\nneeds = [\"nema\"]\n");
+
+    let list = s.ok(&["recipe", "list"]);
+    assert!(list.contains("poster") && list.contains("Poster") && list.contains("Logo i fotografija."), "{list}");
+    assert!(list.contains("pokvaren") && list.contains("neispravan"), "{list}");
+    let json: Value = serde_json::from_str(&s.ok(&["recipe", "list", "--json"])).unwrap();
+    assert_eq!(json.as_array().unwrap().len(), 2);
+
+    let show = s.ok(&["recipe", "show", "poster"]);
+    assert!(show.contains("naslov: podrazumevano „Sarajevo Jazz“") && show.contains("foto: obavezna"), "{show}");
+    assert!(show.contains("2. foto · agent · photocraft") && show.contains("zavisi od: logo"), "{show}");
+    let bad = s.ork(&["recipe", "show", "pokvaren"]);
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("zavisi od nepostojećeg koraka `nema`"), "{bad:?}");
+
+    // A variable without a value.
+    let out = s.ork(&["recipe", "run", "poster", "--dry-run"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Promenljiva `foto` nije zadata: `--var foto=…`"), "{out:?}");
+
+    // The dry run: steps, apps, prompts with the templates filled in, modes; nothing runs.
+    let dry = s.ok(&["recipe", "run", "poster", "--var", "foto=koncert.jpg", "--dry-run"]);
+    assert!(dry.contains("probno pokretanje, ništa se ne pokreće"), "{dry}");
+    assert!(dry.contains("1. logo · agent") && dry.contains("aplikacije: VectorCraft"), "{dry}");
+    assert!(dry.contains("Nacrtaj logo „Sarajevo Jazz“."), "{dry}");
+    assert!(dry.contains("Postavi ‹fajlovi koraka logo› na koncert.jpg. Logo je rekao: ‹izlaz koraka logo›"), "{dry}");
+    assert!(dry.contains("režim: Standardno (korak recepta)"), "{dry}");
+    assert!(dry.contains("agent: claude (jedan agent za sve)"), "{dry}");
+    assert!(dry.contains("preskače se: Korak `film`: FilmCraft nije instaliran"), "{dry}");
+    // `foreach`: once per installed app, its own mode.
+    assert!(dry.contains("[vectorcraft] aplikacije: VectorCraft") && dry.contains("[photocraft] aplikacije: PhotoCraft"), "{dry}");
+    assert!(!dry.contains("[filmcraft]"), "{dry}");
+    assert!(dry.contains("komanda: ui.screenshot {\"path\":\"/tmp/photocraft.png\"}"), "{dry}");
+    assert!(dry.contains("režim: Dangerously skip permissions (korak recepta)"), "{dry}");
+    // A mode chosen for the run replaces every step's.
+    let dry = s.ok(&["recipe", "run", "poster", "--var", "foto=x", "--dry-run", "--read-only"]);
+    assert!(dry.contains("režim za sve korake: Samo čitanje"), "{dry}");
+    assert_eq!(dry.matches("režim: Samo čitanje (izabrano za zadatak)").count(), 4, "{dry}");
+    assert!(!dry.contains("Dangerously"), "{dry}");
+    // Nothing ran.
+    let runs: Vec<RecipeRunSummary> = c.call("recipes.runs", &json!({})).unwrap();
+    assert!(runs.is_empty() && s.agent_calls().is_empty());
+    assert!(s.ok(&["recipe", "runs"]).contains("Nijedan recept još nije pokrenut"));
+    // A file by its path; an unknown name.
+    let file = s.home().join("recipes/poster.toml");
+    assert!(s.ok(&["recipe", "show", file.to_str().unwrap()]).contains("Poster"));
+    let out = s.ork(&["recipe", "show", "nema"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: pokvaren, poster)"), "{out:?}");
+}
+
+/// The intervals of `a` and `b` overlap.
+fn overlap(a: &RecipeStepInfo, b: &RecipeStepInfo) -> bool {
+    a.started_at.unwrap() < b.finished_at.unwrap() && b.started_at.unwrap() < a.finished_at.unwrap()
+}
+
+#[test]
+fn a_diamond_in_order_parallel_where_the_apps_differ() {
+    let (s, c) = setup(&[("FAKE_DELAY_MS", "120".into())]);
+    let diamond = |b_app: &str, c_app: &str| {
+        format!(
+            "name = \"Dijamant\"\n\n{}{}{}{}",
+            agent_step("d", "vectorcraft", &["b", "c"], "kraj"),
+            agent_step("a", "vectorcraft", &[], "početak"),
+            agent_step("b", b_app, &["a"], "levo"),
+            agent_step("c", c_app, &["a"], "desno"),
+        )
+    };
+    user_recipe(&s, "dijamant", &diamond("photocraft", "lightcraft"));
+    let out = s.ok(&["recipe", "run", "dijamant"]);
+    assert!(out.contains("[a] počinje (VectorCraft)") && out.contains("[d] gotovo") && out.contains("je gotov"), "{out}");
+    let info = get(&c, &last_run(&c).id);
+    assert_eq!(info.summary.state, TaskState::Done);
+    assert_eq!(info.steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"], "in the order they can run");
+    let (a, b, cc, d) = (step(&info, "a"), step(&info, "b"), step(&info, "c"), step(&info, "d"));
+    assert!(a.finished_at <= b.started_at && a.finished_at <= cc.started_at);
+    assert!(overlap(b, cc), "PhotoCraft and LightCraft at once: {b:?} {cc:?}");
+    assert!(d.started_at >= b.finished_at && d.started_at >= cc.finished_at);
+    assert!(info.steps.iter().all(|s| s.state == RecipeStepState::Done && s.tasks.len() == 1 && s.output.as_deref() == Some("OK")));
+    // Its tasks are in the run's batch.
+    let task: TaskInfo = c.call("tasks.get", &json!({"id": a.tasks[0]})).unwrap();
+    assert_eq!(task.batch_id.as_deref(), Some(info.summary.id.as_str()));
+    // The same app: one after the other.
+    user_recipe(&s, "dijamant", &diamond("photocraft", "photocraft"));
+    s.ok(&["recipe", "run", "dijamant"]);
+    let info = get(&c, &last_run(&c).id);
+    assert!(!overlap(step(&info, "b"), step(&info, "c")), "PhotoCraft is shared: {:?}", info.steps);
+    let runs = s.ok(&["recipe", "runs"]);
+    assert_eq!(runs.matches("Dijamant").count(), 2, "{runs}");
+}
+
+#[test]
+fn outputs_failures_and_resume() {
+    let (s, _) = setup(&[]);
+    // FAKE_ARGS_OUT needs the sandbox's path: the daemon is started again with it.
+    s.ork(&["daemon", "--stop"]);
+    let args = s.tmp.path().join("args.jsonl").display().to_string();
+    let out = s.command(&["daemon"]).env("FAKE_ARGS_OUT", &args).output().unwrap();
+    assert!(out.status.success());
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let logo = s.workspace().join("razmena/logo.svg");
+    std::fs::create_dir_all(logo.parent().unwrap()).unwrap();
+    let recipe = format!(
+        "name = \"Prosleđivanje\"\n[vars.ime]\n\n\
+         [[steps]]\nid = \"izvoz\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"document.export\"\nparams = {{ path = \"{}\", format = \"svg\" }}\n\n\
+         {}\
+         [[steps]]\nid = \"lomi\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"nema.komanda\"\non_fail = \"continue\"\n\n\
+         {}\
+         [[steps]]\nid = \"codex\"\nkind = \"agent\"\nagent = \"codex\"\napps = [\"photocraft\"]\nprompt = \"Codex radi.\"\n\n\
+         {}{}",
+        logo.display(),
+        agent_step("opis", "photocraft", &["izvoz"], "Fajlovi: {{steps.izvoz.files}} Ime: {{vars.ime}}"),
+        agent_step("posle", "vectorcraft", &["lomi"], "Posle: [{{steps.lomi.output}}]"),
+        agent_step("zatim", "vectorcraft", &["codex"], "Zatim."),
+        agent_step("na-kraju", "lightcraft", &["zatim"], "Na kraju."),
+    );
+    user_recipe(&s, "prosledjivanje", &recipe);
+    // Codex is not signed in: its step fails.
+    s.set_fake_auth("codex=none");
+    let out = s.ork(&["recipe", "run", "prosledjivanje", "--var", "ime=Logo"]);
+    assert!(!out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("[zatim] preskočen: Preskočen: korak `codex` nije uspeo"), "{stdout}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ork recipe resume"), "{out:?}");
+    let run = last_run(&c);
+    let first = get(&c, &run.id);
+    assert_eq!(first.summary.state, TaskState::Failed);
+    let states: Vec<(&str, RecipeStepState)> = first.steps.iter().map(|s| (s.id.as_str(), s.state)).collect();
+    use RecipeStepState::{Done, Failed, Skipped};
+    for (id, state) in
+        [("izvoz", Done), ("opis", Done), ("lomi", Failed), ("posle", Done), ("codex", Failed), ("zatim", Skipped), ("na-kraju", Skipped)]
+    {
+        assert!(states.contains(&(id, state)), "{id}: {states:?}");
+    }
+    // Files and outputs went on through the templates; a failure that continues passes on nothing.
+    assert_eq!(step(&first, "izvoz").files, [logo.display().to_string()]);
+    let got = prompts(&s);
+    assert!(got.iter().any(|p| p.contains(&format!("Fajlovi: {} Ime: Logo", logo.display()))), "{got:?}");
+    assert!(got.iter().any(|p| p.contains("Posle: []")), "{got:?}");
+    assert!(step(&first, "lomi").error.as_deref().unwrap().contains("nema.komanda"));
+
+    // Signed in again: resume runs only what did not end done.
+    s.set_fake_auth("subscription");
+    let before = s.agent_calls().len();
+    s.ok(&["recipe", "resume", &run.id]);
+    let again = get(&c, &run.id);
+    assert_eq!(again.summary.state, TaskState::Done, "{:?}", again.steps);
+    for id in ["izvoz", "opis", "posle"] {
+        assert_eq!(step(&again, id).tasks, step(&first, id).tasks, "{id} kept its task");
+    }
+    for id in ["codex", "zatim", "na-kraju", "lomi"] {
+        assert!(!step(&again, id).tasks.is_empty() && step(&again, id).tasks != step(&first, id).tasks, "{id} ran again");
+    }
+    assert_eq!(step(&again, "lomi").state, Failed, "still failing, but it continues");
+    // Three agent steps ran again: codex, zatim, na-kraju (and nothing else).
+    let agents_after: Vec<Value> = s
+        .agent_calls()
+        .into_iter()
+        .skip(before)
+        .filter(|a| a["args"].as_array().is_some_and(|a| a.iter().any(|x| x == "-p" || x == "exec")))
+        .collect();
+    assert_eq!(agents_after.len(), 3, "{agents_after:?}");
+    // A finished run is not resumed.
+    let out = s.ork(&["recipe", "resume", &run.id]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("uspešno završen"), "{out:?}");
+}
+
+#[test]
+fn an_approval_holds_the_run_and_a_missing_app_is_skipped() {
+    let (s, c) = setup(&[]);
+    s.ok(&["config", "set", "approval_timeout_s", "60"]);
+    let recipe = "name = \"Zatvaranje\"\n\n\
+        [[steps]]\nid = \"zatvori\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"file.close\"\n\n\
+        [[steps]]\nid = \"film\"\nkind = \"app\"\napp = \"filmcraft\"\ncommand = \"file.new\"\n\n\
+        [[steps]]\nid = \"posle-filma\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"file.new\"\nneeds = [\"film\"]\n";
+    user_recipe(&s, "zatvaranje", recipe);
+    let out = s.ok(&["recipe", "run", "zatvaranje", "--detach"]);
+    assert!(out.contains("pokrenut"), "{out}");
+    let id = last_run(&c).id;
+    // Closing is risky in the standard mode: the whole run waits.
+    let waiting = wait_run(&c, &id, |i| i.summary.state == TaskState::WaitingApproval, 20);
+    assert_eq!(step(&waiting, "zatvori").state, RecipeStepState::WaitingApproval);
+    let approvals: Vec<Value> = c.call("approvals.list", &json!({})).unwrap();
+    let approval = approvals.iter().find(|a| a["action"] == "file.close").unwrap();
+    c.call::<_, Value>("approvals.decide", &json!({"id": approval["id"], "decision": "approved"})).unwrap();
+    let done = wait_run(&c, &id, |i| i.summary.state.is_terminal(), 20);
+    assert_eq!(done.summary.state, TaskState::Done, "{:?}", done.steps);
+    assert_eq!(step(&done, "zatvori").state, RecipeStepState::Done);
+    // FilmCraft is not installed: skipped, with why; and the step after it too.
+    assert_eq!(step(&done, "film").state, RecipeStepState::Skipped);
+    assert!(step(&done, "film").error.as_deref().unwrap().contains("FilmCraft nije instaliran"));
+    assert_eq!(step(&done, "posle-filma").state, RecipeStepState::Skipped);
+    // The mode of a run replaces the steps': dangerous asks nothing.
+    s.ok(&["recipe", "run", "zatvaranje", "--dangerously-skip-permissions"]);
+    let yolo = get(&c, &last_run(&c).id);
+    assert_eq!((yolo.summary.state, yolo.summary.permission), (TaskState::Done, Some(PermissionMode::Dangerous)));
+    let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&yolo, "zatvori").tasks[0]})).unwrap();
+    assert_eq!((task.summary.permission, task.permission_source.as_deref()), (PermissionMode::Dangerous, Some("explicit")));
+}

@@ -22,6 +22,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (1, include_str!("migrations/001_initial.sql")),
     (2, include_str!("migrations/002_releases.sql")),
     (3, include_str!("migrations/003_task_options.sql")),
+    (4, include_str!("migrations/004_recipes.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -182,7 +183,22 @@ mod tests {
                 .query_map([], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             tables.sort();
-            assert_eq!(tables, ["approvals", "apps", "audit", "capabilities", "events", "releases", "schema_migrations", "tasks", "updates"]);
+            assert_eq!(
+                tables,
+                [
+                    "approvals",
+                    "apps",
+                    "audit",
+                    "capabilities",
+                    "events",
+                    "recipe_runs",
+                    "recipe_steps",
+                    "releases",
+                    "schema_migrations",
+                    "tasks",
+                    "updates"
+                ]
+            );
             Ok(())
         })
         .unwrap();

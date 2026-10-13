@@ -220,6 +220,16 @@ struct DoctorParams {
 }
 
 #[derive(Deserialize)]
+struct RunId {
+    id: String,
+}
+
+#[derive(Deserialize, Default)]
+struct RunsParams {
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
 struct AppOnly {
     app: CraftApp,
 }
@@ -395,10 +405,28 @@ pub fn builtin() -> Registry {
             model,
             batch_id,
             parent,
+            step_permission: None,
         };
         to_value(crate::runner::submit(d, &spec)?)
     });
     r.add("transfer", |d, _, p| to_value(crate::transfer::start(d, params("transfer", p)?)?));
+    r.add("recipes.run", |d, _, p| to_value(crate::recipes::start(d, params("recipes.run", p)?)?));
+    r.add("recipes.get", |d, _, p| {
+        let RunId { id } = params("recipes.get", p)?;
+        to_value(crate::recipes::get(d, &id)?)
+    });
+    r.add("recipes.runs", |d, _, p| {
+        let RunsParams { limit } = params("recipes.runs", p)?;
+        to_value(crate::recipes::list(d, limit)?)
+    });
+    r.add("recipes.resume", |d, _, p| {
+        let RunId { id } = params("recipes.resume", p)?;
+        to_value(crate::recipes::resume(d, &id)?)
+    });
+    r.add("recipes.cancel", |d, _, p| {
+        let RunId { id } = params("recipes.cancel", p)?;
+        to_value(crate::recipes::cancel(d, &id)?)
+    });
     r.add("transfer.options", |d, _, p| {
         let AppOnly { app } = params("transfer.options", p)?;
         to_value(crate::transfer::options(d, app)?)

@@ -10,6 +10,11 @@
 //! ork open <ID>
 //! ork transfer <OD> <DO> --format <FORMAT> --as place|open [--name <IME>] [--with-agent] [--agent claude|codex] [IZBOR REŽIMA] [--detach]
 //! ork razmena clean --older-than <DANI> [--yes] [--json]
+//! ork recipe list [--json]
+//! ork recipe show <IME|FAJL>
+//! ork recipe run <IME|FAJL> [--var <K=V>]… [IZBOR REŽIMA] [--dry-run] [--detach]
+//! ork recipe runs [--limit <N>] [--json]
+//! ork recipe resume <ID> [--detach]
 //! ork daemon [--foreground | --stop | --status]
 //! ork apps [--json]
 //! ork apps status <APP> [--json]
@@ -62,6 +67,7 @@ mod approval_prompt;
 mod daemon_client;
 mod mcp_bridge;
 mod permission_args;
+mod recipe_cmd;
 mod run;
 mod tasks_cmd;
 mod transfer_cmd;
@@ -195,6 +201,27 @@ enum Command {
         /// Prikaži pomoć
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
+    },
+    /// Recepti: kombinacije koraka kroz više aplikacija
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork recipe <KOMANDA>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Komande",
+        subcommand_value_name = "KOMANDA",
+        next_help_heading = "Opcije",
+        arg_required_else_help = true,
+        after_help = "Ugrađeni recepti su u Orkestru; svoje stavi u ~/.orkestar/recipes/<ime>.toml (isto ime zamenjuje ugrađeni).\n\
+                      Šema za dopunjavanje u editoru: recipes/schema.json."
+    )]
+    Recipe {
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: RecipeCommand,
     },
     /// Folder za razmenu između aplikacija (~/Orkestar/razmena)
     #[command(
@@ -765,6 +792,84 @@ enum AppCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum RecipeCommand {
+    /// Ugrađeni i tvoji recepti
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork recipe list [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    List {
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Šta recept radi: promenljive, koraci, provera
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork recipe show <IME|FAJL>", disable_help_flag = true, next_help_heading = "Opcije")]
+    Show {
+        /// Ime recepta ili putanja do .toml fajla
+        #[arg(value_name = "IME|FAJL", help_heading = "Argumenti")]
+        recipe: String,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Pokreni recept (ili samo prikaži korake sa --dry-run)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "ork recipe run <IME|FAJL> [--var <K=V>]… [IZBOR REŽIMA] [--dry-run] [--detach]",
+        disable_help_flag = true,
+        next_help_heading = "Opcije",
+        after_help = "Izabrani režim (--permissions, --read-only, --dangerously-skip-permissions) zamenjuje režim svih koraka.\n\n\
+                      Primeri:\n  ork recipe run raw-do-pdf --var foto=~/Pictures/koncert.raw --dry-run\n  ork recipe run ./moj-recept.toml --yolo"
+    )]
+    Run {
+        /// Ime recepta ili putanja do .toml fajla
+        #[arg(value_name = "IME|FAJL", help_heading = "Argumenti")]
+        recipe: String,
+        /// Promenljiva recepta, ime=vrednost (može više puta)
+        #[arg(long = "var", value_name = "K=V")]
+        vars: Vec<String>,
+        #[command(flatten)]
+        permission: permission_args::PermissionArgs,
+        /// Samo prikaži razrešene korake, aplikacije, promptove i režime; ništa ne pokreći
+        #[arg(long)]
+        dry_run: bool,
+        /// Samo pokreni i vrati ID
+        #[arg(long)]
+        detach: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Pokretanja recepata, najnovija prva
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork recipe runs [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Runs {
+        /// Najviše ovoliko
+        #[arg(long, value_name = "N", default_value_t = 20)]
+        limit: u32,
+        /// Ispiši kao JSON
+        #[arg(long)]
+        json: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Ponovo pokreni neuspele i neizvršene korake jednog pokretanja
+    #[command(help_template = HELP_TEMPLATE, override_usage = "ork recipe resume <ID> [--detach]", disable_help_flag = true, next_help_heading = "Opcije")]
+    Resume {
+        /// ID pokretanja (`ork recipe runs`)
+        #[arg(value_name = "ID", help_heading = "Argumenti")]
+        id: String,
+        /// Samo pokreni
+        #[arg(long)]
+        detach: bool,
+        /// Prikaži pomoć
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum RazmenaCommand {
     /// Obriši fajlove starije od zadatog broja dana (uz potvrdu); Orkestar ih sam nikad ne briše
     #[command(help_template = HELP_TEMPLATE, override_usage = "ork razmena clean --older-than <DANI> [--yes] [--json]", disable_help_flag = true, next_help_heading = "Opcije")]
@@ -837,6 +942,7 @@ fn main() -> ExitCode {
         Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
             cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
         }
+        Some(Command::Recipe { action, .. }) => cmd_recipe(action),
         Some(Command::Razmena { action: RazmenaCommand::Clean { older_than, yes, json, .. }, .. }) => {
             transfer_cmd::parse_days(&older_than).and_then(|days| daemon().and_then(|c| transfer_cmd::clean(&c, days, yes, json)))
         }
@@ -1545,6 +1651,19 @@ const TRANSFER_HELP: &str = "Fajl ide u ~/Orkestar/razmena kao <dokument>-<vreme
                              Primeri:\n  ork transfer photocraft vectorcraft --format png --as place\n  \
                              ork transfer vectorcraft photocraft --format png --as open\n  \
                              ork transfer vectorcraft designcraft --format svg --as place --with-agent";
+
+fn cmd_recipe(action: RecipeCommand) -> Result<(), String> {
+    match action {
+        RecipeCommand::List { json, .. } => recipe_cmd::list(json),
+        RecipeCommand::Show { recipe, .. } => recipe_cmd::show(&recipe),
+        RecipeCommand::Run { recipe, vars, permission, dry_run, detach, .. } => {
+            let args = recipe_cmd::RunArgs { query: recipe, vars, permission: permission.explicit(), dry_run, detach };
+            recipe_cmd::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &args)
+        }
+        RecipeCommand::Runs { limit, json, .. } => recipe_cmd::runs(&daemon()?, limit, json),
+        RecipeCommand::Resume { id, detach, .. } => recipe_cmd::resume(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &id, detach),
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn cmd_transfer(

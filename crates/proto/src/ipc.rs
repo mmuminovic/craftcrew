@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, RecipeStepState, Risk,
-    TaskKind, TaskState, TransferAs,
+    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, RecipeStepState, Risk, TaskKind,
+    TaskState, TransferAs,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.

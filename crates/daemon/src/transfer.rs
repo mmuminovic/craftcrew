@@ -48,8 +48,22 @@ fn stored_ids(d: &Daemon, app: CraftApp) -> Option<BTreeSet<String>> {
     crate::commands::commands(d, app, None, false, None).ok().map(|c| c.commands.into_iter().map(|c| c.id).collect())
 }
 
+/// Where a transfer comes from when it is not asked for on its own: a recipe step.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The step's mode (after an explicit choice, before the apps' defaults).
+    pub step_permission: Option<orkestar_proto::PermissionMode>,
+    /// The tasks it makes go into this batch (the recipe run).
+    pub batch_id: Option<String>,
+}
+
 /// `transfer`: start it, without AI or through an agent.
 pub fn start(d: &Daemon, t: TransferRequest) -> Result<TransferStarted, String> {
+    start_in(d, t, &Origin::default())
+}
+
+/// [`start`] for a recipe step.
+pub fn start_in(d: &Daemon, t: TransferRequest, origin: &Origin) -> Result<TransferStarted, String> {
     validate(&t)?;
     // What the installed versions cannot do is known before anything is asked of them.
     let from = match t.from {
@@ -61,15 +75,15 @@ pub fn start(d: &Daemon, t: TransferRequest) -> Result<TransferStarted, String> 
         _ => None,
     };
     if t.with_agent || unsupported.is_some() {
-        let task = to_agent(d, &t, unsupported.as_deref(), None)?;
+        let task = to_agent(d, &t, unsupported.as_deref(), None, origin)?;
         let reason = unsupported.map_or_else(|| "izabran je prenos uz agenta".to_owned(), |why| format!("prenos bez AI nije podržan: {why}"));
         return Ok(TransferStarted { task, agent_reason: Some(reason) });
     }
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let apps = apps(&t);
-    let (permission, source) = resolve_permission(t.permission, None, &apps, &config);
+    let (permission, source) = resolve_permission(t.permission, origin.step_permission, &apps, &config);
     let new = NewTask {
-        batch_id: None,
+        batch_id: origin.batch_id.clone(),
         kind: TaskKind::Transfer,
         mode: None,
         apps,
@@ -91,12 +105,18 @@ pub fn start(d: &Daemon, t: TransferRequest) -> Result<TransferStarted, String> 
     log::info!("zadatak {}: {}", task.id, task.prompt);
     let summary = crate::runner::summary(&task);
     d.server.push(&orkestar_proto::ipc::Push::Task(summary.clone()));
-    crate::runner::start_transfer(d, &task.id, t);
+    crate::runner::start_job(d, crate::runner::Job::Transfer { id: task.id.clone(), request: t, origin: origin.clone() });
     Ok(TransferStarted { task: summary, agent_reason: None })
 }
 
 /// Enqueue an agent task for `t`: one agent for both apps.
-fn to_agent(d: &Daemon, t: &TransferRequest, why: Option<&str>, parent: Option<String>) -> Result<orkestar_proto::ipc::TaskSummary, String> {
+fn to_agent(
+    d: &Daemon,
+    t: &TransferRequest,
+    why: Option<&str>,
+    parent: Option<String>,
+    origin: &Origin,
+) -> Result<orkestar_proto::ipc::TaskSummary, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let spec = TaskSpec {
         mode: RunMode::Single,
@@ -106,14 +126,15 @@ fn to_agent(d: &Daemon, t: &TransferRequest, why: Option<&str>, parent: Option<S
         permission: t.permission,
         max_turns: None,
         model: None,
-        batch_id: None,
+        batch_id: origin.batch_id.clone(),
         parent,
+        step_permission: origin.step_permission,
     };
     crate::runner::submit(d, &spec)?.into_iter().next().ok_or_else(|| "agent zadatak nije napravljen".to_owned())
 }
 
 /// The transfer task `id`, on its own thread.
-pub fn run_task(d: &Daemon, id: &str, t: &TransferRequest) {
+pub fn run_task(d: &Daemon, id: &str, t: &TransferRequest, origin: &Origin) {
     let event = |e: AgentEvent| crate::app_calls::record_event(d, id, e);
     let outcome = crate::hub::for_task(d, id).map(|(hub, mut backend)| orkestar_core::transfer::run(&hub, &mut backend, t));
     let (state, final_text, error) = match outcome {
@@ -123,7 +144,7 @@ pub fn run_task(d: &Daemon, id: &str, t: &TransferRequest) {
             (TaskState::Done, Some(text), None)
         }
         Ok(Err(TransferError::Unsupported(why))) => {
-            let error = match to_agent(d, t, Some(&why), Some(id.to_owned())) {
+            let error = match to_agent(d, t, Some(&why), Some(id.to_owned()), origin) {
                 Ok(agent) => format!("prenos bez AI nije podržan: {why}; nastavlja agent u zadatku {}", agent.id),
                 Err(e) => format!("prenos bez AI nije podržan: {why}; agent nije pokrenut: {e}"),
             };

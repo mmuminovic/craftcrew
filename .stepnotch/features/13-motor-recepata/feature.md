@@ -4,7 +4,7 @@ id: 974fe8eb-ad74-4d5c-92ce-71c38740aaa9
 slug: motor-recepata
 title: Motor recepata
 order: 13
-status: in_progress
+status: done
 plan: 04-faza-4-prenos-i-kombinacije
 ---
 

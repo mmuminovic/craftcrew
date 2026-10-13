@@ -28,11 +28,17 @@
 //! prompt = "Retuširaj {{steps.razvij.files}}."
 //! ```
 //!
+//! - [`catalog`]: the built-in recipes and the user's, by name;
 //! - [`model`]: the serde structures (and their JSON Schema, [`schema_json`]);
 //! - [`template`]: `{{vars.x}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`;
+//! - [`plan`]: the order of a run, what is ready and what is skipped;
+//! - [`resolve`]: variables, `foreach` instances and filled-in texts of a step;
 //! - [`validate`]: errors and warnings with line and column ([`check`], [`load`]).
 
+pub mod catalog;
 pub mod model;
+pub mod plan;
+pub mod resolve;
 pub mod template;
 pub mod validate;
 

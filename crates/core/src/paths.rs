@@ -41,6 +41,8 @@ pub enum Dir {
     Logs,
     /// `~/.orkestar/prompts/`.
     Prompts,
+    /// `~/.orkestar/recipes/`: the user's recipes (`*.toml`); one named like a built-in replaces it.
+    Recipes,
     /// `~/Orkestar/zadaci/`: one working folder per task.
     Tasks,
     /// `~/Orkestar/razmena/`: files moved from one app to another.
@@ -50,7 +52,7 @@ pub enum Dir {
 }
 
 impl Dir {
-    pub const HOME: &[Dir] = &[Dir::Bin, Dir::Tokens, Dir::OldVersions, Dir::Cache, Dir::Logs, Dir::Prompts];
+    pub const HOME: &[Dir] = &[Dir::Bin, Dir::Tokens, Dir::OldVersions, Dir::Cache, Dir::Logs, Dir::Prompts, Dir::Recipes];
     pub const WORKSPACE: &[Dir] = &[Dir::Tasks, Dir::Exchange, Dir::Screenshots];
 
     /// Folder name on disk.
@@ -62,6 +64,7 @@ impl Dir {
             Dir::Cache => "cache",
             Dir::Logs => "logs",
             Dir::Prompts => "prompts",
+            Dir::Recipes => "recipes",
             Dir::Tasks => "zadaci",
             Dir::Exchange => "razmena",
             Dir::Screenshots => "snimci",
@@ -244,7 +247,7 @@ mod tests {
         assert_eq!(p.db_file(), Path::new("/h/orkestar.db"));
         assert_eq!(p.socket(), Path::new("/h/ork.sock"));
         let home: Vec<PathBuf> = Dir::HOME.iter().map(|d| p.dir(*d)).collect();
-        let expected = ["bin", "tokens", "stare-verzije", "cache", "logs", "prompts"].map(|n| Path::new("/h").join(n));
+        let expected = ["bin", "tokens", "stare-verzije", "cache", "logs", "prompts", "recipes"].map(|n| Path::new("/h").join(n));
         assert_eq!(home, expected);
         let ws: Vec<PathBuf> = Dir::WORKSPACE.iter().map(|d| p.dir(*d)).collect();
         assert_eq!(ws, ["zadaci", "razmena", "snimci"].map(|n| Path::new("/w").join(n)));

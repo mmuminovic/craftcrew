@@ -16,6 +16,7 @@ mod hub;
 mod install;
 mod methods;
 mod official;
+mod recipes;
 mod runner;
 mod transfer;
 mod updates;
@@ -211,6 +212,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     methods::reapply_always_on(&daemon);
     // Tasks the daemon went down under; then the queue.
     runner::recover(&daemon);
+    recipes::recover(&daemon);
     let daemon = Arc::new(daemon);
     let scheduler = runner::spawn_scheduler(Arc::clone(&daemon));
     log::info!("daemon pokrenut: pid {}, verzija {VERSION}, socket {}", std::process::id(), socket.display());

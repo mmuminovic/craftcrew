@@ -145,6 +145,20 @@ Ti → orkestar (prozor) / ork (terminal)
   nepoznato polje ili vrednost, ciklus u `needs`, nepostojeći korak, nepoznat šablon ili
   promenljiva. Upozorenja: neinstalirana aplikacija (korak se preskače), prazan `foreach`,
   promenljiva koja se ne koristi.
+- Izvršava ih daemon (`recipes.run|get|runs|resume|cancel`, tabele `recipe_runs` i
+  `recipe_steps`):
+  - korak počinje kad su mu `needs` gotovi, odmah, osim ako neka njegova aplikacija već ima
+    `concurrency.per_app` koraka ovog pokretanja;
+  - agent korak ide u red zadataka, app korak je `app_execute` huba (politika i odobrenja), a
+    transfer korak je prenos;
+  - režim izabran za pokretanje zamenjuje sve korake, inače važi režim koraka ili recepta (nivo
+    „korak recepta“), pa podrazumevani;
+  - zadatak koji čeka odobrenje drži ceo recept u `waiting_approval`;
+  - zavisni od neuspelog (`on_fail = "stop"`) ili preskočenog koraka se preskaču;
+  - `resume` ponovo pokreće samo korake koji nisu završeni kao gotovi.
+- `ork recipe list | show | run [--var k=v] [--dry-run] | runs | resume`. Ugrađeni recepti su u
+  binaru (`orkestar_recipes::catalog::BUILTIN`); korisnički u `~/.orkestar/recipes/` sa istim
+  imenom ih zamenjuju.
 - `recipes/schema.json` (JSON Schema, `cargo xtask recipe-schema`) služi za dopunjavanje u
   editoru: `#:schema ./schema.json` na vrhu recepta u `recipes/`.
 

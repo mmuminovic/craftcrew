@@ -249,7 +249,11 @@ fn log_dim(text: &str) {
 }
 
 fn show_event(t: &TaskSummary, event: &AgentEvent, interactive: bool) {
-    let p = prefix(t);
+    show_event_as(&prefix(t), event, interactive);
+}
+
+/// An event of a task as a line after `p` (`[vectorcraft·claude]`, a recipe's `[korak·app]`).
+pub fn show_event_as(p: &str, event: &AgentEvent, interactive: bool) {
     match event {
         AgentEvent::Text { text } => {
             for line in text.lines().filter(|l| !l.trim().is_empty()) {

@@ -40,6 +40,9 @@ pub struct TaskSpec {
     pub model: Option<String>,
     pub batch_id: Option<String>,
     pub parent: Option<String>,
+    /// The mode of the recipe step it runs for (after an explicit choice, before the apps'
+    /// defaults).
+    pub step_permission: Option<PermissionMode>,
 }
 
 /// Add the tasks for `spec` (`Queued`), one per app or one for all.
@@ -58,7 +61,7 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
     let batch_id = spec.batch_id.clone().or_else(|| (groups.len() > 1).then(|| format!("b{:x}", now_ms())));
     let mut tasks = Vec::new();
     for apps in groups {
-        let (permission, source) = resolve_permission(spec.permission, None, &apps, config);
+        let (permission, source) = resolve_permission(spec.permission, spec.step_permission, &apps, config);
         let new = NewTask {
             batch_id: batch_id.clone(),
             kind: TaskKind::Agent,
@@ -180,6 +183,7 @@ mod tests {
             model: Some("sonnet".into()),
             batch_id: None,
             parent: None,
+            step_permission: None,
         }
     }
 

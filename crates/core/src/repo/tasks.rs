@@ -112,7 +112,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
 }
 
 /// A fresh random ID: 6 characters `[a-z0-9]`.
-fn new_task_id() -> String {
+pub(super) fn new_task_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     // RandomState is seeded from the OS; the time and counter make every call different.
     let mut hasher = RandomState::new().build_hasher();

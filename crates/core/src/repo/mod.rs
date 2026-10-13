@@ -8,6 +8,7 @@ mod audit;
 mod capabilities;
 mod events;
 mod history;
+mod recipes;
 mod releases;
 mod tasks;
 mod updates;
@@ -18,6 +19,10 @@ pub use audit::{AuditEntry, insert_audit, list_audit};
 pub use capabilities::{Capabilities, delete_capabilities, get_capabilities, list_capabilities, put_capabilities, put_tools};
 pub use events::{Event, count_events, delete_events, insert_event, list_events};
 pub use history::{MAX_PAGE, TaskQuery, search_tasks, task_stats};
+pub use recipes::{
+    NewRun, RecipeRun, add_step_task, get_run, insert_run, list_runs, list_steps, put_step, reset_unfinished, run_info, runs_in, set_run_state,
+    set_step_state,
+};
 pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,

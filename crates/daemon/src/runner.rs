@@ -52,8 +52,19 @@ pub struct Runner {
     wake: (Mutex<bool>, Condvar),
     running: Mutex<HashMap<String, Running>>,
     limits: LimitTracker,
-    /// Transfer tasks made and not yet started (`crate::transfer`).
-    transfers: Mutex<Vec<(String, TransferRequest)>>,
+    /// Work made and not yet started on a thread of its own.
+    jobs: Mutex<Vec<Job>>,
+    /// Recipe runs asked to stop.
+    pub(crate) cancelled_runs: Mutex<std::collections::HashSet<String>>,
+}
+
+/// Work the scheduler starts on a thread of its own (it holds the daemon for it).
+#[derive(Debug, Clone)]
+pub enum Job {
+    /// A transfer task made `Running` (`crate::transfer`).
+    Transfer { id: String, request: TransferRequest, origin: crate::transfer::Origin },
+    /// A recipe run (`crate::recipes`).
+    Recipe(String),
 }
 
 #[derive(Default)]
@@ -200,19 +211,32 @@ fn agent_tasks(d: &Daemon, state: TaskState) -> Vec<Task> {
 }
 
 /// Run the transfer task `id` (made `Running`) on a thread of its own.
-pub fn start_transfer(d: &Daemon, id: &str, t: TransferRequest) {
-    d.runner.transfers.lock().unwrap_or_else(PoisonError::into_inner).push((id.to_owned(), t));
+pub fn start_job(d: &Daemon, job: Job) {
+    d.runner.jobs.lock().unwrap_or_else(PoisonError::into_inner).push(job);
     d.runner.wake();
 }
 
 fn schedule(d: &Arc<Daemon>) {
-    let transfers = std::mem::take(&mut *d.runner.transfers.lock().unwrap_or_else(PoisonError::into_inner));
-    for (id, t) in transfers {
+    let jobs = std::mem::take(&mut *d.runner.jobs.lock().unwrap_or_else(PoisonError::into_inner));
+    for job in jobs {
         let d2 = Arc::clone(d);
-        let task_id = id.clone();
-        let spawned = std::thread::Builder::new().name(format!("transfer-{id}")).spawn(move || crate::transfer::run_task(&d2, &task_id, &t));
-        if let Err(e) = spawned {
-            finish(d, &id, TaskState::Failed, None, Some(format!("nit prenosa nije pokrenuta: {e}")), None);
+        match job {
+            Job::Transfer { id, request, origin } => {
+                let task_id = id.clone();
+                let spawned = std::thread::Builder::new()
+                    .name(format!("transfer-{id}"))
+                    .spawn(move || crate::transfer::run_task(&d2, &task_id, &request, &origin));
+                if let Err(e) = spawned {
+                    finish(d, &id, TaskState::Failed, None, Some(format!("nit prenosa nije pokrenuta: {e}")), None);
+                }
+            }
+            Job::Recipe(run_id) => {
+                let id = run_id.clone();
+                let spawned = std::thread::Builder::new().name(format!("recipe-{run_id}")).spawn(move || crate::recipes::run(&d2, &id));
+                if let Err(e) = spawned {
+                    crate::recipes::fail_run(d, &run_id, &format!("nit recepta nije pokrenuta: {e}"));
+                }
+            }
         }
     }
     let Ok(config) = load_config(&d.paths) else { return };

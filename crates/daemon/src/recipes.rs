@@ -1,0 +1,569 @@
+//! `recipes.run`, `recipes.get`, `recipes.runs`, `recipes.resume`, `recipes.cancel`: recipe runs
+//! (`orkestar_recipes`), carried out with what the daemon already has.
+//!
+//! A run is checked (errors refuse it, warnings come back with it), stored with its steps in
+//! `recipe_runs` / `recipe_steps`, and run on a thread of its own:
+//!
+//! - **Order**: after every change [`orkestar_recipes::plan::next`] says which steps may start and
+//!   which are skipped because a step they need failed (`on_fail = "stop"`) or was skipped. Steps
+//!   that are ready start at once, each on a thread, unless one of their apps already has
+//!   `concurrency.per_app` steps of this run working in it (an app's window and document are
+//!   shared): then they wait.
+//! - **Steps**: an `agent` step enqueues agent tasks (the queue runs them, its limits apply), an
+//!   `app` step runs `app_execute` of the Orkestar hub in an `app_command` task (the policy
+//!   decides, approvals included), a `transfer` step starts a transfer task. A `foreach` step does
+//!   this once per installed app of its list. Every task is in the run's batch (its id).
+//! - **Modes**: an explicit choice for the run (`PermissionArgs` of `ork recipe run`) replaces
+//!   every step's; otherwise a step's `permission`, then the recipe's, at the recipe-step level of
+//!   `resolve_permission`, then the apps' defaults.
+//! - **Passing on**: a step that ended keeps its output (the tasks' final texts) and files (what
+//!   they wrote: `file_written` events, files in their folders), filled into later steps'
+//!   templates when they start.
+//! - **Approvals**: while a task of a step waits for one, the step and the whole run are
+//!   `waiting_approval`.
+//! - **Not installed**: a step whose app is not installed is skipped with the reason.
+//!
+//! `recipes.resume` runs a failed or cancelled run again: only its steps that did not end done
+//! (failed, skipped, cancelled, never started); the done ones keep their outputs. A run the daemon
+//! went down under is failed at start („prekinut“), ready to be resumed.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::PoisonError;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use orkestar_core::config::{Config, load_config};
+use orkestar_core::permissions::{record_dangerous_run, resolve_permission};
+use orkestar_core::repo::{
+    NewRun, NewTask, Task, TaskOutcome, add_step_task, finish_task, get_run, get_task, insert_run, insert_task, list_events, list_runs, list_steps,
+    put_step, reset_unfinished, run_info, runs_in, set_run_state, set_step_state, set_task_state,
+};
+use orkestar_core::runner::{TaskSpec, task_dir};
+use orkestar_proto::ipc::{Push, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary, RecipeStepInfo, TransferRequest};
+use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, RecipeStepState, RunMode, TaskKind, TaskState, TransferAs};
+use orkestar_recipes::resolve::{Instance, Passed, instances};
+use orkestar_recipes::{OnFail, Recipe, Step, StepKind, plan, skips};
+use serde_json::{Value, json};
+
+use crate::Daemon;
+
+/// How often a running step's tasks are looked at.
+const POLL: Duration = Duration::from_millis(150);
+
+fn db_err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// The installed apps, from the bundles found.
+pub fn installed_apps(d: &Daemon) -> BTreeSet<CraftApp> {
+    let Ok(cfg) = crate::methods::manage_config(d) else { return BTreeSet::new() };
+    CraftApp::ALL.iter().copied().filter(|a| orkestar_craft::status_of(&cfg.scan, *a).installed).collect()
+}
+
+fn push_run(d: &Daemon, id: &str) {
+    if let Ok(Some(run)) = d.db.with(|c| get_run(c, id)) {
+        d.server.push(&Push::Recipe(run.summary));
+    }
+}
+
+fn push_step(d: &Daemon, run_id: &str, step_id: &str) {
+    if let Ok(steps) = d.db.with(|c| list_steps(c, run_id))
+        && let Some(step) = steps.into_iter().find(|s| s.id == step_id)
+    {
+        d.server.push(&Push::RecipeStep { run_id: run_id.to_owned(), step });
+    }
+}
+
+fn info(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
+    d.db.with(|c| run_info(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))
+}
+
+/// `recipes.run`: check, store and start it.
+pub fn start(d: &Daemon, req: RecipeRunRequest) -> Result<RecipeRunInfo, String> {
+    let installed = installed_apps(d);
+    let checked = orkestar_recipes::check(&req.source, Some(&installed));
+    let where_ = req.path.as_deref().map(|p| format!("{p}: ")).unwrap_or_default();
+    let recipe = match checked.recipe {
+        Some(r) if checked.errors.is_empty() => r,
+        _ => return Err(checked.errors.iter().map(|e| format!("{where_}{e}")).collect::<Vec<_>>().join("\n")),
+    };
+    let vars = orkestar_recipes::resolve::resolve_vars(&recipe, &req.vars)?;
+    let kinds: BTreeMap<&str, &str> = recipe.steps.iter().map(|s| (s.id.as_str(), s.kind.as_str())).collect();
+    let steps = plan::order(&recipe).into_iter().map(|id| (id.clone(), kinds.get(id.as_str()).copied().unwrap_or("agent").to_owned())).collect();
+    let new = NewRun { name: recipe.name.clone(), source: req.source, path: req.path, vars, permission: req.permission, steps };
+    let run = d.db.with(|c| insert_run(c, &new)).map_err(db_err)?;
+    let id = run.summary.id.clone();
+    log::info!("recept {id}: „{}“ u redu", recipe.name);
+    d.server.push(&Push::Recipe(run.summary));
+    crate::runner::start_job(d, crate::runner::Job::Recipe(id.clone()));
+    let mut out = info(d, &id)?;
+    out.warnings = checked.warnings.iter().map(ToString::to_string).collect();
+    Ok(out)
+}
+
+/// `recipes.get`.
+pub fn get(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
+    info(d, id)
+}
+
+/// `recipes.runs`: newest first.
+pub fn list(d: &Daemon, limit: Option<u32>) -> Result<Vec<RecipeRunSummary>, String> {
+    Ok(d.db.with(|c| list_runs(c, limit.or(Some(50)))).map_err(db_err)?.into_iter().map(|r| r.summary).collect())
+}
+
+/// `recipes.resume`: the steps that did not end done, again.
+pub fn resume(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
+    let run = d.db.with(|c| get_run(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))?;
+    match run.summary.state {
+        TaskState::Failed | TaskState::Cancelled => {}
+        TaskState::Done => return Err(format!("recept {id} je uspešno završen; nema šta da se nastavi")),
+        other => return Err(format!("recept {id} još radi ({other})")),
+    }
+    let again = d.db.with(|c| reset_unfinished(c, id)).map_err(db_err)?;
+    d.runner.cancelled_runs.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+    d.db.with(|c| set_run_state(c, id, TaskState::Queued, None)).map_err(db_err)?;
+    log::info!("recept {id}: nastavljam ({again} koraka ponovo)");
+    push_run(d, id);
+    crate::runner::start_job(d, crate::runner::Job::Recipe(id.to_owned()));
+    info(d, id)
+}
+
+/// `recipes.cancel`: no new steps; the tasks of running ones are cancelled.
+pub fn cancel(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
+    let run = d.db.with(|c| get_run(c, id)).map_err(db_err)?.ok_or_else(|| format!("nema pokretanja recepta „{id}“"))?;
+    if run.summary.state.is_terminal() {
+        return Err(format!("recept {id} je već završen ({})", run.summary.state));
+    }
+    d.runner.cancelled_runs.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned());
+    for step in d.db.with(|c| list_steps(c, id)).map_err(db_err)? {
+        if !step.state.is_terminal() {
+            for task in &step.tasks {
+                let _ = crate::runner::cancel(d, task);
+            }
+        }
+    }
+    log::info!("recept {id}: otkazivanje");
+    info(d, id)
+}
+
+fn cancelled(d: &Daemon, id: &str) -> bool {
+    d.runner.cancelled_runs.lock().unwrap_or_else(PoisonError::into_inner).contains(id)
+}
+
+/// End a run that could not run at all.
+pub fn fail_run(d: &Daemon, id: &str, why: &str) {
+    if let Err(e) = d.db.with(|c| set_run_state(c, id, TaskState::Failed, Some(why))) {
+        log::warn!("recept {id}: {e}");
+    }
+    push_run(d, id);
+}
+
+/// At daemon start: runs it went down under are failed, their unfinished steps too.
+pub fn recover(d: &Daemon) {
+    for state in [TaskState::Queued, TaskState::Running, TaskState::WaitingApproval] {
+        for run in d.db.with(|c| runs_in(c, state)).unwrap_or_default() {
+            let id = &run.summary.id;
+            for mut step in d.db.with(|c| list_steps(c, id)).unwrap_or_default() {
+                if matches!(step.state, RecipeStepState::Running | RecipeStepState::WaitingApproval) {
+                    step.state = RecipeStepState::Failed;
+                    step.error = Some("prekinut: daemon je stao".into());
+                    let _ = d.db.with(|c| put_step(c, id, &step));
+                }
+            }
+            log::warn!("recept {id}: prekinut (daemon je stao); `ork recipe resume {id}` ga nastavlja");
+            let _ = d.db.with(|c| set_run_state(c, id, TaskState::Failed, Some("prekinut: daemon je stao")));
+        }
+    }
+}
+
+/// How a step's thread ended.
+#[derive(Debug, Default)]
+struct StepEnd {
+    state: Option<RecipeStepState>,
+    output: String,
+    files: Vec<String>,
+    error: Option<String>,
+}
+
+/// What a step's thread needs.
+struct StepWork<'a> {
+    d: &'a Daemon,
+    run_id: &'a str,
+    step: &'a Step,
+    instances: Vec<Instance>,
+    explicit: Option<PermissionMode>,
+    step_permission: Option<PermissionMode>,
+    config: &'a Config,
+}
+
+/// The outputs of the steps that ended, for templates.
+fn passed(recipe: &Recipe, steps: &[RecipeStepInfo]) -> BTreeMap<String, Passed> {
+    let mut out = BTreeMap::new();
+    for s in steps {
+        let continues = recipe.steps.iter().find(|r| r.id == s.id).is_some_and(|r| r.on_fail == OnFail::Continue);
+        match s.state {
+            RecipeStepState::Done => {
+                out.insert(s.id.clone(), Passed { output: s.output.clone().unwrap_or_default(), files: s.files.clone() });
+            }
+            RecipeStepState::Failed if continues => {
+                out.insert(s.id.clone(), Passed::default());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn steps_of(d: &Daemon, run_id: &str) -> Vec<RecipeStepInfo> {
+    d.db.with(|c| list_steps(c, run_id)).unwrap_or_default()
+}
+
+fn write_step(d: &Daemon, run_id: &str, step: &RecipeStepInfo) {
+    if let Err(e) = d.db.with(|c| put_step(c, run_id, step)) {
+        log::warn!("recept {run_id}, korak {}: {e}", step.id);
+    }
+    push_step(d, run_id, &step.id);
+}
+
+/// End `id` of the run without running it.
+fn end_unrun(d: &Daemon, run_id: &str, steps: &[RecipeStepInfo], id: &str, state: RecipeStepState, why: &str) {
+    if let Some(mut s) = steps.iter().find(|s| s.id == id).cloned() {
+        s.state = state;
+        s.error = Some(why.to_owned());
+        s.finished_at = Some(orkestar_core::db::now_ms());
+        write_step(d, run_id, &s);
+    }
+}
+
+/// The run, until no step can go on.
+pub fn run(d: &Daemon, run_id: &str) {
+    let Ok(Some(stored)) = d.db.with(|c| get_run(c, run_id)) else {
+        log::warn!("recept {run_id}: nije pročitan");
+        return;
+    };
+    let recipe = match orkestar_recipes::load(&stored.source, None) {
+        Ok((r, _)) => r,
+        Err(errors) => return fail_run(d, run_id, &errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")),
+    };
+    let config = match load_config(&d.paths) {
+        Ok(c) => c,
+        Err(e) => return fail_run(d, run_id, &e.to_string()),
+    };
+    let installed = installed_apps(d);
+    let per_app = usize::try_from(config.concurrency.per_app.max(1)).unwrap_or(1);
+    let explicit = stored.summary.permission;
+    let _ = d.db.with(|c| set_run_state(c, run_id, TaskState::Running, None));
+    push_run(d, run_id);
+    log::info!("recept {run_id}: „{}“ počinje", recipe.name);
+
+    let (tx, rx) = mpsc::channel::<(String, StepEnd)>();
+    std::thread::scope(|scope| {
+        // Running steps and their apps.
+        let mut busy: BTreeMap<String, Vec<CraftApp>> = BTreeMap::new();
+        loop {
+            let steps = steps_of(d, run_id);
+            let states: BTreeMap<String, RecipeStepState> = steps.iter().map(|s| (s.id.clone(), s.state)).collect();
+            let mut changed = false;
+            if cancelled(d, run_id) {
+                for s in steps.iter().filter(|s| s.state == RecipeStepState::Pending) {
+                    end_unrun(d, run_id, &steps, &s.id, RecipeStepState::Cancelled, "otkazano");
+                    changed = true;
+                }
+            } else {
+                let next = plan::next(&recipe, &states);
+                for (id, why) in &next.skip {
+                    end_unrun(d, run_id, &steps, id, RecipeStepState::Skipped, why);
+                    changed = true;
+                }
+                for id in &next.ready {
+                    if busy.contains_key(id) {
+                        continue;
+                    }
+                    let Some(step) = recipe.steps.iter().find(|s| &s.id == id) else { continue };
+                    if let Some(skip) = skips(step, &installed).into_iter().find(|s| s.whole) {
+                        end_unrun(d, run_id, &steps, id, RecipeStepState::Skipped, &skip.message);
+                        changed = true;
+                        continue;
+                    }
+                    let list = match instances(step, &stored.vars, &passed(&recipe, &steps), &installed) {
+                        Ok(list) => list,
+                        Err(e) => {
+                            end_unrun(d, run_id, &steps, id, RecipeStepState::Failed, &e);
+                            changed = true;
+                            continue;
+                        }
+                    };
+                    let apps: Vec<CraftApp> = list.iter().flat_map(|i| i.apps.iter().copied()).collect::<BTreeSet<_>>().into_iter().collect();
+                    let load = |app: &CraftApp| busy.values().filter(|a| a.contains(app)).count();
+                    if apps.iter().any(|a| load(a) >= per_app) {
+                        continue;
+                    }
+                    if let Some(mut s) = steps.iter().find(|s| &s.id == id).cloned() {
+                        s.state = RecipeStepState::Running;
+                        s.apps = apps.clone();
+                        s.started_at = Some(orkestar_core::db::now_ms());
+                        write_step(d, run_id, &s);
+                    }
+                    log::info!("recept {run_id}: korak {id} počinje ({:?})", apps);
+                    busy.insert(id.clone(), apps);
+                    let work = StepWork {
+                        d,
+                        run_id,
+                        step,
+                        instances: list,
+                        explicit,
+                        step_permission: step.permission.or(recipe.permission),
+                        config: &config,
+                    };
+                    let tx = tx.clone();
+                    let id = id.clone();
+                    scope.spawn(move || {
+                        let end = exec(&work);
+                        let _ = tx.send((id, end));
+                    });
+                }
+            }
+            if busy.is_empty() {
+                if changed {
+                    continue;
+                }
+                break;
+            }
+            waiting(d, run_id, &busy);
+            match rx.recv_timeout(Duration::from_millis(300)) {
+                Ok((id, end)) => {
+                    busy.remove(&id);
+                    if let Some(mut s) = steps_of(d, run_id).into_iter().find(|s| s.id == id) {
+                        s.state = end.state.unwrap_or(RecipeStepState::Failed);
+                        s.output = Some(end.output);
+                        s.files = end.files;
+                        s.error = end.error;
+                        s.finished_at = Some(orkestar_core::db::now_ms());
+                        log::info!("recept {run_id}: korak {id}: {}", s.state);
+                        write_step(d, run_id, &s);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {}
+            }
+        }
+    });
+
+    let steps = steps_of(d, run_id);
+    let states: BTreeMap<String, RecipeStepState> = steps.iter().map(|s| (s.id.clone(), s.state)).collect();
+    let state = match plan::outcome(&recipe, &states) {
+        TaskState::Running => TaskState::Failed,
+        other => other,
+    };
+    let failed: Vec<String> = steps.iter().filter(|s| s.state == RecipeStepState::Failed).map(|s| format!("`{}`", s.id)).collect();
+    let error = match state {
+        TaskState::Failed if failed.is_empty() => Some("neki koraci nisu mogli da počnu".to_owned()),
+        TaskState::Failed => Some(format!("nije uspelo: {}", failed.join(", "))),
+        TaskState::Cancelled => Some("otkazano".to_owned()),
+        _ => None,
+    };
+    let _ = d.db.with(|c| set_run_state(c, run_id, state, error.as_deref()));
+    d.runner.cancelled_runs.lock().unwrap_or_else(PoisonError::into_inner).remove(run_id);
+    push_run(d, run_id);
+    log::info!("recept {run_id}: {state}");
+}
+
+/// A step whose task waits for an approval holds the whole run in `waiting_approval`.
+fn waiting(d: &Daemon, run_id: &str, busy: &BTreeMap<String, Vec<CraftApp>>) {
+    let steps = steps_of(d, run_id);
+    let mut any = false;
+    for s in steps.iter().filter(|s| busy.contains_key(&s.id)) {
+        let waits = s.tasks.iter().any(|t| d.db.with(|c| get_task(c, t)).ok().flatten().is_some_and(|t| t.state == TaskState::WaitingApproval));
+        any |= waits;
+        let state = if waits { RecipeStepState::WaitingApproval } else { RecipeStepState::Running };
+        if s.state != state && !s.state.is_terminal() {
+            let _ = d.db.with(|c| set_step_state(c, run_id, &s.id, state));
+            push_step(d, run_id, &s.id);
+        }
+    }
+    let state = if any { TaskState::WaitingApproval } else { TaskState::Running };
+    if d.db.with(|c| get_run(c, run_id)).ok().flatten().is_some_and(|r| r.summary.state != state) {
+        let _ = d.db.with(|c| set_run_state(c, run_id, state, None));
+        push_run(d, run_id);
+    }
+}
+
+/// Carry out one step (every instance of it), blocking until its tasks end.
+fn exec(w: &StepWork<'_>) -> StepEnd {
+    let mut tasks: Vec<String> = Vec::new();
+    let mut outputs: Vec<String> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    for instance in &w.instances {
+        let started = match w.step.kind {
+            StepKind::Agent => agent(w, instance),
+            StepKind::App => app_command(w, instance),
+            StepKind::Transfer => transfer(w, instance),
+        };
+        let ids = match started {
+            Ok(ids) => ids,
+            Err(e) => return StepEnd { state: Some(RecipeStepState::Failed), error: Some(e), output: outputs.join("\n\n"), files },
+        };
+        tasks.extend(ids.iter().cloned());
+        let ended = wait(w.d, w.run_id, &ids);
+        for t in &ended {
+            if let Some(text) = t.final_text.as_deref().filter(|t| !t.trim().is_empty()) {
+                outputs.push(text.trim().to_owned());
+            }
+            for f in written(w.d, t) {
+                if !files.contains(&f) {
+                    files.push(f);
+                }
+            }
+        }
+        if let Some(bad) = ended.iter().find(|t| t.state != TaskState::Done) {
+            let state = if bad.state == TaskState::Cancelled { RecipeStepState::Cancelled } else { RecipeStepState::Failed };
+            let why = bad.error.clone().unwrap_or_else(|| format!("zadatak {}: {}", bad.id, bad.state));
+            return StepEnd { state: Some(state), output: outputs.join("\n\n"), files, error: Some(why) };
+        }
+    }
+    StepEnd { state: Some(RecipeStepState::Done), output: outputs.join("\n\n"), files, error: None }
+}
+
+fn note_task(w: &StepWork<'_>, task_id: &str) {
+    if let Err(e) = w.d.db.with(|c| add_step_task(c, w.run_id, &w.step.id, task_id)) {
+        log::warn!("recept {}: {e}", w.run_id);
+    }
+    push_step(w.d, w.run_id, &w.step.id);
+}
+
+/// An agent step: tasks in the queue.
+fn agent(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
+    let spec = TaskSpec {
+        mode: w.step.mode.unwrap_or(RunMode::Single),
+        apps: i.apps.clone(),
+        agent: w.step.agent.unwrap_or(w.config.default_agent),
+        prompt: i.prompt.clone().unwrap_or_default(),
+        permission: w.explicit,
+        max_turns: None,
+        model: None,
+        batch_id: Some(w.run_id.to_owned()),
+        parent: None,
+        step_permission: w.step_permission,
+    };
+    let tasks = crate::runner::submit(w.d, &spec)?;
+    let ids: Vec<String> = tasks.into_iter().map(|t| t.id).collect();
+    for id in &ids {
+        note_task(w, id);
+    }
+    Ok(ids)
+}
+
+/// An app step: `app_execute` of the hub in an `app_command` task of its own (the policy
+/// decides; an approval holds the step).
+fn app_command(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
+    let app = *i.apps.first().ok_or("korak nema aplikaciju")?;
+    let command = i.command.clone().unwrap_or_default();
+    let params = Value::Object(i.params.clone());
+    let (permission, source) = resolve_permission(w.explicit, w.step_permission, &[app], w.config);
+    let new = NewTask {
+        batch_id: Some(w.run_id.to_owned()),
+        kind: TaskKind::AppCommand,
+        mode: None,
+        apps: vec![app],
+        agent: None,
+        permission,
+        permission_source: Some(source.as_str().to_owned()),
+        prompt: format!("{app}:{command} {params}").chars().take(500).collect(),
+        workdir: None,
+        parent_task_id: None,
+    };
+    let task =
+        w.d.db
+            .transaction(|tx| {
+                let t = insert_task(tx, &new)?;
+                set_task_state(tx, &t.id, TaskState::Running)?;
+                record_dangerous_run(tx, &t)?;
+                Ok(t)
+            })
+            .map_err(db_err)?;
+    note_task(w, &task.id);
+    crate::runner::push_task(w.d, &task.id);
+    let result = crate::hub::for_task(w.d, &task.id)
+        .map(|(hub, mut backend)| hub.call(&mut backend, "app_execute", &json!({"app": app, "command": command, "params": params})));
+    let (state, text, error) = match result {
+        Ok(r) => {
+            let text = r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
+            if r.is_error { (TaskState::Failed, None, Some(text)) } else { (TaskState::Done, Some(text), None) }
+        }
+        Err(e) => (TaskState::Failed, None, Some(e)),
+    };
+    // A path the command wrote is a file of the step.
+    if let Some(path) =
+        text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).and_then(|v| v.get("path").and_then(Value::as_str).map(str::to_owned))
+        && std::path::Path::new(&path).is_file()
+    {
+        crate::app_calls::record_event(w.d, &task.id, AgentEvent::FileWritten { path });
+    }
+    let done = TaskOutcome { state, final_text: text, error, usage: None };
+    if let Err(e) = w.d.db.with(|c| finish_task(c, &task.id, &done)) {
+        log::warn!("zadatak {}: {e}", task.id);
+    }
+    crate::runner::push_task(w.d, &task.id);
+    Ok(vec![task.id])
+}
+
+/// A transfer step: a transfer task (or an agent's, when it cannot be done without AI).
+fn transfer(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
+    let to = i.to.ok_or("prenos nema `to`")?;
+    let request = TransferRequest {
+        from: i.from,
+        file: None,
+        to,
+        format: i.format.clone().unwrap_or_default(),
+        as_: w.step.as_.unwrap_or(TransferAs::Place),
+        name: None,
+        with_agent: false,
+        agent: w.step.agent,
+        permission: w.explicit,
+    };
+    let origin = crate::transfer::Origin { step_permission: w.step_permission, batch_id: Some(w.run_id.to_owned()) };
+    let started = crate::transfer::start_in(w.d, request, &origin)?;
+    note_task(w, &started.task.id);
+    Ok(vec![started.task.id])
+}
+
+/// Wait until every task of `ids` ended (a `Limited` one goes on by itself later, so it is waited
+/// for); a cancelled run cancels them.
+fn wait(d: &Daemon, run_id: &str, ids: &[String]) -> Vec<Task> {
+    loop {
+        let tasks: Vec<Task> = ids.iter().filter_map(|id| d.db.with(|c| get_task(c, id)).ok().flatten()).collect();
+        let over = |t: &Task| t.state.is_terminal() && t.state != TaskState::Limited;
+        if tasks.len() == ids.len() && tasks.iter().all(over) {
+            return tasks;
+        }
+        if cancelled(d, run_id) {
+            for t in tasks.iter().filter(|t| !over(t)) {
+                let _ = crate::runner::cancel(d, &t.id);
+            }
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// The files a task wrote: its `file_written` events, then the files in its folder (screenshots
+/// apart).
+fn written(d: &Daemon, task: &Task) -> Vec<String> {
+    let mut out: Vec<String> =
+        d.db.with(|c| list_events(c, &task.id, 0, None))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.payload.get("type").and_then(Value::as_str) == Some("file_written"))
+            .filter_map(|e| e.payload.get("path").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+    let dir = task_dir(task, d.paths.workspace());
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut found: Vec<String> =
+            entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file()).map(|p| p.display().to_string()).collect();
+        found.sort();
+        for f in found {
+            if !out.contains(&f) {
+                out.push(f);
+            }
+        }
+    }
+    out
+}

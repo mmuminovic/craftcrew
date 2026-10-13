@@ -4,10 +4,10 @@ id: d511da1e-41dd-4197-867c-8eccedbcce3e
 slug: ork-recipe-komande
 title: ork recipe komande
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 3f761ec6fee5028a535781b4045e00721ae81a7e
+git_base: 3f761ec6fee5028a535781b4045e00721ae81a7e
 acceptance:
   - >-
     `ork recipe list`, `show`, `run <ime|fajl> [--var k=v]... [PermissionArgs]
