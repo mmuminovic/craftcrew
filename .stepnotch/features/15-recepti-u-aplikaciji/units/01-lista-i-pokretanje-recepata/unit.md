@@ -4,10 +4,10 @@ id: 7a9ad6ff-61e0-433a-bea8-5b080e8cfc33
 slug: lista-i-pokretanje-recepata
 title: Lista i pokretanje recepata
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 633616540a458bb89f661e6e3dd54968ecc41f1e
+git_base: 633616540a458bb89f661e6e3dd54968ecc41f1e
 acceptance:
   - >-
     Lista ugrađenih i korisničkih recepata sa opisom i potrebnim aplikacijama

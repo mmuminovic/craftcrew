@@ -775,6 +775,140 @@ pub struct RecipeRunRequest {
     /// For every step (`PermissionArgs` of `ork recipe run`).
     #[serde(default)]
     pub permission: Option<PermissionMode>,
+    /// A mode for some steps, by id (the Recipes screen): as if the recipe gave them that
+    /// `permission`; one chosen for every step (`permission`) still comes first.
+    #[serde(default)]
+    pub step_permissions: std::collections::BTreeMap<String, PermissionMode>,
+}
+
+/// A recipe of the catalog (`recipes.list`): what the Recipes screen shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeEntry {
+    /// The file name without `.toml` (what runs it).
+    pub key: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// In the binary, or a file of the user's (`~/.orkestar/recipes/`).
+    pub builtin: bool,
+    /// `ugrađen` or the file's path.
+    pub origin: String,
+    /// The TOML.
+    pub source: String,
+    /// The apps it works in (as far as the file says), and the ones not installed here.
+    #[serde(default)]
+    pub apps: Vec<CraftApp>,
+    #[serde(default)]
+    pub missing: Vec<CraftApp>,
+    /// The recipe's own mode for its steps.
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
+    #[serde(default)]
+    pub vars: Vec<RecipeVarInfo>,
+    #[serde(default)]
+    pub steps: Vec<RecipeStepEntry>,
+    /// What is wrong with it (it cannot run), with line and column.
+    #[serde(default)]
+    pub errors: Vec<RecipeProblem>,
+    #[serde(default)]
+    pub warnings: Vec<RecipeProblem>,
+}
+
+/// A variable of a recipe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeVarInfo {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// `None`: it must be given.
+    #[serde(default)]
+    pub default: Option<String>,
+}
+
+/// A step as the recipe writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeStepEntry {
+    pub id: String,
+    /// `agent`, `app`, `transfer`, `summary`.
+    pub kind: String,
+    /// Its apps as written (names or templates), `foreach` included.
+    #[serde(default)]
+    pub apps: Vec<String>,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// Its own mode, if it has one.
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
+}
+
+/// An error or warning of a recipe, where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeProblem {
+    pub message: String,
+    #[serde(default)]
+    pub line: Option<usize>,
+    #[serde(default)]
+    pub column: Option<usize>,
+}
+
+impl std::fmt::Display for RecipeProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (self.line, self.column) {
+            (Some(l), Some(c)) => write!(f, "red {l}, kolona {c}: {}", self.message),
+            _ => f.write_str(&self.message),
+        }
+    }
+}
+
+/// `recipes.validate` / `recipes.save` result.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RecipeCheck {
+    pub errors: Vec<RecipeProblem>,
+    pub warnings: Vec<RecipeProblem>,
+    /// `recipes.save`: where it was written (only when there are no errors).
+    #[serde(default)]
+    pub saved: Option<String>,
+}
+
+/// `recipes.preview`: the steps as they would run (`--dry-run`), nothing started.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RecipePreview {
+    pub steps: Vec<PreviewStep>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// One step in a preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewStep {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// Why it would be skipped (an app not installed, an empty `foreach`).
+    #[serde(default)]
+    pub skipped: Option<String>,
+    /// Why it cannot be prepared (a template without a value).
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub instances: Vec<PreviewInstance>,
+}
+
+/// One run of a step (a `foreach` step has one per value).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewInstance {
+    #[serde(default)]
+    pub item: Option<String>,
+    #[serde(default)]
+    pub apps: Vec<CraftApp>,
+    pub permission: PermissionMode,
+    /// Where the mode comes from, for people (`korak recepta`, `izabrano za zadatak`, …).
+    pub permission_source: String,
+    #[serde(default)]
+    pub agent: Option<AgentKind>,
+    /// The prompt, the command with its params, or the transfer, filled in.
+    pub text: String,
 }
 
 /// `razmena.clean` result.

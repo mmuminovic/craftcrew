@@ -28,6 +28,7 @@
 //! prompt = "Retuširaj {{steps.razvij.files}}."
 //! ```
 //!
+//! - [`edit`]: the apps a recipe needs, modes written into its steps;
 //! - [`catalog`]: the built-in recipes and the user's, by name;
 //! - [`model`]: the serde structures (and their JSON Schema, [`schema_json`]);
 //! - [`template`]: `{{vars.x}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`;
@@ -36,6 +37,7 @@
 //! - [`validate`]: errors and warnings with line and column ([`check`], [`load`]).
 
 pub mod catalog;
+pub mod edit;
 pub mod model;
 pub mod plan;
 pub mod resolve;

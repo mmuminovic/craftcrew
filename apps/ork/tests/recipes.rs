@@ -555,3 +555,61 @@ fn a_logo_with_nothing_open_stops_with_a_message() {
     assert!(!done_in_apps(&s).iter().any(|(w, _)| w == "app.open" || w == "document.open"));
     assert!(!s.workspace().join("razmena/logo/logo.pdf").exists());
 }
+
+#[test]
+fn the_recipes_screen_methods() {
+    use orkestar_proto::ipc::{RecipeCheck, RecipeEntry, RecipePreview};
+    let (s, c) = setup(&[]);
+    let list: Vec<RecipeEntry> = c.call("recipes.list", &json!(null)).unwrap();
+    let raw = list.iter().find(|e| e.key == "raw-do-pdf").unwrap();
+    assert!(raw.builtin && raw.origin == "ugrađen" && raw.errors.is_empty());
+    assert_eq!(raw.apps, [CraftApp::PhotoCraft, CraftApp::LightCraft, CraftApp::DesignCraft]);
+    assert_eq!(raw.missing, [CraftApp::DesignCraft], "only DesignCraft is not installed here");
+    assert_eq!(
+        raw.vars.iter().map(|v| (v.name.as_str(), v.default.is_some())).collect::<Vec<_>>(),
+        [("naslov", true), ("out", false), ("raw", false)]
+    );
+    assert_eq!(raw.steps.first().map(|s| (s.id.as_str(), s.kind.as_str())), Some(("razvij", "agent")));
+
+    // Validate: errors with line and column; nothing is written.
+    let bad = "name = \"Moj\"\n[[steps]]\nid = \"a\"\nkind = \"agent\"\napps = [\"vectorcraft\"]\nprompt = \"x\"\nneeds = [\"nema\"]\n";
+    let check: RecipeCheck = c.call("recipes.validate", &json!({"source": bad})).unwrap();
+    assert_eq!(
+        check.errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["red 7, kolona 10: Korak `a` zavisi od nepostojećeg koraka `nema`"]
+    );
+    let saved: RecipeCheck = c.call("recipes.save", &json!({"key": "moj", "source": bad})).unwrap();
+    assert!(saved.saved.is_none() && !saved.errors.is_empty());
+    assert!(!s.home().join("recipes/moj.toml").exists());
+    assert!(c.call::<_, RecipeCheck>("recipes.save", &json!({"key": "../x", "source": bad})).unwrap_err().to_string().contains("ime fajla"));
+    // A good one is saved and listed as the user's.
+    let good = bad.replace("needs = [\"nema\"]\n", "");
+    let saved: RecipeCheck = c.call("recipes.save", &json!({"key": "moj", "source": good})).unwrap();
+    assert_eq!(saved.saved.as_deref(), Some(s.home().join("recipes/moj.toml").to_str().unwrap()));
+    let list: Vec<RecipeEntry> = c.call("recipes.list", &json!(null)).unwrap();
+    let mine = list.iter().find(|e| e.key == "moj").unwrap();
+    assert!(!mine.builtin && mine.name == "Moj" && mine.source == good);
+
+    // Preview and run with a mode chosen for one step.
+    let two = format!("name = \"Dva\"\n\n{}{}", agent_step("a", "vectorcraft", &[], "prvi"), agent_step("b", "photocraft", &["a"], "drugi"));
+    let req = json!({"source": two, "step_permissions": {"b": "dangerous"}});
+    let preview: RecipePreview = c.call("recipes.preview", &req).unwrap();
+    let modes: Vec<(String, PermissionMode, String)> =
+        preview.steps.iter().map(|s| (s.id.clone(), s.instances[0].permission, s.instances[0].permission_source.clone())).collect();
+    assert_eq!(modes[0].1, PermissionMode::Standard);
+    assert_eq!((modes[1].1, modes[1].2.as_str()), (PermissionMode::Dangerous, "korak recepta"));
+    assert_eq!(preview.steps[1].instances[0].text, "drugi");
+    assert!(
+        c.call::<_, RecipePreview>("recipes.preview", &json!({"source": two, "step_permissions": {"c": "read"}}))
+            .unwrap_err()
+            .to_string()
+            .contains("nema korak `c`")
+    );
+    let info: RecipeRunInfo = c.call("recipes.run", &req).unwrap();
+    let done = wait_run(&c, &info.summary.id, |i| i.summary.state.is_terminal(), 30);
+    assert_eq!(done.summary.state, TaskState::Done, "{:?}", done.steps);
+    let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&done, "b").tasks[0]})).unwrap();
+    assert_eq!((task.summary.permission, task.permission_source.as_deref()), (PermissionMode::Dangerous, Some("recipe_step")));
+    let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&done, "a").tasks[0]})).unwrap();
+    assert_eq!(task.summary.permission, PermissionMode::Standard);
+}

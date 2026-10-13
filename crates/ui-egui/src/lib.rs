@@ -17,6 +17,7 @@ pub mod link;
 pub mod notify;
 pub mod permission_select;
 pub mod prompt_bar;
+pub mod recipes_screen;
 pub mod settings_screen;
 pub mod shell;
 pub mod state;
@@ -253,6 +254,19 @@ impl OrkestarApp {
         if self.state.screen == state::Screen::Transfer {
             self.ask_transfer_options();
         }
+        if self.state.screen == state::Screen::Recipes
+            && self.state.recipes.dirty
+            && self.state.connection.is_connected()
+            && let Some(link) = &self.link
+        {
+            self.state.recipes.dirty = false;
+            link.call("recipes.list", json!(null), |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(list) => LinkEvent::Recipes(list),
+                    Err(error) => LinkEvent::Failed { method: "recipes.list".into(), error },
+                })
+            });
+        }
         if self.state.screen == state::Screen::Audit
             && (self.last_screen != state::Screen::Audit || self.state.audit.is_none())
             && self.state.connection.is_connected()
@@ -290,6 +304,7 @@ impl OrkestarApp {
                     }),
                     None => self.state.apply(LinkEvent::TransferStarted(Err(self.offline()))),
                 },
+                Action::Recipes(call) => self.recipe_call(call),
                 Action::Run(params) => match &self.link {
                     Some(link) => link.enqueue(params),
                     None => {
@@ -396,6 +411,37 @@ impl OrkestarApp {
                     })
                 });
             }
+        }
+    }
+
+    /// A request of the Recipes screen; without a daemon (the demo), why not.
+    fn recipe_call(&mut self, call: recipes_screen::RecipeCall) {
+        use recipes_screen::RecipeCall;
+        let Some(link) = &self.link else {
+            let why = self.offline();
+            let event = match call {
+                RecipeCall::List => return,
+                RecipeCall::Preview(_) => LinkEvent::RecipePreview(Err(why)),
+                RecipeCall::Run(_) => LinkEvent::RecipeStarted(Err(why)),
+                RecipeCall::Validate(_) | RecipeCall::Save { .. } => LinkEvent::RecipeChecked(Err(why)),
+            };
+            self.state.apply(event);
+            return;
+        };
+        match call {
+            RecipeCall::List => self.state.recipes.dirty = true,
+            RecipeCall::Preview(params) => link.call("recipes.preview", params, |r| {
+                Some(LinkEvent::RecipePreview(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+            }),
+            RecipeCall::Run(params) => link.call("recipes.run", params, |r| {
+                Some(LinkEvent::RecipeStarted(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+            }),
+            RecipeCall::Validate(source) => link.call("recipes.validate", json!({"source": source}), |r| {
+                Some(LinkEvent::RecipeChecked(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+            }),
+            RecipeCall::Save { key, source } => link.call("recipes.save", json!({"key": key, "source": source}), |r| {
+                Some(LinkEvent::RecipeChecked(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+            }),
         }
     }
 

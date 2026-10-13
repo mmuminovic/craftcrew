@@ -232,6 +232,17 @@ struct RunId {
 }
 
 #[derive(Deserialize)]
+struct SourceParams {
+    source: String,
+}
+
+#[derive(Deserialize)]
+struct SaveParams {
+    key: String,
+    source: String,
+}
+
+#[derive(Deserialize)]
 struct PickParams {
     id: String,
     step: String,
@@ -440,6 +451,16 @@ pub fn builtin() -> Registry {
         let RunId { id } = params("recipes.resume", p)?;
         to_value(crate::recipes::resume(d, &id)?)
     });
+    r.add("recipes.list", |d, _, _| to_value(crate::recipes::list_recipes(d)?));
+    r.add("recipes.validate", |d, _, p| {
+        let SourceParams { source } = params("recipes.validate", p)?;
+        to_value(crate::recipes::validate(d, &source))
+    });
+    r.add("recipes.save", |d, _, p| {
+        let SaveParams { key, source } = params("recipes.save", p)?;
+        to_value(crate::recipes::save(d, &key, &source)?)
+    });
+    r.add("recipes.preview", |d, _, p| to_value(crate::recipes::preview(d, params("recipes.preview", p)?)?));
     r.add("recipes.pick", |d, _, p| {
         let PickParams { id, step } = params("recipes.pick", p)?;
         to_value(crate::recipes::pick(d, &id, &step)?)

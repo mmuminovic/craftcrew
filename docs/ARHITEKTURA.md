@@ -175,6 +175,14 @@ Ti → orkestar (prozor) / ork (terminal)
   imenom ih zamenjuju.
 - `recipes/schema.json` (JSON Schema, `cargo xtask recipe-schema`) služi za dopunjavanje u
   editoru: `#:schema ./schema.json` na vrhu recepta u `recipes/`.
+- Ekran „Recepti“ u aplikaciji radi samo kroz daemon:
+  - `recipes.list`: ugrađeni i korisnički recepti sa opisom, aplikacijama (i onima koje nisu
+    instalirane), promenljivama, koracima, režimima i greškama;
+  - `recipes.preview`: isto što i `--dry-run`, kao podaci;
+  - `recipes.run` prima i `step_permissions` ({korak: režim}), koji se upisuju u kopiju izvora
+    pokretanja kao `permission` koraka, pa važe kao „korak recepta“;
+  - `recipes.validate {source}` i `recipes.save {key, source}`: provera sa redom i kolonom;
+    čuva se u `~/.orkestar/recipes/<key>.toml` samo bez grešaka.
 
 ## Folderi
 
@@ -263,4 +271,5 @@ Vreme se čuva kao unix milisekunde (`i64`).
 3. **Desktop aplikacija (egui)** — ekrani iz skice: Aplikacije, Zadaci, Ažuriranja,
    Podešavanja, Audit, prompt bar.
 4. **Prenos i kombinacije** — prebacivanje fajlova između aplikacija, TOML recepti, gotovi
-   recepti, „Oba“ preko headless sesija.
+   recepti, „Oba“ preko headless sesija, ekran „Recepti“ (lista, promenljive, režim po koraku,
+   probno pokretanje, editor korisničkih recepata).

@@ -26,6 +26,8 @@ pub enum Action {
     Run(serde_json::Value),
     /// `transfer` with these params (Transfer screen).
     Transfer(serde_json::Value),
+    /// A request of the Recipes screen.
+    Recipes(crate::recipes_screen::RecipeCall),
     /// `config.set key value` (e.g. „Ne pitaj ponovo“ → `confirm_dangerous = false`).
     SetConfig(String, String),
     /// `approvals.decide`.
@@ -183,9 +185,9 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
             Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
             Screen::Updates => return crate::updates_screen::show(ui, state, actions),
             Screen::Transfer => return crate::transfer_screen::show(ui, state, thumbs, actions),
+            Screen::Recipes => return crate::recipes_screen::show(ui, state, actions),
             Screen::Settings => return crate::settings_screen::show(ui, state, actions),
             Screen::Audit => return crate::audit_screen::show(ui, state, actions),
-            _ => {}
         }
     }
     ui.label(RichText::new(state.screen.label()).heading().strong());

@@ -224,7 +224,7 @@ pub fn run(client: &Client, a: &RunArgs) -> Result<(), String> {
         orkestar_recipes::catalog::Origin::File(p) => Some(p.display().to_string()),
         orkestar_recipes::catalog::Origin::Builtin(f) => Some(format!("ugrađen: {f}")),
     };
-    let req = RecipeRunRequest { source: entry.source.clone(), path, vars: given, permission: a.permission };
+    let req = RecipeRunRequest { source: entry.source.clone(), path, vars: given, permission: a.permission, step_permissions: Default::default() };
     let info: RecipeRunInfo = client.call("recipes.run", &req).map_err(|e| e.to_string())?;
     for w in &info.warnings {
         out(YELLOW, &format!("upozorenje: {w}"));

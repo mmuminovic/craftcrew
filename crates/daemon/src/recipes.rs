@@ -33,13 +33,17 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use orkestar_core::config::{Config, load_config};
+use orkestar_core::paths::Dir;
 use orkestar_core::permissions::{record_dangerous_run, resolve_permission};
 use orkestar_core::repo::{
     NewRun, NewTask, Task, TaskOutcome, add_step_task, finish_task, get_run, get_task, insert_run, insert_task, list_events, list_runs, list_steps,
     put_step, reset_unfinished, run_info, runs_in, set_run_state, set_step_state, set_task_state,
 };
 use orkestar_core::runner::{TaskSpec, task_dir};
-use orkestar_proto::ipc::{Push, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary, RecipeStepInfo, TransferRequest};
+use orkestar_proto::ipc::{
+    PreviewInstance, PreviewStep, Push, RecipeCheck, RecipeEntry, RecipePreview, RecipeProblem, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary,
+    RecipeStepEntry, RecipeStepInfo, RecipeVarInfo, TransferRequest,
+};
 use orkestar_proto::{AgentEvent, CraftApp, PermissionMode, RecipeStepState, RunMode, TaskKind, TaskState, TransferAs};
 use orkestar_recipes::resolve::{Env, Instance, Passed, instances};
 use orkestar_recipes::{OnFail, Recipe, Step, StepKind, plan, skips};
@@ -81,6 +85,9 @@ fn info(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
 /// `recipes.run`: check, store and start it.
 pub fn start(d: &Daemon, req: RecipeRunRequest) -> Result<RecipeRunInfo, String> {
     let installed = installed_apps(d);
+    // Modes chosen per step are written into the run's own copy of the recipe: `resume` keeps
+    // them.
+    let req = RecipeRunRequest { source: orkestar_recipes::edit::with_step_permissions(&req.source, &req.step_permissions)?, ..req };
     let checked = orkestar_recipes::check(&req.source, Some(&installed));
     let where_ = req.path.as_deref().map(|p| format!("{p}: ")).unwrap_or_default();
     let recipe = match checked.recipe {
@@ -99,6 +106,165 @@ pub fn start(d: &Daemon, req: RecipeRunRequest) -> Result<RecipeRunInfo, String>
     let mut out = info(d, &id)?;
     out.warnings = checked.warnings.iter().map(ToString::to_string).collect();
     Ok(out)
+}
+
+fn problems(list: &[orkestar_recipes::Problem]) -> Vec<RecipeProblem> {
+    list.iter().map(|p| RecipeProblem { message: p.message.clone(), line: p.line, column: p.column }).collect()
+}
+
+/// `recipes.list`: the built-in recipes and the user's, checked against the apps installed here.
+pub fn list_recipes(d: &Daemon) -> Result<Vec<RecipeEntry>, String> {
+    let installed = installed_apps(d);
+    let (entries, unreadable) = orkestar_recipes::catalog::catalog(orkestar_recipes::catalog::BUILTIN, &d.paths.dir(Dir::Recipes));
+    for p in unreadable {
+        log::warn!("recepti: {p}");
+    }
+    Ok(entries
+        .into_iter()
+        .map(|e| {
+            let checked = orkestar_recipes::check(&e.source, Some(&installed));
+            let recipe = checked.recipe.as_ref();
+            let apps: Vec<CraftApp> = recipe.map(|r| orkestar_recipes::edit::apps_used(r).into_iter().collect()).unwrap_or_default();
+            let missing = apps.iter().copied().filter(|a| !installed.contains(a)).collect();
+            let vars = recipe
+                .map(|r| {
+                    r.vars
+                        .iter()
+                        .map(|(name, v)| RecipeVarInfo { name: name.clone(), description: v.description.clone(), default: v.default.clone() })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let steps = recipe
+                .map(|r| {
+                    plan::order(r)
+                        .iter()
+                        .filter_map(|id| r.steps.iter().find(|s| &s.id == id))
+                        .map(|s| {
+                            let mut apps: Vec<String> = s.apps.clone();
+                            apps.extend([&s.app, &s.from, &s.to].into_iter().flatten().cloned());
+                            match &s.foreach {
+                                Some(orkestar_recipes::Foreach::Apps(list)) => apps.extend(list.iter().map(|a| a.as_str().to_owned())),
+                                Some(orkestar_recipes::Foreach::Every(_)) => apps.push("sve instalirane".into()),
+                                Some(orkestar_recipes::Foreach::Values(_)) | None => {}
+                            }
+                            RecipeStepEntry {
+                                id: s.id.clone(),
+                                kind: s.kind.as_str().to_owned(),
+                                apps,
+                                needs: s.needs.clone(),
+                                permission: s.permission,
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            RecipeEntry {
+                key: e.key.clone(),
+                name: e.name.clone(),
+                description: e.description.clone(),
+                builtin: matches!(e.origin, orkestar_recipes::catalog::Origin::Builtin(_)),
+                origin: e.origin.describe(),
+                permission: recipe.and_then(|r| r.permission),
+                source: e.source,
+                apps,
+                missing,
+                vars,
+                steps,
+                errors: problems(&checked.errors),
+                warnings: problems(&checked.warnings),
+            }
+        })
+        .collect())
+}
+
+/// `recipes.validate`: errors and warnings of a recipe's TOML, with line and column.
+pub fn validate(d: &Daemon, source: &str) -> RecipeCheck {
+    let checked = orkestar_recipes::check(source, Some(&installed_apps(d)));
+    RecipeCheck { errors: problems(&checked.errors), warnings: problems(&checked.warnings), saved: None }
+}
+
+/// `recipes.save {key, source}`: checked first; written to `~/.orkestar/recipes/<key>.toml` only
+/// without errors (a user's recipe named like a built-in one replaces it).
+pub fn save(d: &Daemon, key: &str, source: &str) -> Result<RecipeCheck, String> {
+    let key = key.trim().trim_end_matches(".toml");
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(format!("ime fajla „{key}“ sme da ima samo slova, cifre, `-` i `_`"));
+    }
+    let mut check = validate(d, source);
+    if !check.errors.is_empty() {
+        return Ok(check);
+    }
+    let dir = d.paths.ensure(Dir::Recipes).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{key}.toml"));
+    std::fs::write(&path, source).map_err(|e| format!("{}: {e}", path.display()))?;
+    log::info!("recept sačuvan: {}", path.display());
+    check.saved = Some(path.display().to_string());
+    Ok(check)
+}
+
+/// `recipes.preview`: the steps as they would run (`ork recipe run --dry-run`), nothing started.
+pub fn preview(d: &Daemon, req: RecipeRunRequest) -> Result<RecipePreview, String> {
+    let installed = installed_apps(d);
+    let source = orkestar_recipes::edit::with_step_permissions(&req.source, &req.step_permissions)?;
+    let checked = orkestar_recipes::check(&source, Some(&installed));
+    let recipe = match checked.recipe {
+        Some(r) if checked.errors.is_empty() => r,
+        _ => return Err(checked.errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")),
+    };
+    let vars = orkestar_recipes::resolve::resolve_vars(&recipe, &req.vars)?;
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let passed = orkestar_recipes::resolve::placeholders(&recipe);
+    let workspace = d.paths.workspace().display().to_string();
+    let env = Env { vars: &vars, passed: &passed, installed: &installed, workspace: &workspace };
+    let mut steps = Vec::new();
+    for id in plan::order(&recipe) {
+        let Some(s) = recipe.steps.iter().find(|s| s.id == id) else { continue };
+        let mut step = PreviewStep {
+            id: s.id.clone(),
+            kind: s.kind.as_str().to_owned(),
+            needs: s.needs.clone(),
+            skipped: None,
+            error: None,
+            instances: Vec::new(),
+        };
+        if let Some(skip) = skips(s, &installed).into_iter().find(|k| k.whole) {
+            step.skipped = Some(skip.message);
+            steps.push(step);
+            continue;
+        }
+        match instances(s, &env) {
+            Ok(list) if list.is_empty() => step.skipped = Some("`foreach` nema nijednu vrednost".into()),
+            Ok(list) => {
+                for i in list {
+                    let (mode, from) = resolve_permission(req.permission, s.permission.or(recipe.permission), &i.apps, &config);
+                    let text = match s.kind {
+                        StepKind::Agent => i.prompt.clone().unwrap_or_default(),
+                        StepKind::App => format!("{} {}", i.command.as_deref().unwrap_or("?"), Value::Object(i.params.clone())),
+                        StepKind::Transfer => format!(
+                            "{} → {}, {}, {}",
+                            i.from.map_or("?", |a| a.display_name()),
+                            i.to.map_or("?", |a| a.display_name()),
+                            i.format.as_deref().unwrap_or("?"),
+                            s.as_.unwrap_or(TransferAs::Place).label_sr()
+                        ),
+                        StepKind::Summary => format!("rezime koraka {} u ‹folder prvog zadatka›/rezime.md (bez AI)", s.needs.join(", ")),
+                    };
+                    let agent = (s.kind == StepKind::Agent).then(|| s.agent.unwrap_or(config.default_agent));
+                    step.instances.push(PreviewInstance {
+                        item: i.item.clone(),
+                        apps: i.apps.clone(),
+                        permission: mode,
+                        permission_source: from.label_sr().to_owned(),
+                        agent,
+                        text,
+                    });
+                }
+            }
+            Err(e) => step.error = Some(e),
+        }
+        steps.push(step);
+    }
+    Ok(RecipePreview { steps, warnings: checked.warnings.iter().map(ToString::to_string).collect() })
 }
 
 /// `recipes.get`.

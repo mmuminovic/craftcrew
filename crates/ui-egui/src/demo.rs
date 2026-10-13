@@ -236,6 +236,93 @@ pub fn state() -> UiState {
                 .into(),
         ),
     });
+    // The Recipes screen: the built-in recipes, as on a Mac with VectorCraft and PhotoCraft.
+    let step = |id: &str, kind: &str, apps: &[&str], needs: &[&str], permission: Option<PermissionMode>| orkestar_proto::ipc::RecipeStepEntry {
+        id: id.into(),
+        kind: kind.into(),
+        apps: apps.iter().map(|a| (*a).to_owned()).collect(),
+        needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+        permission,
+    };
+    let var = |name: &str, description: &str, default: Option<&str>| orkestar_proto::ipc::RecipeVarInfo {
+        name: name.into(),
+        description: Some(description.into()),
+        default: default.map(str::to_owned),
+    };
+    let recipe = |key: &str, name: &str, description: &str, apps: Vec<CraftApp>, vars, steps| {
+        let missing = apps.iter().copied().filter(|a| !matches!(a, VectorCraft | PhotoCraft)).collect();
+        orkestar_proto::ipc::RecipeEntry {
+            key: key.into(),
+            name: name.into(),
+            description: description.into(),
+            builtin: true,
+            origin: "ugrađen".into(),
+            source: format!("name = \"{name}\""),
+            apps,
+            missing,
+            permission: None,
+            vars,
+            steps,
+            errors: vec![],
+            warnings: vec![],
+        }
+    };
+    s.recipes.list = Some(vec![
+        recipe(
+            "raw-do-pdf",
+            "RAW do PDF-a",
+            "LightCraft razvija RAW, PhotoCraft ga retušira, DesignCraft prelama stranu i izvozi PDF.",
+            vec![PhotoCraft, LightCraft, DesignCraft],
+            vec![
+                var("raw", "RAW fotografija (apsolutna putanja)", None),
+                var("out", "Gde ide PDF", None),
+                var("naslov", "Naslov na strani", Some("Koncert")),
+            ],
+            vec![
+                step("razvij", "agent", &["lightcraft"], &[], None),
+                step("u-photocraft", "transfer", &["lightcraft", "photocraft"], &["razvij"], None),
+                step("retus", "agent", &["photocraft"], &["u-photocraft"], None),
+                step("nov-dokument", "app", &["designcraft"], &[], None),
+                step("u-designcraft", "transfer", &["photocraft", "designcraft"], &["retus", "nov-dokument"], None),
+                step("prelom", "agent", &["designcraft"], &["u-designcraft"], None),
+                step("pdf", "app", &["designcraft"], &["prelom"], None),
+            ],
+        ),
+        recipe(
+            "isti-prompt-svuda",
+            "Isti prompt svuda",
+            "Isti zadatak u svakoj instaliranoj aplikaciji (agent po aplikaciji), pa rezime sa snimkom iz svake.",
+            vec![],
+            vec![var("prompt", "Šta agent treba da uradi u svakoj aplikaciji", None)],
+            vec![step("svuda", "agent", &["sve instalirane"], &[], None), step("rezime", "summary", &[], &["svuda"], None)],
+        ),
+        recipe(
+            "logo-svuda",
+            "Logo u svim formatima",
+            "Aktivni VectorCraft dokument kao SVG, PDF i PNG (1x, 2x), pa pregled u PhotoCraft-u. Bez AI.",
+            vec![VectorCraft, PhotoCraft],
+            vec![var("ime", "Osnova imena fajlova", Some("logo")), var("velicine", "Veličine PNG-a", Some("1, 2"))],
+            vec![
+                step("svg", "app", &["vectorcraft"], &[], None),
+                step("pdf", "app", &["vectorcraft"], &["svg"], None),
+                step("png", "app", &["vectorcraft"], &["svg"], None),
+                step("pregled", "transfer", &["vectorcraft", "photocraft"], &["pdf", "png"], None),
+            ],
+        ),
+        recipe(
+            "bolji-od-dva",
+            "Bolji od dva",
+            "Claude i Codex rade isti zadatak, svaki u svojoj headless sesiji; sudija bira bolji.",
+            vec![VectorCraft],
+            vec![var("zadatak", "Šta treba uraditi", None), var("ulaz", "Fajl nad kojim rade", None)],
+            vec![
+                step("a", "agent", &["{{vars.app}}"], &[], None),
+                step("b", "agent", &["{{vars.app}}"], &[], None),
+                step("sudija", "agent", &["{{vars.app}}"], &["a", "b"], Some(PermissionMode::Read)),
+            ],
+        ),
+    ]);
+    s.recipes.dirty = false;
     s.history.stats = Some(orkestar_proto::ipc::TaskStats {
         since: 0,
         total: 3,

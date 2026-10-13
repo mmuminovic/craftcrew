@@ -194,6 +194,14 @@ pub enum LinkEvent {
     TransferOptions(orkestar_proto::ipc::TransferOptions),
     /// The answer to `transfer`: the task doing it, or why not.
     TransferStarted(Result<orkestar_proto::ipc::TransferStarted, String>),
+    /// `recipes.list`.
+    Recipes(Vec<orkestar_proto::ipc::RecipeEntry>),
+    /// `recipes.preview`.
+    RecipePreview(Result<orkestar_proto::ipc::RecipePreview, String>),
+    /// `recipes.run`: the run started, or why not.
+    RecipeStarted(Result<orkestar_proto::ipc::RecipeRunInfo, String>),
+    /// `recipes.validate` / `recipes.save`.
+    RecipeChecked(Result<orkestar_proto::ipc::RecipeCheck, String>),
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -569,6 +577,8 @@ pub struct UiState {
     pub audit_filter: crate::audit_screen::AuditFilter,
     /// The Transfer screen.
     pub transfer: crate::transfer_screen::TransferState,
+    /// The Recipes screen.
+    pub recipes: crate::recipes_screen::RecipesState,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -734,8 +744,45 @@ impl UiState {
                 self.updates = updates;
                 self.checking_updates = false;
             }
-            // Recipe runs: the Recipes screen comes later.
-            LinkEvent::Push(Push::Recipe(_) | Push::RecipeStep { .. }) => {}
+            LinkEvent::Push(Push::Recipe(run)) => {
+                if let Some(started) = self.recipes.started.as_mut().filter(|s| s.id == run.id) {
+                    *started = run;
+                }
+            }
+            LinkEvent::Push(Push::RecipeStep { .. }) => {}
+            LinkEvent::Recipes(list) => {
+                self.recipes.list = Some(list);
+            }
+            LinkEvent::RecipePreview(result) => {
+                self.recipes.busy = false;
+                self.recipes.preview = Some(result);
+            }
+            LinkEvent::RecipeStarted(result) => {
+                self.recipes.busy = false;
+                match result {
+                    Ok(info) => {
+                        self.recipes.error = None;
+                        self.recipes.started = Some(info.summary);
+                    }
+                    Err(e) => self.recipes.error = Some(e),
+                }
+            }
+            LinkEvent::RecipeChecked(result) => {
+                if let Some(ed) = self.recipes.editor.as_mut() {
+                    ed.busy = false;
+                    match result {
+                        Ok(check) => {
+                            // Saved: the list shows it, chosen.
+                            if check.saved.is_some() {
+                                self.recipes.dirty = true;
+                                self.recipes.selected = Some(ed.key.trim().trim_end_matches(".toml").to_owned());
+                            }
+                            ed.check = Some(check);
+                        }
+                        Err(e) => ed.error = Some(e),
+                    }
+                }
+            }
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }
