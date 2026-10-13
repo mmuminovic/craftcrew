@@ -15,7 +15,23 @@ rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Install
 
-On a Mac, in Terminal:
+### Download (Mac)
+
+**[⬇ Download CraftCrew for Mac (.dmg)](https://github.com/mmuminovic/craftcrew/releases/latest/download/CraftCrew-macos-universal.dmg)**
+— one app for Apple silicon and Intel, macOS 13 or newer.
+([.zip](https://github.com/mmuminovic/craftcrew/releases/latest/download/CraftCrew-macos-universal.zip) ·
+[SHA256](https://github.com/mmuminovic/craftcrew/releases/latest/download/SHA256SUMS.txt) ·
+[all releases](https://github.com/mmuminovic/craftcrew/releases))
+
+Open the `.dmg` and drag **CraftCrew** onto **Applications**. The app is not signed with an Apple
+certificate, so the first time right-click it → **Open** → **Open**. For the `craftcrew` command
+in Terminal (and MCP), link it once:
+
+```sh
+mkdir -p ~/.local/bin && ln -sf /Applications/CraftCrew.app/Contents/MacOS/craftcrew ~/.local/bin/craftcrew
+```
+
+### Or install from Terminal
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/main/install.sh | sh
@@ -63,6 +79,7 @@ cargo xtask layers             # layer check only (who may depend on egui/eframe
 cargo run -p craftcrew -- --help     # CLI from the working tree
 cargo install --path apps/craftcrew  # global `craftcrew` in ~/.cargo/bin
 cargo xtask bundle                   # target/release/CraftCrew.app (with its icon and the CLI)
+scripts/build-macos.sh               # dist/: universal CraftCrew.app as .zip and .dmg, SHA256SUMS.txt
 ```
 
 `cargo xtask ci` must pass before the work is done. Tests don't use the subscription and

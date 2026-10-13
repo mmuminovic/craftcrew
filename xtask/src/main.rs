@@ -17,7 +17,9 @@ usage: cargo xtask <command>
 
 commands:
   ci       fmt --check, clippy -D warnings, tests, layers, no-api (stops at the first error)
-  bundle   target/release/CraftCrew.app: the desktop app with its icon and the craftcrew CLI
+  bundle [--universal] [--dist]
+           CraftCrew.app (the desktop app with its icon and the craftcrew CLI) for this Mac, or for
+           Apple silicon and Intel; --dist also makes dist/ (.zip, .dmg, SHA256SUMS.txt)
   layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
@@ -44,7 +46,7 @@ fn main() -> ExitCode {
         Some("smoke") => root().and_then(|r| smoke::cmd(&r)),
         Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),
         Some("recipe-schema") => root().and_then(|r| cmd_recipe_schema(&r)),
-        Some("bundle") => root().and_then(|r| bundle::cmd(&r)),
+        Some("bundle") => bundle::parse(args.get(1..).unwrap_or_default()).and_then(|o| root().and_then(|r| bundle::cmd(&r, &o))),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
             Ok(())
