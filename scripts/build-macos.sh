@@ -4,14 +4,22 @@
 #
 #   scripts/build-macos.sh              # one app for Apple silicon and Intel → dist/
 #   scripts/build-macos.sh --native     # only this Mac's architecture (faster, no extra target)
+#   scripts/build-macos.sh --notarize craftcrew-notary
+#                                       # signed with your Developer ID and notarized by Apple
+#
+# Signing: the "Developer ID Application" certificate in your keychain is found by itself
+# (or give it with --sign "<identity>" / CRAFTCREW_SIGN_IDENTITY); --no-sign skips it.
+# Notarizing: --notarize <profile> / CRAFTCREW_NOTARY_PROFILE, a profile made once with
+#   xcrun notarytool store-credentials craftcrew-notary --apple-id <you@…> --team-id <TEAMID>
 #
 # Output in dist/:
 #   CraftCrew-macos-universal.zip   (or -arm64 / -x86_64 with --native)
 #   CraftCrew-macos-universal.dmg   (drag CraftCrew onto Applications)
 #   SHA256SUMS.txt
 # Upload them to a GitHub release (the README links to releases/latest/download/…).
-# The app is not signed with an Apple certificate: opened from a browser download the first
-# time, it needs right-click → Open.
+# Without a Developer ID and notarization, macOS blocks a browser-downloaded app the first time
+# (System Settings → Privacy & Security → Open Anyway, or
+# `xattr -dr com.apple.quarantine /Applications/CraftCrew.app`).
 
 set -eu
 
@@ -22,11 +30,16 @@ die() {
 }
 
 UNIVERSAL=1
-for arg in "$@"; do
-	case "$arg" in
-	--native) UNIVERSAL=0 ;;
-	-h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-	*) die "unknown option: $arg (see --help)" ;;
+SIGN="${CRAFTCREW_SIGN_IDENTITY:-auto}"
+NOTARIZE="${CRAFTCREW_NOTARY_PROFILE:-}"
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--native) UNIVERSAL=0; shift ;;
+	--sign) SIGN="${2:?--sign needs an identity}"; shift 2 ;;
+	--no-sign) SIGN=""; shift ;;
+	--notarize) NOTARIZE="${2:?--notarize needs a notarytool profile}"; shift 2 ;;
+	-h | --help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
+	*) die "unknown option: $1 (see --help)" ;;
 	esac
 done
 
@@ -38,6 +51,19 @@ done
 
 cd "$(dirname "$0")/.."
 
+# The Developer ID certificate in the keychain, when there is one.
+if [ "$SIGN" = "auto" ]; then
+	# By its SHA-1 hash: the same certificate in two keychains makes its name ambiguous.
+	FOUND=$(security find-identity -v -p codesigning 2>/dev/null | grep '"Developer ID Application:' | head -n 1)
+	SIGN=$(printf '%s' "$FOUND" | awk '{print $2}')
+	if [ -n "$SIGN" ]; then
+		say "signing with: $(printf '%s' "$FOUND" | sed 's/.*"\(.*\)".*/\1/')"
+	else
+		say "no Developer ID certificate found: the app is not signed"
+	fi
+fi
+[ -z "$NOTARIZE" ] || [ -n "$SIGN" ] || die "--notarize needs a Developer ID certificate (see --help)"
+
 if [ "$UNIVERSAL" -eq 1 ]; then
 	command -v rustup >/dev/null 2>&1 || die "a universal build needs rustup (both targets); use --native without it"
 	for target in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -47,11 +73,15 @@ if [ "$UNIVERSAL" -eq 1 ]; then
 		fi
 	done
 	say "building CraftCrew for Apple silicon and Intel"
-	cargo xtask bundle --universal --dist
+	set -- --universal
 else
 	say "building CraftCrew for this Mac"
-	cargo xtask bundle --dist
+	set --
 fi
+set -- "$@" --dist
+[ -n "$SIGN" ] && set -- "$@" --sign "$SIGN"
+[ -n "$NOTARIZE" ] && set -- "$@" --notarize "$NOTARIZE"
+cargo xtask bundle "$@"
 
 say "done:"
 ls -lh dist/

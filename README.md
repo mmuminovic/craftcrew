@@ -23,9 +23,18 @@ rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 [SHA256](https://github.com/mmuminovic/craftcrew/releases/latest/download/SHA256SUMS.txt) ·
 [all releases](https://github.com/mmuminovic/craftcrew/releases))
 
-Open the `.dmg` and drag **CraftCrew** onto **Applications**. The app is not signed with an Apple
-certificate, so the first time right-click it → **Open** → **Open**. For the `craftcrew` command
-in Terminal (and MCP), link it once:
+Open the `.dmg` and drag **CraftCrew** onto **Applications**.
+
+The app is not yet signed and notarized with an Apple Developer ID, so macOS blocks it the first
+time ("Apple could not verify “CraftCrew”…"). Click **Done**, then either open **System Settings →
+Privacy & Security** and click **Open Anyway** next to the CraftCrew message, or run once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/CraftCrew.app
+```
+
+(The Terminal install below is not affected.) For the `craftcrew` command in Terminal (and MCP),
+link it once:
 
 ```sh
 mkdir -p ~/.local/bin && ln -sf /Applications/CraftCrew.app/Contents/MacOS/craftcrew ~/.local/bin/craftcrew
