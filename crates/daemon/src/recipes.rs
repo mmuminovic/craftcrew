@@ -194,6 +194,7 @@ struct StepWork<'a> {
     explicit: Option<PermissionMode>,
     step_permission: Option<PermissionMode>,
     config: &'a Config,
+    recipe_name: &'a str,
 }
 
 /// The outputs of the steps that ended, for templates.
@@ -314,6 +315,7 @@ pub fn run(d: &Daemon, run_id: &str) {
                         explicit,
                         step_permission: step.permission.or(recipe.permission),
                         config: &config,
+                        recipe_name: &recipe.name,
                     };
                     let tx = tx.clone();
                     let id = id.clone();
@@ -389,38 +391,118 @@ fn waiting(d: &Daemon, run_id: &str, busy: &BTreeMap<String, Vec<CraftApp>>) {
 
 /// Carry out one step (every instance of it), blocking until its tasks end.
 fn exec(w: &StepWork<'_>) -> StepEnd {
-    let mut tasks: Vec<String> = Vec::new();
-    let mut outputs: Vec<String> = Vec::new();
-    let mut files: Vec<String> = Vec::new();
+    if w.step.kind == StepKind::Summary {
+        return summary(w);
+    }
+    // Every instance is started first (a `foreach` step's agents work at once, each in its app),
+    // then all are waited for; one that fails does not stop the others.
+    let mut started: Vec<(Option<CraftApp>, Vec<String>)> = Vec::new();
+    let mut problems: Vec<String> = Vec::new();
+    let label = |each: Option<CraftApp>| each.map(|a| format!("{}: ", a.display_name())).unwrap_or_default();
     for instance in &w.instances {
-        let started = match w.step.kind {
+        let result = match w.step.kind {
             StepKind::Agent => agent(w, instance),
             StepKind::App => app_command(w, instance),
             StepKind::Transfer => transfer(w, instance),
+            StepKind::Summary => Ok(Vec::new()),
         };
-        let ids = match started {
-            Ok(ids) => ids,
-            Err(e) => return StepEnd { state: Some(RecipeStepState::Failed), error: Some(e), output: outputs.join("\n\n"), files },
-        };
-        tasks.extend(ids.iter().cloned());
-        let ended = wait(w.d, w.run_id, &ids);
-        for t in &ended {
-            if let Some(text) = t.final_text.as_deref().filter(|t| !t.trim().is_empty()) {
-                outputs.push(text.trim().to_owned());
+        match result {
+            Ok(ids) => started.push((instance.each, ids)),
+            Err(e) => problems.push(format!("{}{e}", label(instance.each))),
+        }
+    }
+    let all: Vec<String> = started.iter().flat_map(|(_, ids)| ids.iter().cloned()).collect();
+    let ended = wait(w.d, w.run_id, &all);
+    let mut outputs: Vec<String> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    let mut cancelled = false;
+    for (each, ids) in &started {
+        for t in ended.iter().filter(|t| ids.contains(&t.id)) {
+            if let Some(text) = t.final_text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                outputs.push(match each {
+                    Some(app) => format!("[{}] {text}", app.as_str()),
+                    None => text.to_owned(),
+                });
             }
             for f in written(w.d, t) {
                 if !files.contains(&f) {
                     files.push(f);
                 }
             }
-        }
-        if let Some(bad) = ended.iter().find(|t| t.state != TaskState::Done) {
-            let state = if bad.state == TaskState::Cancelled { RecipeStepState::Cancelled } else { RecipeStepState::Failed };
-            let why = bad.error.clone().unwrap_or_else(|| format!("zadatak {}: {}", bad.id, bad.state));
-            return StepEnd { state: Some(state), output: outputs.join("\n\n"), files, error: Some(why) };
+            if t.state != TaskState::Done {
+                cancelled |= t.state == TaskState::Cancelled;
+                let why = t.error.clone().unwrap_or_else(|| format!("zadatak {}: {}", t.id, t.state));
+                problems.push(format!("{}{why}", label(*each)));
+            }
         }
     }
-    StepEnd { state: Some(RecipeStepState::Done), output: outputs.join("\n\n"), files, error: None }
+    let state = match (problems.is_empty(), cancelled) {
+        (true, _) => RecipeStepState::Done,
+        (false, true) => RecipeStepState::Cancelled,
+        (false, false) => RecipeStepState::Failed,
+    };
+    StepEnd { state: Some(state), output: outputs.join("\n\n"), files, error: (!problems.is_empty()).then(|| problems.join("; ")) }
+}
+
+/// A table cell: one line, `|` kept as text.
+fn cell(text: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.is_empty() { "—".to_owned() } else { one.replace('|', "\\|") }
+}
+
+/// A `summary` step: `rezime.md` in the folder of the run's first task, a table of every task of
+/// the steps it needs: app, state, screenshots, the last one, the final text.
+fn summary(w: &StepWork<'_>) -> StepEnd {
+    let steps = steps_of(w.d, w.run_id);
+    let task = |id: &String| w.d.db.with(|c| get_task(c, id)).ok().flatten();
+    let mut rows: Vec<String> = Vec::new();
+    for need in &w.step.needs {
+        let Some(s) = steps.iter().find(|s| &s.id == need) else { continue };
+        if s.tasks.is_empty() {
+            let why = s.error.as_deref().unwrap_or("bez zadataka");
+            rows.push(format!("| {} | {} | 0 | — | {} |", cell(&format!("korak {}", s.id)), s.state.label_sr(), cell(why)));
+        }
+        for t in s.tasks.iter().filter_map(task) {
+            let apps: Vec<&str> = t.apps.iter().map(|a| a.display_name()).collect();
+            let shots = screenshots(&task_dir(&t, w.d.paths.workspace()));
+            let last = shots.last().map_or_else(|| "—".to_owned(), |p| format!("`{}`", p.display()));
+            let text = t.final_text.clone().or_else(|| t.error.clone()).unwrap_or_default();
+            rows.push(format!("| {} | {} | {} | {last} | {} |", apps.join(", "), t.state.label_sr(), shots.len(), cell(&text)));
+        }
+    }
+    // The folder of the run's first task (the oldest of all its steps' tasks).
+    let first = steps.iter().flat_map(|s| s.tasks.iter()).filter_map(task).min_by_key(|t| (t.created_at, t.id.clone()));
+    let dir = match &first {
+        Some(t) => task_dir(t, w.d.paths.workspace()),
+        None => w.d.paths.dir(orkestar_core::paths::Dir::Tasks).join(w.run_id),
+    };
+    let text = format!(
+        "# Rezime: {}\n\nPokretanje `{}`, koraci: {}.\n\n| Aplikacija | Stanje | Snimaka | Poslednji snimak | Završni tekst |\n|---|---|---|---|---|\n{}\n",
+        w.recipe_name,
+        w.run_id,
+        w.step.needs.join(", "),
+        rows.join("\n")
+    );
+    let path = dir.join("rezime.md");
+    let written = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &text));
+    match written {
+        Ok(()) => StepEnd { state: Some(RecipeStepState::Done), output: text, files: vec![path.display().to_string()], error: None },
+        Err(e) => StepEnd {
+            state: Some(RecipeStepState::Failed),
+            output: String::new(),
+            files: Vec::new(),
+            error: Some(format!("{}: {e}", path.display())),
+        },
+    }
+}
+
+/// The screenshots of a task folder (`snimci/*.png`), in order.
+fn screenshots(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut list: Vec<std::path::PathBuf> = std::fs::read_dir(dir.join("snimci"))
+        .map(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect())
+        .unwrap_or_default();
+    list.sort();
+    list
 }
 
 fn note_task(w: &StepWork<'_>, task_id: &str) {

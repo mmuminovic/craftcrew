@@ -94,6 +94,19 @@ fn app(id: &str, text: &str, ctx: &Context<'_>) -> Result<CraftApp, String> {
 /// `step` for `ctx`, its templates filled in.
 pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
     let id = step.id.as_str();
+    // A summary works in no app.
+    if step.kind == StepKind::Summary {
+        return Ok(Instance {
+            each: None,
+            apps: Vec::new(),
+            prompt: None,
+            command: None,
+            params: serde_json::Map::new(),
+            from: None,
+            to: None,
+            format: None,
+        });
+    }
     let text = |t: &Option<String>| t.as_deref().map(|t| fill(t, ctx)).transpose();
     let one = |t: &Option<String>| -> Result<Option<CraftApp>, String> {
         match t {
@@ -103,13 +116,13 @@ pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
     };
     let mut apps: Vec<CraftApp> = step.apps.iter().map(|a| app(id, a, ctx)).collect::<Result<_, _>>()?;
     let (from, to, single) = match step.kind {
-        StepKind::Agent => (None, None, None),
+        StepKind::Agent | StepKind::Summary => (None, None, None),
         StepKind::App => (None, None, one(&step.app)?),
         StepKind::Transfer => (one(&step.from)?, one(&step.to)?, None),
     };
     if apps.is_empty() {
         apps = match step.kind {
-            StepKind::Agent => ctx.app.into_iter().collect(),
+            StepKind::Agent | StepKind::Summary => ctx.app.into_iter().collect(),
             StepKind::App => single.into_iter().collect(),
             StepKind::Transfer => from.into_iter().chain(to.filter(|t| Some(*t) != from)).collect(),
         };

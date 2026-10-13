@@ -194,7 +194,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "`agent`, `app` ili `transfer`.",
+          "description": "`agent`, `app`, `transfer` ili `summary`.",
           "$ref": "#/$defs/StepKind"
         },
         "mode": {
@@ -285,6 +285,11 @@
           "description": "Prenos između aplikacija: `from`, `to`, `format`, `as`.",
           "type": "string",
           "const": "transfer"
+        },
+        {
+          "description": "Rezime koraka iz `needs`, bez AI: `rezime.md` sa tabelom (aplikacija, stanje, snimci,\nposlednji snimak, završni tekst) u folderu prvog zadatka pokretanja.",
+          "type": "string",
+          "const": "summary"
         }
       ]
     },

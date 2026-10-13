@@ -318,6 +318,12 @@ impl Checker<'_> {
                 }
                 m
             }
+            StepKind::Summary => {
+                if each {
+                    self.error(Loc::Field(i, "foreach"), format!("Polje `foreach` ne važi za korak `{id}` vrste `summary`"), Some(id));
+                }
+                if s.needs.is_empty() { vec![("needs", "korake čiji se rezime pravi")] } else { Vec::new() }
+            }
         };
         for (key, what) in missing {
             self.error(Loc::Step(i), format!("Korak `{id}` ({}) nema `{key}`: {what}", s.kind.as_str()), Some(id));

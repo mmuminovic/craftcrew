@@ -86,7 +86,7 @@ fn list_show_and_dry_run() {
     assert!(list.contains("poster") && list.contains("Poster") && list.contains("Logo i fotografija."), "{list}");
     assert!(list.contains("pokvaren") && list.contains("neispravan"), "{list}");
     let json: Value = serde_json::from_str(&s.ok(&["recipe", "list", "--json"])).unwrap();
-    assert_eq!(json.as_array().unwrap().len(), 2);
+    assert_eq!(json.as_array().unwrap().len(), 3, "the two and the built-in one");
 
     let show = s.ok(&["recipe", "show", "poster"]);
     assert!(show.contains("naslov: podrazumevano „Sarajevo Jazz“") && show.contains("foto: obavezna"), "{show}");
@@ -125,7 +125,7 @@ fn list_show_and_dry_run() {
     let file = s.home().join("recipes/poster.toml");
     assert!(s.ok(&["recipe", "show", file.to_str().unwrap()]).contains("Poster"));
     let out = s.ork(&["recipe", "show", "nema"]);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: pokvaren, poster)"), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nema recepta „nema“ (postoje: isti-prompt-svuda, pokvaren, poster)"), "{out:?}");
 }
 
 /// The intervals of `a` and `b` overlap.
@@ -275,4 +275,87 @@ fn an_approval_holds_the_run_and_a_missing_app_is_skipped() {
     assert_eq!((yolo.summary.state, yolo.summary.permission), (TaskState::Done, Some(PermissionMode::Dangerous)));
     let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&yolo, "zatvori").tasks[0]})).unwrap();
     assert_eq!((task.summary.permission, task.permission_source.as_deref()), (PermissionMode::Dangerous, Some("explicit")));
+}
+
+#[test]
+fn the_same_prompt_everywhere() {
+    let (s, _) = setup(&[]);
+    // Each agent takes a screenshot of its own app; their prompts are kept.
+    s.ork(&["daemon", "--stop"]);
+    let args = s.tmp.path().join("args.jsonl").display().to_string();
+    let out = s
+        .command(&["daemon"])
+        .env("FAKE_ARGS_OUT", &args)
+        .env("FAKE_DELAY_MS", "150")
+        .env("FAKE_MCP_CALLS", r#"[{"tool": "app_screenshot", "arguments": {"app": "$APP"}}]"#)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+
+    let list = s.ok(&["recipe", "list"]);
+    assert!(list.contains("isti-prompt-svuda") && list.contains("Isti prompt svuda") && list.contains("ugrađen"), "{list}");
+    let out = s.ork(&["recipe", "run", "isti-prompt-svuda", "--dry-run"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Promenljiva `prompt`"), "{out:?}");
+
+    // The dry run: one agent per installed app, the prompt, the summary; FilmCraft and the
+    // others not installed are not there.
+    let dry = s.ok(&["recipe", "run", "isti-prompt-svuda", "--var", "prompt=Izvezi PDF u razmenu.", "--dry-run"]);
+    for app in ["vectorcraft", "photocraft", "lightcraft"] {
+        assert!(dry.contains(&format!("[{app}] aplikacije:")), "{app}: {dry}");
+        assert!(dry.contains(&format!("Radiš u aplikaciji {app}.")), "{app}: {dry}");
+    }
+    assert!(!dry.contains("[filmcraft]") && !dry.contains("[designcraft]"), "{dry}");
+    assert_eq!(dry.matches("agent: claude (agent po aplikaciji)").count(), 3, "{dry}");
+    assert_eq!(dry.matches("\n     Izvezi PDF u razmenu.\n").count(), 3, "the prompt of each: {dry}");
+    assert!(dry.contains("2. rezime · rezime (posle: svuda)") && dry.contains("rezime.md"), "{dry}");
+    assert!(c.call::<_, Vec<RecipeRunSummary>>("recipes.runs", &json!({})).unwrap().is_empty(), "nothing ran");
+
+    // The run.
+    let out = s.ok(&["recipe", "run", "isti-prompt-svuda", "--var", "prompt=Izvezi PDF u razmenu."]);
+    assert!(out.contains("[svuda] gotovo") && out.contains("[rezime] gotovo"), "{out}");
+    let info = get(&c, &last_run(&c).id);
+    assert_eq!(info.summary.state, TaskState::Done, "{:?}", info.steps);
+    let svuda = step(&info, "svuda");
+    assert_eq!(svuda.apps, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::LightCraft]);
+    assert_eq!(svuda.tasks.len(), 3, "an agent per app");
+    let tasks: Vec<TaskInfo> = svuda.tasks.iter().map(|t| c.call("tasks.get", &json!({"id": t})).unwrap()).collect();
+    assert!(tasks.iter().all(|t| t.summary.apps.len() == 1 && t.summary.state == TaskState::Done));
+    // At once (two Claude agents at a time, `concurrency.claude`).
+    let at = |t: &TaskInfo| (t.summary.started_at.unwrap(), t.summary.finished_at.unwrap());
+    let overlapping = tasks.iter().enumerate().any(|(i, a)| {
+        tasks.iter().skip(i + 1).any(|b| {
+            let ((a0, a1), (b0, b1)) = (at(a), at(b));
+            a0 < b1 && b0 < a1
+        })
+    });
+    assert!(overlapping, "{:?}", tasks.iter().map(at).collect::<Vec<_>>());
+    // Each was told its app.
+    let got = prompts(&s);
+    for app in ["vectorcraft", "photocraft", "lightcraft"] {
+        assert!(got.iter().any(|p| p.contains("Izvezi PDF u razmenu.") && p.contains(&format!("Radiš u aplikaciji {app}."))), "{app}");
+    }
+
+    // The summary: in the folder of the run's first task, a row per app with its screenshot.
+    let rezime = step(&info, "rezime");
+    let first = tasks.iter().min_by_key(|t| t.summary.created_at).unwrap();
+    let path = std::path::Path::new(&first.workdir).join("rezime.md");
+    assert_eq!(rezime.files, [path.display().to_string()]);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("# Rezime: Isti prompt svuda"), "{text}");
+    assert!(text.contains("| Aplikacija | Stanje | Snimaka | Poslednji snimak | Završni tekst |"), "{text}");
+    for t in &tasks {
+        let app = t.summary.apps[0];
+        let shot = std::path::Path::new(&t.workdir).join(format!("snimci/01-{app}.png"));
+        assert!(shot.is_file(), "{}", shot.display());
+        let final_text = t.final_text.clone().unwrap_or_default();
+        let row = format!(
+            "| {} | gotovo | 1 | `{}` | {} |",
+            app.display_name(),
+            shot.display(),
+            final_text.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        assert!(text.contains(&row), "{row}\n{text}");
+    }
+    assert_eq!(rezime.output.as_deref(), Some(text.as_str()));
 }

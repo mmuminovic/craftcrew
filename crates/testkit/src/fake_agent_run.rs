@@ -4,7 +4,8 @@
 //!   argv, cwd, stdin, api_vars: {NAME: present}}`.
 //! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
 //!   `success.jsonl`), waiting `FAKE_DELAY_MS` before each line.
-//! - With `FAKE_MCP_CALLS` (a JSON list of `{"tool", "arguments", "server"?}`): starts the MCP
+//! - With `FAKE_MCP_CALLS` (a JSON list of `{"tool", "arguments", "server"?}`; an argument
+//!   `"$APP"` is the task's first app, asked with `apps_list`): starts the MCP
 //!   server from its own configuration (`--mcp-config <file|json>` for Claude, `-c
 //!   mcp_servers.<name>.command=…`, `.args=…`, `.env=…` for Codex), sends `initialize`, then
 //!   `tools/call` for each, and prints the events the real CLI would (Claude `tool_use` /
@@ -95,6 +96,24 @@ pub struct CallOutcome {
     pub content: Value,
     pub structured: Value,
     pub is_error: bool,
+}
+
+fn has_app_placeholder(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s == "$APP",
+        Value::Array(a) => a.iter().any(has_app_placeholder),
+        Value::Object(m) => m.values().any(has_app_placeholder),
+        _ => false,
+    }
+}
+
+fn replace_app(v: &mut Value, app: &str) {
+    match v {
+        Value::String(s) if s == "$APP" => *s = app.to_owned(),
+        Value::Array(a) => a.iter_mut().for_each(|x| replace_app(x, app)),
+        Value::Object(m) => m.values_mut().for_each(|x| replace_app(x, app)),
+        _ => {}
+    }
 }
 
 /// `FAKE_MCP_CALLS`: `[{"tool": "app_inspect", "arguments": {…}, "server": "orkestar"}]`
@@ -351,8 +370,23 @@ pub fn call_server(server: &McpServer, calls: &[&McpCall]) -> Result<Vec<CallOut
         return Err(e);
     }
     let mut outcomes = Vec::new();
+    // `"$APP"` in arguments: the task's first app (from `apps_list`), so one list of calls fits
+    // the agents of every app (a recipe's `foreach`).
+    let mut task_app: Option<String> = None;
     for call in calls {
-        let reply = match session.request("tools/call", json!({"name": call.tool, "arguments": call.arguments})) {
+        let mut arguments = call.arguments.clone();
+        if has_app_placeholder(&arguments) {
+            if task_app.is_none() {
+                task_app = session
+                    .request("tools/call", json!({"name": "apps_list", "arguments": {}}))
+                    .ok()
+                    .and_then(|r| r["result"]["content"][0]["text"].as_str().map(str::to_owned))
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .and_then(|v| v["apps"][0]["app"].as_str().map(str::to_owned));
+            }
+            replace_app(&mut arguments, task_app.as_deref().unwrap_or_default());
+        }
+        let reply = match session.request("tools/call", json!({"name": call.tool, "arguments": arguments})) {
             Ok(reply) => reply,
             Err(e) => {
                 session.finish();

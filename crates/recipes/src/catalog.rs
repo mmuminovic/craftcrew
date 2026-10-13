@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 /// The built-in recipes: `(file name, TOML)`. The ready-made recipes add themselves here.
-pub const BUILTIN: &[(&str, &str)] = &[];
+pub const BUILTIN: &[(&str, &str)] = &[("isti-prompt-svuda.toml", include_str!("../../../recipes/isti-prompt-svuda.toml"))];
 
 /// Where a recipe comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]

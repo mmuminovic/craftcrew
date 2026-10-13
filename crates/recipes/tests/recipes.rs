@@ -260,3 +260,37 @@ fn the_schema_for_editors_is_current() {
     assert!(step["properties"]["on_fail"].is_object() && step["properties"]["needs"].is_object());
     assert_eq!(step["additionalProperties"], false);
 }
+
+#[test]
+fn the_built_in_recipes_are_valid() {
+    assert!(!orkestar_recipes::catalog::BUILTIN.is_empty());
+    for (file, source) in orkestar_recipes::catalog::BUILTIN {
+        let c = check(source, None);
+        assert!(c.is_ok() && c.warnings.is_empty(), "{file}: {:?} {:?}", messages(&c.errors), messages(&c.warnings));
+        let on_disk = std::fs::read_to_string(format!("{}/../../recipes/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(&on_disk, source, "{file}");
+    }
+    // The same prompt everywhere: one agent per installed app, then the summary of them all.
+    let (r, _) = load(include_str!("../../../recipes/isti-prompt-svuda.toml"), None).unwrap();
+    let [svuda, rezime] = r.steps.as_slice() else { panic!() };
+    assert_eq!((svuda.kind, svuda.mode, svuda.on_fail), (StepKind::Agent, Some(RunMode::PerApp), OnFail::Continue));
+    assert_eq!(svuda.foreach, Some(Foreach::Every(orkestar_recipes::model::Installed::Installed)));
+    assert!(svuda.prompt.as_deref().unwrap().contains("{{vars.prompt}}") && svuda.prompt.as_deref().unwrap().contains("{{app}}"));
+    assert_eq!((rezime.kind, rezime.needs.as_slice()), (StepKind::Summary, ["svuda".to_owned()].as_slice()));
+    assert_eq!(r.vars["prompt"].default, None, "the prompt must be given");
+}
+
+#[test]
+fn a_summary_needs_steps_and_no_apps() {
+    let c = check(&recipe("[[steps]]\nid = \"r\"\nkind = \"summary\"\n"), None);
+    assert_eq!(messages(&c.errors), ["red 2, kolona 1: Korak `r` (summary) nema `needs`: korake čiji se rezime pravi"]);
+    let c = check(
+        &recipe(
+            "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n[[steps]]\nid = \"r\"\nkind = \"summary\"\nneeds = [\"a\"]\nforeach = \"installed\"\nprompt = \"x\"\n",
+        ),
+        None,
+    );
+    assert_eq!(c.errors.len(), 2, "{:?}", messages(&c.errors));
+    assert!(messages(&c.errors).iter().any(|m| m.contains("Polje `prompt` ne važi za korak `r` vrste `summary`")));
+    assert!(messages(&c.errors).iter().any(|m| m.contains("Polje `foreach` ne važi")));
+}

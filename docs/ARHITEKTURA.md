@@ -139,6 +139,11 @@ Ti → orkestar (prozor) / ork (terminal)
   (i `dangerous`), `on_fail = "stop" | "continue"`, `foreach` (lista aplikacija ili
   `"installed"`) i poljima svoje vrste: agent `apps`, `mode`, `agent`, `prompt`; app `app`,
   `command`, `params`; transfer `from`, `to`, `format`, `as`. Polje druge vrste je greška.
+- `kind = "summary"` (bez AI, bez aplikacija) pravi `rezime.md` u folderu prvog zadatka
+  pokretanja: tabelu svih zadataka koraka iz `needs` (aplikacija, stanje, broj snimaka,
+  poslednji snimak, završni tekst). Instance jednog `foreach` koraka rade istovremeno, a jedna
+  neuspela ne zaustavlja ostale.
+- Gotovi recepti su u `recipes/` (u binaru, `catalog::BUILTIN`): `isti-prompt-svuda`.
 - Šabloni u svim tekstovima: `{{vars.<ime>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
   (korak mora biti u `needs`, direktno ili preko drugog koraka) i `{{app}}` (samo uz `foreach`).
 - Provera (`orkestar_recipes::check`) daje greške i upozorenja sa redom i kolonom. Greške su

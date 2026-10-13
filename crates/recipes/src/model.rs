@@ -54,6 +54,9 @@ pub enum StepKind {
     App,
     /// Prenos između aplikacija: `from`, `to`, `format`, `as`.
     Transfer,
+    /// Rezime koraka iz `needs`, bez AI: `rezime.md` sa tabelom (aplikacija, stanje, snimci,
+    /// poslednji snimak, završni tekst) u folderu prvog zadatka pokretanja.
+    Summary,
 }
 
 impl StepKind {
@@ -62,6 +65,7 @@ impl StepKind {
             Self::Agent => "agent",
             Self::App => "app",
             Self::Transfer => "transfer",
+            Self::Summary => "summary",
         }
     }
 
@@ -71,6 +75,7 @@ impl StepKind {
             Self::Agent => &["apps", "mode", "agent", "prompt"],
             Self::App => &["app", "command", "params"],
             Self::Transfer => &["from", "to", "format", "as"],
+            Self::Summary => &[],
         }
     }
 }
@@ -126,7 +131,7 @@ impl JsonSchema for Foreach {
 pub struct Step {
     /// Jedinstveni id koraka (slova, cifre, `_`, `-`), za `needs` i `{{steps.<id>.…}}`.
     pub id: String,
-    /// `agent`, `app` ili `transfer`.
+    /// `agent`, `app`, `transfer` ili `summary`.
     pub kind: StepKind,
     /// [agent] Aplikacije agenta (uz `foreach` podrazumevano `["{{app}}"]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

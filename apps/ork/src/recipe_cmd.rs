@@ -113,6 +113,7 @@ fn kind_sr(kind: StepKind) -> &'static str {
         StepKind::Agent => "agent",
         StepKind::App => "komanda aplikacije",
         StepKind::Transfer => "prenos",
+        StepKind::Summary => "rezime",
     }
 }
 
@@ -156,6 +157,7 @@ pub fn show(query: &str) -> Result<(), String> {
             StepKind::Agent => s.apps.clone(),
             StepKind::App => s.app.clone().into_iter().collect(),
             StepKind::Transfer => vec![format!("{} → {}", s.from.as_deref().unwrap_or("?"), s.to.as_deref().unwrap_or("?"))],
+            StepKind::Summary => Vec::new(),
         };
         if !apps.is_empty() {
             head.push_str(&format!(" · {}", apps.join(", ")));
@@ -262,6 +264,11 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
             out(YELLOW, &format!("   preskače se: {}", skip.message));
             continue;
         }
+        if s.kind == StepKind::Summary {
+            outln!("   rezime koraka {}: tabela (aplikacija, stanje, snimci, poslednji snimak, završni tekst)", s.needs.join(", "));
+            outln!("   fajl: ‹folder prvog zadatka›/rezime.md (bez AI)");
+            continue;
+        }
         let list = match instances(s, vars, &passed, &installed) {
             Ok(list) => list,
             Err(e) => {
@@ -298,6 +305,7 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
                     let how = s.as_.unwrap_or(orkestar_proto::TransferAs::Place).label_sr();
                     outln!("   prenos: {from} → {to}, {}, {how}", i.format.as_deref().unwrap_or("?"));
                 }
+                StepKind::Summary => {}
             }
         }
     }

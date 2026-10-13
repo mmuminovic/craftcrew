@@ -4,10 +4,10 @@ id: 06fe48f4-8971-4e50-99af-a97df70926be
 slug: recept-isti-prompt-u-svim-aplikacijama
 title: 'Recept: isti prompt u svim aplikacijama'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: f7c97b7173650f80533160dbbf175150a8292098
+git_base: f7c97b7173650f80533160dbbf175150a8292098
 acceptance:
   - >-
     `recipes/isti-prompt-svuda.toml`: `foreach` preko instaliranih aplikacija,
