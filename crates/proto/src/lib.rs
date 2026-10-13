@@ -332,6 +332,42 @@ impl TaskState {
 }
 
 named_enum! {
+    /// Where a step of a recipe run is.
+    pub enum RecipeStepState ("stanje koraka") {
+        /// Not started: its `needs` are not done yet, or an app it needs is busy.
+        Pending = "pending",
+        Running = "running",
+        /// One of its tasks waits for the user's approval (the whole run waits).
+        WaitingApproval = "waiting_approval",
+        Done = "done",
+        Failed = "failed",
+        /// Not run: a step it needs failed or was skipped, or its app is not installed.
+        Skipped = "skipped",
+        Cancelled = "cancelled",
+    }
+}
+
+impl RecipeStepState {
+    /// Over for this run (`recipes.resume` starts the failed, skipped and cancelled ones again).
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Skipped | Self::Cancelled)
+    }
+
+    /// For people, in Serbian.
+    pub const fn label_sr(self) -> &'static str {
+        match self {
+            Self::Pending => "čeka",
+            Self::Running => "radi",
+            Self::WaitingApproval => "čeka odobrenje",
+            Self::Done => "gotovo",
+            Self::Failed => "neuspeh",
+            Self::Skipped => "preskočen",
+            Self::Cancelled => "otkazan",
+        }
+    }
+}
+
+named_enum! {
     /// What a task does.
     pub enum TaskKind ("vrsta zadatka") {
         /// A Claude Code or Codex agent working from a prompt.

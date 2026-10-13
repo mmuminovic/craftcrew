@@ -4,10 +4,10 @@ id: 00073ad9-69f5-4b28-85a4-3fdc462645f3
 slug: izvrsavanje-recepata-dag
 title: Izvršavanje recepata (DAG)
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: edd39755195d1eff45ee218770a7d6834fdaeee8
+git_base: edd39755195d1eff45ee218770a7d6834fdaeee8
 acceptance:
   - >-
     „Dijamant“ DAG se izvršava ispravnim redom; nezavisni koraci paralelno ako

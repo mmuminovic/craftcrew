@@ -732,6 +732,8 @@ impl UiState {
                 self.updates = updates;
                 self.checking_updates = false;
             }
+            // Recipe runs: the Recipes screen comes later.
+            LinkEvent::Push(Push::Recipe(_) | Push::RecipeStep { .. }) => {}
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }

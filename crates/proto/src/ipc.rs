@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, Risk, TaskKind, TaskState,
-    TransferAs,
+    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, RecipeStepState, Risk,
+    TaskKind, TaskState, TransferAs,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
@@ -79,6 +79,10 @@ pub enum Push {
     Approval(ApprovalRequest),
     /// An install, update or rollback goes on (`updates.prepare` / `updates.apply`).
     Progress(InstallProgress),
+    /// A recipe run started, changed state or ended.
+    Recipe(RecipeRunSummary),
+    /// A step of a recipe run changed.
+    RecipeStep { run_id: String, step: RecipeStepInfo },
 }
 
 /// What an install, update or rollback is doing now.
@@ -690,6 +694,87 @@ pub struct TransferOptions {
     /// Checked against the commands of its installed version (otherwise the documented ones).
     #[serde(default)]
     pub checked: bool,
+}
+
+/// A recipe run (`recipes.runs`, `Push::Recipe`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeRunSummary {
+    pub id: String,
+    /// The recipe's `name`.
+    pub name: String,
+    /// `queued`, `running`, `waiting_approval`, `done`, `failed` or `cancelled`.
+    pub state: TaskState,
+    /// Chosen for the whole run (replaces every step's mode); `None`: each step's own.
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
+    pub created_at: i64,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// One step of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeStepInfo {
+    pub id: String,
+    /// `agent`, `app` or `transfer`.
+    pub kind: String,
+    pub state: RecipeStepState,
+    /// The apps it works in (known once it starts).
+    #[serde(default)]
+    pub apps: Vec<CraftApp>,
+    /// The tasks doing it, in order.
+    #[serde(default)]
+    pub tasks: Vec<String>,
+    /// `{{steps.<id>.output}}`: the final text.
+    #[serde(default)]
+    pub output: Option<String>,
+    /// `{{steps.<id>.files}}`: the files it made.
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// Why it failed or was skipped.
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+/// A run with its steps (`recipes.get`, `recipes.run`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeRunInfo {
+    #[serde(flatten)]
+    pub summary: RecipeRunSummary,
+    /// Where the recipe came from (a file), if from one.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The variables it runs with (defaults filled in).
+    #[serde(default)]
+    pub vars: std::collections::BTreeMap<String, String>,
+    /// In the order they can run.
+    pub steps: Vec<RecipeStepInfo>,
+    /// What checking the recipe warned about (an app not installed, …).
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// `recipes.run` params.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeRunRequest {
+    /// The recipe's TOML.
+    pub source: String,
+    /// The file it was read from, for messages.
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub vars: std::collections::BTreeMap<String, String>,
+    /// For every step (`PermissionArgs` of `ork recipe run`).
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
 }
 
 /// `razmena.clean` result.
