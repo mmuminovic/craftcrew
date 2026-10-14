@@ -194,21 +194,6 @@ impl DaemonLink {
         });
     }
 
-    /// Send the prompt bar's prompt (`tasks.enqueue` params); the answer comes back as
-    /// [`LinkEvent::Sent`].
-    pub fn enqueue(&self, params: Value) {
-        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
-        let Some(client) = client else {
-            send(&tx, &ctx, LinkEvent::Sent(Err("the daemon is not connected".into())));
-            return;
-        };
-        std::thread::spawn(move || {
-            let result = client.call("tasks.enqueue", &params).map_err(|e| e.to_string());
-            send(&tx, &ctx, LinkEvent::Sent(result));
-        });
-    }
-
     /// Ask the daemon to do `op` with `app` on a connection of its own (it may take minutes);
     /// the answer comes back as [`LinkEvent::AppOp`], then the apps as they are now.
     pub fn app_op(&self, app: CraftApp, op: AppOp) {
@@ -413,7 +398,6 @@ fn defaults(client: &Client) -> Defaults {
     let d = Defaults::default();
     Defaults {
         agent: get("default_agent").and_then(|v| v.parse().ok()).unwrap_or(d.agent),
-        mode: get("default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.mode),
         permission: get("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
         confirm_dangerous: get("confirm_dangerous").and_then(|v| v.parse().ok()).unwrap_or(d.confirm_dangerous),
         notifications: get("ui.notifications").and_then(|v| v.parse().ok()).unwrap_or(d.notifications),

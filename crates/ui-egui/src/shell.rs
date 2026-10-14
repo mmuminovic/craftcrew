@@ -22,8 +22,6 @@ pub enum Action {
     StopAll,
     /// Ask the daemon to do something with an app (Apps screen).
     App(CraftApp, AppOp),
-    /// Send the prompt: `tasks.enqueue` with these params.
-    Run(serde_json::Value),
     /// `transfer` with these params (Transfer screen).
     Transfer(serde_json::Value),
     /// A request of the Recipes screen.
@@ -73,7 +71,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         .exact_size(STATUS_HEIGHT)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(12, 4)))
         .show(ui, |ui| status_line(ui, state));
-    egui::Panel::bottom("craftcrew-prompt-bar").resizable(false).frame(Frame::NONE).show(ui, |ui| crate::prompt_bar::show(ui, state, &mut actions));
     egui::Panel::left("craftcrew-menu")
         .exact_size(MENU_WIDTH)
         .resizable(false)

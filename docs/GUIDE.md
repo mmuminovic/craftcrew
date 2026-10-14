@@ -89,8 +89,8 @@ control channel) and available updates, and tells you what to fix.
 ## 4. The desktop app
 
 Start it with `cargo run -p craftcrew-app` (or the built `craftcrew-app`). The window has a top
-bar, a menu on the left, the current screen, and the **prompt bar** at the bottom. It opens on the
-**Sessions** screen.
+bar, a menu on the left and the current screen. It opens on the **Sessions** screen, the only
+place you write to an agent: the **prompt bar** sits under the open session's conversation.
 
 ### Top bar
 
@@ -100,29 +100,26 @@ bar, a menu on the left, the current screen, and the **prompt bar** at the botto
   now.
 - **Stop all** — cancels every running and queued task.
 
-### Prompt bar (always at the bottom)
+### Prompt bar (Sessions screen only)
+
+The bar sends the next message of the session open on the left — or, after **New session**, the
+first message of a new one. The other screens have no prompt.
 
 1. **Text** — what should be done, in plain words. The field grows with the text up to about
    eight lines; a longer prompt scrolls inside it.
 2. **Add folder…** — folders with the *material* to work from (photos, logos, texts). You can pick
    several at once, or drop folders from Finder onto the window. See section 6.4.
-3. **App chips** — the installed apps the task may use (click to toggle). Apps that are not
-   installed show "· install". An app is started only when the agent first uses it, so an app
-   the task does not need stays closed.
-4. **One agent for all / Agent per app**
-   - *One agent for all*: one agent gets all chosen apps and combines them (poster from a
-     VectorCraft logo and a PhotoCraft photo).
-   - *Agent per app*: the same prompt goes to every chosen app, each with its own agent, at the
-     same time ("export every open document as PDF").
-5. **Claude / Codex / Both** — which agent. *Both* runs Claude and Codex on the same task at the
-   same time, each in a headless session of the app's official CLI, so you can compare (needs
-   `<app>-cli`, see `craftcrew install-cli`).
-6. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
-7. **Send ⌘ Enter**.
+3. **App chips** — the installed apps the agent may use (click to toggle); with none chosen it
+   may use any installed app. Apps that are not installed show "· install". An app is started
+   only when the agent first uses it, so an app the message does not need stays closed.
+4. **Claude / Codex** — which agent answers this message.
+5. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
+6. **Send ⌘ Enter**.
 
-After sending, CraftCrew opens the task on the Tasks screen. On the **Sessions** screen the bar
-sends the next message of the open session instead (section 6.7): there is no "Agent per app" or
-"Both" there, and with no app chip chosen the agent may use any installed app.
+A session is one conversation with **one agent for all** the apps it needs: each message continues
+the agent's own session (section 6.7). So there is no "Agent per app" or "Both" in the bar — those
+start separate, parallel agents that could not continue one conversation. They stay in the CLI
+(`craftcrew run --mode per_app`, `craftcrew run --agent both`) and in recipes ("Better of two").
 
 ### Screens
 
@@ -134,23 +131,24 @@ sends the next message of the open session instead (section 6.7): there is no "A
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
 | **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. |
-| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, mode, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
+| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 
 ## 5. A first task, step by step
 
 1. Open VectorCraft from CraftCrew (Apps → Start) or let the task start it.
-2. In the prompt bar write: *"Draw a round logo for the Sarajevo Jazz festival and export it as
-   PNG."*
+2. On the Sessions screen press **New session**, and in the prompt bar write: *"Draw a round logo
+   for the Sarajevo Jazz festival and export it as PNG."*
 3. Leave only **VectorCraft** selected, **Claude**, **Standard**.
 4. Press **⌘ Enter**.
-5. On the Tasks screen watch the agent: each command it runs, its notes, screenshots of the app.
+5. Watch the agent in the chat: each command it runs (under *Activity*), its notes, screenshots of
+   the app. The Tasks screen shows the same message as a task, in more detail.
 6. If it wants to do something risky, an approval card appears: **Approve**, **Deny** or **Always
    for this task**.
 7. When it is done: the final text says what was made and where; files are under **Files** (Show,
    Transfer to…), screenshots under **Screenshots**, everything in
    `~/CraftCrew/tasks/<id>/`.
-8. Want a change? Type it under **Continue** — the same agent goes on in the same folder.
+8. Want a change? Write the next message in the bar — the same agent goes on in the same folder.
 
 ## 6. Key ideas
 
@@ -448,7 +446,7 @@ craftcrew config set max_turns 100
 | "The agent used up its maximum number of turns" | Press **Continue**; raise `max_turns` for big jobs. |
 | A task waits with "waiting for plan limit" | Your subscription limit was reached; it continues by itself after the reset. |
 | "VectorCraft reads files only below …" | The material folder is outside the app's read root; add it to `apps.vectorcraft.automation_read_roots` or move the material. |
-| "Both" is disabled / "needs <app>-cli" | Install the app's official CLI: `craftcrew install-cli <app>`. |
+| `craftcrew run --agent both`: "needs <app>-cli" | Install the app's official CLI: `craftcrew install-cli <app>`. |
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
 | Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. |

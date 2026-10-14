@@ -1,5 +1,6 @@
-//! The prompt bar with `egui_kittest`: choices, errors, dangerous mode with its question, ⌘ Enter,
-//! and what reaches a fake daemon (an in-process `craftcrew-ipc` server).
+//! The prompt bar with `egui_kittest`: only on the Sessions screen, its choices (one agent, no way
+//! of working, no "Both"), errors, dangerous mode with its question, ⌘ Enter, and what reaches a
+//! fake daemon (an in-process `craftcrew-ipc` server) as `sessions.send`.
 
 // Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -12,12 +13,12 @@ use craftcrew_proto::ipc::{HelloReply, PROTOCOL_VERSION};
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
 use craftcrew_ui_egui::permission_select::DANGEROUS_TOOLTIP;
-use craftcrew_ui_egui::prompt_bar::DANGER_NOTE;
+use craftcrew_ui_egui::prompt_bar::{DANGER_NOTE, SEND_KEYS};
 use craftcrew_ui_egui::state::{Connection, LinkEvent, Screen, UiState};
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
@@ -43,6 +44,10 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
     }
 }
 
+fn send_label() -> String {
+    format!("Send  {SEND_KEYS}")
+}
+
 fn apps() -> Value {
     let one = |app: &str, installed: bool| {
         json!({"app": app, "state": if installed { "not_running" } else { "not_installed" }, "installed": installed,
@@ -55,20 +60,36 @@ fn apps() -> Value {
         one("lightcraft", false),
         one("designcraft", false),
         one("effectcraft", false),
-        one("filmcraft", false)
+        one("filmcraft", false),
+        one("figcraft", false)
     ])
 }
 
-/// A connected window without a link (nothing reaches a daemon).
+/// A connected window on the Sessions screen without a link (nothing reaches a daemon).
 fn offline() -> UiState {
-    let mut s = UiState::default();
+    let mut s = UiState { screen: Screen::Sessions, ..UiState::default() };
     s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
     s.apply(LinkEvent::Apps(serde_json::from_value(apps()).unwrap()));
     s
 }
 
-fn prompt_field<'a>(h: &'a Harness<'static, CraftCrewApp>) -> egui_kittest::Node<'a> {
-    h.get_by_role(Role::MultilineTextInput)
+#[test]
+fn only_the_sessions_screen_has_a_prompt() {
+    let mut h = harness(CraftCrewApp::new(offline()));
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, &send_label());
+    for screen in Screen::ALL.iter().copied().filter(|s| *s != Screen::Sessions) {
+        h.state_mut().state.screen = screen;
+        h.run_steps(3);
+        assert!(h.query_by_label(&send_label()).is_none(), "{screen:?} has a prompt bar");
+        assert!(h.query_by_label("Add folder…").is_none(), "{screen:?} has a prompt bar");
+    }
+    // `ui.prompt {send: true}` elsewhere sends nothing, and says where messages go.
+    let mut actions = Vec::new();
+    h.state_mut().state.prompt.text = "Draw a logo".into();
+    craftcrew_ui_egui::prompt_bar::submit(&mut h.state_mut().state, &mut actions);
+    assert!(actions.is_empty());
+    assert!(h.state().state.prompt.error.as_deref().unwrap().contains("open the Sessions screen"));
 }
 
 #[test]
@@ -79,46 +100,51 @@ fn choices_and_reasons_not_to_send() {
     assert_eq!(h.state().state.prompt.apps.len(), 2);
     h.get_by_role_and_label(Role::Button, "VectorCraft");
     h.get_by_role_and_label(Role::Button, "PhotoCraft");
-    for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft"] {
+    for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft"] {
         h.get_by_role_and_label(Role::Button, &format!("{app} · install"));
     }
-    h.get_by_role_and_label(Role::Button, "One agent for all");
-    h.get_by_role_and_label(Role::Button, "Agent per app");
+    // A session is one agent: no way of working, no "Both".
+    for gone in ["One agent for all", "Agent per app", "Both"] {
+        assert!(h.query_by_label(gone).is_none(), "{gone}");
+    }
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
-    assert!(h.get_by_role_and_label(Role::Button, "Both").accesskit_node().is_disabled(), "\"Both\" needs the apps' CLIs");
     h.get_by_role_and_label(Role::Button, "Standard  ⏷");
 
     // An empty prompt.
-    h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
+    h.get_by_role_and_label(Role::Button, &send_label()).click();
     h.run_steps(2);
-    h.get_by_label("Write what the agent should do.");
-    // No app.
-    prompt_field(&h).focus();
-    h.run_steps(1);
-    prompt_field(&h).type_text("Draw a logo");
-    h.run_steps(1);
+    h.get_by_label("Write a message.");
+    // No app chosen is fine in a session: the agent may use any installed one.
+    write(&mut h, "Draw a logo");
     h.get_by_role_and_label(Role::Button, "VectorCraft").click();
     h.run_steps(1);
     h.get_by_role_and_label(Role::Button, "PhotoCraft").click();
     h.run_steps(1);
+    h.get_by_label("No app chosen: the agent may use any installed app and starts only the ones the message needs.");
+    // Without a daemon nothing goes out, and the bar says so; ⌘ Enter is not a new line.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.text, "Draw a logo", "⌘ Enter is not a new line");
-    h.get_by_label("Pick at least one installed app.");
-    // Without a daemon nothing goes out, and the bar says so.
-    h.get_by_role_and_label(Role::Button, "PhotoCraft").click();
-    h.run_steps(1);
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    h.run_steps(2);
-    h.get_by_label("The daemon is not connected.");
+    h.get_by_label("the daemon is not connected");
     // A chip of an app that is not installed leads to the Apps screen.
-    h.state_mut().state.screen = Screen::Tasks;
     h.get_by_role_and_label(Role::Button, "LightCraft · install").click();
     h.run_steps(2);
     assert_eq!(h.state().state.screen, Screen::Apps);
 }
 
+fn summary(id: &str, count: usize) -> Value {
+    json!({"id": id, "title": "Logo", "workdir": format!("/tmp/none/sessions/{id}"), "created_at": 0, "updated_at": 1_000,
+        "message_count": count, "state": "done", "agent": "claude"})
+}
+
+fn task(id: &str, params: &Value, state: &str) -> Value {
+    json!({"id": id, "kind": "agent", "state": state, "apps": params["apps"], "agent": params["agent"],
+        "permission": params.get("permission").cloned().unwrap_or(json!("standard")), "title": params["prompt"], "created_at": 0,
+        "started_at": null, "finished_at": null, "session": "s1"})
+}
+
+/// One session, `s1`, made by the first message; every message is done at once.
 #[derive(Clone, Default)]
 struct FakeDaemon {
     asked: Arc<Mutex<Vec<(String, Value)>>>,
@@ -127,36 +153,48 @@ struct FakeDaemon {
 impl Handler for FakeDaemon {
     fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
         self.asked.lock().unwrap().push((method.to_owned(), params.clone()));
+        let sent: Vec<Value> = self.asked.lock().unwrap().iter().filter(|(m, _)| m == "sessions.send").map(|(_, p)| p.clone()).collect();
         match method {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
-            "tasks.list" => Ok(json!([])),
+            "tasks.list" | "approvals.list" | "tasks.events" => Ok(json!([])),
             "apps.list" => Ok(apps()),
             "doctor" => Ok(json!({"agents": [], "apps": apps(), "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
             "config.get" => Ok(json!({"value": match params["key"].as_str() {
                 Some("default_agent") => "claude",
-                Some("default_mode") => "single",
                 Some("default_permission") => "standard",
                 Some("confirm_dangerous") => "true",
                 _ => return Err("unknown key".into()),
             }})),
             "config.set" => Ok(json!({"value": params["value"]})),
-            "tasks.enqueue" => {
-                let n = self.asked.lock().unwrap().iter().filter(|(m, _)| m == "tasks.enqueue").count();
-                let apps: Vec<Value> = params["apps"].as_array().cloned().unwrap_or_default();
-                let per_app = params["mode"] == "per_app";
-                let groups: Vec<Vec<Value>> = if per_app { apps.into_iter().map(|a| vec![a]).collect() } else { vec![apps] };
-                Ok(Value::Array(
-                    groups
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, apps)| {
-                            json!({"id": format!("t{n}{i}"), "kind": "agent", "state": "queued", "apps": apps, "agent": params["agent"],
-                                "permission": params.get("permission").cloned().unwrap_or(json!("standard")), "title": "x", "created_at": 0,
-                                "started_at": null, "finished_at": null})
-                        })
-                        .collect(),
-                ))
+            "sessions.list" => Ok(if sent.is_empty() { json!([]) } else { json!([summary("s1", sent.len())]) }),
+            "sessions.get" => {
+                let messages: Vec<Value> = sent
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let mut t = task(&format!("t{i}"), p, "done");
+                        for (k, v) in [
+                            ("batch_id", json!(null)),
+                            ("prompt", p["prompt"].clone()),
+                            ("permission_source", json!(null)),
+                            ("session_id", json!("abc")),
+                            ("workdir", json!("/tmp/none/sessions/s1")),
+                            ("final_text", json!("Done.")),
+                            ("error", json!(null)),
+                            ("usage", json!(null)),
+                            ("model", json!(null)),
+                            ("max_turns", json!(null)),
+                        ] {
+                            t[k] = v;
+                        }
+                        json!({"task": t, "events": [], "approvals": []})
+                    })
+                    .collect();
+                let mut info = summary("s1", messages.len());
+                info["messages"] = json!(messages);
+                Ok(info)
             }
+            "sessions.send" => Ok(json!({"session": summary("s1", sent.len()), "task": task(&format!("t{}", sent.len() - 1), &params, "queued")})),
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -171,10 +209,16 @@ fn count(daemon: &FakeDaemon, method: &str) -> usize {
 }
 
 fn write(h: &mut Harness<'static, CraftCrewApp>, text: &str) {
-    prompt_field(h).focus();
+    let field = h.get_by_role(Role::MultilineTextInput);
+    field.focus();
     h.run_steps(1);
-    prompt_field(h).type_text(text);
+    h.get_by_role(Role::MultilineTextInput).type_text(text);
     h.run_steps(1);
+}
+
+/// The session the first message made is open, loaded, and not working.
+fn session_ready(a: &CraftCrewApp, messages: usize) -> bool {
+    a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1" && v.info.messages.len() == messages && !v.working())
 }
 
 #[test]
@@ -188,24 +232,21 @@ fn sending_standard_then_dangerous_with_its_question() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 5);
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 4);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
+    // No session open: the first message starts one.
     write(&mut h, "Draw a logo");
-    h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
-    until(&mut h, "sent", |a| a.state.prompt.sent.is_some());
-    assert_eq!(
-        last(&daemon, "tasks.enqueue").unwrap(),
-        json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "mode": "single", "agent": "claude"})
-    );
-    // Sent: the bar says so, is empty again, and the task is opened.
-    h.get_by_label("Sent: task t10 (VectorCraft + PhotoCraft · Claude)");
+    h.get_by_role_and_label(Role::Button, &send_label()).click();
+    until(&mut h, "the new session", |a| session_ready(a, 1));
+    assert_eq!(last(&daemon, "sessions.send").unwrap(), json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "agent": "claude"}));
+    // Sent: the bar is empty again, and the screen stays on the session.
     assert_eq!(h.state().state.prompt.text, "");
-    assert_eq!((h.state().state.screen, h.state().state.open_task.as_deref()), (Screen::Tasks, Some("t10")));
+    assert_eq!((h.state().state.screen, h.state().state.sessions.open.as_deref()), (Screen::Sessions, Some("s1")));
 
-    // Agent per app, Codex, dangerous.
-    h.get_by_role_and_label(Role::Button, "Agent per app").click();
+    // Codex, dangerous: the next message of the same session.
     h.get_by_role_and_label(Role::Button, "Codex").click();
     h.run_steps(1);
     h.get_by_role_and_label(Role::Button, "Standard  ⏷").click();
@@ -225,72 +266,32 @@ fn sending_standard_then_dangerous_with_its_question() {
     h.run_steps(2);
     assert!(h.state().state.prompt.confirming);
     h.get_by_label("Run without asking anything?");
-    assert_eq!(count(&daemon, "tasks.enqueue"), 1);
+    assert_eq!(count(&daemon, "sessions.send"), 1);
     // Cancelled: still nothing.
     h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run_steps(2);
     assert!(!h.state().state.prompt.confirming);
-    assert_eq!(count(&daemon, "tasks.enqueue"), 1);
+    assert_eq!(count(&daemon, "sessions.send"), 1);
     // Again, with "Don't ask again".
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
     h.get_by_role_and_label(Role::CheckBox, "Don't ask again").click();
     h.run_steps(1);
     h.get_by_role_and_label(Role::Button, "Send without asking").click();
-    until(&mut h, "dangerous sent", |a| count(&daemon, "tasks.enqueue") == 2 && a.state.prompt.sent.is_some());
+    until(&mut h, "dangerous sent", |a| count(&daemon, "sessions.send") == 2 && session_ready(a, 2));
     assert_eq!(
-        last(&daemon, "tasks.enqueue").unwrap(),
-        json!({"prompt": "Close everything", "apps": ["vectorcraft", "photocraft"], "mode": "per_app", "agent": "codex", "permission": "dangerous"})
+        last(&daemon, "sessions.send").unwrap(),
+        json!({"id": "s1", "prompt": "Close everything", "apps": ["vectorcraft", "photocraft"], "agent": "codex", "permission": "dangerous"})
     );
     until(&mut h, "config.set", |_| last(&daemon, "config.set").is_some());
     assert_eq!(last(&daemon, "config.set").unwrap(), json!({"key": "confirm_dangerous", "value": "false"}));
-    h.get_by_label("Sent: 2 tasks: t20 (VectorCraft · Codex), t21 (PhotoCraft · Codex)");
-    assert!(h.state().state.tasks.iter().filter(|t| t.id.starts_with("t2")).all(|t| t.permission.is_dangerous()));
+    assert!(h.state().state.tasks.iter().filter(|t| t.id == "t1").all(|t| t.permission.is_dangerous()));
 
     // Not asked any more.
     write(&mut h, "One more time");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    until(&mut h, "third", |_| count(&daemon, "tasks.enqueue") == 3);
+    until(&mut h, "third", |_| count(&daemon, "sessions.send") == 3);
     assert!(!h.state().state.prompt.confirming);
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
-}
-
-#[test]
-fn both_agents_when_the_apps_cli_is_there() {
-    let mut state = offline();
-    // Only VectorCraft chosen, and its CLI is not installed: "Both" says why not.
-    state.prompt.apps = [craftcrew_proto::CraftApp::VectorCraft].into_iter().collect();
-    let mut h = harness(CraftCrewApp::new(state));
-    h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = 0.0);
-    h.run_steps(3);
-    assert!(h.get_by_role_and_label(Role::Button, "Both").accesskit_node().is_disabled());
-    assert_eq!(
-        craftcrew_ui_egui::prompt_bar::both_unavailable(&h.state().state).as_deref(),
-        Some("\"Both\" needs the official CLI (vectorcraft-cli): `craftcrew install-cli vectorcraft`.")
-    );
-    // With vectorcraft-cli: enabled; chosen, the request asks for both agents.
-    let mut apps = apps();
-    apps[0]["cli_version"] = json!("1.0");
-    h.state_mut().state.apply(LinkEvent::Apps(serde_json::from_value(apps).unwrap()));
-    h.run_steps(2);
-    let both = h.get_by_role_and_label(Role::Button, "Both");
-    assert!(!both.accesskit_node().is_disabled());
-    both.click();
-    h.run_steps(2);
-    assert!(h.state().state.prompt.both);
-    h.state_mut().state.prompt.text = "Simplify the logo".into();
-    let params = h.state().state.prompt_request().unwrap();
-    assert_eq!(params["both"], true);
-    assert_eq!(params["apps"], json!(["vectorcraft"]));
-    // PhotoCraft added (no CLI): not sent, and why.
-    h.state_mut().state.prompt.apps.insert(craftcrew_proto::CraftApp::PhotoCraft);
-    assert!(h.state().state.prompt_request().unwrap_err().contains("photocraft-cli"));
-    // Back to one agent.
-    h.state_mut().state.prompt.apps.remove(&craftcrew_proto::CraftApp::PhotoCraft);
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Codex").click();
-    h.run_steps(2);
-    assert!(!h.state().state.prompt.both);
-    assert!(h.state().state.prompt_request().unwrap().get("both").is_none());
 }

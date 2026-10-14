@@ -143,7 +143,7 @@ fn list_choose_preview_and_run() {
     h.get_by_label("2 apps · built-in");
     h.get_by_label("not installed: LightCraft");
     h.get_by_label("LightCraft · not installed");
-    assert!(h.query_all_by_label("VectorCraft").count() >= 2, "the recipe's and the prompt bar's");
+    assert_eq!(h.query_all_by_label("VectorCraft").count(), 1, "the recipe's; the prompt bar is on the Sessions screen only");
     h.get_by_label("A logo in VectorCraft, then developing in LightCraft.");
     // The variables: the one without a default must be given.
     h.get_by_label("topic *");
@@ -155,7 +155,7 @@ fn list_choose_preview_and_run() {
     h.state_mut().state.recipes.vars.insert("topic".into(), "Sarajevo Jazz".into());
 
     // The whole recipe in read-only mode: every step follows; then step b dangerous on its own.
-    assert_eq!(selects(&h, "Standard").len(), 4, "the whole recipe, two steps, the prompt bar");
+    assert_eq!(selects(&h, "Standard").len(), 3, "the whole recipe and its two steps");
     click_select(&mut h, "Standard", 0, "Read only");
     assert_eq!(selects(&h, "Read only").len(), 3);
     h.get_by_role_and_label(Role::Button, "Dry run").click();

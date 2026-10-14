@@ -8,8 +8,9 @@
 //! - `ui.screenshot {path?, data?, focus?}`: the window as PNG, written to `path`; with `data:
 //!   true` (or without a path) also as `pngBase64`. Answered once a frame was presented.
 //! - `ui.set {screen}`: show a screen of the left menu (`apps`, `tasks`, … or its label)
-//! - `ui.prompt {text?, apps?: [..], mode?, agent?, permission?, send?: true}`: fill the prompt
-//!   bar (and send it, as "Send" does: the same checks and dangerous-mode question)
+//! - `ui.prompt {text?, apps?: [..], agent?, permission?, send?: true}`: fill the Sessions
+//!   screen's prompt bar (and send it to the open session, as "Send" does: the same checks and
+//!   dangerous-mode question)
 //! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
 //! - `ui.wheel {x, y, dx?, dy}`: mouse wheel notches over a point (`dy` < 0 scrolls down)
 //! - `ui.resize {width, height}`, `ui.focus`
@@ -87,11 +88,10 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
                     Err(e) => return err(format!("apps: {e}")),
                 }
             }
-            for (key, slot) in [("mode", 0), ("agent", 1), ("permission", 2)] {
+            for (key, slot) in [("agent", 0), ("permission", 1)] {
                 let Some(v) = s(key) else { continue };
                 let parsed = match slot {
-                    0 => v.parse().map(|m| app.state.prompt.mode = Some(m)).map_err(|e| e.to_string()),
-                    1 => v.parse().map(|a| app.state.prompt.agent = Some(a)).map_err(|e| e.to_string()),
+                    0 => v.parse().map(|a| app.state.prompt.agent = Some(a)).map_err(|e| e.to_string()),
                     _ => v.parse().map(|m| app.state.prompt.permission = Some(m)).map_err(|e| e.to_string()),
                 };
                 if let Err(e) = parsed {

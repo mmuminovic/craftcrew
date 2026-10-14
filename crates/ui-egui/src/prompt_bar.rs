@@ -1,35 +1,20 @@
-//! `PromptBar`: one prompt for the chosen apps, at the bottom of the window (the sketch's prompt
-//! bar). Apps (installed ones as chips; the others "install"), the way of working, the agent,
-//! the permission mode (`PermissionSelect`), and "Send" (⌘ Enter) → `tasks.enqueue`.
+//! `PromptBar`: the next message of the session open on the Sessions screen (or the first one of
+//! a new session), under its conversation; the other screens have none. Apps (installed ones as
+//! chips; the others "install"), the agent, the permission mode (`PermissionSelect`), and "Send"
+//! (⌘ Enter) → `sessions.send`. A session is one agent who uses the apps it needs, so there is no
+//! "Agent per app" or "Both" here (`craftcrew run` and the recipes have them).
 //!
 //! While "Dangerously skip permissions" is chosen the bar has a red frame and says what it
 //! means; with `confirm_dangerous` on, sending asks first (with "Don't ask again").
 
 use craftcrew_proto::ipc::AppStatus;
-use craftcrew_proto::{AgentKind, CraftApp, RunMode};
+use craftcrew_proto::{AgentKind, CraftApp};
 use egui::{Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Stroke};
 
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
 use crate::shell::Action;
 use crate::state::{Screen, UiState};
 use crate::theme::TOKENS;
-
-/// Why "Both" cannot be chosen now: the chosen apps without their `<app>-cli`.
-pub fn both_unavailable(state: &UiState) -> Option<String> {
-    let chosen: Vec<&AppStatus> = state.apps.iter().filter(|a| a.installed && state.prompt.apps.contains(&a.app)).collect();
-    if chosen.is_empty() {
-        return Some("\"Both\": pick an app first.".into());
-    }
-    let missing: Vec<&str> = chosen.iter().filter(|a| a.cli_version.is_none()).map(|a| a.app.as_str()).collect();
-    (!missing.is_empty()).then(|| {
-        let install: Vec<String> = missing.iter().map(|a| format!("`craftcrew install-cli {a}`")).collect();
-        format!(
-            "\"Both\" needs the official CLI ({}): {}.",
-            missing.iter().map(|a| format!("{a}-cli")).collect::<Vec<_>>().join(", "),
-            install.join(", ")
-        )
-    })
-}
 
 /// Under the controls while dangerous mode is chosen.
 pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude gets --dangerously-skip-permissions, Codex \
@@ -49,12 +34,11 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     // Before the text field, or it would take the Enter as a new line.
     let shortcut = ui.input_mut(|i| i.consume_shortcut(&SEND));
     let dangerous = state.prompt_permission().is_dangerous();
-    // On the Sessions screen the prompt is the next message of the open session (or a new one).
-    let in_session = state.screen == Screen::Sessions;
-    let hint = match (in_session, state.sessions.open.is_some()) {
-        (true, true) => "Message this session… The agent continues where it left off, in the session's folder.",
-        (true, false) => "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\"",
-        (false, _) => "What should be done? E.g. \"Make a poster: a logo in VectorCraft, a photo in PhotoCraft, export a PNG.\"",
+    // The next message of the open session, or the first of a new one.
+    let hint = if state.sessions.open.is_some() {
+        "Message this session… The agent continues where it left off, in the session's folder."
+    } else {
+        "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\""
     };
     let frame =
         Frame::NONE.fill(t.panel).inner_margin(Margin::symmetric(14, 12)).stroke(if dangerous { Stroke::new(2.0, t.danger) } else { Stroke::NONE });
@@ -90,31 +74,9 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             }
             ui.add_space(6.0);
             // A session is one conversation with one agent, who uses the apps it needs.
-            if !in_session {
-                let mode = state.prompt_mode();
-                let modes = [(RunMode::Single, "One agent for all", None), (RunMode::PerApp, "Agent per app", None)];
-                if let Some(m) = segmented(ui, &modes, mode) {
-                    state.prompt.mode = Some(m);
-                }
-            }
-            let agent = state.prompt_agent();
-            let why_not = both_unavailable(state);
-            let both = (None, "Both", why_not.as_deref());
-            let mut agents = vec![(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None)];
-            if !in_session {
-                agents.push(both);
-            }
-            let shown = if state.prompt.both && why_not.is_none() && !in_session { None } else { Some(agent) };
-            match segmented(ui, &agents, shown) {
-                Some(Some(a)) => {
-                    state.prompt.agent = Some(a);
-                    state.prompt.both = false;
-                }
-                Some(None) => {
-                    state.prompt.both = true;
-                    state.prompt.error = None;
-                }
-                None => {}
+            let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)];
+            if let Some(a) = segmented(ui, &agents, state.prompt_agent()) {
+                state.prompt.agent = Some(a);
             }
             let mut permission = state.prompt_permission();
             if permission_select(ui, "prompt", &mut permission).changed() {
@@ -127,27 +89,22 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 let button = egui::Button::new(RichText::new(label).strong().color(t.on_accent))
                     .fill(if dangerous { t.danger } else { t.accent })
                     .corner_radius(CornerRadius::same(7));
-                let what = if in_session { "Sends the message to the session" } else { "Sends the prompt to the chosen apps" };
-                if ui.add_enabled(enabled, button).on_hover_text(format!("{what} ({SEND_KEYS}).")).clicked() {
+                if ui.add_enabled(enabled, button).on_hover_text(format!("Sends the message to the session ({SEND_KEYS}).")).clicked() {
                     send = true;
                 }
             });
         });
-        if in_session {
-            let note = if state.prompt.apps.iter().any(|a| state.app(*a).installed) {
-                "The agent may use the chosen apps and starts only the ones the message needs."
-            } else {
-                "No app chosen: the agent may use any installed app and starts only the ones the message needs."
-            };
-            ui.label(RichText::new(note).size(11.5).color(t.muted));
-        }
+        let note = if state.prompt.apps.iter().any(|a| state.app(*a).installed) {
+            "The agent may use the chosen apps and starts only the ones the message needs."
+        } else {
+            "No app chosen: the agent may use any installed app and starts only the ones the message needs."
+        };
+        ui.label(RichText::new(note).size(11.5).color(t.muted));
         if dangerous {
             ui.label(RichText::new(DANGER_NOTE).size(12.0).color(t.danger)).on_hover_text(DANGEROUS_TOOLTIP);
         }
         if let Some(error) = &state.prompt.error {
             ui.label(RichText::new(error).size(12.0).color(t.danger));
-        } else if let Some(sent) = &state.prompt.sent {
-            ui.label(RichText::new(sent).size(12.0).color(t.ok));
         }
         if send && !state.prompt.sending {
             submit(state, actions);
@@ -193,15 +150,17 @@ fn folders_row(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
     }
 }
 
-/// What sending the prompt asks of the daemon: the next message of a session (on the Sessions
-/// screen), or tasks.
+/// What sending the prompt asks of the daemon: the next message of the open session (or the
+/// first of a new one). Only the Sessions screen has the prompt bar.
 fn request(state: &UiState) -> Result<Action, String> {
-    if state.screen == Screen::Sessions { state.session_request().map(Action::SendSession) } else { state.prompt_request().map(Action::Run) }
+    if state.screen != Screen::Sessions {
+        return Err("Messages go to a session: open the Sessions screen and pick one, or start a new one.".into());
+    }
+    state.session_request().map(Action::SendSession)
 }
 
 /// "Send": a reason not to, the dangerous-mode question, or the request.
 pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
-    state.prompt.sent = None;
     match request(state) {
         Err(e) => state.prompt.error = Some(e),
         Ok(_) if state.prompt_permission().is_dangerous() && state.defaults.confirm_dangerous => {
@@ -238,7 +197,7 @@ fn chip(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
         .fill(if on { t.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT })
         .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
         .corner_radius(CornerRadius::same(255));
-    if ui.add(b).on_hover_text(if on { "Chosen; click to leave it out." } else { "Click to include it in the prompt." }).clicked() {
+    if ui.add(b).on_hover_text(if on { "Chosen; click to leave it out." } else { "Click to let the agent use it." }).clicked() {
         if on {
             state.prompt.apps.remove(&a.app);
         } else {

@@ -170,7 +170,9 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             });
             ui.end_row();
 
-            ui.label("Way of working");
+            ui.label("Way of working (CLI)").on_hover_text(
+                "How `craftcrew run` works without --mode. A session in this window is always one agent who uses the apps it needs.",
+            );
             ui.horizontal(|ui| {
                 let mode: RunMode = s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(RunMode::PerApp);
                 let options = [(RunMode::PerApp, "Agent per app", None), (RunMode::Single, "One agent for all", None)];

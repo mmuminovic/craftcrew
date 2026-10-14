@@ -1,7 +1,7 @@
 //! Material folders in the prompt bar with `egui_kittest`: "Add folder…" asks Finder's chooser (a
-//! fake one here), the folders show as chips that can be removed, go to `tasks.enqueue` with the
-//! prompt and are cleared once it is sent; dropped files that are not folders are refused; a task's
-//! folders show in its detail.
+//! fake one here), the folders show as chips that can be removed, go to `sessions.send` with the
+//! message and are cleared once it is sent; dropped files that are not folders are refused; a
+//! task's folders show in its detail.
 
 // Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -43,9 +43,14 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
     }
 }
 
+fn session() -> Value {
+    json!({"id": "s1", "title": "Retouch", "workdir": "/tmp/none/sessions/s1", "created_at": 0, "updated_at": 1_000,
+        "message_count": 1, "state": "queued", "agent": "claude"})
+}
+
 #[derive(Clone, Default)]
 struct FakeDaemon {
-    enqueued: Arc<Mutex<Vec<Value>>>,
+    sent: Arc<Mutex<Vec<Value>>>,
 }
 
 impl Handler for FakeDaemon {
@@ -56,10 +61,16 @@ impl Handler for FakeDaemon {
             "apps.list" => Ok(json!([{"app": "photocraft", "state": "not_running", "installed": true, "path": "/Applications/PhotoCraft.app",
                 "version": "0.7.0", "running": false, "pid": null, "control_port": null, "channel": "no_answer"}])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
-            "tasks.enqueue" => {
-                self.enqueued.lock().unwrap().push(params);
-                Ok(json!([{"id": "m00001", "kind": "agent", "state": "queued", "apps": ["photocraft"], "agent": "claude",
-                    "permission": "standard", "title": "Retouch", "created_at": 0, "started_at": null, "finished_at": null}]))
+            "sessions.list" => Ok(json!([])),
+            "sessions.send" => {
+                self.sent.lock().unwrap().push(params);
+                Ok(json!({"session": session(), "task": {"id": "m00001", "kind": "agent", "state": "queued", "apps": ["photocraft"],
+                    "agent": "claude", "permission": "standard", "title": "Retouch", "created_at": 0, "started_at": null, "finished_at": null}}))
+            }
+            "sessions.get" => {
+                let mut info = session();
+                info["messages"] = json!([]);
+                Ok(info)
             }
             "tasks.get" => Ok(json!({"id": "m00001", "kind": "agent", "state": "queued", "apps": ["photocraft"], "agent": "claude",
                 "permission": "standard", "title": "Retouch", "created_at": 0, "started_at": null, "finished_at": null,
@@ -91,7 +102,8 @@ fn folders_chosen_shown_sent_and_cleared() {
     std::thread::spawn(move || server.run(served));
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
-    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link).with_folder_picker(&picker));
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link).with_folder_picker(&picker));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded);
     h.get_by_label("No material folders (optional)");
 
@@ -103,6 +115,8 @@ fn folders_chosen_shown_sent_and_cleared() {
     h.get_by_label("Folder: Notes");
     // The same ones again: each once.
     h.get_by_role_and_label(Role::Button, "Add folder…").click();
+    // The click is taken in the next frame, which starts the chooser; then its answer.
+    h.run_steps(1);
     std::thread::sleep(Duration::from_millis(300));
     h.run_steps(3);
     assert_eq!(h.state().state.prompt.folders.len(), 2);
@@ -118,14 +132,16 @@ fn folders_chosen_shown_sent_and_cleared() {
     h.get_by_label(&format!("{} is not a folder: drop or pick folders with the material.", picker.display()));
     assert_eq!(h.state().state.prompt.folders, std::slice::from_ref(&c));
 
-    // Sent with the prompt, then cleared.
+    // Sent with the message, then cleared.
     h.state_mut().state.prompt.text = "Retouch every photo".into();
     h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
-    until(&mut h, "sent", |_| !daemon.enqueued.lock().unwrap().is_empty());
-    assert_eq!(daemon.enqueued.lock().unwrap()[0]["folders"], json!([c]));
-    until(&mut h, "cleared", |a| a.state.prompt.folders.is_empty() && a.state.screen == Screen::Tasks);
+    until(&mut h, "sent", |_| !daemon.sent.lock().unwrap().is_empty());
+    assert_eq!(daemon.sent.lock().unwrap()[0]["folders"], json!([c]));
+    until(&mut h, "cleared", |a| a.state.prompt.folders.is_empty() && a.state.sessions.open.as_deref() == Some("s1"));
 
-    // The task's detail shows its material.
+    // The message's task, opened on the Tasks screen, shows its material.
+    h.state_mut().state.open_task = Some("m00001".into());
+    h.state_mut().state.screen = Screen::Tasks;
     until(&mut h, "detail", |a| a.state.detail.as_ref().is_some_and(|d| !d.info.folders.is_empty()));
     h.get_by_label("MATERIAL (1)");
     h.get_by_label("/Users/ana/Pictures/Concert");

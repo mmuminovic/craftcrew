@@ -127,8 +127,7 @@ You → craftcrew (window) / craftcrew (terminal)
 - **Recipe:** a saved sequence of steps (agent, app command, transfer) across several apps.
 - In one app with a window, one task runs at a time (`concurrency.per_app = 1`), because they
   share the same window and document.
-- **"Both"** (`craftcrew run --agent both [--input <file>]`, "Both" in the prompt bar, the
-  `better-of-two` recipe): Claude and Codex work on the same task at the same time, each in its
+- **"Both"** (`craftcrew run --agent both [--input <file>]`, the `better-of-two` recipe): Claude and Codex work on the same task at the same time, each in its
   own **headless session** of the official `<app>-cli mcp` (VectorCraft `--headless`;
   VectorCraft, PhotoCraft and EffectCraft with automation roots on the task folder), without a
   window and separate from the user's open documents, on its own copy of the input file in the
@@ -242,6 +241,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
+  The window's only prompt bar is there, under the open session's conversation: it sends
+  `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
+  and "Both" are for `craftcrew run` and recipes.
 
 ## Material folders
 

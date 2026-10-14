@@ -347,7 +347,6 @@ together and export a PNG."
         .into();
     s.prompt.apps = [VectorCraft, PhotoCraft].into_iter().collect();
     s.prompt.seeded = true;
-    s.prompt.mode = Some(craftcrew_proto::RunMode::Single);
     s.shots.insert(VectorCraft, VECTORCRAFT_SHOT.into());
     s.shots.insert(PhotoCraft, PHOTOCRAFT_SHOT.into());
     sessions(&mut s);

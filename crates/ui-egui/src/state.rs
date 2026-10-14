@@ -7,7 +7,7 @@ use craftcrew_proto::ipc::{
     AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, HistoryPage, InstallPlan, InstallProgress,
     Push, TaskStats, TaskSummary,
 };
-use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode, RunMode};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode};
 use serde_json::{Value, json};
 
 use crate::task_detail::TaskDetail;
@@ -159,8 +159,6 @@ pub enum LinkEvent {
     History(HistoryPage),
     /// `tasks.stats` (today).
     Stats(TaskStats),
-    /// The daemon's answer to the prompt bar's `tasks.enqueue`.
-    Sent(Result<Vec<TaskSummary>, String>),
     /// `updates.list`: installed and latest official versions.
     Updates(Vec<AppUpdate>),
     /// `config.all` and `agents.limits` (the Settings screen).
@@ -228,7 +226,6 @@ pub enum LinkEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Defaults {
     pub agent: AgentKind,
-    pub mode: RunMode,
     pub permission: PermissionMode,
     /// Ask before sending in dangerous mode.
     pub confirm_dangerous: bool,
@@ -238,7 +235,7 @@ pub struct Defaults {
 
 impl Default for Defaults {
     fn default() -> Self {
-        Self { agent: AgentKind::Claude, mode: RunMode::PerApp, permission: PermissionMode::Standard, confirm_dangerous: true, notifications: false }
+        Self { agent: AgentKind::Claude, permission: PermissionMode::Standard, confirm_dangerous: true, notifications: false }
     }
 }
 
@@ -391,7 +388,7 @@ impl HistoryState {
     }
 }
 
-/// The prompt bar: the prompt and how it is to run.
+/// The prompt bar of the Sessions screen: the next message and how it is to run.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PromptState {
     pub text: String,
@@ -399,16 +396,11 @@ pub struct PromptState {
     /// The installed apps were chosen once, when they were first known.
     pub seeded: bool,
     /// `None`: as the defaults say until the user picks.
-    pub mode: Option<RunMode>,
     pub agent: Option<AgentKind>,
-    /// "Both": Claude and Codex, each in headless sessions.
-    pub both: bool,
     /// `None`: the default mode, which `[apps.<app>]` may set per app (the daemon resolves it).
     pub permission: Option<PermissionMode>,
     /// Why the prompt was not sent.
     pub error: Option<String>,
-    /// What was sent last.
-    pub sent: Option<String>,
     /// Waiting for the daemon's answer.
     pub sending: bool,
     /// The dangerous-mode question is open.
@@ -756,7 +748,6 @@ impl UiState {
                 let d = Defaults::default();
                 self.defaults = Defaults {
                     agent: s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(d.agent),
-                    mode: s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.mode),
                     permission: s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
                     confirm_dangerous: s.flag("confirm_dangerous").unwrap_or(d.confirm_dangerous),
                     notifications: s.flag("ui.notifications").unwrap_or(d.notifications),
@@ -855,7 +846,6 @@ impl UiState {
                         self.prompt.text.clear();
                         self.prompt.folders.clear();
                         self.prompt.error = None;
-                        self.prompt.sent = None;
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
                             self.tasks.insert(0, sent.task.clone());
                         }
@@ -874,27 +864,6 @@ impl UiState {
             }
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
-            }
-            LinkEvent::Sent(result) => {
-                self.prompt.sending = false;
-                match result {
-                    Ok(tasks) => {
-                        self.prompt.text.clear();
-                        self.prompt.folders.clear();
-                        self.prompt.error = None;
-                        self.prompt.sent = Some(sent_text(&tasks));
-                        if let Some(first) = tasks.first() {
-                            self.open_task = Some(first.id.clone());
-                            self.screen = Screen::Tasks;
-                        }
-                        for task in tasks.into_iter().rev() {
-                            if !self.tasks.iter().any(|t| t.id == task.id) {
-                                self.tasks.insert(0, task);
-                            }
-                        }
-                    }
-                    Err(e) => self.prompt.error = Some(e),
-                }
             }
             LinkEvent::TransferOptions(options) => {
                 self.transfer.options.insert(options.app, options);
@@ -962,39 +931,8 @@ impl UiState {
         self.prompt.permission.unwrap_or(self.defaults.permission)
     }
 
-    pub fn prompt_mode(&self) -> RunMode {
-        self.prompt.mode.unwrap_or(self.defaults.mode)
-    }
-
     pub fn prompt_agent(&self) -> AgentKind {
         self.prompt.agent.unwrap_or(self.defaults.agent)
-    }
-
-    /// The `tasks.enqueue` params of the prompt, or why it cannot be sent.
-    pub fn prompt_request(&self) -> Result<Value, String> {
-        let text = self.prompt.text.trim();
-        if text.is_empty() {
-            return Err("Write what the agent should do.".into());
-        }
-        let apps: Vec<CraftApp> = self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect();
-        if apps.is_empty() {
-            return Err("Pick at least one installed app.".into());
-        }
-        let mut params = json!({"prompt": text, "apps": apps, "mode": self.prompt_mode(), "agent": self.prompt_agent()});
-        if self.prompt.both {
-            if let Some(why) = crate::prompt_bar::both_unavailable(self) {
-                return Err(why);
-            }
-            params["both"] = json!(true);
-        }
-        // Picked by the user: for every task; otherwise the daemon applies the defaults per app.
-        if let Some(permission) = self.prompt.permission {
-            params["permission"] = json!(permission);
-        }
-        if !self.prompt.folders.is_empty() {
-            params["folders"] = json!(self.prompt.folders);
-        }
-        Ok(params)
     }
 
     /// The `sessions.send` params of the prompt (to the open session, or a new one), or why it
@@ -1118,30 +1056,15 @@ impl UiState {
             "prompt": {
                 "text": self.prompt.text,
                 "apps": self.prompt.apps,
-                "mode": self.prompt_mode(),
                 "agent": self.prompt_agent(),
                 "permission": self.prompt_permission(),
                 "confirm_dangerous": self.defaults.confirm_dangerous,
                 "confirming": self.prompt.confirming,
                 "sending": self.prompt.sending,
                 "error": self.prompt.error,
-                "sent": self.prompt.sent,
             },
             "open_task": self.open_task,
         })
-    }
-}
-
-/// "Sent: task abc123 (VectorCraft · Claude)".
-fn sent_text(tasks: &[TaskSummary]) -> String {
-    let one = |t: &TaskSummary| {
-        let apps: Vec<&str> = t.apps.iter().map(|a| a.display_name()).collect();
-        format!("{} ({} · {})", t.id, apps.join(" + "), t.agent.map_or("?", agent_name))
-    };
-    match tasks {
-        [] => "Sent.".into(),
-        [t] => format!("Sent: task {}", one(t)),
-        many => format!("Sent: {} tasks: {}", many.len(), many.iter().map(one).collect::<Vec<_>>().join(", ")),
     }
 }
 

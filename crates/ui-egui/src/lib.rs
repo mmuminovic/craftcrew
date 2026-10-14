@@ -362,14 +362,6 @@ impl CraftCrewApp {
                     None => self.state.apply(LinkEvent::TransferStarted(Err(self.offline()))),
                 },
                 Action::Recipes(call) => self.recipe_call(call),
-                Action::Run(params) => match &self.link {
-                    Some(link) => link.enqueue(params),
-                    None => {
-                        let why =
-                            if self.state.connection == Connection::Demo { "Sample state: nothing runs." } else { "The daemon is not connected." };
-                        self.state.apply(LinkEvent::Sent(Err(why.into())));
-                    }
-                },
                 Action::SendSession(params) => match &self.link {
                     Some(link) => link.call("sessions.send", params, |r| {
                         Some(LinkEvent::SessionSent(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
