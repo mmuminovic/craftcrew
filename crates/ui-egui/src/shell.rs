@@ -52,6 +52,12 @@ pub enum Action {
     LoadAudit,
     /// Ask for folders with Finder's chooser (the prompt's material).
     PickFolders,
+    /// Send the prompt to a session: `sessions.send` with these params.
+    SendSession(serde_json::Value),
+    /// `sessions.rename {id, title}`.
+    RenameSession(String, String),
+    /// `sessions.delete {id}` (after the user agreed).
+    DeleteSession(String),
 }
 
 /// Draw the frame and the current screen.
@@ -183,6 +189,7 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
     let t = TOKENS;
     if state.connection.shows_content() {
         match state.screen {
+            Screen::Sessions => return crate::sessions_screen::show(ui, state, thumbs, markdown, actions),
             Screen::Apps => return crate::apps_screen::show(ui, state, thumbs, actions),
             Screen::Tasks => return crate::tasks_screen::show(ui, state, thumbs, markdown, actions),
             Screen::Updates => return crate::updates_screen::show(ui, state, actions),

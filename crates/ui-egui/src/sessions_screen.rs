@@ -1,0 +1,579 @@
+//! The Sessions screen: conversations with an agent. On the left the sessions (the one used last
+//! first) and "New session"; on the right the open one as a chat: each message, what the agent did
+//! (collapsed), its screenshots, its answer, the approvals it waits for, and the files of the
+//! session's one folder. The prompt bar below sends the next message to the open session, or
+//! starts a new one (`sessions.send`).
+//!
+//! A message continues the agent's own session of the message before, in the same folder, so it
+//! knows what was said and done; another session knows nothing of it.
+
+use std::path::Path;
+
+use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, TaskSummary};
+use craftcrew_proto::{AgentEvent, CraftApp, TaskState};
+use egui::{Align, Align2, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+
+use crate::shell::Action;
+use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
+use crate::task_detail::{FileEntry, event_app, list_files, size_text};
+use crate::tasks_screen::{SHOT_SIZE, agent_color, approval_card, duration, pill, section, state_color};
+use crate::theme::{RADIUS, TOKENS};
+use crate::thumbs::Thumbnails;
+
+const LIST_WIDTH: f32 = 250.0;
+
+/// What the Sessions screen shows and asks for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionsState {
+    /// `sessions.list`, the one used last first; `None` until loaded.
+    pub list: Option<Vec<SessionSummary>>,
+    /// The open session; `None`: a new one, made by the next message.
+    pub open: Option<String>,
+    /// The open session, once loaded.
+    pub view: Option<SessionView>,
+    /// The list is to be asked for (again).
+    pub dirty: bool,
+    /// The open session is to be loaded (again): a message was added or ended.
+    pub reload: bool,
+    /// The title being edited.
+    pub renaming: Option<String>,
+    /// "Delete session?" is open.
+    pub confirm_delete: bool,
+    /// How the last thing asked for a session ended: `(ok, text)`.
+    pub message: Option<(bool, String)>,
+}
+
+/// The open session: its messages and the files in its folder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionView {
+    pub info: SessionInfo,
+    /// In the session's folder, by name (screenshots apart).
+    pub files: Vec<FileEntry>,
+}
+
+impl SessionView {
+    pub fn new(info: SessionInfo) -> Self {
+        let mut view = Self { info, files: Vec::new() };
+        view.rescan();
+        view
+    }
+
+    pub fn id(&self) -> &str {
+        &self.info.summary.id
+    }
+
+    pub fn rescan(&mut self) {
+        let dir = Path::new(&self.info.summary.workdir);
+        if dir.is_dir() {
+            self.files = list_files(dir);
+        }
+    }
+
+    fn message_mut(&mut self, task_id: &str) -> Option<&mut SessionMessage> {
+        self.info.messages.iter_mut().find(|m| m.task.summary.id == task_id)
+    }
+
+    /// Whether a message waits for an answer.
+    pub fn working(&self) -> bool {
+        self.info.messages.last().is_some_and(|m| busy(m.task.summary.state))
+    }
+}
+
+/// Running, waiting, or limited (it goes on by itself): the next message must wait.
+fn busy(state: TaskState) -> bool {
+    !state.is_terminal() || state == TaskState::Limited
+}
+
+impl SessionsState {
+    /// A session's summary changed (made, renamed, a message): it goes first in the list.
+    pub fn summary_changed(&mut self, s: SessionSummary) {
+        if let Some(view) = self.view.as_mut().filter(|v| v.id() == s.id) {
+            view.info.summary = s.clone();
+        }
+        let list = self.list.get_or_insert_with(Vec::new);
+        list.retain(|x| x.id != s.id);
+        let at = list.iter().position(|x| x.updated_at <= s.updated_at).unwrap_or(list.len());
+        list.insert(at, s);
+    }
+
+    pub fn deleted(&mut self, id: &str) {
+        if let Some(list) = self.list.as_mut() {
+            list.retain(|x| x.id != id);
+        }
+        if self.open.as_deref() == Some(id) {
+            self.open = None;
+            self.view = None;
+            self.confirm_delete = false;
+            self.renaming = None;
+        }
+    }
+
+    /// A task changed: a message of the open session shows its state; a new or finished one is
+    /// loaded again (its answer comes with `sessions.get`).
+    pub fn task_changed(&mut self, t: &TaskSummary) {
+        let Some(session) = t.session.as_deref() else { return };
+        if self.open.as_deref() != Some(session) {
+            return;
+        }
+        let Some(view) = self.view.as_mut() else { return };
+        match view.message_mut(&t.id) {
+            Some(m) => {
+                let ended = m.task.summary.state != t.state && t.state.is_terminal();
+                m.task.summary = t.clone();
+                if ended {
+                    view.rescan();
+                    self.reload = true;
+                }
+            }
+            None => self.reload = true,
+        }
+    }
+
+    pub fn event(&mut self, task_id: &str, event: &AgentEvent) {
+        let Some(view) = self.view.as_mut() else { return };
+        let changed = matches!(event, AgentEvent::Screenshot { .. } | AgentEvent::FileWritten { .. } | AgentEvent::Done { .. });
+        let Some(m) = view.message_mut(task_id) else { return };
+        m.events.push(event.clone());
+        if changed {
+            view.rescan();
+        }
+    }
+
+    pub fn approval(&mut self, a: &ApprovalRequest) {
+        let Some(m) = self.view.as_mut().and_then(|v| v.message_mut(&a.task_id)) else { return };
+        if m.approvals.iter().any(|x| x.id == a.id) {
+            return;
+        }
+        m.approvals.push(ApprovalInfo {
+            id: a.id,
+            task_id: a.task_id.clone(),
+            app: a.app,
+            action: a.action.clone(),
+            params: a.params.clone(),
+            reason: a.reason.clone(),
+            created_at: a.created_at,
+            decision: None,
+            decided_at: None,
+        });
+    }
+
+    pub fn decided(&mut self, id: i64) {
+        if let Some(view) = self.view.as_mut() {
+            for m in &mut view.info.messages {
+                m.approvals.retain(|a| a.id != id);
+            }
+        }
+    }
+
+    /// `sessions.get` answered.
+    pub fn loaded(&mut self, result: Result<SessionInfo, String>) {
+        match result {
+            Ok(info) if self.open.as_deref() == Some(info.summary.id.as_str()) => {
+                self.summary_changed(info.summary.clone());
+                self.view = Some(SessionView::new(info));
+            }
+            Ok(_) => {}
+            Err(e) => self.message = Some((false, e)),
+        }
+    }
+
+    /// `sessions.send` answered: the session is open, and loaded with its new message.
+    pub fn sent(&mut self, sent: &SessionSent) {
+        self.message = None;
+        if self.open.as_deref() != Some(sent.session.id.as_str()) {
+            self.open = Some(sent.session.id.clone());
+            self.view = None;
+        }
+        self.summary_changed(sent.session.clone());
+        self.reload = true;
+    }
+}
+
+/// The apps a message worked in, from what it reported.
+fn apps_used(events: &[AgentEvent]) -> Vec<CraftApp> {
+    let mut apps: Vec<CraftApp> = Vec::new();
+    for app in events.iter().filter_map(event_app) {
+        if !apps.contains(&app) {
+            apps.push(app);
+        }
+    }
+    apps
+}
+
+fn when(ms: i64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let s = (now - ms).max(0) / 1000;
+    match s {
+        0..60 => "just now".into(),
+        60..3600 => format!("{} min ago", s / 60),
+        3600..86_400 => format!("{} h ago", s / 3600),
+        _ => format!("{} d ago", s / 86_400),
+    }
+}
+
+pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache, actions: &mut Vec<Action>) {
+    egui::Panel::left("craftcrew-session-list")
+        .exact_size(LIST_WIDTH)
+        .resizable(false)
+        .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
+        .show(ui, |ui| list(ui, state));
+    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 16, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+        match state.sessions.view.take() {
+            Some(mut view) if state.sessions.open.as_deref() == Some(view.id()) => {
+                conversation(ui, state, &mut view, thumbs, markdown, actions);
+                if state.sessions.open.as_deref() == Some(view.id()) && state.sessions.view.is_none() {
+                    state.sessions.view = Some(view);
+                }
+            }
+            _ if state.sessions.open.is_some() => {
+                ui.label(RichText::new("Loading session…").color(TOKENS.muted));
+            }
+            _ => new_session(ui, state),
+        }
+    });
+    crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
+    confirm_delete(ui.ctx(), state, actions);
+}
+
+fn list(ui: &mut egui::Ui, state: &mut UiState) {
+    let t = TOKENS;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Sessions").heading().strong());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let new = egui::Button::new(RichText::new("New session").color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
+            if ui.add(new).on_hover_text("A new, independent session with its own folder; the next message starts it.").clicked() {
+                state.sessions.open = None;
+                state.sessions.view = None;
+                state.sessions.renaming = None;
+                state.sessions.message = None;
+            }
+        });
+    });
+    ui.add_space(8.0);
+    let Some(sessions) = state.sessions.list.clone() else {
+        ui.label(RichText::new("Loading…").size(12.0).color(t.muted));
+        return;
+    };
+    if sessions.is_empty() {
+        ui.label(RichText::new("No sessions yet. Write the first message in the bar below.").size(12.0).color(t.muted));
+    }
+    egui::ScrollArea::vertical().id_salt("session-list").auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for s in &sessions {
+            let selected = state.sessions.open.as_deref() == Some(s.id.as_str());
+            let title = crate::tasks_screen::first_line(&s.title, 30);
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
+            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &title));
+            let painter = ui.painter();
+            if selected || response.hovered() {
+                painter.rect_filled(rect, CornerRadius::same(RADIUS), if selected { t.raised } else { t.panel });
+            }
+            painter.text(rect.left_top() + Vec2::new(10.0, 7.0), Align2::LEFT_TOP, &title, FontId::proportional(13.0), t.text);
+            let count = if s.message_count == 1 { "1 message".to_owned() } else { format!("{} messages", s.message_count) };
+            let sub = format!("{count} · {}", when(s.updated_at));
+            painter.text(rect.left_bottom() + Vec2::new(10.0, -7.0), Align2::LEFT_BOTTOM, sub, FontId::proportional(11.0), t.muted);
+            if let Some(st) = s.state {
+                painter.circle_filled(rect.right_center() - Vec2::new(12.0, 0.0), 3.5, state_color(st));
+            }
+            if response.on_hover_text(&s.title).clicked() && !selected {
+                state.sessions.open = Some(s.id.clone());
+                state.sessions.view = None;
+                state.sessions.renaming = None;
+                state.sessions.message = None;
+                state.sessions.reload = true;
+            }
+        }
+    });
+}
+
+fn new_session(ui: &mut egui::Ui, state: &UiState) {
+    let t = TOKENS;
+    ui.add_space(24.0);
+    ui.label(RichText::new("New session").heading().strong());
+    ui.add_space(6.0);
+    ui.label("Write the first message in the bar below. The session gets its own folder, and every file it makes is saved there.");
+    ui.label("Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files.");
+    ui.label("Each session is independent of the others.");
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(
+            "The chosen apps are the ones the agent may use: it starts only the ones the task needs. With none chosen it may use any installed app.",
+        )
+        .size(12.0)
+        .color(t.muted),
+    );
+    if let Some((ok, text)) = &state.sessions.message {
+        ui.label(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger }));
+    }
+}
+
+fn conversation(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    view: &mut SessionView,
+    thumbs: &mut Thumbnails,
+    markdown: &mut CommonMarkCache,
+    actions: &mut Vec<Action>,
+) {
+    let t = TOKENS;
+    if view.working() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    }
+    let summary = view.info.summary.clone();
+    // Header: the title (renamed in place), the folder, delete.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        match state.sessions.renaming.as_mut() {
+            Some(title) => {
+                let r = ui.add(egui::TextEdit::singleline(title).id_salt("session-title").desired_width(320.0));
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (ui.button("Save").clicked() || enter) && !title.trim().is_empty() {
+                    actions.push(Action::RenameSession(summary.id.clone(), title.trim().to_owned()));
+                    state.sessions.renaming = None;
+                } else if ui.button("Cancel").clicked() {
+                    state.sessions.renaming = None;
+                }
+            }
+            None => {
+                ui.add(egui::Label::new(RichText::new(&summary.title).size(16.0).strong()).truncate()).on_hover_text(&summary.title);
+                if ui.small_button("Rename").clicked() {
+                    state.sessions.renaming = Some(summary.title.clone());
+                }
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let delete = egui::Button::new(RichText::new("Delete").color(t.danger)).stroke(Stroke::new(1.0, t.danger.gamma_multiply(0.55)));
+            if ui.add_enabled(!view.working(), delete).on_hover_text("Takes the session off the list; its files stay.").clicked() {
+                state.sessions.confirm_delete = true;
+            }
+            if ui.button("Open folder").on_hover_text(&summary.workdir).clicked() {
+                actions.push(Action::OpenFolder(summary.workdir.clone()));
+            }
+        });
+    });
+    ui.label(RichText::new(format!("Folder: {}", summary.workdir)).size(11.0).color(t.muted));
+    if let Some((ok, text)) = &state.sessions.message {
+        ui.label(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger }));
+    }
+    ui.add_space(6.0);
+    egui::ScrollArea::vertical().id_salt(("session", summary.id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        if view.info.messages.is_empty() {
+            ui.label(RichText::new("No messages yet. Write the first one in the bar below.").color(t.muted));
+        }
+        for m in &view.info.messages {
+            message(ui, state, m, thumbs, markdown, actions);
+        }
+        files(ui, view, state, actions);
+    });
+}
+
+fn message(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    m: &SessionMessage,
+    thumbs: &mut Thumbnails,
+    markdown: &mut CommonMarkCache,
+    actions: &mut Vec<Action>,
+) {
+    let t = TOKENS;
+    let task = &m.task.summary;
+    // The user's message.
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        Frame::NONE
+            .fill(t.accent.gamma_multiply(0.14))
+            .stroke(Stroke::new(1.0, t.accent.gamma_multiply(0.4)))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.set_max_width((ui.available_width() * 0.8).max(200.0));
+                ui.add(egui::Label::new(RichText::new(&m.task.prompt).size(13.5)).wrap());
+            });
+    });
+    // The answer.
+    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if let Some(agent) = task.agent {
+                ui.label(RichText::new(agent_name(agent)).size(12.0).strong().color(agent_color(agent)));
+            }
+            pill(ui, task.state.label(), state_color(task.state), false);
+            if task.permission.is_dangerous() {
+                crate::tasks_screen::mode_badge(ui, task.permission);
+            }
+            let used = apps_used(&m.events);
+            let used_text = if used.is_empty() {
+                "no app used".to_owned()
+            } else {
+                format!("used {}", used.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", "))
+            };
+            ui.label(RichText::new(used_text).size(11.5).color(t.muted));
+            if let Some(time) = duration(task) {
+                ui.label(RichText::new(time).size(11.5).color(t.muted));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if busy(task.state)
+                    && task.state != TaskState::Limited
+                    && ui.add(egui::Button::new(RichText::new("Cancel").color(t.danger)).small()).on_hover_text("Stops the agent.").clicked()
+                {
+                    actions.push(Action::Cancel(task.id.clone()));
+                }
+                if ui.small_button("Details").on_hover_text("Opens this message as a task (stream by app, files).").clicked() {
+                    state.open_task = Some(task.id.clone());
+                    state.screen = Screen::Tasks;
+                }
+            });
+        });
+        for approval in &m.approvals {
+            approval_card(ui, approval, actions);
+        }
+        let lines: Vec<StreamLine> = m.events.iter().flat_map(stream_lines).collect();
+        if !lines.is_empty() {
+            let running = busy(task.state);
+            let title = format!("Activity · {} {}", lines.len(), if lines.len() == 1 { "step" } else { "steps" });
+            egui::CollapsingHeader::new(RichText::new(title).size(12.0).color(t.muted))
+                .id_salt(("activity", task.id.as_str()))
+                .default_open(running)
+                .show(ui, |ui| {
+                    // While it works, the last steps; all of them in Details.
+                    for line in lines.iter().skip(lines.len().saturating_sub(60)) {
+                        let text = match line {
+                            StreamLine::Say(s) => RichText::new(s).size(12.0).color(t.text),
+                            StreamLine::Tool(s) => RichText::new(s).font(FontId::monospace(11.0)).color(t.muted),
+                            StreamLine::Error(s) => RichText::new(s).size(12.0).color(t.danger),
+                        };
+                        ui.add(egui::Label::new(text).wrap());
+                    }
+                });
+        }
+        let shots: Vec<&String> =
+            m.events.iter().filter_map(|e| if let AgentEvent::Screenshot { path, .. } = e { Some(path) } else { None }).collect();
+        if !shots.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+                for path in shots {
+                    shot(ui, state, thumbs, path);
+                }
+            });
+        }
+        if let Some(text) = &m.task.final_text {
+            CommonMarkViewer::new().show(ui, markdown, text);
+        } else if busy(task.state) {
+            let doing = match task.state {
+                TaskState::Queued => "Waiting to start…",
+                TaskState::WaitingApproval => "Waiting for your approval…",
+                TaskState::Limited => "The plan's limit was reached; it goes on by itself when the limit resets.",
+                _ => "Working…",
+            };
+            ui.horizontal(|ui| {
+                if task.state == TaskState::Running {
+                    ui.add(egui::Spinner::new().size(12.0));
+                }
+                ui.label(RichText::new(doing).size(12.5).color(t.muted));
+            });
+        }
+        if let Some(error) = &m.task.error
+            && task.state != TaskState::Done
+            && task.state != TaskState::Limited
+        {
+            ui.label(RichText::new(format!("Error: {error}")).size(12.0).color(t.danger));
+        }
+    });
+}
+
+fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
+    let t = TOKENS;
+    let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
+    let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        t.bg,
+        Stroke::new(1.0, if response.hovered() { t.accent } else { t.line }),
+        egui::StrokeKind::Inside,
+    );
+    match thumbs.get(ui.ctx(), path) {
+        Some(texture) => {
+            let inner = rect.shrink(1.0);
+            let uv = crate::apps_screen::cover_uv(texture.size_vec2(), inner.size());
+            egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
+        }
+        None => {
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(12.0), t.muted);
+        }
+    }
+    if response.on_hover_text(format!("{name} — click to enlarge")).clicked() {
+        state.zoom = Some(path.to_owned());
+    }
+}
+
+fn files(ui: &mut egui::Ui, view: &SessionView, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    if view.info.messages.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    section(ui, &format!("Files of this session ({})", view.files.len()));
+    if view.files.is_empty() {
+        ui.label(RichText::new("No files yet.").size(12.0).color(t.muted));
+    }
+    for f in &view.files {
+        ui.horizontal(|ui| {
+            let name = if f.dir { format!("{}/", f.name) } else { f.name.clone() };
+            ui.label(RichText::new(name).font(FontId::monospace(12.0)));
+            if !f.dir {
+                ui.label(RichText::new(size_text(f.size)).size(11.0).color(t.muted));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.small_button("Show").on_hover_text("Shows the file in Finder.").clicked() {
+                    actions.push(Action::Reveal(f.path.clone()));
+                }
+                if !f.dir && ui.small_button("Transfer to…").on_hover_text("Opens Transfer with this file.").clicked() {
+                    crate::transfer_screen::open_with_file(state, &f.path);
+                }
+            });
+        });
+    }
+}
+
+fn confirm_delete(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) {
+    if !state.sessions.confirm_delete {
+        return;
+    }
+    let Some(view) = state.sessions.view.as_ref() else {
+        state.sessions.confirm_delete = false;
+        return;
+    };
+    let t = TOKENS;
+    let (id, title, folder, count) =
+        (view.id().to_owned(), view.info.summary.title.clone(), view.info.summary.workdir.clone(), view.info.messages.len());
+    let (mut close, mut go) = (false, false);
+    let response = egui::Modal::new(egui::Id::new("craftcrew-delete-session"))
+        .frame(Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(18)))
+        .show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(RichText::new(format!("Delete \"{title}\"?")).heading().strong());
+            ui.label(format!(
+                "The session leaves the list. Its {count} messages stay in Tasks, and its files stay in {folder}; nothing is deleted from disk."
+            ));
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new("Delete session").strong().color(t.on_accent)).fill(t.danger)).clicked() {
+                    go = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    close = true;
+                }
+            });
+        });
+    if go {
+        actions.push(Action::DeleteSession(id));
+        state.sessions.confirm_delete = false;
+    } else if close || response.should_close() {
+        state.sessions.confirm_delete = false;
+    }
+}

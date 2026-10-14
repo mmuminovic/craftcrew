@@ -137,7 +137,7 @@ pub fn group_events(events: &[AgentEvent], task_apps: &[CraftApp]) -> Vec<Group>
     groups
 }
 
-fn list_files(dir: &Path) -> Vec<FileEntry> {
+pub(crate) fn list_files(dir: &Path) -> Vec<FileEntry> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<FileEntry> = read
         .filter_map(Result::ok)

@@ -87,6 +87,7 @@ fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, t
         created_at: started,
         started_at: Some(started),
         finished_at: None,
+        session: None,
     }
 }
 
@@ -124,6 +125,7 @@ pub fn state() -> UiState {
             state: TaskState::Done,
             apps: vec![VectorCraft, PhotoCraft],
             finished_at: Some(now() - 600_000),
+            session: None,
             started_at: Some(now() - 731_000),
             ..task("dmo000", VectorCraft, AgentKind::Claude, PermissionMode::Standard, POSTER)
         },
@@ -227,6 +229,7 @@ pub fn state() -> UiState {
             title: "Transfer PhotoCraft → VectorCraft: png, place into the active document".into(),
             started_at: Some(now() - 120_000),
             finished_at: Some(now() - 119_000),
+            session: None,
             ..task("dmo003", PhotoCraft, AgentKind::Claude, PermissionMode::Standard, "")
         },
         agent_reason: None,
@@ -345,7 +348,84 @@ together and export a PNG."
     s.prompt.mode = Some(craftcrew_proto::RunMode::Single);
     s.shots.insert(VectorCraft, VECTORCRAFT_SHOT.into());
     s.shots.insert(PhotoCraft, PHOTOCRAFT_SHOT.into());
+    sessions(&mut s);
     s
+}
+
+/// The Sessions screen: a poster made over two messages, the second still working, and an older
+/// session.
+fn sessions(s: &mut UiState) {
+    use craftcrew_proto::ipc::{SessionInfo, SessionMessage, SessionSummary};
+    let workdir = "~/CraftCrew/sessions/jz8k2q";
+    let summary = |id: &str, title: &str, count: u32, state: TaskState, ago: i64| SessionSummary {
+        id: id.into(),
+        title: title.into(),
+        workdir: format!("~/CraftCrew/sessions/{id}"),
+        created_at: now() - ago - 600_000,
+        updated_at: now() - ago,
+        message_count: count,
+        state: Some(state),
+        agent: Some(AgentKind::Claude),
+    };
+    let message = |id: &str, prompt: &str, state: TaskState, answer: Option<&str>, events: Vec<AgentEvent>| SessionMessage {
+        task: TaskInfo {
+            summary: TaskSummary {
+                state,
+                apps: vec![CraftApp::VectorCraft, CraftApp::PhotoCraft],
+                session: Some("jz8k2q".into()),
+                finished_at: (state == TaskState::Done).then(|| now() - 300_000),
+                ..task(id, CraftApp::VectorCraft, AgentKind::Claude, PermissionMode::Standard, prompt)
+            },
+            batch_id: None,
+            prompt: prompt.into(),
+            permission_source: Some("global".into()),
+            session_id: Some("5f0c2a8e".into()),
+            workdir: workdir.into(),
+            final_text: answer.map(str::to_owned),
+            error: None,
+            usage: None,
+            model: None,
+            max_turns: None,
+            parent: None,
+            folders: Vec::new(),
+        },
+        events,
+        approvals: Vec::new(),
+    };
+    let call = |app: &str, command: &str| AgentEvent::ToolCall { name: "app_execute".into(), input: json!({"app": app, "command": command}) };
+    let first = message(
+        "dmo010",
+        "Make a logo for the \"Sarajevo Jazz\" concert: a saxophone and the name, dark blue and gold.",
+        TaskState::Done,
+        Some("The logo is ready: **logo.svg** and **logo.png** in the session folder. A saxophone in gold on dark blue, the name set in Futura."),
+        vec![
+            call("vectorcraft", "file.new"),
+            call("vectorcraft", "shape.path"),
+            AgentEvent::Text { text: "Drawing the saxophone, then the lettering.".into() },
+            call("vectorcraft", "file.export.svg"),
+            AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
+        ],
+    );
+    let second = message(
+        "dmo011",
+        "Now put the logo on the concert photo in PhotoCraft and export a poster PNG.",
+        TaskState::Running,
+        None,
+        vec![
+            call("photocraft", "app.open"),
+            AgentEvent::Text { text: "Opening concert.jpg and placing logo.png on top.".into() },
+            AgentEvent::Screenshot { app: CraftApp::PhotoCraft, path: PHOTOCRAFT_SHOT.into() },
+        ],
+    );
+    let open = summary("jz8k2q", "Sarajevo Jazz poster", 2, TaskState::Running, 60_000);
+    s.sessions.list = Some(vec![open.clone(), summary("p4m1xa", "Holiday photos, warmer tones", 3, TaskState::Done, 86_400_000)]);
+    s.sessions.open = Some(open.id.clone());
+    let mut view = crate::sessions_screen::SessionView::new(SessionInfo { summary: open, messages: vec![first, second] });
+    view.files = vec![
+        FileEntry { name: "logo.png".into(), path: format!("{workdir}/logo.png"), size: 184_000, dir: false },
+        FileEntry { name: "logo.svg".into(), path: format!("{workdir}/logo.svg"), size: 12_400, dir: false },
+    ];
+    s.sessions.view = Some(view);
 }
 
 const POSTER: &str = "Poster \"Sarajevo Jazz\": logo in VectorCraft, photo in PhotoCraft, PNG";

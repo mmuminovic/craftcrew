@@ -107,7 +107,9 @@ fn main() -> std::process::ExitCode {
                         starter: Some(Box::new(daemon_start::start)),
                         retry: Duration::from_secs(3),
                     };
-                    CraftCrewApp::new(UiState::default()).with_link(DaemonLink::spawn(config, cc.egui_ctx.clone()))
+                    // The window opens on the sessions: the conversation is where the work starts.
+                    let state = UiState { screen: craftcrew_ui_egui::state::Screen::Sessions, ..UiState::default() };
+                    CraftCrewApp::new(state).with_link(DaemonLink::spawn(config, cc.egui_ctx.clone()))
                 }
                 Err(e) => CraftCrewApp::new(UiState::unavailable(e.to_string())),
             };

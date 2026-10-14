@@ -25,6 +25,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (4, include_str!("migrations/004_recipes.sql")),
     (5, include_str!("migrations/005_headless.sql")),
     (6, include_str!("migrations/006_folders.sql")),
+    (7, include_str!("migrations/007_sessions.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +48,8 @@ pub enum DbError {
     InvalidTaskId(String),
     #[error("cannot find a free ID for the task")]
     NoFreeTaskId,
+    #[error("no session \"{0}\"")]
+    SessionNotFound(String),
 }
 
 /// Unix time in milliseconds, the way every table stores time.
@@ -197,6 +200,7 @@ mod tests {
                     "recipe_steps",
                     "releases",
                     "schema_migrations",
+                    "sessions",
                     "tasks",
                     "updates"
                 ]

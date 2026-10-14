@@ -22,7 +22,8 @@ fn task(d: &Daemon, task_id: &str) -> Result<Task, String> {
 fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     let workspace = d.paths.workspace().to_owned();
     let workdir = task.workdir.clone().unwrap_or_else(|| d.paths.dir(Dir::Tasks).join(&task.id));
-    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace }
+    let exchange = craftcrew_core::runner::exchange_dir(task, &workspace);
+    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange }
 }
 
 /// The hub and its backend for the task `task_id` (for a transfer task, too).
@@ -73,7 +74,13 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn start_app(&mut self, app: CraftApp) -> Result<(), String> {
-        crate::methods::start_app(self.d, app).map(drop)
+        crate::methods::start_app(self.d, app)?;
+        // Now that it runs, its official tools are read and stored for its version: the next
+        // task's agent is offered them from the start without the app being started for that.
+        if let Official::Unavailable(why) = crate::official::known_tools(self.d, app) {
+            log::info!("{}: official MCP: {why}", app.display_name());
+        }
+        Ok(())
     }
 
     fn call(&mut self, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String> {
@@ -113,7 +120,8 @@ impl HubBackend for DaemonHub<'_> {
                 Err(e) => Official::Unavailable(e),
             };
         }
-        crate::official::tools(self.d, app)
+        // Listing the tools starts no app: an app not running yet starts when it is first used.
+        crate::official::known_tools(self.d, app)
     }
 
     fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {

@@ -96,9 +96,10 @@ fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialS
     Ok(fresh)
 }
 
-/// The official tools of `app`: stored for its version, else asked from its server (starting the
-/// app with its channel if it does not run) and stored.
-pub fn tools(d: &Daemon, app: CraftApp) -> Official {
+/// The official tools of `app`, without starting it: stored for its version, or asked from its
+/// server (and stored) when the app already runs with its channel. An app that does not run yet offers its official tools from the
+/// first task that used it (the hub starts it then).
+pub fn known_tools(d: &Daemon, app: CraftApp) -> Official {
     let (cli, _, version) = match cli(d, app) {
         Ok(found) => found,
         Err(why) => return why,
@@ -107,6 +108,10 @@ pub fn tools(d: &Daemon, app: CraftApp) -> Official {
         && let Some(Value::Array(tools)) = caps.tools
     {
         return Official::Tools(tools.into_iter().map(strip).collect());
+    }
+    let running = crate::methods::manage_config(d).map(|m| craftcrew_craft::status_of(&m.scan, app).state);
+    if running != Ok(AppState::RunningWithChannel) {
+        return Official::Unavailable(format!("{} is not running yet; it starts when it is first used", app.display_name()));
     }
     match ask_tools(d, app, cli, &version) {
         Ok(tools) => Official::Tools(tools),

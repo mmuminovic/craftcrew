@@ -83,6 +83,10 @@ pub enum Push {
     Recipe(RecipeRunSummary),
     /// A step of a recipe run changed.
     RecipeStep { run_id: String, step: RecipeStepInfo },
+    /// A session was made, renamed, got a message, or one of its messages changed state.
+    Session(SessionSummary),
+    /// A session was deleted (its tasks and files stay).
+    SessionDeleted { id: String },
 }
 
 /// What an install, update or rollback is doing now.
@@ -118,6 +122,53 @@ pub struct TaskSummary {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// The session it is a message of (`sessions.*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// A session (`sessions.list`, `sessions.create`): a conversation whose messages all work in one
+/// folder, each continuing the agent's session of the one before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSummary {
+    pub id: String,
+    pub title: String,
+    /// `~/CraftCrew/sessions/<id>/`: every file of the session is saved here.
+    pub workdir: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// How many messages were sent.
+    pub message_count: u32,
+    /// The state of the last message.
+    pub state: Option<TaskState>,
+    /// The agent of the last message.
+    pub agent: Option<AgentKind>,
+}
+
+/// One message of a session: its task and everything it reported.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionMessage {
+    pub task: TaskInfo,
+    /// Oldest first.
+    pub events: Vec<AgentEvent>,
+    /// The approvals still waiting.
+    #[serde(default)]
+    pub approvals: Vec<ApprovalInfo>,
+}
+
+/// What `sessions.send` made: the session (new, when none was named) and the message's task.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSent {
+    pub session: SessionSummary,
+    pub task: TaskSummary,
+}
+
+/// A session in full (`sessions.get`): its messages, oldest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    #[serde(flatten)]
+    pub summary: SessionSummary,
+    pub messages: Vec<SessionMessage>,
 }
 
 /// What an agent CLI reported a task used: its own numbers, never an amount of money (on a
@@ -1019,7 +1070,19 @@ mod tests {
                 created_at: 1,
                 started_at: Some(2),
                 finished_at: None,
+                session: Some("s1".into()),
             }),
+            Push::Session(SessionSummary {
+                id: "s1".into(),
+                title: "Poster".into(),
+                workdir: "/w/sessions/s1".into(),
+                created_at: 1,
+                updated_at: 2,
+                message_count: 1,
+                state: Some(TaskState::Running),
+                agent: Some(AgentKind::Claude),
+            }),
+            Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {
                 app: CraftApp::PhotoCraft,
                 state: AppState::RunningWithChannel,

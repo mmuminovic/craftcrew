@@ -10,6 +10,7 @@ mod events;
 mod history;
 mod recipes;
 mod releases;
+mod sessions;
 mod tasks;
 mod updates;
 
@@ -24,6 +25,9 @@ pub use recipes::{
     set_step_state,
 };
 pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
+pub use sessions::{
+    Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_task_crew_session, touch_session,
+};
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,
     set_task_folders, set_task_headless, set_task_options, set_task_session, set_task_state,

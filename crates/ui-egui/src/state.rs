@@ -18,6 +18,7 @@ pub const STREAM_LINES: usize = 40;
 /// The screens of the left menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Screen {
+    Sessions,
     #[default]
     Apps,
     Tasks,
@@ -29,10 +30,12 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 7] = [Screen::Apps, Screen::Tasks, Screen::Transfer, Screen::Recipes, Screen::Updates, Screen::Settings, Screen::Audit];
+    pub const ALL: [Screen; 8] =
+        [Screen::Sessions, Screen::Apps, Screen::Tasks, Screen::Transfer, Screen::Recipes, Screen::Updates, Screen::Settings, Screen::Audit];
 
     pub const fn label(self) -> &'static str {
         match self {
+            Screen::Sessions => "Sessions",
             Screen::Apps => "Apps",
             Screen::Tasks => "Tasks",
             Screen::Transfer => "Transfer",
@@ -46,6 +49,7 @@ impl Screen {
     /// For the control channel (`ui.state`, `ui.set {screen}`).
     pub const fn id(self) -> &'static str {
         match self {
+            Screen::Sessions => "sessions",
             Screen::Apps => "apps",
             Screen::Tasks => "tasks",
             Screen::Transfer => "transfer",
@@ -208,6 +212,14 @@ pub enum LinkEvent {
     RecipeRun(Result<craftcrew_proto::ipc::RecipeRunInfo, String>),
     /// `recipes.pick`.
     RecipePicked(Result<craftcrew_proto::ipc::TransferStarted, String>),
+    /// `sessions.list`.
+    Sessions(Vec<craftcrew_proto::ipc::SessionSummary>),
+    /// `sessions.get`: the open session in full.
+    SessionLoaded(Result<craftcrew_proto::ipc::SessionInfo, String>),
+    /// The answer to the prompt bar's `sessions.send`.
+    SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
+    /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
+    SessionChanged(Result<(), String>),
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -587,6 +599,8 @@ pub struct UiState {
     pub transfer: crate::transfer_screen::TransferState,
     /// The Recipes screen.
     pub recipes: crate::recipes_screen::RecipesState,
+    /// The Sessions screen.
+    pub sessions: crate::sessions_screen::SessionsState,
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -631,6 +645,7 @@ impl UiState {
             LinkEvent::Push(Push::Task(task)) => {
                 // The history and today's numbers change with it.
                 self.history.dirty = true;
+                self.sessions.task_changed(&task);
                 self.transfer.task_changed(&task);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task.id) {
                     if d.info.summary.state != task.state {
@@ -658,6 +673,7 @@ impl UiState {
                     self.shots.insert(*app, path.clone());
                 }
                 self.transfer.task_event(&task_id, &event);
+                self.sessions.event(&task_id, &event);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
                     d.push_event(event.clone());
                 }
@@ -672,6 +688,7 @@ impl UiState {
             }
             // Shown by the screens that come later.
             LinkEvent::Push(Push::Approval(a)) => {
+                self.sessions.approval(&a);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == a.task_id) {
                     d.push_approval(a);
                 }
@@ -692,6 +709,9 @@ impl UiState {
                 }
             }
             LinkEvent::Decided { id, result } => {
+                if result.is_ok() {
+                    self.sessions.decided(id);
+                }
                 if let Some(d) = self.detail.as_mut() {
                     match result {
                         Ok(()) => d.approvals.retain(|a| a.id != id),
@@ -817,6 +837,31 @@ impl UiState {
                     }
                 }
             }
+            LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
+            LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
+            LinkEvent::Sessions(list) => self.sessions.list = Some(list),
+            LinkEvent::SessionLoaded(result) => self.sessions.loaded(result),
+            LinkEvent::SessionChanged(result) => {
+                if let Err(e) = result {
+                    self.sessions.message = Some((false, e));
+                }
+            }
+            LinkEvent::SessionSent(result) => {
+                self.prompt.sending = false;
+                match result {
+                    Ok(sent) => {
+                        self.prompt.text.clear();
+                        self.prompt.folders.clear();
+                        self.prompt.error = None;
+                        self.prompt.sent = None;
+                        if !self.tasks.iter().any(|t| t.id == sent.task.id) {
+                            self.tasks.insert(0, sent.task.clone());
+                        }
+                        self.sessions.sent(&sent);
+                    }
+                    Err(e) => self.prompt.error = Some(e),
+                }
+            }
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }
@@ -933,6 +978,30 @@ impl UiState {
             params["both"] = json!(true);
         }
         // Picked by the user: for every task; otherwise the daemon applies the defaults per app.
+        if let Some(permission) = self.prompt.permission {
+            params["permission"] = json!(permission);
+        }
+        if !self.prompt.folders.is_empty() {
+            params["folders"] = json!(self.prompt.folders);
+        }
+        Ok(params)
+    }
+
+    /// The `sessions.send` params of the prompt (to the open session, or a new one), or why it
+    /// cannot be sent. No app chosen: the agent may use any installed app.
+    pub fn session_request(&self) -> Result<Value, String> {
+        let text = self.prompt.text.trim();
+        if text.is_empty() {
+            return Err("Write a message.".into());
+        }
+        if self.sessions.open.is_some() && self.sessions.view.as_ref().is_some_and(|v| Some(v.id()) == self.sessions.open.as_deref() && v.working()) {
+            return Err("The agent is still working on the last message; wait for it or cancel it.".into());
+        }
+        let apps: Vec<CraftApp> = self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect();
+        let mut params = json!({"prompt": text, "apps": apps, "agent": self.prompt_agent()});
+        if let Some(id) = &self.sessions.open {
+            params["id"] = json!(id);
+        }
         if let Some(permission) = self.prompt.permission {
             params["permission"] = json!(permission);
         }
@@ -1098,6 +1167,7 @@ mod tests {
             created_at: 0,
             started_at: None,
             finished_at: None,
+            session: None,
         }
     }
 

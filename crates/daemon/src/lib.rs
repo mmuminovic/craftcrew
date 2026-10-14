@@ -18,6 +18,7 @@ mod methods;
 mod official;
 mod recipes;
 mod runner;
+mod sessions;
 mod transfer;
 mod updates;
 

@@ -19,6 +19,7 @@ pub mod permission_select;
 pub mod prompt_bar;
 pub mod recipe_run;
 pub mod recipes_screen;
+pub mod sessions_screen;
 pub mod settings_screen;
 pub mod shell;
 pub mod state;
@@ -77,6 +78,8 @@ pub struct CraftCrewApp {
     pub markdown: egui_commonmark::CommonMarkCache,
     /// The task whose detail was last asked for.
     loaded_task: Option<String>,
+    /// The session last asked for (`sessions.get`).
+    loaded_session: Option<String>,
     /// `updates.list` was asked since connecting (once the Updates screen is opened).
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
@@ -116,6 +119,7 @@ impl CraftCrewApp {
             prompt_send: false,
             markdown: egui_commonmark::CommonMarkCache::default(),
             loaded_task: None,
+            loaded_session: None,
             updates_asked: false,
             settings_asked: false,
             last_screen: state::Screen::Apps,
@@ -197,6 +201,8 @@ impl CraftCrewApp {
                     // (Again) connected: the open task is loaded anew.
                     LinkEvent::Connected(_) => {
                         self.loaded_task = None;
+                        self.loaded_session = None;
+                        self.state.sessions.dirty = true;
                         self.updates_asked = false;
                         self.settings_asked = false;
                     }
@@ -240,6 +246,7 @@ impl CraftCrewApp {
         }
         self.collect_screenshots(&ctx);
         self.load_open_task();
+        self.load_sessions();
         // Dragging folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
@@ -362,6 +369,20 @@ impl CraftCrewApp {
                             if self.state.connection == Connection::Demo { "Sample state: nothing runs." } else { "The daemon is not connected." };
                         self.state.apply(LinkEvent::Sent(Err(why.into())));
                     }
+                },
+                Action::SendSession(params) => match &self.link {
+                    Some(link) => link.call("sessions.send", params, |r| {
+                        Some(LinkEvent::SessionSent(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                    }),
+                    None => self.state.apply(LinkEvent::SessionSent(Err(self.offline()))),
+                },
+                Action::RenameSession(id, title) => match &self.link {
+                    Some(link) => link.call("sessions.rename", json!({"id": id, "title": title}), |r| Some(LinkEvent::SessionChanged(r.map(drop)))),
+                    None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
+                },
+                Action::DeleteSession(id) => match &self.link {
+                    Some(link) => link.call("sessions.delete", json!({"id": id}), |r| Some(LinkEvent::SessionChanged(r.map(drop)))),
+                    None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
                 },
                 Action::Decide(id, decision) => match &self.link {
                     Some(link) => link.call("approvals.decide", json!({"id": id, "decision": decision}), move |r| {
@@ -541,6 +562,31 @@ impl CraftCrewApp {
     /// Why nothing reaches a daemon.
     fn offline(&self) -> String {
         if self.state.connection == Connection::Demo { "sample state: nothing runs".into() } else { "the daemon is not connected".into() }
+    }
+
+    /// The Sessions screen: the list once (again after reconnecting), and the open session when it
+    /// changed or a message was added or ended.
+    fn load_sessions(&mut self) {
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        let sessions = &mut self.state.sessions;
+        if sessions.dirty {
+            sessions.dirty = false;
+            link.call("sessions.list", json!(null), |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(list) => LinkEvent::Sessions(list),
+                    Err(error) => LinkEvent::Failed { method: "sessions.list".into(), error },
+                })
+            });
+        }
+        if sessions.open != self.loaded_session || sessions.reload {
+            sessions.reload = false;
+            self.loaded_session = sessions.open.clone();
+            if let Some(id) = sessions.open.clone() {
+                link.call("sessions.get", json!({"id": id}), |r| {
+                    Some(LinkEvent::SessionLoaded(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                });
+            }
+        }
     }
 
     /// The open task changed (or the link came back): ask for it in full, once.

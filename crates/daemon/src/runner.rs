@@ -3,8 +3,9 @@
 //!
 //! A task's thread:
 //! 1. checks the subscription (`assert_subscription`);
-//! 2. gets its apps running with CraftCrew's channel: starts one that does not run, and asks the
-//!    user to approve restarting one opened without the channel;
+//! 2. starts no app: the hub starts an app with CraftCrew's channel the first time the agent uses
+//!    it (and asks the user to approve restarting one opened without the channel), so only the
+//!    apps the task needs are opened;
 //! 3. makes `~/CraftCrew/tasks/<id>/` (with `screenshots/`), the instructions
 //!    (`~/.craftcrew/prompts/<id>.system.md`, from `prompts/agent.md`) and the MCP configuration
 //!    with the CraftCrew hub as the only server (`~/.craftcrew/prompts/<id>.mcp.json` for Claude,
@@ -28,7 +29,6 @@ use craftcrew_agents::claude::write_mcp_config;
 use craftcrew_agents::limits::{LimitInfo, LimitTracker};
 use craftcrew_agents::run::{CancelTimings, Canceller, run_adapter};
 use craftcrew_core::config::load_config;
-use craftcrew_core::hub::ApprovalAsk;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::record_dangerous_run;
 use craftcrew_core::repo::{
@@ -36,8 +36,8 @@ use craftcrew_core::repo::{
     set_task_folders, set_task_options, set_task_session, set_task_state,
 };
 use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
-use craftcrew_proto::ipc::{AppState, Push, TaskInfo, TaskSummary, TransferRequest};
-use craftcrew_proto::{AgentEvent, AgentKind, ApprovalDecision, TaskKind, TaskState};
+use craftcrew_proto::ipc::{Push, TaskInfo, TaskSummary, TransferRequest};
+use craftcrew_proto::{AgentEvent, AgentKind, TaskKind, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -108,6 +108,7 @@ pub fn summary(t: &Task) -> TaskSummary {
         created_at: t.created_at,
         started_at: t.started_at,
         finished_at: t.finished_at,
+        session: t.crew_session.clone(),
     }
 }
 
@@ -133,6 +134,10 @@ pub fn info(d: &Daemon, t: &Task) -> TaskInfo {
 pub(crate) fn push_task(d: &Daemon, id: &str) {
     if let Ok(Some(t)) = d.db.with(|c| get_task(c, id)) {
         d.server.push(&Push::Task(summary(&t)));
+        // The session shows the state of its last message.
+        if let Some(session) = &t.crew_session {
+            crate::sessions::push(d, session);
+        }
     }
 }
 
@@ -193,7 +198,7 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
 
 /// The material folders of `spec`, checked: absolute, existing folders, each readable by the
 /// apps of the task that read files only below their read root (VectorCraft, PhotoCraft).
-fn material(d: &Daemon, spec: &TaskSpec) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn material(d: &Daemon, spec: &TaskSpec) -> Result<Vec<PathBuf>, String> {
     if spec.folders.is_empty() {
         return Ok(Vec::new());
     }
@@ -411,15 +416,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if let Err(e) = craftcrew_agents::auth::assert_subscription(agent) {
         return fail(e);
     }
-    // 2. The apps, with CraftCrew's channel; a headless task has its own sessions instead.
-    for app in task.apps.iter().filter(|_| !task.headless) {
-        if let Err(e) = ready(d, task, *app) {
-            return fail(e);
-        }
-        if cancelled(d, &task.id) {
-            return Ended::Cancelled;
-        }
-    }
+    // 2. No app is started here: the hub starts each one the first time the agent uses it, so
+    // only the apps the task needs open (a headless task has its own sessions instead).
     // 3. The folder, the instructions, the MCP configuration.
     let config = match load_config(&d.paths) {
         Ok(c) => c,
@@ -435,7 +433,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Err(e) => return fail(e.to_string()),
     };
     let max_turns = task.max_turns.unwrap_or(config.max_turns);
-    let text = instructions(task, &workspace, max_turns);
+    let mut text = instructions(task, &workspace, max_turns);
+    if let Some(context) = crate::sessions::context(d, task) {
+        text.push_str(&context);
+    }
     let system_file = prompts.join(format!("{}.system.md", task.id));
     if let Err(e) = std::fs::write(&system_file, &text) {
         return fail(format!("{}: {e}", system_file.display()));
@@ -520,35 +521,6 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 /// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
 fn craftcrew_binary() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|_| PathBuf::from("craftcrew"))
-}
-
-/// `app` running with CraftCrew's channel before the agent starts.
-fn ready(d: &Daemon, task: &Task, app: craftcrew_proto::CraftApp) -> Result<(), String> {
-    let scan = crate::methods::manage_config(d)?.scan;
-    let name = app.display_name();
-    match craftcrew_craft::status_of(&scan, app).state {
-        AppState::RunningWithChannel => Ok(()),
-        AppState::NotInstalled => Err(format!("{name} is not installed (`craftcrew install {app}`)")),
-        AppState::NotRunning => crate::methods::start_app(d, app).map(drop),
-        AppState::RunningWithoutChannel => {
-            let ask = ApprovalAsk {
-                app,
-                action: "apps.restart".into(),
-                params: json!({"app": app}),
-                question: "restart the app with the control channel (it is open without it; it quits normally, so it asks about unsaved changes)"
-                    .into(),
-            };
-            match crate::approvals::ask(d, &task.id, &ask)? {
-                (_, ApprovalDecision::Approved | ApprovalDecision::Always) => crate::methods::restart_app(d, app).map(drop),
-                (id, ApprovalDecision::Denied) => {
-                    Err(format!("{name} is running without the control channel, and restarting it was not allowed (#{id})"))
-                }
-                (id, ApprovalDecision::TimedOut) => {
-                    Err(format!("{name} is running without the control channel; the approval to restart it did not arrive in time (#{id})"))
-                }
-            }
-        }
-    }
 }
 
 /// The full id of the task `id` is a unique prefix of.

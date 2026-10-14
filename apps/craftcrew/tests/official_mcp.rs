@@ -83,6 +83,16 @@ fn vectorcraft_cli_tools_through_the_hub() {
     let task = new_task(&s, &[CraftApp::VectorCraft]);
     let mut c = mcp(&s, &task);
 
+    // Listing the tools starts no app: without the app running (and nothing stored for its
+    // version) there are only CraftCrew's own.
+    let before = names(&c.list_tools().unwrap());
+    assert!(!before.iter().any(|n| n.starts_with("vectorcraft__")), "{before:?}");
+    assert!(s.ok(&["apps", "status", "vectorcraft"]).contains("not running"));
+    // The first use starts it, and its official tools are stored for the next tasks.
+    assert!(!c.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap().is_error);
+    c.close();
+    let mut c = mcp(&s, &task);
+
     let tools = c.list_tools().unwrap();
     let all = names(&tools);
     for name in ["vectorcraft__command_list", "vectorcraft__command_run", "vectorcraft__ui_inspect", "vectorcraft__ui_screenshot"] {
@@ -156,6 +166,8 @@ fn photocraft_cli_through_the_bridge_with_the_token() {
     make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
     install_cli(&s, CraftApp::PhotoCraft, "0.7.0");
     let task = new_task(&s, &[CraftApp::PhotoCraft]);
+    // Already running: its official tools are asked of it.
+    s.ok(&["apps", "start", "photocraft"]);
     let mut c = mcp(&s, &task);
     let all = names(&c.list_tools().unwrap());
     assert!(all.iter().any(|n| n == "photocraft__ui_inspect"), "{all:?}");

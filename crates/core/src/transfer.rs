@@ -366,7 +366,7 @@ pub fn run(hub: &Hub, backend: &mut dyn HubBackend, t: &TransferRequest) -> Resu
     let (from_ids, to_ids) = (ids(t.from)?, ids(Some(t.to))?);
     // Nothing is done when a step cannot be.
     supported(t, &from_ids, &to_ids).map_err(Unsupported)?;
-    let dir = hub.task().workspace.join("exchange");
+    let dir = hub.task().exchange.clone();
     std::fs::create_dir_all(&dir).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
     let (file, document) = match (t.from, &t.file) {
         (Some(from), _) => export(hub, backend, t, from, &from_ids, &dir)?,

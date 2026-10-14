@@ -105,9 +105,9 @@ fn before_the_agent_starts() {
     let claude = wait_state(&c, &claude[0].id, &[TaskState::Done], 30);
     let codex = wait_state(&c, &codex[0].id, &[TaskState::Done], 30);
 
-    // The apps were started with their channel.
+    // No app is started before the agent: these agents used none, so none runs.
     for app in ["vectorcraft", "photocraft"] {
-        assert!(s.ok(&["apps", "status", app]).contains("running with the channel"), "{app}");
+        assert!(!s.ok(&["apps", "status", app]).contains("running with the channel"), "{app}");
     }
     // The task folders.
     let folder = s.workspace().join("tasks").join(&claude.summary.id);
@@ -160,13 +160,29 @@ fn no_subscription_no_run() {
 }
 
 #[test]
+fn only_the_apps_the_agent_uses_are_started() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    // The agent may use both, lists them, and works only in VectorCraft.
+    let calls = r#"[{"tool": "apps_list", "arguments": {}}, {"tool": "app_inspect", "arguments": {"app": "vectorcraft"}}]"#;
+    let c = restart_daemon(&s, &[("FAKE_MCP_CALLS", calls.into())]);
+    let t = enqueue(&c, json!({"mode": "single", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "prompt": "A logo"}));
+    let done = wait_state(&c, &t[0].id, &[TaskState::Done, TaskState::Failed], 30);
+    assert_eq!(done.summary.state, TaskState::Done, "{:?}", done.error);
+    assert!(s.ok(&["apps", "status", "vectorcraft"]).contains("running with the channel"));
+    assert!(s.ok(&["apps", "status", "photocraft"]).contains("not running"), "{}", s.ok(&["apps", "status", "photocraft"]));
+}
+
+#[test]
 fn an_app_without_its_channel_waits_for_the_users_approval() {
     let (s, dir, _) = sandbox_with_apps();
     let vc = make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     let mut child = Command::new(vc.join("Contents/MacOS/VectorCraft")).stderr(Stdio::null()).spawn().unwrap();
     let dock = std::thread::spawn(move || child.wait().unwrap());
     std::thread::sleep(Duration::from_millis(200));
-    let c = restart_daemon(&s, &[]);
+    // The restart is asked for when the agent first uses the app.
+    let c = restart_daemon(&s, &[("FAKE_MCP_CALLS", r#"[{"tool": "app_inspect", "arguments": {"app": "vectorcraft"}}]"#.into())]);
     let t = enqueue(&c, json!({"mode": "single", "apps": ["vectorcraft"], "agent": "claude", "prompt": "x"}));
     wait_state(&c, &t[0].id, &[TaskState::WaitingApproval], 20);
     let pending: Vec<Value> = serde_json::from_str(&s.ok(&["approvals", "--json"])).unwrap();

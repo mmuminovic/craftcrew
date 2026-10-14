@@ -1,0 +1,129 @@
+//! `sessions`: conversations, each in one folder. A message is an agent task with
+//! `crew_session_id` set; the tasks of a session, oldest first, are its transcript.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use super::tasks::{COLUMNS, Task, from_row, new_task_id};
+use crate::db::{DbError, now_ms};
+
+/// Tries before giving up on finding an unused ID.
+const ID_ATTEMPTS: usize = 16;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    pub title: String,
+    /// `~/CraftCrew/sessions/<id>/`: every message works and saves here.
+    pub workdir: PathBuf,
+    pub created_at: i64,
+    /// The last message (or rename).
+    pub updated_at: i64,
+}
+
+fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
+    Ok(Session {
+        id: row.get("id")?,
+        title: row.get("title")?,
+        workdir: PathBuf::from(row.get::<_, String>("workdir")?),
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+    })
+}
+
+/// A new session; its folder is `<sessions>/<id>` (made by the caller).
+pub fn insert_session(conn: &Connection, title: &str, sessions_dir: &Path) -> Result<Session, DbError> {
+    for _ in 0..ID_ATTEMPTS {
+        let id = new_task_id();
+        let now = now_ms();
+        let inserted = conn
+            .prepare_cached("INSERT INTO sessions (id, title, workdir, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)")?
+            .execute(params![id, title, sessions_dir.join(&id).to_string_lossy(), now]);
+        match inserted {
+            Err(e) if e.sqlite_error().is_some_and(|e| e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY) => {}
+            Err(e) => return Err(e.into()),
+            Ok(_) => return get_session(conn, &id)?.ok_or(DbError::SessionNotFound(id)),
+        }
+    }
+    Err(DbError::NoFreeTaskId)
+}
+
+pub fn get_session(conn: &Connection, id: &str) -> Result<Option<Session>, DbError> {
+    Ok(conn.prepare_cached("SELECT * FROM sessions WHERE id = ?1")?.query_row([id], session_row).optional()?)
+}
+
+/// Every session, the one used last first.
+pub fn list_sessions(conn: &Connection) -> Result<Vec<Session>, DbError> {
+    let mut stmt = conn.prepare_cached("SELECT * FROM sessions ORDER BY updated_at DESC, rowid DESC")?;
+    Ok(stmt.query_map([], session_row)?.collect::<Result<_, _>>()?)
+}
+
+pub fn rename_session(conn: &Connection, id: &str, title: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE sessions SET title = ?2, updated_at = ?3 WHERE id = ?1")?.execute(params![id, title, now_ms()])?;
+    if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// The session was used now (a message was sent).
+pub fn touch_session(conn: &Connection, id: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE sessions SET updated_at = ?2 WHERE id = ?1")?.execute(params![id, now_ms()])?;
+    if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// Remove the session from the list; its tasks stay (without a session) and so do its files.
+/// `false` if there was no such session.
+pub fn delete_session(conn: &Connection, id: &str) -> Result<bool, DbError> {
+    Ok(conn.prepare_cached("DELETE FROM sessions WHERE id = ?1")?.execute([id])? > 0)
+}
+
+/// Make task `task_id` a message of session `session_id`.
+pub fn set_task_crew_session(conn: &Connection, task_id: &str, session_id: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET crew_session_id = ?2 WHERE id = ?1")?.execute(params![task_id, session_id])?;
+    if changed == 0 { Err(DbError::TaskNotFound(task_id.to_owned())) } else { Ok(()) }
+}
+
+/// The messages of a session, oldest first.
+pub fn session_tasks(conn: &Connection, session_id: &str) -> Result<Vec<Task>, DbError> {
+    let mut stmt = conn.prepare_cached(&format!("SELECT {COLUMNS} FROM tasks WHERE crew_session_id = ?1 ORDER BY created_at, rowid"))?;
+    Ok(stmt.query_map([session_id], from_row)?.collect::<Result<_, _>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repo::testing::{task, temp_db};
+    use crate::repo::{delete_task, get_task};
+
+    #[test]
+    fn a_session_holds_its_messages_in_order() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let s = insert_session(c, "Poster", Path::new("/w/sessions"))?;
+            assert_eq!(s.workdir, Path::new("/w/sessions").join(&s.id));
+            let other = insert_session(c, "Other", Path::new("/w/sessions"))?;
+            let (a, b, c2) = (task(c)?, task(c)?, task(c)?);
+            set_task_crew_session(c, &a, &s.id)?;
+            set_task_crew_session(c, &b, &s.id)?;
+            set_task_crew_session(c, &c2, &other.id)?;
+            let ids: Vec<String> = session_tasks(c, &s.id)?.into_iter().map(|t| t.id).collect();
+            assert_eq!(ids, [a.clone(), b.clone()]);
+            assert_eq!(get_task(c, &a)?.and_then(|t| t.crew_session), Some(s.id.clone()));
+            // The one used last comes first.
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            touch_session(c, &s.id)?;
+            assert_eq!(list_sessions(c)?.first().map(|x| x.id.clone()), Some(s.id.clone()));
+            rename_session(c, &s.id, "Poster v2")?;
+            assert_eq!(get_session(c, &s.id)?.map(|x| x.title), Some("Poster v2".into()));
+            assert!(matches!(rename_session(c, "nope", "x"), Err(DbError::SessionNotFound(_))));
+            // Deleting a session keeps its tasks, without a session.
+            assert!(delete_session(c, &s.id)?);
+            assert!(!delete_session(c, &s.id)?);
+            assert_eq!(get_task(c, &a)?.map(|t| t.crew_session), Some(None));
+            assert!(session_tasks(c, &s.id)?.is_empty());
+            assert!(delete_task(c, &c2)?);
+            assert_eq!(list_sessions(c)?.len(), 1);
+            Ok(())
+        })
+        .unwrap();
+    }
+}

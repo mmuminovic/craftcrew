@@ -175,6 +175,52 @@ pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
     task.workdir.clone().unwrap_or_else(|| workspace.join("tasks").join(&task.id))
 }
 
+/// Where a task puts the files it moves between apps: `~/CraftCrew/exchange`, or for a message of a
+/// session its folder, so everything of the session is in one place.
+pub fn exchange_dir(task: &Task, workspace: &Path) -> PathBuf {
+    if task.crew_session.is_some() { task_dir(task, workspace) } else { workspace.join("exchange") }
+}
+
+/// The earlier messages told to an agent that does not have them in its own session, at most.
+pub const SESSION_RECALLED: usize = 12;
+/// The characters kept of each earlier prompt and answer.
+const SESSION_TEXT_MAX: usize = 1500;
+
+/// Added to the instructions of a message of a session: the one folder, and, when the agent's own
+/// session is not resumed (the first message with this agent), what was asked and answered before.
+pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool) -> String {
+    let mut text = format!(
+        "\n## Session\n\nThis is message {} of a session the user is having with you. All of the session's work is in one folder, `{}`: \
+         save every file you make there (results, exports, files moved between apps), and find the files of the earlier messages \
+         there. Go on from what is already done; do not start over unless the user asks.\n",
+        earlier.len() + 1,
+        folder.display()
+    );
+    if resumed || earlier.is_empty() {
+        return text;
+    }
+    text.push_str("\nYou do not remember the earlier messages of this session (they were answered in another agent session); this is what was asked and answered:\n");
+    let skip = earlier.len().saturating_sub(SESSION_RECALLED);
+    if skip > 0 {
+        text.push_str(&format!("\n({skip} older messages left out.)\n"));
+    }
+    for (i, t) in earlier.iter().enumerate().skip(skip) {
+        let answer = match (&t.final_text, &t.error) {
+            (Some(answer), _) => cut(answer, SESSION_TEXT_MAX),
+            (None, Some(error)) => format!("(it did not finish: {})", cut(error, 300)),
+            (None, None) => format!("(no answer; {})", t.state.label()),
+        };
+        text.push_str(&format!("\n### Message {}\n\nThe user: {}\n\nThe answer: {answer}\n", i + 1, cut(&t.prompt, SESSION_TEXT_MAX)));
+    }
+    text
+}
+
+/// At most `max` characters of `text`, marked when cut.
+fn cut(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max { text.to_owned() } else { format!("{}…", text.chars().take(max).collect::<String>()) }
+}
+
 /// What the agent should know about saving and opening files in an app, where the usual
 /// commands do not work under automation.
 pub const APP_NOTES: &[(CraftApp, &str)] = &[(
@@ -192,7 +238,7 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
     let mut text = AGENT_PROMPT
         .replace("{apps}", &apps.join(", "))
         .replace("{task_folder}", &dir.display().to_string())
-        .replace("{exchange}", &workspace.join("exchange").display().to_string())
+        .replace("{exchange}", &exchange_dir(task, workspace).display().to_string())
         .replace("{mode}", &format!("{} ({})", task.permission.label(), task.permission))
         .replace("{max_turns}", &max_turns.to_string());
     let notes: Vec<&str> = APP_NOTES.iter().filter(|(app, _)| task.apps.contains(app)).map(|(_, note)| *note).collect();
@@ -376,6 +422,7 @@ mod tests {
             max_turns: None,
             headless: false,
             folders: Vec::new(),
+            crew_session: None,
         }
     }
 
@@ -507,5 +554,31 @@ mod tests {
         for placeholder in ["{apps}", "{task_folder}", "{exchange}", "{mode}", "{max_turns}"] {
             assert!(!text.contains(placeholder), "{placeholder} filled: {text}");
         }
+        assert!(text.contains("Use only the apps this task needs"), "{text}");
+    }
+
+    #[test]
+    fn a_session_works_in_one_folder() {
+        let workspace = Path::new("/Users/ana/CraftCrew");
+        let mut t = task("m2", Claude, &[VectorCraft, PhotoCraft], 0);
+        t.workdir = Some(workspace.join("sessions/s1"));
+        t.crew_session = Some("s1".into());
+        // Files moved between apps stay in the session's folder too.
+        assert_eq!(exchange_dir(&t, workspace), workspace.join("sessions/s1"));
+        assert!(instructions(&t, workspace, 40).contains("`/Users/ana/CraftCrew/sessions/s1`"));
+        t.crew_session = None;
+        assert_eq!(exchange_dir(&t, workspace), workspace.join("exchange"));
+
+        let mut first = task("m1", Claude, &[VectorCraft], 0);
+        first.prompt = "Draw a logo".into();
+        first.final_text = Some("The logo is in logo.svg.".into());
+        let folder = workspace.join("sessions/s1");
+        let resumed = session_context(&folder, std::slice::from_ref(&first), true);
+        assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
+        assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
+        // Another agent (or no session to resume): told what was said.
+        let told = session_context(&folder, &[first], false);
+        assert!(told.contains("The user: Draw a logo") && told.contains("The answer: The logo is in logo.svg."), "{told}");
+        assert!(!session_context(&folder, &[], false).contains("do not remember"));
     }
 }

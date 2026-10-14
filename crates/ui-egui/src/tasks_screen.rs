@@ -16,7 +16,7 @@ use crate::theme::{RADIUS, TOKENS};
 use crate::thumbs::Thumbnails;
 
 const LIST_WIDTH: f32 = 270.0;
-const SHOT_SIZE: Vec2 = Vec2::new(132.0, 80.0);
+pub(crate) const SHOT_SIZE: Vec2 = Vec2::new(132.0, 80.0);
 /// The widest a screenshot is shown large.
 const ZOOM_WIDTH: usize = 1800;
 
@@ -32,7 +32,7 @@ pub fn duration(t: &TaskSummary) -> Option<String> {
     Some(duration_text(end - start))
 }
 
-fn state_color(state: TaskState) -> Color32 {
+pub(crate) fn state_color(state: TaskState) -> Color32 {
     let t = TOKENS;
     match state {
         TaskState::Running | TaskState::Queued => t.ok,
@@ -42,7 +42,7 @@ fn state_color(state: TaskState) -> Color32 {
     }
 }
 
-fn pill(ui: &mut egui::Ui, text: &str, color: Color32, fill: bool) -> egui::Response {
+pub(crate) fn pill(ui: &mut egui::Ui, text: &str, color: Color32, fill: bool) -> egui::Response {
     let border = if color == TOKENS.muted { TOKENS.line } else { color.gamma_multiply(0.5) };
     Frame::NONE
         .fill(if fill { color.gamma_multiply(0.15) } else { Color32::TRANSPARENT })
@@ -55,7 +55,7 @@ fn pill(ui: &mut egui::Ui, text: &str, color: Color32, fill: bool) -> egui::Resp
         .response
 }
 
-fn agent_color(agent: AgentKind) -> Color32 {
+pub(crate) fn agent_color(agent: AgentKind) -> Color32 {
     match agent {
         AgentKind::Claude => TOKENS.claude,
         AgentKind::Codex => TOKENS.codex,
@@ -71,7 +71,7 @@ pub fn mode_badge(ui: &mut egui::Ui, mode: PermissionMode) -> egui::Response {
     }
 }
 
-fn first_line(text: &str, max: usize) -> String {
+pub(crate) fn first_line(text: &str, max: usize) -> String {
     let line = text.lines().next().unwrap_or_default();
     if line.chars().count() > max { format!("{}…", line.chars().take(max).collect::<String>()) } else { line.to_owned() }
 }
@@ -245,11 +245,11 @@ fn detail_view(
     });
 }
 
-fn section(ui: &mut egui::Ui, title: &str) {
+pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title.to_uppercase()).size(11.0).color(TOKENS.muted));
 }
 
-fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut Vec<Action>) {
+pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut Vec<Action>) {
     let t = TOKENS;
     Frame::NONE
         .fill(t.warn.gamma_multiply(0.08))
@@ -434,7 +434,7 @@ fn continue_row(ui: &mut egui::Ui, d: &mut TaskDetail, actions: &mut Vec<Action>
 }
 
 /// A screenshot shown large; a click or Esc closes it.
-fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
+pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
     let Some(path) = state.zoom.clone() else { return };
     let screen = ctx.content_rect();
     let response =

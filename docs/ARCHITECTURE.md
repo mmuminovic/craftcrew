@@ -76,6 +76,12 @@ You → craftcrew (window) / craftcrew (terminal)
   tools.
 - **Agents only see the CraftCrew MCP hub** (one MCP server `craftcrew`, limited to the task's
   apps). The hub enforces the permission mode, asks for approvals and logs every call.
+- **Apps start when they are first used.** A task starts no app before its agent runs: the hub
+  starts an app with its channel (or asks to restart one opened without it) the first time a tool
+  names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
+  `tools/list` and `apps_list` start nothing: an app's official tools are offered from the list
+  stored for its version, or asked of it when it already runs; when the hub starts an app it reads
+  and stores them, so later tasks get them from the start.
 - **New versions:** CraftCrew does not remember what each version can do — on connect it reads
   `engine.commands` and `tools/list`, so new features are available to agents right away. The
   list is stored per (app, version) and classified as read / edit / risky
@@ -215,6 +221,28 @@ a judge's decision), `transfer`, `list_approvals`, `decide_approval`. Everything
 daemon's IPC (queue, permissions, approvals, audit) — `apps/craftcrew/src/mcp_control.rs`. With
 `--task <id>` it is the hub of that task's agent instead (`mcp_bridge.rs`).
 
+## Sessions
+
+A session (`sessions` table, `tasks.crew_session_id`; `craftcrew_daemon::sessions`) is a
+conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions/<id>/`.
+
+- `sessions.send {id?, prompt, apps, agent, permission, folders}`: without `id` a new session is
+  made, named after the prompt's first line. Every message is "one agent for all" (no per-app, no
+  "Both"); `apps` empty means every installed app (they start only when used, above). While the
+  last message is not finished (or is `Limited`), the next is refused.
+- The message resumes the agent session of the last message sent to the same agent (its
+  `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
+  continuation of the message before (`parent`). A message to the other agent (or after one that
+  never got a session) starts a new agent session, and its instructions get `## Session` with the
+  earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
+  `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
+  the session folder.
+- The session folder is also its exchange folder: `transfer` and `workspace_info` use it instead of
+  `~/CraftCrew/exchange` (`runner::exchange_dir`), so every file of the session is in one place.
+- `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
+  changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
+- The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
+
 ## Material folders
 
 A task can be given folders with the material to work from (`craftcrew run --folder DIR`, repeatable;
@@ -230,7 +258,8 @@ approval. A headless task gets copies in `<task folder>/material/`.
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
-  screenshots), `exchange/` (the exchange folder for files transferred between apps).
+  screenshots), `sessions/<id>/` (one folder for every message of a session), `exchange/` (the
+  exchange folder for files transferred between apps).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
   `<app>-cli`), `tokens/` (0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
   `prompts/`. For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).

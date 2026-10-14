@@ -130,6 +130,12 @@ struct TaskParams {
 }
 
 #[derive(Deserialize, Default)]
+struct SessionParams {
+    id: Option<String>,
+    title: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<craftcrew_proto::TaskState>,
     app: Option<CraftApp>,
@@ -480,6 +486,24 @@ pub fn builtin() -> Registry {
     r.add("exchange.clean", |d, _, p| {
         let CleanParams { older_than_days, dry_run } = params("exchange.clean", p)?;
         to_value(crate::transfer::clean(d, older_than_days, dry_run)?)
+    });
+    r.add("sessions.create", |d, _, p| {
+        let SessionParams { title, .. } = params("sessions.create", p)?;
+        to_value(crate::sessions::create(d, title.as_deref())?)
+    });
+    r.add("sessions.list", |d, _, _| to_value(crate::sessions::list(d)?));
+    r.add("sessions.get", |d, _, p| {
+        let SessionParams { id, .. } = params("sessions.get", p)?;
+        to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
+    });
+    r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
+    r.add("sessions.rename", |d, _, p| {
+        let SessionParams { id, title } = params("sessions.rename", p)?;
+        to_value(crate::sessions::rename(d, &id.ok_or("sessions.rename: missing `id`")?, &title.ok_or("sessions.rename: missing `title`")?)?)
+    });
+    r.add("sessions.delete", |d, _, p| {
+        let SessionParams { id, .. } = params("sessions.delete", p)?;
+        to_value(crate::sessions::delete(d, &id.ok_or("sessions.delete: missing `id`")?)?)
     });
     r.add("tasks.get", |d, _, p| {
         let TaskParams { id } = params("tasks.get", p)?;

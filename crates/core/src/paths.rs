@@ -49,13 +49,15 @@ pub enum Dir {
     Tasks,
     /// `~/CraftCrew/exchange/`: files moved from one app to another.
     Exchange,
+    /// `~/CraftCrew/sessions/`: one folder per session, shared by all of its messages.
+    Sessions,
     /// `~/CraftCrew/screenshots/`: screenshots.
     Screenshots,
 }
 
 impl Dir {
     pub const HOME: &[Dir] = &[Dir::Bin, Dir::Tokens, Dir::OldVersions, Dir::Cache, Dir::Logs, Dir::Prompts, Dir::Recipes];
-    pub const WORKSPACE: &[Dir] = &[Dir::Tasks, Dir::Exchange, Dir::Screenshots];
+    pub const WORKSPACE: &[Dir] = &[Dir::Tasks, Dir::Exchange, Dir::Sessions, Dir::Screenshots];
 
     /// Folder name on disk.
     pub const fn name(self) -> &'static str {
@@ -69,12 +71,13 @@ impl Dir {
             Dir::Recipes => "recipes",
             Dir::Tasks => "tasks",
             Dir::Exchange => "exchange",
+            Dir::Sessions => "sessions",
             Dir::Screenshots => "screenshots",
         }
     }
 
     const fn in_workspace(self) -> bool {
-        matches!(self, Dir::Tasks | Dir::Exchange | Dir::Screenshots)
+        matches!(self, Dir::Tasks | Dir::Exchange | Dir::Sessions | Dir::Screenshots)
     }
 
     const fn private(self) -> bool {
@@ -261,7 +264,7 @@ mod tests {
         let expected = ["bin", "tokens", "old-versions", "cache", "logs", "prompts", "recipes"].map(|n| Path::new("/h").join(n));
         assert_eq!(home, expected);
         let ws: Vec<PathBuf> = Dir::WORKSPACE.iter().map(|d| p.dir(*d)).collect();
-        assert_eq!(ws, ["tasks", "exchange", "screenshots"].map(|n| Path::new("/w").join(n)));
+        assert_eq!(ws, ["tasks", "exchange", "sessions", "screenshots"].map(|n| Path::new("/w").join(n)));
     }
 
     #[test]

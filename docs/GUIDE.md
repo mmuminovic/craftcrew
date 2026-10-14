@@ -87,7 +87,8 @@ control channel) and available updates, and tells you what to fix.
 ## 4. The desktop app
 
 Start it with `cargo run -p craftcrew-app` (or the built `craftcrew-app`). The window has a top
-bar, a menu on the left, the current screen, and the **prompt bar** at the bottom.
+bar, a menu on the left, the current screen, and the **prompt bar** at the bottom. It opens on the
+**Sessions** screen.
 
 ### Top bar
 
@@ -103,7 +104,8 @@ bar, a menu on the left, the current screen, and the **prompt bar** at the botto
 2. **Add folder…** — folders with the *material* to work from (photos, logos, texts). You can pick
    several at once, or drop folders from Finder onto the window. See section 6.4.
 3. **App chips** — the installed apps the task may use (click to toggle). Apps that are not
-   installed show "· install".
+   installed show "· install". An app is started only when the agent first uses it, so an app
+   the task does not need stays closed.
 4. **One agent for all / Agent per app**
    - *One agent for all*: one agent gets all chosen apps and combines them (poster from a
      VectorCraft logo and a PhotoCraft photo).
@@ -115,12 +117,15 @@ bar, a menu on the left, the current screen, and the **prompt bar** at the botto
 6. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
 7. **Send ⌘ Enter**.
 
-After sending, CraftCrew opens the task on the Tasks screen.
+After sending, CraftCrew opens the task on the Tasks screen. On the **Sessions** screen the bar
+sends the next message of the open session instead (section 6.7): there is no "Agent per app" or
+"Both" there, and with no app chip chosen the agent may use any installed app.
 
 ### Screens
 
 | Screen | What it is for |
 |---|---|
+| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, approvals it waits for, and the files of the session's folder. **Rename**, **Open folder**, **Delete** (the files stay). |
 | **Apps** | All six apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
@@ -207,6 +212,28 @@ A transfer exports the active document of one app to `~/CraftCrew/exchange/` and
 (or opens it in) another app. *Without AI* uses the apps' own commands; if a step cannot be done
 that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
 screenshot of the target.
+
+### 6.7 Sessions
+
+A **session** is a conversation: you write a message, the agent works, you write the next one, and
+it goes on from there.
+
+- Every message of a session works in **one folder**, `~/CraftCrew/sessions/<id>/`: whatever app
+  makes a file and whichever message asks for it, it is saved there, and files moved between apps
+  in the session go there too (not to `exchange/`).
+- The next message **continues the agent's own session** (Claude `--resume`, Codex `exec resume`),
+  so it remembers what was said and done and works on the same files. If you switch agent in the
+  middle, the other agent starts its own session and is told what was asked and answered before.
+- **Sessions are independent**: a new session has its own folder and its own agent session, and
+  knows nothing of the others.
+- One message at a time: while the agent works on one, the bar says so until it is done (or you
+  cancel it).
+- **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
+  installed app). It starts an app only when it first uses it, so a message that only needs
+  VectorCraft never opens PhotoCraft.
+- Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
+- From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
+  and `craftcrew session send --id <id> "<message>"`.
 
 ## 7. Everyday workflows
 
@@ -379,6 +406,7 @@ craftcrew config set max_turns 100
 | Path | Contents |
 |---|---|
 | `~/CraftCrew/tasks/<id>/` | one folder per task: results, `screenshots/`, a headless task's `material/` copies |
+| `~/CraftCrew/sessions/<id>/` | one folder per session: every file of all its messages, `screenshots/` |
 | `~/CraftCrew/exchange/` | files moved between apps (clean old ones with `craftcrew exchange clean --older-than 30`) |
 | `~/.craftcrew/config.toml` | settings |
 | `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs |

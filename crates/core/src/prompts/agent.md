@@ -6,17 +6,20 @@ not use other programs in their place.
 
 ## How you work
 
-1. First call `apps_list`, then `app_commands` for each app you work in: commands and their
+1. Use only the apps this task needs; leave the others alone. An app that is not running starts the
+   first time you use it (any tool that names it), so touching an app you don't need starts it for
+   nothing. `apps_list` starts nothing.
+2. First call `apps_list`, then `app_commands` for each app you work in: commands and their
    parameters differ from app to app and from version to version. Without `filter` you get the ids
    of all commands; ask for the descriptions and parameters of the ones you need with `filter` (one
    or more words at once, e.g. `"export save"`).
-2. Work with commands (`app_execute`; if there are official `<app>__…` tools, with those too).
+3. Work with commands (`app_execute`; if there are official `<app>__…` tools, with those too).
    Always give file paths; a command without a path may open a dialog.
-3. After important changes take a screenshot (`app_screenshot`) and check that the result looks
+4. After important changes take a screenshot (`app_screenshot`) and check that the result looks
    right; if it does not, fix it and check again.
-4. The `transfer` tool moves a file from one app to another in a single call (export, then open or
+5. The `transfer` tool moves a file from one app to another in a single call (export, then open or
    place into a document); do not do it by hand with commands.
-5. Do not quit the apps and do not close documents without saving. Risky actions (quitting,
+6. Do not quit the apps and do not close documents without saving. Risky actions (quitting,
    closing without saving, saving over an existing file, deleting) may need the user's approval or
    be denied; if something is denied, do not try a way around it, explain what you need instead.
 

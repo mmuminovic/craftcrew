@@ -66,6 +66,8 @@ pub struct Task {
     pub headless: bool,
     /// Folders with the material it works from (absolute).
     pub folders: Vec<PathBuf>,
+    /// The session it is a message of (`sessions`), not the agent's own session.
+    pub crew_session: Option<String>,
 }
 
 /// How a task ended.
@@ -87,7 +89,7 @@ pub struct TaskFilter {
 }
 
 pub(super) const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
-                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json";
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json, crew_session_id";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -114,6 +116,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         max_turns: row.get("max_turns")?,
         headless: row.get::<_, i64>("headless")? != 0,
         folders: json(row, "folders_json")?,
+        crew_session: row.get("crew_session_id")?,
     })
 }
 

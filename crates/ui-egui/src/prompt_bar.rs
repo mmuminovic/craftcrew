@@ -46,6 +46,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     // Before the text field, or it would take the Enter as a new line.
     let shortcut = ui.input_mut(|i| i.consume_shortcut(&SEND));
     let dangerous = state.prompt_permission().is_dangerous();
+    // On the Sessions screen the prompt is the next message of the open session (or a new one).
+    let in_session = state.screen == Screen::Sessions;
+    let hint = match (in_session, state.sessions.open.is_some()) {
+        (true, true) => "Message this session… The agent continues where it left off, in the session's folder.",
+        (true, false) => "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\"",
+        (false, _) => "What should be done? E.g. \"Make a poster: a logo in VectorCraft, a photo in PhotoCraft, export a PNG.\"",
+    };
     let frame =
         Frame::NONE.fill(t.panel).inner_margin(Margin::symmetric(14, 12)).stroke(if dangerous { Stroke::new(2.0, t.danger) } else { Stroke::NONE });
     frame.show(ui, |ui| {
@@ -57,7 +64,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 ui.add(
                     egui::TextEdit::multiline(&mut state.prompt.text)
                         .id_salt("craftcrew-prompt")
-                        .hint_text("What should be done? E.g. \"Make a poster: a logo in VectorCraft, a photo in PhotoCraft, export a PNG.\"")
+                        .hint_text(hint)
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .frame(egui::Frame::NONE),
@@ -73,15 +80,22 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 chip(ui, state, a);
             }
             ui.add_space(6.0);
-            let mode = state.prompt_mode();
-            let modes = [(RunMode::Single, "One agent for all", None), (RunMode::PerApp, "Agent per app", None)];
-            if let Some(m) = segmented(ui, &modes, mode) {
-                state.prompt.mode = Some(m);
+            // A session is one conversation with one agent, who uses the apps it needs.
+            if !in_session {
+                let mode = state.prompt_mode();
+                let modes = [(RunMode::Single, "One agent for all", None), (RunMode::PerApp, "Agent per app", None)];
+                if let Some(m) = segmented(ui, &modes, mode) {
+                    state.prompt.mode = Some(m);
+                }
             }
             let agent = state.prompt_agent();
             let why_not = both_unavailable(state);
-            let agents = [(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None), (None, "Both", why_not.as_deref())];
-            let shown = if state.prompt.both && why_not.is_none() { None } else { Some(agent) };
+            let both = (None, "Both", why_not.as_deref());
+            let mut agents = vec![(Some(AgentKind::Claude), "Claude", None), (Some(AgentKind::Codex), "Codex", None)];
+            if !in_session {
+                agents.push(both);
+            }
+            let shown = if state.prompt.both && why_not.is_none() && !in_session { None } else { Some(agent) };
             match segmented(ui, &agents, shown) {
                 Some(Some(a)) => {
                     state.prompt.agent = Some(a);
@@ -104,11 +118,20 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 let button = egui::Button::new(RichText::new(label).strong().color(t.on_accent))
                     .fill(if dangerous { t.danger } else { t.accent })
                     .corner_radius(CornerRadius::same(7));
-                if ui.add_enabled(enabled, button).on_hover_text(format!("Sends the prompt to the chosen apps ({SEND_KEYS}).")).clicked() {
+                let what = if in_session { "Sends the message to the session" } else { "Sends the prompt to the chosen apps" };
+                if ui.add_enabled(enabled, button).on_hover_text(format!("{what} ({SEND_KEYS}).")).clicked() {
                     send = true;
                 }
             });
         });
+        if in_session {
+            let note = if state.prompt.apps.iter().any(|a| state.app(*a).installed) {
+                "The agent may use the chosen apps and starts only the ones the message needs."
+            } else {
+                "No app chosen: the agent may use any installed app and starts only the ones the message needs."
+            };
+            ui.label(RichText::new(note).size(11.5).color(t.muted));
+        }
         if dangerous {
             ui.label(RichText::new(DANGER_NOTE).size(12.0).color(t.danger)).on_hover_text(DANGEROUS_TOOLTIP);
         }
@@ -161,20 +184,26 @@ fn folders_row(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
     }
 }
 
+/// What sending the prompt asks of the daemon: the next message of a session (on the Sessions
+/// screen), or tasks.
+fn request(state: &UiState) -> Result<Action, String> {
+    if state.screen == Screen::Sessions { state.session_request().map(Action::SendSession) } else { state.prompt_request().map(Action::Run) }
+}
+
 /// "Send": a reason not to, the dangerous-mode question, or the request.
 pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
     state.prompt.sent = None;
-    match state.prompt_request() {
+    match request(state) {
         Err(e) => state.prompt.error = Some(e),
         Ok(_) if state.prompt_permission().is_dangerous() && state.defaults.confirm_dangerous => {
             state.prompt.error = None;
             state.prompt.confirming = true;
             state.prompt.dont_ask = false;
         }
-        Ok(params) => {
+        Ok(action) => {
             state.prompt.error = None;
             state.prompt.sending = true;
-            actions.push(Action::Run(params));
+            actions.push(action);
         }
     }
 }
@@ -245,9 +274,9 @@ fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) 
                 actions.push(Action::SetConfig("confirm_dangerous".into(), "false".into()));
             }
             state.prompt.confirming = false;
-            if let Ok(params) = state.prompt_request() {
+            if let Ok(action) = request(state) {
                 state.prompt.sending = true;
-                actions.push(Action::Run(params));
+                actions.push(action);
             }
         }
         Some(false) => state.prompt.confirming = false,

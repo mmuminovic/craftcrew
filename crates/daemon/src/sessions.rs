@@ -1,0 +1,262 @@
+//! `sessions.*`: conversations in one folder. Every message is an agent task working in the
+//! session's folder (`~/CraftCrew/sessions/<id>/`), so every file of the session is in one place,
+//! whichever app made it and whichever message asked for it.
+//!
+//! - A message resumes the agent's own session of the last message sent to the same agent (its
+//!   history and context come with it, and Claude Code finds it because the folder is the same).
+//!   A message to the other agent, or one after a message that never got a session, starts a new
+//!   agent session and is told in its instructions what was asked and answered before
+//!   ([`craftcrew_core::runner::session_context`]).
+//! - Sessions are independent: each has its own folder and its own agent sessions.
+//! - One message at a time: while one runs (or waits for its plan's limit), the next is refused.
+//! - A message names the apps it may use (none: every installed app); the agent starts only those
+//!   it needs, when it first uses them.
+//! - Deleting a session takes it off the list; its tasks and files stay.
+
+use std::path::PathBuf;
+
+use craftcrew_core::config::load_config;
+use craftcrew_core::paths::Dir;
+use craftcrew_core::permissions::resolve_permission;
+use craftcrew_core::repo::{
+    NewTask, Session, Task, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals, rename_session,
+    session_tasks, set_task_crew_session, set_task_folders, set_task_options, set_task_session, touch_session,
+};
+use craftcrew_core::runner::TaskSpec;
+use craftcrew_proto::ipc::{Push, SessionInfo, SessionMessage, SessionSent, SessionSummary};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
+use serde::Deserialize;
+
+use crate::Daemon;
+
+/// The longest title made from a first message.
+const TITLE_MAX: usize = 60;
+
+/// `sessions.send` params.
+#[derive(Debug, Deserialize)]
+pub struct SendParams {
+    /// The session; none: a new one, named after the prompt.
+    pub id: Option<String>,
+    pub prompt: String,
+    /// The apps the agent may use; empty: every installed app.
+    #[serde(default)]
+    pub apps: Vec<CraftApp>,
+    pub agent: Option<AgentKind>,
+    pub permission: Option<PermissionMode>,
+    pub model: Option<String>,
+    pub max_turns: Option<u32>,
+    #[serde(default)]
+    pub folders: Vec<PathBuf>,
+}
+
+fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
+    let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+    Ok(summary_of(s, &tasks))
+}
+
+fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
+    let last = tasks.last();
+    SessionSummary {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        workdir: s.workdir.display().to_string(),
+        created_at: s.created_at,
+        updated_at: s.updated_at,
+        message_count: u32::try_from(tasks.len()).unwrap_or(u32::MAX),
+        state: last.map(|t| t.state),
+        agent: last.and_then(|t| t.agent),
+    }
+}
+
+fn session(d: &Daemon, id: &str) -> Result<Session, String> {
+    d.db.with(|c| get_session(c, id.trim())).map_err(|e| e.to_string())?.ok_or_else(|| format!("no session \"{id}\""))
+}
+
+/// Push the session's summary (after it or one of its messages changed).
+pub(crate) fn push(d: &Daemon, id: &str) {
+    if let Ok(s) = session(d, id)
+        && let Ok(summary) = summary(d, &s)
+    {
+        d.server.push(&Push::Session(summary));
+    }
+}
+
+/// A title from a prompt: its first line, cut.
+fn title_of(prompt: &str) -> String {
+    let line = prompt.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("New session");
+    if line.chars().count() > TITLE_MAX { format!("{}…", line.chars().take(TITLE_MAX).collect::<String>()) } else { line.to_owned() }
+}
+
+/// `sessions.create`: a new, empty session with its own folder.
+pub fn create(d: &Daemon, title: Option<&str>) -> Result<SessionSummary, String> {
+    let title = title.map(str::trim).filter(|t| !t.is_empty()).unwrap_or("New session");
+    let root = d.paths.ensure(Dir::Sessions).map_err(|e| e.to_string())?;
+    let s = d.db.with(|c| insert_session(c, title, &root)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
+    log::info!("session {} created: {}", s.id, s.title);
+    let summary = summary_of(&s, &[]);
+    d.server.push(&Push::Session(summary.clone()));
+    Ok(summary)
+}
+
+/// `sessions.list`: the one used last first.
+pub fn list(d: &Daemon) -> Result<Vec<SessionSummary>, String> {
+    let sessions = d.db.with(list_sessions).map_err(|e| e.to_string())?;
+    sessions.iter().map(|s| summary(d, s)).collect()
+}
+
+/// `sessions.get`: the session with every message, its events and the approvals still waiting.
+pub fn get(d: &Daemon, id: &str) -> Result<SessionInfo, String> {
+    let s = session(d, id)?;
+    let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+    let pending = d.db.with(pending_approvals).map_err(|e| e.to_string())?;
+    let mut messages = Vec::new();
+    for t in &tasks {
+        let events = d.db.with(|c| craftcrew_core::repo::list_events(c, &t.id, 0, None)).map_err(|e| e.to_string())?;
+        messages.push(SessionMessage {
+            task: crate::runner::info(d, t),
+            // An event this version cannot read (written by a newer one) is left out.
+            events: events.into_iter().filter_map(|e| serde_json::from_value(e.payload).ok()).collect(),
+            approvals: pending.iter().filter(|a| a.task_id == t.id).cloned().map(crate::approvals::info).collect(),
+        });
+    }
+    Ok(SessionInfo { summary: summary_of(&s, &tasks), messages })
+}
+
+/// `sessions.rename`.
+pub fn rename(d: &Daemon, id: &str, title: &str) -> Result<SessionSummary, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("the title is empty".into());
+    }
+    let s = session(d, id)?;
+    d.db.with(|c| rename_session(c, &s.id, title)).map_err(|e| e.to_string())?;
+    let summary = summary(d, &session(d, &s.id)?)?;
+    d.server.push(&Push::Session(summary.clone()));
+    Ok(summary)
+}
+
+/// `sessions.delete`: off the list; its tasks and its folder stay. Not while a message runs.
+pub fn delete(d: &Daemon, id: &str) -> Result<SessionSummary, String> {
+    let s = session(d, id)?;
+    let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+    if let Some(busy) = tasks.iter().find(|t| busy(t.state)) {
+        return Err(format!("session \"{}\" is still working on a message (task {}); wait for it or cancel it first", s.title, busy.id));
+    }
+    let summary = summary_of(&s, &tasks);
+    d.db.with(|c| delete_session(c, &s.id)).map_err(|e| e.to_string())?;
+    log::info!("session {} deleted (its {} tasks and {} stay)", s.id, tasks.len(), s.workdir.display());
+    d.server.push(&Push::SessionDeleted { id: s.id.clone() });
+    Ok(summary)
+}
+
+/// A message that has not finished: running, waiting, or limited (it goes on by itself).
+fn busy(state: TaskState) -> bool {
+    !state.is_terminal() || state == TaskState::Limited
+}
+
+/// `sessions.send`: the next message, as an agent task in the session's folder.
+pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
+    if p.prompt.trim().is_empty() {
+        return Err("the prompt is empty".into());
+    }
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let s = match p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+        Some(id) => session(d, id)?,
+        None => {
+            let made = create(d, Some(&title_of(&p.prompt)))?;
+            session(d, &made.id)?
+        }
+    };
+    let earlier = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+    if let Some(running) = earlier.iter().find(|t| busy(t.state)) {
+        return Err(format!(
+            "the session is still working on the previous message (task {}, {}); wait for it or cancel it",
+            running.id,
+            running.state.label()
+        ));
+    }
+    let agent = p.agent.unwrap_or(config.default_agent);
+    let apps = if p.apps.is_empty() { installed(d)? } else { p.apps.clone() };
+    if apps.is_empty() {
+        return Err("no ArtCraft app is installed (`craftcrew install <app>`)".into());
+    }
+    // The material is checked as for any task.
+    let spec = TaskSpec {
+        mode: RunMode::Single,
+        apps: apps.clone(),
+        agent,
+        prompt: p.prompt.clone(),
+        permission: p.permission,
+        max_turns: p.max_turns,
+        model: p.model.clone(),
+        batch_id: None,
+        parent: None,
+        step_permission: None,
+        both: false,
+        headless: false,
+        input: None,
+        folders: p.folders.clone(),
+    };
+    let folders = crate::runner::material(d, &spec)?;
+    // The last message to this agent that has an agent session: resumed.
+    let previous = earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some());
+    let resume = previous.and_then(|t| t.session_id.clone());
+    let (permission, source) = resolve_permission(p.permission, None, &apps, &config);
+    std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
+    let task =
+        d.db.transaction(|tx| {
+            let new = NewTask {
+                batch_id: None,
+                kind: TaskKind::Agent,
+                mode: Some(RunMode::Single),
+                apps: apps.clone(),
+                agent: Some(agent),
+                permission,
+                permission_source: Some(source.as_str().to_owned()),
+                prompt: p.prompt.trim().to_owned(),
+                workdir: Some(s.workdir.clone()),
+                parent_task_id: earlier.last().map(|t| t.id.clone()),
+            };
+            let task = insert_task(tx, &new)?;
+            set_task_crew_session(tx, &task.id, &s.id)?;
+            if let Some(session_id) = &resume {
+                set_task_session(tx, &task.id, session_id)?;
+            }
+            // A message keeps the model and turns of the one before unless it names its own.
+            let model = p.model.clone().or_else(|| previous.and_then(|t| t.model.clone()));
+            set_task_options(tx, &task.id, model.as_deref(), p.max_turns)?;
+            if !folders.is_empty() {
+                set_task_folders(tx, &task.id, &folders)?;
+            }
+            touch_session(tx, &s.id)?;
+            get_task(tx, &task.id)?.ok_or_else(|| craftcrew_core::db::DbError::TaskNotFound(task.id.clone()))
+        })
+        .map_err(|e| e.to_string())?;
+    match &resume {
+        Some(session_id) => log::info!("session {}: message {} → task {} (resumes {agent} session {session_id})", s.id, earlier.len() + 1, task.id),
+        None => log::info!("session {}: message {} → task {} (a new {agent} session)", s.id, earlier.len() + 1, task.id),
+    }
+    let task_summary = crate::runner::summary(&task);
+    d.server.push(&Push::Task(task_summary.clone()));
+    let session = summary(d, &session(d, &s.id)?)?;
+    d.server.push(&Push::Session(session.clone()));
+    d.runner.wake();
+    Ok(SessionSent { session, task: task_summary })
+}
+
+/// What the instructions of a session's message add: the one folder and, without the agent's own
+/// session to resume, the earlier messages.
+pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
+    let id = task.crew_session.as_deref()?;
+    let s = session(d, id).ok()?;
+    let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
+    let earlier: Vec<Task> = tasks.into_iter().take_while(|t| t.id != task.id).collect();
+    Some(craftcrew_core::runner::session_context(&s.workdir, &earlier, task.session_id.is_some()))
+}
+
+/// The installed apps, in the usual order.
+fn installed(d: &Daemon) -> Result<Vec<CraftApp>, String> {
+    let scan = crate::methods::manage_config(d)?.scan;
+    Ok(CraftApp::ALL.iter().copied().filter(|a| craftcrew_craft::status_of(&scan, *a).installed).collect())
+}

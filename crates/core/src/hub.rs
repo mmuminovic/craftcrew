@@ -123,6 +123,9 @@ pub struct HubTask {
     pub workdir: PathBuf,
     /// `~/CraftCrew`.
     pub workspace: PathBuf,
+    /// Where files moved between apps go: `~/CraftCrew/exchange`, or a session's own folder
+    /// (`craftcrew_core::runner::exchange_dir`).
+    pub exchange: PathBuf,
 }
 
 pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
@@ -286,7 +289,7 @@ impl Hub {
                     "task_id": self.task.id,
                     "task_folder": self.task.workdir,
                     "screenshots": self.task.workdir.join("screenshots"),
-                    "exchange": self.task.workspace.join("exchange"),
+                    "exchange": self.task.exchange,
                     "workspace": self.task.workspace,
                     "modes": modes,
                 })))
@@ -752,7 +755,13 @@ mod tests {
 
     #[test]
     fn calls_are_checked() {
-        let hub = Hub::new(HubTask { id: "t".into(), apps: vec![CraftApp::VectorCraft], workdir: "/w/tasks/t".into(), workspace: "/w".into() });
+        let hub = Hub::new(HubTask {
+            id: "t".into(),
+            apps: vec![CraftApp::VectorCraft],
+            workdir: "/w/tasks/t".into(),
+            workspace: "/w".into(),
+            exchange: "/w/exchange".into(),
+        });
         assert!(
             hub.parse("app_execute", &json!({"app": "photocraft", "command": "x"}))
                 .unwrap_err()

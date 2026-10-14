@@ -71,6 +71,7 @@ mod mcp_control;
 mod permission_args;
 mod recipe_cmd;
 mod run;
+mod session_cmd;
 mod tasks_cmd;
 mod transfer_cmd;
 
@@ -621,6 +622,25 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// Sessions: conversations whose messages share one folder and the agent's session
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew session <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    Session {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: SessionCommand,
+    },
     /// Settings (~/.craftcrew/config.toml)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -641,6 +661,61 @@ enum Command {
         action: ConfigCommand,
     },
 }
+
+#[derive(Debug, Subcommand)]
+enum SessionCommand {
+    /// The sessions, the one used last first
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session list [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    List {
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B>] [--agent claude|codex] [--folder <DIR>]... [PERMISSION MODE] [--detach] [-f <FILE>]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = SESSION_HELP
+    )]
+    Send {
+        /// The session (`craftcrew session list`); without it a new one is made
+        #[arg(long, value_name = "SESSION")]
+        id: Option<String>,
+        /// The message (or -f FILE, or through stdin)
+        #[arg(value_name = "PROMPT", help_heading = "Arguments")]
+        prompt: Option<String>,
+        /// Message from a file
+        #[arg(short = 'f', long = "file", value_name = "FILE")]
+        file: Option<std::path::PathBuf>,
+        /// The apps the agent may use, separated by commas (default: every installed app; it starts only the ones it needs)
+        #[arg(long, value_name = "A,B", value_delimiter = ',')]
+        apps: Vec<String>,
+        /// claude or codex (default: default_agent)
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
+        /// A folder with the material to work from (repeatable)
+        #[arg(long = "folder", value_name = "DIR")]
+        folders: Vec<std::path::PathBuf>,
+        #[command(flatten)]
+        permission: permission_args::PermissionArgs,
+        /// Just send and print the IDs
+        #[arg(long)]
+        detach: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sessions/<SESSION>/ and continues the agent's session of the\n\
+                            message before (Claude --resume, Codex exec resume), so it remembers what was said and done. A message to the\n\
+                            other agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
+                            Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"";
 
 #[derive(Debug, Subcommand)]
 enum AppsCommand {
@@ -999,6 +1074,7 @@ fn main() -> ExitCode {
         Some(Command::Mcp { task: None, .. }) => daemon().and_then(|c| mcp_control::serve(c.with_timeout(APP_REQUEST_TIMEOUT))),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
+        Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `craftcrew` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("cannot print the help: {e}")),
@@ -1686,6 +1762,27 @@ fn cmd_run(
     let prompt = run::read_prompt(prompt, file.as_deref())?;
     let req = run::RunRequest { prompt, apps, all, mode, agent, both, input, folders, permission: permission.explicit(), max_turns, model, detach };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
+}
+
+fn cmd_session(action: SessionCommand) -> Result<(), String> {
+    match action {
+        SessionCommand::List { json, .. } => session_cmd::list(&daemon()?, json),
+        SessionCommand::Send { id, prompt, file, apps, agent, folders, permission, detach, .. } => {
+            let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
+                Some(run::AgentChoice::One(a)) => Some(a),
+                Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude or --agent codex".into()),
+                None => None,
+            };
+            let folders = folders
+                .iter()
+                .map(|f| std::fs::canonicalize(f).map_err(|e| format!("--folder {}: {e}", f.display())))
+                .collect::<Result<Vec<_>, _>>()?;
+            let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
+            let prompt = run::read_prompt(prompt, file.as_deref())?;
+            let params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "permission": permission.explicit(), "folders": folders});
+            session_cmd::send(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &params, detach)
+        }
+    }
 }
 
 const TRANSFER_HELP: &str = "The file goes to ~/CraftCrew/exchange as <document>-<time>.<format> and never overwrites another.\n\
