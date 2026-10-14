@@ -90,7 +90,7 @@ control channel) and available updates, and tells you what to fix.
 
 Start it with `cargo run -p craftcrew-app` (or the built `craftcrew-app`). The window has a top
 bar, a menu on the left and the current screen. It opens on the **Sessions** screen, the only
-place you write to an agent: the **prompt bar** sits under the open session's conversation.
+place you write to an agent: the **prompt bar** runs across the bottom of the window there.
 
 ### Top bar
 

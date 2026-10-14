@@ -71,6 +71,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         .exact_size(STATUS_HEIGHT)
         .frame(Frame::NONE.fill(TOKENS.panel).inner_margin(Margin::symmetric(12, 4)))
         .show(ui, |ui| status_line(ui, state));
+    // The whole width, but only on the Sessions screen: its prompt is the open session's next
+    // message. Drawn before the screen, so the open session is in the state when "Send" checks it.
+    if state.screen == Screen::Sessions && state.connection.shows_content() {
+        egui::Panel::bottom("craftcrew-prompt-bar")
+            .resizable(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| crate::prompt_bar::show(ui, state, &mut actions));
+    }
     egui::Panel::left("craftcrew-menu")
         .exact_size(MENU_WIDTH)
         .resizable(false)

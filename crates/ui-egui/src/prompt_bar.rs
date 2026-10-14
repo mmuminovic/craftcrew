@@ -1,5 +1,5 @@
 //! `PromptBar`: the next message of the session open on the Sessions screen (or the first one of
-//! a new session), under its conversation; the other screens have none. Apps (installed ones as
+//! a new session), across the bottom of the window; the other screens have none. Apps (installed ones as
 //! chips; the others "install"), the agent, the permission mode (`PermissionSelect`), and "Send"
 //! (⌘ Enter) → `sessions.send`. A session is one agent who uses the apps it needs, so there is no
 //! "Agent per app" or "Both" here (`craftcrew run` and the recipes have them).

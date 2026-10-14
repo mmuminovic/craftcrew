@@ -241,7 +241,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
-  The window's only prompt bar is there, under the open session's conversation: it sends
+  The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes.
 

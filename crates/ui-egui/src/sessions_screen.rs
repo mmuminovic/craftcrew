@@ -2,8 +2,8 @@
 //! first) and "New session"; in the middle the open one as a chat: each message, what the agent did
 //! (collapsed), its screenshots, its answer, "Retry" under a message that failed, and at the bottom
 //! the approvals it waits for; on the right the files of the session's one folder. The prompt bar
-//! under the conversation sends the next message to the open session, or starts a new one
-//! (`sessions.send`); it is the only prompt in the window.
+//! at the bottom of the window (shown on this screen only) sends the next message to the open
+//! session, or starts a new one (`sessions.send`).
 //!
 //! A message continues the agent's own session of the message before, in the same folder, so it
 //! knows what was said and done; another session knows nothing of it.
@@ -269,7 +269,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
         .show(ui, |ui| list(ui, state));
     let open = state.sessions.open.clone();
-    let view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
+    let mut view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
     if let Some(v) = view.as_ref() {
         egui::Panel::right("craftcrew-session-files")
             .default_size(FILES_WIDTH)
@@ -278,15 +278,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             .frame(Frame::NONE.inner_margin(Margin { left: 12, right: 0, top: 0, bottom: 0 }))
             .show(ui, |ui| files(ui, v, state, actions));
     }
-    // Under the conversation only: between the list and the files. The view goes back first: the
-    // bar checks whether the open session still works on its last message.
-    put_back(state, view);
-    egui::Panel::bottom("craftcrew-prompt-bar")
-        .resizable(false)
-        .frame(Frame::NONE.inner_margin(Margin { left: 16, right: 4, top: 8, bottom: 0 }))
-        .show(ui, |ui| crate::prompt_bar::show(ui, state, actions));
-    let open = state.sessions.open.clone();
-    let mut view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
     egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 16, right: 4, top: 0, bottom: 0 })).show(ui, |ui| {
         match view.as_mut() {
             Some(v) => conversation(ui, state, v, thumbs, markdown, actions),
@@ -296,21 +287,15 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             None => new_session(ui, state),
         }
     });
-    put_back(state, view);
-    crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
-    confirm_delete(ui.ctx(), state, actions);
-    confirm_retry(ui.ctx(), state, actions);
-}
-
-/// The view taken out to be drawn, back in the state, unless another session was opened (or
-/// loaded) meanwhile.
-fn put_back(state: &mut UiState, view: Option<SessionView>) {
     if let Some(v) = view
         && state.sessions.open.as_deref() == Some(v.id())
         && state.sessions.view.is_none()
     {
         state.sessions.view = Some(v);
     }
+    crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
+    confirm_delete(ui.ctx(), state, actions);
+    confirm_retry(ui.ctx(), state, actions);
 }
 
 fn list(ui: &mut egui::Ui, state: &mut UiState) {
