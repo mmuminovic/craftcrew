@@ -549,7 +549,9 @@ fn message(
             });
         }
         if let Some(text) = &m.task.final_text {
-            CommonMarkViewer::new().show(ui, markdown, text);
+            // The viewer names its tables after the `ui`'s id and their place in the text: each
+            // answer gets an id of its own, or two answers' tables would share one.
+            ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, text));
         } else if busy(task.state) {
             let doing = match task.state {
                 TaskState::Queued => "Waiting to start…",

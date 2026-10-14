@@ -307,3 +307,36 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     assert!(folders.top() > 860.0 / 2.0 && send.bottom() < 860.0 - 20.0, "{folders:?} {send:?}");
     handle.stop();
 }
+
+/// Every text egui painted in the last frame.
+fn painted(h: &Harness<'static, CraftCrewApp>) -> String {
+    h.output()
+        .shapes
+        .iter()
+        .filter_map(|c| if let egui::Shape::Text(t) = &c.shape { Some(t.galley.text().to_owned()) } else { None })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn two_answers_with_tables_do_not_share_an_id() {
+    use craftcrew_proto::ipc::{HelloReply, SessionInfo};
+    use craftcrew_ui_egui::sessions_screen::SessionView;
+    use craftcrew_ui_egui::state::LinkEvent;
+
+    let table = |first: &str| format!("Scene by scene\n\n| Time | Scene |\n|---|---|\n| {first} | Text only |\n| 2–8 s | The guide |\n");
+    let mut info = summary("s1", "Main ad", 2, "done");
+    info["messages"] =
+        json!([message("t1", "Plan the ad", "done", Some(&table("0–2 s"))), message("t2", "And the short one", "done", Some(&table("0–1 s")))]);
+    let info: SessionInfo = serde_json::from_value(info).unwrap();
+    let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+    state.sessions.list = Some(vec![info.summary.clone()]);
+    state.sessions.open = Some("s1".into());
+    state.sessions.view = Some(SessionView::new(info));
+    let mut h = harness(CraftCrewApp::new(state));
+    h.run_steps(4);
+    assert!(h.query_by_label("0–2 s").is_some() && h.query_by_label("0–1 s").is_some(), "both tables are shown");
+    let text = painted(&h);
+    assert!(!text.contains("Second use of"), "an id clash: {text}");
+}
