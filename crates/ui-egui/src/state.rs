@@ -218,6 +218,8 @@ pub enum LinkEvent {
     SessionLoaded(Result<craftcrew_proto::ipc::SessionInfo, String>),
     /// The answer to the prompt bar's `sessions.send`.
     SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
+    /// The answer to "Retry"'s `sessions.send`.
+    SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
     SessionChanged(Result<(), String>),
 }
@@ -861,6 +863,14 @@ impl UiState {
                     }
                     Err(e) => self.prompt.error = Some(e),
                 }
+            }
+            LinkEvent::SessionRetried(result) => {
+                if let Ok(sent) = &result
+                    && !self.tasks.iter().any(|t| t.id == sent.task.id)
+                {
+                    self.tasks.insert(0, sent.task.clone());
+                }
+                self.sessions.retried(result);
             }
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);

@@ -35,6 +35,9 @@ pub fn both_unavailable(state: &UiState) -> Option<String> {
 pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude gets --dangerously-skip-permissions, Codex \
 --dangerously-bypass-approvals-and-sandbox. The agent does everything without asking, and the task is written to the Audit log.";
 
+/// The prompt field grows with the text up to this height (about eight lines), then scrolls.
+pub const PROMPT_MAX_HEIGHT: f32 = 160.0;
+
 /// ⌘ Enter (Ctrl+Enter elsewhere).
 pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 
@@ -61,13 +64,19 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(10, 8)).show(
             ui,
             |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut state.prompt.text)
-                        .id_salt("craftcrew-prompt")
-                        .hint_text(hint)
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY)
-                        .frame(egui::Frame::NONE),
+                // A long prompt scrolls instead of pushing the window's content away.
+                egui::ScrollArea::vertical().id_salt("craftcrew-prompt-scroll").max_height(PROMPT_MAX_HEIGHT).auto_shrink([false, true]).show(
+                    ui,
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut state.prompt.text)
+                                .id_salt("craftcrew-prompt")
+                                .hint_text(hint)
+                                .desired_rows(2)
+                                .desired_width(f32::INFINITY)
+                                .frame(egui::Frame::NONE),
+                        );
+                    },
                 );
             },
         );

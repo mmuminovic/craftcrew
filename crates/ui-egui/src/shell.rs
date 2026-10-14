@@ -54,6 +54,8 @@ pub enum Action {
     PickFolders,
     /// Send the prompt to a session: `sessions.send` with these params.
     SendSession(serde_json::Value),
+    /// "Retry" under a failed message: `sessions.send` with its params; the prompt bar is left as is.
+    RetrySession(serde_json::Value),
     /// `sessions.rename {id, title}`.
     RenameSession(String, String),
     /// `sessions.delete {id}` (after the user agreed).

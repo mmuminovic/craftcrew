@@ -102,7 +102,8 @@ bar, a menu on the left, the current screen, and the **prompt bar** at the botto
 
 ### Prompt bar (always at the bottom)
 
-1. **Text** — what should be done, in plain words.
+1. **Text** — what should be done, in plain words. The field grows with the text up to about
+   eight lines; a longer prompt scrolls inside it.
 2. **Add folder…** — folders with the *material* to work from (photos, logos, texts). You can pick
    several at once, or drop folders from Finder onto the window. See section 6.4.
 3. **App chips** — the installed apps the task may use (click to toggle). Apps that are not
@@ -127,7 +128,7 @@ sends the next message of the open session instead (section 6.7): there is no "A
 
 | Screen | What it is for |
 |---|---|
-| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, approvals it waits for, and the files of the session's folder. **Rename**, **Open folder**, **Delete** (the files stay). |
+| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat, and the files of the session's folder are listed on the right. **Rename**, **Open folder**, **Delete** (the files stay). |
 | **Apps** | All six apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
@@ -230,6 +231,14 @@ it goes on from there.
   knows nothing of the others.
 - One message at a time: while the agent works on one, the bar says so until it is done (or you
   cancel it).
+- **Approvals at the bottom.** When the agent wants to do something risky, the approval card
+  (**Approve**, **Deny**, **Always for this task**) appears at the bottom of the chat, just above
+  the prompt bar, so you see it however long the conversation is.
+- **Retry.** A message that failed (or was cancelled) has **↻ Retry** under it: it sends the same
+  message again, with the same apps, agent, permission and material, as the next message of the
+  session. What you are typing in the bar stays.
+- **Files on the right.** Everything in the session's folder is listed on the right of the chat
+  (Show, Transfer to…); the panel can be made wider.
 - **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.

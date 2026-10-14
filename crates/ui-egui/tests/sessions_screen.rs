@@ -17,7 +17,7 @@ use craftcrew_ui_egui::prompt_bar::SEND_KEYS;
 use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
@@ -62,6 +62,16 @@ fn message(id: &str, prompt: &str, state: &str, answer: Option<&str>) -> Value {
     })
 }
 
+/// Both apps installed, neither running.
+fn apps() -> Value {
+    json!([
+        {"app": "vectorcraft", "state": "not_running", "installed": true, "path": "/Applications/VectorCraft.app",
+            "version": "0.9.0", "running": false, "pid": null, "control_port": null, "channel": "no_answer"},
+        {"app": "photocraft", "state": "not_running", "installed": true, "path": "/Applications/PhotoCraft.app",
+            "version": "0.7.0", "running": false, "pid": null, "control_port": null, "channel": "no_answer"}
+    ])
+}
+
 #[derive(Clone, Default)]
 struct FakeDaemon {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
@@ -81,12 +91,7 @@ impl Handler for FakeDaemon {
         match method {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
             "tasks.list" | "approvals.list" | "tasks.events" => Ok(json!([])),
-            "apps.list" => Ok(json!([
-                {"app": "vectorcraft", "state": "not_running", "installed": true, "path": "/Applications/VectorCraft.app",
-                    "version": "0.9.0", "running": false, "pid": null, "control_port": null, "channel": "no_answer"},
-                {"app": "photocraft", "state": "not_running", "installed": true, "path": "/Applications/PhotoCraft.app",
-                    "version": "0.7.0", "running": false, "pid": null, "control_port": null, "channel": "no_answer"}
-            ])),
+            "apps.list" => Ok(apps()),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
             "sessions.list" => Ok(json!([summary("s1", "Fox poster", 1, "done"), summary("s2", "Holiday photos", 3, "done")])),
             "sessions.get" => {
@@ -187,5 +192,118 @@ fn a_session_is_a_conversation() {
     h.get_by_role_and_label(Role::Button, "Delete session").click();
     until(&mut h, "deleted", |_| !daemon.calls("sessions.delete").is_empty());
     assert_eq!(daemon.calls("sessions.delete")[0], json!({"id": "s1"}));
+    handle.stop();
+}
+
+/// A daemon whose session `s1` (in `folder`) has a failed message, and after "Retry" a message
+/// waiting for an approval.
+#[derive(Clone)]
+struct FailingDaemon {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+    folder: String,
+    retried: Arc<Mutex<bool>>,
+}
+
+impl Handler for FailingDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        self.calls.lock().unwrap().push((method.to_owned(), params.clone()));
+        let summary = |count: u32, state: &str| {
+            json!({"id": "s1", "title": "Fox poster", "workdir": self.folder, "created_at": 0, "updated_at": 1_000,
+                "message_count": count, "state": state, "agent": "claude"})
+        };
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" | "approvals.list" | "tasks.events" => Ok(json!([])),
+            "apps.list" => Ok(apps()),
+            "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "sessions.list" => Ok(json!([summary(1, "failed")])),
+            "sessions.get" => {
+                let mut failed = message("t1", "Draw a fox logo", "failed", None);
+                failed["task"]["error"] = json!("claude exited with status 1");
+                failed["task"]["workdir"] = json!(self.folder);
+                failed["task"]["model"] = json!("opus");
+                let mut messages = vec![failed];
+                if *self.retried.lock().unwrap() {
+                    let mut waiting = message("t2", "Draw a fox logo", "waiting_approval", None);
+                    waiting["approvals"] = json!([{"id": 7, "task_id": "t2", "app": "vectorcraft", "action": "document.close",
+                        "params": {}, "reason": "Closes the open document.", "created_at": 0, "decision": null, "decided_at": null}]);
+                    messages.push(waiting);
+                }
+                let count = u32::try_from(messages.len()).unwrap();
+                let mut info = summary(count, if count == 2 { "waiting_approval" } else { "failed" });
+                info["messages"] = json!(messages);
+                Ok(info)
+            }
+            "sessions.send" => {
+                *self.retried.lock().unwrap() = true;
+                Ok(json!({"session": summary(2, "queued"),
+                    "task": {"id": "t2", "kind": "agent", "state": "queued", "apps": ["vectorcraft", "photocraft"], "agent": "claude",
+                        "permission": "standard", "title": "Draw a fox logo", "created_at": 0, "started_at": null, "finished_at": null, "session": "s1"}}))
+            }
+            "approvals.decide" => Ok(json!(null)),
+            _ => Err(format!("unknown method {method}")),
+        }
+    }
+}
+
+#[test]
+fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("s1");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("logo.svg"), "<svg/>").unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FailingDaemon { calls: Arc::default(), folder: folder.display().to_string(), retried: Arc::default() };
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let calls = |method: &str| -> Vec<Value> { daemon.calls.lock().unwrap().iter().filter(|(m, _)| m == method).map(|(_, p)| p.clone()).collect() };
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "the list", |a| a.state.sessions.list.as_ref().is_some_and(|l| l.len() == 1) && a.state.prompt.seeded);
+    h.get_by_label("Fox poster").click();
+    until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
+
+    // The session's files, on the right of the chat.
+    let file = h.get_by_label("logo.svg").rect();
+    let prompt = h.get_by_label("Draw a fox logo").rect();
+    assert!(file.left() > prompt.right(), "{file:?} is not right of {prompt:?}");
+    h.get_by_label("FILES OF THIS SESSION (1)");
+
+    // A failed message says why and can be sent again, as it was; what is being typed stays.
+    h.get_by_label("Error: claude exited with status 1");
+    h.state_mut().state.prompt.text = "A draft".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "↻ Retry").click();
+    until(&mut h, "retried", |_| !calls("sessions.send").is_empty());
+    let sent = calls("sessions.send").remove(0);
+    assert_eq!(
+        (&sent["id"], &sent["prompt"], &sent["agent"], &sent["permission"], &sent["model"]),
+        (&json!("s1"), &json!("Draw a fox logo"), &json!("claude"), &json!("standard"), &json!("opus"))
+    );
+    assert_eq!(sent["apps"], json!(["vectorcraft", "photocraft"]));
+    until(&mut h, "the new message", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.messages.len() == 2));
+    assert_eq!(h.state().state.prompt.text, "A draft");
+
+    // The approval it waits for, at the bottom of the chat, under the messages.
+    let waits = h.get_by_label("The agent waits for your approval").rect();
+    let last = h.get_by_label("Waiting for your approval (at the bottom of the chat)…").rect();
+    assert!(waits.top() > last.bottom(), "{waits:?} is not below {last:?}");
+    h.get_by_label("VectorCraft wants: document.close");
+    // While it waits, nothing is sent again.
+    assert!(h.query_all_by_label("↻ Retry").all(|b| b.accesskit_node().is_disabled()));
+    h.get_by_role_and_label(Role::Button, "Approve").click();
+    until(&mut h, "approved", |_| !calls("approvals.decide").is_empty());
+    assert_eq!(calls("approvals.decide")[0], json!({"id": 7, "decision": "approved"}));
+
+    // A long prompt scrolls in its field: the rest of the bar stays in the window.
+    h.state_mut().state.prompt.text = "line\n".repeat(200);
+    h.run_steps(3);
+    let folders = h.get_by_role_and_label(Role::Button, "Add folder…").rect();
+    let send = h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).rect();
+    assert!(folders.top() > 860.0 / 2.0 && send.bottom() < 860.0 - 20.0, "{folders:?} {send:?}");
     handle.stop();
 }

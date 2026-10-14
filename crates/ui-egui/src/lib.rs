@@ -376,6 +376,12 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::SessionSent(Err(self.offline()))),
                 },
+                Action::RetrySession(params) => match &self.link {
+                    Some(link) => link.call("sessions.send", params, |r| {
+                        Some(LinkEvent::SessionRetried(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                    }),
+                    None => self.state.apply(LinkEvent::SessionRetried(Err(self.offline()))),
+                },
                 Action::RenameSession(id, title) => match &self.link {
                     Some(link) => link.call("sessions.rename", json!({"id": id, "title": title}), |r| Some(LinkEvent::SessionChanged(r.map(drop)))),
                     None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),

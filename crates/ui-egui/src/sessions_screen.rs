@@ -1,8 +1,8 @@
 //! The Sessions screen: conversations with an agent. On the left the sessions (the one used last
-//! first) and "New session"; on the right the open one as a chat: each message, what the agent did
-//! (collapsed), its screenshots, its answer, the approvals it waits for, and the files of the
-//! session's one folder. The prompt bar below sends the next message to the open session, or
-//! starts a new one (`sessions.send`).
+//! first) and "New session"; in the middle the open one as a chat: each message, what the agent did
+//! (collapsed), its screenshots, its answer, "Retry" under a message that failed, and at the bottom
+//! the approvals it waits for; on the right the files of the session's one folder. The prompt bar
+//! below sends the next message to the open session, or starts a new one (`sessions.send`).
 //!
 //! A message continues the agent's own session of the message before, in the same folder, so it
 //! knows what was said and done; another session knows nothing of it.
@@ -13,6 +13,7 @@ use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, SessionInfo, SessionMe
 use craftcrew_proto::{AgentEvent, CraftApp, TaskState};
 use egui::{Align, Align2, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use serde_json::{Value, json};
 
 use crate::shell::Action;
 use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
@@ -22,6 +23,9 @@ use crate::theme::{RADIUS, TOKENS};
 use crate::thumbs::Thumbnails;
 
 const LIST_WIDTH: f32 = 250.0;
+const FILES_WIDTH: f32 = 300.0;
+/// The pending approvals take at most this much of the chat's height; more scroll.
+const APPROVALS_MAX_HEIGHT: f32 = 320.0;
 
 /// What the Sessions screen shows and asks for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,6 +46,12 @@ pub struct SessionsState {
     pub confirm_delete: bool,
     /// How the last thing asked for a session ended: `(ok, text)`.
     pub message: Option<(bool, String)>,
+    /// A failed message is being sent again (`sessions.send`).
+    pub retrying: bool,
+    /// The retry of a dangerous message waits for "Run without asking anything?".
+    pub confirm_retry: Option<Value>,
+    /// "Don't ask again" in that question.
+    pub retry_dont_ask: bool,
 }
 
 /// The open session: its messages and the files in its folder.
@@ -78,6 +88,36 @@ impl SessionView {
     pub fn working(&self) -> bool {
         self.info.messages.last().is_some_and(|m| busy(m.task.summary.state))
     }
+
+    /// The approvals the session waits for, oldest first.
+    pub fn pending(&self) -> Vec<&ApprovalInfo> {
+        self.info.messages.iter().flat_map(|m| &m.approvals).collect()
+    }
+}
+
+/// A message that ended without doing its work: it can be sent again.
+pub fn failed(state: TaskState) -> bool {
+    matches!(state, TaskState::Failed | TaskState::Cancelled)
+}
+
+/// `sessions.send` for "Retry": the message again, as the next message of `session`, with what it
+/// was sent with (apps, agent, permission, model, turns, material).
+pub fn retry_request(session: &str, m: &SessionMessage) -> Value {
+    let task = &m.task.summary;
+    let mut params = json!({"id": session, "prompt": m.task.prompt, "apps": task.apps, "permission": task.permission});
+    if let Some(agent) = task.agent {
+        params["agent"] = json!(agent);
+    }
+    if let Some(model) = &m.task.model {
+        params["model"] = json!(model);
+    }
+    if let Some(turns) = m.task.max_turns {
+        params["max_turns"] = json!(turns);
+    }
+    if !m.task.folders.is_empty() {
+        params["folders"] = json!(m.task.folders);
+    }
+    params
 }
 
 /// Running, waiting, or limited (it goes on by itself): the next message must wait.
@@ -188,6 +228,15 @@ impl SessionsState {
         self.summary_changed(sent.session.clone());
         self.reload = true;
     }
+
+    /// The answer to "Retry".
+    pub fn retried(&mut self, result: Result<SessionSent, String>) {
+        self.retrying = false;
+        match result {
+            Ok(sent) => self.sent(&sent),
+            Err(e) => self.message = Some((false, format!("Retry: {e}"))),
+        }
+    }
 }
 
 /// The apps a message worked in, from what it reported.
@@ -218,22 +267,34 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         .resizable(false)
         .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
         .show(ui, |ui| list(ui, state));
-    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 16, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
-        match state.sessions.view.take() {
-            Some(mut view) if state.sessions.open.as_deref() == Some(view.id()) => {
-                conversation(ui, state, &mut view, thumbs, markdown, actions);
-                if state.sessions.open.as_deref() == Some(view.id()) && state.sessions.view.is_none() {
-                    state.sessions.view = Some(view);
-                }
-            }
-            _ if state.sessions.open.is_some() => {
+    let open = state.sessions.open.clone();
+    let mut view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
+    if let Some(v) = view.as_ref() {
+        egui::Panel::right("craftcrew-session-files")
+            .default_size(FILES_WIDTH)
+            .size_range(220.0..=520.0)
+            .resizable(true)
+            .frame(Frame::NONE.inner_margin(Margin { left: 12, right: 0, top: 0, bottom: 0 }))
+            .show(ui, |ui| files(ui, v, state, actions));
+    }
+    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 16, right: 4, top: 0, bottom: 0 })).show(ui, |ui| {
+        match view.as_mut() {
+            Some(v) => conversation(ui, state, v, thumbs, markdown, actions),
+            None if open.is_some() => {
                 ui.label(RichText::new("Loading session…").color(TOKENS.muted));
             }
-            _ => new_session(ui, state),
+            None => new_session(ui, state),
         }
     });
+    if let Some(v) = view
+        && state.sessions.open.as_deref() == Some(v.id())
+        && state.sessions.view.is_none()
+    {
+        state.sessions.view = Some(v);
+    }
     crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
     confirm_delete(ui.ctx(), state, actions);
+    confirm_retry(ui.ctx(), state, actions);
 }
 
 fn list(ui: &mut egui::Ui, state: &mut UiState) {
@@ -357,15 +418,44 @@ fn conversation(
         ui.label(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger }));
     }
     ui.add_space(6.0);
+    // What the agent waits for stays in sight at the bottom of the chat, however long it is.
+    let pending: Vec<ApprovalInfo> = view.pending().into_iter().cloned().collect();
+    if !pending.is_empty() {
+        egui::Panel::bottom(egui::Id::new(("session-approvals", summary.id.as_str())))
+            .resizable(false)
+            .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 0, top: 8, bottom: 6 }))
+            .show(ui, |ui| approvals(ui, &pending, actions));
+    }
+    let retry = !view.working() && !state.sessions.retrying && state.connection.shows_content();
     egui::ScrollArea::vertical().id_salt(("session", summary.id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         if view.info.messages.is_empty() {
             ui.label(RichText::new("No messages yet. Write the first one in the bar below.").color(t.muted));
         }
         for m in &view.info.messages {
-            message(ui, state, m, thumbs, markdown, actions);
+            message(ui, state, m, thumbs, markdown, retry, actions);
         }
-        files(ui, view, state, actions);
+    });
+}
+
+/// The approvals the session waits for, at the bottom of the chat: each with Approve, Deny and
+/// "Always for this task".
+fn approvals(ui: &mut egui::Ui, pending: &[ApprovalInfo], actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("⚠").color(t.warn));
+        let what = if pending.len() == 1 {
+            "The agent waits for your approval".to_owned()
+        } else {
+            format!("The agent waits for {} approvals", pending.len())
+        };
+        ui.label(RichText::new(what).strong().color(t.warn));
+    });
+    egui::ScrollArea::vertical().id_salt("session-approvals-scroll").max_height(APPROVALS_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for approval in pending {
+            approval_card(ui, approval, actions);
+        }
     });
 }
 
@@ -375,6 +465,7 @@ fn message(
     m: &SessionMessage,
     thumbs: &mut Thumbnails,
     markdown: &mut CommonMarkCache,
+    can_retry: bool,
     actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
@@ -427,9 +518,6 @@ fn message(
                 }
             });
         });
-        for approval in &m.approvals {
-            approval_card(ui, approval, actions);
-        }
         let lines: Vec<StreamLine> = m.events.iter().flat_map(stream_lines).collect();
         if !lines.is_empty() {
             let running = busy(task.state);
@@ -464,7 +552,7 @@ fn message(
         } else if busy(task.state) {
             let doing = match task.state {
                 TaskState::Queued => "Waiting to start…",
-                TaskState::WaitingApproval => "Waiting for your approval…",
+                TaskState::WaitingApproval => "Waiting for your approval (at the bottom of the chat)…",
                 TaskState::Limited => "The plan's limit was reached; it goes on by itself when the limit resets.",
                 _ => "Working…",
             };
@@ -479,7 +567,31 @@ fn message(
             && task.state != TaskState::Done
             && task.state != TaskState::Limited
         {
-            ui.label(RichText::new(format!("Error: {error}")).size(12.0).color(t.danger));
+            ui.add(egui::Label::new(RichText::new(format!("Error: {error}")).size(12.0).color(t.danger)).wrap());
+        }
+        if failed(task.state) {
+            let session = task.session.clone().unwrap_or_default();
+            let what = if task.state == TaskState::Cancelled { "Cancelled." } else { "This message failed." };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(what).size(12.0).color(t.muted));
+                let button = egui::Button::new(RichText::new("↻ Retry").strong()).corner_radius(CornerRadius::same(7));
+                let hint = if can_retry {
+                    "Sends this message again, with the same apps, agent and permission, as the next message of the session."
+                } else {
+                    "The agent is working on a message; wait for it or cancel it."
+                };
+                if ui.add_enabled(can_retry && !session.is_empty(), button).on_hover_text(hint).on_disabled_hover_text(hint).clicked() {
+                    let params = retry_request(&session, m);
+                    if task.permission.is_dangerous() && state.defaults.confirm_dangerous {
+                        state.sessions.confirm_retry = Some(params);
+                        state.sessions.retry_dont_ask = false;
+                    } else {
+                        state.sessions.retrying = true;
+                        state.sessions.message = None;
+                        actions.push(Action::RetrySession(params));
+                    }
+                }
+            });
         }
     });
 }
@@ -511,33 +623,42 @@ fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &
     }
 }
 
+/// The files of the session's folder, on the right: each with its size, "Show" and "Transfer to…".
 fn files(ui: &mut egui::Ui, view: &SessionView, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    if view.info.messages.is_empty() {
-        return;
-    }
-    ui.add_space(4.0);
     section(ui, &format!("Files of this session ({})", view.files.len()));
     if view.files.is_empty() {
-        ui.label(RichText::new("No files yet.").size(12.0).color(t.muted));
+        ui.label(RichText::new("No files yet. What the agent makes in this session is saved here.").size(12.0).color(t.muted));
+        return;
     }
-    for f in &view.files {
-        ui.horizontal(|ui| {
-            let name = if f.dir { format!("{}/", f.name) } else { f.name.clone() };
-            ui.label(RichText::new(name).font(FontId::monospace(12.0)));
-            if !f.dir {
-                ui.label(RichText::new(size_text(f.size)).size(11.0).color(t.muted));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Show").on_hover_text("Shows the file in Finder.").clicked() {
-                    actions.push(Action::Reveal(f.path.clone()));
-                }
-                if !f.dir && ui.small_button("Transfer to…").on_hover_text("Opens Transfer with this file.").clicked() {
-                    crate::transfer_screen::open_with_file(state, &f.path);
-                }
-            });
-        });
-    }
+    egui::ScrollArea::vertical().id_salt(("session-files", view.id())).auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for f in &view.files {
+            Frame::NONE
+                .fill(t.panel)
+                .stroke(Stroke::new(1.0, t.line))
+                .corner_radius(CornerRadius::same(RADIUS))
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let name = if f.dir { format!("{}/", f.name) } else { f.name.clone() };
+                    ui.add(egui::Label::new(RichText::new(&name).font(FontId::monospace(12.0))).truncate()).on_hover_text(&f.path);
+                    ui.horizontal(|ui| {
+                        if !f.dir {
+                            ui.label(RichText::new(size_text(f.size)).size(11.0).color(t.muted));
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.small_button("Show").on_hover_text("Shows the file in Finder.").clicked() {
+                                actions.push(Action::Reveal(f.path.clone()));
+                            }
+                            if !f.dir && ui.small_button("Transfer to…").on_hover_text("Opens Transfer with this file.").clicked() {
+                                crate::transfer_screen::open_with_file(state, &f.path);
+                            }
+                        });
+                    });
+                });
+        }
+    });
 }
 
 fn confirm_delete(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) {
@@ -575,5 +696,27 @@ fn confirm_delete(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Ac
         state.sessions.confirm_delete = false;
     } else if close || response.should_close() {
         state.sessions.confirm_delete = false;
+    }
+}
+
+/// "Run without asking anything?" before a dangerous message is sent again.
+fn confirm_retry(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) {
+    if state.sessions.confirm_retry.is_none() {
+        return;
+    }
+    match crate::prompt_bar::ask_dangerous(ctx, "craftcrew-confirm-retry", &mut state.sessions.retry_dont_ask, "Retry without asking") {
+        Some(true) => {
+            if state.sessions.retry_dont_ask {
+                state.defaults.confirm_dangerous = false;
+                actions.push(Action::SetConfig("confirm_dangerous".into(), "false".into()));
+            }
+            if let Some(params) = state.sessions.confirm_retry.take() {
+                state.sessions.retrying = true;
+                state.sessions.message = None;
+                actions.push(Action::RetrySession(params));
+            }
+        }
+        Some(false) => state.sessions.confirm_retry = None,
+        None => {}
     }
 }
