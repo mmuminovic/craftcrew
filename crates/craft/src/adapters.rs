@@ -17,6 +17,7 @@
 //! | DesignCraft | `file.new` | `file.open` | `file.exportPdf` / `exportEpub` / `exportIdml` / `exportHtml` / `exportText`, method `app.export` (PNG/JPEG) | `file.place` | `file.saveAs` |
 //! | EffectCraft | `file.newProject` + `comp.new` | `file.open` | `comp.saveFrameAs*` (a frame), `renderQueue.add` + `renderQueue.render` (video), `file.exportLottie` | `file.import` | `file.saveAs` |
 //! | FilmCraft | `file.newProject` | `file.open` | `file.exportFrame` (a frame), `file.exportMedia` (video, audio) | `file.import` | `file.saveAs` |
+//! | FigCraft | `file.new` | `file.open` | `file.export {path, format}` (the selection, else the page) | `file.import` | `file.saveAs` |
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -126,6 +127,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::DesignCraft, &["app.open", "app.save", "app.export"]),
     (CraftApp::EffectCraft, &[]),
     (CraftApp::FilmCraft, &[]),
+    (CraftApp::FigCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -173,7 +175,7 @@ fn with_ext(path: &Path, ext: &str) -> PathBuf {
     path.with_extension(ext)
 }
 
-// ---- the six apps -----------------------------------------------------------------------------
+// ---- the seven apps ---------------------------------------------------------------------------
 
 struct VectorCraft;
 
@@ -417,6 +419,39 @@ impl CraftAdapter for FilmCraft {
     }
 }
 
+struct FigCraft;
+
+impl CraftAdapter for FigCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::FigCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["png", "jpg", "svg", "pdf", "webp", "fig"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // A design file with one page; frames are the agent's.
+        Plan::Calls(vec![Call::command("file.new", json!({"name": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        // .figcraft, .fig, .svg, images: each opens as its own tab.
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        // The selection, else the whole page; `fig` is the whole file.
+        Plan::Calls(vec![Call::command("file.export", json!({"path": p(&with_ext(path, format)), "format": format}))])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        // SVG becomes an editable frame, an image an image layer, a design file its pages.
+        Plan::Calls(vec![Call::command("file.import", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "figcraft"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -426,6 +461,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::DesignCraft => &DesignCraft,
         CraftApp::EffectCraft => &EffectCraft,
         CraftApp::FilmCraft => &FilmCraft,
+        CraftApp::FigCraft => &FigCraft,
     }
 }
 

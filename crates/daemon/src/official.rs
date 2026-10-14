@@ -4,7 +4,8 @@
 //!   `docs/APPS.md` requires); otherwise the hub says so and suggests `craftcrew install-cli`.
 //! - Started as `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft,
 //!   DesignCraft) or `--bridge 127.0.0.1:<port>` (PhotoCraft with `--control-token-file`,
-//!   EffectCraft, FilmCraft), to the app running with CraftCrew's channel.
+//!   EffectCraft, FilmCraft) or `--attach 127.0.0.1:<port>` (FigCraft), to the app running with
+//!   CraftCrew's channel.
 //! - One process per app, shared by every task of that app; a new one when the port, the CLI or
 //!   its version changes, and again after a crash ([`McpProcess`]).
 //! - Its tools are stored per app version in `capabilities.tools_json`, each with CraftCrew's
@@ -67,6 +68,7 @@ pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<St
     let mut args = match entry(app).mcp {
         McpMode::Connect => vec!["mcp".to_owned(), "--connect".to_owned(), addr],
         McpMode::Bridge => vec!["mcp".to_owned(), "--bridge".to_owned(), addr],
+        McpMode::Attach => vec!["mcp".to_owned(), "--attach".to_owned(), addr],
     };
     if let Some(file) = token_file {
         args.extend(["--control-token-file".to_owned(), file.display().to_string()]);
@@ -179,7 +181,7 @@ pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
             args.extend(roots());
         }
         CraftApp::PhotoCraft | CraftApp::EffectCraft => args.extend(roots()),
-        CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft => {}
+        CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => {}
     }
     args
 }

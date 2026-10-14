@@ -1,7 +1,7 @@
 # CraftCrew — architecture
 
 CraftCrew is a local program, written in **Rust**, from which the user drives the **official
-ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft)
+ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft)
 installed from DMGs. The user writes a prompt, and **Claude Code** and **Codex**, through the
 user's monthly subscription, work directly in the apps: they run commands, click, take
 screenshots, transfer files from one app to another and run recipes (combinations across
@@ -323,7 +323,7 @@ when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.r
 pub enum AgentKind { Claude, Codex }
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
-pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft }
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft }
 
 pub enum AgentEvent {
     SessionStarted { session_id: String },

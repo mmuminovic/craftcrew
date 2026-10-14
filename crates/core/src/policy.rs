@@ -290,7 +290,7 @@ fn has(params: &Value, key: &str) -> bool {
 /// Conditions from `docs/APPS.md` › risky actions ("with `force: true`", …).
 const PARAM_RULES: &[ParamRule] = {
     use CommandKind::{Modify, Read};
-    use CraftApp::{FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+    use CraftApp::{FigCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
     use Effect::{OnlyRiskyWhen, RiskyWhen};
     &[
         ParamRule {
@@ -363,6 +363,13 @@ const PARAM_RULES: &[ParamRule] = {
             note: "",
         },
         ParamRule { app: Some(FilmCraft), command: "file.exportFrame", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule { app: Some(FigCraft), command: "file.close", risky_when: |p| flag(p, "force"), effect: OnlyRiskyWhen(Modify), note: "" },
+        // Without `path` these return the file as base64 and write nothing.
+        ParamRule { app: Some(FigCraft), command: "file.save", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule { app: Some(FigCraft), command: "file.export", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(FigCraft), command: "file.exportSvg", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(FigCraft), command: "file.exportFramesPdf", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(FigCraft), command: "file.exportLayers", risky_when: |p| has(p, "dir"), effect: OnlyRiskyWhen(Read), note: "" },
     ]
 };
 

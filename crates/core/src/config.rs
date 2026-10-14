@@ -189,7 +189,7 @@ claude = 2
 codex = 2
 
 # Per-app settings: [apps.vectorcraft], [apps.photocraft], [apps.lightcraft],
-# [apps.designcraft], [apps.effectcraft], [apps.filmcraft]. Everything is optional, for example:
+# [apps.designcraft], [apps.effectcraft], [apps.filmcraft], [apps.figcraft]. Everything is optional, for example:
 #
 # [apps.photocraft]
 # path = "/Volumes/Tools/PhotoCraft.app"   # bundle outside the app_dirs folders
@@ -781,7 +781,7 @@ mod tests {
         assert!(e.to_string().contains("apps.<app>.control_port"), "{e}");
         let e = set(&paths, "apps.illustrator.control_port", "1").unwrap_err();
         assert!(e.to_string().contains("unknown app \"illustrator\""), "{e}");
-        assert!(e.to_string().contains("vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft"), "{e}");
+        assert!(e.to_string().contains("vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft"), "{e}");
         assert!(set(&paths, "apps.vectorcraft.location", "/x").is_err());
         assert!(set(&paths, "concurrency", "3").is_err());
         assert!(set(&paths, "", "3").is_err());

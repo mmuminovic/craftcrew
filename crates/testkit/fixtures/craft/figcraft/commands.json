@@ -1,0 +1,140 @@
+[
+  {
+    "id": "file.new",
+    "label": "New design file",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{name?}",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{path?}",
+    "enabled": true
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save as…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.export",
+    "label": "Export…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+E",
+    "params": "{ids?, format? (png|jpg|svg|pdf|webp|fig), scale?, path?}",
+    "enabled": true
+  },
+  {
+    "id": "file.exportFramesPdf",
+    "label": "Export frames to PDF…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path?, page?}",
+    "enabled": true
+  },
+  {
+    "id": "file.import",
+    "label": "Import from file…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+K",
+    "params": "{path | data + name, x?, y?}",
+    "enabled": true
+  },
+  {
+    "id": "file.placeImage",
+    "label": "Place image…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path | data, x?, y?}",
+    "enabled": true
+  },
+  {
+    "id": "file.close",
+    "label": "Close tab",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+W",
+    "params": "{index?, force?}",
+    "enabled": true
+  },
+  {
+    "id": "file.revert",
+    "label": "Revert to saved",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "frame.create",
+    "label": "Frame",
+    "menu": [
+      "Insert"
+    ],
+    "shortcut": "F",
+    "params": "{preset?, x?, y?, width?, height?, name?}",
+    "enabled": true
+  },
+  {
+    "id": "shape.rectangle",
+    "label": "Rectangle",
+    "menu": [
+      "Insert"
+    ],
+    "shortcut": "R",
+    "params": "{x, y, width, height}",
+    "enabled": true
+  },
+  {
+    "id": "node.set",
+    "label": "Set properties",
+    "menu": [],
+    "shortcut": null,
+    "params": "{ids, props}",
+    "enabled": true
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "shortcut": "Cmd+Z",
+    "params": "{}",
+    "enabled": true
+  }
+]

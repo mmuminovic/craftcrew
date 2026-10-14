@@ -5,7 +5,7 @@
 //! do, and following, downloading and installing official releases. CraftCrew never changes
 //! the apps themselves: it only uses the doors they already have (control channel and MCP).
 //!
-//! - [`catalog`]: the six apps as `docs/APPS.md` describes them.
+//! - [`catalog`]: the seven apps as `docs/APPS.md` describes them.
 //! - [`discover`]: installed bundles and their `Info.plist`.
 //! - [`process`]: which apps are running.
 //! - [`probe`]: does an app's control channel answer.

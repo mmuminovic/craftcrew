@@ -99,3 +99,25 @@ The source of each command (paths relative to `~/Desktop/experiments/`, state as
 | `file.exportFrame` | `filmcraft/crates/engine/src/keyboard.rs:798` |
 | `file.closeProject` | `filmcraft/crates/engine/src/clip_ops.rs:80` |
 | `sequence.addEdit` | `filmcraft/crates/engine/src/commands.rs:1683` |
+
+## figcraft
+
+From the official repo (`storytold/figcraft`, release 0.6.0); `params` as the command's own
+description says, shortened.
+
+| id | source |
+|---|---|
+| `file.new` | `figcraft/crates/engine/src/cmd/file.rs:16` |
+| `file.open` | `figcraft/crates/engine/src/cmd/file.rs:29` |
+| `file.save` | `figcraft/crates/engine/src/cmd/file.rs:43` |
+| `file.saveAs` | `figcraft/crates/engine/src/cmd/file.rs:44` |
+| `file.export` | `figcraft/crates/engine/src/cmd/file.rs:45` |
+| `file.exportFramesPdf` | `figcraft/crates/engine/src/cmd/file.rs:66` |
+| `file.import` | `figcraft/crates/engine/src/cmd/file.rs:73` |
+| `file.placeImage` | `figcraft/crates/engine/src/cmd/file.rs:80` |
+| `file.close` | `figcraft/crates/engine/src/cmd/file.rs:81` |
+| `file.revert` | `figcraft/crates/engine/src/catalog.rs:50` |
+| `frame.create` | `figcraft/docs/control-protocol.md` (example session) |
+| `shape.rectangle` | `figcraft/docs/control-protocol.md` (`engine.execute`) |
+| `node.set` | `figcraft/docs/control-protocol.md` (`engine.execute`) |
+| `edit.undo` | `figcraft/crates/engine/src/catalog.rs` |

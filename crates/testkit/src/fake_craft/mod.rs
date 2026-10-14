@@ -45,13 +45,14 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 6] = [
+const FIXTURES: [(CraftApp, &str); 7] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
     (CraftApp::DesignCraft, include_str!("../../fixtures/craft/designcraft/commands.json")),
     (CraftApp::EffectCraft, include_str!("../../fixtures/craft/effectcraft/commands.json")),
     (CraftApp::FilmCraft, include_str!("../../fixtures/craft/filmcraft/commands.json")),
+    (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/commands.json")),
 ];
 
 /// The file in a fake bundle's `Contents/Resources` that replaces the fixture.
@@ -68,7 +69,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::VectorCraft => "0.9.0",
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
-        CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft => "0.6.0",
+        CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => "0.6.0",
     }
 }
 
@@ -255,8 +256,8 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
     Ok(Command::Serve { app, port, token_file, version, args: args.to_vec() })
 }
 
-/// `mcp --connect <port|host:port>` or, like PhotoCraft, EffectCraft and FilmCraft,
-/// `mcp --bridge <host:port>`.
+/// `mcp --connect <port|host:port>`, like PhotoCraft, EffectCraft and FilmCraft
+/// `mcp --bridge <host:port>`, or like FigCraft `mcp --attach <port|host:port>`.
 fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, String> {
     let mut app = cli_app.unwrap_or(CraftApp::VectorCraft);
     let mut connect = None;
@@ -267,7 +268,7 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
         let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match arg.as_str() {
             "--app" => app = value("--app")?.parse::<CraftApp>().map_err(|e| e.to_string())?,
-            "--connect" | "--bridge" => connect = Some(value(arg)?),
+            "--connect" | "--bridge" | "--attach" => connect = Some(value(arg)?),
             "--control-token-file" => token_file = Some(PathBuf::from(value("--control-token-file")?)),
             "--headless" => headless = true,
             "--automation-read-root" => read_root = Some(PathBuf::from(value(arg)?)),

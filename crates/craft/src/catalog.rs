@@ -1,4 +1,4 @@
-//! The six official apps, from `docs/APPS.md` (sources there: each app's
+//! The seven official apps, from `docs/APPS.md` (sources there: each app's
 //! `packaging/macos/Info.plist.in`, `apps/<app>/src/main.rs` and `docs/control-protocol.md`).
 
 use craftcrew_proto::CraftApp;
@@ -10,6 +10,8 @@ pub enum McpMode {
     Connect,
     /// `--bridge 127.0.0.1:<port>` (PhotoCraft, EffectCraft, FilmCraft).
     Bridge,
+    /// `--attach 127.0.0.1:<port>` (FigCraft).
+    Attach,
 }
 
 /// How CraftCrew asks a running app to quit so the user can still save
@@ -25,7 +27,7 @@ pub enum Quit {
     /// (`ui.inspect` → `documents[].dirty`), else quit through macOS (DesignCraft).
     MethodIfClean,
     /// Through macOS (`osascript … quit`), whose quit asks; the method `app.quit` would drop
-    /// unsaved work (PhotoCraft).
+    /// unsaved work (PhotoCraft, FigCraft).
     Os,
 }
 
@@ -66,11 +68,12 @@ pub struct CatalogEntry {
     /// `ui.screenshot` takes `"focus": false`, so the window is not brought to the front
     /// (VectorCraft, PhotoCraft, DesignCraft; it defaults to `true`).
     pub screenshot_focus: bool,
-    /// The app closes a connection idle for 30 s (PhotoCraft); the others keep it open.
+    /// The app closes an idle connection (PhotoCraft after 30 s, FigCraft after 60 s); the others
+    /// keep it open.
     pub closes_idle: bool,
 }
 
-pub const CATALOG: [CatalogEntry; 6] = [
+pub const CATALOG: [CatalogEntry; 7] = [
     CatalogEntry {
         app: CraftApp::VectorCraft,
         bundle: "VectorCraft.app",
@@ -192,6 +195,31 @@ pub const CATALOG: [CatalogEntry; 6] = [
         jobs: false,
         screenshot_focus: false,
         closes_idle: false,
+    },
+    CatalogEntry {
+        app: CraftApp::FigCraft,
+        bundle: "FigCraft.app",
+        bundle_id: "ai.storyteller.figcraft",
+        executable: "FigCraft",
+        cli: "figcraft-cli",
+        port_env: "FIGCRAFT_CONTROL_PORT",
+        // Its documentation uses 7979, VectorCraft's port.
+        default_port: 7982,
+        documented_port: 7979,
+        token: false,
+        token_file_env: None,
+        automation_roots: false,
+        automation_root_env: None,
+        // FigCraft has no env for its settings folder (Application Support/FigCraft); named
+        // like the others' for the record, nothing sets it.
+        profile_env: "FIGCRAFT_CONFIG_DIR",
+        mcp: McpMode::Attach,
+        // `app.quit` closes every window without asking about unsaved changes.
+        quit: Quit::Os,
+        jobs: false,
+        screenshot_focus: false,
+        // After 60 s without a request.
+        closes_idle: true,
     },
 ];
 

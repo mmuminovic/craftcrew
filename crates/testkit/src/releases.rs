@@ -20,6 +20,7 @@ const FIXTURES: &[(CraftApp, &str)] = &[
     (CraftApp::DesignCraft, include_str!("../fixtures/releases/designcraft.json")),
     (CraftApp::EffectCraft, include_str!("../fixtures/releases/effectcraft.json")),
     (CraftApp::FilmCraft, include_str!("../fixtures/releases/filmcraft.json")),
+    (CraftApp::FigCraft, include_str!("../fixtures/releases/figcraft.json")),
 ];
 
 /// The release fixture of `app`.

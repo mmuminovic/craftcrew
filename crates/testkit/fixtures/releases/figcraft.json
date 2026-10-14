@@ -1,0 +1,42 @@
+{
+  "url": "https://api.github.com/repos/storytold/figcraft/releases/412811952",
+  "html_url": "https://github.com/storytold/figcraft/releases/tag/v0.6.0",
+  "tag_name": "v0.6.0",
+  "name": "FigCraft v0.6.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-10-14T13:05:59Z",
+  "published_at": "2026-10-14T14:26:24Z",
+  "assets": [
+    {
+      "name": "figcraft-0.6.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 86466552,
+      "browser_download_url": "https://github.com/storytold/figcraft/releases/download/v0.6.0/figcraft-0.6.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "figcraft-0.6.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 93677684,
+      "browser_download_url": "https://github.com/storytold/figcraft/releases/download/v0.6.0/figcraft-0.6.0-macos-universal.dmg"
+    },
+    {
+      "name": "figcraft-0.6.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 69382144,
+      "browser_download_url": "https://github.com/storytold/figcraft/releases/download/v0.6.0/figcraft-0.6.0-windows-x64.msi"
+    },
+    {
+      "name": "figcraft-cli-0.6.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 77522665,
+      "browser_download_url": "https://github.com/storytold/figcraft/releases/download/v0.6.0/figcraft-cli-0.6.0-macos-universal.zip"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 2558,
+      "browser_download_url": "https://github.com/storytold/figcraft/releases/download/v0.6.0/SHA256SUMS.txt"
+    }
+  ]
+}

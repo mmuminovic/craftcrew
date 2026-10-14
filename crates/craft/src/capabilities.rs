@@ -427,6 +427,34 @@ const FILMCRAFT: &[Documented] = &[
     r("tts.downloadVoices", Code, "downloads voices"),
 ];
 
+/// `docs/APPS.md` › FigCraft › Risky actions.
+const FIGCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "closes every window without asking about unsaved changes"),
+    r("file.close", Discard, "with `force: true` drops unsaved changes"),
+    r("file.revert", Discard, "drops the changes since the last save"),
+    r("file.save", Overwrite, "with `path` writes there without asking"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.export", Overwrite, "with `path` overwrites"),
+    r("file.exportSvg", Overwrite, "with `path` overwrites"),
+    r("file.exportFramesPdf", Overwrite, "with `path` overwrites"),
+    r("file.exportLayers", Overwrite, "with `dir` overwrites"),
+    r("plugin.run", Code, "runs a plug-in"),
+    r("plugin.import", Code, "installs a plug-in"),
+    r("plugin.wasm", Code, "runs WASM"),
+    r("plugins.runLast", Code, "runs a plug-in"),
+    r("plugin.directory.install", Code, "downloads and installs a plug-in"),
+    r("plugin.remove", Files, "deletes a plug-in"),
+    r("plugin.directory.publish", Outside, "publishes a plug-in"),
+    r("plugin.directory.unpublish", Outside, ""),
+    r("collab.host", Outside, "opens the file to others on the network"),
+    r("collab.share", Outside, "shares the file with a join code"),
+    r("collab.publish", Outside, "puts the file on a server"),
+    r("collab.join", Outside, "joins someone else's session"),
+    r("library.publishToServer", Outside, "puts a library on a server"),
+    r("collab.registerLinks", Profile, "registers figcraft:// links with the system"),
+    r("app.preferences", Profile, ""),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -436,6 +464,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::DesignCraft => DESIGNCRAFT,
         CraftApp::EffectCraft => EFFECTCRAFT,
         CraftApp::FilmCraft => FILMCRAFT,
+        CraftApp::FigCraft => FIGCRAFT,
     }
 }
 

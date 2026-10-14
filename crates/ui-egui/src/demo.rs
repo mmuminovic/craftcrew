@@ -105,6 +105,7 @@ pub fn state() -> UiState {
         app(DesignCraft, AppState::NotInstalled, None, 7981),
         app(EffectCraft, AppState::NotInstalled, None, 9877),
         app(FilmCraft, AppState::NotInstalled, None, 9876),
+        app(FigCraft, AppState::NotInstalled, None, 7982),
     ];
     s.updates = vec![
         update(VectorCraft, Some("0.9.0"), "0.9.0"),
@@ -113,6 +114,7 @@ pub fn state() -> UiState {
         update(DesignCraft, None, "0.6.0"),
         update(EffectCraft, None, "0.8.0"),
         update(FilmCraft, None, "0.6.0"),
+        update(FigCraft, None, "0.6.0"),
     ];
     if let Some(vc) = s.updates.first_mut() {
         vc.previous = Some("0.8.2".into());

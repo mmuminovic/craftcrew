@@ -1,6 +1,6 @@
 # Official ArtCraft apps
 
-How each of the six official ArtCraft apps is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
+How each of the seven official ArtCraft apps is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
 
 ## How to read the sources
 
@@ -18,6 +18,7 @@ How each of the six official ArtCraft apps is packaged, launched with the contro
 | DesignCraft | `835edae` (2026-10-11) | 0.6.0 (`designcraft/Cargo.toml:6-7`) | not installed |
 | EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | not installed |
 | FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | not installed |
+| FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | not installed |
 
 The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched.
 
@@ -31,6 +32,7 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | DesignCraft | `--control <port>` / `DESIGNCRAFT_CONTROL_PORT` | **none**; `7979` by convention, **same as VectorCraft** | none | **none** | `DESIGNCRAFT_CONFIG_DIR` | headless; `--connect PORT\|HOST:PORT`. **No** `--bridge` or `--headless` | `designcraft/apps/designcraft/src/main.rs:222`, `:228`, `:226-236`, `:306-309`; `designcraft/crates/mcp/src/lib.rs:28-29`; `designcraft/docs/control-protocol.md:24-25`; `designcraft/apps/designcraft/src/profile.rs:10-14`; `designcraft/apps/designcraft-cli/src/main.rs:136-157` |
 | EffectCraft | `--control <port>` / `EFFECTCRAFT_CONTROL_PORT` | **none**; `9877` in the documentation | none | only in `mcp` (`--automation-read-root`, `--automation-write-root`); **the raw channel bypasses them** | `EFFECTCRAFT_CONFIG_DIR` | headless; `--bridge PORT\|host:port`. **No** `--connect` | `effectcraft/apps/effectcraft/src/main.rs:63-71`, `:75-80`; `effectcraft/docs/control-protocol.md:22-23`; `effectcraft/apps/effectcraft-cli/src/main.rs:324-361`, `:609-613`; `effectcraft/crates/automation/src/backend.rs:62-76`; `effectcraft/crates/host/src/lib.rs:98-113` |
 | FilmCraft | `--control <port>` / `FILMCRAFT_CONTROL_PORT` | **none**; `9876` in the documentation | none | **none** | `FILMCRAFT_DATA_DIR` (fully) or `--data-dir` (without models) | headless; `--bridge ADDR`. **No** `--connect` | `filmcraft/apps/filmcraft/src/args.rs:8-9`, `:16-17`, `:155-156`; `filmcraft/docs/control-protocol.md:16-17`; `filmcraft/docs/agents.md:17-19`; `filmcraft/crates/engine/src/transcript.rs:34`; `filmcraft/apps/filmcraft-cli/src/main.rs:466-480` |
+| FigCraft | `--control <port>` / `FIGCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation, **same as VectorCraft** (CraftCrew uses 7982) | none | **none** | none (settings in `Application Support/FigCraft`) | headless; `--attach PORT\|HOST:PORT`. **No** `--connect` or `--bridge` | `figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`; `figcraft/docs/control-protocol.md:6-8`; `figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft/src/services.rs:26-30` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -47,6 +49,7 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | DesignCraft | `DesignCraft.app` → `Contents/MacOS/DesignCraft` | `ai.storyteller.designcraft` | `designcraft-<v>-macos-universal.dmg` | `designcraft-cli-<v>-macos-universal.zip` | `designcraft/packaging/macos/Info.plist.in:13-16`; `designcraft/packaging/macos/package.sh:4-5`, `:43-44`; `designcraft/README.md:201-206` |
 | EffectCraft | `EffectCraft.app` → `Contents/MacOS/EffectCraft` | `ai.storyteller.effectcraft` | `effectcraft-<v>-macos-universal.dmg` | `effectcraft-cli-<v>-macos-universal.zip` | `effectcraft/packaging/macos/Info.plist.in:13-16`; `effectcraft/packaging/macos/package.sh:4-5`, `:43-44`; `effectcraft/docs/releasing.md:55` |
 | FilmCraft | `FilmCraft.app` → `Contents/MacOS/FilmCraft` | `ai.storyteller.filmcraft` | `filmcraft-<v>-macos-universal.dmg` | `filmcraft-cli-<v>-macos-universal.zip` | `filmcraft/packaging/macos/Info.plist.in:13-16`; `filmcraft/packaging/macos/package.sh:4-5`, `:43-44`; `filmcraft/docs/releasing.md:26`, `:47` |
+| FigCraft | `FigCraft.app` → `Contents/MacOS/FigCraft` | `ai.storyteller.figcraft` | `figcraft-<v>-macos-universal.dmg` | `figcraft-cli-<v>-macos-universal.zip` | `figcraft/packaging/macos/Info.plist.in`; `figcraft/docs/releasing.md` |
 
 **What holds for releases**
 - Every release has `SHA256SUMS.txt`.
@@ -69,6 +72,7 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | DesignCraft | 16 | not closed | 60 s; `ui.screenshot` also has an 8 s deadline | 4 MiB | `designcraft/apps/designcraft/src/control_server.rs:20-24`, `:58-66`, `:64`; `designcraft/crates/ui-egui/src/lib.rs:1003-1008` |
 | EffectCraft | 16 | not closed | 60 s; the request is not cancelled | 4 MiB | `effectcraft/apps/effectcraft/src/control_server.rs:19-23`, `:57-65`, `:63` |
 | FilmCraft | 16 | not closed | 60 s; the request may run later | 4 MiB | `filmcraft/apps/filmcraft/src/control_server.rs:19-23`, `:71-79`, `:77` |
+| FigCraft | **8** (more are closed at once); at most 8 requests queued | **closed after 60 s** without reading or writing | 60 s, then a timeout error; a request still queued is dropped | 32 MiB | `figcraft/docs/control-protocol.md:24-38`; `figcraft/apps/figcraft/src/control_server.rs` |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -114,6 +118,8 @@ All six channels use the same shape: TCP on `127.0.0.1`, one JSON object per lin
 | jobs | — (`background` in `ui.inspect`) | methods `jobs.list`, `jobs.cancel` | `activity.list`, `activity.cancel` (commands) | — | `jobs.*`, `renderQueue.*` (commands) | `jobs.*`, `export.queue.*` (commands) |
 | `auth` | — | **first request** | — | — | — | — |
 
+FigCraft (not in the table): `engine.commands`, `engine.execute`, `ui.menu.invoke`, `ui.inspect`, `ui.screenshot`, `ui.render`, `document.inspect`, `node.get`, `ui.pointer`, `ui.key`, `ui.type`, `ui.input`, `ui.set`, `window.new`/`list`/`focus` and `app.quit`; no `app.open`/`app.save`/`app.export`, no jobs, no `auth` (`figcraft/docs/control-protocol.md` › Methods). Every method takes an optional `window`.
+
 Sources are in each app's "Methods" table.
 
 **Difference between `engine.execute` and `ui.menu.invoke`.** `engine.execute` runs a command programmatically, in most apps without a dialog and without asking about unsaved changes. `ui.menu.invoke` works like a menu click and may open a dialog. Exceptions:
@@ -132,6 +138,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | DesignCraft | `app.quit` (**does not ask**) | `engine.execute file.close` (doesn't ask); `file.revert` | `file.save`, `file.saveAs`, `file.saveACopy`, all `file.export*`, `file.package` | no command | no plug-ins; `script.run`, `file.print`, `book.paginate`, `book.syncStyles`, `links.copyTo` |
 | EffectCraft | `app.quit {force:true}` (without `force` it asks) | `engine.execute` with `file.open`, `file.newProject`, `file.closeProject`, `file.revert`, `file.openDemoProject` (they don't ask) | `file.save`, `file.saveAs`, `file.saveCopy`, render outputs, `templates.saveAs` (`overwrite` defaults to true) | `roto.model.remove`, `face.model.remove`, `file.uninstallScript`, `templates.delete`, `renderQueue.deleteTemplate`, `edit.purge` | `effect.plugins.load`, `file.installScript`, `file.installScriptUIPanel`, `*.model.install`/`download`; `script.run`, `file.runScript`, `file.executeFile` |
 | FilmCraft | method `app.quit` (**does not ask**); command `app.quit` asks | `file.closeProject {force:true}`, `file.closeAllProjects {force:true}`; without a check `file.open`, `file.newProject`, `file.openDemoProject`, `file.import {replace:true}`, `file.revert` | `file.save`, `file.saveAs`, `file.exportMedia`, `file.exportFrame {path}` | `media.makeOffline {deleteFiles:true}`, `mediaCache.clean`, `file.discardRecovery`, `presets.delete`, `export.presets.delete`, `graphics.template.remove`, `lut.remove`, `transcript.delete` | no plug-ins; `graphics.template.install`, `transcript.downloadModel`, `tts.downloadVoices` |
+| FigCraft | `app.quit` (**does not ask**: closes every window) | `file.close {force:true}`; `file.revert` | `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}` (without a path they return base64 and write nothing) | `plugin.remove` | `plugin.import`, `plugin.run`, `plugin.wasm`, `plugins.runLast`, `plugin.directory.install`; **reaches outside**: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`; `collab.registerLinks` (system links), `app.preferences` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -198,6 +205,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | DesignCraft | method `app.quit` if no document is modified (`ui.inspect` → `documents[].dirty`), otherwise macOS | doesn't ask either way; unsaved work is written to Recovery (at most 30 s back) and restored on the next start | `designcraft/crates/ui-egui/src/control.rs:355-358`; `designcraft/crates/ui-egui/src/lib.rs:975`; `designcraft/apps/designcraft/src/main.rs:293-303` |
 | EffectCraft | method `app.quit` (without `force`) | for a modified project it asks Save / Don't Save / Cancel | `effectcraft/crates/ui-egui/src/control.rs:438-445` |
 | FilmCraft | `engine.execute {"command": "app.quit"}` | method `app.quit` quits without asking, and the menu command asks (`quit.save`/`quit.dontSave`/`quit.cancel`) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:216-219` |
+| FigCraft | macOS (`osascript … quit`) | method `app.quit` closes every window **without asking** about unsaved changes; closing a window asks when a file has unsaved changes | `figcraft/docs/control-protocol.md` (`app.quit`, Windows) |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -1734,6 +1742,62 @@ Repo `filmcraft` HEAD `0800a8b0` (2026-10-11), version `0.6.0` (`filmcraft/Cargo
 **Other**
 - Headless CLI/MCP doesn't run auto-save and doesn't read `preferences.json` (`filmcraft/apps/filmcraft-cli/src/main.rs:153-165`; `filmcraft/crates/engine/src/lib.rs:536-552`).
 - Time is in ticks, 254 016 000 000 per second. Commands also accept `seconds`, `frame` or `timecode` (`filmcraft/docs/control-protocol.md:171`).
+
+## FigCraft
+
+Repo `storytold/figcraft` HEAD `833f0d2` (2026-10-14, "Release 0.6.0"), version `0.6.0`; the latest release is `v0.6.0` (2026-10-14). Interface design: frames, auto layout, components and variants, vector networks, styles, variables, prototypes, Dev Mode (https://getartcraft.com/apps/figcraft). Not installed. Read from a shallow clone of the public repo, outside `~/Desktop/experiments/`.
+
+### Package (macOS)
+
+- `.app`: `FigCraft.app`; `CFBundleExecutable` = `FigCraft`, `CFBundleName` = `FigCraft` (`figcraft/packaging/macos/Info.plist.in`).
+- Bundle id: `ai.storyteller.figcraft`; the CLI is signed as `ai.storyteller.figcraft-cli` (`figcraft/docs/releasing.md:20`).
+- `-cli` in the `.app`: **none** on macOS; `figcraft-cli` is a separate zip with the folder `figcraft-cli-<v>-macos-universal/` (`figcraft/packaging/macos/package.sh:44`, `:167-174`).
+- `figcraft --version` prints `FigCraft 0.6.0` (with the commit in CI builds) (`figcraft/apps/figcraft/src/main.rs:100-107`).
+
+### Control channel
+
+- Flag `--control <port>` or env `FIGCRAFT_CONTROL_PORT`; the flag wins (`figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`).
+- **No default port**; `7979` in the documentation, **the same as VectorCraft**, so CraftCrew uses `7982` (`figcraft/docs/control-protocol.md:6-8`).
+- Listens only on `127.0.0.1:<port>`; newline-delimited JSON `{id, method, params}` → `{id, ok, result|error}` like the others (`figcraft/docs/control-protocol.md:10-17`).
+- A bad port is ignored (no channel); unknown `--` options are ignored; other arguments are files to open or `figcraft://` invite links (`figcraft/apps/figcraft/src/args.rs:48-63`).
+- **No token**, **no automation roots**: the channel reads and writes wherever the user can.
+- **Settings**: no env for an isolated profile; they live in `~/Library/Application Support/FigCraft` (`figcraft/apps/figcraft/src/services.rs:26`).
+- **Windows**: every method takes an optional `window` (from `window.list`, `0` the main one); without it the request goes to the window last in front (`figcraft/docs/control-protocol.md` › Windows).
+- **Limits**: at most 8 connections (more are closed at once), at most 8 requests queued (`"control request queue is full"`), a line up to 32 MiB, 60 s without reading or writing closes the connection, 60 s for the UI to answer (`figcraft/docs/control-protocol.md:20-38`). CraftCrew reconnects after an idle pause (`closes_idle`).
+- Programmatic `engine.execute` never opens dialogs: dialog requests are dropped (`figcraft/docs/control-protocol.md` › `engine.execute`).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters | source |
+|---|---|---|
+| new document | `file.new {"name"?}` → `{index}` (a new tab) | `figcraft/crates/engine/src/cmd/file.rs:16-28` |
+| open | `file.open {"path"}`: `.figcraft`, FigCraft or REST API JSON, `.fig` (best effort), `.svg`, images | `figcraft/crates/engine/src/cmd/file.rs:29-35` |
+| import / place | `file.import {"path" \| "data"+"name", "x"?, "y"?, "center"?}`: SVG becomes an editable frame, an image an image layer, a design file adds its pages; `file.placeImage {"path"\|"data", "x"?, "y"?}` | `figcraft/crates/engine/src/cmd/file.rs:73-80` |
+| export | `file.export {"ids"?, "format"?: png\|jpg\|svg\|pdf\|webp\|fig, "scale"?\|"size"?, "path"?}`: the selection, else the page; without `path` it returns base64 `data`; `file.exportSvg`, `file.exportFramesPdf {path?, page?}`, `file.exportLayers {ids?, dir?}` | `figcraft/crates/engine/src/cmd/file.rs:45-72`, `:840-875` |
+| save | `file.save {"path"?}` (programmatic saves need a path the first time); `file.saveAs {"path"}` | `figcraft/crates/engine/src/cmd/file.rs:43-44` |
+| close | `file.close {"index"?, "force"?}` (`force` drops unsaved changes) | `figcraft/crates/engine/src/cmd/file.rs:81` |
+| quit | method `app.quit`: every window, **without asking** | `figcraft/docs/control-protocol.md` › `app.quit` |
+
+Besides `engine.*`: `document.inspect`, `node.get`, `ui.inspect`, `ui.pointer`, `ui.key`, `ui.type`, `ui.input`, `ui.menu.invoke`, `ui.set`, `ui.screenshot {path}`, `ui.render {path, scale?, ids?}` (no window needed), `window.new`/`list`/`focus`. More than 400 commands; `engine.commands` lists them.
+
+### Risky actions
+
+- **Quitting**: the method `app.quit` closes every window without asking; CraftCrew quits FigCraft through macOS, whose quit closes the windows the usual way (a window with unsaved changes asks).
+- **Closing without saving**: `file.close {force:true}`; `file.revert`.
+- **Writing over a file**: `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}`; without a path these return base64 and write nothing.
+- **Plug-ins and code**: `plugin.import`, `plugin.run`, `plugin.wasm`, `plugins.runLast`, `plugin.directory.install`; `plugin.remove` deletes one.
+- **Reaching outside**: live sessions and servers: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`/`unpublish`.
+- **Settings**: `collab.registerLinks` (registers `figcraft://` links with the system), `app.preferences`.
+
+### `figcraft-cli mcp`
+
+- Headless by default (`figcraft-cli mcp`): an in-process engine with one untitled document, CPU rendering. `--attach <port|host:port>` drives the running app through its channel (`figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft-cli/src/main.rs:135-140`, `:208-216`). **No** `--connect` or `--bridge`.
+- Attached calls are never replayed after a transport failure; the next call reconnects (`figcraft/docs/mcp.md:22-27`).
+- `--no-system-fonts` / `FIGCRAFT_NO_SYSTEM_FONTS=1` for renders that come out the same everywhere.
+
+### Releases
+
+- `figcraft-<v>-macos-universal.dmg`, `figcraft-cli-<v>-macos-universal.zip` and `SHA256SUMS.txt` (`figcraft/docs/releasing.md:75`). Other platforms: Windows `.msi` and `-portable.zip`, Linux AppImage/deb/rpm/flatpak/tar.gz, FreeBSD, `figcraft-web-<v>.zip`, `figcraft-server-<v>-linux-*.tar.gz`.
 
 ## Verification
 

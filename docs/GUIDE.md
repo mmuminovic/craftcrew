@@ -3,7 +3,7 @@
 ## 1. What CraftCrew is for
 
 CraftCrew is one place from which you get work done in the official **ArtCraft apps** —
-VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft and FilmCraft — by AI agents.
+VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft and FigCraft — by AI agents.
 
 You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
 PNG"), pick the apps, and CraftCrew starts **Claude Code** or **Codex** for you. The agent works
@@ -129,7 +129,7 @@ sends the next message of the open session instead (section 6.7): there is no "A
 | Screen | What it is for |
 |---|---|
 | **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat, and the files of the session's folder are listed on the right. **Rename**, **Open folder**, **Delete** (the files stay). |
-| **Apps** | All six apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
+| **Apps** | All seven apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
