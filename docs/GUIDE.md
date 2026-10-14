@@ -37,7 +37,9 @@ What makes it different from just chatting with an AI:
 ```
 
 - **craftcrew daemon** runs in the background (it starts by itself). It keeps the connections to
-  the apps, the task queue, the history and the settings.
+  the apps, the task queue, the history and the settings. Opening the desktop app restarts it
+  (so it is always the app's own version), and quitting the app stops it; tasks still running
+  are interrupted and can be resumed.
 - **The desktop app** (`craftcrew-app`) and the **CLI** (`craftcrew`) are two ways to use the
   same daemon; what you start in one shows in the other.
 - **Agents** only see one MCP server: the CraftCrew hub, limited to the apps of their task. The

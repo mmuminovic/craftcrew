@@ -313,6 +313,9 @@ egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the
 crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
 workspace when some task first needs them. The CLI has been a daemon client from day one
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
+The desktop app owns the daemon's life while its window is open: it stops a running daemon when it
+opens (one left from an older build would not know newer methods), starts its own, and stops it
+when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`).
 
 ## Key types (craftcrew-proto)
 

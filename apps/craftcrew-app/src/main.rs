@@ -5,6 +5,9 @@
 //!
 //! - The daemon is reached on its socket (`$CRAFTCREW_HOME/craftcrew.sock`); when nothing answers, the
 //!   app starts it with `craftcrew daemon` (the `craftcrew` next to this binary, else the one on `PATH`).
+//!   A daemon already running when the app opens is stopped first, so the window always talks to the
+//!   daemon of its own build; closing the app stops the daemon too (tasks still running are interrupted
+//!   and can be resumed).
 //! - `--control <port>` (or `CRAFTCREW_CONTROL_PORT`) starts the control channel on 127.0.0.1
 //!   only: JSON lines, `ui.state`, `ui.screenshot`, … (see `craftcrew_ui_egui::control`).
 //! - `--demo` shows a made-up state (the sketch's example) without a daemon, to look at the
@@ -56,6 +59,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
 
 struct App {
     app: CraftCrewApp,
+    /// Stop the daemon when the window closes (not in `--demo`, which never started one).
+    stop_daemon: bool,
 }
 
 impl eframe::App for App {
@@ -69,6 +74,14 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.app.ui(ui);
+    }
+
+    fn on_exit(&mut self) {
+        if self.stop_daemon
+            && let Err(e) = daemon_start::stop()
+        {
+            log::warn!("the daemon was not stopped: {e}");
+        }
     }
 }
 
@@ -86,6 +99,12 @@ fn main() -> std::process::ExitCode {
         }
     };
     let socket = craftcrew_core::paths::Paths::from_env().map(|p| p.socket());
+    // A daemon left running (by an earlier window, the CLI or `craftcrew mcp`) may be from an older
+    // build: stop it, the link starts this build's daemon.
+    let stop_daemon = !args.demo && socket.is_ok();
+    if stop_daemon && let Err(e) = daemon_start::stop() {
+        log::warn!("the running daemon was not stopped: {e}");
+    }
     let mut viewport = egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]);
     // The icon (drawn in VectorCraft: assets/icon.svg), for the window and the Dock.
     match eframe::icon_data::from_png_bytes(ICON) {
@@ -125,7 +144,7 @@ fn main() -> std::process::ExitCode {
             if let Some(port) = args.control {
                 app = app.with_control(control_server::start(port, cc.egui_ctx.clone()));
             }
-            Ok(Box::new(App { app }))
+            Ok(Box::new(App { app, stop_daemon }))
         }),
     );
     match result {
