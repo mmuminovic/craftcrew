@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn quitting_never_drops_unsaved_work_silently() {
         let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
-        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command]);
+        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command, Quit::Os]);
     }
 
     #[test]

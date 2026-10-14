@@ -1,4 +1,4 @@
-//! The transfer adapters of all six apps, row by row, against `fake-craft`: each action checked
+//! The transfer adapters of all seven apps, row by row, against `fake-craft`: each action checked
 //! against the fake's `engine.commands` (the app's fixture), carried out on its channel, and what
 //! the fake received and wrote.
 
@@ -14,7 +14,7 @@ use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
-use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+use CraftApp::{DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
 
 /// What a row expects: the requests in order (an engine command's id, or a method's name) and the
@@ -68,6 +68,13 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (FilmCraft, Export, "h264", "film", Does(&["file.exportMedia"], Some("film.mp4"))),
     (FilmCraft, ImportOrPlace, "", "intro.mp4", Does(&["file.import"], None)),
     (FilmCraft, SaveAs, "", "film.fcproj", Does(&["file.saveAs"], Some("film.fcproj"))),
+    (FigCraft, NewDoc, "", "landing", Does(&["file.new"], None)),
+    (FigCraft, Open, "", "landing.figcraft", Does(&["file.open"], None)),
+    (FigCraft, Export, "png", "hero", Does(&["file.export"], Some("hero.png"))),
+    (FigCraft, Export, "fig", "landing", Does(&["file.export"], Some("landing.fig"))),
+    (FigCraft, Export, "mp4", "landing", Unsupported("does not export the format \"mp4\"")),
+    (FigCraft, ImportOrPlace, "", "logo.svg", Does(&["file.import"], None)),
+    (FigCraft, SaveAs, "", "landing", Does(&["file.saveAs"], Some("landing.figcraft"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

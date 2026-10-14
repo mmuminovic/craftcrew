@@ -206,7 +206,7 @@ fn what_each_kind_needs_and_allows() {
         messages(&c.errors),
         [
             "line 3, column 6: The step id `a b` may only have letters, digits, `_` and `-`",
-            "line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft)",
+            "line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft)",
         ]
     );
     let twice = "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n";

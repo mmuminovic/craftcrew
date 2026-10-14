@@ -1786,7 +1786,7 @@ Besides `engine.*`: `document.inspect`, `node.get`, `ui.inspect`, `ui.pointer`, 
 - **Closing without saving**: `file.close {force:true}`; `file.revert`.
 - **Writing over a file**: `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}`; without a path these return base64 and write nothing.
 - **Plug-ins and code**: `plugin.import`, `plugin.run`, `plugin.wasm`, `plugins.runLast`, `plugin.directory.install`; `plugin.remove` deletes one.
-- **Reaching outside**: live sessions and servers: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`/`unpublish`.
+- **Reaching outside**: live sessions and servers: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`, `plugin.directory.unpublish`.
 - **Settings**: `collab.registerLinks` (registers `figcraft://` links with the system), `app.preferences`.
 
 ### `figcraft-cli mcp`

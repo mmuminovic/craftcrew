@@ -13,7 +13,7 @@ use craftcrew_testkit::make_fake_app_bundle;
 use serde_json::Value;
 
 #[test]
-fn craftcrew_apps_lists_all_six() {
+fn craftcrew_apps_lists_all_seven() {
     let (s, apps, ports) = sandbox_with_apps();
     let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
     let pc = make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
@@ -39,7 +39,8 @@ fn craftcrew_apps_lists_all_six() {
          LightCraft   not installed\n\
          DesignCraft  not installed\n\
          EffectCraft  not installed\n\
-         FilmCraft    not installed\n",
+         FilmCraft    not installed\n\
+         FigCraft     not installed\n",
         vc = vc.display(),
         pc = pc.display(),
         pid = running.id(),
@@ -55,7 +56,7 @@ fn craftcrew_apps_json() {
     let (s, apps, ports) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::EffectCraft, "0.8.0").unwrap();
     let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 7);
     let ec = all.iter().find(|a| a["app"] == "effectcraft").unwrap();
     assert_eq!(ec["installed"], true);
     assert_eq!(ec["version"], "0.8.0");

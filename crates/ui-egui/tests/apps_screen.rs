@@ -54,7 +54,7 @@ fn the_demo_shows_every_app_like_the_sketch() {
     h.get_by_label("0.9.0 · /Applications");
     h.get_by_label("Running with channel · :7979");
     h.get_by_label("Running with channel · :7878");
-    assert_eq!(h.query_all_by_label("Not installed").count(), 4);
+    assert_eq!(h.query_all_by_label("Not installed").count(), 5);
     h.get_by_label("not installed · port :7980");
     // The task in each running app: agent, mode, the last lines of its stream.
     h.get_by_role_and_label(Role::Label, "Claude");
@@ -65,7 +65,7 @@ fn the_demo_shows_every_app_like_the_sketch() {
     h.get_by_label("The logo is ready, now tuning the typography.");
     // The buttons the states allow.
     assert_eq!(h.query_all_by_role_and_label(Role::Button, "Stop").count(), 2);
-    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install 0.6.0").count(), 3);
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install 0.6.0").count(), 4);
     h.get_by_role_and_label(Role::Button, "Install 0.8.0");
     assert!(h.query_by_label("Start").is_none());
     // Nothing is started in the demo: the card says so.
@@ -164,6 +164,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
             status("designcraft", "not_running", Some("0.6.0"), 7981),
             status("effectcraft", "not_installed", None, 9877),
             status("filmcraft", "not_installed", None, 9876),
+            status("figcraft", "not_installed", None, 7982),
         ]))),
         workdir: workdir.clone(),
     };
@@ -178,7 +179,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     let link = DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, ctx);
     // The harness has its own context: the link only needs one to wake.
     *h.state_mut() = CraftCrewApp::new(UiState::default()).with_link(link);
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6 && !a.state.updates.is_empty());
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 7 && !a.state.updates.is_empty());
 
     // The last screenshot from the folder of the app's last task, as a thumbnail.
     until(&mut h, "shot", |a| a.state.shots.get(&CraftApp::VectorCraft).is_some_and(|p| p.ends_with("02-vectorcraft.png")));
@@ -190,7 +191,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     h.get_by_label("Open without channel");
     h.get_by_label("Not running");
     h.get_by_role_and_label(Role::Button, "Install 0.6.0");
-    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install").count(), 2, "no version known for two of them");
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install").count(), 3, "no version known for three of them");
 
     // Start.
     h.get_by_role_and_label(Role::Button, "Start").click();

@@ -25,7 +25,7 @@ fn requests(s: &Sandbox) -> usize {
 }
 
 #[test]
-fn all_six_installed_and_latest() {
+fn all_seven_installed_and_latest() {
     let (s, releases) = sandbox_like_this_mac();
     let expected = "\
 app          installed  latest  released    DMG  CLI zip  SHA256SUMS  state
@@ -35,26 +35,27 @@ LightCraft   —          0.6.0   2026-10-11  yes  yes      yes         availabl
 DesignCraft  —          0.6.0   2026-10-11  yes  yes      yes         available, not installed
 EffectCraft  —          0.8.0   2026-10-11  yes  yes      yes         available, not installed
 FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed
+FigCraft     —          0.6.0   2026-10-14  yes  yes      yes         available, not installed
 
 Just checked.
 ";
     assert_eq!(s.ok(&["updates"]), expected);
     let log = s.curl_log();
-    assert_eq!(requests(&s), 6, "{log}");
+    assert_eq!(requests(&s), 7, "{log}");
     let vc = format!("-fsSL --max-time 20 -H User-Agent: craftcrew file://{}/vectorcraft.json", releases.display());
     assert!(log.lines().any(|l| l == vc), "{log}");
 
     // Cached: GitHub is not asked again within `check_every_hours`.
     let again = s.ok(&["updates"]);
-    assert_eq!(requests(&s), 6);
+    assert_eq!(requests(&s), 7);
     let (table, footer) = again.rsplit_once("\n\n").unwrap();
     assert_eq!(format!("{table}\n\n"), expected.rsplit_once("Just checked").unwrap().0);
     assert!(footer.starts_with("From the cache, checked 20") && footer.ends_with(" UTC; `craftcrew updates --refresh` checks now.\n"), "{footer}");
     s.ok(&["updates", "--refresh"]);
-    assert_eq!(requests(&s), 12);
+    assert_eq!(requests(&s), 14);
 
     let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
-    assert_eq!(json.len(), 6);
+    assert_eq!(json.len(), 7);
     let lc = &json[2];
     assert_eq!((lc["app"].as_str(), lc["installed"].as_str(), lc["state"].as_str()), (Some("lightcraft"), None, Some("available")));
     assert_eq!(lc["latest"]["tag"], "v0.6.0");
@@ -71,12 +72,12 @@ fn a_stale_cache_is_checked_again() {
     s.ok(&["updates"]);
     s.ok(&["config", "set", "updates.check_every_hours", "1"]);
     s.ok(&["updates"]);
-    assert_eq!(requests(&s), 6, "checked less than an hour ago");
+    assert_eq!(requests(&s), 7, "checked less than an hour ago");
     // Two hours later.
     let db = Db::open(s.home().join("craftcrew.db")).unwrap();
     db.with(|c| Ok(c.execute("UPDATE releases SET checked_at = checked_at - 7200000, attempted_at = attempted_at - 7200000", [])?)).unwrap();
     assert!(s.ok(&["updates"]).ends_with("Just checked.\n"));
-    assert_eq!(requests(&s), 12);
+    assert_eq!(requests(&s), 14);
 }
 
 #[test]
@@ -94,16 +95,16 @@ fn a_new_release_and_a_failed_check() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      0.10.0  2026-10-11  yes  yes      yes         update available");
     assert_eq!(lines[6], "FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed", "the last release known");
-    let error = lines[8];
+    let error = lines[9];
     let film =
         format!("FilmCraft: the check failed: cannot read file://{}/filmcraft.json; showing the last known release (checked 20", releases.display());
     assert!(error.starts_with(&film) && error.ends_with(" UTC)"), "{out}");
-    assert_eq!(lines.len(), 9, "no `Just checked` after a failure: {out}");
-    assert_eq!(requests(&s), 12);
+    assert_eq!(lines.len(), 10, "no `Just checked` after a failure: {out}");
+    assert_eq!(requests(&s), 14);
 
     // After a failure GitHub is not asked again for a while; the rest is cached anyway.
     let out = s.ok(&["updates"]);
-    assert_eq!(requests(&s), 12);
+    assert_eq!(requests(&s), 14);
     assert!(out.contains("FilmCraft: the check failed"), "{out}");
     let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
     assert_eq!(json[0]["state"], "update_available");
@@ -121,6 +122,6 @@ fn nothing_known_yet_and_no_network() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      ?       ?         ?    ?        ?           unknown");
     assert_eq!(lines[6], "FilmCraft    —          ?       ?         ?    ?        ?           unknown");
-    assert_eq!(lines[8], format!("VectorCraft: the check failed: cannot read file://{}/vectorcraft.json", missing.display()));
-    assert_eq!(lines.len(), 14);
+    assert_eq!(lines[9], format!("VectorCraft: the check failed: cannot read file://{}/vectorcraft.json", missing.display()));
+    assert_eq!(lines.len(), 16);
 }

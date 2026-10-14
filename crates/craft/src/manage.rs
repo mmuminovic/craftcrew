@@ -430,7 +430,7 @@ mod tests {
         let mut unique = ports.clone();
         unique.sort_unstable();
         unique.dedup();
-        assert_eq!(unique.len(), 6, "{ports:?}");
+        assert_eq!(unique.len(), CraftApp::ALL.len(), "{ports:?}");
     }
 
     #[test]
