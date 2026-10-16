@@ -191,6 +191,8 @@ fn notarize(file: &Path, staple: &Path, profile: &str) -> Result<(), String> {
 /// GitHub release's `releases/latest/download/<name>` link then always gets the newest one (the
 /// version is in the app's Info.plist).
 fn dist(root: &Path, app: &Path, arch: &str, options: &Options) -> Result<(), String> {
+    // Before anything is made: the disk image needs it.
+    no_craftcrew_disk_mounted()?;
     let dist = root.join("dist");
     std::fs::create_dir_all(&dist).map_err(|e| format!("{}: {e}", dist.display()))?;
     let stem = format!("CraftCrew-macos-{arch}");
@@ -244,9 +246,11 @@ const APPLICATIONS_AT: (u32, u32) = (490, 180);
 /// The disk image: the app and a link to /Applications to drag it onto, laid out in Finder over
 /// `assets/dmg-background.tiff` (`assets/dmg-background.svg` at 1x and 2x, joined with `tiffutil
 /// -cathidpicheck`), with the app's icon as the volume's. Finder lays it out in a writable copy,
-/// which is then compressed; if Finder can't (no window server, or Automation not allowed), the
-/// image is the same without the layout.
+/// which is then compressed. Without the layout the image is not made: Finder needs a window
+/// session and Automation, and no other "CraftCrew" disk may be mounted — the copy would become
+/// "CraftCrew 1", and Finder would lay out the wrong one.
 fn disk_image(root: &Path, app: &Path, dmg: &Path) -> Result<(), String> {
+    no_craftcrew_disk_mounted()?;
     let stage = root.join("target/dmg-stage");
     if stage.exists() {
         std::fs::remove_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
@@ -270,9 +274,13 @@ fn disk_image(root: &Path, app: &Path, dmg: &Path) -> Result<(), String> {
         "hdiutil create (writable)",
     )?;
     let mount = attach(&writable_s)?;
-    let laid_out = lay_out(root, &mount);
-    if let Err(e) = &laid_out {
-        eprintln!("warning: the disk image gets no Finder layout: {e}");
+    if let Err(e) = lay_out(root, &mount) {
+        let _ = detach(&mount);
+        let _ = std::fs::remove_file(&writable);
+        return Err(format!(
+            "Finder did not lay out the disk image ({e}), so it is not made: run the build in a logged-in session, and allow your \
+             terminal to control Finder (System Settings › Privacy & Security › Automation)"
+        ));
     }
     // Finder's leftovers, then the volume's custom icon (from .VolumeIcon.icns).
     let events = Path::new(&mount).join(".fseventsd");
@@ -286,6 +294,36 @@ fn disk_image(root: &Path, app: &Path, dmg: &Path) -> Result<(), String> {
     let dmg_s = dmg.display().to_string();
     tool("hdiutil", &["convert", "-quiet", &writable_s, "-format", "UDZO", "-imagekey", "zlib-level=9", "-ov", "-o", &dmg_s], "hdiutil convert")?;
     std::fs::remove_file(&writable).map_err(|e| format!("{}: {e}", writable.display()))
+}
+
+/// No other "CraftCrew" disk is mounted (see [`disk_image`]).
+fn no_craftcrew_disk_mounted() -> Result<(), String> {
+    let mounted = mounted_volumes(Path::new("/Volumes"), "CraftCrew");
+    if !mounted.is_empty() {
+        let list = mounted.iter().map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(", ");
+        let detach = mounted.iter().map(|v| format!("hdiutil detach \"{v}\"")).collect::<Vec<_>>().join("; ");
+        return Err(format!(
+            "eject the CraftCrew disk images that are open first ({list}): with one mounted, the new image mounts as \"CraftCrew 1\" \
+             and Finder lays out the wrong disk. In Finder press ⌘E on each, or run: {detach}"
+        ));
+    }
+    Ok(())
+}
+
+/// The volumes in `volumes` named `name` or `name N` (`CraftCrew`, `CraftCrew 1`, …), as paths.
+fn mounted_volumes(volumes: &Path, name: &str) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(volumes)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|v| v == name || v.strip_prefix(name).and_then(|rest| rest.strip_prefix(' ')).is_some_and(|n| n.parse::<u32>().is_ok()))
+                .map(|v| volumes.join(v).display().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
 }
 
 /// Bytes of the files under `dir` (links not followed).
@@ -418,6 +456,18 @@ mod tests {
         assert!(all(&["--sign", "X", "--notarize", "p"]).is_err());
         assert_eq!(arch_label(true), "universal");
         assert!(["arm64", "x86_64"].contains(&arch_label(false)));
+    }
+
+    #[test]
+    fn mounted_craftcrew_disks_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        for v in ["CraftCrew", "CraftCrew 1", "CraftCrew 12", "CraftCrewTest", "CraftCrew copy", "Macintosh HD"] {
+            std::fs::create_dir(dir.path().join(v)).unwrap();
+        }
+        let found = mounted_volumes(dir.path(), "CraftCrew");
+        let names: Vec<String> = found.iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["CraftCrew", "CraftCrew 1", "CraftCrew 12"]);
+        assert!(mounted_volumes(&dir.path().join("none"), "CraftCrew").is_empty());
     }
 
     #[test]
