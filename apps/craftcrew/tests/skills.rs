@@ -108,7 +108,8 @@ fn a_session_chooses_its_skills() {
 
     // Chosen with the first message: only that one in the folder.
     let unknown = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "x", "skills": ["nope"]})).unwrap_err();
-    assert!(unknown.to_string().contains("no skill \"nope\"; there are: craftcrew-basics, poster-rules"), "{unknown}");
+    let why = unknown.to_string();
+    assert!(why.contains("no skill \"nope\"; there are: ") && why.contains("craftcrew-basics") && why.contains("poster-rules"), "{why}");
     let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "skills": ["poster-rules"]})).unwrap();
     assert_eq!(sent.session.skills.as_deref(), Some(&["poster-rules".to_owned()][..]));
     done(&c, &sent.task.id);

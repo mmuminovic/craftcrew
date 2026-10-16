@@ -2,17 +2,29 @@
 schema_version: 1
 id: 202371f5-1634-4fbf-89dd-318d4373fa00
 slug: skill-brand-kit
-title: "Skill brand-kit"
+title: Skill brand-kit
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 6064210d487b1359a850faea4ac95623cd3afb8a
+git_base: 6064210d487b1359a850faea4ac95623cd3afb8a
 acceptance:
-  - "`skills/brand-kit/SKILL.md`: iz foldera s materijalom (logo, paleta, fontovi, primjeri, tekst o brendu) napraviti `brand.json` u folderu sesije (`name`, `colors` sa ulogama primary/secondary/accent/background/text u HEX, `fonts` heading/body sa rezervnim, `logo` putanje i varijante svijetla/tamna, `tone` i zabranjene riječi, `clearspace`, `min_logo_px`)"
-  - "Postupak kad brend nedostaje: izvući boje iz logotipa (PhotoCraft/VectorCraft pregled + screenshot), predložiti i zapisati pretpostavke u sažetak; ne izmišljati font koji nije instaliran"
-  - "Pravilo za ostale skillove: ako `brand.json` postoji u folderu sesije, koristiti ga; `reference.md` sa šemom i primjerom"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti skillova; red u `docs/GUIDE.md`"
+  - >-
+    `skills/brand-kit/SKILL.md`: iz foldera s materijalom (logo, paleta,
+    fontovi, primjeri, tekst o brendu) napraviti `brand.json` u folderu sesije
+    (`name`, `colors` sa ulogama primary/secondary/accent/background/text u HEX,
+    `fonts` heading/body sa rezervnim, `logo` putanje i varijante
+    svijetla/tamna, `tone` i zabranjene riječi, `clearspace`, `min_logo_px`)
+  - >-
+    Postupak kad brend nedostaje: izvući boje iz logotipa
+    (PhotoCraft/VectorCraft pregled + screenshot), predložiti i zapisati
+    pretpostavke u sažetak; ne izmišljati font koji nije instaliran
+  - >-
+    Pravilo za ostale skillove: ako `brand.json` postoji u folderu sesije,
+    koristiti ga; `reference.md` sa šemom i primjerom
+  - >-
+    Registrovan u `BUILTIN`, prolazi test ispravnosti skillova; red u
+    `docs/GUIDE.md`
 priority: normal
 tags:
   - skills

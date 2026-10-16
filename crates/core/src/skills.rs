@@ -30,7 +30,13 @@ const MAX_FILES: usize = 64;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The built-in skills: name and files (path in the skill's folder → text).
-pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[("craftcrew-basics", &[("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md"))])];
+pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
+    ("craftcrew-basics", &[("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md"))]),
+    (
+        "brand-kit",
+        &[("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")), ("reference.md", include_str!("../../../skills/brand-kit/reference.md"))],
+    ),
+];
 
 /// One skill, ready to be copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,10 +92,10 @@ pub fn check_name(name: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(format!("\"{name}\" is not a skill name (lowercase letters, digits and hyphens, at most {MAX_NAME})")) }
 }
 
-/// The built-in skills. One that does not parse is left out with a warning (a test keeps them
-/// all valid).
+/// The built-in skills, by name. One that does not parse is left out with a warning (a test
+/// keeps them all valid).
 pub fn builtin() -> Vec<Skill> {
-    BUILTIN
+    let mut skills: Vec<Skill> = BUILTIN
         .iter()
         .filter_map(|(name, files)| {
             let text = files.iter().find(|(path, _)| *path == SKILL_FILE).map(|(_, t)| *t).unwrap_or_default();
@@ -110,7 +116,9 @@ pub fn builtin() -> Vec<Skill> {
                 }
             }
         })
-        .collect()
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
 }
 
 /// The built-in skills and the user's from `user_dir` (`~/.craftcrew/skills`), by name; a user's
@@ -340,7 +348,8 @@ mod tests {
         assert_eq!(extra.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["SKILL.md", "more/table.md"]);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("folder is \"wrong\"")));
-        assert_eq!(enabled(skills, &["extra".into()]).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["craftcrew-basics"]);
+        let on: Vec<String> = enabled(skills, &["extra".into()]).into_iter().map(|s| s.name).collect();
+        assert!(on.contains(&"craftcrew-basics".to_owned()) && !on.contains(&"extra".to_owned()), "{on:?}");
         // Without the folder: the built-in ones.
         assert_eq!(load(&dir.join("missing")).0, builtin());
     }

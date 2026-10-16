@@ -258,7 +258,10 @@ through CraftCrew's tools in the apps.
 - Before every task CraftCrew copies the skills to the agent's working folder
   (`<task or session folder>/.claude/skills/<name>/`). Claude Code picks one by its description;
   Codex gets the list in its instructions.
-- Built in: `craftcrew-basics` (how to work in the apps through CraftCrew).
+- Built in:
+  - `craftcrew-basics` — how to work in the apps through CraftCrew;
+  - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
+    folder (plus a `brand-sheet.png`), which the other marketing skills follow.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
