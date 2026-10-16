@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, TaskSummary};
+use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, SkillInfo, TaskSummary};
 use craftcrew_proto::{AgentEvent, CraftApp, TaskState};
 use egui::{Align, Align2, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -53,6 +53,13 @@ pub struct SessionsState {
     pub confirm_retry: Option<Value>,
     /// "Don't ask again" in that question.
     pub retry_dont_ask: bool,
+    /// `skills.list`: every skill and whether it is on by default; `None` until loaded.
+    pub skills: Option<Vec<SkillInfo>>,
+    /// The skills a new session's agent is to get (sent with its first message); `None`: the
+    /// default ones.
+    pub new_skills: Option<Vec<String>>,
+    /// The skill choices are shown.
+    pub skills_open: bool,
 }
 
 /// The open session: its messages and the files in its folder.
@@ -222,6 +229,7 @@ impl SessionsState {
     /// `sessions.send` answered: the session is open, and loaded with its new message.
     pub fn sent(&mut self, sent: &SessionSent) {
         self.message = None;
+        self.new_skills = None;
         if self.open.as_deref() != Some(sent.session.id.as_str()) {
             self.open = Some(sent.session.id.clone());
             self.view = None;
@@ -349,10 +357,22 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
-fn new_session(ui: &mut egui::Ui, state: &UiState) {
+fn new_session(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
     ui.add_space(24.0);
-    ui.label(RichText::new("New session").heading().strong());
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("New session").heading().strong());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let chosen = state.sessions.new_skills.clone();
+            skills_button(ui, state, chosen.as_deref());
+        });
+    });
+    if state.sessions.skills_open {
+        let chosen = state.sessions.new_skills.clone();
+        if let Some(choice) = skills_panel(ui, state, chosen.as_deref()) {
+            state.sessions.new_skills = choice;
+        }
+    }
     ui.add_space(6.0);
     ui.label("Write the first message in the bar below. The session gets its own folder, and every file it makes is saved there.");
     ui.label("Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files.");
@@ -412,9 +432,15 @@ fn conversation(
             if ui.button("Open folder").on_hover_text(&summary.workdir).clicked() {
                 actions.push(Action::OpenFolder(summary.workdir.clone()));
             }
+            skills_button(ui, state, summary.skills.as_deref());
         });
     });
     ui.label(RichText::new(format!("Folder: {}", summary.workdir)).size(11.0).color(t.muted));
+    if state.sessions.skills_open
+        && let Some(choice) = skills_panel(ui, state, summary.skills.as_deref())
+    {
+        actions.push(Action::SetSessionSkills(summary.id.clone(), choice));
+    }
     if let Some((ok, text)) = &state.sessions.message {
         ui.label(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger }));
     }
@@ -722,4 +748,63 @@ fn confirm_retry(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Act
         Some(false) => state.sessions.confirm_retry = None,
         None => {}
     }
+}
+
+/// The skills the agent gets: the chosen ones, or those on by default.
+pub fn effective_skills(all: &[SkillInfo], chosen: Option<&[String]>) -> Vec<String> {
+    match chosen {
+        Some(names) => all.iter().filter(|s| names.contains(&s.name)).map(|s| s.name.clone()).collect(),
+        None => all.iter().filter(|s| s.enabled).map(|s| s.name.clone()).collect(),
+    }
+}
+
+/// "Skills · N": shows or hides the choices.
+fn skills_button(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&[String]>) {
+    let Some(all) = state.sessions.skills.as_ref() else { return };
+    let count = effective_skills(all, chosen).len();
+    let label = format!("Skills · {count}");
+    let hint = "How-tos the agent gets in the session's folder; it uses the one a message fits. A change counts from the next message.";
+    if ui.add(egui::Button::selectable(state.sessions.skills_open, label)).on_hover_text(hint).clicked() {
+        state.sessions.skills_open = !state.sessions.skills_open;
+    }
+}
+
+/// A check box for every skill and "Default skills": `Some(choice)` when it changed (`None` in it:
+/// the default ones).
+fn skills_panel(ui: &mut egui::Ui, state: &UiState, chosen: Option<&[String]>) -> Option<Option<Vec<String>>> {
+    let t = TOKENS;
+    let all = state.sessions.skills.as_ref()?;
+    let current = effective_skills(all, chosen);
+    let mut changed = None;
+    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::same(10)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            if all.is_empty() {
+                ui.label(RichText::new("No skills.").size(12.0).color(t.muted));
+            }
+            for skill in all {
+                ui.horizontal(|ui| {
+                    let mut on = current.contains(&skill.name);
+                    if ui.checkbox(&mut on, &skill.name).on_hover_text(&skill.description).changed() {
+                        let mut list: Vec<String> = current.iter().filter(|n| **n != skill.name).cloned().collect();
+                        if on {
+                            list.push(skill.name.clone());
+                        }
+                        changed = Some(Some(list));
+                    }
+                    ui.add(egui::Label::new(RichText::new(&skill.description).size(11.5).color(t.muted)).truncate());
+                });
+            }
+            ui.horizontal(|ui| {
+                let note = if chosen.is_some() { "Chosen for this session." } else { "The default skills (Settings › Skills)." };
+                ui.label(RichText::new(note).size(11.5).color(t.muted));
+                if chosen.is_some() && ui.small_button("Default skills").on_hover_text("Back to the skills on in Settings.").clicked() {
+                    changed = Some(None);
+                }
+            });
+        },
+    );
+    changed
 }

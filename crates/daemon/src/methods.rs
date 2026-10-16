@@ -135,6 +135,14 @@ struct SessionParams {
     title: Option<String>,
 }
 
+/// `sessions.set_skills {id, skills}`: `skills` null or missing for the default ones.
+#[derive(Deserialize)]
+struct SessionSkillsParams {
+    id: String,
+    #[serde(default)]
+    skills: Option<Vec<String>>,
+}
+
 #[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<craftcrew_proto::TaskState>,
@@ -504,6 +512,10 @@ pub fn builtin() -> Registry {
     r.add("sessions.delete", |d, _, p| {
         let SessionParams { id, .. } = params("sessions.delete", p)?;
         to_value(crate::sessions::delete(d, &id.ok_or("sessions.delete: missing `id`")?)?)
+    });
+    r.add("sessions.set_skills", |d, _, p| {
+        let SessionSkillsParams { id, skills } = params("sessions.set_skills", p)?;
+        to_value(crate::sessions::set_skills(d, &id, skills)?)
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
     r.add("tasks.get", |d, _, p| {

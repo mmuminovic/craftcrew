@@ -374,6 +374,12 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::SessionRetried(Err(self.offline()))),
                 },
+                Action::SetSessionSkills(id, skills) => match &self.link {
+                    Some(link) => {
+                        link.call("sessions.set_skills", json!({"id": id, "skills": skills}), |r| Some(LinkEvent::SessionChanged(r.map(drop))))
+                    }
+                    None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
+                },
                 Action::RenameSession(id, title) => match &self.link {
                     Some(link) => link.call("sessions.rename", json!({"id": id, "title": title}), |r| Some(LinkEvent::SessionChanged(r.map(drop)))),
                     None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
@@ -574,6 +580,10 @@ impl CraftCrewApp {
                     Ok(list) => LinkEvent::Sessions(list),
                     Err(error) => LinkEvent::Failed { method: "sessions.list".into(), error },
                 })
+            });
+            // A daemon without skills has none to offer.
+            link.call("skills.list", json!(null), |r| {
+                Some(LinkEvent::Skills(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).unwrap_or_default()))
             });
         }
         if sessions.open != self.loaded_session || sessions.reload {

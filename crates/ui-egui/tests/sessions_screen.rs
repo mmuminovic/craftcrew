@@ -112,6 +112,16 @@ impl Handler for FakeDaemon {
                         "title": "Make it red", "created_at": 0, "started_at": null, "finished_at": null, "session": id}}))
             }
             "sessions.delete" => Ok(summary("s1", "Fox poster", 2, "done")),
+            "skills.list" => Ok(json!([
+                {"name": "craftcrew-basics", "description": "How to work through CraftCrew.", "builtin": true, "enabled": true},
+                {"name": "brand-kit", "description": "The brand in brand.json.", "builtin": true, "enabled": true},
+                {"name": "promo-video", "description": "A short promo video.", "builtin": true, "enabled": false}
+            ])),
+            "sessions.set_skills" => {
+                let mut s = summary("s1", "Fox poster", 1, "done");
+                s["skills"] = params["skills"].clone();
+                Ok(s)
+            }
             _ => Err(format!("unknown method {method}")),
         }
     }
@@ -339,4 +349,48 @@ fn two_answers_with_tables_do_not_share_an_id() {
     assert!(h.query_by_label("0–2 s").is_some() && h.query_by_label("0–1 s").is_some(), "both tables are shown");
     let text = painted(&h);
     assert!(!text.contains("Second use of"), "an id clash: {text}");
+}
+
+#[test]
+fn each_session_chooses_its_skills() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "the list and the skills", |a| a.state.sessions.list.is_some() && a.state.sessions.skills.is_some() && a.state.prompt.seeded);
+
+    // A new session: the default skills (the ones on in Settings), or a choice sent with the first message.
+    h.get_by_role_and_label(Role::Button, "Skills · 2").click();
+    h.run_steps(2);
+    h.get_by_label("The default skills (Settings › Skills).");
+    h.get_by_role_and_label(Role::CheckBox, "promo-video").click();
+    h.run_steps(2);
+    assert_eq!(
+        h.state().state.sessions.new_skills.as_deref(),
+        Some(&["craftcrew-basics".to_owned(), "brand-kit".to_owned(), "promo-video".to_owned()][..])
+    );
+    h.get_by_role_and_label(Role::Button, "Skills · 3");
+    h.state_mut().state.prompt.text = "A promo".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
+    until(&mut h, "sent", |_| !daemon.calls("sessions.send").is_empty());
+    assert_eq!(daemon.calls("sessions.send")[0]["skills"], json!(["craftcrew-basics", "brand-kit", "promo-video"]));
+    until(&mut h, "opened", |a| a.state.sessions.open.is_some());
+    assert_eq!(h.state().state.sessions.new_skills, None, "the next new session starts from the defaults");
+
+    // An open session: a change goes to the daemon at once, for its next message.
+    h.state_mut().state.sessions.open = Some("s1".into());
+    until(&mut h, "s1", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
+    h.get_by_label("The default skills (Settings › Skills).");
+    h.get_by_role_and_label(Role::CheckBox, "brand-kit").click();
+    until(&mut h, "set", |_| !daemon.calls("sessions.set_skills").is_empty());
+    assert_eq!(daemon.calls("sessions.set_skills")[0], json!({"id": "s1", "skills": ["craftcrew-basics"]}));
+    handle.stop();
 }

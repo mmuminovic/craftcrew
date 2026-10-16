@@ -20,6 +20,8 @@ pub struct Session {
     pub created_at: i64,
     /// The last message (or rename).
     pub updated_at: i64,
+    /// The skills its agent gets, by name; `None`: the default ones.
+    pub skills: Option<Vec<String>>,
 }
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
@@ -29,6 +31,7 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         workdir: PathBuf::from(row.get::<_, String>("workdir")?),
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
+        skills: row.get::<_, Option<String>>("skills_json")?.and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -61,6 +64,13 @@ pub fn list_sessions(conn: &Connection) -> Result<Vec<Session>, DbError> {
 
 pub fn rename_session(conn: &Connection, id: &str, title: &str) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE sessions SET title = ?2, updated_at = ?3 WHERE id = ?1")?.execute(params![id, title, now_ms()])?;
+    if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// The skills the session's agent gets from its next message on; `None`: the default ones.
+pub fn set_session_skills(conn: &Connection, id: &str, skills: Option<&[String]>) -> Result<(), DbError> {
+    let json = skills.map(serde_json::to_string).transpose()?;
+    let changed = conn.prepare_cached("UPDATE sessions SET skills_json = ?2 WHERE id = ?1")?.execute(params![id, json])?;
     if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
 }
 
@@ -115,6 +125,15 @@ mod tests {
             rename_session(c, &s.id, "Poster v2")?;
             assert_eq!(get_session(c, &s.id)?.map(|x| x.title), Some("Poster v2".into()));
             assert!(matches!(rename_session(c, "nope", "x"), Err(DbError::SessionNotFound(_))));
+            // Its skills: the default ones until chosen.
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.skills), None);
+            set_session_skills(c, &s.id, Some(&["brand-kit".to_owned()]))?;
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.skills), Some(vec!["brand-kit".to_owned()]));
+            set_session_skills(c, &s.id, Some(&[]))?;
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.skills), Some(vec![]));
+            set_session_skills(c, &s.id, None)?;
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.skills), None);
+            assert!(matches!(set_session_skills(c, "nope", None), Err(DbError::SessionNotFound(_))));
             // Deleting a session keeps its tasks, without a session.
             assert!(delete_session(c, &s.id)?);
             assert!(!delete_session(c, &s.id)?);

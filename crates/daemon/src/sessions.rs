@@ -20,7 +20,7 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
     NewTask, Session, Task, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals, rename_session,
-    session_tasks, set_task_crew_session, set_task_folders, set_task_options, set_task_session, touch_session,
+    session_tasks, set_session_skills, set_task_crew_session, set_task_folders, set_task_options, set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
 use craftcrew_proto::ipc::{Push, SessionInfo, SessionMessage, SessionSent, SessionSummary};
@@ -47,6 +47,9 @@ pub struct SendParams {
     pub max_turns: Option<u32>,
     #[serde(default)]
     pub folders: Vec<PathBuf>,
+    /// The skills the session's agent gets from this message on (`sessions.set_skills`).
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
@@ -65,6 +68,7 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         message_count: u32::try_from(tasks.len()).unwrap_or(u32::MAX),
         state: last.map(|t| t.state),
         agent: last.and_then(|t| t.agent),
+        skills: s.skills.clone(),
     }
 }
 
@@ -136,6 +140,33 @@ pub fn rename(d: &Daemon, id: &str, title: &str) -> Result<SessionSummary, Strin
     Ok(summary)
 }
 
+/// `sessions.set_skills`: the skills the session's agent gets from its next message on (a
+/// message already running keeps its own); `None`: the default ones. Every name must be a skill.
+pub fn set_skills(d: &Daemon, id: &str, skills: Option<Vec<String>>) -> Result<SessionSummary, String> {
+    let s = session(d, id)?;
+    let skills = skills.map(|list| check_skills(d, list)).transpose()?;
+    d.db.with(|c| set_session_skills(c, &s.id, skills.as_deref())).map_err(|e| e.to_string())?;
+    let summary = summary(d, &session(d, &s.id)?)?;
+    d.server.push(&Push::Session(summary.clone()));
+    Ok(summary)
+}
+
+/// `list` without repeats, each a known skill.
+fn check_skills(d: &Daemon, list: Vec<String>) -> Result<Vec<String>, String> {
+    let (known, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
+    let mut out: Vec<String> = Vec::new();
+    for name in list.into_iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()) {
+        if !known.iter().any(|k| k.name == name) {
+            let names: Vec<&str> = known.iter().map(|k| k.name.as_str()).collect();
+            return Err(format!("no skill \"{name}\"; there are: {}", names.join(", ")));
+        }
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
 /// `sessions.delete`: off the list; its tasks and its folder stay. Not while a message runs.
 pub fn delete(d: &Daemon, id: &str) -> Result<SessionSummary, String> {
     let s = session(d, id)?;
@@ -161,6 +192,8 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         return Err("the prompt is empty".into());
     }
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    // Checked before a new session is made for them.
+    let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let s = match p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
         Some(id) => session(d, id)?,
         None => {
@@ -175,6 +208,9 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             running.id,
             running.state.label()
         ));
+    }
+    if let Some(list) = &skills {
+        d.db.with(|c| set_session_skills(c, &s.id, Some(list))).map_err(|e| e.to_string())?;
     }
     let agent = p.agent.unwrap_or(config.default_agent);
     let apps = if p.apps.is_empty() { installed(d)? } else { p.apps.clone() };

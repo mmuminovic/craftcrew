@@ -367,6 +367,7 @@ fn sessions(s: &mut UiState) {
         message_count: count,
         state: Some(state),
         agent: Some(AgentKind::Claude),
+        skills: None,
     };
     let message = |id: &str, prompt: &str, state: TaskState, answer: Option<&str>, events: Vec<AgentEvent>| SessionMessage {
         task: TaskInfo {
@@ -427,6 +428,17 @@ fn sessions(s: &mut UiState) {
         FileEntry { name: "logo.svg".into(), path: format!("{workdir}/logo.svg"), size: 12_400, dir: false },
     ];
     s.sessions.view = Some(view);
+    let skill = |name: &str, description: &str, enabled: bool| craftcrew_proto::ipc::SkillInfo {
+        name: name.into(),
+        description: description.into(),
+        builtin: true,
+        enabled,
+    };
+    s.sessions.skills = Some(vec![
+        skill("craftcrew-basics", "How to work in the ArtCraft apps through the CraftCrew tools.", true),
+        skill("brand-kit", "The brand's colors, fonts and logo in brand.json, for every file of a campaign.", true),
+        skill("promo-video", "A short promo video for social media, from structure to export.", false),
+    ]);
 }
 
 const POSTER: &str = "Poster \"Sarajevo Jazz\": logo in VectorCraft, photo in PhotoCraft, PNG";

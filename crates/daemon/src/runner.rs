@@ -530,11 +530,16 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 }
 
 /// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
-/// The skills `task`'s agent gets: the built-in and the user's (`~/.craftcrew/skills`) but the
-/// ones `skills.disabled` names.
-pub(crate) fn selected_skills(d: &Daemon, _task: &Task, config: &craftcrew_core::config::Config) -> Vec<craftcrew_core::skills::Skill> {
+/// The skills `task`'s agent gets: those its session chose (`sessions.set_skills`), else the
+/// built-in and the user's (`~/.craftcrew/skills`) but the ones `skills.disabled` names.
+pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> Vec<craftcrew_core::skills::Skill> {
     let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
-    craftcrew_core::skills::enabled(skills, &config.skills.disabled)
+    let chosen =
+        task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
+    match chosen {
+        Some(names) => skills.into_iter().filter(|s| names.contains(&s.name)).collect(),
+        None => craftcrew_core::skills::enabled(skills, &config.skills.disabled),
+    }
 }
 
 /// `skills.list`: every skill, built-in and the user's, and whether agents get it.

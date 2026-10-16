@@ -54,6 +54,8 @@ pub enum Action {
     SendSession(serde_json::Value),
     /// "Retry" under a failed message: `sessions.send` with its params; the prompt bar is left as is.
     RetrySession(serde_json::Value),
+    /// `sessions.set_skills {id, skills}` (`None`: the default ones).
+    SetSessionSkills(String, Option<Vec<String>>),
     /// `sessions.rename {id, title}`.
     RenameSession(String, String),
     /// `sessions.delete {id}` (after the user agreed).

@@ -2,18 +2,31 @@
 schema_version: 1
 id: 12e095e7-5d30-42fe-b475-1fabaaf28aaf
 slug: izbor-skillova-po-sesiji
-title: "Izbor skillova po sesiji"
+title: Izbor skillova po sesiji
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 1ccc35afa68ca8f451f271006cf26d1c47319cc9
+git_base: 1ccc35afa68ca8f451f271006cf26d1c47319cc9
 acceptance:
-  - "Migracija `008_session_skills.sql`: `sessions.skills` (JSON lista ili NULL = podrazumijevani iz konfiguracije); `Session` i `SessionSummary` ga nose"
-  - "IPC `skills.list` (ime, opis, ugrađen/korisnički, uključen po defaultu) i `sessions.set_skills {id, skills}`; `sessions.send` prima opcioni `skills` za novu sesiju; runner koristi izbor sesije"
-  - "CLI: `craftcrew skills list [--json]` i `craftcrew session send --skills a,b`"
-  - "Sessions ekran: u zaglavlju sesije dugme „Skills · N“ sa popoverom (kvačica po skillu, opis na hover); za novu sesiju izbor ide uz prvu poruku; `egui_kittest` test"
-  - "Integracioni test: sesija sa izabranim skillovima dobija samo njih u `.claude/skills/`, promjena izbora važi od sljedeće poruke; `docs/GUIDE.md` (Sessions › Skills)"
+  - >-
+    Migracija `008_session_skills.sql`: `sessions.skills` (JSON lista ili NULL =
+    podrazumijevani iz konfiguracije); `Session` i `SessionSummary` ga nose
+  - >-
+    IPC `skills.list` (ime, opis, ugrađen/korisnički, uključen po defaultu) i
+    `sessions.set_skills {id, skills}`; `sessions.send` prima opcioni `skills`
+    za novu sesiju; runner koristi izbor sesije
+  - >-
+    CLI: `craftcrew skills list [--json]` i `craftcrew session send --skills
+    a,b`
+  - >-
+    Sessions ekran: u zaglavlju sesije dugme „Skills · N“ sa popoverom (kvačica
+    po skillu, opis na hover); za novu sesiju izbor ide uz prvu poruku;
+    `egui_kittest` test
+  - >-
+    Integracioni test: sesija sa izabranim skillovima dobija samo njih u
+    `.claude/skills/`, promjena izbora važi od sljedeće poruke; `docs/GUIDE.md`
+    (Sessions › Skills)
 priority: normal
 tags:
   - skills

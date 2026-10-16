@@ -96,3 +96,46 @@ fn skills_reach_the_session_folder_and_both_agents() {
     assert!(stdin.contains("`poster-rules` — Our poster rules. Use it for posters."), "{stdin}");
     assert!(stdin.contains("poster-rules/SKILL.md") && !stdin.contains("`craftcrew-basics` —"), "{stdin}");
 }
+
+#[test]
+fn a_session_chooses_its_skills() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let mine = s.home().join("skills/poster-rules");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("SKILL.md"), "---\nname: poster-rules\ndescription: Our poster rules.\n---\n").unwrap();
+    let c = daemon(&s, &[]);
+
+    // Chosen with the first message: only that one in the folder.
+    let unknown = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "x", "skills": ["nope"]})).unwrap_err();
+    assert!(unknown.to_string().contains("no skill \"nope\"; there are: craftcrew-basics, poster-rules"), "{unknown}");
+    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "skills": ["poster-rules"]})).unwrap();
+    assert_eq!(sent.session.skills.as_deref(), Some(&["poster-rules".to_owned()][..]));
+    done(&c, &sent.task.id);
+    let skills = s.workspace().join("sessions").join(&sent.session.id).join(".claude/skills");
+    assert!(skills.join("poster-rules/SKILL.md").is_file() && !skills.join("craftcrew-basics").exists());
+
+    // Changed: from the next message on. A disabled skill can still be chosen for a session.
+    s.ok(&["config", "set", "skills.disabled", "craftcrew-basics"]);
+    let changed: craftcrew_proto::ipc::SessionSummary =
+        c.call("sessions.set_skills", &json!({"id": sent.session.id, "skills": ["craftcrew-basics"]})).unwrap();
+    assert_eq!(changed.skills.as_deref(), Some(&["craftcrew-basics".to_owned()][..]));
+    let next: SessionSent = c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Bigger", "agent": "claude"})).unwrap();
+    done(&c, &next.task.id);
+    assert!(skills.join("craftcrew-basics/SKILL.md").is_file() && !skills.join("poster-rules").exists());
+
+    // Back to the defaults (here: all but the disabled one).
+    let back: craftcrew_proto::ipc::SessionSummary = c.call("sessions.set_skills", &json!({"id": sent.session.id, "skills": null})).unwrap();
+    assert_eq!(back.skills, None);
+    let third: SessionSent = c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Again", "agent": "claude"})).unwrap();
+    done(&c, &third.task.id);
+    assert!(skills.join("poster-rules/SKILL.md").is_file() && !skills.join("craftcrew-basics").exists());
+
+    // From the terminal.
+    let list = s.ok(&["skills", "list"]);
+    assert!(list.contains("off  craftcrew-basics") && list.contains("on   poster-rules           yours"), "{list}");
+    let out = s.ok(&["session", "send", "--id", &sent.session.id, "--skills", "none", "--detach", "No skills now"]);
+    assert!(out.contains("message 4"), "{out}");
+    let info: craftcrew_proto::ipc::SessionInfo = c.call("sessions.get", &json!({"id": sent.session.id})).unwrap();
+    assert_eq!(info.summary.skills, Some(vec![]));
+}

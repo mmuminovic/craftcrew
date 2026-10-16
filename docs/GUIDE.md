@@ -242,7 +242,9 @@ it goes on from there.
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
   (`.claude/skills/`, hidden from the file list): Claude picks the one that fits by itself, Codex
-  is told where they are. Turn each on or off in Settings › Skills; add your own (section 6.8).
+  is told where they are. **Skills · N** in the session's header (or above a new session) chooses
+  them for this session; the choice counts from the next message, and **Default skills** goes back
+  to the ones on in Settings › Skills. Add your own (section 6.8).
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.
@@ -267,7 +269,9 @@ through CraftCrew's tools in the apps.
   ```
 
   and any other files it points to. One named like a built-in replaces it.
-- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`.
+- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`; per
+  session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
+  (`none` for none). `craftcrew skills list` shows them all.
 - A skill you put in a working folder's `.claude/skills/` yourself is never touched; CraftCrew
   replaces only its own copies.
 

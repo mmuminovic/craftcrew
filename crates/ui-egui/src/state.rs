@@ -217,6 +217,8 @@ pub enum LinkEvent {
     SessionLoaded(Result<craftcrew_proto::ipc::SessionInfo, String>),
     /// The answer to the prompt bar's `sessions.send`.
     SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
+    /// `skills.list` (for the Sessions screen).
+    Skills(Vec<craftcrew_proto::ipc::SkillInfo>),
     /// The answer to "Retry"'s `sessions.send`.
     SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
@@ -759,6 +761,10 @@ impl UiState {
             }
             LinkEvent::Saved { key, result } => {
                 self.settings.drafts.remove(&key);
+                // The Sessions screen's default skills follow.
+                if key == "skills.disabled" {
+                    self.sessions.dirty = true;
+                }
                 let shown = match result {
                     Ok(text) => (true, text),
                     Err(e) => (false, e),
@@ -838,6 +844,7 @@ impl UiState {
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
             LinkEvent::Sessions(list) => self.sessions.list = Some(list),
             LinkEvent::SessionLoaded(result) => self.sessions.loaded(result),
+            LinkEvent::Skills(list) => self.sessions.skills = Some(list),
             LinkEvent::SessionChanged(result) => {
                 if let Err(e) = result {
                     self.sessions.message = Some((false, e));
@@ -959,6 +966,12 @@ impl UiState {
         }
         if !self.prompt.folders.is_empty() {
             params["folders"] = json!(self.prompt.folders);
+        }
+        // A new session's skills go with its first message.
+        if self.sessions.open.is_none()
+            && let Some(skills) = &self.sessions.new_skills
+        {
+            params["skills"] = json!(skills);
         }
         Ok(params)
     }

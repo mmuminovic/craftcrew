@@ -266,7 +266,13 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
   scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
-- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off.
+- **Per session:** `sessions.skills_json` (migration 8) holds the skills a session chose
+  (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
+  choice counts from the session's next message and may include a skill `skills.disabled` names;
+  an unknown name is refused with the list of known ones. `SessionSummary.skills`.
+- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
+  default, the Sessions screen chooses per session ("Skills · N"); `craftcrew skills list`,
+  `craftcrew session send --skills a,b` (`none`: no skills).
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 
 ## Material folders

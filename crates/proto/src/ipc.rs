@@ -155,6 +155,10 @@ pub struct SessionSummary {
     pub state: Option<TaskState>,
     /// The agent of the last message.
     pub agent: Option<AgentKind>,
+    /// The skills its agent gets, by name (`sessions.set_skills`); `None`: the default ones
+    /// (`skills.list` → `enabled`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
 }
 
 /// One message of a session: its task and everything it reported.
@@ -1093,6 +1097,7 @@ mod tests {
                 message_count: 1,
                 state: Some(TaskState::Running),
                 agent: Some(AgentKind::Claude),
+                skills: Some(vec!["brand-kit".into()]),
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {

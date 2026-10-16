@@ -641,6 +641,25 @@ enum Command {
         #[command(subcommand)]
         action: SessionCommand,
     },
+    /// Skills: how-tos agents get in their working folder (.claude/skills)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    Skills {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: SkillsCommand,
+    },
     /// Settings (~/.craftcrew/config.toml)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -663,6 +682,20 @@ enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+enum SkillsCommand {
+    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents get it
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    List {
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum SessionCommand {
     /// The sessions, the one used last first
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session list [--json]", disable_help_flag = true, next_help_heading = "Options")]
@@ -677,7 +710,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B>] [--agent claude|codex] [--folder <DIR>]... [PERMISSION MODE] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B>] [--agent claude|codex] [--skills <A,B>] [--folder <DIR>]... [PERMISSION MODE] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -701,6 +734,9 @@ enum SessionCommand {
         /// A folder with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
+        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)
+        #[arg(long, value_name = "A,B", value_delimiter = ',')]
+        skills: Option<Vec<String>>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// Just send and print the IDs
@@ -715,7 +751,9 @@ enum SessionCommand {
 const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sessions/<SESSION>/ and continues the agent's session of the\n\
                             message before (Claude --resume, Codex exec resume), so it remembers what was said and done. A message to the\n\
                             other agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
-                            Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"";
+                            Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
+                            Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
+                            craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";
 
 #[derive(Debug, Subcommand)]
 enum AppsCommand {
@@ -1075,6 +1113,7 @@ fn main() -> ExitCode {
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),
+        Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `craftcrew` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("cannot print the help: {e}")),
@@ -1767,7 +1806,7 @@ fn cmd_run(
 fn cmd_session(action: SessionCommand) -> Result<(), String> {
     match action {
         SessionCommand::List { json, .. } => session_cmd::list(&daemon()?, json),
-        SessionCommand::Send { id, prompt, file, apps, agent, folders, permission, detach, .. } => {
+        SessionCommand::Send { id, prompt, file, apps, agent, folders, skills, permission, detach, .. } => {
             let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
                 Some(run::AgentChoice::One(a)) => Some(a),
                 Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude or --agent codex".into()),
@@ -1779,7 +1818,11 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
                 .collect::<Result<Vec<_>, _>>()?;
             let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
             let prompt = run::read_prompt(prompt, file.as_deref())?;
-            let params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "permission": permission.explicit(), "folders": folders});
+            let mut params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "permission": permission.explicit(), "folders": folders});
+            if let Some(skills) = skills {
+                let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
+                params["skills"] = serde_json::json!(skills);
+            }
             session_cmd::send(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &params, detach)
         }
     }

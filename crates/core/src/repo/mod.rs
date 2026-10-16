@@ -26,7 +26,8 @@ pub use recipes::{
 };
 pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
 pub use sessions::{
-    Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_task_crew_session, touch_session,
+    Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_skills, set_task_crew_session,
+    touch_session,
 };
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,
