@@ -99,6 +99,13 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
 - **SKIP PERMISSIONS · N** (red) — how many tasks run in "Dangerously skip permissions" mode right
   now.
 - **Stop all** — cancels every running and queued task.
+- **Update to 0.2.0** (only when a newer CraftCrew is out) — what the new version brings, and
+  **Update and restart**. CraftCrew looks for its newest release on GitHub every
+  `updates.check_every_hours` hours, but never updates by itself: only when you click. The update
+  downloads the release's built app (`CraftCrew-macos-universal.zip`), checks its SHA256, puts it
+  in place of CraftCrew.app and opens it; tasks still running stop when it opens again, your
+  sessions, tasks and settings stay. A release without a built app shows the command that updates
+  from its source (`install.sh --ref <tag>`).
 
 ### Prompt bar (Sessions screen only)
 
@@ -517,6 +524,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `apps.<app>.automation_read_roots` | your home | where VectorCraft/PhotoCraft may read files |
 | `apps.<app>.always_on` | `false` | keep the control channel even when opened from the Dock |
 | `updates.check_every_hours` | `6` | how often to look for new releases |
+| `updates.self_release_url` | GitHub `mmuminovic/craftcrew` latest release | where CraftCrew's own newest release is read (the top bar's Update button) |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
 | `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |

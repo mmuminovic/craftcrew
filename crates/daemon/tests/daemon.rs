@@ -133,7 +133,9 @@ fn hello_status_and_permissions() {
             "transfer.options",
             "updates.apply",
             "updates.list",
-            "updates.prepare"
+            "updates.prepare",
+            "updates.self",
+            "updates.self_apply"
         ]
     );
 

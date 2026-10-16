@@ -914,7 +914,8 @@ fn mode_switch(ui: &mut egui::Ui, mode: SessionMode, enabled: bool) -> Option<Se
     let hint = "One agent: a single agent works in every app and keeps one conversation. Agent per app: each app has its own agent and \
 conversation; messages for several apps go through a coordinator, which plans the steps for the app agents and writes the answer.";
     let mut chosen = None;
-    for (m, label) in [(SessionMode::Single, "One agent"), (SessionMode::PerApp, "Agent per app")] {
+    // The default first.
+    for (m, label) in [(SessionMode::PerApp, "Agent per app"), (SessionMode::Single, "One agent")] {
         let on = mode == m;
         let text = RichText::new(label).size(12.0).color(if on { t.text } else { t.muted });
         let b = egui::Button::selectable(on, text)

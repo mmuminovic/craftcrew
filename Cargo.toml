@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.1"
 license = "MIT"
 repository = "https://github.com/mmuminovic/craftcrew"
 edition = "2024"
@@ -54,7 +54,9 @@ png = "0.18"
 base64 = "0.22"
 # The final text of a task (markdown); 0.25 is the release for egui 0.36. Without its image and
 # HTTP loading: an agent's text never fetches anything.
-egui_commonmark = { version = "0.25", default-features = false, features = ["pulldown_cmark"] }
+egui_commonmark = { version = "0.25", default-features = false, features = [
+    "pulldown_cmark",
+] }
 # The history table (`TableBuilder`).
 egui_extras = { version = "0.36", default-features = false }
 # macOS notifications of the desktop app (only when `ui.notifications` is on).

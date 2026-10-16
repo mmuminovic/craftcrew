@@ -400,6 +400,11 @@ pub fn builtin() -> Registry {
         let InstallParams { app, action, .. } = params("updates.prepare", p)?;
         to_value(crate::install::prepare(d, app, action)?)
     });
+    r.add("updates.self", |d, _, p| {
+        let UpdatesParams { refresh } = if p.is_null() { UpdatesParams::default() } else { params("updates.self", p)? };
+        to_value(crate::self_update::status(d, refresh)?)
+    });
+    r.add("updates.self_apply", |d, _, _| to_value(crate::self_update::apply(d)?));
     r.add("updates.apply", |d, _, p| {
         let InstallParams { app, action, from_version, to_version } = params("updates.apply", p)?;
         let to = to_version.ok_or("updates.apply: missing `to_version`")?;

@@ -318,6 +318,84 @@ fn buttons(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &mut 
     });
 }
 
+/// CraftCrew's own update: what is new, and "Update and restart" (or, for a release without a
+/// built app, the command that updates from its source). `true`: close it.
+fn self_update_dialog(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) -> bool {
+    use craftcrew_proto::ipc::SelfUpdateState;
+    let t = TOKENS;
+    let Some(update) = state.self_update.clone() else { return true };
+    let latest = update.latest.clone().unwrap_or_default();
+    ui.label(RichText::new(format!("CraftCrew {latest} is out")).heading().strong());
+    ui.label(RichText::new(format!("You have {}.", update.current)).color(t.muted));
+    if let Some(notes) = update.notes.as_deref().filter(|n| !n.trim().is_empty()) {
+        egui::ScrollArea::vertical().id_salt("self-update-notes").max_height(180.0).show(ui, |ui| {
+            ui.add(egui::Label::new(RichText::new(notes.trim()).size(12.5)).wrap());
+        });
+    }
+    if let Some(page) = update.page.clone()
+        && ui.link("The release on GitHub").clicked()
+    {
+        actions.push(Action::OpenLink(page));
+    }
+    ui.add_space(4.0);
+    let mut close = false;
+    match (update.state, update.asset.as_deref()) {
+        (SelfUpdateState::Updating, _) => {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.label(update.progress.as_deref().unwrap_or("Updating…"));
+            });
+            ui.label(RichText::new("CraftCrew opens again by itself when the new version is in place.").size(12.0).color(t.muted));
+        }
+        (SelfUpdateState::Ready, _) => {
+            ui.label(RichText::new(format!("CraftCrew {latest} is in place; it opens now.")).color(t.ok));
+        }
+        (_, Some(asset)) => {
+            if update.state == SelfUpdateState::Failed
+                && let Some(error) = &update.error
+            {
+                ui.add(egui::Label::new(RichText::new(format!("The update did not work: {error}")).size(12.0).color(t.danger)).wrap());
+            }
+            ui.label(format!(
+                "Update downloads {asset}, checks it, puts it in place of CraftCrew.app and opens the new version. Your sessions, tasks                  and settings stay."
+            ));
+            let active = state.active_tasks();
+            if active > 0 {
+                ui.label(RichText::new(format!("{active} tasks are working: they stop when CraftCrew opens again.")).color(t.warn));
+            }
+            ui.horizontal(|ui| {
+                let label = if update.state == SelfUpdateState::Failed { "Try again" } else { "Update and restart" };
+                if ui.add(button(label, true)).clicked() {
+                    state.self_update_asked = true;
+                    if let Some(u) = state.self_update.as_mut() {
+                        u.state = SelfUpdateState::Updating;
+                        u.progress = Some("Starting".into());
+                        u.error = None;
+                    }
+                    actions.push(Action::SelfUpdate);
+                }
+                if ui.add(button("Later", false)).clicked() {
+                    close = true;
+                }
+            });
+        }
+        (_, None) => {
+            ui.label("This release has no built app for this Mac. Update from its source in Terminal:");
+            let command = update.command.clone().unwrap_or_default();
+            ui.add(egui::Label::new(RichText::new(&command).font(egui::FontId::monospace(11.5))).wrap().selectable(true));
+            ui.horizontal(|ui| {
+                if ui.add(button("Copy the command", true)).clicked() {
+                    ui.ctx().copy_text(command.clone());
+                }
+                if ui.add(button("Later", false)).clicked() {
+                    close = true;
+                }
+            });
+        }
+    }
+    close
+}
+
 /// The question before a restart or an install; `Some` once answered.
 pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
@@ -329,6 +407,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
         ui.set_max_width(460.0);
         ui.spacing_mut().item_spacing.y = 8.0;
         match &dialog {
+            Dialog::SelfUpdate => close = self_update_dialog(ui, state, actions),
             Dialog::StopAll => {
                 let active: Vec<_> = state.tasks.iter().filter(|t| !t.state.is_terminal()).cloned().collect();
                 ui.label(RichText::new(format!("Stop all tasks ({})?", active.len())).heading().strong());

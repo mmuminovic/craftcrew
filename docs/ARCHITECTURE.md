@@ -95,6 +95,23 @@ You → craftcrew (window) / craftcrew (terminal)
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.
 
+## CraftCrew's own update
+
+`craftcrew_daemon::self_update`. `updates.self {refresh?}` → `SelfUpdate`: the running version
+(`craftcrew_daemon::VERSION`) against the newest release at `updates.self_release_url` (GitHub
+`mmuminovic/craftcrew` `releases/latest`), asked at most every `updates.check_every_hours` (15 min
+after an error), kept in the daemon's memory. Nothing is updated by itself: the window shows
+**Update to <version>** in the top bar only when a newer one is out, and its dialog asks.
+`updates.self_apply` then takes the release's built app for this Mac (`CraftCrew-macos-universal.zip`,
+else `CraftCrew-macos-<arm64|x86_64>.zip`, as `cargo xtask bundle --dist` names them): download,
+SHA256 against `SHA256SUMS.txt`, `ditto -x -k` next to the installed app, its
+`CFBundleShortVersionString` must be the release's, then the installed CraftCrew.app (the bundle the
+daemon runs from; `CRAFTCREW_APP` in tests) is moved aside, the new one moved in, the old one
+removed — and put back if the move fails. `updates.self` reports how far it is meanwhile
+(`progress`). When it is `ready`, the window opens the new app two seconds later (`open -n`, so the
+daemon this window stops on closing is not the new one's) and closes. A release without a built app
+gets `command`: `install.sh --ref <tag>` from that tag, which builds from source.
+
 ## Permission modes
 
 | Mode | Agent (Claude / Codex) | Apps (CraftCrew MCP hub) |

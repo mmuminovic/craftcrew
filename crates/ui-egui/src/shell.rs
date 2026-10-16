@@ -56,6 +56,10 @@ pub enum Action {
     RetrySession(serde_json::Value),
     /// `sessions.set_skills {id, skills}` (`None`: the default ones).
     SetSessionSkills(String, Option<Vec<String>>),
+    /// `updates.self_apply`: update CraftCrew itself (the user clicked "Update and restart").
+    SelfUpdate,
+    /// Open a web page (a release's notes).
+    OpenLink(String),
     /// `sessions.set_mode {id, mode}`: one agent, or an agent per app.
     SetSessionMode(String, craftcrew_proto::SessionMode),
     /// `sessions.rename {id, title}`.
@@ -148,8 +152,27 @@ fn top_bar(ui: &mut egui::Ui, state: &mut UiState, _actions: &mut Vec<Action>) {
             if ui.add_enabled(enabled, button).on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
                 state.dialog = Some(crate::state::Dialog::StopAll);
             }
+            self_update_button(ui, state);
         });
     });
+}
+
+/// "Update to 0.2.0" when CraftCrew has a newer release (it never updates by itself); "Updating…"
+/// while it does.
+fn self_update_button(ui: &mut egui::Ui, state: &mut UiState) {
+    let t = TOKENS;
+    let Some(update) = state.self_update.as_ref().filter(|u| u.newer) else { return };
+    let Some(latest) = update.latest.clone() else { return };
+    let updating = update.state == craftcrew_proto::ipc::SelfUpdateState::Updating;
+    let text = if updating { "Updating CraftCrew…".to_owned() } else { format!("Update to {latest}") };
+    let button = egui::Button::new(RichText::new(text).strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
+    let hint = format!("CraftCrew {latest} is out (this is {}). Click to see what is new and update.", update.current);
+    if ui.add(button).on_hover_text(hint).clicked() {
+        state.dialog = Some(crate::state::Dialog::SelfUpdate);
+    }
+    if updating {
+        ui.add(egui::Spinner::new().size(12.0));
+    }
 }
 
 fn menu(ui: &mut egui::Ui, state: &mut UiState) {

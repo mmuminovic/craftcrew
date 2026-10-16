@@ -161,6 +161,8 @@ pub enum LinkEvent {
     Stats(TaskStats),
     /// `updates.list`: installed and latest official versions.
     Updates(Vec<AppUpdate>),
+    /// `updates.self` / `updates.self_apply`: CraftCrew's own update.
+    SelfUpdate(Result<craftcrew_proto::ipc::SelfUpdate, String>),
     /// `config.all`, `agents.limits` and `skills.list` (the Settings screen).
     Settings {
         path: String,
@@ -517,6 +519,8 @@ pub enum Dialog {
     Install(InstallPlan),
     /// "Stop all": cancel every task that runs or waits.
     StopAll,
+    /// A newer CraftCrew: what it is, and "Update and restart".
+    SelfUpdate,
 }
 
 /// One line of a task's stream on a card.
@@ -595,6 +599,10 @@ pub struct UiState {
     /// What an install said to watch out for (Gatekeeper, a CLI left out).
     pub app_warnings: BTreeMap<CraftApp, Vec<String>>,
     pub dialog: Option<Dialog>,
+    /// CraftCrew's own version and newest release (`updates.self`); `None` until known.
+    pub self_update: Option<craftcrew_proto::ipc::SelfUpdate>,
+    /// The user asked to update in this window: once the new app is in place, it opens it.
+    pub self_update_asked: bool,
     /// What an install, update or rollback of each app is doing now (`Push::Progress`).
     pub progress: BTreeMap<CraftApp, InstallProgress>,
     /// The Updates screen is asking for the latest releases.
@@ -792,6 +800,16 @@ impl UiState {
                 };
                 self.settings.results.insert(key, shown);
             }
+            LinkEvent::SelfUpdate(answer) => match answer {
+                Ok(update) => self.self_update = Some(update),
+                // The update could not be asked for: say so in its dialog.
+                Err(e) => {
+                    if let Some(update) = self.self_update.as_mut().filter(|u| u.state == craftcrew_proto::ipc::SelfUpdateState::Updating) {
+                        update.state = craftcrew_proto::ipc::SelfUpdateState::Failed;
+                        update.error = Some(e);
+                    }
+                }
+            },
             LinkEvent::Updates(updates) => {
                 self.updates = updates;
                 self.checking_updates = false;

@@ -127,6 +127,9 @@ pub struct Updates {
     pub release_tag_url: String,
     /// Previous `.app` versions kept in `~/.craftcrew/old-versions` for rolling back.
     pub keep_old_versions: u32,
+    /// CraftCrew's own newest release; a newer one is offered with an Update button (it is never
+    /// installed by itself). Tests use a local `file://`.
+    pub self_release_url: String,
 }
 
 impl Default for Updates {
@@ -136,6 +139,7 @@ impl Default for Updates {
             release_url: "https://api.github.com/repos/storytold/{app}/releases/latest".into(),
             release_tag_url: "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}".into(),
             keep_old_versions: 2,
+            self_release_url: "https://api.github.com/repos/mmuminovic/craftcrew/releases/latest".into(),
         }
     }
 }
@@ -245,6 +249,9 @@ release_url = "https://api.github.com/repos/storytold/{app}/releases/latest"
 release_tag_url = "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}"
 # How many previous app versions are kept for rolling back (~/.craftcrew/old-versions).
 keep_old_versions = 2
+# CraftCrew's own newest release: when there is a newer one, the window shows an Update button
+# (CraftCrew never updates by itself).
+self_release_url = "https://api.github.com/repos/mmuminovic/craftcrew/releases/latest"
 
 # The CraftCrew desktop app.
 [ui]
@@ -338,6 +345,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("updates.release_url", Kind::Text),
     ("updates.release_tag_url", Kind::Text),
     ("updates.keep_old_versions", Kind::Int { min: 0, max: 4_294_967_295 }),
+    ("updates.self_release_url", Kind::Text),
     ("ui.control_port", PORT),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),

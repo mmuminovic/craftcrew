@@ -86,6 +86,10 @@ pub struct CraftCrewApp {
     settings_asked: bool,
     /// When the history was last asked for (at most once a second).
     history_asked: Option<Instant>,
+    /// When CraftCrew's own update was last asked how far it is (once a second while it runs).
+    self_update_polled: Option<Instant>,
+    /// The new CraftCrew was opened: this window closes.
+    relaunched: bool,
     /// The screen shown last frame: the Audit screen loads anew each time it is opened.
     last_screen: state::Screen,
     /// What shows files in Finder: `open`, or `CRAFTCREW_OPEN` / [`Self::with_opener`].
@@ -124,6 +128,8 @@ impl CraftCrewApp {
             settings_asked: false,
             last_screen: state::Screen::Apps,
             history_asked: None,
+            self_update_polled: None,
+            relaunched: false,
             notifier: None,
             told: notify::Told::default(),
             releases_checked: None,
@@ -178,6 +184,39 @@ impl CraftCrewApp {
     /// Before every frame, and also while the window is hidden or covered (eframe then runs no
     /// frame): what the daemon said and the control channel's requests. A screenshot still
     /// waits for a presented frame.
+    /// CraftCrew's own update the user asked for in this window: how far it is, once a second;
+    /// once the new CraftCrew.app is in place, it opens (a moment after this window closes, so the
+    /// daemon this one stops is not the new one's) and this window closes.
+    fn follow_self_update(&mut self, ctx: &egui::Context) {
+        use craftcrew_proto::ipc::SelfUpdateState;
+        if !self.state.self_update_asked {
+            return;
+        }
+        let Some(update) = self.state.self_update.clone() else { return };
+        match update.state {
+            SelfUpdateState::Updating => {
+                if self.self_update_polled.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+                    && let Some(link) = &self.link
+                {
+                    link.self_update(false);
+                    self.self_update_polled = Some(Instant::now());
+                }
+                ctx.request_repaint_after(Duration::from_millis(500));
+            }
+            SelfUpdateState::Ready if !self.relaunched => {
+                let Some(app) = update.app else { return };
+                self.relaunched = true;
+                let opener = self.opener.display().to_string();
+                let started = std::process::Command::new("/bin/sh").args(["-c", "sleep 2; exec \"$0\" -n \"$1\"", &opener, &app]).spawn();
+                match started {
+                    Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    Err(e) => self.state.notice = Some(format!("Open {app} yourself: {e}")),
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn logic(&mut self, ctx: &egui::Context) {
         // Folders dropped on the window, or chosen in Finder: the prompt's material.
         let dropped: Vec<std::path::PathBuf> =
@@ -195,6 +234,7 @@ impl CraftCrewApp {
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
+        self.follow_self_update(ctx);
         if let Some(link) = &self.link {
             for event in link.drain() {
                 match &event {
@@ -420,6 +460,11 @@ impl CraftCrewApp {
                 },
                 Action::Reveal(path) => open_in_finder(&self.opener, &["-R", &path], &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
+                Action::OpenLink(url) => open_in_finder(&self.opener, &[&url], &mut self.state),
+                Action::SelfUpdate => match &self.link {
+                    Some(link) => link.self_update(true),
+                    None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
+                },
                 Action::PickFolders => self.pick_folders(),
                 Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {

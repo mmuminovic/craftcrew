@@ -354,6 +354,16 @@ together and export a PNG."
     s.shots.insert(VectorCraft, VECTORCRAFT_SHOT.into());
     s.shots.insert(PhotoCraft, PHOTOCRAFT_SHOT.into());
     sessions(&mut s);
+    // A newer CraftCrew is out: the top bar offers it.
+    s.self_update = Some(craftcrew_proto::ipc::SelfUpdate {
+        current: "0.1.0".into(),
+        latest: Some("0.2.0".into()),
+        newer: true,
+        notes: Some("- Sessions: an agent per app, and a coordinator for messages that need several apps.\n- The session's journal, crew.md.\n- An Update button when a new version is out.".into()),
+        page: Some("https://github.com/mmuminovic/craftcrew/releases/tag/v0.2.0".into()),
+        asset: Some("CraftCrew-macos-universal.zip".into()),
+        ..craftcrew_proto::ipc::SelfUpdate::default()
+    });
     s
 }
 

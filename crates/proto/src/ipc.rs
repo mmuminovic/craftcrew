@@ -510,6 +510,63 @@ pub struct ReleaseAsset {
     pub size: Option<u64>,
 }
 
+/// Where an update of CraftCrew itself is (`updates.self`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelfUpdateState {
+    /// Nothing is being done.
+    #[default]
+    Idle,
+    /// Downloading, checking and putting the new CraftCrew.app in place.
+    Updating,
+    /// The new CraftCrew.app is in place (`app`): the window opens it and closes.
+    Ready,
+    /// It did not work (`error`); the old CraftCrew.app is untouched.
+    Failed,
+}
+
+/// CraftCrew's own version against its newest release (`github.com/mmuminovic/craftcrew/releases`,
+/// `updates.self_release_url`), and an update the user asked for (`updates.self_apply`). Nothing is
+/// updated by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfUpdate {
+    /// The running version.
+    pub current: String,
+    /// The newest release's version, once a check answered.
+    #[serde(default)]
+    pub latest: Option<String>,
+    /// That release is newer than this one.
+    #[serde(default)]
+    pub newer: bool,
+    /// Its notes (the release's text) and its page.
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub page: Option<String>,
+    /// The built app this Mac takes from it (`CraftCrew-macos-<arch>.zip`); `None`: the release
+    /// has none, and `command` updates from the source.
+    #[serde(default)]
+    pub asset: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    /// When a check last answered (unix ms); why the last one failed.
+    #[serde(default)]
+    pub checked_at: Option<i64>,
+    #[serde(default)]
+    pub check_error: Option<String>,
+    #[serde(default)]
+    pub state: SelfUpdateState,
+    /// What the update is doing now.
+    #[serde(default)]
+    pub progress: Option<String>,
+    /// `Failed`: why.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// `Ready`: the new CraftCrew.app.
+    #[serde(default)]
+    pub app: Option<String>,
+}
+
 /// The latest official release of an app (`github.com/storytold/<app>/releases`), with the
 /// files CraftCrew uses on macOS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

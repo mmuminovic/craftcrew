@@ -183,6 +183,17 @@ impl DaemonLink {
 
     /// `updates.list`, asking GitHub again with `refresh` (else as the cache and `check_every_hours`
     /// say): [`LinkEvent::Updates`].
+    /// `updates.self` (how far an update is), or with `apply` `updates.self_apply` (the user asked
+    /// to update; it answers when the new app is in place): [`LinkEvent::SelfUpdate`].
+    pub fn self_update(&self, apply: bool) {
+        let (socket, name, tx, ctx) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let method = if apply { "updates.self_apply" } else { "updates.self" };
+            let answer = open(&socket, &name, APP_OP_TIMEOUT).and_then(|c| c.call(method, &Value::Null)).map_err(|e| e.to_string());
+            send(&tx, &ctx, LinkEvent::SelfUpdate(answer));
+        });
+    }
+
     pub fn updates(&self, refresh: bool) {
         let (socket, name, tx, ctx) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone());
         std::thread::spawn(move || {
@@ -337,6 +348,12 @@ fn first_state(config: &LinkConfig, client: &Client, tx: &Sender<LinkEvent>, ctx
         Err(e) => fail("apps.list", e),
     };
     send(tx, ctx, LinkEvent::Config(defaults(client)));
+    // CraftCrew's own newest release (it may ask GitHub): on its own connection.
+    let (socket, name, update_tx, update_ctx) = (config.socket.clone(), config.client.clone(), tx.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let answer = open(&socket, &name, APP_OP_TIMEOUT).and_then(|c| c.call("updates.self", &Value::Null)).map_err(|e| e.to_string());
+        send(&update_tx, &update_ctx, LinkEvent::SelfUpdate(answer));
+    });
     let (socket, name, tx, ctx) = (config.socket.clone(), config.client.clone(), tx.clone(), ctx.clone());
     std::thread::spawn(move || {
         let report = open(&socket, &name, DOCTOR_TIMEOUT).and_then(|c| Ok(serde_json::from_value(c.request("doctor", Value::Null)?)?));
