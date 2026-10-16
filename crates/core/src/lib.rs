@@ -2,11 +2,13 @@
 //!
 //! Configuration (`~/.craftcrew/config.toml`), the workspace (`~/CraftCrew/`), SQLite storage,
 //! the task runner and queue, the permission policy for app commands, the CraftCrew MCP hub,
-//! file transfers between apps, the skills agents get, and the audit log.
+//! file transfers between apps, the skills agents get, the sessions' journals (`crew.md`), and the
+//! audit log.
 
 pub mod config;
 pub mod db;
 pub mod hub;
+pub mod journal;
 pub mod legacy;
 pub mod paths;
 pub mod permissions;

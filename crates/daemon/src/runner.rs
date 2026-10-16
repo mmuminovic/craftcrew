@@ -12,7 +12,8 @@
 //!    `-c mcp_servers.craftcrew…` for Codex);
 //! 4. runs the agent (`run_adapter`), storing and pushing every event; a dangerous run is written
 //!    to the audit log first (`record_dangerous_run`), every time it starts;
-//! 5. ends the task `Done`, `Failed`, `Cancelled` or `Limited`. A `Limited` task goes on by itself
+//! 5. ends the task `Done`, `Failed`, `Cancelled` or `Limited` (a message of a session gets its
+//!    entry in the session's journal, `crew.md`, first). A `Limited` task goes on by itself
 //!    (resuming its session) once its agent's limit resets; the other agent works meanwhile.
 //!
 //! At start, tasks found running (the daemon went down under them) become `Failed`
@@ -264,6 +265,7 @@ pub fn recover(d: &Daemon) {
             error: Some(format!("interrupted: the CraftCrew daemon stopped while the task was running.{resumable}")),
             usage: t.usage.clone(),
         };
+        crate::sessions::journal(d, &t.id, &outcome);
         match d.db.with(|c| finish_task(c, &t.id, &outcome)) {
             Ok(()) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
             Err(e) => log::warn!("task {}: {e}", t.id),
@@ -378,6 +380,7 @@ fn usage_json(event: &AgentEvent) -> Option<Value> {
 
 fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, error: Option<String>, usage: Option<Value>) {
     let outcome = TaskOutcome { state, final_text, error, usage };
+    crate::sessions::journal(d, id, &outcome);
     if let Err(e) = d.db.with(|c| finish_task(c, id, &outcome)) {
         log::warn!("task {id}: finish: {e}");
     }
@@ -646,6 +649,7 @@ pub fn cancel(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     crate::approvals::deny_for_cancelled(d, id);
     if !running {
         let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: task.usage };
+        crate::sessions::journal(d, id, &outcome);
         d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())?;
         push_task(d, id);
     }

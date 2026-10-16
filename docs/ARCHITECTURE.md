@@ -240,6 +240,24 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
   `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
   the session folder.
+- **The journal, `crew.md`** in the session folder (`craftcrew_core::journal`). After every message,
+  whatever way it ended (`done`, `failed`, `cancelled`, `limited`, also a task cancelled while
+  waiting and one interrupted when the daemon stopped), the daemon appends one entry
+  (`sessions::journal`, called before the end is stored, so the next message finds it): a marker
+  `<!-- craftcrew task <id> -->`, then `## Message <n> · <local time> · <agent> · <apps> · <state>`,
+  `**Asked:**` (≤ 300 characters), `**Result:**` (the final text, ≤ 1200, or "did not finish:
+  <error>") and `**Files:**` — the files of the folder changed since the task started, relative,
+  sorted, without folders starting with a dot, `screenshots/` and `crew.md`, at most 30 ("… and N
+  more"). A new journal starts with a `# Session journal` header. The daemon is its only writer and
+  only appends: a note the user writes between entries stays (an entry ends with its `**Files:**`
+  line; what follows up to the next marker belongs to no entry). A journal that cannot be written
+  is logged; the task does not fail for it.
+- What an agent is told of the journal: `session_context` gets its text and the tasks the agent
+  remembers (this one, and the earlier messages with the same agent `session_id`), and adds
+  `## Session journal` with the newest entries of the others (`journal::tail`, at most
+  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). The question/answer recap above is
+  kept only for earlier messages the journal has no entry for, so a session from before the
+  journal works as it did.
 - The session folder is also its exchange folder: `transfer` and `workspace_info` use it instead of
   `~/CraftCrew/exchange` (`runner::exchange_dir`), so every file of the session is in one place.
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages

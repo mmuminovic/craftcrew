@@ -189,7 +189,7 @@ fn days_back(days: u32) -> Result<i64, String> {
 }
 
 /// `12.10. 20:34` for unix ms, local time.
-fn local_time(ms: i64) -> String {
+pub(crate) fn local_time(ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime("%d.%m. %H:%M").to_string()).unwrap_or_default()
 }
 

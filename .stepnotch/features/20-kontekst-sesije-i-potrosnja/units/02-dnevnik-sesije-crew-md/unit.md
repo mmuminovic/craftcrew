@@ -4,10 +4,10 @@ id: 8297084d-8c45-4ba9-93e2-d7e837341cd6
 slug: dnevnik-sesije-crew-md
 title: Dnevnik sesije crew.md
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: d6f5a380177d1bef4167a98f0c095bc2418525fb
+git_base: d6f5a380177d1bef4167a98f0c095bc2418525fb
 acceptance:
   - >-
     Poslije svake poruke sesije (bilo kojeg krajnjeg stanja) daemon dopiše unos

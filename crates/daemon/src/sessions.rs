@@ -7,20 +7,24 @@
 //!   A message to the other agent, or one after a message that never got a session, starts a new
 //!   agent session and is told in its instructions what was asked and answered before
 //!   ([`craftcrew_core::runner::session_context`]).
+//! - After every message, however it ended, the daemon appends an entry to the session's journal,
+//!   `crew.md` in its folder ([`craftcrew_core::journal`]): who did what, with which files. An
+//!   agent that does not remember a message is given its entry.
 //! - Sessions are independent: each has its own folder and its own agent sessions.
 //! - One message at a time: while one runs (or waits for its plan's limit), the next is refused.
 //! - A message names the apps it may use (none: every installed app); the agent starts only those
 //!   it needs, when it first uses them.
 //! - Deleting a session takes it off the list; its tasks and files stay.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use craftcrew_core::config::load_config;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
-    NewTask, Session, Task, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals, rename_session,
-    session_tasks, set_session_skills, set_task_crew_session, set_task_folders, set_task_options, set_task_session, touch_session,
+    NewTask, Session, Task, TaskOutcome, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals,
+    rename_session, session_tasks, set_session_skills, set_task_crew_session, set_task_folders, set_task_options, set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
 use craftcrew_proto::ipc::{Push, SessionInfo, SessionMessage, SessionSent, SessionSummary};
@@ -281,14 +285,42 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     Ok(SessionSent { session, task: task_summary })
 }
 
-/// What the instructions of a session's message add: the one folder and, without the agent's own
-/// session to resume, the earlier messages.
+/// What the instructions of a session's message add: the one folder, the journal's entries the
+/// agent does not remember and, without the agent's own session to resume, the earlier messages
+/// the journal does not have.
 pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
     let id = task.crew_session.as_deref()?;
     let s = session(d, id).ok()?;
     let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
     let earlier: Vec<Task> = tasks.into_iter().take_while(|t| t.id != task.id).collect();
-    Some(craftcrew_core::runner::session_context(&s.workdir, &earlier, task.session_id.is_some()))
+    let journal = std::fs::read_to_string(s.workdir.join(craftcrew_core::journal::FILE)).ok();
+    // What the agent remembers: this task (a limited one goes on) and the messages of its own session.
+    let mut remembered = BTreeSet::from([task.id.clone()]);
+    if let Some(own) = &task.session_id {
+        remembered.extend(earlier.iter().filter(|t| t.session_id.as_ref() == Some(own)).map(|t| t.id.clone()));
+    }
+    Some(craftcrew_core::runner::session_context(&s.workdir, &earlier, task.session_id.is_some(), journal.as_deref(), &remembered))
+}
+
+/// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal.
+/// Written before the task is marked ended, so the next message already finds it. A journal that
+/// cannot be written is only logged: the task does not fail for it.
+pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
+    let Ok(Some(mut task)) = d.db.with(|c| get_task(c, id)) else { return };
+    let Some(session_id) = task.crew_session.clone() else { return };
+    let Ok(s) = session(d, &session_id) else { return };
+    let messages = d.db.with(|c| session_tasks(c, &session_id)).unwrap_or_default();
+    let n = messages.iter().position(|t| t.id == task.id).map_or(messages.len().max(1), |i| i + 1);
+    task.state = outcome.state;
+    task.final_text.clone_from(&outcome.final_text);
+    task.error.clone_from(&outcome.error);
+    let files = task.started_at.map(|since| craftcrew_core::journal::changed_files(&s.workdir, since)).unwrap_or_default();
+    let when = crate::methods::local_time(task.created_at);
+    let entry = craftcrew_core::journal::entry(n, &task, &when, &files);
+    match craftcrew_core::journal::append(&s.workdir, &entry) {
+        Ok(()) => log::info!("session {session_id}: message {n} ({}) in {}", task.state, craftcrew_core::journal::FILE),
+        Err(e) => log::warn!("session {session_id}: {}: {e}", s.workdir.join(craftcrew_core::journal::FILE).display()),
+    }
 }
 
 /// The installed apps, in the usual order.

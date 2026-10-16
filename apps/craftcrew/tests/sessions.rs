@@ -1,6 +1,7 @@
 //! Sessions end to end: every message of a session works in its one folder and resumes the agent's
 //! session of the message before; another session is independent; the next message waits for the
-//! last one; deleting a session keeps its files.
+//! last one; deleting a session keeps its files; every message is written in the session's journal
+//! (`crew.md`), which an agent that does not remember it is given.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -13,7 +14,7 @@ use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, TaskInfo};
 use craftcrew_proto::{AgentKind, CraftApp, TaskState};
-use craftcrew_testkit::make_fake_app_bundle;
+use craftcrew_testkit::{agent_fixture, make_fake_app_bundle};
 use serde_json::{Value, json};
 
 /// The session id in Claude's `success.jsonl`.
@@ -30,17 +31,27 @@ fn send(c: &Client, params: Value) -> SessionSent {
     c.call("sessions.send", &params).unwrap()
 }
 
-fn done(c: &Client, id: &str) -> TaskInfo {
+/// Waits until the task is in a state `until` accepts.
+fn wait(c: &Client, id: &str, until: impl Fn(TaskState) -> bool) -> TaskInfo {
     let started = Instant::now();
     loop {
         let t: TaskInfo = c.call("tasks.get", &json!({"id": id})).unwrap();
-        if t.summary.state.is_terminal() {
-            assert_eq!(t.summary.state, TaskState::Done, "{id}: {:?}", t.error);
+        if until(t.summary.state) {
             return t;
         }
         assert!(started.elapsed() < Duration::from_secs(30), "{id}: {:?}", t.summary.state);
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+fn ended(c: &Client, id: &str) -> TaskInfo {
+    wait(c, id, TaskState::is_terminal)
+}
+
+fn done(c: &Client, id: &str) -> TaskInfo {
+    let t = ended(c, id);
+    assert_eq!(t.summary.state, TaskState::Done, "{id}: {:?}", t.error);
+    t
 }
 
 fn runs(s: &Sandbox) -> Vec<Value> {
@@ -164,4 +175,55 @@ fn files_moved_between_apps_stay_in_the_session_folder() {
     assert!(summary.contains(&format!("\"exchange\": \"{}\"", folder.display())), "{summary}");
     // Nothing was started: workspace_info needs no app.
     assert!(s.ok(&["apps", "status", "vectorcraft"]).contains("not running"));
+}
+
+#[test]
+fn every_message_is_in_the_session_journal() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // Claude takes a moment (files are made meanwhile); Codex's message fails.
+    let codex_fails = ("FAKE_FIXTURE_CODEX", agent_fixture(AgentKind::Codex, "error").display().to_string());
+    let c = daemon(&s, &[codex_fails, ("FAKE_DELAY_MS_CLAUDE", "150".into())]);
+
+    let first = send(&c, json!({"prompt": "Draw a logo\nwith a fox", "agent": "claude"}));
+    let folder = s.workspace().join("sessions").join(&first.session.id);
+    wait(&c, &first.task.id, |state| state != TaskState::Queued);
+    // What the message makes, and what is not its own: hidden folders, screenshots.
+    for path in ["logo.svg", "exports/logo.png", "screenshots/01-vectorcraft.png", ".background/bg.png"] {
+        let p = folder.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "x").unwrap();
+    }
+    done(&c, &first.task.id);
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.starts_with("# Session journal\n\nWritten by CraftCrew after every message."), "{journal}");
+    assert!(journal.contains(&format!("<!-- craftcrew task {} -->\n## Message 1 · ", first.task.id)), "{journal}");
+    assert!(journal.contains(" · Claude · VectorCraft · done\n"), "{journal}");
+    assert!(journal.contains("**Asked:** Draw a logo with a fox\n") && journal.contains("**Result:** OK\n"), "{journal}");
+    assert!(journal.contains("**Files:** `exports/logo.png`, `logo.svg`\n"), "{journal}");
+
+    // A note of the user's own stays.
+    let mut noted = journal.clone();
+    noted.push_str("\nMy note: keep the orange.\n");
+    std::fs::write(folder.join("crew.md"), &noted).unwrap();
+
+    // The other agent does not remember the first message: it is given the journal.
+    let second = send(&c, json!({"id": first.session.id, "prompt": "Now a PNG", "agent": "codex"}));
+    let t2 = ended(&c, &second.task.id);
+    assert_eq!(t2.summary.state, TaskState::Failed, "{:?}", t2.error);
+    let system = std::fs::read_to_string(s.home().join("prompts").join(format!("{}.system.md", second.task.id))).unwrap();
+    assert!(system.contains("## Session journal") && system.contains("`crew.md` in the session folder is CraftCrew's journal"), "{system}");
+    assert!(
+        system.contains(&format!("<!-- craftcrew task {} -->", first.task.id)) && system.contains("**Asked:** Draw a logo with a fox"),
+        "{system}"
+    );
+    assert!(!system.contains("The user: Draw a logo"), "the journal has it, not told twice: {system}");
+
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.starts_with(&noted), "only appended: {journal}");
+    assert_eq!(journal.matches("# Session journal").count(), 1);
+    assert_eq!(journal.matches("<!-- craftcrew task ").count(), 2, "{journal}");
+    assert!(journal.contains(&format!("<!-- craftcrew task {} -->\n## Message 2 · ", second.task.id)), "{journal}");
+    assert!(journal.contains(" · Codex · VectorCraft · failed\n") && journal.contains("**Result:** did not finish: "), "{journal}");
+    assert!(journal.contains("My note: keep the orange."), "{journal}");
 }

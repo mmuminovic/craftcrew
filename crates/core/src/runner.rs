@@ -10,7 +10,7 @@
 //! - An agent that hit its usage limit starts nothing until the limit resets; its `Limited` tasks
 //!   then go on by themselves, the other agent's tasks meanwhile run as usual.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
@@ -186,9 +186,12 @@ pub const SESSION_RECALLED: usize = 12;
 /// The characters kept of each earlier prompt and answer.
 const SESSION_TEXT_MAX: usize = 1500;
 
-/// Added to the instructions of a message of a session: the one folder, and, when the agent's own
-/// session is not resumed (the first message with this agent), what was asked and answered before.
-pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool) -> String {
+/// Added to the instructions of a message of a session: the one folder; the newest entries of the
+/// session's journal (`crew.md`, [`crate::journal`]) the agent does not remember (`remembered`: the
+/// tasks of its own agent session); and, when the agent's own session is not resumed, what was
+/// asked and answered in the earlier messages the journal has no entry for (a session from before
+/// the journal).
+pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool, journal: Option<&str>, remembered: &BTreeSet<String>) -> String {
     let mut text = format!(
         "\n## Session\n\nThis is message {} of a session the user is having with you. All of the session's work is in one folder, `{}`: \
          save every file you make there (results, exports, files moved between apps), and find the files of the earlier messages \
@@ -196,21 +199,34 @@ pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool) -> String
         earlier.len() + 1,
         folder.display()
     );
-    if resumed || earlier.is_empty() {
+    if earlier.is_empty() {
         return text;
     }
-    text.push_str("\nYou do not remember the earlier messages of this session (they were answered in another agent session); this is what was asked and answered:\n");
-    let skip = earlier.len().saturating_sub(SESSION_RECALLED);
-    if skip > 0 {
-        text.push_str(&format!("\n({skip} older messages left out.)\n"));
+    let journaled: BTreeSet<String> = journal.map(crate::journal::entries).unwrap_or_default().into_iter().map(|(id, _)| id).collect();
+    let recalled: Vec<(usize, &Task)> = earlier.iter().enumerate().filter(|(_, t)| !journaled.contains(&t.id)).collect();
+    if !resumed && !recalled.is_empty() {
+        text.push_str(
+            "\nYou do not remember the earlier messages of this session (they were answered in another agent session); this is what was asked and answered:\n",
+        );
+        let skip = recalled.len().saturating_sub(SESSION_RECALLED);
+        if skip > 0 {
+            text.push_str(&format!("\n({skip} older messages left out.)\n"));
+        }
+        for (i, t) in recalled.iter().skip(skip) {
+            let answer = match (&t.final_text, &t.error) {
+                (Some(answer), _) => cut(answer, SESSION_TEXT_MAX),
+                (None, Some(error)) => format!("(it did not finish: {})", cut(error, 300)),
+                (None, None) => format!("(no answer; {})", t.state.label()),
+            };
+            text.push_str(&format!("\n### Message {}\n\nThe user: {}\n\nThe answer: {answer}\n", i + 1, cut(&t.prompt, SESSION_TEXT_MAX)));
+        }
     }
-    for (i, t) in earlier.iter().enumerate().skip(skip) {
-        let answer = match (&t.final_text, &t.error) {
-            (Some(answer), _) => cut(answer, SESSION_TEXT_MAX),
-            (None, Some(error)) => format!("(it did not finish: {})", cut(error, 300)),
-            (None, None) => format!("(no answer; {})", t.state.label()),
-        };
-        text.push_str(&format!("\n### Message {}\n\nThe user: {}\n\nThe answer: {answer}\n", i + 1, cut(&t.prompt, SESSION_TEXT_MAX)));
+    if let Some(entries) = journal.and_then(|j| crate::journal::tail(j, remembered, crate::journal::TAIL_MAX)) {
+        text.push_str(&format!(
+            "\n## Session journal\n\n`{}` in the session folder is CraftCrew's journal of this session: who did what, with which files. \
+             Read it before you start; do not edit it. Its newest entries you do not remember:\n\n{entries}\n",
+            crate::journal::FILE
+        ));
     }
     text
 }
@@ -573,12 +589,55 @@ mod tests {
         first.prompt = "Draw a logo".into();
         first.final_text = Some("The logo is in logo.svg.".into());
         let folder = workspace.join("sessions/s1");
-        let resumed = session_context(&folder, std::slice::from_ref(&first), true);
+        let none = BTreeSet::new();
+        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none);
         assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
         assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
-        // Another agent (or no session to resume): told what was said.
-        let told = session_context(&folder, &[first], false);
+        // Another agent (or no session to resume), in a session without a journal: told what was said.
+        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none);
         assert!(told.contains("The user: Draw a logo") && told.contains("The answer: The logo is in logo.svg."), "{told}");
-        assert!(!session_context(&folder, &[], false).contains("do not remember"));
+        assert!(!told.contains("## Session journal"), "{told}");
+        assert!(!session_context(&folder, &[], false, None, &none).contains("do not remember"));
+    }
+
+    #[test]
+    fn a_session_with_a_journal() {
+        let folder = Path::new("/Users/ana/CraftCrew/sessions/s1");
+        // m1 is from before the journal; m2 and m3 have entries.
+        let mut m1 = task("m1", Claude, &[VectorCraft], 0);
+        m1.prompt = "Draw a logo".into();
+        m1.final_text = Some("The logo is in logo.svg.".into());
+        let mut m2 = task("m2", Claude, &[VectorCraft], 1);
+        m2.prompt = "Make it red".into();
+        m2.final_text = Some("It is red.".into());
+        m2.state = TaskState::Done;
+        let mut m3 = task("m3", Codex, &[PhotoCraft], 2);
+        m3.prompt = "A poster with it".into();
+        m3.error = Some("PhotoCraft did not answer".into());
+        m3.state = TaskState::Failed;
+        let mut journal = String::from("# Session journal\n");
+        for (n, t) in [(2, &m2), (3, &m3)] {
+            journal.push('\n');
+            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &["logo.svg".to_owned()]));
+        }
+        let earlier = [m1, m2, m3];
+
+        // Another agent: the journal, and the recap only for the message it has no entry for.
+        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new());
+        assert!(told.contains("message 4 of a session"), "{told}");
+        assert!(told.contains("## Session journal") && told.contains("Read it before you start; do not edit it."), "{told}");
+        assert!(told.contains("<!-- craftcrew task m2 -->") && told.contains("<!-- craftcrew task m3 -->"), "{told}");
+        assert!(told.contains("**Result:** did not finish: PhotoCraft did not answer"), "{told}");
+        assert!(told.contains("### Message 1\n\nThe user: Draw a logo"), "{told}");
+        assert!(!told.contains("The user: Make it red") && !told.contains("### Message 2"), "not told twice: {told}");
+
+        // Its own session resumed (it remembers m1 and m2): only what it does not remember.
+        let remembered: BTreeSet<String> = ["m1".to_owned(), "m2".to_owned()].into();
+        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered);
+        assert!(resumed.contains("<!-- craftcrew task m3 -->") && !resumed.contains("<!-- craftcrew task m2 -->"), "{resumed}");
+        assert!(!resumed.contains("The user:"), "{resumed}");
+        // It remembers everything: no journal section.
+        let all: BTreeSet<String> = ["m1", "m2", "m3"].iter().map(|s| (*s).to_owned()).collect();
+        assert!(!session_context(folder, &earlier, true, Some(&journal), &all).contains("## Session journal"));
     }
 }

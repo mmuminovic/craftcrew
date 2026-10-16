@@ -225,6 +225,12 @@ it goes on from there.
 - The next message **continues the agent's own session** (Claude `--resume`, Codex `exec resume`),
   so it remembers what was said and done and works on the same files. If you switch agent in the
   middle, the other agent starts its own session and is told what was asked and answered before.
+- **The session's journal, `crew.md`.** After every message, however it ended, CraftCrew adds an
+  entry to `crew.md` in the session's folder: the message's number, when, which agent and apps,
+  how it ended, what was asked, the result and the files it made or changed. An agent that does
+  not remember a message (another agent, or a new agent session) is given the newest entries and
+  told to read it. CraftCrew only ever adds to the end; you may write notes of your own between
+  the entries and they stay.
 - **Sessions are independent**: a new session has its own folder and its own agent session, and
   knows nothing of the others.
 - One message at a time: while the agent works on one, the bar says so until it is done (or you
