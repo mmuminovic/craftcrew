@@ -7,12 +7,12 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions};
-use craftcrew_agents::claude::{ClaudeAdapter, mcp_config, write_mcp_config};
+use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions, LineParser as _};
+use craftcrew_agents::claude::{ClaudeAdapter, ClaudeParser, mcp_config, write_mcp_config};
 use craftcrew_agents::run::{AgentResult, run_adapter};
 use craftcrew_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
-use craftcrew_testkit::{agent_fixture, fake_bin_dir, fake_craft_bin, spawn_fake_craft};
+use craftcrew_testkit::{agent_fixture, fake_bin_dir, fake_craft_bin, real_agent_fixture, spawn_fake_craft};
 use serde_json::{Value, json};
 
 const SESSION: &str = "5f0c2a8e-1b7d-4e39-9a64-2c8d1e7f3b90";
@@ -45,6 +45,54 @@ fn fixture(name: &str) -> String {
     agent_fixture(AgentKind::Claude, name).display().to_string()
 }
 
+/// What the real `claude` printed: the cache from `result`, the context from the last request —
+/// its two `assistant` lines share one `message.id` and usage, which counts once.
+#[test]
+fn usage_of_the_real_output() {
+    let mut parser = ClaudeParser::default();
+    let events: Vec<AgentEvent> =
+        std::fs::read_to_string(real_agent_fixture(AgentKind::Claude)).unwrap().lines().flat_map(|l| parser.parse_line(l)).collect();
+    let usage: Vec<&AgentEvent> = events.iter().filter(|e| matches!(e, AgentEvent::Usage { .. })).collect();
+    assert_eq!(
+        usage,
+        [&AgentEvent::Usage {
+            input_tokens: Some(2 + 15_162 + 10_469),
+            output_tokens: Some(56),
+            turns: Some(1),
+            cache_read_tokens: Some(10_469),
+            cache_write_tokens: Some(15_162),
+            context_tokens: Some(2 + 15_162 + 10_469),
+        }]
+    );
+}
+
+/// A subagent's requests are not the agent's context; a later request replaces an earlier one.
+#[test]
+fn the_context_is_the_last_request_of_the_agent_itself() {
+    let assistant = |id: &str, parent: Value, read: u64| {
+        json!({"type": "assistant", "parent_tool_use_id": parent, "message": {"id": id, "content": [{"type": "text", "text": "…"}],
+            "usage": {"input_tokens": 3, "cache_creation_input_tokens": 100, "cache_read_input_tokens": read, "output_tokens": 9}}})
+        .to_string()
+    };
+    let result = json!({"type": "result", "subtype": "success", "num_turns": 3, "result": "OK",
+        "usage": {"input_tokens": 9, "cache_creation_input_tokens": 300, "cache_read_input_tokens": 90_000, "output_tokens": 27}})
+    .to_string();
+    let mut parser = ClaudeParser::default();
+    let lines = [assistant("m1", json!(null), 20_000), assistant("m2", json!(null), 40_000), assistant("m3", json!("toolu_1"), 5_000), result];
+    let usage = lines.iter().flat_map(|l| parser.parse_line(l)).find(|e| matches!(e, AgentEvent::Usage { .. }));
+    assert_eq!(
+        usage,
+        Some(AgentEvent::Usage {
+            input_tokens: Some(90_309),
+            output_tokens: Some(27),
+            turns: Some(3),
+            cache_read_tokens: Some(90_000),
+            cache_write_tokens: Some(300),
+            context_tokens: Some(40_103),
+        })
+    );
+}
+
 #[test]
 fn success() {
     let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("success"))]);
@@ -53,7 +101,14 @@ fn success() {
         [
             AgentEvent::SessionStarted { session_id: SESSION.into() },
             AgentEvent::Text { text: "OK".into() },
-            AgentEvent::Usage { input_tokens: Some(12 + 31_407), output_tokens: Some(184), turns: Some(1) },
+            AgentEvent::Usage {
+                input_tokens: Some(12 + 31_407),
+                output_tokens: Some(184),
+                turns: Some(1),
+                cache_read_tokens: Some(31_407),
+                cache_write_tokens: Some(0),
+                context_tokens: Some(2 + 10_469),
+            },
             AgentEvent::Done { ok: true, final_text: Some("OK".into()) },
         ]
     );
@@ -87,7 +142,14 @@ fn mcp_tools_and_a_screenshot() {
             },
             AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: shot.into() },
             AgentEvent::Text { text: "I made a new document and a screenshot.".into() },
-            AgentEvent::Usage { input_tokens: Some(12 + 31_407), output_tokens: Some(184), turns: Some(3) },
+            AgentEvent::Usage {
+                input_tokens: Some(12 + 31_407),
+                output_tokens: Some(184),
+                turns: Some(3),
+                cache_read_tokens: Some(31_407),
+                cache_write_tokens: Some(0),
+                context_tokens: Some(2 + 10_469),
+            },
             AgentEvent::Done { ok: true, final_text: Some("I made a new document and a screenshot.".into()) },
         ]
     );

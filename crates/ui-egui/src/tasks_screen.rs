@@ -2,7 +2,8 @@
 //! badge — dangerous always red —, state, duration), the approvals waiting (Approve / Deny /
 //! Always for this task), the stream grouped by app (collapsible), the screenshots (larger on a
 //! click), the files of its folder (shown in Finder), the final text as markdown, what it took
-//! (time, tokens, turns) once it ended, and "Continue" / "Cancel".
+//! (time, tokens, turns; the context and the cache when the agent said) once it ended, and
+//! "Continue" / "Cancel".
 
 use craftcrew_proto::ipc::{ApprovalInfo, TaskInfo, TaskSummary, TaskUsage};
 use craftcrew_proto::{AgentKind, ApprovalDecision, PermissionMode, TaskKind, TaskState};
@@ -45,7 +46,7 @@ pub fn spent_text(task: &TaskInfo) -> Option<String> {
         parts.push(format!("Took {time}"));
     }
     if s.kind == TaskKind::Agent {
-        let usage: Option<TaskUsage> = task.usage.clone().and_then(|u| serde_json::from_value(u).ok());
+        let usage = usage(task);
         parts.push(match usage.as_ref().map(|u| (u.input_tokens, u.output_tokens)) {
             Some((Some(i), Some(o))) => format!("{} tokens ({} in, {} out)", grouped(i.saturating_add(o)), grouped(i), grouped(o)),
             Some((Some(i), None)) => format!("{} tokens in", grouped(i)),
@@ -61,12 +62,59 @@ pub fn spent_text(task: &TaskInfo) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// [`spent_text`] as a quiet line, with what the numbers mean on hover.
+fn usage(task: &TaskInfo) -> Option<TaskUsage> {
+    task.usage.clone().and_then(|u| serde_json::from_value(u).ok())
+}
+
+/// A token count at a glance: `950`, `2.4K`, `46K`, `1.2M`.
+pub fn short_tokens(n: u64) -> String {
+    let tenths = |tenth: u64| {
+        let t = n.saturating_add(tenth / 2) / tenth;
+        if t.is_multiple_of(10) { (t / 10).to_string() } else { format!("{}.{}", t / 10, t % 10) }
+    };
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..9_950 => format!("{}K", tenths(100)),
+        9_950..999_500 => format!("{}K", n.saturating_add(500) / 1_000),
+        999_500..9_950_000 => format!("{}M", tenths(100_000)),
+        _ => format!("{}M", n.saturating_add(500_000) / 1_000_000),
+    }
+}
+
+/// What the agent read in its last step and how much of all it read came from the prompt cache:
+/// "context 281K · cache 95%" — each only when the agent CLI reported it (Codex has no context).
+pub fn context_text(task: &TaskInfo) -> Option<String> {
+    let u = usage(task)?;
+    let mut parts = Vec::new();
+    if let Some(context) = u.context_tokens {
+        parts.push(format!("context {}", short_tokens(context)));
+    }
+    if let (Some(read), Some(all)) = (u.cache_read_tokens, u.input_tokens)
+        && all > 0
+    {
+        let percent = read.min(all).saturating_mul(100).saturating_add(all / 2) / all;
+        parts.push(format!("cache {percent}%"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// [`spent_text`] (and [`context_text`]) as a quiet line, with what the numbers mean on hover.
 pub(crate) fn spent(ui: &mut egui::Ui, task: &TaskInfo) {
     let Some(text) = spent_text(task) else { return };
     let hint = "What the agent CLI reported for this task. \"In\" includes the context read again from the cache (Claude). \
 The tokens count against your subscription's limits; nothing is billed per token.";
-    ui.label(RichText::new(text).size(11.5).color(TOKENS.muted)).on_hover_text(hint);
+    let quiet = |text: String| RichText::new(text).size(11.5).color(TOKENS.muted);
+    let Some(context) = context_text(task) else {
+        ui.label(quiet(text)).on_hover_text(hint);
+        return;
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(quiet(text)).on_hover_text(hint);
+        ui.label(quiet(" · ".into()));
+        ui.label(quiet(context))
+            .on_hover_text("Context: what the agent read in its last step. Cache: the share of all it read that came from the prompt cache.");
+    });
 }
 
 pub(crate) fn state_color(state: TaskState) -> Color32 {
@@ -528,5 +576,29 @@ mod tests {
         assert_eq!(spent_text(&info("done", "transfer", json!(null))).as_deref(), Some("Took 1 min 05 s"));
         assert_eq!(spent_text(&info("running", "agent", usage.clone())), None);
         assert_eq!(spent_text(&info("limited", "agent", usage)), None);
+    }
+
+    #[test]
+    fn the_context_and_the_cache() {
+        let claude = json!({"input_tokens": 1_250_000, "output_tokens": 3_904, "turns": 14,
+            "cache_read_tokens": 1_190_000, "cache_write_tokens": 55_000, "context_tokens": 281_400});
+        assert_eq!(context_text(&info("done", "agent", claude)).as_deref(), Some("context 281K · cache 95%"));
+        // Codex: the cache, but no context.
+        let codex = json!({"input_tokens": 14_259, "output_tokens": 5, "turns": 1, "cache_read_tokens": 12_288, "cache_write_tokens": 0});
+        assert_eq!(context_text(&info("done", "agent", codex)).as_deref(), Some("cache 86%"));
+        // Stored before these were kept, or not reported: nothing.
+        assert_eq!(context_text(&info("done", "agent", json!({"input_tokens": 48_210, "output_tokens": 3_904, "turns": 14}))), None);
+        assert_eq!(context_text(&info("done", "agent", json!(null))), None);
+        assert_eq!(context_text(&info("done", "agent", json!({"input_tokens": 0, "cache_read_tokens": 0}))), None);
+    }
+
+    #[test]
+    fn token_counts_at_a_glance() {
+        let all: Vec<String> =
+            [0, 950, 999, 1_000, 2_449, 9_949, 9_950, 46_000, 281_400, 999_499, 999_500, 1_200_000, 9_949_999, 12_345_678, u64::MAX]
+                .into_iter()
+                .map(short_tokens)
+                .collect();
+        assert_eq!(all, ["0", "950", "999", "1K", "2.4K", "9.9K", "10K", "46K", "281K", "999K", "1M", "1.2M", "9.9M", "12M", "18446744073709M"]);
     }
 }

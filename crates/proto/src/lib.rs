@@ -402,17 +402,59 @@ named_enum! {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
-    SessionStarted { session_id: String },
-    Text { text: String },
-    ToolCall { name: String, input: serde_json::Value },
-    ToolResult { name: Option<String>, ok: bool, summary: String },
-    Screenshot { app: CraftApp, path: String },
-    FileWritten { path: String },
-    Usage { input_tokens: Option<u64>, output_tokens: Option<u64>, turns: Option<u32> },
-    LimitReached { resets_at_ms: Option<i64>, raw: String },
-    ApprovalNeeded { request_id: String, app: CraftApp, action: String },
-    Error { message: String },
-    Done { ok: bool, final_text: Option<String> },
+    SessionStarted {
+        session_id: String,
+    },
+    Text {
+        text: String,
+    },
+    ToolCall {
+        name: String,
+        input: serde_json::Value,
+    },
+    ToolResult {
+        name: Option<String>,
+        ok: bool,
+        summary: String,
+    },
+    Screenshot {
+        app: CraftApp,
+        path: String,
+    },
+    FileWritten {
+        path: String,
+    },
+    /// What the CLI reported at the end of a run. `input_tokens` is everything read, cached or
+    /// not; `cache_read_tokens` / `cache_write_tokens` are the parts of it read from / written to
+    /// the prompt cache; `context_tokens` is the size of the last request (Claude only). The last
+    /// three are newer: events stored before them still read.
+    Usage {
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        turns: Option<u32>,
+        #[serde(default)]
+        cache_read_tokens: Option<u64>,
+        #[serde(default)]
+        cache_write_tokens: Option<u64>,
+        #[serde(default)]
+        context_tokens: Option<u64>,
+    },
+    LimitReached {
+        resets_at_ms: Option<i64>,
+        raw: String,
+    },
+    ApprovalNeeded {
+        request_id: String,
+        app: CraftApp,
+        action: String,
+    },
+    Error {
+        message: String,
+    },
+    Done {
+        ok: bool,
+        final_text: Option<String>,
+    },
 }
 
 #[cfg(test)]
@@ -489,5 +531,30 @@ mod tests {
     fn defaults() {
         assert_eq!(PermissionMode::default(), PermissionMode::Standard);
         assert_eq!(RunMode::default(), RunMode::PerApp);
+    }
+
+    #[test]
+    fn usage_stored_before_the_cache_fields_still_reads() {
+        let old: AgentEvent = serde_json::from_str(r#"{"type":"usage","input_tokens":31419,"output_tokens":184,"turns":1}"#).unwrap();
+        assert_eq!(
+            old,
+            AgentEvent::Usage {
+                input_tokens: Some(31_419),
+                output_tokens: Some(184),
+                turns: Some(1),
+                cache_read_tokens: None,
+                cache_write_tokens: None,
+                context_tokens: None,
+            }
+        );
+        let new = AgentEvent::Usage {
+            input_tokens: Some(25_633),
+            output_tokens: Some(56),
+            turns: Some(1),
+            cache_read_tokens: Some(10_469),
+            cache_write_tokens: Some(15_162),
+            context_tokens: Some(25_633),
+        };
+        assert_eq!(serde_json::from_str::<AgentEvent>(&serde_json::to_string(&new).unwrap()).unwrap(), new);
     }
 }

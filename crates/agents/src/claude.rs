@@ -22,6 +22,11 @@
 //! `Screenshot` for the hub's `app_screenshot`); `rate_limit_event` `rejected` →
 //! `LimitReached`; `result` → `Usage` + `Done`. Anything else is ignored. A usage limit in a
 //! failed result is also found by the runner (`detect_limit`).
+//!
+//! Usage: the totals and the cache come from `result`; the context is the input of the last
+//! `assistant` request (`message.usage`: uncached + written to + read from the cache). Claude Code
+//! writes one `assistant` line per content block, each with the same `message.id` and usage, so
+//! the last one is kept, never a sum.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -110,6 +115,8 @@ pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> 
 pub struct ClaudeParser {
     /// `tool_use` id → (tool name, its input), for naming results and finding screenshots.
     tools: HashMap<String, (String, Value)>,
+    /// The input of the last request the agent itself made (not a subagent's).
+    context_tokens: Option<u64>,
 }
 
 impl LineParser for ClaudeParser {
@@ -129,7 +136,7 @@ impl LineParser for ClaudeParser {
                 let info = &v["rate_limit_info"];
                 vec![AgentEvent::LimitReached { resets_at_ms: info["resetsAt"].as_i64().map(|s| s.saturating_mul(1000)), raw: info.to_string() }]
             }
-            Some("result") => result(&v),
+            Some("result") => result(&v, self.context_tokens),
             _ => Vec::new(),
         }
     }
@@ -140,6 +147,14 @@ impl ClaudeParser {
         // An API error Claude Code shows as its own message; the result repeats it.
         if v["message"]["model"] == "<synthetic>" || v["isApiErrorMessage"] == true {
             return Vec::new();
+        }
+        if v["parent_tool_use_id"].is_null() {
+            let usage = &v["message"]["usage"];
+            let read: Vec<u64> =
+                ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().filter_map(|k| usage[*k].as_u64()).collect();
+            if !read.is_empty() {
+                self.context_tokens = Some(read.iter().sum());
+            }
         }
         let Some(content) = v["message"]["content"].as_array() else { return Vec::new() };
         let mut events = Vec::new();
@@ -221,8 +236,8 @@ pub fn summarize(text: &str) -> String {
     cut
 }
 
-/// `result` → `Usage` + `Done`.
-fn result(v: &Value) -> Vec<AgentEvent> {
+/// `result` → `Usage` + `Done`, with the context of the last request.
+fn result(v: &Value, context_tokens: Option<u64>) -> Vec<AgentEvent> {
     let usage = &v["usage"];
     let tokens = |keys: &[&str]| -> Option<u64> {
         let found: Vec<u64> = keys.iter().filter_map(|k| usage[*k].as_u64()).collect();
@@ -246,6 +261,9 @@ fn result(v: &Value) -> Vec<AgentEvent> {
             input_tokens: tokens(&["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]),
             output_tokens: tokens(&["output_tokens"]),
             turns: v["num_turns"].as_u64().and_then(|n| u32::try_from(n).ok()),
+            cache_read_tokens: usage["cache_read_input_tokens"].as_u64(),
+            cache_write_tokens: usage["cache_creation_input_tokens"].as_u64(),
+            context_tokens,
         },
         AgentEvent::Done { ok, final_text },
     ]

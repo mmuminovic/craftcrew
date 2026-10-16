@@ -210,7 +210,14 @@ mod tests {
             call("vectorcraft", "file.new"),
             say("The logo is ready."),
             AgentEvent::ToolCall { name: "photocraft__command_run".into(), input: json!({"id": "levels"}) },
-            AgentEvent::Usage { input_tokens: None, output_tokens: None, turns: None },
+            AgentEvent::Usage {
+                input_tokens: None,
+                output_tokens: None,
+                turns: None,
+                cache_read_tokens: None,
+                cache_write_tokens: None,
+                context_tokens: None,
+            },
             call("vectorcraft", "file.export.svg"),
         ];
         let groups = group_events(&events, &[CraftApp::VectorCraft, CraftApp::PhotoCraft]);

@@ -367,7 +367,12 @@ pub enum AgentEvent {
     ToolResult { name: Option<String>, ok: bool, summary: String },
     Screenshot { app: CraftApp, path: String },
     FileWritten { path: String },
-    Usage { input_tokens: Option<u64>, output_tokens: Option<u64>, turns: Option<u32> },
+    Usage {
+        input_tokens: Option<u64>, output_tokens: Option<u64>, turns: Option<u32>,
+        #[serde(default)] cache_read_tokens: Option<u64>,
+        #[serde(default)] cache_write_tokens: Option<u64>,
+        #[serde(default)] context_tokens: Option<u64>,
+    },
     LimitReached { resets_at_ms: Option<i64>, raw: String },
     ApprovalNeeded { request_id: String, app: CraftApp, action: String },
     Error { message: String },
@@ -376,6 +381,19 @@ pub enum AgentEvent {
 ```
 
 Time is stored as unix milliseconds (`i64`).
+
+**Usage.** What the agent CLI reported at the end of a run, never an amount of money (on a
+subscription there is none). `input_tokens` is everything read, cached or not (for Claude
+`input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of `result`; Codex's
+`input_tokens` already includes the cached ones). `cache_read_tokens` / `cache_write_tokens` are
+the parts read from / written to the prompt cache (Claude: `cache_read_input_tokens` /
+`cache_creation_input_tokens` of `result`; Codex: `cached_input_tokens` /
+`cache_write_input_tokens` of `turn.completed`). `context_tokens` is the size of the last request:
+for Claude the input of the last `assistant` line of the agent itself (not a subagent's; the lines
+of one `message.id` repeat its usage, so the last is kept, never a sum); Codex does not report it,
+so it stays `None`. The runner keeps the same fields in `tasks.usage_json`, the three newer ones
+only when reported, and `TaskUsage` (`tasks.history`) reads them with `serde(default)`, so events
+and tasks stored before them still read.
 
 ## Phases
 

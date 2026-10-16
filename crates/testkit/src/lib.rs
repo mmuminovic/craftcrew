@@ -32,6 +32,11 @@ pub fn agent_fixture(agent: craftcrew_proto::AgentKind, name: &str) -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures")).join(agent.as_str()).join(format!("{name}.jsonl"))
 }
 
+/// `fixtures/real/<agent>.jsonl`: what the real CLI printed (`cargo xtask record-fixtures`).
+pub fn real_agent_fixture(agent: craftcrew_proto::AgentKind) -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/real")).join(format!("{}.jsonl", agent.as_str()))
+}
+
 /// `fixtures/limits/`: what `claude` / `codex` print when a usage limit is reached (and ordinary
 /// errors that are not one), with the expected `detect_limit` results in `cases.json`.
 pub fn limit_fixtures_dir() -> PathBuf {

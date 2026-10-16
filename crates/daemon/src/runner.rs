@@ -36,7 +36,7 @@ use craftcrew_core::repo::{
     set_task_folders, set_task_options, set_task_session, set_task_state,
 };
 use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
-use craftcrew_proto::ipc::{Push, TaskInfo, TaskSummary, TransferRequest};
+use craftcrew_proto::ipc::{Push, TaskInfo, TaskSummary, TaskUsage, TransferRequest};
 use craftcrew_proto::{AgentEvent, AgentKind, TaskKind, TaskState};
 use serde_json::{Value, json};
 
@@ -359,6 +359,23 @@ fn schedule(d: &Arc<Daemon>) {
     }
 }
 
+/// What a task used, as kept in `tasks.usage_json`: the CLI's own numbers (`input_tokens` is
+/// everything read, cached or not); the cache and the context only when the agent reported them.
+fn usage_json(event: &AgentEvent) -> Option<Value> {
+    let AgentEvent::Usage { input_tokens, output_tokens, turns, cache_read_tokens, cache_write_tokens, context_tokens } = event else {
+        return None;
+    };
+    serde_json::to_value(TaskUsage {
+        input_tokens: *input_tokens,
+        output_tokens: *output_tokens,
+        turns: *turns,
+        cache_read_tokens: *cache_read_tokens,
+        cache_write_tokens: *cache_write_tokens,
+        context_tokens: *context_tokens,
+    })
+    .ok()
+}
+
 fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, error: Option<String>, usage: Option<Value>) {
     let outcome = TaskOutcome { state, final_text, error, usage };
     if let Err(e) = d.db.with(|c| finish_task(c, id, &outcome)) {
@@ -500,9 +517,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
                     log::warn!("task {}: session: {e}", task.id);
                 }
             }
-            AgentEvent::Usage { input_tokens, output_tokens, turns } => {
-                usage = Some(json!({"input_tokens": input_tokens, "output_tokens": output_tokens, "turns": turns}));
-            }
+            AgentEvent::Usage { .. } => usage = usage_json(&event),
             AgentEvent::LimitReached { resets_at_ms, raw } => {
                 let until = d.runner.limits.record(&LimitInfo { agent, resets_at_ms: *resets_at_ms, raw: raw.clone(), pattern: "agent" });
                 log::warn!("{agent}: plan limit until {} (task {})", craftcrew_core::time::utc_minute(until), task.id);
@@ -673,5 +688,34 @@ fn stop_all(d: &Daemon) {
     }
     if !cancellers.is_empty() {
         std::thread::sleep(Duration::from_millis(1200));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usage_kept_for_a_task() {
+        let usage = |cache_read_tokens, cache_write_tokens, context_tokens| AgentEvent::Usage {
+            input_tokens: Some(25_633),
+            output_tokens: Some(56),
+            turns: Some(1),
+            cache_read_tokens,
+            cache_write_tokens,
+            context_tokens,
+        };
+        assert_eq!(
+            usage_json(&usage(Some(10_469), Some(15_162), Some(25_633))),
+            Some(json!({"input_tokens": 25_633, "output_tokens": 56, "turns": 1,
+                "cache_read_tokens": 10_469, "cache_write_tokens": 15_162, "context_tokens": 25_633}))
+        );
+        // Codex: the cache, no context; an agent that says nothing of the cache: as before.
+        assert_eq!(
+            usage_json(&usage(Some(12_288), Some(0), None)),
+            Some(json!({"input_tokens": 25_633, "output_tokens": 56, "turns": 1, "cache_read_tokens": 12_288, "cache_write_tokens": 0}))
+        );
+        assert_eq!(usage_json(&usage(None, None, None)), Some(json!({"input_tokens": 25_633, "output_tokens": 56, "turns": 1})));
+        assert_eq!(usage_json(&AgentEvent::Text { text: "x".into() }), None);
     }
 }

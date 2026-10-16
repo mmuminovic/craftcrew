@@ -35,7 +35,7 @@
 //!
 //! Parser: `thread.started` → `SessionStarted`; `agent_message` → `Text`; `mcp_tool_call` →
 //! `ToolCall` / `ToolResult` (+ `Screenshot` for the hub's `app_screenshot`); `turn.completed`
-//! → `Usage` + `Done` with the last message; `error` / `turn.failed` → `LimitReached` when it is
+//! → `Usage` (`input_tokens` includes the cached ones; no context size) + `Done` with the last message; `error` / `turn.failed` → `LimitReached` when it is
 //! the usage limit ([`detect_limit`]), `Error` otherwise, and `turn.failed` → `Done { ok: false }`.
 
 use std::collections::HashSet;
@@ -216,6 +216,10 @@ impl LineParser for CodexParser {
                         input_tokens: usage["input_tokens"].as_u64(),
                         output_tokens: usage["output_tokens"].as_u64(),
                         turns: Some(self.steps.max(self.turns)),
+                        cache_read_tokens: usage["cached_input_tokens"].as_u64(),
+                        cache_write_tokens: usage["cache_write_input_tokens"].as_u64(),
+                        // Codex does not report the size of a single request.
+                        context_tokens: None,
                     },
                     AgentEvent::Done { ok: true, final_text: self.last_message.clone() },
                 ]

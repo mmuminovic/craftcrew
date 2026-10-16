@@ -191,9 +191,19 @@ pub struct SessionInfo {
 /// subscription there is none, whatever a report like Claude's `total_cost_usd` says).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskUsage {
+    /// Everything read, cached or not.
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub turns: Option<u32>,
+    /// The part of `input_tokens` read from the prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
+    /// The part of `input_tokens` written to the prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
+    /// What the agent read in its last request (Claude only; Codex does not say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
 }
 
 /// A row of the history (`tasks.history`).
@@ -1128,5 +1138,17 @@ mod tests {
             let back: ServerMessage = serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
             assert_eq!(back, msg);
         }
+    }
+
+    #[test]
+    fn task_usage_without_the_cache_fields_still_reads() {
+        let old: TaskUsage = serde_json::from_value(json!({"input_tokens": 12_400, "output_tokens": 830, "turns": 3})).unwrap();
+        assert_eq!(old, TaskUsage { input_tokens: Some(12_400), output_tokens: Some(830), turns: Some(3), ..TaskUsage::default() });
+        // Fields that were not reported are left out, so a row reads as before.
+        assert_eq!(serde_json::to_value(&old).unwrap(), json!({"input_tokens": 12_400, "output_tokens": 830, "turns": 3}));
+        let new: TaskUsage = serde_json::from_value(json!({"input_tokens": 300_000, "output_tokens": 830, "turns": 3,
+            "cache_read_tokens": 285_000, "cache_write_tokens": 14_000, "context_tokens": 120_500}))
+        .unwrap();
+        assert_eq!((new.cache_read_tokens, new.cache_write_tokens, new.context_tokens), (Some(285_000), Some(14_000), Some(120_500)));
     }
 }

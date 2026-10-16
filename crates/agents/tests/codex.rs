@@ -8,12 +8,12 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions, McpHub};
-use craftcrew_agents::codex::CodexAdapter;
+use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions, LineParser as _, McpHub};
+use craftcrew_agents::codex::{CodexAdapter, CodexParser};
 use craftcrew_agents::run::{AgentResult, run_adapter};
 use craftcrew_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
-use craftcrew_testkit::{agent_fixture, fake_bin_dir};
+use craftcrew_testkit::{agent_fixture, fake_bin_dir, real_agent_fixture};
 use serde_json::{Value, json};
 
 const THREAD: &str = "0199d1a2-7c3e-7f10-9b2a-5e8d4c6f1a20";
@@ -58,6 +58,27 @@ fn fixture(name: &str) -> String {
     agent_fixture(AgentKind::Codex, name).display().to_string()
 }
 
+/// What the real `codex` printed: `input_tokens` already includes the cached ones; there is no
+/// size of a single request, so no context.
+#[test]
+fn usage_of_the_real_output() {
+    let mut parser = CodexParser::new(None);
+    let events: Vec<AgentEvent> =
+        std::fs::read_to_string(real_agent_fixture(AgentKind::Codex)).unwrap().lines().flat_map(|l| parser.parse_line(l)).collect();
+    let usage: Vec<&AgentEvent> = events.iter().filter(|e| matches!(e, AgentEvent::Usage { .. })).collect();
+    assert_eq!(
+        usage,
+        [&AgentEvent::Usage {
+            input_tokens: Some(14_259),
+            output_tokens: Some(5),
+            turns: Some(1),
+            cache_read_tokens: Some(12_288),
+            cache_write_tokens: Some(0),
+            context_tokens: None,
+        }]
+    );
+}
+
 #[test]
 fn success() {
     let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("success"))]);
@@ -66,7 +87,14 @@ fn success() {
         [
             AgentEvent::SessionStarted { session_id: THREAD.into() },
             AgentEvent::Text { text: "OK".into() },
-            AgentEvent::Usage { input_tokens: Some(14_259), output_tokens: Some(5), turns: Some(1) },
+            AgentEvent::Usage {
+                input_tokens: Some(14_259),
+                output_tokens: Some(5),
+                turns: Some(1),
+                cache_read_tokens: Some(12_288),
+                cache_write_tokens: Some(0),
+                context_tokens: None,
+            },
             AgentEvent::Done { ok: true, final_text: Some("OK".into()) },
         ]
     );
@@ -93,7 +121,14 @@ fn mcp_tools_and_a_screenshot() {
             AgentEvent::ToolResult { name: Some("mcp__craftcrew__app_screenshot".into()), ok: true, summary: format!(r#"{{"path":"{shot}"}}"#) },
             AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: shot.into() },
             AgentEvent::Text { text: "I made a new document and a screenshot.".into() },
-            AgentEvent::Usage { input_tokens: Some(31_877), output_tokens: Some(212), turns: Some(3) },
+            AgentEvent::Usage {
+                input_tokens: Some(31_877),
+                output_tokens: Some(212),
+                turns: Some(3),
+                cache_read_tokens: Some(24_576),
+                cache_write_tokens: Some(0),
+                context_tokens: None,
+            },
             AgentEvent::Done { ok: true, final_text: Some("I made a new document and a screenshot.".into()) },
         ]
     );

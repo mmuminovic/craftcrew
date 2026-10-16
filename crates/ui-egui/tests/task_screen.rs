@@ -77,6 +77,13 @@ impl Handler for FakeDaemon {
             "tasks.get" => {
                 let id = params["id"].as_str().unwrap_or_default();
                 let mut info = summary(id, if finished || id == "t2" { "done" } else { "waiting_approval" });
+                // `t1` ends with what the agent read (context, cache); `t2` has only the older numbers.
+                let usage = match (finished, id) {
+                    (true, "t1") => json!({"input_tokens": 1_250_000, "output_tokens": 3_904, "turns": 14,
+                        "cache_read_tokens": 1_190_000, "cache_write_tokens": 55_000, "context_tokens": 281_400}),
+                    (_, "t2") => json!({"input_tokens": 12_400, "output_tokens": 830, "turns": 3}),
+                    _ => json!(null),
+                };
                 for (k, v) in [
                     ("batch_id", json!(null)),
                     ("prompt", json!("Logo for Sarajevo Jazz: a circle and lettering, then close the old draft.")),
@@ -85,7 +92,7 @@ impl Handler for FakeDaemon {
                     ("workdir", json!(self.workdir)),
                     ("final_text", if finished { json!("## Done\n\nThe logo is **exported** to `logo.svg`.") } else { json!(null) }),
                     ("error", json!(null)),
-                    ("usage", json!(null)),
+                    ("usage", usage),
                     ("model", json!(null)),
                     ("max_turns", json!(null)),
                 ] {
@@ -234,6 +241,9 @@ fn the_task_screen_end_to_end() {
     assert_eq!(h.state().state.detail.as_ref().unwrap().info.summary.state, TaskState::Done);
     h.get_by_label("Done");
     assert!(h.query_by_role_and_label(Role::Button, "Cancel").is_none(), "nothing to cancel");
+    // What it took, and what the agent read.
+    assert!(h.query_by_label_contains("1,253,904 tokens (1,250,000 in, 3,904 out) · 14 turns").is_some());
+    h.get_by_label("context 281K · cache 95%");
     let field = h.get_by_role(Role::TextInput);
     field.focus();
     h.run_steps(1);
@@ -243,6 +253,9 @@ fn the_task_screen_end_to_end() {
     until(&mut h, "continued", |a| a.state.open_task.as_deref() == Some("t2"));
     assert_eq!(daemon.last("tasks.continue").unwrap(), json!({"id": "t1", "prompt": "Add a shadow"}));
     until(&mut h, "t2 loaded", |a| a.state.detail.as_ref().is_some_and(|d| d.id() == "t2"));
+    // A task with only the older numbers: no context or cache.
+    assert!(h.query_by_label_contains("13,230 tokens (12,400 in, 830 out) · 3 turns").is_some());
+    assert!(h.query_by_label_contains("context").is_none() && h.query_by_label_contains("cache").is_none());
     assert!(h.state().state.tasks.iter().any(|t| t.id == "t2"));
     handle.stop();
 }

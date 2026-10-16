@@ -179,8 +179,9 @@ pub fn state() -> UiState {
         record(2, 1440, "install", None, json!({"app": "photocraft", "from": null, "to": "0.7.0", "result": "ok"})),
         record(1, 1500, "dangerous_run", Some("dmo-old"), json!({"agent": "claude", "apps": ["vectorcraft"], "source": "global"})),
     ]);
-    let usage =
-        |i: u64, o: u64, turns: u32| Some(craftcrew_proto::ipc::TaskUsage { input_tokens: Some(i), output_tokens: Some(o), turns: Some(turns) });
+    let usage = |i: u64, o: u64, turns: u32| {
+        Some(craftcrew_proto::ipc::TaskUsage { input_tokens: Some(i), output_tokens: Some(o), turns: Some(turns), ..Default::default() })
+    };
     let rows = [("20:31", 0, usage(48_210, 3_904, 14)), ("20:29", 1, None), ("20:18", 2, usage(126_480, 9_115, 23))];
     s.history.result = Some(craftcrew_proto::ipc::HistoryPage {
         total: 3,

@@ -272,6 +272,9 @@ mod tests {
             when: String::new(),
         };
         assert_eq!(tokens(&row(None)), "—");
-        assert_eq!(tokens(&row(Some(TaskUsage { input_tokens: Some(12_400), output_tokens: Some(830), turns: Some(3) }))), "12,400 / 830");
+        assert_eq!(
+            tokens(&row(Some(TaskUsage { input_tokens: Some(12_400), output_tokens: Some(830), turns: Some(3), ..TaskUsage::default() }))),
+            "12,400 / 830"
+        );
     }
 }

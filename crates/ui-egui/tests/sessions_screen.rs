@@ -48,13 +48,21 @@ fn summary(id: &str, title: &str, count: u32, state: &str) -> Value {
         "message_count": count, "state": state, "agent": "claude"})
 }
 
+/// A message of session `s1`. `t1`, when done, also says what the agent read (context, cache);
+/// another one that is done has only the older numbers.
 fn message(id: &str, prompt: &str, state: &str, answer: Option<&str>) -> Value {
+    let usage = match (state, id) {
+        ("done", "t1") => json!({"input_tokens": 48_210, "output_tokens": 3_904, "turns": 14,
+            "cache_read_tokens": 45_800, "cache_write_tokens": 2_100, "context_tokens": 41_300}),
+        ("done", _) => json!({"input_tokens": 48_210, "output_tokens": 3_904, "turns": 14}),
+        _ => json!(null),
+    };
     json!({
         "task": {"id": id, "kind": "agent", "state": state, "apps": ["vectorcraft", "photocraft"], "agent": "claude", "permission": "standard",
             "title": prompt, "created_at": 0, "started_at": 0, "finished_at": if state == "done" { json!(125_000) } else { json!(null) }, "session": "s1",
             "batch_id": null, "prompt": prompt, "permission_source": null, "session_id": "abc", "workdir": "/tmp/none/sessions/s1",
             "final_text": answer, "error": null, "model": null, "max_turns": null,
-            "usage": if state == "done" { json!({"input_tokens": 48_210, "output_tokens": 3_904, "turns": 14}) } else { json!(null) }},
+            "usage": usage},
         "events": [
             {"type": "tool_call", "name": "app_inspect", "input": {"app": "vectorcraft"}},
             {"type": "text", "text": "Drawing the fox."}
@@ -157,6 +165,7 @@ fn a_session_is_a_conversation() {
     assert!(h.query_by_label_contains("logo.svg").is_some(), "the answer, as markdown");
     // Under a message that ended: how long it took and what it used.
     h.get_by_label("Took 2 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14 turns");
+    h.get_by_label("context 41K · cache 95%");
 
     // The next message goes to this session.
     h.state_mut().state.prompt.text = "Make it red".into();
@@ -350,6 +359,9 @@ fn two_answers_with_tables_do_not_share_an_id() {
     let mut h = harness(CraftCrewApp::new(state));
     h.run_steps(4);
     assert!(h.query_by_label("0–2 s").is_some() && h.query_by_label("0–1 s").is_some(), "both tables are shown");
+    // Both say what they took; only the one that reported it, what the agent read.
+    assert_eq!(h.query_all_by_label("Took 2 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14 turns").count(), 2);
+    assert_eq!(h.query_all_by_label("context 41K · cache 95%").count(), 1);
     let text = painted(&h);
     assert!(!text.contains("Second use of"), "an id clash: {text}");
 }

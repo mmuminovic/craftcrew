@@ -565,6 +565,9 @@ pub fn builtin() -> Registry {
                     input_tokens: u.get("input_tokens").and_then(Value::as_u64),
                     output_tokens: u.get("output_tokens").and_then(Value::as_u64),
                     turns: u.get("turns").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
+                    cache_read_tokens: u.get("cache_read_tokens").and_then(Value::as_u64),
+                    cache_write_tokens: u.get("cache_write_tokens").and_then(Value::as_u64),
+                    context_tokens: u.get("context_tokens").and_then(Value::as_u64),
                 }),
                 when: local_time(t.created_at),
             })
