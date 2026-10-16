@@ -28,6 +28,9 @@ case "${1:-all}" in
       choices_and_reasons_not_to_send
       folders_chosen_shown_sent_and_cleared
       sending_standard_then_dangerous_with_its_question
+      # Linux only: the fake launchctl is executed while a parallel test still has it open for
+      # writing ("Text file busy"); fine on macOS.
+      always_on_sets_and_removes_the_launchctl_variables
     )
     args=()
     for s in "${skip[@]}"; do args+=(--skip "$s"); done

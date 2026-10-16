@@ -270,7 +270,9 @@ through CraftCrew's tools in the apps.
   - `promo-video` — a short promo in EffectCraft or FilmCraft: script table, hook / problem /
     product / proof / CTA, 15–30–60 s cuts, burned-in captions, MP4 and a poster frame per cut;
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
-    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview.
+    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
+  - `ad-variants` — A/B variants of an ad from one master, one change each, named
+    `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

@@ -2,17 +2,24 @@
 schema_version: 1
 id: 5f570e5b-0312-4734-8f25-5c8335acc0b8
 slug: skill-ad-variants
-title: "Skill ad-variants"
+title: Skill ad-variants
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 2
+unit_base: cda09824827a3085966ddb513739e49e73f5b15f
+git_base: cda09824827a3085966ddb513739e49e73f5b15f
 acceptance:
-  - "`skills/ad-variants/SKILL.md`: A/B varijante oglasa koje mijenjaju jednu stvar po varijanti (naslov, CTA, boja, vizual, raspored) iz istog mastera (FigCraft komponente/varijante ili PhotoCraft slojevi)"
-  - "Imenovanje `<kampanja>_<platforma>_<varijanta>_<w>x<h>.<ext>` i `variants.csv` u folderu sesije (fajl, šta se razlikuje, hipoteza)"
-  - "Checklista: varijante se razlikuju samo u onome što se testira, sve poštuju brend i safe zone; sažetak sa preporukom koju prvo testirati"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/ad-variants/SKILL.md`: A/B varijante oglasa koje mijenjaju jednu
+    stvar po varijanti (naslov, CTA, boja, vizual, raspored) iz istog mastera
+    (FigCraft komponente/varijante ili PhotoCraft slojevi)
+  - >-
+    Imenovanje `<kampanja>_<platforma>_<varijanta>_<w>x<h>.<ext>` i
+    `variants.csv` u folderu sesije (fajl, šta se razlikuje, hipoteza)
+  - >-
+    Checklista: varijante se razlikuju samo u onome što se testira, sve poštuju
+    brend i safe zone; sažetak sa preporukom koju prvo testirati
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills
