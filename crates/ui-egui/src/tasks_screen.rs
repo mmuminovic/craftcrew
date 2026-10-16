@@ -198,6 +198,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     zoom(ui.ctx(), state, thumbs);
 }
 
+/// `text` on one line of at most `width` points, ending in "…" when it is cut.
+fn one_line(painter: &egui::Painter, text: &str, font: FontId, color: egui::Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    painter.layout_job(job)
+}
+
 fn list(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
     if state.tasks.is_empty() {
@@ -216,15 +223,25 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
             if selected || response.hovered() {
                 painter.rect_filled(rect, CornerRadius::same(RADIUS), if selected { t.raised } else { t.panel });
             }
-            painter.text(rect.left_top() + Vec2::new(10.0, 7.0), Align2::LEFT_TOP, &title, FontId::proportional(13.0), t.text);
-            let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
-            let sub = format!("{} · {} · {}", apps.join(" + "), task.agent.map_or("—", agent_name), task.state.label());
-            painter.text(rect.left_bottom() + Vec2::new(10.0, -7.0), Align2::LEFT_BOTTOM, sub, FontId::proportional(11.0), t.muted);
+            // On the right: the state's dot and, on the title's line, the dangerous mode's badge; the
+            // texts end before them ("…" when cut).
             let dot = rect.right_center() - Vec2::new(12.0, 0.0);
             painter.circle_filled(dot, 3.5, state_color(task.state));
-            if task.permission.is_dangerous() {
-                crate::danger_badge::paint(painter, dot - Vec2::new(10.0, 0.0));
-            }
+            let left = rect.left() + 10.0;
+            let title_top = rect.top() + 7.0;
+            let badge = if task.permission.is_dangerous() {
+                crate::danger_badge::paint(painter, egui::pos2(dot.x - 10.0, title_top + 8.0)) + 6.0
+            } else {
+                0.0
+            };
+            let title_width = (dot.x - 10.0 - badge - left).max(20.0);
+            let title_text = one_line(painter, &title, FontId::proportional(13.0), t.text, title_width);
+            painter.galley(egui::pos2(left, title_top), title_text, t.text);
+            let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
+            let sub = format!("{} · {} · {}", apps.join(" + "), task.agent.map_or("—", agent_name), task.state.label());
+            let sub_text = one_line(painter, &sub, FontId::proportional(11.0), t.muted, (dot.x - 10.0 - left).max(20.0));
+            painter.galley(egui::pos2(left, rect.bottom() - 7.0 - sub_text.size().y), sub_text, t.muted);
+            let response = response.on_hover_text(&task.title);
             if response.clicked() {
                 open = Some(task.id.clone());
             }
