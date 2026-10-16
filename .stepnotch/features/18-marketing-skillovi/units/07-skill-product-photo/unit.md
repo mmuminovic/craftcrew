@@ -2,17 +2,25 @@
 schema_version: 1
 id: d3a48c5b-afbb-49ec-9c84-ebfde825e51c
 slug: skill-product-photo
-title: "Skill product-photo"
+title: Skill product-photo
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 154cd40b0ceba888297c8a6ef763b371823ceec9
+git_base: 154cd40b0ceba888297c8a6ef763b371823ceec9
 acceptance:
-  - "`skills/product-photo/SKILL.md`: fotografije proizvoda — LightCraft za razvijanje i ujednačavanje seta (ista ekspozicija, balans bijele, preset za sve), PhotoCraft za čistu ili bijelu pozadinu, sjenu, retuš i crop"
-  - "Izlazi po kanalu: web shop (kvadrat, bijela pozadina, proizvod ~85% kadra), društvene mreže (`social-formats`), oglas; imena `<proizvod>_<kanal>_<nn>.<ext>`; original se ne mijenja"
-  - "Checklista: ista boja proizvoda kroz set, bez ostataka pozadine na rubovima, oštrina, veličina fajla za web"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/product-photo/SKILL.md`: fotografije proizvoda — LightCraft za
+    razvijanje i ujednačavanje seta (ista ekspozicija, balans bijele, preset za
+    sve), PhotoCraft za čistu ili bijelu pozadinu, sjenu, retuš i crop
+  - >-
+    Izlazi po kanalu: web shop (kvadrat, bijela pozadina, proizvod ~85% kadra),
+    društvene mreže (`social-formats`), oglas; imena
+    `<proizvod>_<kanal>_<nn>.<ext>`; original se ne mijenja
+  - >-
+    Checklista: ista boja proizvoda kroz set, bez ostataka pozadine na rubovima,
+    oštrina, veličina fajla za web
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills

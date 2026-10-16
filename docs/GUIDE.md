@@ -272,7 +272,9 @@ through CraftCrew's tools in the apps.
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
     device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
-    `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`.
+    `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`;
+  - `product-photo` — a matching set of product photos: developed and matched in LightCraft,
+    backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay as they are.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
