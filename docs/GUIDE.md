@@ -281,7 +281,10 @@ through CraftCrew's tools in the apps.
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
     e-commerce store or productivity app: brief, flows, wireframes, high fidelity with every state,
-    sizes, prototype and Dev Mode hand-off, with the rules of each product type.
+    sizes, prototype and Dev Mode hand-off, with the rules of each product type;
+  - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
+    accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
+    the problems ranked by severity and their fixes, in `ux-review-<name>.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

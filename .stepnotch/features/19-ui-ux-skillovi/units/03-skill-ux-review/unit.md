@@ -2,24 +2,38 @@
 schema_version: 1
 id: 4b1aaa79-3dc7-4a5e-8931-e499859548b1
 slug: skill-ux-review
-title: "Skill ux-review"
+title: Skill ux-review
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 3b70fb747fafad7b4f5a70dc1140079bfff00039
+git_base: 3b70fb747fafad7b4f5a70dc1140079bfff00039
 acceptance:
-  - "`skills/ux-review/SKILL.md` + `reference.md`: UX audit dizajna u FigCraft-u, screenshotova ili postojećeg proizvoda (slike iz materijala) — pregled svakog ekrana (`app_screenshot` / FigCraft `screenshot`, umanjeno na stvarnu veličinu uređaja), provjera toka kroz ključne zadatke"
-  - "Kriteriji ocijenjeni 1–5 sa obrazloženjem po ekranu: Nielsenovih 10 heuristika (sažeto), pristupačnost (WCAG AA kontrast, veličina teksta, dodirne površine, fokus/stanja), dosljednost sa design systemom, hijerarhija i čitljivost, tok i broj koraka, stanja (prazno/greška/učitavanje), pravila platforme (iz referenci `ui-screens`)"
-  - "Izlaz `ux-review-<ime>.md` u folderu sesije: ocjene, top 5 problema po ozbiljnosti (ekran, element, šta, zašto, prijedlog), brze pobjede; original se ne mijenja dok korisnik ne kaže (onda `-v2`)"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti skillova; red u `docs/GUIDE.md` 6.8"
+  - >-
+    `skills/ux-review/SKILL.md` + `reference.md`: UX audit dizajna u FigCraft-u,
+    screenshotova ili postojećeg proizvoda (slike iz materijala) — pregled
+    svakog ekrana (`app_screenshot` / FigCraft `screenshot`, umanjeno na stvarnu
+    veličinu uređaja), provjera toka kroz ključne zadatke
+  - >-
+    Kriteriji ocijenjeni 1–5 sa obrazloženjem po ekranu: Nielsenovih 10
+    heuristika (sažeto), pristupačnost (WCAG AA kontrast, veličina teksta,
+    dodirne površine, fokus/stanja), dosljednost sa design systemom, hijerarhija
+    i čitljivost, tok i broj koraka, stanja (prazno/greška/učitavanje), pravila
+    platforme (iz referenci `ui-screens`)
+  - >-
+    Izlaz `ux-review-<ime>.md` u folderu sesije: ocjene, top 5 problema po
+    ozbiljnosti (ekran, element, šta, zašto, prijedlog), brze pobjede; original
+    se ne mijenja dok korisnik ne kaže (onda `-v2`)
+  - >-
+    Registrovan u `BUILTIN`, prolazi test ispravnosti skillova; red u
+    `docs/GUIDE.md` 6.8
 priority: normal
 tags:
   - skills
   - ui-ux
   - figcraft
 estimate: null
-depends_on: 
+depends_on:
   - ee34ca5e-a4d6-40df-a216-41b0b23ae4ee
 checks:
   - bash .stepnotch/ci-linux.sh lint

@@ -4,7 +4,7 @@ id: bb199724-3b63-4b4a-b79f-22049728fbb9
 slug: ui-ux-skillovi
 title: UI/UX skillovi
 order: 7
-status: active
+status: done
 created_at: '2026-10-16T18:40:00.000Z'
 goal: >-
   Tri skilla za UI/UX dizajn u FigCraft-u: design system iz brenda, ekrani i
