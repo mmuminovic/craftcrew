@@ -4,7 +4,7 @@ id: 18cdaff4-5a67-4d92-8f0f-b2053178c64a
 slug: marketing-skillovi
 title: Marketing skillovi
 order: 6
-status: planning
+status: active
 created_at: '2026-10-16T09:00:00.000Z'
 goal: >-
   Claude Code skillovi za marketinški foto i video rad u zvaničnim ArtCraft

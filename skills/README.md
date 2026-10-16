@@ -1,0 +1,25 @@
+# Skills
+
+How-tos that agents get in their working folder, as [Claude Code skills](https://code.claude.com/docs/en/skills):
+CraftCrew copies each one to `<task or session folder>/.claude/skills/<name>/` before the agent
+starts. Claude Code picks a skill by its `description`; Codex gets the list (name, description,
+path to `SKILL.md`) in its instructions and reads the file itself.
+
+- One folder per skill, named like the skill: `skills/<name>/SKILL.md`, plus any reference files
+  it points to with a relative path (`reference.md`).
+- `SKILL.md` starts with YAML frontmatter: `name` (lowercase letters, digits and hyphens, at most
+  64 characters, the folder's name) and `description` (at most 1024 characters: what it does and
+  **when to use it**), each on one line.
+- English, short and operational: when to use it, the steps, a quality checklist, how to name the
+  files, what to say in the summary.
+- **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
+  ArtCraft apps only through the CraftCrew MCP tools (`apps_list`, `app_commands`,
+  `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `transfer`,
+  `workspace_info`) and the apps' official `<app>__…` tools.
+- App commands are examples from `docs/APPS.md`: the skill tells the agent to check them with
+  `app_commands` for the installed version first.
+- Every built-in skill is listed in `crates/core/src/skills.rs` (`BUILTIN`); a test checks its
+  frontmatter and that it names only CraftCrew tools that exist.
+
+Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
+it. `[skills] disabled` in `config.toml` lists the ones agents do not get.

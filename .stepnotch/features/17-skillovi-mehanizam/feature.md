@@ -4,7 +4,7 @@ id: 8e1cbb08-acc7-41ae-bccb-09a4f18270f1
 slug: skillovi-mehanizam
 title: Skillovi — mehanizam
 order: 17
-status: pending
+status: in_progress
 plan: 06-marketing-skillovi
 ---
 

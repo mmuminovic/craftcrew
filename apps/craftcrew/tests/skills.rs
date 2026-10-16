@@ -1,0 +1,98 @@
+//! Skills end to end: before the agent starts they are copied to the session's folder
+//! (`.claude/skills/<name>/`, with CraftCrew's marker); Claude may use them (`Skill` among its
+//! allowed tools), Codex is told where they are; the user's own skills come too, a disabled one
+//! does not, and a skill the user put in the folder stays.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Sandbox, sandbox_with_apps};
+use craftcrew_ipc::Client;
+use craftcrew_proto::ipc::{SessionSent, SkillInfo, TaskInfo};
+use craftcrew_proto::{CraftApp, TaskState};
+use craftcrew_testkit::make_fake_app_bundle;
+use serde_json::{Value, json};
+
+fn daemon(s: &Sandbox, env: &[(&str, String)]) -> Client {
+    s.craftcrew(&["daemon", "--stop"]);
+    let out = s.command(&["daemon"]).envs(env.iter().map(|(k, v)| (*k, v.as_str()))).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60))
+}
+
+fn done(c: &Client, id: &str) -> TaskInfo {
+    let started = Instant::now();
+    loop {
+        let t: TaskInfo = c.call("tasks.get", &json!({"id": id})).unwrap();
+        if t.summary.state.is_terminal() {
+            assert_eq!(t.summary.state, TaskState::Done, "{id}: {:?}", t.error);
+            return t;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{id}: {:?}", t.summary.state);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn runs(s: &Sandbox) -> Vec<Value> {
+    let log = std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap_or_default();
+    log.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn allowed_tools(argv: &Value) -> Vec<String> {
+    let argv: Vec<&str> = argv.as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    argv.iter().skip_while(|a| **a != "--allowedTools").skip(1).map(|a| (*a).to_owned()).collect()
+}
+
+#[test]
+fn skills_reach_the_session_folder_and_both_agents() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // The user's own skill, beside the built-in ones.
+    let mine = s.home().join("skills/poster-rules");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("SKILL.md"), "---\nname: poster-rules\ndescription: Our poster rules. Use it for posters.\n---\n# Rules\n").unwrap();
+    let args = ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string());
+    let c = daemon(&s, &[args]);
+
+    let list: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
+    let names: Vec<&str> = list.iter().map(|x| x.name.as_str()).collect();
+    assert!(names.contains(&"craftcrew-basics") && names.contains(&"poster-rules"), "{names:?}");
+    assert!(list.iter().all(|x| x.enabled));
+    assert!(list.iter().any(|x| x.name == "poster-rules" && !x.builtin));
+
+    // Claude: the skills are in the folder it works in, and it may use them.
+    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "apps": ["vectorcraft"]})).unwrap();
+    done(&c, &sent.task.id);
+    let folder = s.workspace().join("sessions").join(&sent.session.id);
+    let skills = folder.join(".claude/skills");
+    assert!(skills.join("craftcrew-basics/SKILL.md").is_file());
+    assert!(skills.join("craftcrew-basics/.craftcrew-managed").is_file());
+    assert!(skills.join("poster-rules/SKILL.md").is_file());
+    let claude = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with("A poster"))).unwrap();
+    assert!(allowed_tools(&claude["argv"]).contains(&"Skill".to_owned()), "{claude}");
+    // What the task shows of its folder leaves the skills out.
+    let shown = s.ok(&["show", &sent.task.id]);
+    assert!(!shown.contains(".claude") && !shown.contains("SKILL.md"), "{shown}");
+
+    // The user's own skill in the folder stays; a disabled one of ours goes.
+    std::fs::create_dir_all(skills.join("by-hand")).unwrap();
+    std::fs::write(skills.join("by-hand/SKILL.md"), "---\nname: by-hand\ndescription: d\n---\n").unwrap();
+    s.ok(&["config", "set", "skills.disabled", "craftcrew-basics"]);
+    let list: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
+    assert!(list.iter().any(|x| x.name == "craftcrew-basics" && !x.enabled));
+
+    // Codex, in the same session: told where the skills are.
+    let next: SessionSent =
+        c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Now in Codex", "agent": "codex", "apps": ["vectorcraft"]})).unwrap();
+    done(&c, &next.task.id);
+    assert!(!skills.join("craftcrew-basics").exists(), "disabled");
+    assert!(skills.join("poster-rules/SKILL.md").is_file() && skills.join("by-hand/SKILL.md").is_file());
+    let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with("Now in Codex"))).unwrap();
+    let stdin = codex["stdin"].as_str().unwrap();
+    assert!(stdin.contains("## Skills"), "{stdin}");
+    assert!(stdin.contains("`poster-rules` — Our poster rules. Use it for posters."), "{stdin}");
+    assert!(stdin.contains("poster-rules/SKILL.md") && !stdin.contains("`craftcrew-basics` —"), "{stdin}");
+}

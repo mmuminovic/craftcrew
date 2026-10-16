@@ -300,6 +300,7 @@ mod tests {
                 "Read",
                 "Glob",
                 "Grep",
+                "Skill",
                 "Edit(//Users/ana/CraftCrew/**)",
                 "Write(//Users/ana/CraftCrew/**)",
                 "mcp__craftcrew",

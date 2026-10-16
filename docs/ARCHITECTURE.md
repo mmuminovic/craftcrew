@@ -99,13 +99,14 @@ You → craftcrew (window) / craftcrew (terminal)
 
 | Mode | Agent (Claude / Codex) | Apps (CraftCrew MCP hub) |
 |---|---|---|
-| `read` — Read only | `--permission-mode plan` / `--sandbox read-only` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `read` — Read only | `--permission-mode plan --allowedTools Skill` / `--sandbox read-only` | read only: `ui.inspect`, screenshots, command list, document overview |
 | `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | all commands; risky ones ask for the user's approval |
-| `auto` — Auto | `--permission-mode auto` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | all commands; risky ones are denied without asking |
+| `auto` — Auto | `--permission-mode auto --allowedTools Skill` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | all commands; risky ones are denied without asking |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | everything allowed, nothing is asked |
 
-- `<list>` for Claude in standard mode: `Read Glob Grep Edit(//<home>/CraftCrew/**)
-  Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash).
+- `<list>` for Claude in standard mode: `Read Glob Grep Skill Edit(//<home>/CraftCrew/**)
+  Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
+  the skills in the task's folder (§ Skills).
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
@@ -245,6 +246,29 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes.
 
+## Skills
+
+How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_core::skills`).
+
+- **Where they come from:** the built-in ones are in the binary (`skills/<name>/` in the repo,
+  `skills::BUILTIN`); the user's own are in `~/.craftcrew/skills/<name>/SKILL.md`, and one named like
+  a built-in replaces it. `SKILL.md` starts with frontmatter `name` (the folder's name, lowercase
+  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024, one line); a user's skill that does
+  not parse is left out with a warning.
+- **How agents get them:** before an agent starts, the runner copies the chosen skills (all but
+  `[skills] disabled`) to `<working folder>/.claude/skills/<name>/` — the task's folder, or the
+  session's for a session message — each with the marker `.craftcrew-managed`. Only CraftCrew's own
+  copies are replaced or removed (a skill no longer chosen); a skill the user put there without the
+  marker stays. Claude Code finds them in its working folder by itself and may load them (`Skill`
+  is among its allowed tools in every mode); Codex gets `## Skills` in its instructions (name,
+  description, path of each `SKILL.md`) and reads them itself. A task works without them: a copy
+  that fails is logged.
+- **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
+  scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
+  (frontmatter, files it points to, only CraftCrew tools that exist).
+- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off.
+- Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
+
 ## Material folders
 
 A task can be given folders with the material to work from (`craftcrew run --folder DIR`, repeatable;
@@ -264,7 +288,7 @@ approval. A headless task gets copies in `<task folder>/material/`.
   exchange folder for files transferred between apps).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
   `<app>-cli`), `tokens/` (0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
-  `prompts/`. For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).
+  `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It

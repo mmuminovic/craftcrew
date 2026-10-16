@@ -1,0 +1,388 @@
+//! Skills: how-tos agents get in their working folder, as Claude Code skills
+//! (`skills/README.md`).
+//!
+//! - The built-in ones are in the binary ([`BUILTIN`], from `skills/` in the repo); the user's own
+//!   are read from `~/.craftcrew/skills/<name>/` ([`load`]), and one named like a built-in
+//!   replaces it.
+//! - Before an agent starts, the chosen ones are copied to `<working folder>/.claude/skills/<name>/`
+//!   ([`install`]), where Claude Code finds them by itself. Each copy carries [`MARKER`]: CraftCrew
+//!   refreshes and removes only its own copies, never a skill the user put there.
+//! - Codex gets the list in its instructions ([`index_text`]) and reads `SKILL.md` itself.
+
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
+
+/// Where the skills go in a working folder.
+pub const SKILLS_DIR: &str = ".claude/skills";
+
+/// In every skill folder CraftCrew wrote: its own, so it may replace or remove it.
+pub const MARKER: &str = ".craftcrew-managed";
+
+/// The file that makes a folder a skill.
+pub const SKILL_FILE: &str = "SKILL.md";
+
+/// Longest name and description Claude Code accepts in the frontmatter.
+pub const MAX_NAME: usize = 64;
+pub const MAX_DESCRIPTION: usize = 1024;
+
+/// Limits for the user's own skills: files per skill and bytes per file.
+const MAX_FILES: usize = 64;
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// The built-in skills: name and files (path in the skill's folder → text).
+pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[("craftcrew-basics", &[("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md"))])];
+
+/// One skill, ready to be copied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skill {
+    pub name: String,
+    pub description: String,
+    /// From `BUILTIN` rather than `~/.craftcrew/skills`.
+    pub builtin: bool,
+    /// Path in the skill's folder (`SKILL.md`, `reference.md`, …) → text.
+    pub files: Vec<(String, String)>,
+}
+
+/// `name` and `description` of a `SKILL.md`, checked as Claude Code wants them.
+pub fn parse_frontmatter(text: &str) -> Result<(String, String), String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let rest = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")).ok_or("SKILL.md does not start with a --- frontmatter line")?;
+    let end = rest.lines().position(|l| l.trim_end() == "---").ok_or("the frontmatter has no closing --- line")?;
+    let (mut name, mut description) = (None, None);
+    for line in rest.lines().take(end) {
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let value = unquote(value.trim());
+        match key.trim() {
+            "name" => name = Some(value),
+            "description" => description = Some(value),
+            _ => {}
+        }
+    }
+    let name = name.filter(|n| !n.is_empty()).ok_or("the frontmatter has no name")?;
+    let description = description.filter(|d| !d.is_empty()).ok_or("the frontmatter has no description")?;
+    check_name(&name)?;
+    if description.chars().count() > MAX_DESCRIPTION {
+        return Err(format!("the description has more than {MAX_DESCRIPTION} characters"));
+    }
+    if matches!(description.as_str(), ">" | ">-" | "|" | "|-") {
+        return Err("the description must be on one line".into());
+    }
+    Ok((name, description))
+}
+
+fn unquote(v: &str) -> String {
+    let quoted = v.len() >= 2 && ((v.starts_with('"') && v.ends_with('"')) || (v.starts_with('\'') && v.ends_with('\'')));
+    if quoted { v.get(1..v.len() - 1).unwrap_or(v).to_owned() } else { v.to_owned() }
+}
+
+/// Lowercase letters, digits and hyphens, at most [`MAX_NAME`], not starting or ending with a
+/// hyphen.
+pub fn check_name(name: &str) -> Result<(), String> {
+    let ok = !name.is_empty()
+        && name.len() <= MAX_NAME
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-');
+    if ok { Ok(()) } else { Err(format!("\"{name}\" is not a skill name (lowercase letters, digits and hyphens, at most {MAX_NAME})")) }
+}
+
+/// The built-in skills. One that does not parse is left out with a warning (a test keeps them
+/// all valid).
+pub fn builtin() -> Vec<Skill> {
+    BUILTIN
+        .iter()
+        .filter_map(|(name, files)| {
+            let text = files.iter().find(|(path, _)| *path == SKILL_FILE).map(|(_, t)| *t).unwrap_or_default();
+            match parse_frontmatter(text) {
+                Ok((n, description)) if n == *name => Some(Skill {
+                    name: n,
+                    description,
+                    builtin: true,
+                    files: files.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect(),
+                }),
+                Ok((n, _)) => {
+                    log::warn!("built-in skill {name}: its SKILL.md is named {n}");
+                    None
+                }
+                Err(e) => {
+                    log::warn!("built-in skill {name}: {e}");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// The built-in skills and the user's from `user_dir` (`~/.craftcrew/skills`), by name; a user's
+/// skill named like a built-in replaces it. Also says which of the user's folders were left out
+/// and why.
+pub fn load(user_dir: &Path) -> (Vec<Skill>, Vec<String>) {
+    let mut skills = builtin();
+    let mut problems = Vec::new();
+    let Ok(entries) = std::fs::read_dir(user_dir) else { return (skills, problems) };
+    let mut dirs: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    for dir in dirs {
+        match read_user_skill(&dir) {
+            Ok(skill) => {
+                skills.retain(|s| s.name != skill.name);
+                skills.push(skill);
+            }
+            Err(e) => {
+                log::warn!("skill {}: {e}", dir.display());
+                problems.push(format!("{}: {e}", dir.display()));
+            }
+        }
+    }
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    (skills, problems)
+}
+
+fn read_user_skill(dir: &Path) -> Result<Skill, String> {
+    let folder = dir.file_name().and_then(|n| n.to_str()).ok_or("the folder name is not text")?.to_owned();
+    let text = std::fs::read_to_string(dir.join(SKILL_FILE)).map_err(|e| format!("{SKILL_FILE}: {e}"))?;
+    let (name, description) = parse_frontmatter(&text)?;
+    if name != folder {
+        return Err(format!("its name is \"{name}\", but the folder is \"{folder}\""));
+    }
+    let mut files = Vec::new();
+    collect_files(dir, dir, &mut files)?;
+    files.sort();
+    Ok(Skill { name, description, builtin: false, files })
+}
+
+fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        if file_name.starts_with('.') {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            collect_files(root, &path, out)?;
+        } else if kind.is_file() {
+            if out.len() >= MAX_FILES {
+                return Err(format!("more than {MAX_FILES} files"));
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if size > MAX_FILE_BYTES {
+                return Err(format!("{} is larger than {} KiB", path.display(), MAX_FILE_BYTES / 1024));
+            }
+            let rel = path.strip_prefix(root).map_err(|e| e.to_string())?;
+            let rel = rel.to_str().ok_or_else(|| format!("{}: the name is not text", path.display()))?.replace('\\', "/");
+            // A skill is text; anything else (images…) stays out.
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                out.push((rel, text));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The skills to give an agent: all of them but the `disabled` ones.
+pub fn enabled(skills: Vec<Skill>, disabled: &[String]) -> Vec<Skill> {
+    skills.into_iter().filter(|s| !disabled.contains(&s.name)).collect()
+}
+
+/// A path inside a skill's folder that stays inside it.
+fn safe_relative(path: &str) -> Option<&Path> {
+    let p = Path::new(path);
+    (!path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))).then_some(p)
+}
+
+/// Copy `skills` to `<dir>/.claude/skills/<name>/`, each with [`MARKER`]. CraftCrew's copies of
+/// skills no longer chosen are removed; a folder without the marker (the user's own skill) is
+/// left alone, also when it has the name of one of `skills`. Returns the skills copied.
+pub fn install(dir: &Path, skills: &[Skill]) -> std::io::Result<Vec<String>> {
+    let base = dir.join(SKILLS_DIR);
+    std::fs::create_dir_all(&base)?;
+    let chosen: BTreeSet<&str> = skills.iter().map(|s| s.name.as_str()).collect();
+    for entry in std::fs::read_dir(&base)?.filter_map(Result::ok) {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.join(MARKER).is_file() && !chosen.contains(name.as_str()) {
+            std::fs::remove_dir_all(&path)?;
+        }
+    }
+    let mut copied = Vec::new();
+    for skill in skills {
+        if check_name(&skill.name).is_err() {
+            continue;
+        }
+        let target = base.join(&skill.name);
+        if target.exists() {
+            if !target.join(MARKER).is_file() {
+                log::info!("{}: the user's own skill {} stays", base.display(), skill.name);
+                continue;
+            }
+            std::fs::remove_dir_all(&target)?;
+        }
+        std::fs::create_dir_all(&target)?;
+        for (path, text) in &skill.files {
+            let Some(rel) = safe_relative(path) else { continue };
+            let file = target.join(rel);
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&file, text)?;
+        }
+        std::fs::write(target.join(MARKER), "Copied by CraftCrew; it is replaced before every task. Put your own skills in ~/.craftcrew/skills.\n")?;
+        copied.push(skill.name.clone());
+    }
+    Ok(copied)
+}
+
+/// For Codex, which does not load skills by itself: the list, with the path of each `SKILL.md`
+/// in `dir`. Empty without skills.
+pub fn index_text(dir: &Path, skills: &[Skill]) -> String {
+    if skills.is_empty() {
+        return String::new();
+    }
+    let base = dir.join(SKILLS_DIR);
+    let mut text = format!(
+        "\n## Skills\n\nHow-tos for common jobs, in `{}`. Before a job one of them fits, read its `SKILL.md` and follow it:\n\n",
+        base.display()
+    );
+    for s in skills {
+        text.push_str(&format!("- `{}` — {} (`{}`)\n", s.name, s.description, base.join(&s.name).join(SKILL_FILE).display()));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(name: &str) -> Skill {
+        Skill {
+            name: name.into(),
+            description: format!("{name} things"),
+            builtin: false,
+            files: vec![
+                (SKILL_FILE.into(), format!("---\nname: {name}\ndescription: {name} things\n---\nBody\n")),
+                ("ref/notes.md".into(), "notes".into()),
+            ],
+        }
+    }
+
+    #[test]
+    fn the_frontmatter() {
+        assert_eq!(
+            parse_frontmatter("---\nname: a-b\ndescription: \"Does x. Use it for y.\"\n---\n# A"),
+            Ok(("a-b".into(), "Does x. Use it for y.".into()))
+        );
+        assert!(parse_frontmatter("# no frontmatter").unwrap_err().contains("---"));
+        assert!(parse_frontmatter("---\nname: a\n---\n").unwrap_err().contains("description"));
+        assert!(parse_frontmatter("---\nname: Big Name\ndescription: d\n---\n").unwrap_err().contains("not a skill name"));
+        assert!(parse_frontmatter("---\nname: a\ndescription: >-\n  folded\n---\n").unwrap_err().contains("one line"));
+        let long = "x".repeat(MAX_DESCRIPTION + 1);
+        assert!(parse_frontmatter(&format!("---\nname: a\ndescription: {long}\n---\n")).unwrap_err().contains("1024"));
+        assert!(check_name(&"a".repeat(MAX_NAME + 1)).is_err());
+        assert!(check_name("-a").is_err() && check_name("a1-b").is_ok());
+    }
+
+    #[test]
+    fn copies_with_the_marker_and_keeps_what_is_not_ours() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join(SKILLS_DIR);
+        // The user's own skill, one named like ours, and an old copy of ours.
+        std::fs::create_dir_all(base.join("mine")).unwrap();
+        std::fs::write(base.join("mine/SKILL.md"), "mine").unwrap();
+        std::fs::create_dir_all(base.join("same")).unwrap();
+        std::fs::write(base.join("same/SKILL.md"), "the user's").unwrap();
+        std::fs::create_dir_all(base.join("old")).unwrap();
+        std::fs::write(base.join("old").join(MARKER), "").unwrap();
+
+        let copied = install(tmp.path(), &[skill("one"), skill("same")]).unwrap();
+        assert_eq!(copied, ["one"]);
+        assert!(base.join("one/SKILL.md").is_file() && base.join("one/ref/notes.md").is_file() && base.join("one").join(MARKER).is_file());
+        assert_eq!(std::fs::read_to_string(base.join("same/SKILL.md")).unwrap(), "the user's");
+        assert!(base.join("mine/SKILL.md").is_file());
+        assert!(!base.join("old").exists(), "our copy of a skill no longer chosen goes");
+
+        // Again with fewer: ours is refreshed or removed, the rest stays.
+        std::fs::write(base.join("one/stale.md"), "x").unwrap();
+        install(tmp.path(), &[skill("one")]).unwrap();
+        assert!(!base.join("one/stale.md").exists(), "refreshed");
+        install(tmp.path(), &[]).unwrap();
+        assert!(!base.join("one").exists() && base.join("mine").exists() && base.join("same").exists());
+    }
+
+    #[test]
+    fn a_path_out_of_the_folder_is_not_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = skill("one");
+        s.files.push(("../escape.md".into(), "x".into()));
+        s.files.push(("/abs.md".into(), "x".into()));
+        install(&tmp.path().join("w"), &[s]).unwrap();
+        assert!(!tmp.path().join("w/.claude/escape.md").exists() && !tmp.path().join("escape.md").exists());
+    }
+
+    #[test]
+    fn the_users_skills_replace_built_in_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::create_dir_all(dir.join("craftcrew-basics")).unwrap();
+        std::fs::write(dir.join("craftcrew-basics/SKILL.md"), "---\nname: craftcrew-basics\ndescription: Mine.\n---\n").unwrap();
+        std::fs::create_dir_all(dir.join("extra/more")).unwrap();
+        std::fs::write(dir.join("extra/SKILL.md"), "---\nname: extra\ndescription: Extra.\n---\n").unwrap();
+        std::fs::write(dir.join("extra/more/table.md"), "|a|").unwrap();
+        std::fs::create_dir_all(dir.join("wrong")).unwrap();
+        std::fs::write(dir.join("wrong/SKILL.md"), "---\nname: other\ndescription: d\n---\n").unwrap();
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+
+        let (skills, problems) = load(dir);
+        let basics = skills.iter().find(|s| s.name == "craftcrew-basics").unwrap();
+        assert!(!basics.builtin && basics.description == "Mine.");
+        let extra = skills.iter().find(|s| s.name == "extra").unwrap();
+        assert_eq!(extra.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["SKILL.md", "more/table.md"]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("folder is \"wrong\"")));
+        assert_eq!(enabled(skills, &["extra".into()]).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["craftcrew-basics"]);
+        // Without the folder: the built-in ones.
+        assert_eq!(load(&dir.join("missing")).0, builtin());
+    }
+
+    #[test]
+    fn the_index_for_codex() {
+        let text = index_text(Path::new("/w"), &[skill("one")]);
+        assert!(text.starts_with("\n## Skills\n"), "{text}");
+        assert!(text.contains("- `one` — one things (`/w/.claude/skills/one/SKILL.md`)"), "{text}");
+        assert_eq!(index_text(Path::new("/w"), &[]), "");
+    }
+
+    /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, and
+    /// only CraftCrew tools that exist.
+    #[test]
+    fn every_built_in_skill_is_valid() {
+        let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        assert!(tools.contains(&"app_execute".to_owned()), "{tools:?}");
+        assert_eq!(builtin().len(), BUILTIN.len(), "every built-in skill parses");
+        let mut names = BTreeSet::new();
+        for (name, files) in BUILTIN {
+            assert!(names.insert(*name), "{name} twice");
+            let text = files.iter().find(|(p, _)| *p == SKILL_FILE).map(|(_, t)| *t).unwrap_or_else(|| panic!("{name}: no SKILL.md"));
+            let (n, description) = parse_frontmatter(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(&n, name);
+            assert!(description.len() <= MAX_DESCRIPTION && n.len() <= MAX_NAME);
+            for (path, body) in *files {
+                assert!(safe_relative(path).is_some(), "{name}: {path}");
+                // `app_…` / `apps_…` in backticks must be a hub tool.
+                for word in body.split('`').skip(1).step_by(2) {
+                    let is_tool_like =
+                        (word.starts_with("app_") || word.starts_with("apps_")) && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+                    assert!(!is_tool_like || tools.iter().any(|t| t == word), "{name}/{path}: `{word}` is not a CraftCrew tool ({tools:?})");
+                }
+                // Files a skill points to are in the skill.
+                for link in body.split('(').skip(1).filter_map(|s| s.split(')').next()).filter(|l| l.ends_with(".md") && !l.contains("://")) {
+                    assert!(files.iter().any(|(p, _)| *p == link), "{name}/{path}: ({link}) is not one of its files");
+                }
+            }
+        }
+    }
+}

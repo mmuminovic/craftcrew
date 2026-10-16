@@ -2,19 +2,39 @@
 schema_version: 1
 id: 564b4525-cfae-4523-84e3-25c6b638f314
 slug: ugradjeni-skillovi-u-radnom-folderu-agenta
-title: "Ugrađeni skillovi u radnom folderu agenta"
+title: Ugrađeni skillovi u radnom folderu agenta
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 46cc58dc5ef681dc05fd8f7841693bb159080431
+git_base: 46cc58dc5ef681dc05fd8f7841693bb159080431
 acceptance:
-  - "`skills/` u repou i `crates/core/src/skills.rs`: ugrađeni skillovi ugrađeni u binarku (`include_str!`), korisnički iz `~/.craftcrew/skills/`; korisnički sa istim imenom zamjenjuje ugrađeni"
-  - "Prije starta agenta (runner) izabrani skillovi se kopiraju u `<radni folder>/.claude/skills/<ime>/` sa markerom `.craftcrew-managed`; CraftCrew osvježava samo svoje kopije, tuđe skillove u folderu ne dira, a isključene svoje briše"
-  - "Claude: `Skill` je u `--allowedTools` u režimima read/standard/auto (tabela u `crates/agents/src/permissions.rs` i `docs/ARCHITECTURE.md`); Codex: instrukcije dobijaju odjeljak `## Skills` sa imenom, opisom i putanjom do `SKILL.md` svakog skilla"
-  - "Fajlovi u `.claude/` se ne prikazuju u spisku fajlova sesije/zadatka (UI) niti u rezultatima zadatka"
-  - "Test sa `fake-agent`: skillovi stignu u folder sesije, Claude dobija `Skill` u dozvoljenim alatima, Codex dobija spisak u stdin-u; test koji za svaki ugrađeni skill provjerava frontmatter (`name` = folder, ≤ 64 znaka, `description` ≤ 1024) i da pominje samo postojeće CraftCrew alate"
-  - "`config.toml`: `[skills] disabled = []` (imena isključena po defaultu), u `KEYS`, u šablonu konfiguracije i u Settings ekranu; `docs/ARCHITECTURE.md` (odjeljak Skills) i `docs/GUIDE.md`"
+  - >-
+    `skills/` u repou i `crates/core/src/skills.rs`: ugrađeni skillovi ugrađeni
+    u binarku (`include_str!`), korisnički iz `~/.craftcrew/skills/`; korisnički
+    sa istim imenom zamjenjuje ugrađeni
+  - >-
+    Prije starta agenta (runner) izabrani skillovi se kopiraju u `<radni
+    folder>/.claude/skills/<ime>/` sa markerom `.craftcrew-managed`; CraftCrew
+    osvježava samo svoje kopije, tuđe skillove u folderu ne dira, a isključene
+    svoje briše
+  - >-
+    Claude: `Skill` je u `--allowedTools` u režimima read/standard/auto (tabela
+    u `crates/agents/src/permissions.rs` i `docs/ARCHITECTURE.md`); Codex:
+    instrukcije dobijaju odjeljak `## Skills` sa imenom, opisom i putanjom do
+    `SKILL.md` svakog skilla
+  - >-
+    Fajlovi u `.claude/` se ne prikazuju u spisku fajlova sesije/zadatka (UI)
+    niti u rezultatima zadatka
+  - >-
+    Test sa `fake-agent`: skillovi stignu u folder sesije, Claude dobija `Skill`
+    u dozvoljenim alatima, Codex dobija spisak u stdin-u; test koji za svaki
+    ugrađeni skill provjerava frontmatter (`name` = folder, ≤ 64 znaka,
+    `description` ≤ 1024) i da pominje samo postojeće CraftCrew alate
+  - >-
+    `config.toml`: `[skills] disabled = []` (imena isključena po defaultu), u
+    `KEYS`, u šablonu konfiguracije i u Settings ekranu; `docs/ARCHITECTURE.md`
+    (odjeljak Skills) i `docs/GUIDE.md`
 priority: normal
 tags:
   - skills

@@ -240,9 +240,36 @@ it goes on from there.
 - **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
+- **Skills.** The agent gets how-tos for common jobs in the session's folder
+  (`.claude/skills/`, hidden from the file list): Claude picks the one that fits by itself, Codex
+  is told where they are. Turn each on or off in Settings › Skills; add your own (section 6.8).
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.
+
+### 6.8 Skills
+
+A **skill** is a how-to the agent reads before a job it fits: what a good result looks like, the
+steps, which commands of which app, a checklist. It holds no programs: the agent still works only
+through CraftCrew's tools in the apps.
+
+- Before every task CraftCrew copies the skills to the agent's working folder
+  (`<task or session folder>/.claude/skills/<name>/`). Claude Code picks one by its description;
+  Codex gets the list in its instructions.
+- Built in: `craftcrew-basics` (how to work in the apps through CraftCrew).
+- **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
+
+  ```markdown
+  ---
+  name: <name>
+  description: What it does. Use it when … (one line, at most 1024 characters)
+  ---
+  ```
+
+  and any other files it points to. One named like a built-in replaces it.
+- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`.
+- A skill you put in a working folder's `.claude/skills/` yourself is never touched; CraftCrew
+  replaces only its own copies.
 
 ## 7. Everyday workflows
 
@@ -403,6 +430,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `apps.<app>.always_on` | `false` | keep the control channel even when opened from the Dock |
 | `updates.check_every_hours` | `6` | how often to look for new releases |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
+| `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
 
 ```sh
 craftcrew config path                     # where config.toml is
@@ -420,6 +448,8 @@ craftcrew config set max_turns 100
 | `~/.craftcrew/config.toml` | settings |
 | `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs |
 | `~/.craftcrew/recipes/` | your recipes |
+| `~/.craftcrew/skills/` | your skills (section 6.8) |
+| `<task or session folder>/.claude/skills/` | the skills the agent got (CraftCrew's copies) |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |
 | `~/.craftcrew/logs/` | daemon and app logs |

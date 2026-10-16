@@ -115,6 +115,7 @@ fn hello_status_and_permissions() {
             "sessions.rename",
             "sessions.send",
             "shutdown",
+            "skills.list",
             "status",
             "tasks.cancel",
             "tasks.cancel_all",

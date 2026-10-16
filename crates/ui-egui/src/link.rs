@@ -404,7 +404,8 @@ fn defaults(client: &Client) -> Defaults {
     }
 }
 
-/// `config.all` and `agents.limits` as [`LinkEvent::Settings`].
+/// `config.all`, `agents.limits` and `skills.list` as [`LinkEvent::Settings`] (no skills from a
+/// daemon without `skills.list`).
 fn settings_event(client: &Client) -> LinkEvent {
     let loaded = (|| -> Result<LinkEvent, IpcError> {
         let all = client.request("config.all", Value::Null)?;
@@ -412,7 +413,8 @@ fn settings_event(client: &Client) -> LinkEvent {
         let limits =
             limits.iter().filter_map(|l| Some((l.get("agent")?.as_str()?.parse().ok()?, l.get("limited_until").and_then(Value::as_i64)))).collect();
         let path = all.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
-        Ok(LinkEvent::Settings { path, config: all.get("config").cloned().unwrap_or(Value::Null), limits })
+        let skills = client.call("skills.list", &Value::Null).unwrap_or_default();
+        Ok(LinkEvent::Settings { path, config: all.get("config").cloned().unwrap_or(Value::Null), limits, skills })
     })();
     loaded.unwrap_or_else(|e| LinkEvent::Failed { method: "config.all".into(), error: e.to_string() })
 }

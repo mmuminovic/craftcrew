@@ -19,7 +19,8 @@ not use other programs in their place.
    right; if it does not, fix it and check again.
 5. The `transfer` tool moves a file from one app to another in a single call (export, then open or
    place into a document); do not do it by hand with commands.
-6. Do not quit the apps and do not close documents without saving. Risky actions (quitting,
+6. Skills in `.claude/skills` describe how to do common jobs well; use them when the task fits.
+7. Do not quit the apps and do not close documents without saving. Risky actions (quitting,
    closing without saving, saving over an existing file, deleting) may need the user's approval or
    be denied; if something is denied, do not try a way around it, explain what you need instead.
 

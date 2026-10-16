@@ -41,6 +41,7 @@ pub struct Config {
     pub apps: BTreeMap<CraftApp, AppConfig>,
     pub updates: Updates,
     pub ui: Ui,
+    pub skills: Skills,
 }
 
 impl Default for Config {
@@ -59,6 +60,7 @@ impl Default for Config {
             apps: BTreeMap::new(),
             updates: Updates::default(),
             ui: Ui::default(),
+            skills: Skills::default(),
         }
     }
 }
@@ -153,6 +155,14 @@ impl Default for Ui {
     }
 }
 
+/// `[skills]`: the skills agents get in their working folder (`craftcrew_core::skills`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Skills {
+    /// Skills agents do not get unless a session chooses them (by name).
+    pub disabled: Vec<String>,
+}
+
 /// The file written on first use: `Config::default()`, explained.
 pub const DEFAULT_TOML: &str = r#"# CraftCrew — settings.
 # Change them here or with `craftcrew config set <key> <value>`; comments stay.
@@ -218,6 +228,12 @@ keep_old_versions = 2
 control_port = 7990
 # macOS notifications (task done, failed, waiting for approval, plan limit, new release).
 notifications = false
+
+# Skills: how-tos agents get in their working folder (.claude/skills); built-in ones and yours
+# from ~/.craftcrew/skills/<name>/SKILL.md (one named like a built-in replaces it).
+[skills]
+# Skills agents do not get, by name, e.g. ["promo-video"].
+disabled = []
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -286,6 +302,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("updates.keep_old_versions", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.control_port", PORT),
     ("ui.notifications", Kind::Bool),
+    ("skills.disabled", Kind::TextList),
 ];
 
 fn known_keys() -> String {

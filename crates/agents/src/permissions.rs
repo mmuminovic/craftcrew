@@ -2,9 +2,9 @@
 //!
 //! | Mode | Claude Code | Codex (`exec`) | Codex (`exec resume`) |
 //! |---|---|---|---|
-//! | `read` | `--permission-mode plan` | `--sandbox read-only` | `-c sandbox_mode="read-only"` |
-//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
-//! | `auto` | `--permission-mode auto` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
+//! | `read` | `--permission-mode plan --allowedTools Skill` | `--sandbox read-only` | `-c sandbox_mode="read-only"` |
+//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Skill Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
+//! | `auto` | `--permission-mode auto --allowedTools Skill` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` |
 //!
 //! Agents in CraftCrew drive the apps through MCP tools rather than code, so the standard mode
@@ -12,6 +12,10 @@
 //! Leaving `Bash` out of `--allowedTools` is not enough: Claude Code runs a read-only command
 //! (`ls`, `file`, …) without asking in any mode (seen in `cargo xtask smoke`), so it is denied
 //! outright with `--disallowedTools Bash`.
+//!
+//! `Skill` lets Claude use the skills CraftCrew puts in the task's folder (`.claude/skills`,
+//! `craftcrew_core::skills`) without a question nobody could answer; a skill only adds
+//! instructions, so it is allowed in every mode.
 //!
 //! Every argument stands alone (one tool rule per argument). `--allowedTools` takes all the
 //! words that follow it, so the prompt goes on stdin, never after these arguments. Codex's go
@@ -28,8 +32,11 @@ use std::path::Path;
 
 use craftcrew_proto::{AgentKind, PermissionMode};
 
+/// Claude's tool that loads a skill (`.claude/skills/<name>/SKILL.md`).
+pub const CLAUDE_SKILL_TOOL: &str = "Skill";
+
 /// The tools Claude may use in the standard mode besides editing in the workspace.
-pub const CLAUDE_STANDARD_TOOLS: &[&str] = &["Read", "Glob", "Grep"];
+pub const CLAUDE_STANDARD_TOOLS: &[&str] = &["Read", "Glob", "Grep", CLAUDE_SKILL_TOOL];
 
 /// The CraftCrew MCP server's tools, as Claude names them.
 pub const CRAFTCREW_MCP_TOOLS: &str = "mcp__craftcrew";
@@ -72,8 +79,8 @@ fn codex_sandbox(mode: PermissionMode) -> &'static str {
 fn claude_args(mode: PermissionMode, workspace: &Path) -> Vec<String> {
     let strs = |s: &[&str]| s.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
     match mode {
-        PermissionMode::Read => strs(&["--permission-mode", "plan"]),
-        PermissionMode::Auto => strs(&["--permission-mode", "auto"]),
+        PermissionMode::Read => strs(&["--permission-mode", "plan", "--allowedTools", CLAUDE_SKILL_TOOL]),
+        PermissionMode::Auto => strs(&["--permission-mode", "auto", "--allowedTools", CLAUDE_SKILL_TOOL]),
         PermissionMode::Dangerous => strs(&["--dangerously-skip-permissions"]),
         PermissionMode::Standard => {
             let mut args = strs(&["--permission-mode", "acceptEdits", "--permission-prompts", "none", "--disallowedTools", "Bash", "--allowedTools"]);
@@ -124,17 +131,18 @@ mod tests {
             "Read",
             "Glob",
             "Grep",
+            "Skill",
             "Edit(//Users/ana/CraftCrew/**)",
             "Write(//Users/ana/CraftCrew/**)",
             "mcp__craftcrew",
         ];
         let table: &[(AgentKind, PermissionMode, bool, &[&str])] = &[
-            (Claude, Read, false, &["--permission-mode", "plan"]),
-            (Claude, Read, true, &["--permission-mode", "plan"]),
+            (Claude, Read, false, &["--permission-mode", "plan", "--allowedTools", "Skill"]),
+            (Claude, Read, true, &["--permission-mode", "plan", "--allowedTools", "Skill"]),
             (Claude, Standard, false, standard_claude),
             (Claude, Standard, true, standard_claude),
-            (Claude, Auto, false, &["--permission-mode", "auto"]),
-            (Claude, Auto, true, &["--permission-mode", "auto"]),
+            (Claude, Auto, false, &["--permission-mode", "auto", "--allowedTools", "Skill"]),
+            (Claude, Auto, true, &["--permission-mode", "auto", "--allowedTools", "Skill"]),
             (Claude, Dangerous, false, &["--dangerously-skip-permissions"]),
             (Claude, Dangerous, true, &["--dangerously-skip-permissions"]),
             (Codex, Read, false, &["--sandbox", "read-only"]),
@@ -164,7 +172,7 @@ mod tests {
     fn standard_claude_has_no_shell_and_edits_only_the_workspace() {
         let a = args(AgentKind::Claude, PermissionMode::Standard, false);
         let tools: Vec<&str> = a.iter().skip_while(|x| *x != "--allowedTools").skip(1).map(String::as_str).collect();
-        assert_eq!(tools, ["Read", "Glob", "Grep", "Edit(//Users/ana/CraftCrew/**)", "Write(//Users/ana/CraftCrew/**)", "mcp__craftcrew"]);
+        assert_eq!(tools, ["Read", "Glob", "Grep", "Skill", "Edit(//Users/ana/CraftCrew/**)", "Write(//Users/ana/CraftCrew/**)", "mcp__craftcrew"]);
         assert_eq!(a.iter().filter(|x| x.contains("Bash")).collect::<Vec<_>>(), ["Bash"]);
         assert_eq!(a.iter().skip_while(|x| *x != "--disallowedTools").nth(1).map(String::as_str), Some("Bash"));
         // A trailing slash makes no difference.

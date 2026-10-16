@@ -7,6 +7,8 @@
 //!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
 //! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
 //!   PhotoCraft token.
+//! - **Skills**: the how-tos agents get in their working folder, each on or off
+//!   (`skills.disabled`).
 
 use craftcrew_proto::ipc::AgentStatus;
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
@@ -101,6 +103,44 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         subscriptions(ui, state, actions);
         global(ui, state, actions);
         per_app(ui, state, actions);
+        skills(ui, state, actions);
+    });
+}
+
+/// The skills, each with a check box: off ones are in `skills.disabled`.
+fn skills(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let s = &mut state.settings;
+    section(ui, "Skills", |ui| {
+        ui.label(
+            RichText::new("How-tos agents get in their working folder (.claude/skills). Add your own in ~/.craftcrew/skills/<name>/SKILL.md.")
+                .size(12.0)
+                .color(t.muted),
+        );
+        if s.skills.is_empty() {
+            ui.label(RichText::new("No skills.").size(12.0).color(t.muted));
+        }
+        let disabled = s.list("skills.disabled");
+        let mut changed = None;
+        for skill in &s.skills {
+            ui.horizontal(|ui| {
+                let mut on = !disabled.contains(&skill.name);
+                let label = if skill.builtin { skill.name.clone() } else { format!("{} (yours)", skill.name) };
+                if ui.checkbox(&mut on, label).on_hover_text(&skill.description).changed() {
+                    let mut list: Vec<String> = disabled.iter().filter(|n| **n != skill.name).cloned().collect();
+                    if !on {
+                        list.push(skill.name.clone());
+                    }
+                    changed = Some(list);
+                }
+                ui.add(egui::Label::new(RichText::new(&skill.description).size(11.5).color(t.muted)).truncate());
+            });
+        }
+        if let Some(list) = changed {
+            let value = format!("[{}]", list.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
+            actions.push(Action::SetConfig("skills.disabled".into(), value));
+        }
+        result(ui, s, "skills.disabled");
     });
 }
 

@@ -161,11 +161,12 @@ pub enum LinkEvent {
     Stats(TaskStats),
     /// `updates.list`: installed and latest official versions.
     Updates(Vec<AppUpdate>),
-    /// `config.all` and `agents.limits` (the Settings screen).
+    /// `config.all`, `agents.limits` and `skills.list` (the Settings screen).
     Settings {
         path: String,
         config: Value,
         limits: Vec<(AgentKind, Option<i64>)>,
+        skills: Vec<craftcrew_proto::ipc::SkillInfo>,
     },
     /// A setting was saved (`config.set`, `config.unset`, `apps.always_on`, `apps.new_token`):
     /// what it says now, or why not.
@@ -252,6 +253,8 @@ pub struct SettingsState {
     pub drafts: BTreeMap<String, String>,
     /// How saving each key ended: `(ok, text)`.
     pub results: BTreeMap<String, (bool, String)>,
+    /// `skills.list`: the skills agents may get.
+    pub skills: Vec<craftcrew_proto::ipc::SkillInfo>,
 }
 
 impl SettingsState {
@@ -739,10 +742,11 @@ impl UiState {
             LinkEvent::Audit(records) => self.audit = Some(records),
             LinkEvent::History(page) => self.history.result = Some(page),
             LinkEvent::Stats(stats) => self.history.stats = Some(stats),
-            LinkEvent::Settings { path, config, limits } => {
+            LinkEvent::Settings { path, config, limits, skills } => {
                 self.settings.path = Some(path);
                 self.settings.config = Some(config);
                 self.settings.limits = limits;
+                self.settings.skills = skills;
                 // The prompt bar starts from what was just saved.
                 let s = &self.settings;
                 let d = Defaults::default();

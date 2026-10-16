@@ -505,6 +505,7 @@ pub fn builtin() -> Registry {
         let SessionParams { id, .. } = params("sessions.delete", p)?;
         to_value(crate::sessions::delete(d, &id.ok_or("sessions.delete: missing `id`")?)?)
     });
+    r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
     r.add("tasks.get", |d, _, p| {
         let TaskParams { id } = params("tasks.get", p)?;
         let id = crate::runner::resolve(d, &id)?;

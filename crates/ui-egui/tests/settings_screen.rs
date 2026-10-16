@@ -108,6 +108,10 @@ impl Handler for FakeDaemon {
                 Ok(json!({"app": params["app"], "on": params["on"], "port": 7979, "port_changed": false, "vars": []}))
             }
             "apps.new_token" => Ok(json!({"app": "photocraft", "path": "/h/tokens/photocraft.token", "running": false})),
+            "skills.list" => Ok(json!([
+                {"name": "craftcrew-basics", "description": "How to work through CraftCrew.", "builtin": true, "enabled": true},
+                {"name": "poster-rules", "description": "Our poster rules.", "builtin": false, "enabled": true}
+            ])),
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -216,5 +220,14 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_role_and_label(Role::Button, "New token").click();
     until(&mut h, "token", |_| daemon.last("apps.new_token").is_some());
     h.get_by_label("The new token is in /h/tokens/photocraft.token; PhotoCraft uses it from its next start.");
+
+    // Skills: each on or off; off ones are in skills.disabled.
+    h.get_by_label("poster-rules (yours)");
+    let basics = h.get_by_role_and_label(Role::CheckBox, "craftcrew-basics");
+    basics.scroll_to_me();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::CheckBox, "craftcrew-basics").click();
+    until(&mut h, "skills", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "skills.disabled"));
+    assert_eq!(daemon.last("config.set").unwrap()["value"], r#"["craftcrew-basics"]"#);
     handle.stop();
 }

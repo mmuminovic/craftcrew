@@ -437,6 +437,17 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
+    // The skills, in the folder: Claude Code finds them there; Codex is told where they are.
+    let skills = selected_skills(d, task, &config);
+    match craftcrew_core::skills::install(&dir, &skills) {
+        Ok(copied) if agent == AgentKind::Codex => {
+            let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
+            text.push_str(&craftcrew_core::skills::index_text(&dir, &given));
+        }
+        Ok(_) => {}
+        // A task works without them.
+        Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.display()),
+    }
     let system_file = prompts.join(format!("{}.system.md", task.id));
     if let Err(e) = std::fs::write(&system_file, &text) {
         return fail(format!("{}: {e}", system_file.display()));
@@ -519,6 +530,28 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 }
 
 /// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
+/// The skills `task`'s agent gets: the built-in and the user's (`~/.craftcrew/skills`) but the
+/// ones `skills.disabled` names.
+pub(crate) fn selected_skills(d: &Daemon, _task: &Task, config: &craftcrew_core::config::Config) -> Vec<craftcrew_core::skills::Skill> {
+    let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
+    craftcrew_core::skills::enabled(skills, &config.skills.disabled)
+}
+
+/// `skills.list`: every skill, built-in and the user's, and whether agents get it.
+pub fn skills_list(d: &Daemon) -> Result<Vec<craftcrew_proto::ipc::SkillInfo>, String> {
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
+    Ok(skills
+        .into_iter()
+        .map(|s| craftcrew_proto::ipc::SkillInfo {
+            enabled: !config.skills.disabled.contains(&s.name),
+            name: s.name,
+            description: s.description,
+            builtin: s.builtin,
+        })
+        .collect())
+}
+
 fn craftcrew_binary() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|_| PathBuf::from("craftcrew"))
 }

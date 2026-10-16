@@ -127,6 +127,18 @@ pub struct TaskSummary {
     pub session: Option<String>,
 }
 
+/// A skill agents may get (`skills.list`): a how-to copied to their working folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillInfo {
+    pub name: String,
+    /// What it is for and when to use it (the frontmatter's `description`).
+    pub description: String,
+    /// Built into CraftCrew rather than from `~/.craftcrew/skills`.
+    pub builtin: bool,
+    /// Agents get it unless `skills.disabled` names it.
+    pub enabled: bool,
+}
+
 /// A session (`sessions.list`, `sessions.create`): a conversation whose messages all work in one
 /// folder, each continuing the agent's session of the one before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
