@@ -3,7 +3,10 @@
 //! whichever app made it and whichever message asked for it.
 //!
 //! - A message resumes the agent's own session of the last message sent to the same agent (its
-//!   history and context come with it, and Claude Code finds it because the folder is the same).
+//!   history and context come with it, and Claude Code finds it because the folder is the same),
+//!   unless that one's last request read more than `sessions.fresh_after_tokens` (its
+//!   `context_tokens`), or the user asks for it (`fresh`): then it starts a fresh agent session,
+//!   with the journal (`tasks.fresh_reason` = `context` | `user`).
 //!   A message to the other agent, or one after a message that never got a session, starts a new
 //!   agent session and is told in its instructions what was asked and answered before
 //!   ([`craftcrew_core::runner::session_context`]).
@@ -24,7 +27,8 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
     NewTask, Session, Task, TaskOutcome, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals,
-    rename_session, session_tasks, set_session_skills, set_task_crew_session, set_task_folders, set_task_options, set_task_session, touch_session,
+    rename_session, session_tasks, set_session_skills, set_task_crew_session, set_task_folders, set_task_fresh_reason, set_task_options,
+    set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
 use craftcrew_proto::ipc::{Push, SessionInfo, SessionMessage, SessionSent, SessionSummary};
@@ -35,6 +39,11 @@ use crate::Daemon;
 
 /// The longest title made from a first message.
 const TITLE_MAX: usize = 60;
+
+/// `tasks.fresh_reason`: the last conversation's context had grown past `sessions.fresh_after_tokens`.
+pub const FRESH_CONTEXT: &str = "context";
+/// `tasks.fresh_reason`: the user asked for a fresh conversation.
+pub const FRESH_USER: &str = "user";
 
 /// `sessions.send` params.
 #[derive(Debug, Deserialize)]
@@ -54,6 +63,9 @@ pub struct SendParams {
     /// The skills the session's agent gets from this message on (`sessions.set_skills`).
     #[serde(default)]
     pub skills: Option<Vec<String>>,
+    /// Start a fresh agent conversation instead of resuming the last one.
+    #[serde(default)]
+    pub fresh: bool,
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
@@ -241,7 +253,17 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let folders = crate::runner::material(d, &spec)?;
     // The last message to this agent that has an agent session: resumed.
     let previous = earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some());
-    let resume = previous.and_then(|t| t.session_id.clone());
+    // Its conversation is not resumed when it has grown too big, or when the user asks.
+    let context = previous.and_then(|t| t.usage.as_ref()?.get("context_tokens")?.as_u64());
+    let limit = config.sessions.fresh_after_tokens;
+    let reason = match context {
+        _ if p.fresh => Some(FRESH_USER),
+        Some(tokens) if limit > 0 && tokens > limit => Some(FRESH_CONTEXT),
+        _ => None,
+    };
+    // Nothing to resume: nothing to start afresh either.
+    let fresh = previous.and(reason);
+    let resume = if fresh.is_some() { None } else { previous.and_then(|t| t.session_id.clone()) };
     let (permission, source) = resolve_permission(p.permission, None, &apps, &config);
     std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
     let task =
@@ -263,6 +285,9 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             if let Some(session_id) = &resume {
                 set_task_session(tx, &task.id, session_id)?;
             }
+            if let Some(reason) = fresh {
+                set_task_fresh_reason(tx, &task.id, reason)?;
+            }
             // A message keeps the model and turns of the one before unless it names its own.
             let model = p.model.clone().or_else(|| previous.and_then(|t| t.model.clone()));
             set_task_options(tx, &task.id, model.as_deref(), p.max_turns)?;
@@ -273,9 +298,14 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             get_task(tx, &task.id)?.ok_or_else(|| craftcrew_core::db::DbError::TaskNotFound(task.id.clone()))
         })
         .map_err(|e| e.to_string())?;
-    match &resume {
-        Some(session_id) => log::info!("session {}: message {} → task {} (resumes {agent} session {session_id})", s.id, earlier.len() + 1, task.id),
-        None => log::info!("session {}: message {} → task {} (a new {agent} session)", s.id, earlier.len() + 1, task.id),
+    let n = earlier.len() + 1;
+    match (&resume, fresh) {
+        (Some(session_id), _) => log::info!("session {}: message {n} → task {} (resumes {agent} session {session_id})", s.id, task.id),
+        (None, Some(FRESH_CONTEXT)) => {
+            log::info!("session {}: message {n} → task {} (a fresh {agent} session: context {} tokens)", s.id, task.id, context.unwrap_or_default())
+        }
+        (None, Some(_)) => log::info!("session {}: message {n} → task {} (a fresh {agent} session: asked for)", s.id, task.id),
+        (None, None) => log::info!("session {}: message {n} → task {} (a new {agent} session)", s.id, task.id),
     }
     let task_summary = crate::runner::summary(&task);
     d.server.push(&Push::Task(task_summary.clone()));
@@ -299,7 +329,14 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
     if let Some(own) = &task.session_id {
         remembered.extend(earlier.iter().filter(|t| t.session_id.as_ref() == Some(own)).map(|t| t.id.clone()));
     }
-    Some(craftcrew_core::runner::session_context(&s.workdir, &earlier, task.session_id.is_some(), journal.as_deref(), &remembered))
+    Some(craftcrew_core::runner::session_context(
+        &s.workdir,
+        &earlier,
+        task.session_id.is_some(),
+        journal.as_deref(),
+        &remembered,
+        task.fresh_reason.is_some(),
+    ))
 }
 
 /// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal.

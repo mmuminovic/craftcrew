@@ -72,6 +72,7 @@ fn task() -> TaskSummary {
         started_at: None,
         finished_at: None,
         session: None,
+        fresh_reason: None,
     }
 }
 

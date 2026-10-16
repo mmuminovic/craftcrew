@@ -234,11 +234,20 @@ pub struct Defaults {
     pub confirm_dangerous: bool,
     /// macOS notifications (`ui.notifications`).
     pub notifications: bool,
+    /// A session's next message starts a fresh agent conversation when the last one read more
+    /// than this many tokens (`sessions.fresh_after_tokens`; 0: never).
+    pub fresh_after_tokens: u64,
 }
 
 impl Default for Defaults {
     fn default() -> Self {
-        Self { agent: AgentKind::Claude, permission: PermissionMode::Standard, confirm_dangerous: true, notifications: false }
+        Self {
+            agent: AgentKind::Claude,
+            permission: PermissionMode::Standard,
+            confirm_dangerous: true,
+            notifications: false,
+            fresh_after_tokens: 150_000,
+        }
     }
 }
 
@@ -414,6 +423,9 @@ pub struct PromptState {
     pub dont_ask: bool,
     /// Folders with the material to work from (absolute paths).
     pub folders: Vec<String>,
+    /// "Fresh start": the next message starts a fresh agent conversation instead of resuming the
+    /// last one (`fresh`); off again once it is sent.
+    pub fresh: bool,
 }
 
 /// Something the Apps screen asks the daemon to do with one app.
@@ -757,6 +769,7 @@ impl UiState {
                     permission: s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
                     confirm_dangerous: s.flag("confirm_dangerous").unwrap_or(d.confirm_dangerous),
                     notifications: s.flag("ui.notifications").unwrap_or(d.notifications),
+                    fresh_after_tokens: s.number("sessions.fresh_after_tokens").unwrap_or(d.fresh_after_tokens),
                 };
             }
             LinkEvent::Saved { key, result } => {
@@ -856,6 +869,7 @@ impl UiState {
                     Ok(sent) => {
                         self.prompt.text.clear();
                         self.prompt.folders.clear();
+                        self.prompt.fresh = false;
                         self.prompt.error = None;
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
                             self.tasks.insert(0, sent.task.clone());
@@ -966,6 +980,10 @@ impl UiState {
         }
         if !self.prompt.folders.is_empty() {
             params["folders"] = json!(self.prompt.folders);
+        }
+        // A new session has no conversation to resume.
+        if self.prompt.fresh && self.sessions.open.is_some() {
+            params["fresh"] = json!(true);
         }
         // A new session's skills go with its first message.
         if self.sessions.open.is_none()
@@ -1118,6 +1136,7 @@ mod tests {
             started_at: None,
             finished_at: None,
             session: None,
+            fresh_reason: None,
         }
     }
 

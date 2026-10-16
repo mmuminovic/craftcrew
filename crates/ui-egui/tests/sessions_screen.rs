@@ -367,6 +367,68 @@ fn two_answers_with_tables_do_not_share_an_id() {
 }
 
 #[test]
+fn a_fresh_start_is_shown_and_can_be_asked_for() {
+    use craftcrew_proto::ipc::{HelloReply, SessionInfo, SessionSent};
+    use craftcrew_ui_egui::sessions_screen::SessionView;
+    use craftcrew_ui_egui::state::LinkEvent;
+
+    // Message 1 read 281K tokens in its last step; message 2 started afresh for it, message 3
+    // because the user asked; message 3's conversation read 281K again.
+    let big = json!({"input_tokens": 900_000, "output_tokens": 3_904, "turns": 14, "cache_read_tokens": 850_000, "context_tokens": 281_400});
+    let mut m1 = message("t1", "Draw a fox logo", "done", Some("Done."));
+    m1["task"]["usage"] = big.clone();
+    let mut m2 = message("t2", "Make it red", "done", Some("Red."));
+    m2["task"]["fresh_reason"] = json!("context");
+    let mut m3 = message("t3", "Start over", "done", Some("Again."));
+    m3["task"]["fresh_reason"] = json!("user");
+    m3["task"]["usage"] = big;
+    let open = |messages: Vec<Value>| {
+        let mut info = summary("s1", "Fox poster", u32::try_from(messages.len()).unwrap(), "done");
+        info["messages"] = json!(messages);
+        let info: SessionInfo = serde_json::from_value(info).unwrap();
+        let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
+        state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+        state.sessions.list = Some(vec![info.summary.clone()]);
+        state.sessions.open = Some("s1".into());
+        state.sessions.view = Some(SessionView::new(info));
+        let mut h = harness(CraftCrewApp::new(state));
+        h.run_steps(4);
+        h
+    };
+
+    let mut h = open(vec![m1.clone(), m2, m3]);
+    // Above the messages that started afresh: why.
+    h.get_by_label("New agent conversation — the last one had 281K tokens of context");
+    h.get_by_label("New agent conversation, as you asked");
+    assert_eq!(h.query_all_by_label_contains("New agent conversation").count(), 2, "not above the first message");
+    // The last conversation is over the limit (150K by default): the next message will start afresh.
+    h.get_by_label("The next message starts a fresh agent conversation (context 281K > 150K)");
+
+    // "Fresh start" asks for it; the hint is then not needed; it is off again once sent.
+    h.get_by_role_and_label(Role::CheckBox, "Fresh start").click();
+    h.run_steps(2);
+    assert!(h.state().state.prompt.fresh);
+    assert!(h.query_by_label_contains("The next message starts a fresh").is_none());
+    h.state_mut().state.prompt.text = "And now?".into();
+    let request = h.state().state.session_request().unwrap();
+    assert_eq!((request["id"].clone(), request["fresh"].clone()), (json!("s1"), json!(true)));
+    let info = h.state().state.sessions.view.as_ref().unwrap().info.clone();
+    let task = info.messages[0].task.summary.clone();
+    h.state_mut().state.apply(LinkEvent::SessionSent(Ok(SessionSent { session: info.summary, task })));
+    assert!(!h.state().state.prompt.fresh);
+    h.state_mut().state.prompt.text = "And then?".into();
+    assert!(h.state().state.session_request().unwrap().get("fresh").is_none());
+
+    // A conversation under the limit: no hint; nothing started afresh: no line.
+    let mut small = m1;
+    small["task"]["usage"]["context_tokens"] = json!(41_300);
+    let h = open(vec![small, message("t2", "Make it red", "done", Some("Red."))]);
+    assert!(h.query_by_label_contains("fresh agent conversation").is_none());
+    assert!(h.query_by_label_contains("New agent conversation").is_none());
+    h.get_by_role_and_label(Role::CheckBox, "Fresh start");
+}
+
+#[test]
 fn each_session_chooses_its_skills() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("craftcrew.sock");

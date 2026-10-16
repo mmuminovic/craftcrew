@@ -240,6 +240,17 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
   `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
   the session folder.
+- **A fresh start.** The conversation that would be resumed is not when its last request read
+  more than `sessions.fresh_after_tokens` (150000; `0`: never) — the previous message's
+  `usage.context_tokens` — or when `sessions.send` has `fresh: true` (`craftcrew session send
+  --fresh`, "Fresh start" in the prompt bar). The task then gets no `session_id` and
+  `tasks.fresh_reason` (migration 9) = `context` | `user` (`TaskSummary.fresh_reason`); its
+  instructions say it starts afresh to keep the context small (`runner::FRESH_START`) and, as for
+  any message that does not resume, carry the journal. Codex reports no `context_tokens`, so only
+  `fresh` starts it afresh. Model and `max_turns` still come from the message before. The Sessions
+  screen shows the reason above such a message and, from the open session's last
+  `context_tokens` and the limit (`Defaults.fresh_after_tokens`, read with the prompt bar's other
+  defaults), says above the bar when the next message will start afresh.
 - **The journal, `crew.md`** in the session folder (`craftcrew_core::journal`). After every message,
   whatever way it ended (`done`, `failed`, `cancelled`, `limited`, also a task cancelled while
   waiting and one interrupted when the daemon stopped), the daemon appends one entry

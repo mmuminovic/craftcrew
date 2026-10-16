@@ -6,12 +6,16 @@
 //! session, or starts a new one (`sessions.send`).
 //!
 //! A message continues the agent's own session of the message before, in the same folder, so it
-//! knows what was said and done; another session knows nothing of it.
+//! knows what was said and done; another session knows nothing of it. One that started a fresh
+//! agent conversation instead (its context had grown too big, or "Fresh start") says so above it,
+//! and the prompt bar says when the next one will ([`fresh_hint`]).
 
 use std::path::Path;
 
-use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, SkillInfo, TaskSummary};
-use craftcrew_proto::{AgentEvent, CraftApp, TaskState};
+use craftcrew_proto::ipc::{
+    ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, SkillInfo, TaskInfo, TaskSummary,
+};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, TaskState};
 use egui::{Align, Align2, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
@@ -19,7 +23,7 @@ use serde_json::{Value, json};
 use crate::shell::Action;
 use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
 use crate::task_detail::{FileEntry, event_app, list_files, size_text};
-use crate::tasks_screen::{SHOT_SIZE, agent_color, approval_card, duration, pill, section, state_color};
+use crate::tasks_screen::{SHOT_SIZE, agent_color, approval_card, duration, pill, section, short_tokens, state_color};
 use crate::theme::{RADIUS, TOKENS};
 use crate::thumbs::Thumbnails;
 
@@ -459,10 +463,58 @@ fn conversation(
         if view.info.messages.is_empty() {
             ui.label(RichText::new("No messages yet. Write the first one in the bar below.").color(t.muted));
         }
-        for m in &view.info.messages {
+        for (i, m) in view.info.messages.iter().enumerate() {
+            if let Some(line) = fresh_line(&view.info.messages, i) {
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(line).size(11.5).color(t.muted)).on_hover_text(
+                        "The agent did not continue its last conversation: it started a new one, with the session's journal (crew.md) and the files in the folder.",
+                    );
+                });
+            }
             message(ui, state, m, thumbs, markdown, retry, actions);
         }
     });
+}
+
+/// What the last request of `agent`'s conversation among `messages` read (the conversation the
+/// next message to it would resume), if the agent CLI said (Codex does not).
+fn last_context(messages: &[SessionMessage], agent: AgentKind) -> Option<u64> {
+    let last = messages.iter().rev().find(|m| m.task.summary.agent == Some(agent) && m.task.session_id.is_some())?;
+    context_tokens(&last.task)
+}
+
+fn context_tokens(task: &TaskInfo) -> Option<u64> {
+    task.usage.as_ref()?.get("context_tokens")?.as_u64()
+}
+
+/// The line above message `i` when it started a fresh agent conversation: "New agent
+/// conversation — the last one had 281K tokens of context", or "…, as you asked".
+pub fn fresh_line(messages: &[SessionMessage], i: usize) -> Option<String> {
+    let m = messages.get(i)?;
+    match m.task.summary.fresh_reason.as_deref()? {
+        "user" => Some("New agent conversation, as you asked".into()),
+        _ => {
+            let context = m.task.summary.agent.and_then(|agent| last_context(messages.get(..i)?, agent));
+            Some(match context {
+                Some(tokens) => format!("New agent conversation — the last one had {} tokens of context", short_tokens(tokens)),
+                None => "New agent conversation — the last one had grown too big".into(),
+            })
+        }
+    }
+}
+
+/// Above the prompt bar, when the next message of the open session to the chosen agent will start
+/// a fresh agent conversation: "The next message starts a fresh agent conversation (context 281K >
+/// 150K)". Nothing when "Fresh start" is already on.
+pub fn fresh_hint(state: &UiState) -> Option<String> {
+    let limit = state.defaults.fresh_after_tokens;
+    if limit == 0 || state.prompt.fresh {
+        return None;
+    }
+    let view = state.sessions.view.as_ref().filter(|v| Some(v.id()) == state.sessions.open.as_deref())?;
+    let context = last_context(&view.info.messages, state.prompt_agent())?;
+    (context > limit)
+        .then(|| format!("The next message starts a fresh agent conversation (context {} > {})", short_tokens(context), short_tokens(limit)))
 }
 
 /// The approvals the session waits for, at the bottom of the chat: each with Approve, Deny and

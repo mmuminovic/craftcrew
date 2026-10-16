@@ -42,6 +42,7 @@ pub struct Config {
     pub updates: Updates,
     pub ui: Ui,
     pub skills: Skills,
+    pub sessions: Sessions,
 }
 
 impl Default for Config {
@@ -61,6 +62,7 @@ impl Default for Config {
             updates: Updates::default(),
             ui: Ui::default(),
             skills: Skills::default(),
+            sessions: Sessions::default(),
         }
     }
 }
@@ -163,6 +165,22 @@ pub struct Skills {
     pub disabled: Vec<String>,
 }
 
+/// `[sessions]`: conversations in one folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sessions {
+    /// A message starts a fresh agent conversation (with the session's journal) instead of
+    /// resuming the last one when that one's last request read more than this many tokens;
+    /// `0`: always resume.
+    pub fresh_after_tokens: u64,
+}
+
+impl Default for Sessions {
+    fn default() -> Self {
+        Self { fresh_after_tokens: 150_000 }
+    }
+}
+
 /// The file written on first use: `Config::default()`, explained.
 pub const DEFAULT_TOML: &str = r#"# CraftCrew — settings.
 # Change them here or with `craftcrew config set <key> <value>`; comments stay.
@@ -234,6 +252,13 @@ notifications = false
 [skills]
 # Skills agents do not get, by name, e.g. ["promo-video"].
 disabled = []
+
+# Sessions: conversations in one folder (~/CraftCrew/sessions/<id>).
+[sessions]
+# A message resumes the agent's conversation of the message before, so its context keeps growing.
+# When the last request of that conversation read more than this many tokens, the next message
+# starts a fresh conversation instead, with the session's journal (crew.md). 0: always resume.
+fresh_after_tokens = 150000
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -303,6 +328,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("ui.control_port", PORT),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
+    ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
 ];
 
 fn known_keys() -> String {

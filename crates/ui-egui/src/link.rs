@@ -401,6 +401,7 @@ fn defaults(client: &Client) -> Defaults {
         permission: get("default_permission").and_then(|v| v.parse().ok()).unwrap_or(d.permission),
         confirm_dangerous: get("confirm_dangerous").and_then(|v| v.parse().ok()).unwrap_or(d.confirm_dangerous),
         notifications: get("ui.notifications").and_then(|v| v.parse().ok()).unwrap_or(d.notifications),
+        fresh_after_tokens: get("sessions.fresh_after_tokens").and_then(|v| v.parse().ok()).unwrap_or(d.fresh_after_tokens),
     }
 }
 

@@ -225,6 +225,17 @@ it goes on from there.
 - The next message **continues the agent's own session** (Claude `--resume`, Codex `exec resume`),
   so it remembers what was said and done and works on the same files. If you switch agent in the
   middle, the other agent starts its own session and is told what was asked and answered before.
+- **A fresh start when the conversation grows too big.** Every resumed step reads the whole
+  conversation again, so it gets slower and uses more of your plan. When the last step of the
+  agent's conversation read more than **Fresh start after (tokens)** (Settings,
+  `sessions.fresh_after_tokens`, 150,000 by default; 0: never), the next message starts a fresh
+  agent conversation instead: the agent reads the session's journal and finds the files in the
+  folder. The bar says so beforehand ("The next message starts a fresh agent conversation
+  (context 281K > 150K)"), and the message shows "New agent conversation — the last one had 281K
+  tokens of context". Tick **Fresh start** in the bar to do it yourself for the next message
+  ("New agent conversation, as you asked"); it turns off once the message is sent. From the
+  terminal: `craftcrew session send --id <id> --fresh "<message>"`. Codex does not report the size
+  of its context, so with Codex only **Fresh start** does it.
 - **The session's journal, `crew.md`.** After every message, however it ended, CraftCrew adds an
   entry to `crew.md` in the session's folder: the message's number, when, which agent and apps,
   how it ended, what was asked, the result and the files it made or changed. An agent that does
@@ -478,6 +489,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `updates.check_every_hours` | `6` | how often to look for new releases |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
 | `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
+| `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 
 ```sh
 craftcrew config path                     # where config.toml is

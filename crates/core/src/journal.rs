@@ -238,6 +238,7 @@ mod tests {
             headless: false,
             folders: Vec::new(),
             crew_session: Some("s1".into()),
+            fresh_reason: None,
         }
     }
 

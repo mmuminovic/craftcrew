@@ -125,6 +125,10 @@ pub struct TaskSummary {
     /// The session it is a message of (`sessions.*`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// A message of a session that started a fresh agent conversation instead of resuming the
+    /// last one: `context` (it had grown past `sessions.fresh_after_tokens`) or `user` (asked for).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh_reason: Option<String>,
 }
 
 /// A skill agents may get (`skills.list`): a how-to copied to their working folder.
@@ -1097,6 +1101,7 @@ mod tests {
                 started_at: Some(2),
                 finished_at: None,
                 session: Some("s1".into()),
+                fresh_reason: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),

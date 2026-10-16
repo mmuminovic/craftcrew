@@ -2,8 +2,8 @@
 schema_version: 1
 total_features: 21
 total_units: 73
-completed_units: 65
-updated_at: '2026-10-16T21:05:49.551Z'
+completed_units: 66
+updated_at: '2026-10-16T21:26:16.976Z'
 ---
 
 # Orkestar — plan (samo Orkestar, zvanične ArtCraft aplikacije)

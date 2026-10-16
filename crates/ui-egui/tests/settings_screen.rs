@@ -137,6 +137,7 @@ fn every_setting_is_saved_through_the_daemon() {
             "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2},
             "apps": {"photocraft": {"default_permission": "read"}},
             "updates": {"check_every_hours": 6, "keep_old_versions": 2},
+            "sessions": {"fresh_after_tokens": 120_000},
         }))),
     };
     let served = daemon.clone();
@@ -172,6 +173,11 @@ fn every_setting_is_saved_through_the_daemon() {
     // The agent.
     top(h.query_all_by_role_and_label(Role::Button, "Codex")).click();
     until(&mut h, "default_agent", |a| a.state.defaults.agent == AgentKind::Codex);
+
+    // When a session's conversation is started afresh; the Sessions screen's hint follows it.
+    h.get_by_label("Fresh start after (tokens)");
+    assert!(h.query_all_by_role(Role::SpinButton).any(|n| n.accesskit_node().numeric_value() == Some(120_000.0)));
+    assert_eq!(h.state().state.defaults.fresh_after_tokens, 120_000);
 
     // A number: dragged to the right, saved when the drag ends (not while dragging).
     let at = h.query_all_by_role(Role::SpinButton).find(|n| n.accesskit_node().numeric_value() == Some(300.0)).unwrap().rect().center();

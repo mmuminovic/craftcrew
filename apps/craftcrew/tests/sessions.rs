@@ -123,7 +123,8 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     let codex = r4["stdin"].as_str().unwrap();
     assert!(!r4["argv"].as_array().unwrap().contains(&json!("resume")), "{r4}");
     assert!(codex.contains("## Session") && codex.contains("This is message 3 of a session"), "{codex}");
-    assert!(codex.contains("The user: Make it red") && codex.contains("The answer: OK"), "{codex}");
+    // The earlier messages are in the session's journal (`crew.md`), so it gets their entries.
+    assert!(codex.contains("## Session journal") && codex.contains("**Asked:** Make it red") && codex.contains("**Result:** OK"), "{codex}");
     assert!(codex.contains(&folder.canonicalize().unwrap().display().to_string()) || codex.contains(&folder.display().to_string()), "{codex}");
     // Claude got the session's rules with the first message; a resumed session keeps them.
     let system = std::fs::read_to_string(after(&r1["argv"], "--append-system-prompt-file").unwrap()).unwrap();
@@ -226,4 +227,54 @@ fn every_message_is_in_the_session_journal() {
     assert!(journal.contains(&format!("<!-- craftcrew task {} -->\n## Message 2 · ", second.task.id)), "{journal}");
     assert!(journal.contains(" · Codex · VectorCraft · failed\n") && journal.contains("**Result:** did not finish: "), "{journal}");
     assert!(journal.contains("My note: keep the orange."), "{journal}");
+}
+
+#[test]
+fn a_conversation_grown_too_big_starts_afresh() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let args = ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string());
+    // Every Claude run reports that its last request read 241,002 tokens.
+    let big = ("FAKE_FIXTURE_CLAUDE", agent_fixture(AgentKind::Claude, "big-context").display().to_string());
+    let c = daemon(&s, &[args, big]);
+    let message = |id: Option<&str>, prompt: &str, fresh: bool| -> TaskInfo {
+        let sent = send(&c, json!({"id": id, "prompt": prompt, "agent": "claude", "fresh": fresh}));
+        done(&c, &sent.task.id)
+    };
+    let first = message(None, "Draw a logo", false);
+    let id = first.summary.session.clone().unwrap();
+    let context = first.usage.as_ref().and_then(|u| u["context_tokens"].as_u64());
+    assert_eq!(context, Some(241_002));
+
+    // Over the limit (150,000 by default): a fresh conversation, told why, with the journal.
+    let over = message(Some(&id), "Make it red", false);
+    assert_eq!(over.summary.fresh_reason.as_deref(), Some("context"));
+    // At 0 it always resumes; under a higher limit too.
+    s.ok(&["config", "set", "sessions.fresh_after_tokens", "0"]);
+    let never = message(Some(&id), "Make it blue", false);
+    assert_eq!(never.summary.fresh_reason, None);
+    s.ok(&["config", "set", "sessions.fresh_after_tokens", "500000"]);
+    let under = message(Some(&id), "Make it green", false);
+    assert_eq!(under.summary.fresh_reason, None);
+    // Asked for, through `sessions.send` and from the terminal.
+    let asked = message(Some(&id), "Start over", false);
+    assert_eq!(asked.summary.fresh_reason, None);
+    let asked = message(Some(&id), "Start over now", true);
+    assert_eq!(asked.summary.fresh_reason.as_deref(), Some("user"));
+    s.ok(&["session", "send", "--id", &id, "And once more", "--agent", "claude", "--fresh"]);
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": id})).unwrap();
+    let last = info.messages.last().unwrap();
+    assert_eq!((last.task.prompt.as_str(), last.task.summary.fresh_reason.as_deref()), ("And once more", Some("user")));
+
+    let runs = runs(&s);
+    let run =
+        |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
+    let resumed = |stdin: &str| after(&run(stdin)["argv"], "--resume").is_some();
+    assert!(!resumed("Make it red"), "over the limit");
+    assert!(resumed("Make it blue") && resumed("Make it green") && resumed("Start over"), "0, and under the limit");
+    assert!(!resumed("Start over now") && !resumed("And once more"), "asked for");
+    // A fresh conversation gets the session's rules, why it starts afresh, and the journal.
+    let system = std::fs::read_to_string(after(&run("Make it red")["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("You start a fresh conversation in this session to keep the context small"), "{system}");
+    assert!(system.contains("## Session journal") && system.contains("**Asked:** Draw a logo"), "{system}");
 }

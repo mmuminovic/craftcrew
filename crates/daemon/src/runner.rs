@@ -110,6 +110,7 @@ pub fn summary(t: &Task) -> TaskSummary {
         started_at: t.started_at,
         finished_at: t.finished_at,
         session: t.crew_session.clone(),
+        fresh_reason: t.fresh_reason.clone(),
     }
 }
 

@@ -27,6 +27,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (6, include_str!("migrations/006_folders.sql")),
     (7, include_str!("migrations/007_sessions.sql")),
     (8, include_str!("migrations/008_session_skills.sql")),
+    (9, include_str!("migrations/009_fresh_start.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -209,6 +210,20 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn the_columns_of_tasks() {
+        let (_tmp, db) = temp_db();
+        let columns: Vec<String> = db
+            .with(|c| Ok(c.prepare("SELECT name FROM pragma_table_info('tasks')")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?))
+            .unwrap();
+        // Every column the repository reads, the newest last.
+        let expected = crate::repo::TASK_COLUMNS.split(',').map(str::trim).collect::<Vec<_>>();
+        for column in &expected {
+            assert!(columns.iter().any(|c| c == column), "{column} missing: {columns:?}");
+        }
+        assert_eq!(columns.last().map(String::as_str), Some("fresh_reason"), "{columns:?}");
     }
 
     #[test]

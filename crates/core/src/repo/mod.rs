@@ -29,9 +29,11 @@ pub use sessions::{
     Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_skills, set_task_crew_session,
     touch_session,
 };
+/// The columns of `tasks` a [`Task`] is read from.
+pub use tasks::COLUMNS as TASK_COLUMNS;
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,
-    set_task_folders, set_task_headless, set_task_options, set_task_session, set_task_state,
+    set_task_folders, set_task_fresh_reason, set_task_headless, set_task_options, set_task_session, set_task_state,
 };
 pub use updates::{NewUpdate, UpdateRecord, get_update, insert_update, list_updates, set_update_result};
 

@@ -4,10 +4,10 @@ id: f0b12fdd-2be0-41a7-9b97-e9d8342f23a2
 slug: svjez-start-agenta-kad-kontekst-preraste-granicu
 title: Svjež start agenta kad kontekst preraste granicu
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 65ddfcd0d1fbd5f0fc77a51de9f54e7f238ec6db
+git_base: 65ddfcd0d1fbd5f0fc77a51de9f54e7f238ec6db
 acceptance:
   - >-
     Config `sessions.fresh_after_tokens` (podrazumijevano 150000, 0 = nikad) u

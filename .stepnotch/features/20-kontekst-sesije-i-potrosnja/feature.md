@@ -4,7 +4,7 @@ id: 3d57fab5-1420-45b5-8619-f02e047cdc5c
 slug: kontekst-sesije-i-potrosnja
 title: Kontekst sesije i potrošnja
 order: 20
-status: in_progress
+status: done
 plan: 08-crew-sesije
 ---
 

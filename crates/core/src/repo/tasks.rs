@@ -68,6 +68,10 @@ pub struct Task {
     pub folders: Vec<PathBuf>,
     /// The session it is a message of (`sessions`), not the agent's own session.
     pub crew_session: Option<String>,
+    /// Why a message of a session did not resume the agent's conversation of the one before:
+    /// `context` (it had grown too big) or `user` (asked for); `None`: it resumed, or there was
+    /// nothing to resume.
+    pub fresh_reason: Option<String>,
 }
 
 /// How a task ended.
@@ -88,8 +92,9 @@ pub struct TaskFilter {
     pub limit: Option<u32>,
 }
 
-pub(super) const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
-                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json, crew_session_id";
+pub const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json, crew_session_id, \
+                       fresh_reason";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -117,6 +122,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         headless: row.get::<_, i64>("headless")? != 0,
         folders: json(row, "folders_json")?,
         crew_session: row.get("crew_session_id")?,
+        fresh_reason: row.get("fresh_reason")?,
     })
 }
 
@@ -227,6 +233,12 @@ pub fn set_task_headless(conn: &Connection, id: &str, headless: bool) -> Result<
 /// The folders with a task's material.
 pub fn set_task_folders(conn: &Connection, id: &str, folders: &[PathBuf]) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE tasks SET folders_json = ?2 WHERE id = ?1")?.execute(params![id, to_json(&folders)?])?;
+    found(changed, id)
+}
+
+/// Why a message of a session starts a fresh agent conversation (`context` | `user`).
+pub fn set_task_fresh_reason(conn: &Connection, id: &str, reason: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET fresh_reason = ?2 WHERE id = ?1")?.execute(params![id, reason])?;
     found(changed, id)
 }
 
@@ -410,6 +422,20 @@ mod tests {
             // Deleting the parent keeps the child, without a parent.
             delete_task(c, &a.id)?;
             assert_eq!(get_task(c, &child.id)?.unwrap().parent_task_id, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn why_a_message_started_afresh() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let t = insert_task(c, &agent_task("fresh"))?;
+            assert_eq!(get_task(c, &t.id)?.and_then(|t| t.fresh_reason), None);
+            set_task_fresh_reason(c, &t.id, "context")?;
+            assert_eq!(get_task(c, &t.id)?.and_then(|t| t.fresh_reason).as_deref(), Some("context"));
+            assert!(matches!(set_task_fresh_reason(c, "nope00", "user"), Err(DbError::TaskNotFound(_))));
             Ok(())
         })
         .unwrap();

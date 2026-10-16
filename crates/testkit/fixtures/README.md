@@ -26,6 +26,8 @@ new output lacks a field a hand-written fixture uses, the test says so.
   emptied. The exact commands and exit codes are in `real/versions.txt`.
 - `claude/` — `--output-format stream-json`:
   - `success` — `system/init`, `assistant` (text), `rate_limit_event`, `result/success`;
+  - `big-context` — `success` whose last request read 241,002 tokens (`context_tokens`), for a
+    session's fresh start (`sessions.fresh_after_tokens`);
   - `mcp-tools` — `assistant` with `tool_use` `mcp__craftcrew__app_execute` and `app_screenshot`,
     `user` with `tool_result`, `result/success` (`num_turns` 3);
   - `max-turns` — `tool_result` with `is_error`, `result/error_max_turns` (no `result`, with

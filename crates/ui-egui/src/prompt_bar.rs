@@ -40,6 +40,11 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     } else {
         "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\""
     };
+    if let Some(fresh) = crate::sessions_screen::fresh_hint(state) {
+        ui.label(RichText::new(fresh).size(12.0).color(t.muted)).on_hover_text(
+            "Its last conversation has grown past Settings › Fresh start after (tokens): instead of resuming it, the agent starts a new one with the session's journal (crew.md), so every step reads less.",
+        );
+    }
     let frame =
         Frame::NONE.fill(t.panel).inner_margin(Margin::symmetric(14, 12)).stroke(if dangerous { Stroke::new(2.0, t.danger) } else { Stroke::NONE });
     frame.show(ui, |ui| {
@@ -82,6 +87,12 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             if permission_select(ui, "prompt", &mut permission).changed() {
                 state.prompt.permission = Some(permission);
                 state.prompt.error = None;
+            }
+            // Only an open session has a conversation to start afresh.
+            if state.sessions.open.is_some() {
+                ui.checkbox(&mut state.prompt.fresh, "Fresh start").on_hover_text(
+                    "The next message starts a fresh agent conversation, with the session's journal (crew.md), instead of continuing the last one: a smaller context, so every step reads less.",
+                );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let enabled = !state.prompt.sending && state.connection.shows_content();

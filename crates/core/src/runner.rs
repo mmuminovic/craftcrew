@@ -181,6 +181,10 @@ pub fn exchange_dir(task: &Task, workspace: &Path) -> PathBuf {
     if task.crew_session.is_some() { task_dir(task, workspace) } else { workspace.join("exchange") }
 }
 
+/// Told to an agent that starts a fresh conversation in a session.
+pub const FRESH_START: &str =
+    "You start a fresh conversation in this session to keep the context small; the journal and the files in the folder are what was done so far.";
+
 /// The earlier messages told to an agent that does not have them in its own session, at most.
 pub const SESSION_RECALLED: usize = 12;
 /// The characters kept of each earlier prompt and answer.
@@ -190,8 +194,9 @@ const SESSION_TEXT_MAX: usize = 1500;
 /// session's journal (`crew.md`, [`crate::journal`]) the agent does not remember (`remembered`: the
 /// tasks of its own agent session); and, when the agent's own session is not resumed, what was
 /// asked and answered in the earlier messages the journal has no entry for (a session from before
-/// the journal).
-pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool, journal: Option<&str>, remembered: &BTreeSet<String>) -> String {
+/// the journal). `fresh`: it starts a fresh agent conversation instead of resuming one that had
+/// grown too big (or the user asked).
+pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool, journal: Option<&str>, remembered: &BTreeSet<String>, fresh: bool) -> String {
     let mut text = format!(
         "\n## Session\n\nThis is message {} of a session the user is having with you. All of the session's work is in one folder, `{}`: \
          save every file you make there (results, exports, files moved between apps), and find the files of the earlier messages \
@@ -201,6 +206,9 @@ pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool, journal: 
     );
     if earlier.is_empty() {
         return text;
+    }
+    if fresh {
+        text.push_str(&format!("\n{FRESH_START}\n"));
     }
     let journaled: BTreeSet<String> = journal.map(crate::journal::entries).unwrap_or_default().into_iter().map(|(id, _)| id).collect();
     let recalled: Vec<(usize, &Task)> = earlier.iter().enumerate().filter(|(_, t)| !journaled.contains(&t.id)).collect();
@@ -439,6 +447,7 @@ mod tests {
             headless: false,
             folders: Vec::new(),
             crew_session: None,
+            fresh_reason: None,
         }
     }
 
@@ -590,14 +599,14 @@ mod tests {
         first.final_text = Some("The logo is in logo.svg.".into());
         let folder = workspace.join("sessions/s1");
         let none = BTreeSet::new();
-        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none);
+        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false);
         assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
         assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
         // Another agent (or no session to resume), in a session without a journal: told what was said.
-        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none);
+        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false);
         assert!(told.contains("The user: Draw a logo") && told.contains("The answer: The logo is in logo.svg."), "{told}");
         assert!(!told.contains("## Session journal"), "{told}");
-        assert!(!session_context(&folder, &[], false, None, &none).contains("do not remember"));
+        assert!(!session_context(&folder, &[], false, None, &none, false).contains("do not remember"));
     }
 
     #[test]
@@ -623,7 +632,7 @@ mod tests {
         let earlier = [m1, m2, m3];
 
         // Another agent: the journal, and the recap only for the message it has no entry for.
-        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new());
+        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), false);
         assert!(told.contains("message 4 of a session"), "{told}");
         assert!(told.contains("## Session journal") && told.contains("Read it before you start; do not edit it."), "{told}");
         assert!(told.contains("<!-- craftcrew task m2 -->") && told.contains("<!-- craftcrew task m3 -->"), "{told}");
@@ -633,11 +642,15 @@ mod tests {
 
         // Its own session resumed (it remembers m1 and m2): only what it does not remember.
         let remembered: BTreeSet<String> = ["m1".to_owned(), "m2".to_owned()].into();
-        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered);
+        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered, false);
         assert!(resumed.contains("<!-- craftcrew task m3 -->") && !resumed.contains("<!-- craftcrew task m2 -->"), "{resumed}");
         assert!(!resumed.contains("The user:"), "{resumed}");
         // It remembers everything: no journal section.
         let all: BTreeSet<String> = ["m1", "m2", "m3"].iter().map(|s| (*s).to_owned()).collect();
-        assert!(!session_context(folder, &earlier, true, Some(&journal), &all).contains("## Session journal"));
+        assert!(!session_context(folder, &earlier, true, Some(&journal), &all, false).contains("## Session journal"));
+        assert!(!told.contains("fresh conversation"), "{told}");
+        // A fresh start (the conversation had grown too big): told so, with the journal.
+        let fresh = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), true);
+        assert!(fresh.contains(FRESH_START) && fresh.contains("## Session journal"), "{fresh}");
     }
 }

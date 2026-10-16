@@ -710,7 +710,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B>] [--agent claude|codex] [--skills <A,B>] [--folder <DIR>]... [PERMISSION MODE] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B>] [--agent claude|codex] [--skills <A,B>] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -739,6 +739,9 @@ enum SessionCommand {
         skills: Option<Vec<String>>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
+        /// Start a fresh agent conversation (with the session's journal) instead of resuming the last one
+        #[arg(long)]
+        fresh: bool,
         /// Just send and print the IDs
         #[arg(long)]
         detach: bool,
@@ -751,6 +754,8 @@ enum SessionCommand {
 const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sessions/<SESSION>/ and continues the agent's session of the\n\
                             message before (Claude --resume, Codex exec resume), so it remembers what was said and done. A message to the\n\
                             other agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
+                            When the last conversation's context grew past sessions.fresh_after_tokens (150000 by default), or with\n\
+                            --fresh, the message starts a fresh agent conversation with the session's journal (crew.md) instead.\n\n\
                             Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
                             Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
                             craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";
@@ -1806,7 +1811,7 @@ fn cmd_run(
 fn cmd_session(action: SessionCommand) -> Result<(), String> {
     match action {
         SessionCommand::List { json, .. } => session_cmd::list(&daemon()?, json),
-        SessionCommand::Send { id, prompt, file, apps, agent, folders, skills, permission, detach, .. } => {
+        SessionCommand::Send { id, prompt, file, apps, agent, folders, skills, permission, fresh, detach, .. } => {
             let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
                 Some(run::AgentChoice::One(a)) => Some(a),
                 Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude or --agent codex".into()),
@@ -1818,7 +1823,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
                 .collect::<Result<Vec<_>, _>>()?;
             let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
             let prompt = run::read_prompt(prompt, file.as_deref())?;
-            let mut params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "permission": permission.explicit(), "folders": folders});
+            let mut params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "permission": permission.explicit(), "folders": folders, "fresh": fresh});
             if let Some(skills) = skills {
                 let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
                 params["skills"] = serde_json::json!(skills);

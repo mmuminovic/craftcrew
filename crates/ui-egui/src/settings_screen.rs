@@ -256,6 +256,17 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             ui.horizontal(|ui| number(ui, s, "max_turns", 1..=500, "", actions));
             ui.end_row();
 
+            ui.label("Fresh start after (tokens)");
+            ui.horizontal(|ui| {
+                number(ui, s, "sessions.fresh_after_tokens", 0..=2_000_000, "", actions);
+                ui.label(
+                    RichText::new("a session's next message starts a fresh agent conversation when the last one read more; 0: never")
+                        .size(12.0)
+                        .color(TOKENS.muted),
+                );
+            });
+            ui.end_row();
+
             ui.label("Approval timeout");
             ui.horizontal(|ui| {
                 number(ui, s, "approval_timeout_s", 10..=86_400, " s", actions);

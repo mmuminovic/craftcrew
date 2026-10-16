@@ -12,8 +12,10 @@ use craftcrew_proto::AgentKind;
 use craftcrew_testkit::agent_fixture;
 use serde_json::Value;
 
-const NAMES: &[(AgentKind, &[&str])] =
-    &[(AgentKind::Claude, &["success", "mcp-tools", "max-turns", "limit"]), (AgentKind::Codex, &["success", "mcp-tools", "error", "limit"])];
+const NAMES: &[(AgentKind, &[&str])] = &[
+    (AgentKind::Claude, &["success", "big-context", "mcp-tools", "max-turns", "limit"]),
+    (AgentKind::Codex, &["success", "mcp-tools", "error", "limit"]),
+];
 
 fn lines(path: &PathBuf) -> Vec<Value> {
     std::fs::read_to_string(path)

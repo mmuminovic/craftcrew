@@ -84,6 +84,7 @@ fn connected_with_badges_and_running_tasks() {
         started_at: Some(0),
         finished_at: None,
         session: None,
+        fresh_reason: None,
     }]));
     let mut h = harness(state);
     h.get_by_label("Claude · claude.ai");

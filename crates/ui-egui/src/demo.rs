@@ -88,6 +88,7 @@ fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, t
         started_at: Some(started),
         finished_at: None,
         session: None,
+        fresh_reason: None,
     }
 }
 

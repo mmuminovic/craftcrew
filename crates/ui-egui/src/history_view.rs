@@ -267,6 +267,7 @@ mod tests {
                 started_at: None,
                 finished_at: None,
                 session: None,
+                fresh_reason: None,
             },
             usage,
             when: String::new(),
