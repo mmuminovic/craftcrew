@@ -2,17 +2,27 @@
 schema_version: 1
 id: b0c83f27-cc05-4b9b-9eba-de8fe8c5b608
 slug: skill-social-formats
-title: "Skill social-formats"
+title: Skill social-formats
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 3b5c72048be6c78113654562be339fae9df3f967
+git_base: 3b5c72048be6c78113654562be339fae9df3f967
 acceptance:
-  - "`skills/social-formats/SKILL.md` + `reference.md`: tabela formata (Instagram feed 1080×1350 4:5 i 1080×1080, Stories/Reels/TikTok/Shorts 1080×1920 9:16 sa safe zonama, YouTube 1920×1080 i thumbnail 1280×720, LinkedIn 1200×627, X 1600×900, Facebook/LinkedIn cover), dužine videa, fps, preporučeni kodek; datum „as of 2026-10“ i uputa da agent navede ako je nešto pretpostavio"
-  - "Postupak „jedan master → svi formati“: FigCraft frame po formatu (ili PhotoCraft/EffectCraft za foto/video), važni elementi unutar safe zona, export sa imenom `<kampanja>_<platforma>_<w>x<h>.<ext>`"
-  - "Checklista: tekst čitljiv na telefonu (min. veličina), ništa važno u safe zonama, logo i CTA vidljivi, provjera screenshotom svakog formata"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/social-formats/SKILL.md` + `reference.md`: tabela formata (Instagram
+    feed 1080×1350 4:5 i 1080×1080, Stories/Reels/TikTok/Shorts 1080×1920 9:16
+    sa safe zonama, YouTube 1920×1080 i thumbnail 1280×720, LinkedIn 1200×627, X
+    1600×900, Facebook/LinkedIn cover), dužine videa, fps, preporučeni kodek;
+    datum „as of 2026-10“ i uputa da agent navede ako je nešto pretpostavio
+  - >-
+    Postupak „jedan master → svi formati“: FigCraft frame po formatu (ili
+    PhotoCraft/EffectCraft za foto/video), važni elementi unutar safe zona,
+    export sa imenom `<kampanja>_<platforma>_<w>x<h>.<ext>`
+  - >-
+    Checklista: tekst čitljiv na telefonu (min. veličina), ništa važno u safe
+    zonama, logo i CTA vidljivi, provjera screenshotom svakog formata
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills

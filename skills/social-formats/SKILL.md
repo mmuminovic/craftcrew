@@ -1,0 +1,51 @@
+---
+name: social-formats
+description: Sizes, safe zones and export settings for Instagram, TikTok, YouTube, Facebook, LinkedIn, X and Pinterest, and how to make every format from one master design or video. Use it when the user asks for social media posts, stories, reels, thumbnails or covers, or for "all formats" of a visual.
+---
+
+# Social formats
+
+The sizes, safe zones and export settings are in [reference.md](reference.md) (as of 2026-10;
+platforms change them, so say in the summary which ones you used, and if the user names a newer
+spec, theirs wins).
+
+## Steps
+
+1. **Which formats.** The platforms the user named, else ask yourself what the campaign needs and
+   say what you chose. One file per format; do not stretch one into another.
+2. **Brand.** If `brand.json` is in the session's folder (skill `brand-kit`), use its colors, fonts
+   and logo.
+3. **One master, then the formats.** Design the master once, in the tallest format you need
+   (usually 9:16) or the one the user cares most about. Then make each other format as its own
+   frame or document and *re-lay out* it: move and resize the parts, do not just scale or crop.
+   - **Stills, layouts:** FigCraft — one frame per format (`frame.create` with `width`/`height` or
+     a `preset`; check with `app_commands`, filter `"frame"`), auto layout so the parts move, then
+     `file.export` per frame (`ids`, `format`, `path`). VectorCraft works the same with artboards.
+   - **Photos:** PhotoCraft — a document per format (`file.new` with `width`, `height`), the photo
+     placed and cropped for that format.
+   - **Video:** EffectCraft — a composition per format (`comp.new` with `width`, `height`), then
+     the render queue; or FilmCraft — a sequence per format (`file.newSequence` with `width`,
+     `height`, `fps`), then `file.exportMedia`. The skill `promo-video` has the rest.
+   Check every command and its parameters with `app_commands` for the installed version first.
+4. **Safe zones.** In every vertical format keep text, logo, faces and the CTA inside the safe
+   area from the reference: the platform's buttons, captions and profile name cover the rest. A
+   background may run under them.
+5. **Look at each one.** `app_screenshot` (or open the export) for every format: is the text
+   readable at phone size, is anything important cut or covered, is the logo there?
+6. **Export** with the reference's settings and names:
+   `<campaign>_<platform>-<placement>_<w>x<h>.<ext>`, e.g. `spring_instagram-reel_1080x1920.mp4`,
+   `spring_youtube-thumbnail_1280x720.jpg`. New versions get `-v2`, never over an older file.
+
+## Checklist
+
+- [ ] Every requested format, exact pixel size.
+- [ ] Nothing important outside the safe area; nothing cut at the edges.
+- [ ] Text big enough: at least ~42 px for body text on 1080-wide verticals, more for headlines.
+- [ ] Contrast: text readable on its background (the brand's text/background pair).
+- [ ] Logo and CTA visible in every format.
+- [ ] Files named as above, in the session's folder.
+
+## At the end
+
+A table: format, size, file, and anything you had to change between formats (e.g. "headline on
+two lines in 1:1").

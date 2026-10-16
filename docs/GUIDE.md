@@ -261,7 +261,9 @@ through CraftCrew's tools in the apps.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
-    folder (plus a `brand-sheet.png`), which the other marketing skills follow.
+    folder (plus a `brand-sheet.png`), which the other marketing skills follow;
+  - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
+    feed, thumbnails, covers) and how to make every format from one master.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
