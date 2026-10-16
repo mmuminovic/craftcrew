@@ -54,13 +54,47 @@ fn display_name(agent: AgentKind) -> &'static str {
     }
 }
 
+/// Where Node version managers put the commands of their packages (`npm install -g
+/// @openai/codex`), relative to the home folder; nvm's are listed apart ([`nvm_bin_dirs`]).
+const NODE_MANAGER_DIRS: &[&str] = &[
+    ".volta/bin",
+    ".local/share/fnm/aliases/default/bin",
+    "Library/Application Support/fnm/aliases/default/bin",
+    ".asdf/shims",
+    ".local/share/mise/shims",
+    "Library/pnpm",
+];
+
 /// The agent's CLI: the first executable `claude` / `codex` on `PATH`, then in the usual
-/// install folders.
+/// install folders — a window opened from the Dock or Finder has none of the shell's `PATH`.
 pub fn locate(agent: AgentKind) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let fallback = home.iter().flat_map(|h| HOME_BIN_DIRS.iter().map(move |d| h.join(d))).chain(SYSTEM_BIN_DIRS.iter().map(PathBuf::from));
-    std::env::split_paths(&path).chain(fallback).map(|dir| dir.join(bin_name(agent))).find(|p| is_executable(p))
+    let nvm = std::env::var_os("NVM_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    locate_in(agent, &path, home.as_deref(), nvm.as_deref())
+}
+
+/// [`locate`] with `PATH`, the home folder and `NVM_DIR` given.
+pub fn locate_in(agent: AgentKind, path: &std::ffi::OsStr, home: Option<&Path>, nvm_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
+    if let Some(home) = home {
+        dirs.extend(HOME_BIN_DIRS.iter().map(|d| home.join(d)));
+        let nvm = nvm_dir.map_or_else(|| home.join(".nvm"), Path::to_path_buf);
+        dirs.extend(nvm_bin_dirs(&nvm));
+        dirs.extend(NODE_MANAGER_DIRS.iter().map(|d| home.join(d)));
+    }
+    dirs.extend(SYSTEM_BIN_DIRS.iter().map(PathBuf::from));
+    dirs.into_iter().map(|dir| dir.join(bin_name(agent))).find(|p| is_executable(p))
+}
+
+/// `<nvm>/versions/node/<version>/bin`, the newest version first.
+fn nvm_bin_dirs(nvm: &Path) -> Vec<PathBuf> {
+    let Ok(read) = std::fs::read_dir(nvm.join("versions/node")) else { return Vec::new() };
+    let version = |name: &str| -> Vec<u64> { name.trim_start_matches('v').split('.').map(|n| n.parse().unwrap_or(0)).collect() };
+    let mut found: Vec<(Vec<u64>, PathBuf)> =
+        read.filter_map(Result::ok).map(|e| (version(&e.file_name().to_string_lossy()), e.path().join("bin"))).collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, dir)| dir).collect()
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -273,6 +307,41 @@ pub fn assert_subscription(agent: AgentKind) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn executable(path: &Path) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A window opened from the Dock has `PATH=/usr/bin:/bin`: a Codex installed with nvm (or
+    /// another Node version manager) is found in its folder anyway, the newest Node first.
+    #[test]
+    fn found_where_node_version_managers_put_it() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let bare = std::ffi::OsStr::new("/usr/bin:/bin");
+        assert_eq!(locate_in(AgentKind::Codex, bare, Some(h), None), None);
+        executable(&h.join(".nvm/versions/node/v20.11.0/bin/codex"));
+        executable(&h.join(".nvm/versions/node/v24.21.0/bin/codex"));
+        executable(&h.join(".nvm/versions/node/v9.0.0/bin/codex"));
+        assert_eq!(locate_in(AgentKind::Codex, bare, Some(h), None), Some(h.join(".nvm/versions/node/v24.21.0/bin/codex")));
+        // `NVM_DIR` elsewhere.
+        let other = tempfile::tempdir().unwrap();
+        executable(&other.path().join("versions/node/v22.0.0/bin/codex"));
+        assert_eq!(locate_in(AgentKind::Codex, bare, Some(h), Some(other.path())), Some(other.path().join("versions/node/v22.0.0/bin/codex")));
+        // Volta, and `PATH` before all of them; Claude's own folder.
+        let volta = tempfile::tempdir().unwrap();
+        executable(&volta.path().join(".volta/bin/codex"));
+        assert_eq!(locate_in(AgentKind::Codex, bare, Some(volta.path()), None), Some(volta.path().join(".volta/bin/codex")));
+        let on_path = tempfile::tempdir().unwrap();
+        executable(&on_path.path().join("codex"));
+        let path = std::env::join_paths([on_path.path(), Path::new("/usr/bin")]).unwrap();
+        assert_eq!(locate_in(AgentKind::Codex, &path, Some(h), None), Some(on_path.path().join("codex")));
+        executable(&h.join(".local/bin/claude"));
+        assert_eq!(locate_in(AgentKind::Claude, bare, Some(h), None), Some(h.join(".local/bin/claude")));
+    }
 
     #[test]
     fn versions() {
