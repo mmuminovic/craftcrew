@@ -4,7 +4,7 @@ id: 9f1c6dbb-05dd-488b-8b25-2e76024bc2b4
 slug: marketing-skillovi
 title: Marketing skillovi
 order: 18
-status: in_progress
+status: done
 plan: 06-marketing-skillovi
 ---
 

@@ -1,0 +1,36 @@
+#:schema ./schema.json
+# One visual in every social format: an agent re-lays out the source (an image, an SVG or a design
+# file) for each platform in FigCraft, one frame per format, keeps text, logo and CTA inside the
+# safe zones, and exports one file per format into the task folder. It follows the skill
+# `social-formats` (and `brand-kit` when the material has a brand.json).
+#
+#   craftcrew recipe run resize-for-platforms --var source=/Users/name/CraftCrew/poster.png \
+#       --var campaign=spring --var platforms="instagram-feed, instagram-reel, tiktok, youtube-thumbnail"
+
+name = "Resize for platforms"
+description = "One visual re-laid out for every social format (feed, reels, TikTok, thumbnails…), one file per format, inside the safe zones."
+
+[vars.source]
+description = "The visual to adapt: an image or a design file (absolute path)"
+
+[vars.campaign]
+description = "Base of the file names"
+default = "campaign"
+
+[vars.platforms]
+description = "Platforms and placements, separated by commas"
+default = "instagram-feed, instagram-reel, instagram-story, tiktok, youtube-thumbnail, linkedin-feed"
+
+[[steps]]
+id = "formats"
+kind = "agent"
+apps = ["figcraft"]
+mode = "single"
+prompt = """
+Use the `social-formats` skill (and `brand-kit` if there is a brand.json). Adapt {{vars.source}} \
+for each of: {{vars.platforms}}. Make each format as its own frame or document at the exact size \
+from the skill's reference and re-lay it out (do not stretch or just crop): text, logo and call \
+to action inside the safe zones. Open or import the source in FigCraft (one frame per format). Export one \
+file per format into this task's folder (workspace_info), named \
+{{vars.campaign}}_<platform>-<placement>_<w>x<h>.<ext>. Take a screenshot (app_screenshot) of each \
+format. At the end, a table: format, size, file."""

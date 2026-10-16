@@ -2,16 +2,26 @@
 schema_version: 1
 id: 8dfbc83f-6285-4879-9d50-3a8b0abaa68b
 slug: recepti-za-skillove
-title: "Recepti: formati za sve mreže i audit kreativa"
+title: 'Recepti: formati za sve mreže i audit kreativa'
 order: 9
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 71abd76f3f37df81d48ada321e4d19cd21748896
+git_base: 71abd76f3f37df81d48ada321e4d19cd21748896
 acceptance:
-  - "`recipes/resize-for-platforms.toml`: promjenljive `source` (fajl), `platforms` (lista) i `campaign`; korak sa agentom u FigCraft/PhotoCraft koji koristi skill `social-formats` i izvozi svaki format u folder zadatka"
-  - "`recipes/creative-audit.toml`: promjenljiva `file` (slika ili video); korak sa agentom koji koristi skill `creative-review` i piše `review-<fajl>.md`; režim `read` gdje je moguće (samo izvoz kadrova traži pisanje u folder zadatka)"
-  - "Oba recepta prolaze `recipes.validate` i dry run u testovima (`crates/recipes/tests/`), `recipes/schema.json` po potrebi (`cargo xtask recipe-schema`); `docs/GUIDE.md` (Recipes)"
+  - >-
+    `recipes/resize-for-platforms.toml`: promjenljive `source` (fajl),
+    `platforms` (lista) i `campaign`; korak sa agentom u FigCraft/PhotoCraft
+    koji koristi skill `social-formats` i izvozi svaki format u folder zadatka
+  - >-
+    `recipes/creative-audit.toml`: promjenljiva `file` (slika ili video); korak
+    sa agentom koji koristi skill `creative-review` i piše `review-<fajl>.md`;
+    režim `read` gdje je moguće (samo izvoz kadrova traži pisanje u folder
+    zadatka)
+  - >-
+    Oba recepta prolaze `recipes.validate` i dry run u testovima
+    (`crates/recipes/tests/`), `recipes/schema.json` po potrebi (`cargo xtask
+    recipe-schema`); `docs/GUIDE.md` (Recipes)
 priority: normal
 tags:
   - recipes

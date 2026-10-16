@@ -348,12 +348,16 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `raw-to-pdf` | LightCraft develops a RAW photo, PhotoCraft retouches it, DesignCraft lays out a page and exports a PDF. |
 | `logo-everywhere` | The active VectorCraft document as SVG, PDF and PNG in several sizes, then a preview in PhotoCraft. Without AI. |
 | `better-of-two` | Claude and Codex each do the same task in headless sessions; a judge compares and suggests the better one; you pick. |
+| `resize-for-platforms` | One visual re-laid out in FigCraft for every social format you list (feed, reels, stories, TikTok, thumbnails…), inside the safe zones; one file per format. Follows the `social-formats` skill. |
+| `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
 
 ```sh
 craftcrew recipe list
 craftcrew recipe show raw-to-pdf
 craftcrew recipe run raw-to-pdf --var raw=~/Pictures/IMG_0042.CR3 --var out=~/Desktop/poster.pdf --dry-run
 craftcrew recipe run raw-to-pdf --var raw=… --var out=…
+craftcrew recipe run resize-for-platforms --var source=~/Desktop/poster.png --var campaign=spring
+craftcrew recipe run creative-audit --var file=~/CraftCrew/sessions/b3lq5m/promo-v2.mp4 --var placement="Instagram Reels, installs"
 craftcrew recipe runs
 craftcrew recipe resume <run-id>          # run the failed/cancelled steps again
 ```

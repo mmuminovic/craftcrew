@@ -127,7 +127,9 @@ fn list_show_and_dry_run() {
     let out = s.craftcrew(&["recipe", "show", "missing"]);
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("no recipe \"missing\" (there are: ")
-            && String::from_utf8_lossy(&out.stderr).contains("better-of-two, broken, logo-everywhere, poster, raw-to-pdf, same-prompt-everywhere)"),
+            && String::from_utf8_lossy(&out.stderr).contains(
+                "better-of-two, broken, creative-audit, logo-everywhere, poster, raw-to-pdf, resize-for-platforms, same-prompt-everywhere)"
+            ),
         "{out:?}"
     );
 }
@@ -630,4 +632,19 @@ fn the_recipes_screen_methods() {
     assert_eq!((task.summary.permission, task.permission_source.as_deref()), (PermissionMode::Dangerous, Some("recipe_step")));
     let task: TaskInfo = c.call("tasks.get", &json!({"id": step(&done, "a").tasks[0]})).unwrap();
     assert_eq!(task.summary.permission, PermissionMode::Standard);
+}
+
+#[test]
+fn the_marketing_recipes_dry_run() {
+    let (s, _c) = setup(&[]);
+    // FigCraft and FilmCraft installed, so nothing is skipped.
+    make_fake_app_bundle(&s.tmp.path().join("Applications"), CraftApp::FigCraft, "0.6.0").unwrap();
+    make_fake_app_bundle(&s.tmp.path().join("Applications"), CraftApp::FilmCraft, "0.6.0").unwrap();
+    let dry = s.ok(&["recipe", "run", "resize-for-platforms", "--var", "source=/Users/ana/poster.png", "--dry-run"]);
+    assert!(dry.contains("1. formats · agent") && dry.contains("social-formats"), "{dry}");
+    assert!(dry.contains("instagram-reel") && dry.contains("campaign_<platform>") && !dry.contains("skipped"), "{dry}");
+    let dry = s.ok(&["recipe", "run", "creative-audit", "--var", "file=/Users/ana/promo.mp4", "--dry-run"]);
+    assert!(dry.contains("1. review · agent") && dry.contains("creative-review") && dry.contains("/Users/ana/promo.mp4"), "{dry}");
+    assert!(dry.contains("apps: FilmCraft") && dry.contains("mode: Standard (recipe step)") && !dry.contains("skipped"), "{dry}");
+    assert!(s.agent_calls().is_empty(), "a dry run starts nothing");
 }

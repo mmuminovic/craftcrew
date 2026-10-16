@@ -1,0 +1,38 @@
+#:schema ./schema.json
+# A marketing audit of a finished image, ad or video: an agent opens it, takes frames at fixed
+# times (video) or looks at it full size and at phone size (image), scores hook, message,
+# readability, safe zones, pacing, captions, brand and CTA 1-5 and writes review-<file>.md with
+# the three changes that matter most. It follows the skill `creative-review` and does not change
+# the original. Standard mode: exporting frames writes into the task folder.
+#
+#   craftcrew recipe run creative-audit --var file=/Users/name/CraftCrew/sessions/b3lq5m/promo-v2.mp4 \
+#       --var placement="Instagram Reels, app installs"
+#   craftcrew recipe run creative-audit --var file=/Users/name/ad.png --var app=photocraft
+
+name = "Creative audit"
+description = "A marketing audit of an image or video: scores per criterion, the three most important changes, in review-<file>.md. The original stays as it is."
+
+[vars.file]
+description = "The image or video to review (absolute path)"
+
+[vars.app]
+description = "The app that opens the file: filmcraft or effectcraft for a video, photocraft or figcraft for an image"
+default = "filmcraft"
+
+[vars.placement]
+description = "Where it runs and what it is for (platform, placement, goal)"
+default = "social media ad; the goal is not given"
+
+[[steps]]
+id = "review"
+kind = "agent"
+apps = ["{{vars.app}}"]
+mode = "single"
+permission = "standard"
+prompt = """
+Use the `creative-review` skill. Review {{vars.file}} for: {{vars.placement}}. Open it in \
+{{vars.app}} and do not change it. For a video, export frames at 0, 1, 2 and 3 s, then every 2-3 s and the last one \
+into review/ in this task's folder (workspace_info); for an image, look at it full size and at \
+phone size. Score every criterion 1-5 with a reason, then the three changes that matter most, \
+concrete (time or area, what, why). Write review-<file name>.md into this task's folder. At the \
+end: the overall score, the three changes in one line each, and the path of the review."""

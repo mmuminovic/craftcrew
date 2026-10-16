@@ -170,7 +170,10 @@ You → craftcrew (window) / craftcrew (terminal)
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
   fails doesn't stop the others.
-- Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`.
+- Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`,
+  `logo-everywhere`, `better-of-two`, `resize-for-platforms` and `creative-audit` (the last two tell the agent which skill to
+  follow, but say enough to work without it). A step is skipped when one of its apps is not installed, so these use one app
+  each (`creative-audit`: `{{vars.app}}`).
 - Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
   (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
 - Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors

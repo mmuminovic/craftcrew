@@ -337,3 +337,27 @@ fn foreach_over_a_list_item_and_workspace() {
     assert!(all.contains("Step `c`: `{{item}}` cannot be used in `foreach` itself"), "{all}");
     assert!(all.contains("Step `c` (app) has no `app`"), "{all}");
 }
+
+#[test]
+fn the_marketing_recipes_follow_their_skills() {
+    // Resize for platforms: one agent in FigCraft and PhotoCraft, told to use `social-formats`.
+    let (r, _) = load(include_str!("../../../recipes/resize-for-platforms.toml"), None).unwrap();
+    let [formats] = r.steps.as_slice() else { panic!("{:?}", r.steps) };
+    assert_eq!((formats.kind, formats.mode), (StepKind::Agent, Some(RunMode::Single)));
+    let prompt = formats.prompt.as_deref().unwrap();
+    assert!(prompt.contains("`social-formats` skill") && prompt.contains("{{vars.source}}") && prompt.contains("{{vars.platforms}}"), "{prompt}");
+    assert!(prompt.contains("{{vars.campaign}}_<platform>-<placement>_<w>x<h>.<ext>"), "{prompt}");
+    assert_eq!(r.vars["source"].default, None, "the source must be given");
+    // Creative audit: one agent, standard mode (frames are written), told to use `creative-review`.
+    let (r, _) = load(include_str!("../../../recipes/creative-audit.toml"), None).unwrap();
+    let [review] = r.steps.as_slice() else { panic!("{:?}", r.steps) };
+    assert_eq!(
+        (review.kind, review.mode, review.permission),
+        (StepKind::Agent, Some(RunMode::Single), Some(craftcrew_proto::PermissionMode::Standard))
+    );
+    let prompt = review.prompt.as_deref().unwrap();
+    assert!(prompt.contains("`creative-review` skill") && prompt.contains("{{vars.file}}") && prompt.contains("review-<file name>.md"), "{prompt}");
+    assert!(prompt.contains("do not change it") && prompt.contains("{{vars.app}}"), "{prompt}");
+    assert_eq!(r.vars["file"].default, None);
+    assert_eq!(r.vars["app"].default.as_deref(), Some("filmcraft"));
+}
