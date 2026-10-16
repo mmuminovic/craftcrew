@@ -276,7 +276,9 @@ through CraftCrew's tools in the apps.
   - `product-photo` — a matching set of product photos: developed and matched in LightCraft,
     backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay as they are;
   - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
-    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten.
+    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
+  - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and
+    Dark modes, text styles, spacing and radius, core components with variants and states.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

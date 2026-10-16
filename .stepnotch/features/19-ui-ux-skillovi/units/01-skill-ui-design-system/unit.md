@@ -2,17 +2,35 @@
 schema_version: 1
 id: e5c7dae7-6711-44d8-a76b-34b92e74832b
 slug: skill-ui-design-system
-title: "Skill ui-design-system"
+title: Skill ui-design-system
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: fc390c97ba8b115c3ac14e80ea9c13d4253d3d06
+git_base: fc390c97ba8b115c3ac14e80ea9c13d4253d3d06
 acceptance:
-  - "`skills/ui-design-system/SKILL.md` + `reference.md`: od `brand.json` (ili korisnikovih boja/fontova) napraviti u FigCraft-u design system: varijable boja sa Light i Dark modom (semantičke uloge: `bg`, `surface`, `text`, `text-muted`, `primary`, `on-primary`, `border`, `success`, `warning`, `danger`), stilove teksta (tipografska skala), skalu razmaka (4/8 pt) i radijuse"
-  - "Osnovne komponente sa varijantama i stanjima: dugme (primary/secondary/ghost × default/hover/pressed/disabled × veličine), input (default/focus/error/disabled), checkbox/radio/switch, kartica, navigacija (top bar, tab bar, sidebar), modal, toast, prazno stanje; auto layout u svakoj; početak od šablona `design-system` (`file.newFromTemplate`) kad odgovara"
-  - "Checklista: kontrast WCAG AA (4.5:1 tekst, 3:1 velike i UI elementi) u oba moda, dodirne površine ≥ 44 pt / 48 dp, sva stanja postoje, nazivi komponenti i varijanti dosljedni; izlaz `design-system.figcraft` + `design-system.png` pregled u folderu sesije"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti skillova; red u `docs/GUIDE.md` 6.8"
+  - >-
+    `skills/ui-design-system/SKILL.md` + `reference.md`: od `brand.json` (ili
+    korisnikovih boja/fontova) napraviti u FigCraft-u design system: varijable
+    boja sa Light i Dark modom (semantičke uloge: `bg`, `surface`, `text`,
+    `text-muted`, `primary`, `on-primary`, `border`, `success`, `warning`,
+    `danger`), stilove teksta (tipografska skala), skalu razmaka (4/8 pt) i
+    radijuse
+  - >-
+    Osnovne komponente sa varijantama i stanjima: dugme (primary/secondary/ghost
+    × default/hover/pressed/disabled × veličine), input
+    (default/focus/error/disabled), checkbox/radio/switch, kartica, navigacija
+    (top bar, tab bar, sidebar), modal, toast, prazno stanje; auto layout u
+    svakoj; početak od šablona `design-system` (`file.newFromTemplate`) kad
+    odgovara
+  - >-
+    Checklista: kontrast WCAG AA (4.5:1 tekst, 3:1 velike i UI elementi) u oba
+    moda, dodirne površine ≥ 44 pt / 48 dp, sva stanja postoje, nazivi
+    komponenti i varijanti dosljedni; izlaz `design-system.figcraft` +
+    `design-system.png` pregled u folderu sesije
+  - >-
+    Registrovan u `BUILTIN`, prolazi test ispravnosti skillova; red u
+    `docs/GUIDE.md` 6.8
 priority: normal
 tags:
   - skills
