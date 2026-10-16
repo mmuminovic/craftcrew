@@ -370,6 +370,8 @@ fn sessions(s: &mut UiState) {
         state: Some(state),
         agent: Some(AgentKind::Claude),
         skills: None,
+        mode: craftcrew_proto::SessionMode::Single,
+        agents: Vec::new(),
     };
     let message = |id: &str, prompt: &str, state: TaskState, answer: Option<&str>, events: Vec<AgentEvent>| SessionMessage {
         task: TaskInfo {

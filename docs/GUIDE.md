@@ -225,6 +225,14 @@ it goes on from there.
 - The next message **continues the agent's own session** (Claude `--resume`, Codex `exec resume`),
   so it remembers what was said and done and works on the same files. If you switch agent in the
   middle, the other agent starts its own session and is told what was asked and answered before.
+- **An agent per app.** A session can instead have its own agent for each app: every message is
+  for one app, and that app's agent continues its own conversation (it gets only that app's tools,
+  so its context stays small); what the other agents did comes from the journal. From the
+  terminal: `craftcrew session send --per-app --app vectorcraft "<message>"` starts such a session,
+  `craftcrew session send --id <id> --app photocraft "<message>"` goes on in it,
+  `craftcrew session mode <id> single|per-app` switches (from the next message on) and
+  `craftcrew session agents <id>` lists each app's agent: messages, context, state. A message for
+  several apps is refused in such a session for now.
 - **A fresh start when the conversation grows too big.** Every resumed step reads the whole
   conversation again, so it gets slower and uses more of your plan. When the last step of the
   agent's conversation read more than **Fresh start after (tokens)** (Settings,

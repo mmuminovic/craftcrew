@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use craftcrew_proto::SessionMode;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::tasks::{COLUMNS, Task, from_row, new_task_id};
@@ -22,6 +23,8 @@ pub struct Session {
     pub updated_at: i64,
     /// The skills its agent gets, by name; `None`: the default ones.
     pub skills: Option<Vec<String>>,
+    /// One agent for every app, or an agent per app.
+    pub mode: SessionMode,
 }
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
@@ -32,6 +35,8 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
         skills: row.get::<_, Option<String>>("skills_json")?.and_then(|j| serde_json::from_str(&j).ok()),
+        // A mode a newer version wrote is read as the one every version knows.
+        mode: row.get::<_, String>("mode")?.parse().unwrap_or_default(),
     })
 }
 
@@ -71,6 +76,12 @@ pub fn rename_session(conn: &Connection, id: &str, title: &str) -> Result<(), Db
 pub fn set_session_skills(conn: &Connection, id: &str, skills: Option<&[String]>) -> Result<(), DbError> {
     let json = skills.map(serde_json::to_string).transpose()?;
     let changed = conn.prepare_cached("UPDATE sessions SET skills_json = ?2 WHERE id = ?1")?.execute(params![id, json])?;
+    if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// How the session's messages are given to agents from its next message on.
+pub fn set_session_mode(conn: &Connection, id: &str, mode: SessionMode) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE sessions SET mode = ?2 WHERE id = ?1")?.execute(params![id, mode.as_str()])?;
     if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
 }
 
@@ -134,6 +145,12 @@ mod tests {
             set_session_skills(c, &s.id, None)?;
             assert_eq!(get_session(c, &s.id)?.and_then(|x| x.skills), None);
             assert!(matches!(set_session_skills(c, "nope", None), Err(DbError::SessionNotFound(_))));
+            // Its mode: one agent for every app until changed (migration 10).
+            assert_eq!(get_session(c, &s.id)?.map(|x| x.mode), Some(SessionMode::Single));
+            set_session_mode(c, &s.id, SessionMode::PerApp)?;
+            assert_eq!(get_session(c, &s.id)?.map(|x| x.mode), Some(SessionMode::PerApp));
+            assert_eq!(get_session(c, &other.id)?.map(|x| x.mode), Some(SessionMode::Single));
+            assert!(matches!(set_session_mode(c, "nope", SessionMode::Single), Err(DbError::SessionNotFound(_))));
             // Deleting a session keeps its tasks, without a session.
             assert!(delete_session(c, &s.id)?);
             assert!(!delete_session(c, &s.id)?);

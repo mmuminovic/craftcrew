@@ -710,7 +710,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B>] [--agent claude|codex] [--skills <A,B>] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex] [--per-app | --single] [--skills <A,B>] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -725,8 +725,8 @@ enum SessionCommand {
         /// Message from a file
         #[arg(short = 'f', long = "file", value_name = "FILE")]
         file: Option<std::path::PathBuf>,
-        /// The apps the agent may use, separated by commas (default: every installed app; it starts only the ones it needs)
-        #[arg(long, value_name = "A,B", value_delimiter = ',')]
+        /// The apps the agent may use, separated by commas (default: every installed app; it starts only the ones it needs); --app for the one app of a message to an agent per app
+        #[arg(long, alias = "app", value_name = "A,B", value_delimiter = ',')]
         apps: Vec<String>,
         /// claude or codex (default: default_agent)
         #[arg(long, value_name = "AGENT")]
@@ -742,9 +742,41 @@ enum SessionCommand {
         /// Start a fresh agent conversation (with the session's journal) instead of resuming the last one
         #[arg(long)]
         fresh: bool,
+        /// An agent per app from this message on (each message names one app with --app)
+        #[arg(long, conflicts_with = "single")]
+        per_app: bool,
+        /// One agent for every app from this message on
+        #[arg(long)]
+        single: bool,
         /// Just send and print the IDs
         #[arg(long)]
         detach: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// One agent for every app, or an agent per app, from the session's next message on
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session mode <SESSION> single|per-app", disable_help_flag = true, next_help_heading = "Options")]
+    Mode {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// single or per-app
+        #[arg(value_name = "MODE", help_heading = "Arguments")]
+        mode: String,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// The agents of a session with an agent per app: app, agent, messages, context, state
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session agents <SESSION> [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Agents {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -756,6 +788,8 @@ const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sess
                             other agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
                             When the last conversation's context grew past sessions.fresh_after_tokens (150000 by default), or with\n\
                             --fresh, the message starts a fresh agent conversation with the session's journal (crew.md) instead.\n\n\
+                            With --per-app the session has an agent per app: each message names one app (--app) and resumes only that\n\
+                            app's own conversation; the journal is what the agents share (`craftcrew session agents <SESSION>`).\n\n\
                             Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
                             Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
                             craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";
@@ -1811,7 +1845,9 @@ fn cmd_run(
 fn cmd_session(action: SessionCommand) -> Result<(), String> {
     match action {
         SessionCommand::List { json, .. } => session_cmd::list(&daemon()?, json),
-        SessionCommand::Send { id, prompt, file, apps, agent, folders, skills, permission, fresh, detach, .. } => {
+        SessionCommand::Mode { id, mode, .. } => session_cmd::set_mode(&daemon()?, &id, &mode),
+        SessionCommand::Agents { id, json, .. } => session_cmd::agents(&daemon()?, &id, json),
+        SessionCommand::Send { id, prompt, file, apps, agent, folders, skills, permission, fresh, per_app, single, detach, .. } => {
             let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
                 Some(run::AgentChoice::One(a)) => Some(a),
                 Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude or --agent codex".into()),
@@ -1827,6 +1863,11 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             if let Some(skills) = skills {
                 let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
                 params["skills"] = serde_json::json!(skills);
+            }
+            if per_app {
+                params["mode"] = serde_json::json!(craftcrew_proto::SessionMode::PerApp);
+            } else if single {
+                params["mode"] = serde_json::json!(craftcrew_proto::SessionMode::Single);
             }
             session_cmd::send(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &params, detach)
         }

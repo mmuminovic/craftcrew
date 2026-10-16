@@ -13,6 +13,12 @@
 //! - After every message, however it ended, the daemon appends an entry to the session's journal,
 //!   `crew.md` in its folder ([`craftcrew_core::journal`]): who did what, with which files. An
 //!   agent that does not remember a message is given its entry.
+//! - A session's mode (`sessions.mode`, `sessions.set_mode`, `sessions.send {mode}`): `single`, one
+//!   agent for every app as above, or `per_app`, an agent per app. Then each message names exactly
+//!   one app and gets only that app (so the hub gives it only that app's tools); it resumes that
+//!   app's lane — the last message to the same agent with `apps == [app]` — under the same
+//!   fresh-start rule, and its agent is told its role and given the other lanes' journal entries.
+//!   `SessionSummary.agents` lists the lanes.
 //! - Sessions are independent: each has its own folder and its own agent sessions.
 //! - One message at a time: while one runs (or waits for its plan's limit), the next is refused.
 //! - A message names the apps it may use (none: every installed app); the agent starts only those
@@ -27,13 +33,14 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
     NewTask, Session, Task, TaskOutcome, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals,
-    rename_session, session_tasks, set_session_skills, set_task_crew_session, set_task_folders, set_task_fresh_reason, set_task_options,
-    set_task_session, touch_session,
+    rename_session, session_tasks, set_session_mode, set_session_skills, set_task_crew_session, set_task_folders, set_task_fresh_reason,
+    set_task_options, set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
-use craftcrew_proto::ipc::{Push, SessionInfo, SessionMessage, SessionSent, SessionSummary};
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
+use craftcrew_proto::ipc::{Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSummary};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, SessionMode, TaskKind, TaskState};
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::Daemon;
 
@@ -66,7 +73,13 @@ pub struct SendParams {
     /// Start a fresh agent conversation instead of resuming the last one.
     #[serde(default)]
     pub fresh: bool,
+    /// The session's mode from this message on (a new session's, or a change).
+    #[serde(default)]
+    pub mode: Option<SessionMode>,
 }
+
+/// Refused in a session with an agent per app when a message does not name exactly one app.
+pub const ONE_APP_PER_MESSAGE: &str = "This session has an agent per app: name one app for this message (several apps need the coordinator)";
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
     let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
@@ -85,7 +98,36 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         state: last.map(|t| t.state),
         agent: last.and_then(|t| t.agent),
         skills: s.skills.clone(),
+        mode: s.mode,
+        agents: if s.mode == SessionMode::PerApp { lanes(tasks) } else { Vec::new() },
     }
+}
+
+/// The lanes of a session with an agent per app: every (app, agent) that had a message for that
+/// one app, in the order they first worked, with its last message.
+fn lanes(tasks: &[Task]) -> Vec<SessionAgent> {
+    let mut lanes: Vec<SessionAgent> = Vec::new();
+    for t in tasks {
+        let ([app], Some(agent)) = (t.apps.as_slice(), t.agent) else { continue };
+        let context_tokens = t.usage.as_ref().and_then(|u| u.get("context_tokens")).and_then(Value::as_u64);
+        match lanes.iter_mut().find(|l| l.app == *app && l.agent == agent) {
+            Some(lane) => {
+                lane.messages = lane.messages.saturating_add(1);
+                lane.last_task.clone_from(&t.id);
+                lane.context_tokens = context_tokens;
+                lane.state = Some(t.state);
+            }
+            None => lanes.push(SessionAgent { app: *app, agent, messages: 1, last_task: t.id.clone(), context_tokens, state: Some(t.state) }),
+        }
+    }
+    lanes
+}
+
+/// The previous message whose agent conversation the next message to `agent` resumes: in a
+/// session with an agent per app the last one of the same lane (`apps == [app]`), otherwise the
+/// last one to the same agent.
+fn to_resume(earlier: &[Task], agent: AgentKind, lane: Option<CraftApp>) -> Option<&Task> {
+    earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some() && lane.is_none_or(|app| t.apps == [app]))
 }
 
 fn session(d: &Daemon, id: &str) -> Result<Session, String> {
@@ -210,8 +252,14 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     // Checked before a new session is made for them.
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
-    let s = match p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
-        Some(id) => session(d, id)?,
+    let existing = p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()).map(|id| session(d, id)).transpose()?;
+    // An agent per app: each message is for one app (checked before a new session is made).
+    let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or_default();
+    if mode == SessionMode::PerApp && p.apps.len() != 1 {
+        return Err(ONE_APP_PER_MESSAGE.into());
+    }
+    let s = match existing {
+        Some(s) => s,
         None => {
             let made = create(d, Some(&title_of(&p.prompt)))?;
             session(d, &made.id)?
@@ -228,6 +276,11 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     if let Some(list) = &skills {
         d.db.with(|c| set_session_skills(c, &s.id, Some(list))).map_err(|e| e.to_string())?;
     }
+    if mode != s.mode {
+        d.db.with(|c| set_session_mode(c, &s.id, mode)).map_err(|e| e.to_string())?;
+        log::info!("session {}: {} from this message on", s.id, mode_label(mode));
+    }
+    let lane = (mode == SessionMode::PerApp).then(|| p.apps.first().copied()).flatten();
     let agent = p.agent.unwrap_or(config.default_agent);
     let apps = if p.apps.is_empty() { installed(d)? } else { p.apps.clone() };
     if apps.is_empty() {
@@ -252,7 +305,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     };
     let folders = crate::runner::material(d, &spec)?;
     // The last message to this agent that has an agent session: resumed.
-    let previous = earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some());
+    let previous = to_resume(&earlier, agent, lane);
     // Its conversation is not resumed when it has grown too big, or when the user asks.
     let context = previous.and_then(|t| t.usage.as_ref()?.get("context_tokens")?.as_u64());
     let limit = config.sessions.fresh_after_tokens;
@@ -336,7 +389,35 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
         journal.as_deref(),
         &remembered,
         task.fresh_reason.is_some(),
+        lane_of(&s, task),
     ))
+}
+
+/// The app whose lane `task` is in, in a session with an agent per app.
+fn lane_of(s: &Session, task: &Task) -> Option<CraftApp> {
+    match (s.mode, task.apps.as_slice()) {
+        (SessionMode::PerApp, [app]) => Some(*app),
+        _ => None,
+    }
+}
+
+fn mode_label(mode: SessionMode) -> &'static str {
+    match mode {
+        SessionMode::Single => "one agent for every app",
+        SessionMode::PerApp => "an agent per app",
+    }
+}
+
+/// `sessions.set_mode`: one agent for every app, or an agent per app, from the session's next
+/// message on (a message already running keeps its own). Back to `single`, a message resumes the
+/// last one to the same agent, as before.
+pub fn set_mode(d: &Daemon, id: &str, mode: SessionMode) -> Result<SessionSummary, String> {
+    let s = session(d, id)?;
+    d.db.with(|c| set_session_mode(c, &s.id, mode)).map_err(|e| e.to_string())?;
+    log::info!("session {}: {} from its next message on", s.id, mode_label(mode));
+    let summary = summary(d, &session(d, &s.id)?)?;
+    d.server.push(&Push::Session(summary.clone()));
+    Ok(summary)
 }
 
 /// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal.

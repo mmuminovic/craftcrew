@@ -181,6 +181,15 @@ pub fn exchange_dir(task: &Task, workspace: &Path) -> PathBuf {
     if task.crew_session.is_some() { task_dir(task, workspace) } else { workspace.join("exchange") }
 }
 
+/// Told to the agent of one app in a session with an agent per app.
+pub fn lane_role(app: CraftApp) -> String {
+    let app = app.display_name();
+    format!(
+        "You are the {app} agent of this session. Other agents work in the other apps; the session journal (`crew.md`) says what they \
+         did and which files they made. Work only in {app}. When you need something from another app, say so in your answer."
+    )
+}
+
 /// Told to an agent that starts a fresh conversation in a session.
 pub const FRESH_START: &str =
     "You start a fresh conversation in this session to keep the context small; the journal and the files in the folder are what was done so far.";
@@ -195,8 +204,17 @@ const SESSION_TEXT_MAX: usize = 1500;
 /// tasks of its own agent session); and, when the agent's own session is not resumed, what was
 /// asked and answered in the earlier messages the journal has no entry for (a session from before
 /// the journal). `fresh`: it starts a fresh agent conversation instead of resuming one that had
-/// grown too big (or the user asked).
-pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool, journal: Option<&str>, remembered: &BTreeSet<String>, fresh: bool) -> String {
+/// grown too big (or the user asked). `lane`: in a session with an agent per app, the app this
+/// agent works in (told its role; the other lanes are in the journal).
+pub fn session_context(
+    folder: &Path,
+    earlier: &[Task],
+    resumed: bool,
+    journal: Option<&str>,
+    remembered: &BTreeSet<String>,
+    fresh: bool,
+    lane: Option<CraftApp>,
+) -> String {
     let mut text = format!(
         "\n## Session\n\nThis is message {} of a session the user is having with you. All of the session's work is in one folder, `{}`: \
          save every file you make there (results, exports, files moved between apps), and find the files of the earlier messages \
@@ -204,6 +222,9 @@ pub fn session_context(folder: &Path, earlier: &[Task], resumed: bool, journal: 
         earlier.len() + 1,
         folder.display()
     );
+    if let Some(app) = lane {
+        text.push_str(&format!("\n{}\n", lane_role(app)));
+    }
     if earlier.is_empty() {
         return text;
     }
@@ -599,14 +620,14 @@ mod tests {
         first.final_text = Some("The logo is in logo.svg.".into());
         let folder = workspace.join("sessions/s1");
         let none = BTreeSet::new();
-        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false);
+        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false, None);
         assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
         assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
         // Another agent (or no session to resume), in a session without a journal: told what was said.
-        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false);
+        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false, None);
         assert!(told.contains("The user: Draw a logo") && told.contains("The answer: The logo is in logo.svg."), "{told}");
         assert!(!told.contains("## Session journal"), "{told}");
-        assert!(!session_context(&folder, &[], false, None, &none, false).contains("do not remember"));
+        assert!(!session_context(&folder, &[], false, None, &none, false, None).contains("do not remember"));
     }
 
     #[test]
@@ -632,7 +653,7 @@ mod tests {
         let earlier = [m1, m2, m3];
 
         // Another agent: the journal, and the recap only for the message it has no entry for.
-        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), false);
+        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), false, None);
         assert!(told.contains("message 4 of a session"), "{told}");
         assert!(told.contains("## Session journal") && told.contains("Read it before you start; do not edit it."), "{told}");
         assert!(told.contains("<!-- craftcrew task m2 -->") && told.contains("<!-- craftcrew task m3 -->"), "{told}");
@@ -642,15 +663,23 @@ mod tests {
 
         // Its own session resumed (it remembers m1 and m2): only what it does not remember.
         let remembered: BTreeSet<String> = ["m1".to_owned(), "m2".to_owned()].into();
-        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered, false);
+        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered, false, None);
         assert!(resumed.contains("<!-- craftcrew task m3 -->") && !resumed.contains("<!-- craftcrew task m2 -->"), "{resumed}");
         assert!(!resumed.contains("The user:"), "{resumed}");
         // It remembers everything: no journal section.
         let all: BTreeSet<String> = ["m1", "m2", "m3"].iter().map(|s| (*s).to_owned()).collect();
-        assert!(!session_context(folder, &earlier, true, Some(&journal), &all, false).contains("## Session journal"));
+        assert!(!session_context(folder, &earlier, true, Some(&journal), &all, false, None).contains("## Session journal"));
         assert!(!told.contains("fresh conversation"), "{told}");
         // A fresh start (the conversation had grown too big): told so, with the journal.
-        let fresh = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), true);
+        let fresh = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), true, None);
         assert!(fresh.contains(FRESH_START) && fresh.contains("## Session journal"), "{fresh}");
+        // The PhotoCraft agent of a session with an agent per app: its role, and the other lanes' entries.
+        let lane: BTreeSet<String> = ["m3".to_owned()].into();
+        let photo = session_context(folder, &earlier, true, Some(&journal), &lane, false, Some(PhotoCraft));
+        assert!(photo.contains("You are the PhotoCraft agent of this session.") && photo.contains("Work only in PhotoCraft."), "{photo}");
+        assert!(photo.contains("<!-- craftcrew task m2 -->") && !photo.contains("<!-- craftcrew task m3 -->"), "{photo}");
+        let first = session_context(folder, &[], false, None, &BTreeSet::new(), false, Some(VectorCraft));
+        assert!(first.contains("You are the VectorCraft agent"), "even with the first message: {first}");
+        assert!(!told.contains("You are the"), "one agent for every app: {told}");
     }
 }

@@ -314,6 +314,20 @@ named_enum! {
 }
 
 named_enum! {
+    /// How a session's messages are given to agents (`sessions.mode`).
+    #[derive(Default)]
+    pub enum SessionMode ("session mode") {
+        /// One agent for every app: each message resumes the conversation of the last message to
+        /// the same agent.
+        #[default]
+        Single = "single",
+        /// An agent per app: each app has its own conversation (a lane), resumed only by messages
+        /// for that app; the session's journal (`crew.md`) is what they share.
+        PerApp = "per_app",
+    }
+}
+
+named_enum! {
     /// Where a task is in its life.
     pub enum TaskState ("task state") {
         Queued = "queued",

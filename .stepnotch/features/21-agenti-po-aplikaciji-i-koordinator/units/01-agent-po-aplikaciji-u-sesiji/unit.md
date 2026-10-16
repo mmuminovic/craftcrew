@@ -4,10 +4,10 @@ id: 0f09abd8-7ea8-4e5e-8b5d-8814b6c90998
 slug: agent-po-aplikaciji-u-sesiji
 title: Agent po aplikaciji u sesiji
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 83d6048ba5a8295d357b37cd85f2cc4aa29e30cc
+git_base: 83d6048ba5a8295d357b37cd85f2cc4aa29e30cc
 acceptance:
   - >-
     Migracija `sessions.mode` (`single` | `per_app`, podrazumijevano `single`);

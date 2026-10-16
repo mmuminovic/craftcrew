@@ -240,6 +240,20 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
   `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
   the session folder.
+- **An agent per app** (`sessions.mode`, migration 10: `single` | `per_app`; `SessionMode`).
+  `sessions.set_mode {id, mode}` or `sessions.send {mode}` (a new session's, or a change) set it
+  from the next message on. In a `per_app` session every message names exactly one app (otherwise
+  `sessions.send` refuses: "This session has an agent per app: name one app for this message
+  (several apps need the coordinator)") and its task has `apps = [app]`, so the hub offers only that
+  app's tools. Each app has its own lane: the message resumes the last message to the same agent
+  with `apps == [app]` (`to_resume`), and the fresh-start rule below holds per lane. Its
+  instructions say "You are the <App> agent of this session …" (`runner::lane_role`) and carry the
+  journal entries its lane does not remember (the other lanes', fresh starts). Back to `single`, a
+  message resumes the last one to the same agent, as before. `SessionSummary.mode` and `.agents`
+  (`SessionAgent`: app, agent, messages, last task, `context_tokens`, state of the last message of
+  each lane); `craftcrew session send --per-app --app <app>`, `craftcrew session mode <id>
+  single|per-app`, `craftcrew session agents <id> [--json]`. Not the same as `craftcrew run --mode
+  per_app` (independent agents working at once).
 - **A fresh start.** The conversation that would be resumed is not when its last request read
   more than `sessions.fresh_after_tokens` (150000; `0`: never) — the previous message's
   `usage.context_tokens` — or when `sessions.send` has `fresh: true` (`craftcrew session send

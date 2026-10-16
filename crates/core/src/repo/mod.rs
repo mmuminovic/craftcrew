@@ -26,8 +26,8 @@ pub use recipes::{
 };
 pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
 pub use sessions::{
-    Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_skills, set_task_crew_session,
-    touch_session,
+    Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_mode, set_session_skills,
+    set_task_crew_session, touch_session,
 };
 /// The columns of `tasks` a [`Task`] is read from.
 pub use tasks::COLUMNS as TASK_COLUMNS;

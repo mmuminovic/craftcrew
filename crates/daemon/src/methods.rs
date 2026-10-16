@@ -135,6 +135,13 @@ struct SessionParams {
     title: Option<String>,
 }
 
+/// `sessions.set_mode {id, mode}`.
+#[derive(Deserialize)]
+struct SessionModeParams {
+    id: String,
+    mode: craftcrew_proto::SessionMode,
+}
+
 /// `sessions.set_skills {id, skills}`: `skills` null or missing for the default ones.
 #[derive(Deserialize)]
 struct SessionSkillsParams {
@@ -512,6 +519,10 @@ pub fn builtin() -> Registry {
     r.add("sessions.delete", |d, _, p| {
         let SessionParams { id, .. } = params("sessions.delete", p)?;
         to_value(crate::sessions::delete(d, &id.ok_or("sessions.delete: missing `id`")?)?)
+    });
+    r.add("sessions.set_mode", |d, _, p| {
+        let SessionModeParams { id, mode } = params("sessions.set_mode", p)?;
+        to_value(crate::sessions::set_mode(d, &id, mode)?)
     });
     r.add("sessions.set_skills", |d, _, p| {
         let SessionSkillsParams { id, skills } = params("sessions.set_skills", p)?;

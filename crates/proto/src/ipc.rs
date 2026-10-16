@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::SessionMode;
 use crate::{
     AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, RecipeStepState, Risk, TaskKind,
     TaskState, TransferAs,
@@ -163,6 +164,29 @@ pub struct SessionSummary {
     /// (`skills.list` → `enabled`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<String>>,
+    /// One agent for every app, or an agent per app (`sessions.set_mode`).
+    #[serde(default)]
+    pub mode: SessionMode,
+    /// In a `per_app` session: each app's agent (its lane), in the order they first worked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<SessionAgent>,
+}
+
+/// One lane of a `per_app` session: the agent of one app and its own conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAgent {
+    pub app: CraftApp,
+    pub agent: AgentKind,
+    /// How many messages it was given.
+    pub messages: u32,
+    /// Its last message's task.
+    pub last_task: String,
+    /// What the last request of its last message read (Claude only).
+    #[serde(default)]
+    pub context_tokens: Option<u64>,
+    /// The state of its last message.
+    #[serde(default)]
+    pub state: Option<TaskState>,
 }
 
 /// One message of a session: its task and everything it reported.
@@ -1113,6 +1137,15 @@ mod tests {
                 state: Some(TaskState::Running),
                 agent: Some(AgentKind::Claude),
                 skills: Some(vec!["brand-kit".into()]),
+                mode: SessionMode::PerApp,
+                agents: vec![SessionAgent {
+                    app: CraftApp::VectorCraft,
+                    agent: AgentKind::Claude,
+                    messages: 1,
+                    last_task: "abc123".into(),
+                    context_tokens: Some(41_300),
+                    state: Some(TaskState::Running),
+                }],
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {
@@ -1143,6 +1176,19 @@ mod tests {
             let back: ServerMessage = serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
             assert_eq!(back, msg);
         }
+    }
+
+    #[test]
+    fn a_session_from_before_the_modes_is_single() {
+        let old: SessionSummary = serde_json::from_value(json!({"id": "s1", "title": "Poster", "workdir": "/w", "created_at": 1, "updated_at": 2,
+            "message_count": 1, "state": "done", "agent": "claude"}))
+        .unwrap();
+        assert_eq!((old.mode, old.agents.len()), (SessionMode::Single, 0));
+        let v = serde_json::to_value(&old).unwrap();
+        assert_eq!(v["mode"], json!("single"));
+        assert!(v.get("agents").is_none(), "no lanes: left out");
+        assert_eq!(serde_json::to_value(SessionMode::PerApp).unwrap(), json!("per_app"));
+        assert_eq!("per_app".parse::<SessionMode>().unwrap(), SessionMode::PerApp);
     }
 
     #[test]

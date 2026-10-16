@@ -278,3 +278,93 @@ fn a_conversation_grown_too_big_starts_afresh() {
     assert!(system.contains("You start a fresh conversation in this session to keep the context small"), "{system}");
     assert!(system.contains("## Session journal") && system.contains("**Asked:** Draw a logo"), "{system}");
 }
+
+#[test]
+fn an_agent_per_app_has_its_own_conversation() {
+    use craftcrew_proto::SessionMode;
+
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let args = ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string());
+    let c = daemon(&s, &[args]);
+    let refused = |params: Value| c.call::<_, SessionSent>("sessions.send", &params).unwrap_err().to_string();
+
+    // A message for two apps is refused before a session is made for it.
+    let two = refused(json!({"prompt": "Logo and photo", "apps": ["vectorcraft", "photocraft"], "mode": "per_app"}));
+    assert!(two.contains("This session has an agent per app: name one app for this message"), "{two}");
+    assert!(c.call::<_, Vec<SessionSummary>>("sessions.list", &json!(null)).unwrap().is_empty());
+
+    // VectorCraft, then PhotoCraft (its own conversation), then VectorCraft again (its lane goes on).
+    let v1 = send(&c, json!({"prompt": "Draw a logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "per_app"}));
+    assert_eq!(v1.session.mode, SessionMode::PerApp);
+    let id = v1.session.id.clone();
+    done(&c, &v1.task.id);
+    let p1 = send(&c, json!({"id": id, "prompt": "Retouch the photo", "apps": ["photocraft"], "agent": "claude"}));
+    let photo = done(&c, &p1.task.id);
+    assert_eq!(photo.summary.apps, [CraftApp::PhotoCraft]);
+    let v2 = send(&c, json!({"id": id, "prompt": "Make the logo red", "apps": ["vectorcraft"], "agent": "claude"}));
+    done(&c, &v2.task.id);
+    // In the session too: one app per message, none is not one.
+    assert!(refused(json!({"id": id, "prompt": "Both", "apps": ["vectorcraft", "photocraft"]})).contains("name one app"));
+    assert!(refused(json!({"id": id, "prompt": "Any", "apps": []})).contains("name one app"));
+
+    let runs = runs(&s);
+    let run =
+        |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
+    assert_eq!(after(&run("Draw a logo")["argv"], "--resume"), None);
+    assert_eq!(after(&run("Retouch the photo")["argv"], "--resume"), None, "PhotoCraft's own conversation");
+    assert_eq!(after(&run("Make the logo red")["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION), "VectorCraft's lane goes on");
+    // The PhotoCraft agent is told its role and what the VectorCraft agent did.
+    let system = std::fs::read_to_string(after(&run("Retouch the photo")["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("You are the PhotoCraft agent of this session.") && system.contains("Work only in PhotoCraft."), "{system}");
+    assert!(system.contains(&format!("<!-- craftcrew task {} -->", v1.task.id)) && system.contains("**Asked:** Draw a logo"), "{system}");
+
+    // The PhotoCraft agent's hub has PhotoCraft's tools only.
+    let hub: Value = c.call("hub.list", &json!({"task_id": p1.task.id})).unwrap();
+    let tools = hub["tools"].as_array().unwrap();
+    assert!(!tools.is_empty());
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(!name.contains("vectorcraft"), "{name}");
+        if let Some(apps) = tool["inputSchema"]["properties"]["app"]["enum"].as_array() {
+            assert_eq!(apps, &[json!("photocraft")], "{name}");
+        }
+    }
+
+    // The lanes, in the summary and from the terminal.
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": id})).unwrap();
+    let lanes: Vec<(CraftApp, AgentKind, u32, &str)> =
+        info.summary.agents.iter().map(|a| (a.app, a.agent, a.messages, a.last_task.as_str())).collect();
+    assert_eq!(
+        lanes,
+        [(CraftApp::VectorCraft, AgentKind::Claude, 2, v2.task.id.as_str()), (CraftApp::PhotoCraft, AgentKind::Claude, 1, p1.task.id.as_str())]
+    );
+    assert!(info.summary.agents.iter().all(|a| a.state == Some(TaskState::Done)));
+    let table = s.ok(&["session", "agents", &id]);
+    assert!(table.contains("APP") && table.contains("VectorCraft") && table.contains("PhotoCraft"), "{table}");
+    let listed: Vec<Value> = serde_json::from_str(&s.ok(&["session", "agents", &id, "--json"])).unwrap();
+    assert_eq!(listed.len(), 2);
+
+    // Back to one agent for every app: the next message resumes the last one to the same agent.
+    assert!(s.ok(&["session", "mode", &id, "single"]).contains("one agent for every app"));
+    let single = send(&c, json!({"id": id, "prompt": "Now both apps together", "agent": "claude"}));
+    assert_eq!((single.session.mode, single.session.agents.len()), (SessionMode::Single, 0));
+    done(&c, &single.task.id);
+    assert_eq!(after(&runs_of(&s, "Now both apps together")["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    let back: SessionSummary = c.call("sessions.set_mode", &json!({"id": id, "mode": "per_app"})).unwrap();
+    assert_eq!(back.mode, SessionMode::PerApp);
+
+    // From the terminal: a new session with an agent per app.
+    let out = s.ok(&["session", "send", "--per-app", "--app", "photocraft", "Crop it square", "--agent", "claude"]);
+    assert!(out.contains("Crop it square") || out.contains("session "), "{out}");
+    let list: Vec<SessionSummary> = c.call("sessions.list", &json!(null)).unwrap();
+    let made = list.iter().find(|x| x.title == "Crop it square").unwrap();
+    assert_eq!((made.mode, made.agents.len()), (SessionMode::PerApp, 1));
+    assert!(s.craftcrew(&["session", "send", "--per-app", "Two apps", "--apps", "vectorcraft,photocraft"]).status.code() != Some(0));
+}
+
+/// The run whose prompt ends with `stdin`.
+fn runs_of(s: &Sandbox, stdin: &str) -> Value {
+    runs(s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}"))
+}

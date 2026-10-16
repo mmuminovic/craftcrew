@@ -4,7 +4,7 @@ id: bda2018e-093a-44e6-bd8a-2b5bb6589e41
 slug: agenti-po-aplikaciji-i-koordinator
 title: Agenti po aplikaciji i koordinator
 order: 21
-status: pending
+status: in_progress
 plan: 08-crew-sesije
 ---
 
