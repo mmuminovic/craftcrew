@@ -1,11 +1,11 @@
 //! The Tasks screen: the list of tasks, and the open one. Its header (apps, agent, the mode
 //! badge — dangerous always red —, state, duration), the approvals waiting (Approve / Deny /
 //! Always for this task), the stream grouped by app (collapsible), the screenshots (larger on a
-//! click), the files of its folder (shown in Finder), the final text as markdown, and "Continue" /
-//! "Cancel".
+//! click), the files of its folder (shown in Finder), the final text as markdown, what it took
+//! (time, tokens, turns) once it ended, and "Continue" / "Cancel".
 
-use craftcrew_proto::ipc::{ApprovalInfo, TaskSummary};
-use craftcrew_proto::{AgentKind, ApprovalDecision, PermissionMode, TaskState};
+use craftcrew_proto::ipc::{ApprovalInfo, TaskInfo, TaskSummary, TaskUsage};
+use craftcrew_proto::{AgentKind, ApprovalDecision, PermissionMode, TaskKind, TaskState};
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 
@@ -30,6 +30,43 @@ pub fn duration(t: &TaskSummary) -> Option<String> {
     let start = t.started_at?;
     let end = t.finished_at.unwrap_or_else(now_ms);
     Some(duration_text(end - start))
+}
+
+/// What a task that ended took: "Took 1 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14
+/// turns" — as the agent CLI reported it; `None` while it runs.
+pub fn spent_text(task: &TaskInfo) -> Option<String> {
+    let s = &task.summary;
+    if !s.state.is_terminal() || s.state == TaskState::Limited {
+        return None;
+    }
+    let grouped = crate::history_view::grouped;
+    let mut parts = Vec::new();
+    if let Some(time) = duration(s) {
+        parts.push(format!("Took {time}"));
+    }
+    if s.kind == TaskKind::Agent {
+        let usage: Option<TaskUsage> = task.usage.clone().and_then(|u| serde_json::from_value(u).ok());
+        parts.push(match usage.as_ref().map(|u| (u.input_tokens, u.output_tokens)) {
+            Some((Some(i), Some(o))) => format!("{} tokens ({} in, {} out)", grouped(i.saturating_add(o)), grouped(i), grouped(o)),
+            Some((Some(i), None)) => format!("{} tokens in", grouped(i)),
+            Some((None, Some(o))) => format!("{} tokens out", grouped(o)),
+            _ => "tokens not reported".into(),
+        });
+        match usage.and_then(|u| u.turns) {
+            Some(1) => parts.push("1 turn".into()),
+            Some(n) => parts.push(format!("{n} turns")),
+            None => {}
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// [`spent_text`] as a quiet line, with what the numbers mean on hover.
+pub(crate) fn spent(ui: &mut egui::Ui, task: &TaskInfo) {
+    let Some(text) = spent_text(task) else { return };
+    let hint = "What the agent CLI reported for this task. \"In\" includes the context read again from the cache (Claude). \
+The tokens count against your subscription's limits; nothing is billed per token.";
+    ui.label(RichText::new(text).size(11.5).color(TOKENS.muted)).on_hover_text(hint);
 }
 
 pub(crate) fn state_color(state: TaskState) -> Color32 {
@@ -241,6 +278,7 @@ fn detail_view(
         {
             ui.label(RichText::new(format!("Error: {error}")).color(t.danger));
         }
+        spent(ui, &d.info);
         continue_row(ui, d, actions);
     });
 }
@@ -456,5 +494,39 @@ pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbn
         });
     if response.inner || response.should_close() {
         state.zoom = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn info(state: &str, kind: &str, usage: serde_json::Value) -> TaskInfo {
+        serde_json::from_value(json!({
+            "id": "t1", "kind": kind, "state": state, "apps": ["vectorcraft"], "agent": "claude", "permission": "standard",
+            "title": "x", "created_at": 0, "started_at": 1_000, "finished_at": 66_000,
+            "batch_id": null, "prompt": "x", "permission_source": null, "session_id": null, "workdir": "/w",
+            "final_text": null, "error": null, "usage": usage, "model": null, "max_turns": null
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn what_a_task_took() {
+        let usage = json!({"input_tokens": 48_210, "output_tokens": 3_904, "turns": 14});
+        assert_eq!(
+            spent_text(&info("done", "agent", usage.clone())).as_deref(),
+            Some("Took 1 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14 turns")
+        );
+        assert_eq!(spent_text(&info("failed", "agent", json!(null))).as_deref(), Some("Took 1 min 05 s · tokens not reported"));
+        assert_eq!(
+            spent_text(&info("done", "agent", json!({"output_tokens": 10, "turns": 1}))).as_deref(),
+            Some("Took 1 min 05 s · 10 tokens out · 1 turn")
+        );
+        // A transfer has no agent, so no tokens; a task still running or waiting for its limit shows nothing yet.
+        assert_eq!(spent_text(&info("done", "transfer", json!(null))).as_deref(), Some("Took 1 min 05 s"));
+        assert_eq!(spent_text(&info("running", "agent", usage.clone())), None);
+        assert_eq!(spent_text(&info("limited", "agent", usage)), None);
     }
 }

@@ -232,6 +232,10 @@ it goes on from there.
 - **Approvals at the bottom.** When the agent wants to do something risky, the approval card
   (**Approve**, **Deny**, **Always for this task**) appears at the bottom of the chat, just above
   the prompt bar, so you see it however long the conversation is.
+- **What it took.** Under every message that ended: how long it took, the tokens the agent CLI
+  reported (input, which includes Claude's cached context, and output) and the number of turns.
+  The same line is under a finished task on the Tasks screen. The tokens count against your
+  subscription's limits; nothing is billed per token.
 - **Retry.** A message that failed (or was cancelled) has **↻ Retry** under it: it sends the same
   message again, with the same apps, agent, permission and material, as the next message of the
   session. What you are typing in the bar stays.

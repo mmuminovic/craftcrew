@@ -51,9 +51,10 @@ fn summary(id: &str, title: &str, count: u32, state: &str) -> Value {
 fn message(id: &str, prompt: &str, state: &str, answer: Option<&str>) -> Value {
     json!({
         "task": {"id": id, "kind": "agent", "state": state, "apps": ["vectorcraft", "photocraft"], "agent": "claude", "permission": "standard",
-            "title": prompt, "created_at": 0, "started_at": 0, "finished_at": null, "session": "s1",
+            "title": prompt, "created_at": 0, "started_at": 0, "finished_at": if state == "done" { json!(125_000) } else { json!(null) }, "session": "s1",
             "batch_id": null, "prompt": prompt, "permission_source": null, "session_id": "abc", "workdir": "/tmp/none/sessions/s1",
-            "final_text": answer, "error": null, "usage": null, "model": null, "max_turns": null},
+            "final_text": answer, "error": null, "model": null, "max_turns": null,
+            "usage": if state == "done" { json!({"input_tokens": 48_210, "output_tokens": 3_904, "turns": 14}) } else { json!(null) }},
         "events": [
             {"type": "tool_call", "name": "app_inspect", "input": {"app": "vectorcraft"}},
             {"type": "text", "text": "Drawing the fox."}
@@ -154,6 +155,8 @@ fn a_session_is_a_conversation() {
     h.get_by_label("used VectorCraft");
     h.get_by_label("Folder: /tmp/none/sessions/s1");
     assert!(h.query_by_label_contains("logo.svg").is_some(), "the answer, as markdown");
+    // Under a message that ended: how long it took and what it used.
+    h.get_by_label("Took 2 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14 turns");
 
     // The next message goes to this session.
     h.state_mut().state.prompt.text = "Make it red".into();

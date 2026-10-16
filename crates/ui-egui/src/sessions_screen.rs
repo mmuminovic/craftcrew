@@ -622,6 +622,7 @@ fn message(
                 }
             });
         }
+        crate::tasks_screen::spent(ui, &m.task);
     });
 }
 
