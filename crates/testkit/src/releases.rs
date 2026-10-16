@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use craftcrew_proto::CraftApp;
 use serde_json::{Value, json};
@@ -123,12 +124,15 @@ fn cached_dmg(app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
     }
     let stage = tempfile::tempdir().map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
     crate::make_fake_app_bundle(stage.path(), app, version)?;
-    // Built aside, then renamed: other test processes may be building the same one.
-    let part = cache.join(format!("{}.{}.part.dmg", dmg.display(), std::process::id()));
+    // Built aside, then renamed: other test processes, and other tests in this one, may be
+    // building the same one; two `hdiutil create`s into one path make one of them fail.
+    static PARTS: AtomicU64 = AtomicU64::new(0);
+    let part = cache.join(format!("{}.{}-{}.part.dmg", dmg.display(), std::process::id(), PARTS.fetch_add(1, Ordering::Relaxed)));
+    // Not `-quiet`: that also hides why it failed.
     tool(
         "hdiutil create",
         Command::new("/usr/bin/hdiutil")
-            .args(["create", "-quiet", "-format", "UDRO", "-ov", "-volname", app.display_name(), "-srcfolder"])
+            .args(["create", "-format", "UDRO", "-ov", "-volname", app.display_name(), "-srcfolder"])
             .arg(stage.path())
             .arg(&part),
     )?;

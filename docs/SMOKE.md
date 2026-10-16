@@ -557,3 +557,19 @@ What to record here after a run:
 - that the user's profiles and `~/Pictures/LightCraft Library` were not changed.
 
 Uses the subscription: three agent steps.
+
+## 2026-10-16 18:13 UTC — `cargo xtask smoke`: the whole chain with the real apps and subscriptions
+
+Temporary folder: `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-smoke-36244` (`CRAFTCREW_HOME`, `CRAFTCREW_WORKSPACE`, isolated app profiles).
+
+| step | result | duration | details |
+|---|---|---|---|
+| craftcrew doctor: subscriptions and apps | OK | 1 s | claude 2.1.300 (claude.ai), codex 0.162.1 (ChatGPT), vectorcraft 0.10.0, photocraft 0.8.2 |
+| VectorCraft and PhotoCraft with the channel (isolated profile) | OK | 1 s | VectorCraft started with the channel on port 7979 (pid 36407); PhotoCraft started with the channel on port 7878 (pid 36448) |
+| read-only, both apps, Claude | OK | 11 s | 274x6n: No document is open in VectorCraft 0.10.0: it is running with an empty workspace (no documents, no active document, no dialogs, Selection tool active).  I only ran `apps_list` and `app_inspect`, both read-only. VectorCraft was already running, so neither call started it, and nothing was changed, saved or written. \| gmjau4: PhotoCraft 0.8.2 is running, but nothing is open in it: it has no documents and no active document, with only the default panels showing and the Brush tool selected. I only called `apps_list` and `app_inspect` and changed nothing. |
+| read-only, both apps, Codex | OK | 21 s | w418vt: VectorCraft is open with no document active. \| 7zjfof: PhotoCraft is open, but no document or image is open in it. |
+| standard: new VectorCraft document, rectangle, PNG (Claude) | OK | 35 s | exported: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-smoke-36244/w/tasks/vcqp5k/rectangle.png; screenshots: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-smoke-36244/w/tasks/vcqp5k/screenshots/01-vectorcraft.png |
+| dangerously skip permissions: the same (Codex) | OK | 45 s | exported: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-smoke-36244/w/tasks/lglbfd/rectangle.png; screenshots: /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-smoke-36244/w/tasks/lglbfd/screenshots/01-vectorcraft.png, /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-smoke-36244/w/tasks/lglbfd/screenshots/02-vectorcraft.png; audit: dangerous_run for lglbfd |
+| the user's app profiles untouched | OK | 0 s | 13 files in the profiles, none changed |
+
+Tasks: `274x6n`, `gmjau4`, `w418vt`, `7zjfof`, `vcqp5k`, `lglbfd`.
