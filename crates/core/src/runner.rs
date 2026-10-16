@@ -23,6 +23,10 @@ use crate::repo::{NewTask, Task, insert_task, set_task_options};
 
 /// The agent's instructions, filled in by [`instructions`].
 pub const AGENT_PROMPT: &str = include_str!("prompts/agent.md");
+/// The coordinator of a session with an agent per app (`craftcrew_daemon::crew`): it plans a
+/// message for several apps and writes its answer; `{apps}`, `{app_ids}`, `{folder}` and
+/// `{max_steps}` are filled in.
+pub const COORDINATOR_PROMPT: &str = include_str!("prompts/coordinator.md");
 
 /// The prompt that resumes a task stopped by the usage limit (or the daemon going down).
 pub const RESUME_PROMPT: &str = "Continue the task where you left off. At the end write a short summary.";
@@ -469,6 +473,9 @@ mod tests {
             folders: Vec::new(),
             crew_session: None,
             fresh_reason: None,
+            crew_role: None,
+            crew_step: None,
+            crew_json: None,
         }
     }
 

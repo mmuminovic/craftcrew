@@ -4,10 +4,10 @@ id: f736558b-d4ba-46d1-951f-c2ad37924ef7
 slug: koordinator-za-poruke-koje-traze-vise-aplikacija
 title: Koordinator za poruke koje traže više aplikacija
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 94254d9c358347e6dc43c675bb1a77601c6ed1f5
+git_base: 94254d9c358347e6dc43c675bb1a77601c6ed1f5
 acceptance:
   - >-
     U `per_app` sesiji poruka sa ≥ 2 aplikacije (ili bez imenovane) pokreće

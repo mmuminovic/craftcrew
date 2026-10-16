@@ -138,8 +138,17 @@ closing without saving, overwriting files outside ~/CraftCrew, deleting files, p
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions.";
 
-/// The tool definitions for `apps` (descriptions in English, for the model).
+/// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
+/// (a session's coordinator, which only plans) gets none that work in an app.
 pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
+    let all = all_tool_definitions(apps);
+    if !apps.is_empty() {
+        return all;
+    }
+    all.into_iter().filter(|t| matches!(t["name"].as_str(), Some("apps_list" | "workspace_info"))).collect()
+}
+
+fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
     let names: Vec<&str> = apps.iter().map(|a| a.as_str()).collect();
     let app = json!({"type": "string", "enum": names, "description": "One of this task's apps."});
     let object =
@@ -751,6 +760,12 @@ mod tests {
         assert_eq!(tools[8]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert!(tools[1]["description"].as_str().unwrap().contains("Call it before working"));
+    }
+
+    #[test]
+    fn no_apps_no_app_tools() {
+        let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        assert_eq!(names, ["apps_list", "workspace_info"]);
     }
 
     #[test]

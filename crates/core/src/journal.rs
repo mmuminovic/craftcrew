@@ -73,8 +73,15 @@ pub fn entry(n: usize, task: &Task, when: &str, files: &[String]) -> String {
         named.push(format!("… and {} more", files.len() - FILES_MAX));
     }
     let files = if named.is_empty() { "none".to_owned() } else { named.join(", ") };
+    // A message done by a crew: its plan, each step, its answer.
+    let heading = match (task.crew_role.as_deref(), task.crew_step.as_deref()) {
+        (Some("step"), Some(step)) => format!("Step {step} of message {n} · {when} · {agent} · {apps}"),
+        (Some("coordinator"), _) => format!("Message {n} · {when} · {agent} · the plan"),
+        (Some("merge"), _) => format!("Message {n} · {when} · {agent} · the answer"),
+        _ => format!("Message {n} · {when} · {agent} · {apps}"),
+    };
     format!(
-        "{MARKER_START}{id}{MARKER_END}\n## Message {n} · {when} · {agent} · {apps} · {state}\n\n**Asked:** {asked}\n\n**Result:** {result}\n\n{FILES_LINE} {files}\n",
+        "{MARKER_START}{id}{MARKER_END}\n## {heading} · {state}\n\n**Asked:** {asked}\n\n**Result:** {result}\n\n{FILES_LINE} {files}\n",
         id = task.id,
         state = task.state,
     )
@@ -159,6 +166,11 @@ pub fn tail(text: &str, skip: &BTreeSet<String>, max_chars: usize) -> Option<Str
 /// The files under `folder` changed at or after `since_ms` (unix ms), relative to it and sorted:
 /// not in folders starting with a dot (`.claude`, …), not the journal, not `screenshots/`.
 pub fn changed_files(folder: &Path, since_ms: i64) -> Vec<String> {
+    changed_files_between(folder, since_ms, i64::MAX)
+}
+
+/// [`changed_files`] changed at or before `until_ms` too (what one task of several made).
+pub fn changed_files_between(folder: &Path, since_ms: i64, until_ms: i64) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = 0;
     let mut stack = vec![(folder.to_path_buf(), String::new(), 0)];
@@ -186,7 +198,7 @@ pub fn changed_files(folder: &Path, since_ms: i64) -> Vec<String> {
             }
             let changed = item.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
             let changed_ms = changed.map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-            if changed_ms >= since_ms {
+            if (since_ms..=until_ms).contains(&changed_ms) {
                 out.push(relative);
             }
         }
@@ -239,6 +251,9 @@ mod tests {
             folders: Vec::new(),
             crew_session: Some("s1".into()),
             fresh_reason: None,
+            crew_role: None,
+            crew_step: None,
+            crew_json: None,
         }
     }
 
@@ -265,6 +280,12 @@ mod tests {
         assert!(e.contains("· failed\n") && e.contains("**Result:** did not finish: the agent stopped"), "{e}");
         assert!(e.contains(&format!("**Asked:** {}…\n", "x".repeat(300))), "{e}");
         assert!(e.contains("`f29.png`, … and 2 more\n") && !e.contains("f30"), "{e}");
+        let mut step = task("s4", TaskState::Done);
+        step.crew_role = Some("step".into());
+        step.crew_step = Some("logo".into());
+        assert!(entry(3, &step, "now", &[]).contains("\n## Step logo of message 3 · now · Claude · EffectCraft · done\n"));
+        step.crew_role = Some("merge".into());
+        assert!(entry(3, &step, "now", &[]).contains("\n## Message 3 · now · Claude · the answer · done\n"));
         let cancelled = entry(2, &task("c3", TaskState::Cancelled), "now", &[]);
         assert!(cancelled.contains("· cancelled\n") && cancelled.contains("**Files:** none"), "{cancelled}");
     }

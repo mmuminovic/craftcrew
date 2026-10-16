@@ -29,6 +29,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (8, include_str!("migrations/008_session_skills.sql")),
     (9, include_str!("migrations/009_fresh_start.sql")),
     (10, include_str!("migrations/010_session_mode.sql")),
+    (11, include_str!("migrations/011_crew_roles.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -224,7 +225,11 @@ mod tests {
         for column in &expected {
             assert!(columns.iter().any(|c| c == column), "{column} missing: {columns:?}");
         }
-        assert_eq!(columns.last().map(String::as_str), Some("fresh_reason"), "{columns:?}");
+        assert_eq!(
+            columns.get(columns.len().saturating_sub(4)..),
+            Some(&["fresh_reason", "crew_role", "crew_step", "crew_json"].map(String::from)[..]),
+            "{columns:?}"
+        );
     }
 
     #[test]

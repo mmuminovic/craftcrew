@@ -1,0 +1,622 @@
+//! A crew: a message of a session with an agent per app that names several apps (or none) is done
+//! by the apps' agents together. Its tasks share `batch_id`, the coordinator's task id:
+//!
+//! 1. the coordinator (`crew_role = coordinator`, the message's agent, permission `read`, no apps:
+//!    the hub gives it no app's tools) answers with a plan: one ```json block of steps, each in
+//!    one app, with the steps it needs ([`parse_plan`]);
+//! 2. a plan that is not valid is sent back once ("The plan was not valid: …"), a second one fails
+//!    the message ([`check_plan`], before the coordinator's end is stored);
+//! 3. each step is a task of its app's lane (`crew_role = step`, `crew_step` = its id, `apps =
+//!    [app]`, resuming that lane's conversation as any message for that app would). A step starts
+//!    when the steps it needs are done (with their results and files in its prompt); steps that do
+//!    not need each other run at once, as the scheduler's limits allow, but two of one app one after
+//!    the other, so each goes on with the lane's latest conversation. A step whose needed step did
+//!    not finish is skipped (`cancelled`, "skipped: step <id> failed");
+//! 4. when every step has ended, the answer (`crew_role = merge`) goes on with the coordinator's
+//!    conversation with every step's result; its final text is the message's answer.
+//!
+//! [`advance`] takes the message one move further each time one of its tasks ends; the session
+//! stays busy until the answer has ended ([`open_message`]). Cancelling the coordinator cancels the
+//! whole message ([`cancel_message`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::PoisonError;
+
+use craftcrew_core::config::load_config;
+use craftcrew_core::permissions::resolve_permission;
+use craftcrew_core::repo::{
+    NewTask, Session, Task, TaskFilter, TaskOutcome, finish_task, get_session, get_task, insert_task, list_tasks, session_tasks, set_task_crew,
+    set_task_crew_session,
+};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, PermissionSource, RunMode, TaskKind, TaskState};
+use serde::{Deserialize, Serialize};
+
+use crate::Daemon;
+use crate::sessions::{CrewPart, Lane, NewMessage, busy, insert_message, message_number};
+
+/// `tasks.crew_role` of the coordinator's plan (and its one retry).
+pub const COORDINATOR: &str = "coordinator";
+/// `tasks.crew_role` of a step of the plan.
+pub const STEP: &str = "step";
+/// `tasks.crew_role` of the answer.
+pub const MERGE: &str = "merge";
+/// The most steps a plan may have.
+pub const MAX_STEPS: usize = 8;
+/// The characters of a step's result given to the steps that need it, and to the answer.
+const RESULT_MAX: usize = 1500;
+/// The characters of a step's prompt in the plan every step is shown.
+const PLAN_PROMPT_MAX: usize = 200;
+/// The files of the session folder the coordinator is shown, at most.
+const FOLDER_FILES_MAX: usize = 60;
+
+/// What the steps need of the message (`tasks.crew_json` of the coordinator).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Brief {
+    /// The apps the plan may use: the message's, or every installed one.
+    pub apps: Vec<CraftApp>,
+    /// The message's own permission mode; `None`: each app's default.
+    #[serde(default)]
+    pub permission: Option<PermissionMode>,
+    /// The message's own model; `None`: each lane's.
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// One step of a plan, checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub id: String,
+    pub app: CraftApp,
+    pub prompt: String,
+    pub needs: Vec<String>,
+}
+
+/// A plan, as the coordinator writes it.
+#[derive(Debug, Deserialize)]
+struct RawPlan {
+    #[serde(default)]
+    steps: Vec<RawStep>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStep {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    app: String,
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    needs: Vec<String>,
+}
+
+/// The plan in the coordinator's answer: its last ```json block (or the whole answer, when it is
+/// only JSON), checked: 1 to [`MAX_STEPS`] steps, unique ids, apps from `allowed`, a prompt each,
+/// `needs` naming other steps, no cycle. The error says what is wrong, for the coordinator.
+pub fn parse_plan(text: &str, allowed: &[CraftApp]) -> Result<Vec<Step>, String> {
+    let json = last_json_block(text).unwrap_or_else(|| text.trim());
+    let raw: RawPlan = serde_json::from_str(json).map_err(|e| format!("there is no ```json block with a plan, or it is not valid JSON ({e})"))?;
+    if raw.steps.is_empty() || raw.steps.len() > MAX_STEPS {
+        return Err(format!("a plan has 1 to {MAX_STEPS} steps, this one has {}", raw.steps.len()));
+    }
+    let mut steps = Vec::new();
+    let mut ids = BTreeSet::new();
+    for s in raw.steps {
+        let id = s.id.trim().to_owned();
+        if id.is_empty() {
+            return Err("every step needs an `id`".into());
+        }
+        if !ids.insert(id.clone()) {
+            return Err(format!("the id `{id}` is used by more than one step"));
+        }
+        let app: CraftApp = s.app.trim().parse().map_err(|_| format!("step `{id}`: `{}` is not one of the apps: {}", s.app, ids_of(allowed)))?;
+        if !allowed.contains(&app) {
+            return Err(format!("step `{id}`: {} is not one of the apps of this message: {}", app.display_name(), ids_of(allowed)));
+        }
+        let prompt = s.prompt.trim().to_owned();
+        if prompt.is_empty() {
+            return Err(format!("step `{id}` has no `prompt`"));
+        }
+        steps.push(Step { id, app, prompt, needs: s.needs.iter().map(|n| n.trim().to_owned()).collect() });
+    }
+    for s in &steps {
+        if let Some(missing) = s.needs.iter().find(|n| !ids.contains(n.as_str()) || **n == s.id) {
+            return Err(format!("step `{}` needs `{missing}`, which is not another step of the plan", s.id));
+        }
+    }
+    order(&steps)?;
+    Ok(steps)
+}
+
+fn ids_of(apps: &[CraftApp]) -> String {
+    apps.iter().map(|a| a.as_str()).collect::<Vec<_>>().join(", ")
+}
+
+/// The text of the last ```json block of `text`.
+fn last_json_block(text: &str) -> Option<&str> {
+    let start = text.rfind("```json")? + "```json".len();
+    let rest = text.get(start..)?;
+    let end = rest.find("```").unwrap_or(rest.len());
+    rest.get(..end).map(str::trim)
+}
+
+/// The steps in an order where each comes after the ones it needs; an error names a cycle.
+fn order(steps: &[Step]) -> Result<Vec<&Step>, String> {
+    let mut done: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    while out.len() < steps.len() {
+        let next: Vec<&Step> = steps.iter().filter(|s| !done.contains(s.id.as_str()) && s.needs.iter().all(|n| done.contains(n.as_str()))).collect();
+        if next.is_empty() {
+            let stuck: Vec<&str> = steps.iter().filter(|s| !done.contains(s.id.as_str())).map(|s| s.id.as_str()).collect();
+            return Err(format!("the steps {} need each other in a circle", stuck.join(", ")));
+        }
+        for s in next {
+            done.insert(&s.id);
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
+/// The tasks of the message `batch`, oldest first.
+fn batch(d: &Daemon, batch: &str) -> Vec<Task> {
+    let filter = TaskFilter { batch_id: Some(batch.to_owned()), ..TaskFilter::default() };
+    let mut tasks = d.db.with(|c| list_tasks(c, &filter)).unwrap_or_default();
+    tasks.sort_by_key(|t| t.created_at);
+    tasks
+}
+
+fn role(t: &Task) -> Option<&str> {
+    t.crew_role.as_deref()
+}
+
+/// A message done by a crew among a session's `tasks` that has not answered yet (its
+/// coordinator), so the next message waits: the plan is done but its steps or its answer are
+/// still to come.
+pub fn open_message(tasks: &[Task]) -> Option<&Task> {
+    let mut batches: BTreeMap<&str, Vec<&Task>> = BTreeMap::new();
+    for t in tasks.iter().filter(|t| role(t).is_some()) {
+        batches.entry(t.batch_id.as_deref().unwrap_or(&t.id)).or_default().push(t);
+    }
+    batches.into_values().find(|b| is_open(b)).and_then(|b| b.first().copied())
+}
+
+/// The message's tasks (oldest first) have not all ended, or its plan was made but not answered.
+fn is_open(tasks: &[&Task]) -> bool {
+    if tasks.iter().any(|t| busy(t.state)) {
+        return true;
+    }
+    let Some(plan) = tasks.iter().rev().find(|t| role(t) == Some(COORDINATOR)) else { return false };
+    plan.state == TaskState::Done && !tasks.iter().any(|t| role(t) == Some(MERGE) && t.state.is_terminal())
+}
+
+/// A coordinator ended with `final_text`: its second plan that is not valid fails the message
+/// (the first gets another chance, [`advance`]). Called before the end is stored.
+pub(crate) fn check_plan(d: &Daemon, task: &Task, state: &mut TaskState, final_text: Option<&str>, error: &mut Option<String>) {
+    if role(task) != Some(COORDINATOR) || *state != TaskState::Done {
+        return;
+    }
+    let Some(batch_id) = task.batch_id.as_deref() else { return };
+    let tries = batch(d, batch_id).iter().filter(|t| role(t) == Some(COORDINATOR)).count();
+    let Some(brief) = brief(d, batch_id) else { return };
+    if tries < 2 {
+        return;
+    }
+    // Its answer stays as what it said.
+    if let Err(why) = parse_plan(final_text.unwrap_or_default(), &brief.apps) {
+        log::warn!("task {}: the coordinator's plan is still not valid: {why}", task.id);
+        *state = TaskState::Failed;
+        *error = Some(format!("The coordinator's plan was not valid twice, so nothing was done: {why}."));
+    }
+}
+
+/// What the coordinator `batch` was told the message needs.
+fn brief(d: &Daemon, batch: &str) -> Option<Brief> {
+    let coordinator = d.db.with(|c| get_task(c, batch)).ok()??;
+    serde_json::from_str(coordinator.crew_json.as_deref()?).ok()
+}
+
+/// One of the message's tasks ended: take the message one move further — another try at the plan,
+/// the steps whose needs are done, the skipped ones, the answer.
+pub(crate) fn advance(d: &Daemon, task_id: &str) {
+    let Ok(Some(task)) = d.db.with(|c| get_task(c, task_id)) else { return };
+    let (Some(_), Some(batch_id)) = (role(&task), task.batch_id.clone()) else { return };
+    let _guard = d.crew_lock.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Err(e) = advance_batch(d, &batch_id) {
+        // The message cannot go on: it fails, so the session is free again.
+        log::warn!("message {batch_id}: {e}");
+        let tasks = batch(d, &batch_id);
+        if let Some(plan) = tasks.iter().rev().find(|t| role(t) == Some(COORDINATOR) && t.state == TaskState::Done) {
+            let outcome = TaskOutcome {
+                state: TaskState::Failed,
+                final_text: plan.final_text.clone(),
+                error: Some(format!("The crew could not go on: {e}")),
+                usage: plan.usage.clone(),
+            };
+            if d.db.with(|c| finish_task(c, &plan.id, &outcome)).is_ok() {
+                crate::runner::push_task(d, &plan.id);
+            }
+        }
+    }
+}
+
+fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
+    let tasks = batch(d, batch_id);
+    let coordinators: Vec<&Task> = tasks.iter().filter(|t| role(t) == Some(COORDINATOR)).collect();
+    let Some(plan_task) = coordinators.last() else { return Ok(()) };
+    // Planning, failed or cancelled (a cancelled message has its coordinators cancelled): nothing to do.
+    if plan_task.state != TaskState::Done || tasks.iter().any(|t| role(t) == Some(MERGE)) {
+        return Ok(());
+    }
+    let brief = brief(d, batch_id).ok_or("the coordinator has no brief")?;
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    let first = coordinators.first().copied().unwrap_or(plan_task);
+    let s = session_of(d, first)?;
+    let steps = match parse_plan(plan_task.final_text.as_deref().unwrap_or_default(), &brief.apps) {
+        Ok(steps) => steps,
+        Err(why) if coordinators.len() < 2 => {
+            log::info!("message {batch_id}: the plan is not valid ({why}); asking the coordinator once more");
+            let prompt = format!("The plan was not valid: {why}. Answer with the corrected JSON only.");
+            let earlier = session_tasks_of(d, &s)?;
+            new_part(
+                d,
+                &config,
+                &s,
+                &earlier,
+                plan_task,
+                COORDINATOR,
+                None,
+                plan_task.apps.clone(),
+                prompt,
+                Lane::Exact(plan_task.session_id.clone()),
+            )?;
+            return Ok(());
+        }
+        // A second plan that is not valid failed its coordinator already (`check_plan`).
+        Err(_) => return Ok(()),
+    };
+    let n = message_number(&session_tasks_of(d, &s)?, first);
+    // Over and over: a skipped step may skip the ones that need it.
+    loop {
+        let tasks = batch(d, batch_id);
+        let of = |id: &str| step_task(&tasks, id);
+        let mut changed = false;
+        for step in &steps {
+            if of(&step.id).is_some() {
+                continue;
+            }
+            let needed: Vec<Option<&Task>> = step.needs.iter().map(|n| of(n)).collect();
+            // A limited step goes on by itself: only one that ended otherwise than done fails it.
+            if let Some(failed) = step.needs.iter().zip(&needed).find(|(_, t)| t.is_some_and(|t| !busy(t.state) && t.state != TaskState::Done)) {
+                skip(d, &s, plan_task, step, failed.0)?;
+                changed = true;
+                continue;
+            }
+            if !needed.iter().all(|t| t.is_some_and(|t| t.state == TaskState::Done)) {
+                continue;
+            }
+            // One of its app at a time: the next goes on with the lane's latest conversation.
+            if tasks.iter().any(|t| role(t) == Some(STEP) && t.apps == [step.app] && busy(t.state)) {
+                continue;
+            }
+            let prompt = step_prompt(&s, &steps, step, n, &tasks);
+            let (permission, source) = resolve_permission(brief.permission, None, &[step.app], &config);
+            let earlier = session_tasks_of(d, &s)?;
+            insert_message(
+                d,
+                &config,
+                NewMessage {
+                    s: &s,
+                    earlier: &earlier,
+                    agent: plan_task.agent.unwrap_or(AgentKind::Claude),
+                    apps: vec![step.app],
+                    prompt,
+                    lane: Lane::App(step.app),
+                    fresh: false,
+                    permission,
+                    source: source.as_str().to_owned(),
+                    model: brief.model.clone(),
+                    max_turns: first.max_turns,
+                    folders: first.folders.clone(),
+                    crew: Some(CrewPart { role: STEP, batch: Some(batch_id), step: Some(&step.id), json: None }),
+                    parent: Some(batch_id.to_owned()),
+                },
+            )?;
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+    // Every step ended: the answer, in the coordinator's conversation.
+    let tasks = batch(d, batch_id);
+    let ended = steps.iter().all(|step| {
+        tasks.iter().any(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(step.id.as_str()) && t.state.is_terminal() && !busy(t.state))
+    });
+    if ended {
+        let prompt = merge_prompt(&s, &steps, first, &tasks);
+        let earlier = session_tasks_of(d, &s)?;
+        new_part(d, &config, &s, &earlier, plan_task, MERGE, None, Vec::new(), prompt, Lane::Exact(plan_task.session_id.clone()))?;
+    }
+    Ok(())
+}
+
+fn session_of(d: &Daemon, task: &Task) -> Result<Session, String> {
+    let id = task.crew_session.as_deref().ok_or("the message is in no session")?;
+    d.db.with(|c| get_session(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no session \"{id}\""))
+}
+
+fn session_tasks_of(d: &Daemon, s: &Session) -> Result<Vec<Task>, String> {
+    d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())
+}
+
+/// A coordinator's retry or the answer: in the coordinator's conversation, with its model.
+#[allow(clippy::too_many_arguments)]
+fn new_part(
+    d: &Daemon,
+    config: &craftcrew_core::config::Config,
+    s: &Session,
+    earlier: &[Task],
+    plan_task: &Task,
+    role: &str,
+    step: Option<&str>,
+    apps: Vec<CraftApp>,
+    prompt: String,
+    lane: Lane,
+) -> Result<Task, String> {
+    let batch_id = plan_task.batch_id.clone().unwrap_or_else(|| plan_task.id.clone());
+    insert_message(
+        d,
+        config,
+        NewMessage {
+            s,
+            earlier,
+            agent: plan_task.agent.unwrap_or(AgentKind::Claude),
+            apps,
+            prompt,
+            lane,
+            fresh: false,
+            permission: PermissionMode::Read,
+            source: PermissionSource::Explicit.as_str().to_owned(),
+            model: plan_task.model.clone(),
+            max_turns: plan_task.max_turns,
+            folders: plan_task.folders.clone(),
+            crew: Some(CrewPart { role, batch: Some(&batch_id), step, json: None }),
+            parent: Some(batch_id.clone()),
+        },
+    )
+}
+
+/// A step whose needed step did not finish: ended at once, `cancelled`, with why.
+fn skip(d: &Daemon, s: &Session, plan_task: &Task, step: &Step, failed: &str) -> Result<(), String> {
+    let batch_id = plan_task.batch_id.clone().unwrap_or_else(|| plan_task.id.clone());
+    let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some(format!("skipped: step {failed} failed")), usage: None };
+    // Inserted ended, in one go: the scheduler never sees it waiting.
+    let task =
+        d.db.transaction(|tx| {
+            let new = NewTask {
+                batch_id: None,
+                kind: TaskKind::Agent,
+                mode: Some(RunMode::Single),
+                apps: vec![step.app],
+                agent: plan_task.agent,
+                permission: PermissionMode::Read,
+                permission_source: Some(PermissionSource::Explicit.as_str().to_owned()),
+                prompt: step.prompt.clone(),
+                workdir: Some(s.workdir.clone()),
+                parent_task_id: Some(batch_id.clone()),
+            };
+            let task = insert_task(tx, &new)?;
+            set_task_crew_session(tx, &task.id, &s.id)?;
+            set_task_crew(tx, &task.id, STEP, &batch_id, Some(&step.id), None)?;
+            finish_task(tx, &task.id, &outcome)?;
+            Ok(task)
+        })
+        .map_err(|e| e.to_string())?;
+    crate::sessions::journal(d, &task.id, &outcome);
+    crate::runner::push_task(d, &task.id);
+    crate::sessions::push(d, &s.id);
+    log::info!("message {batch_id}: step {} skipped (step {failed} failed)", step.id);
+    Ok(())
+}
+
+/// The plan as every step is shown it.
+fn plan_lines(steps: &[Step]) -> String {
+    steps
+        .iter()
+        .map(|s| {
+            let needs = if s.needs.is_empty() {
+                String::new()
+            } else {
+                format!(", needs {}", s.needs.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))
+            };
+            format!("- `{}` ({}{needs}): {}", s.id, s.app.display_name(), cut(&s.prompt, PLAN_PROMPT_MAX))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The result of the step task `t`, with the files it made in the session folder.
+fn result_of(s: &Session, t: &Task) -> String {
+    let text = match (&t.final_text, &t.error) {
+        (Some(text), _) if !text.trim().is_empty() => cut(text, RESULT_MAX),
+        (_, Some(error)) => format!("It did not finish: {}", cut(error, 300)),
+        _ => format!("(no answer; {})", t.state.label()),
+    };
+    let files = match t.started_at {
+        Some(from) => craftcrew_core::journal::changed_files_between(&s.workdir, from, t.finished_at.unwrap_or(i64::MAX)),
+        None => Vec::new(),
+    };
+    let files = if files.is_empty() { "none".to_owned() } else { files.iter().take(30).map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ") };
+    format!("{text}\n\nFiles it made or changed: {files}")
+}
+
+fn step_task<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
+    tasks.iter().rfind(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(id))
+}
+
+/// A step's prompt: its own, where it is in the plan, and the results of the steps it needs.
+fn step_prompt(s: &Session, steps: &[Step], step: &Step, n: usize, tasks: &[Task]) -> String {
+    let mut text =
+        format!("{}\n\nThis is step `{}` of message {n} of this session; the whole plan:\n\n{}\n", step.prompt, step.id, plan_lines(steps));
+    for need in &step.needs {
+        let app = steps.iter().find(|s| &s.id == need).map_or("", |s| s.app.display_name());
+        if let Some(t) = step_task(tasks, need) {
+            text.push_str(&format!("\nThe result of step `{need}` ({app}):\n\n{}\n", result_of(s, t)));
+        }
+    }
+    text
+}
+
+/// The answer's prompt: every step's result, and what to write.
+fn merge_prompt(s: &Session, steps: &[Step], first: &Task, tasks: &[Task]) -> String {
+    let mut text = String::from("The steps of your plan have ended.\n");
+    for step in steps {
+        let Some(t) = step_task(tasks, &step.id) else { continue };
+        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.app.display_name(), t.state.label(), result_of(s, t)));
+    }
+    text.push_str(&format!(
+        "\nNow write the answer to the user's message (\"{}\"): what was done, where the files are (in the session folder) and what did not \
+         work. Plain text for the user, no JSON and no plan.",
+        cut(&first.prompt, 300)
+    ));
+    text
+}
+
+/// The instructions of the coordinator (and its answer): its role and rules, the apps it may
+/// plan for, the session's journal entries it does not remember, the files in the folder.
+pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
+    let batch_id = task.batch_id.as_deref().unwrap_or(&task.id);
+    let apps = brief(d, batch_id).map(|b| b.apps).unwrap_or_default();
+    let folder = task.workdir.clone().unwrap_or_default();
+    let names: Vec<&str> = apps.iter().map(|a| a.display_name()).collect();
+    let mut text = craftcrew_core::runner::COORDINATOR_PROMPT
+        .replace("{apps}", &names.join(", "))
+        .replace("{app_ids}", &ids_of(&apps))
+        .replace("{folder}", &folder.display().to_string())
+        .replace("{max_steps}", &MAX_STEPS.to_string());
+    if task.fresh_reason.is_some() {
+        text.push_str(&format!("\n{}\n", craftcrew_core::runner::FRESH_START));
+    }
+    let tasks = task.crew_session.as_deref().and_then(|id| d.db.with(|c| session_tasks(c, id)).ok()).unwrap_or_default();
+    let mut remembered = BTreeSet::from([task.id.clone()]);
+    if let Some(own) = &task.session_id {
+        remembered.extend(tasks.iter().filter(|t| t.session_id.as_ref() == Some(own)).map(|t| t.id.clone()));
+    }
+    let journal = std::fs::read_to_string(folder.join(craftcrew_core::journal::FILE)).ok();
+    if let Some(entries) = journal.as_deref().and_then(|j| craftcrew_core::journal::tail(j, &remembered, craftcrew_core::journal::TAIL_MAX)) {
+        text.push_str(&format!(
+            "\n## Session journal\n\n`{}` in the session folder is CraftCrew's journal of this session: what the agents did, with which files. \
+             Its newest entries you do not remember:\n\n{entries}\n",
+            craftcrew_core::journal::FILE
+        ));
+    }
+    let files = craftcrew_core::journal::changed_files(&folder, 0);
+    if !files.is_empty() {
+        let mut list: Vec<String> = files.iter().take(FOLDER_FILES_MAX).map(|f| format!("- `{f}`")).collect();
+        if files.len() > FOLDER_FILES_MAX {
+            list.push(format!("- … and {} more", files.len() - FOLDER_FILES_MAX));
+        }
+        text.push_str(&format!("\n## Files in the session folder\n\n{}\n", list.join("\n")));
+    }
+    text
+}
+
+/// `tasks.cancel` of a coordinator: the whole message — its coordinators (a finished plan too, so
+/// nothing more starts) and every one of its tasks that has not ended. `false`: nothing was open.
+pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, String> {
+    let batch_id = coordinator.batch_id.clone().unwrap_or_else(|| coordinator.id.clone());
+    let open: Vec<Task> = {
+        let _guard = d.crew_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let tasks = batch(d, &batch_id);
+        if !is_open(&tasks.iter().collect::<Vec<_>>()) {
+            return Ok(false);
+        }
+        for t in tasks.iter().filter(|t| role(t) == Some(COORDINATOR) && t.state == TaskState::Done) {
+            let outcome = TaskOutcome {
+                state: TaskState::Cancelled,
+                final_text: t.final_text.clone(),
+                error: Some("cancelled".into()),
+                usage: t.usage.clone(),
+            };
+            d.db.with(|c| finish_task(c, &t.id, &outcome)).map_err(|e| e.to_string())?;
+            crate::runner::push_task(d, &t.id);
+        }
+        tasks.into_iter().filter(|t| busy(t.state)).collect()
+    };
+    log::info!("message {batch_id}: cancelled ({} of its tasks still open)", open.len());
+    for t in open {
+        if let Err(e) = crate::runner::cancel_one(d, &t.id) {
+            log::warn!("message {batch_id}: task {}: {e}", t.id);
+        }
+    }
+    Ok(true)
+}
+
+/// At most `max` characters of `text`, trimmed, marked when cut.
+fn cut(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max { text.to_owned() } else { format!("{}…", text.chars().take(max).collect::<String>()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOTH: &[CraftApp] = &[CraftApp::VectorCraft, CraftApp::PhotoCraft];
+
+    #[test]
+    fn a_plan_from_the_last_json_block() {
+        let text = "First a draft:\n```json\n{\"steps\": []}\n```\nBetter:\n```json\n{\"steps\": [\
+            {\"id\": \"logo\", \"app\": \"vectorcraft\", \"prompt\": \"Draw a logo, save logo.svg\", \"needs\": []},\
+            {\"id\": \"poster\", \"app\": \"photocraft\", \"prompt\": \"Place logo.svg\", \"needs\": [\"logo\"]}], \"note\": \"two steps\"}\n```";
+        let steps = parse_plan(text, BOTH).unwrap();
+        assert_eq!(
+            steps.iter().map(|s| (s.id.as_str(), s.app)).collect::<Vec<_>>(),
+            [("logo", CraftApp::VectorCraft), ("poster", CraftApp::PhotoCraft)]
+        );
+        assert_eq!(steps[1].needs, ["logo"]);
+        // JSON alone, without a block (a corrected answer).
+        assert!(parse_plan(r#"{"steps": [{"id": "a", "app": "vectorcraft", "prompt": "x"}]}"#, BOTH).is_ok());
+    }
+
+    #[test]
+    fn plans_that_are_not_valid_say_why() {
+        let plan = |steps: &str| parse_plan(&format!("```json\n{{\"steps\": {steps}}}\n```"), BOTH).unwrap_err();
+        assert!(parse_plan("I will just do it.", BOTH).unwrap_err().contains("no ```json block"));
+        assert!(plan("[]").contains("1 to 8 steps"));
+        let nine: Vec<String> = (0..9).map(|i| format!(r#"{{"id": "s{i}", "app": "vectorcraft", "prompt": "x"}}"#)).collect();
+        assert!(plan(&format!("[{}]", nine.join(","))).contains("this one has 9"));
+        assert!(
+            plan(r#"[{"id": "a", "app": "vectorcraft", "prompt": "x"}, {"id": "a", "app": "photocraft", "prompt": "y"}]"#)
+                .contains("`a` is used by more")
+        );
+        assert!(
+            plan(r#"[{"id": "a", "app": "filmcraft", "prompt": "x"}]"#)
+                .contains("FilmCraft is not one of the apps of this message: vectorcraft, photocraft")
+        );
+        assert!(plan(r#"[{"id": "a", "app": "paint", "prompt": "x"}]"#).contains("`paint` is not one of the apps"));
+        assert!(plan(r#"[{"id": "a", "app": "vectorcraft", "prompt": " "}]"#).contains("has no `prompt`"));
+        assert!(plan(r#"[{"id": "a", "app": "vectorcraft", "prompt": "x", "needs": ["b"]}]"#).contains("needs `b`"));
+        assert!(plan(r#"[{"id": "a", "app": "vectorcraft", "prompt": "x", "needs": ["a"]}]"#).contains("needs `a`"));
+        let circle = plan(
+            r#"[{"id": "a", "app": "vectorcraft", "prompt": "x", "needs": ["b"]}, {"id": "b", "app": "photocraft", "prompt": "y", "needs": ["a"]},
+                {"id": "c", "app": "photocraft", "prompt": "z"}]"#,
+        );
+        assert!(circle.contains("the steps a, b need each other in a circle"), "{circle}");
+    }
+
+    #[test]
+    fn the_order_follows_the_needs() {
+        let step = |id: &str, needs: &[&str]| Step {
+            id: id.into(),
+            app: CraftApp::VectorCraft,
+            prompt: "x".into(),
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+        };
+        let steps = [step("c", &["a", "b"]), step("b", &["a"]), step("a", &[])];
+        let ids: Vec<&str> = order(&steps).unwrap().iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert!(plan_lines(&steps).contains("- `c` (VectorCraft, needs `a`, `b`): x"));
+    }
+}

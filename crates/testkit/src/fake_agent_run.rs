@@ -4,6 +4,10 @@
 //!   argv, cwd, stdin, api_vars: {NAME: present}}`.
 //! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
 //!   `success.jsonl`), waiting `FAKE_DELAY_MS` before each line.
+//! - `FAKE_FIXTURE_DIR` (before `FAKE_FIXTURE`): a different answer for every run, e.g. a
+//!   coordinator's plan, then its steps, then its answer. The folder holds `01.jsonl`,
+//!   `02.jsonl`, …; each run takes the first one no run took before (it creates `.taken-NN` next to
+//!   it, so runs at the same time take different ones). With none left the run fails (exit 2).
 //! - With `FAKE_MCP_CALLS` (a JSON list of `{"tool", "arguments", "server"?}`; an argument
 //!   `$APP` is the task's first app, asked with `apps_list`, `$TASK_DIR` its folder, asked with
 //!   `workspace_info`): starts the MCP
@@ -16,7 +20,8 @@
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`, …
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio};
 use std::time::Duration;
 
@@ -449,6 +454,22 @@ pub fn run_calls(servers: &[McpServer], calls: &[McpCall]) -> Result<Vec<CallOut
 
 // ---- the binary --------------------------------------------------------------------------------
 
+/// `FAKE_FIXTURE_DIR`: the first `NN.jsonl` no run took yet; this run takes it (`.taken-NN`).
+fn next_fixture(dir: &Path) -> Result<PathBuf, String> {
+    for n in 1..=99u32 {
+        let path = dir.join(format!("{n:02}.jsonl"));
+        if !path.is_file() {
+            break;
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!(".taken-{n:02}"))) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("FAKE_FIXTURE_DIR {}: {e}", dir.display())),
+        }
+    }
+    Err(format!("FAKE_FIXTURE_DIR {}: no fixture left for this run", dir.display()))
+}
+
 /// Run a task as `agent` with `args`.
 pub fn main(agent: &str, args: &[String]) -> ExitCode {
     // `FAKE_FIXTURE_CLAUDE` before `FAKE_FIXTURE`, and so on: one agent can be told apart.
@@ -490,7 +511,15 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
             }
         }
         None => {
-            let text = match env("FAKE_FIXTURE") {
+            let fixture = match env("FAKE_FIXTURE_DIR").map(|dir| next_fixture(Path::new(&dir))) {
+                Some(Ok(path)) => Some(path.display().to_string()),
+                Some(Err(e)) => {
+                    eprintln!("fake-agent: {e}");
+                    return ExitCode::from(2);
+                }
+                None => env("FAKE_FIXTURE"),
+            };
+            let text = match fixture {
                 Some(path) => match std::fs::read_to_string(&path) {
                     Ok(text) => text,
                     Err(e) => {
@@ -528,6 +557,17 @@ mod tests {
 
     fn strings(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn every_run_takes_the_next_fixture() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["01", "02"] {
+            std::fs::write(dir.path().join(format!("{n}.jsonl")), n).unwrap();
+        }
+        assert_eq!(next_fixture(dir.path()).unwrap(), dir.path().join("01.jsonl"));
+        assert_eq!(next_fixture(dir.path()).unwrap(), dir.path().join("02.jsonl"));
+        assert!(next_fixture(dir.path()).unwrap_err().contains("no fixture left"));
     }
 
     #[test]

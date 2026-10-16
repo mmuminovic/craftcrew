@@ -11,6 +11,7 @@
 mod app_calls;
 mod approvals;
 mod commands;
+mod crew;
 mod doctor;
 mod hub;
 mod install;
@@ -118,6 +119,8 @@ pub struct Daemon {
     pub config_lock: Mutex<()>,
     /// One start/stop/restart at a time.
     pub apps_lock: Mutex<()>,
+    /// A crew's message goes on one step at a time (`crew::advance`), however many end at once.
+    crew_lock: Mutex<()>,
     /// One control-channel connection per running app; requests to one app go one at a time.
     pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
     /// Wakes calls waiting for an approval when one is decided.
@@ -205,6 +208,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         server: server.handle(),
         config_lock: Mutex::new(()),
         apps_lock: Mutex::new(()),
+        crew_lock: Mutex::new(()),
         clients: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),

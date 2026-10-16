@@ -268,6 +268,8 @@ mod tests {
                 finished_at: None,
                 session: None,
                 fresh_reason: None,
+                crew_role: None,
+                crew_step: None,
             },
             usage,
             when: String::new(),

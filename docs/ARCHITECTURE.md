@@ -242,10 +242,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   the session folder.
 - **An agent per app** (`sessions.mode`, migration 10: `single` | `per_app`; `SessionMode`).
   `sessions.set_mode {id, mode}` or `sessions.send {mode}` (a new session's, or a change) set it
-  from the next message on. In a `per_app` session every message names exactly one app (otherwise
-  `sessions.send` refuses: "This session has an agent per app: name one app for this message
-  (several apps need the coordinator)") and its task has `apps = [app]`, so the hub offers only that
-  app's tools. Each app has its own lane: the message resumes the last message to the same agent
+  from the next message on. In a `per_app` session a message for one app gets a task with
+  `apps = [app]`, so the hub offers only that app's tools (a message for several apps, or none
+  named, goes to the crew below). Each app has its own lane: the message resumes the last message to the same agent
   with `apps == [app]` (`to_resume`), and the fresh-start rule below holds per lane. Its
   instructions say "You are the <App> agent of this session …" (`runner::lane_role`) and carry the
   journal entries its lane does not remember (the other lanes', fresh starts). Back to `single`, a
@@ -254,6 +253,41 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   each lane); `craftcrew session send --per-app --app <app>`, `craftcrew session mode <id>
   single|per-app`, `craftcrew session agents <id> [--json]`. Not the same as `craftcrew run --mode
   per_app` (independent agents working at once).
+- **A crew** (`craftcrew_daemon::crew`, migration 11: `tasks.crew_role` = `coordinator` | `step` |
+  `merge`, `tasks.crew_step`, `tasks.crew_json`): a message for several apps (or none named: every
+  installed one) in a `per_app` session. Its tasks share `batch_id` = the coordinator's task id
+  (`TaskSummary.crew_role` / `.crew_step`).
+  1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, empty: the
+     message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
+     `workspace_info` (`hub::tool_definitions(&[])`), and the scheduler counts no app window for
+     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, the exact
+     answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
+     journal entries its conversation does not remember and the files of the session folder; no
+     skills. Its conversation goes on from message to message (the last coordinator or answer of
+     the same agent), under the same fresh-start rule. `crew_json` keeps what the steps need: the
+     apps, the message's permission mode and model.
+  2. **The plan** (`crew::parse_plan`): the last ```json block (or the whole answer), 1–8 steps,
+     unique ids, apps of the message, a prompt each, `needs` naming other steps, no cycle. One that
+     is not valid is sent back once in the coordinator's conversation ("The plan was not valid: …
+     Answer with the corrected JSON only."); a second one fails the message (`crew::check_plan`,
+     before the end is stored, with why in `error`).
+  3. **The steps**: each a task of its app's lane (`crew_role = step`, `apps = [app]`, the lane's
+     conversation and fresh-start rule, the message's permission resolved for that app), started
+     when the steps it needs are done. Its prompt: the plan's, "This is step `<id>` of message N",
+     the whole plan, and the result (≤ 1500 characters) and files of each step it needs. Steps that
+     do not need each other are queued at once (the scheduler's `concurrency.*` and one task per
+     app window apply); two of one app one after the other, so each goes on with the lane's latest
+     conversation. A step whose needed step did not finish is added `cancelled`, "skipped: step
+     <id> failed".
+  4. **The answer** (`crew_role = merge`): when every step has ended, it goes on with the
+     coordinator's conversation with every step's result; its final text is the message's answer.
+  `crew::advance` takes the message one move further whenever one of its tasks ends (`finish`,
+  a cancel of a waiting task, `recover`), one at a time (`Daemon::crew_lock`). The session is busy
+  until the answer has ended or the plan failed (`crew::open_message`); `tasks.cancel` of the
+  coordinator cancels the message (`crew::cancel_message`: a finished plan is marked cancelled so
+  nothing more starts, then every open task is cancelled). Every part writes its journal entry
+  (`## Step <id> of message N`, `… · the plan`, `… · the answer`). Tests answer each run with the
+  next fixture of `fake-agent`'s `FAKE_FIXTURE_DIR`.
 - **A fresh start.** The conversation that would be resumed is not when its last request read
   more than `sessions.fresh_after_tokens` (150000; `0`: never) — the previous message's
   `usage.context_tokens` — or when `sessions.send` has `fresh: true` (`craftcrew session send

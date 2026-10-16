@@ -288,12 +288,6 @@ fn an_agent_per_app_has_its_own_conversation() {
     make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
     let args = ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string());
     let c = daemon(&s, &[args]);
-    let refused = |params: Value| c.call::<_, SessionSent>("sessions.send", &params).unwrap_err().to_string();
-
-    // A message for two apps is refused before a session is made for it.
-    let two = refused(json!({"prompt": "Logo and photo", "apps": ["vectorcraft", "photocraft"], "mode": "per_app"}));
-    assert!(two.contains("This session has an agent per app: name one app for this message"), "{two}");
-    assert!(c.call::<_, Vec<SessionSummary>>("sessions.list", &json!(null)).unwrap().is_empty());
 
     // VectorCraft, then PhotoCraft (its own conversation), then VectorCraft again (its lane goes on).
     let v1 = send(&c, json!({"prompt": "Draw a logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "per_app"}));
@@ -305,9 +299,7 @@ fn an_agent_per_app_has_its_own_conversation() {
     assert_eq!(photo.summary.apps, [CraftApp::PhotoCraft]);
     let v2 = send(&c, json!({"id": id, "prompt": "Make the logo red", "apps": ["vectorcraft"], "agent": "claude"}));
     done(&c, &v2.task.id);
-    // In the session too: one app per message, none is not one.
-    assert!(refused(json!({"id": id, "prompt": "Both", "apps": ["vectorcraft", "photocraft"]})).contains("name one app"));
-    assert!(refused(json!({"id": id, "prompt": "Any", "apps": []})).contains("name one app"));
+    // (A message for several apps goes to the coordinator: tests/crew.rs.)
 
     let runs = runs(&s);
     let run =
@@ -361,7 +353,6 @@ fn an_agent_per_app_has_its_own_conversation() {
     let list: Vec<SessionSummary> = c.call("sessions.list", &json!(null)).unwrap();
     let made = list.iter().find(|x| x.title == "Crop it square").unwrap();
     assert_eq!((made.mode, made.agents.len()), (SessionMode::PerApp, 1));
-    assert!(s.craftcrew(&["session", "send", "--per-app", "Two apps", "--apps", "vectorcraft,photocraft"]).status.code() != Some(0));
 }
 
 /// The run whose prompt ends with `stdin`.

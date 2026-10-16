@@ -130,6 +130,14 @@ pub struct TaskSummary {
     /// last one: `context` (it had grown past `sessions.fresh_after_tokens`) or `user` (asked for).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_reason: Option<String>,
+    /// Its part in a message done by a crew (a session with an agent per app and several apps):
+    /// `coordinator` (the plan), `step` (one app's part) or `merge` (the answer); the message's
+    /// tasks share `batch_id`, the coordinator's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crew_role: Option<String>,
+    /// A `step`: its id in the plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crew_step: Option<String>,
 }
 
 /// A skill agents may get (`skills.list`): a how-to copied to their working folder.
@@ -1126,6 +1134,8 @@ mod tests {
                 finished_at: None,
                 session: Some("s1".into()),
                 fresh_reason: None,
+                crew_role: None,
+                crew_step: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),

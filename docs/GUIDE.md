@@ -231,8 +231,15 @@ it goes on from there.
   terminal: `craftcrew session send --per-app --app vectorcraft "<message>"` starts such a session,
   `craftcrew session send --id <id> --app photocraft "<message>"` goes on in it,
   `craftcrew session mode <id> single|per-app` switches (from the next message on) and
-  `craftcrew session agents <id>` lists each app's agent: messages, context, state. A message for
-  several apps is refused in such a session for now.
+  `craftcrew session agents <id>` lists each app's agent: messages, context, state.
+- **A message for several apps** in such a session (or one that names no app) is done by a crew.
+  A coordinator, which works in no app, splits it into steps, each for one app's agent, with what
+  each step needs from the others (at most 8). The agents do the steps — the ones that do not wait
+  for each other at the same time — and each step gets the results and file names of the steps
+  it needs. When a step fails, the steps that need it are skipped. Then the coordinator writes the
+  answer. Every step is in the journal (`## Step logo of message 3`). The session is busy until
+  the answer is there; cancelling the message's first task (the plan) cancels all of it. A
+  cheaper model can plan: `craftcrew config set sessions.coordinator_model claude-haiku-5-5`.
 - **A fresh start when the conversation grows too big.** Every resumed step reads the whole
   conversation again, so it gets slower and uses more of your plan. When the last step of the
   agent's conversation read more than **Fresh start after (tokens)** (Settings,
@@ -498,6 +505,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
 | `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
+| `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
 
 ```sh
 craftcrew config path                     # where config.toml is

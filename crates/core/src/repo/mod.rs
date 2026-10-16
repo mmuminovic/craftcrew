@@ -33,7 +33,7 @@ pub use sessions::{
 pub use tasks::COLUMNS as TASK_COLUMNS;
 pub use tasks::{
     ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,
-    set_task_folders, set_task_fresh_reason, set_task_headless, set_task_options, set_task_session, set_task_state,
+    set_task_crew, set_task_folders, set_task_fresh_reason, set_task_headless, set_task_options, set_task_session, set_task_state,
 };
 pub use updates::{NewUpdate, UpdateRecord, get_update, insert_update, list_updates, set_update_result};
 

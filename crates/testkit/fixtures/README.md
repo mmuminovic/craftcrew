@@ -61,6 +61,7 @@ It is called as `claude` or `codex` (a symlink from `fake_bin_dir()`); as `fake-
 |---|---|
 | `FAKE_AUTH`, `FAKE_AUTH_CLAUDE`, `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE` | `subscription` \| `api` \| `none` for `auth status` / `login status` |
 | `FAKE_FIXTURE` | the JSONL that `-p` / `exec` prints (default `<agent>/success.jsonl`) |
+| `FAKE_FIXTURE_DIR` | a folder of `01.jsonl`, `02.jsonl`, …: each run prints the next one no run took (`.taken-NN`), e.g. a coordinator's plan, its steps, its answer; none left: exit 2 |
 | `FAKE_DELAY_MS` | a pause before each line |
 | `FAKE_EXIT` | the exit code (default 0) |
 | `FAKE_STDERR` | text on stderr at the end |

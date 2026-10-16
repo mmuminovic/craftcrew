@@ -173,11 +173,14 @@ pub struct Sessions {
     /// resuming the last one when that one's last request read more than this many tokens;
     /// `0`: always resume.
     pub fresh_after_tokens: u64,
+    /// The model of the coordinator, which plans a message for several apps in a session with an
+    /// agent per app and writes its answer (a cheaper one will do); empty: the message's own.
+    pub coordinator_model: String,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
-        Self { fresh_after_tokens: 150_000 }
+        Self { fresh_after_tokens: 150_000, coordinator_model: String::new() }
     }
 }
 
@@ -259,6 +262,10 @@ disabled = []
 # When the last request of that conversation read more than this many tokens, the next message
 # starts a fresh conversation instead, with the session's journal (crew.md). 0: always resume.
 fresh_after_tokens = 150000
+# In a session with an agent per app, a message for several apps is planned by a coordinator, which
+# also writes the answer; it reads no app and works with few tokens, so a cheaper model will do,
+# e.g. "claude-haiku-5-5". Empty: the message's own model.
+coordinator_model = ""
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -329,6 +336,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
+    ("sessions.coordinator_model", Kind::Text),
 ];
 
 fn known_keys() -> String {

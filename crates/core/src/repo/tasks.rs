@@ -72,6 +72,13 @@ pub struct Task {
     /// `context` (it had grown too big) or `user` (asked for); `None`: it resumed, or there was
     /// nothing to resume.
     pub fresh_reason: Option<String>,
+    /// Its part in a message done by a crew (a session with an agent per app): `coordinator`,
+    /// `step` or `merge`; the message's tasks share `batch_id` (the coordinator's id).
+    pub crew_role: Option<String>,
+    /// A `step`: its id in the coordinator's plan.
+    pub crew_step: Option<String>,
+    /// A `coordinator`: what its steps need of the message (JSON; `craftcrew_daemon::crew`).
+    pub crew_json: Option<String>,
 }
 
 /// How a task ended.
@@ -94,7 +101,7 @@ pub struct TaskFilter {
 
 pub const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
                        parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json, crew_session_id, \
-                       fresh_reason";
+                       fresh_reason, crew_role, crew_step, crew_json";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -123,6 +130,9 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         folders: json(row, "folders_json")?,
         crew_session: row.get("crew_session_id")?,
         fresh_reason: row.get("fresh_reason")?,
+        crew_role: row.get("crew_role")?,
+        crew_step: row.get("crew_step")?,
+        crew_json: row.get("crew_json")?,
     })
 }
 
@@ -239,6 +249,15 @@ pub fn set_task_folders(conn: &Connection, id: &str, folders: &[PathBuf]) -> Res
 /// Why a message of a session starts a fresh agent conversation (`context` | `user`).
 pub fn set_task_fresh_reason(conn: &Connection, id: &str, reason: &str) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE tasks SET fresh_reason = ?2 WHERE id = ?1")?.execute(params![id, reason])?;
+    found(changed, id)
+}
+
+/// Its part in a message done by a crew: `role` (`coordinator` | `step` | `merge`), the message
+/// (`batch_id` = the coordinator's id), a step's id, the coordinator's JSON.
+pub fn set_task_crew(conn: &Connection, id: &str, role: &str, batch: &str, step: Option<&str>, json: Option<&str>) -> Result<(), DbError> {
+    let changed = conn
+        .prepare_cached("UPDATE tasks SET crew_role = ?2, batch_id = ?3, crew_step = ?4, crew_json = ?5 WHERE id = ?1")?
+        .execute(params![id, role, batch, step, json])?;
     found(changed, id)
 }
 
@@ -436,6 +455,14 @@ mod tests {
             set_task_fresh_reason(c, &t.id, "context")?;
             assert_eq!(get_task(c, &t.id)?.and_then(|t| t.fresh_reason).as_deref(), Some("context"));
             assert!(matches!(set_task_fresh_reason(c, "nope00", "user"), Err(DbError::TaskNotFound(_))));
+            // Its part in a crew's message.
+            set_task_crew(c, &t.id, "step", "coord1", Some("logo"), None)?;
+            let back = get_task(c, &t.id)?.unwrap();
+            assert_eq!(
+                (back.crew_role.as_deref(), back.batch_id.as_deref(), back.crew_step.as_deref(), back.crew_json),
+                (Some("step"), Some("coord1"), Some("logo"), None)
+            );
+            assert!(matches!(set_task_crew(c, "nope00", "merge", "x", None, None), Err(DbError::TaskNotFound(_))));
             Ok(())
         })
         .unwrap();

@@ -111,6 +111,8 @@ pub fn summary(t: &Task) -> TaskSummary {
         finished_at: t.finished_at,
         session: t.crew_session.clone(),
         fresh_reason: t.fresh_reason.clone(),
+        crew_role: t.crew_role.clone(),
+        crew_step: t.crew_step.clone(),
     }
 }
 
@@ -271,6 +273,8 @@ pub fn recover(d: &Daemon) {
             Ok(()) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
             Err(e) => log::warn!("task {}: {e}", t.id),
         }
+        // A part of a crew's message: the steps that need it are skipped, the answer comes.
+        crate::crew::advance(d, &t.id);
     }
     // A Limited task waits until its agent's limit resets: the time is in its last event.
     let limited = d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(TaskState::Limited), ..TaskFilter::default() })).unwrap_or_default();
@@ -389,6 +393,8 @@ fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, er
     crate::official::end_headless(d, id);
     push_task(d, id);
     log::info!("task {id}: {state}");
+    // A part of a crew's message: the message goes on.
+    crate::crew::advance(d, id);
     d.runner.wake();
 }
 
@@ -406,12 +412,14 @@ fn run_task(d: &Daemon, id: &str) {
         }
     };
     let ended = execute(d, &task);
-    let (state, final_text, error, usage) = match ended {
+    let (mut state, final_text, mut error, usage) = match ended {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
         Ended::Limited(raw, usage) => (TaskState::Limited, None, Some(raw), usage),
         Ended::Cancelled => (TaskState::Cancelled, None, Some("cancelled".into()), None),
     };
+    // A coordinator's plan that is still not valid fails its message.
+    crate::crew::check_plan(d, &task, &mut state, final_text.as_deref(), &mut error);
     if let Some(e) = &error
         && state == TaskState::Failed
     {
@@ -454,12 +462,14 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Err(e) => return fail(e.to_string()),
     };
     let max_turns = task.max_turns.unwrap_or(config.max_turns);
-    let mut text = instructions(task, &workspace, max_turns);
-    if let Some(context) = crate::sessions::context(d, task) {
+    // A crew's coordinator (and its answer) plans, with no app: instructions of its own, no skills.
+    let coordinating = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE));
+    let mut text = if coordinating { crate::crew::instructions(d, task) } else { instructions(task, &workspace, max_turns) };
+    if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
     // The skills, in the folder: Claude Code finds them there; Codex is told where they are.
-    let skills = selected_skills(d, task, &config);
+    let skills = if coordinating { Vec::new() } else { selected_skills(d, task, &config) };
     match craftcrew_core::skills::install(&dir, &skills) {
         Ok(copied) if agent == AgentKind::Codex => {
             let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
@@ -628,8 +638,18 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, 
 }
 
 /// `tasks.cancel`: a waiting task ends at once, a running one stops its agent (and every approval
-/// it waits for is refused).
+/// it waits for is refused). A crew's coordinator: its whole message (`crew::cancel_message`).
 pub fn cancel(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
+    let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
+    if task.crew_role.as_deref() == Some(crate::crew::COORDINATOR) && crate::crew::cancel_message(d, &task)? {
+        let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
+        return Ok(summary(&now));
+    }
+    cancel_one(d, id)
+}
+
+/// [`cancel`] of one task.
+pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
     if task.state.is_terminal() && task.state != TaskState::Limited {
         return Err(format!("task {id} has already ended ({})", task.state));
@@ -653,6 +673,7 @@ pub fn cancel(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
         crate::sessions::journal(d, id, &outcome);
         d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())?;
         push_task(d, id);
+        crate::crew::advance(d, id);
     }
     log::info!("task {id}: cancelling");
     let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
