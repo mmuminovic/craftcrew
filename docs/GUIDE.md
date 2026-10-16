@@ -268,7 +268,9 @@ through CraftCrew's tools in the apps.
     readability, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`;
   - `promo-video` — a short promo in EffectCraft or FilmCraft: script table, hook / problem /
-    product / proof / CTA, 15–30–60 s cuts, burned-in captions, MP4 and a poster frame per cut.
+    product / proof / CTA, 15–30–60 s cuts, burned-in captions, MP4 and a poster frame per cut;
+  - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
+    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

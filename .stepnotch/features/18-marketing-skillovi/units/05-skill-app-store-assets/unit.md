@@ -2,17 +2,26 @@
 schema_version: 1
 id: c6da7fc0-7e3b-4bc9-84c4-8c4986362136
 slug: skill-app-store-assets
-title: "Skill app-store-assets"
+title: Skill app-store-assets
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: bb402dfee885f6d78545e8975262e28fb00ed16b
+git_base: bb402dfee885f6d78545e8975262e28fb00ed16b
 acceptance:
-  - "`skills/app-store-assets/SKILL.md` + `reference.md`: veličine screenshotova za App Store (iPhone 6.9\" i 6.5\", iPad 13\") i Google Play (telefon, feature graphic 1024×500, ikona 512×512), app preview video (15–30 s), datum „as of 2026-10“ i uputa da se veličine provjere u App Store Connect / Play Console"
-  - "Postupak u FigCraft: frame po veličini, okvir uređaja, naslov prednosti iznad ekrana, isti stil kroz set od 5–10 ekrana; export PNG bez prozirnosti (App Store) sa imenima `<platforma>_<uredjaj>_<nn>.png`"
-  - "Checklista: čitljivost naslova u umanjenom prikazu, bez sitnog teksta, dosljedan raspored, lokalizacija naslova ako je tražena"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/app-store-assets/SKILL.md` + `reference.md`: veličine screenshotova
+    za App Store (iPhone 6.9" i 6.5", iPad 13") i Google Play (telefon, feature
+    graphic 1024×500, ikona 512×512), app preview video (15–30 s), datum „as of
+    2026-10“ i uputa da se veličine provjere u App Store Connect / Play Console
+  - >-
+    Postupak u FigCraft: frame po veličini, okvir uređaja, naslov prednosti
+    iznad ekrana, isti stil kroz set od 5–10 ekrana; export PNG bez prozirnosti
+    (App Store) sa imenima `<platforma>_<uredjaj>_<nn>.png`
+  - >-
+    Checklista: čitljivost naslova u umanjenom prikazu, bez sitnog teksta,
+    dosljedan raspored, lokalizacija naslova ako je tražena
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills
