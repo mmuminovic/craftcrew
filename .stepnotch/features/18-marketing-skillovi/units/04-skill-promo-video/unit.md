@@ -2,17 +2,27 @@
 schema_version: 1
 id: 5962aaa6-c816-4ed7-8415-5b646651173c
 slug: skill-promo-video
-title: "Skill promo-video"
+title: Skill promo-video
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 2
+unit_base: e478a28bf19c6cd2bb825d74ac3877ae6c76534b
+git_base: e478a28bf19c6cd2bb825d74ac3877ae6c76534b
 acceptance:
-  - "`skills/promo-video/SKILL.md`: struktura kratkog promo videa (hook 0–3 s, problem, rješenje/proizvod, dokaz, CTA i end card), verzije 15/30/60 s iz istog materijala, titlovi upisani u video, tekst na ekranu kratak i u safe zonama, ritam rezova uz muziku"
-  - "Postupak u EffectCraft (kompozicije, tekst, render queue) i FilmCraft (timeline, export media); primjeri komandi iz `docs/APPS.md` uz provjeru `app_commands`; export H.264 MP4, poster frame kao PNG"
-  - "Checklista prije isporuke: dužina, odnos stranica po platformi (`social-formats`), titlovi, zvuk normalizovan, end card s logom i CTA, provjera kadrova screenshotom; imena `-v1`, `-v2`"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/promo-video/SKILL.md`: struktura kratkog promo videa (hook 0–3 s,
+    problem, rješenje/proizvod, dokaz, CTA i end card), verzije 15/30/60 s iz
+    istog materijala, titlovi upisani u video, tekst na ekranu kratak i u safe
+    zonama, ritam rezova uz muziku
+  - >-
+    Postupak u EffectCraft (kompozicije, tekst, render queue) i FilmCraft
+    (timeline, export media); primjeri komandi iz `docs/APPS.md` uz provjeru
+    `app_commands`; export H.264 MP4, poster frame kao PNG
+  - >-
+    Checklista prije isporuke: dužina, odnos stranica po platformi
+    (`social-formats`), titlovi, zvuk normalizovan, end card s logom i CTA,
+    provjera kadrova screenshotom; imena `-v1`, `-v2`
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills

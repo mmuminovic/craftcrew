@@ -266,7 +266,9 @@ through CraftCrew's tools in the apps.
     feed, thumbnails, covers) and how to make every format from one master;
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
-    changes that matter most, in `review-<file>.md`.
+    changes that matter most, in `review-<file>.md`;
+  - `promo-video` — a short promo in EffectCraft or FilmCraft: script table, hook / problem /
+    product / proof / CTA, 15–30–60 s cuts, burned-in captions, MP4 and a poster frame per cut.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

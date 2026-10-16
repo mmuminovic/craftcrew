@@ -50,6 +50,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/creative-review/reference.md")),
         ],
     ),
+    ("promo-video", &[("SKILL.md", include_str!("../../../skills/promo-video/SKILL.md"))]),
 ];
 
 /// One skill, ready to be copied.

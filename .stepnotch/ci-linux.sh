@@ -31,7 +31,19 @@ case "${1:-all}" in
     )
     args=()
     for s in "${skip[@]}"; do args+=(--skip "$s"); done
-    cargo test --workspace --exclude craftcrew-app --no-fail-fast -- "${args[@]}"
+    # The full log goes to a file; the end repeats what failed (StepNotch keeps only the tail).
+    log=target/ci-linux-test.log
+    mkdir -p target
+    set +e
+    cargo test --workspace --exclude craftcrew-app --no-fail-fast -- "${args[@]}" > "$log" 2>&1
+    code=$?
+    set -e
+    tail -n 30 "$log"
+    if [ "$code" -ne 0 ]; then
+      echo "---- failed tests (full log: $log) ----"
+      grep -E "^test .* FAILED$|panicked at" "$log" || true
+    fi
+    exit "$code"
     ;;
   all)
     "$0" lint
