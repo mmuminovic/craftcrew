@@ -152,8 +152,10 @@ fn a_session_is_a_conversation() {
     until(&mut h, "the list", |a| a.state.sessions.list.as_ref().is_some_and(|l| l.len() == 2) && a.state.prompt.seeded);
     h.get_by_role_and_label(Role::Button, "New session");
     h.get_by_label("Each session is independent of the others.");
-    // A session's way of working is one agent: no "Agent per app", no "Both".
-    assert!(h.query_by_label("Agent per app").is_none());
+    // A new session has one agent unless "Agent per app" is chosen; there is no "Both".
+    h.get_by_label("One agent");
+    h.get_by_label("Agent per app");
+    assert_eq!(h.state().state.sessions.new_mode, craftcrew_proto::SessionMode::Single);
     assert!(h.query_by_label("Both").is_none());
 
     // Opened: the chat with what the agent did and said.
@@ -487,7 +489,7 @@ fn part(id: &str, prompt: &str, apps: &[&str], crew: Option<(&str, Option<&str>)
 }
 
 /// `s9`: a VectorCraft message; a message for both apps done by a crew (its plan, `badge` failed,
-/// `poster` skipped, the answer); a PhotoCraft message still working.
+/// `poster` skipped, the answer); a PhotoCraft message (its lane still at work, says the summary).
 fn per_app_session(mode: &str) -> Value {
     let mut info = summary("s9", "Festival poster", 6, "running");
     info["mode"] = json!(mode);
@@ -516,7 +518,7 @@ fn per_app_session(mode: &str) -> Value {
             "done",
             Some("The badge could not be made, so there is no poster yet.")
         ),
-        part("p1", "Warmer colors", &["photocraft"], None, "running", None),
+        part("p1", "Warmer colors", &["photocraft"], None, "done", Some("Warmer now.")),
     ]);
     info
 }

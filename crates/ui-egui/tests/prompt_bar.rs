@@ -103,10 +103,12 @@ fn choices_and_reasons_not_to_send() {
     for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft"] {
         h.get_by_role_and_label(Role::Button, &format!("{app} · install"));
     }
-    // A session is one agent: no way of working, no "Both".
-    for gone in ["One agent for all", "Agent per app", "Both"] {
+    // The bar has no way of working and no "Both" (those are for `craftcrew run` and recipes);
+    // "Agent per app" is only the session's own mode, above the chat.
+    for gone in ["One agent for all", "Both"] {
         assert!(h.query_by_label(gone).is_none(), "{gone}");
     }
+    assert_eq!(h.query_all_by_label("Agent per app").count(), 1, "the new session's mode switch only");
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
     h.get_by_role_and_label(Role::Button, "Standard  ⏷");
@@ -163,6 +165,7 @@ impl Handler for FakeDaemon {
                 Some("default_agent") => "claude",
                 Some("default_permission") => "standard",
                 Some("confirm_dangerous") => "true",
+                Some("sessions.fresh_after_tokens") => "150000",
                 _ => return Err("unknown key".into()),
             }})),
             "config.set" => Ok(json!({"value": params["value"]})),
@@ -234,7 +237,7 @@ fn sending_standard_then_dangerous_with_its_question() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 4);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 5);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
     // No session open: the first message starts one.
