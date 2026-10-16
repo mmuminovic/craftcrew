@@ -60,6 +60,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
     ),
     ("ad-variants", &[("SKILL.md", include_str!("../../../skills/ad-variants/SKILL.md"))]),
     ("product-photo", &[("SKILL.md", include_str!("../../../skills/product-photo/SKILL.md"))]),
+    ("campaign-pack", &[("SKILL.md", include_str!("../../../skills/campaign-pack/SKILL.md"))]),
 ];
 
 /// One skill, ready to be copied.

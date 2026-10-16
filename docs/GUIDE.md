@@ -274,7 +274,9 @@ through CraftCrew's tools in the apps.
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
     `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`;
   - `product-photo` — a matching set of product photos: developed and matched in LightCraft,
-    backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay as they are.
+    backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay as they are;
+  - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
+    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

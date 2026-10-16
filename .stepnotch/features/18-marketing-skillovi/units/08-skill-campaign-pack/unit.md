@@ -2,17 +2,25 @@
 schema_version: 1
 id: 0352b704-6e3c-4d91-8c79-0d484abaa76b
 slug: skill-campaign-pack
-title: "Skill campaign-pack"
+title: Skill campaign-pack
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b9536a5385d9daf83837d2d2a3c398cda51d703c
+git_base: b9536a5385d9daf83837d2d2a3c398cda51d703c
 acceptance:
-  - "`skills/campaign-pack/SKILL.md`: isporuka kampanje — struktura foldera u folderu sesije (`deliverables/<platforma>/`, `source/`, `review/`), finalne verzije bez `-vN` ili sa jasnim `final`, poster i thumbnails"
-  - "Contact sheet svih isporuka (FigCraft ili DesignCraft stranica sa umanjenim prikazima, export PDF/PNG) i `README.md` isporuke (šta je gdje, dimenzije, za koju platformu, verzija, datum)"
-  - "Pravilo: kopije u `deliverables/` preko `transfer`/exporta, originali ostaju; ništa se ne briše"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/campaign-pack/SKILL.md`: isporuka kampanje — struktura foldera u
+    folderu sesije (`deliverables/<platforma>/`, `source/`, `review/`), finalne
+    verzije bez `-vN` ili sa jasnim `final`, poster i thumbnails
+  - >-
+    Contact sheet svih isporuka (FigCraft ili DesignCraft stranica sa umanjenim
+    prikazima, export PDF/PNG) i `README.md` isporuke (šta je gdje, dimenzije,
+    za koju platformu, verzija, datum)
+  - >-
+    Pravilo: kopije u `deliverables/` preko `transfer`/exporta, originali
+    ostaju; ništa se ne briše
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills
