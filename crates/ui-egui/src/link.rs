@@ -402,6 +402,7 @@ fn defaults(client: &Client) -> Defaults {
         confirm_dangerous: get("confirm_dangerous").and_then(|v| v.parse().ok()).unwrap_or(d.confirm_dangerous),
         notifications: get("ui.notifications").and_then(|v| v.parse().ok()).unwrap_or(d.notifications),
         fresh_after_tokens: get("sessions.fresh_after_tokens").and_then(|v| v.parse().ok()).unwrap_or(d.fresh_after_tokens),
+        session_mode: get("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
     }
 }
 

@@ -64,8 +64,9 @@ pub struct SessionsState {
     pub new_skills: Option<Vec<String>>,
     /// The skill choices are shown.
     pub skills_open: bool,
-    /// The mode of a new session (sent with its first message, like its skills).
-    pub new_mode: SessionMode,
+    /// The mode of a new session (sent with its first message, like its skills); `None`: the
+    /// default one (`sessions.default_mode`).
+    pub new_mode: Option<SessionMode>,
     /// Only the messages of this app's agent are shown (a chip of a session with an agent per
     /// app); `None`: all.
     pub lane: Option<CraftApp>,
@@ -418,7 +419,7 @@ impl SessionsState {
     pub fn sent(&mut self, sent: &SessionSent) {
         self.message = None;
         self.new_skills = None;
-        self.new_mode = SessionMode::Single;
+        self.new_mode = None;
         if self.open.as_deref() != Some(sent.session.id.as_str()) {
             self.open = Some(sent.session.id.clone());
             self.view = None;
@@ -561,8 +562,8 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState) {
     // Goes with the first message, like the skills.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if let Some(mode) = mode_switch(ui, state.sessions.new_mode, true) {
-            state.sessions.new_mode = mode;
+        if let Some(mode) = mode_switch(ui, state.session_mode(), true) {
+            state.sessions.new_mode = Some(mode);
         }
     });
     if state.sessions.skills_open {

@@ -152,7 +152,13 @@ fn title_of(prompt: &str) -> String {
 pub fn create(d: &Daemon, title: Option<&str>) -> Result<SessionSummary, String> {
     let title = title.map(str::trim).filter(|t| !t.is_empty()).unwrap_or("New session");
     let root = d.paths.ensure(Dir::Sessions).map_err(|e| e.to_string())?;
-    let s = d.db.with(|c| insert_session(c, title, &root)).map_err(|e| e.to_string())?;
+    let mut s = d.db.with(|c| insert_session(c, title, &root)).map_err(|e| e.to_string())?;
+    // It starts in `sessions.default_mode`.
+    let mode = load_config(&d.paths).map(|c| c.sessions.default_mode).unwrap_or_default();
+    if mode != s.mode {
+        d.db.with(|c| set_session_mode(c, &s.id, mode)).map_err(|e| e.to_string())?;
+        s.mode = mode;
+    }
     std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
     log::info!("session {} created: {}", s.id, s.title);
     let summary = summary_of(&s, &[]);
@@ -254,7 +260,8 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     // Checked before a new session is made for them.
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let existing = p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()).map(|id| session(d, id)).transpose()?;
-    let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or_default();
+    // A new session: the message's mode, else `sessions.default_mode`.
+    let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or(config.sessions.default_mode);
     let s = match existing {
         Some(s) => s,
         None => {

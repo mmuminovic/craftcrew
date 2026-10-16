@@ -152,10 +152,11 @@ fn a_session_is_a_conversation() {
     until(&mut h, "the list", |a| a.state.sessions.list.as_ref().is_some_and(|l| l.len() == 2) && a.state.prompt.seeded);
     h.get_by_role_and_label(Role::Button, "New session");
     h.get_by_label("Each session is independent of the others.");
-    // A new session has one agent unless "Agent per app" is chosen; there is no "Both".
+    // A new session has an agent per app unless "One agent" is chosen (`sessions.default_mode`);
+    // there is no "Both".
     h.get_by_label("One agent");
     h.get_by_label("Agent per app");
-    assert_eq!(h.state().state.sessions.new_mode, craftcrew_proto::SessionMode::Single);
+    assert_eq!((h.state().state.sessions.new_mode, h.state().state.session_mode()), (None, craftcrew_proto::SessionMode::PerApp));
     assert!(h.query_by_label("Both").is_none());
 
     // Opened: the chat with what the agent did and said.
@@ -194,6 +195,9 @@ fn a_session_is_a_conversation() {
     h.get_by_role_and_label(Role::Button, "New session").click();
     h.run_steps(2);
     assert_eq!(h.state().state.sessions.open, None);
+    // One agent for this one (new sessions have an agent per app by default).
+    h.get_by_label("One agent").click();
+    h.run_steps(2);
     h.state_mut().state.prompt.text = "Holiday cards".into();
     h.state_mut().state.prompt.apps.clear();
     h.run_steps(2);
@@ -202,7 +206,7 @@ fn a_session_is_a_conversation() {
     until(&mut h, "sent again", |_| daemon.calls("sessions.send").len() == 2);
     let sent = daemon.calls("sessions.send").remove(1);
     assert!(sent.get("id").is_none(), "{sent}");
-    assert_eq!(sent["apps"], json!([]));
+    assert_eq!((sent["apps"].clone(), sent["mode"].clone()), (json!([]), json!("single")));
     until(&mut h, "opened the new one", |a| a.state.sessions.open.as_deref() == Some("s3"));
 
     // Deleting asks first.
@@ -628,14 +632,15 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     until(&mut h, "single", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.summary.mode == SessionMode::Single));
     assert!(h.query_by_label_contains("VectorCraft · 2 messages").is_none());
 
-    // A new session: its mode goes with the first message.
+    // A new session: an agent per app by default, or one agent; the mode goes with the first message.
     h.get_by_role_and_label(Role::Button, "New session").click();
     h.run_steps(2);
-    h.get_by_label("Agent per app").click();
-    h.run_steps(2);
-    assert_eq!(h.state().state.sessions.new_mode, SessionMode::PerApp);
     h.state_mut().state.prompt.text = "A first message".into();
     let request = h.state().state.session_request().unwrap();
     assert_eq!((request.get("id"), request["mode"].clone()), (None, json!("per_app")));
+    h.get_by_label("One agent").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.sessions.new_mode, Some(SessionMode::Single));
+    assert_eq!(h.state().state.session_request().unwrap()["mode"], json!("single"));
     handle.stop();
 }

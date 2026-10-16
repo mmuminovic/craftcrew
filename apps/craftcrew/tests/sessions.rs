@@ -78,7 +78,7 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     let c = daemon(&s, &[args, ("FAKE_DELAY_MS", "100".into())]);
 
     // The first message makes the session, named after it, with its own folder.
-    let first = send(&c, json!({"prompt": "Draw a logo\nwith a fox", "agent": "claude"}));
+    let first = send(&c, json!({"prompt": "Draw a logo\nwith a fox", "agent": "claude", "mode": "single"}));
     assert_eq!(first.session.title, "Draw a logo");
     let folder = s.workspace().join("sessions").join(&first.session.id);
     assert!(same(&first.session.workdir, &folder));
@@ -100,7 +100,7 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     assert_eq!(t2.parent.as_deref(), Some(first.task.id.as_str()));
 
     // Another session knows nothing of the first.
-    let other = send(&c, json!({"prompt": "A poster", "agent": "claude"}));
+    let other = send(&c, json!({"prompt": "A poster", "agent": "claude", "mode": "single"}));
     assert_ne!(other.session.id, first.session.id);
     done(&c, &other.task.id);
 
@@ -186,7 +186,7 @@ fn every_message_is_in_the_session_journal() {
     let codex_fails = ("FAKE_FIXTURE_CODEX", agent_fixture(AgentKind::Codex, "error").display().to_string());
     let c = daemon(&s, &[codex_fails, ("FAKE_DELAY_MS_CLAUDE", "150".into())]);
 
-    let first = send(&c, json!({"prompt": "Draw a logo\nwith a fox", "agent": "claude"}));
+    let first = send(&c, json!({"prompt": "Draw a logo\nwith a fox", "agent": "claude", "mode": "single"}));
     let folder = s.workspace().join("sessions").join(&first.session.id);
     wait(&c, &first.task.id, |state| state != TaskState::Queued);
     // What the message makes, and what is not its own: hidden folders, screenshots.
@@ -238,7 +238,7 @@ fn a_conversation_grown_too_big_starts_afresh() {
     let big = ("FAKE_FIXTURE_CLAUDE", agent_fixture(AgentKind::Claude, "big-context").display().to_string());
     let c = daemon(&s, &[args, big]);
     let message = |id: Option<&str>, prompt: &str, fresh: bool| -> TaskInfo {
-        let sent = send(&c, json!({"id": id, "prompt": prompt, "agent": "claude", "fresh": fresh}));
+        let sent = send(&c, json!({"id": id, "prompt": prompt, "agent": "claude", "fresh": fresh, "mode": "single"}));
         done(&c, &sent.task.id)
     };
     let first = message(None, "Draw a logo", false);
@@ -353,6 +353,15 @@ fn an_agent_per_app_has_its_own_conversation() {
     let list: Vec<SessionSummary> = c.call("sessions.list", &json!(null)).unwrap();
     let made = list.iter().find(|x| x.title == "Crop it square").unwrap();
     assert_eq!((made.mode, made.agents.len()), (SessionMode::PerApp, 1));
+
+    // Without a mode a new session has an agent per app (`sessions.default_mode`), or what the setting says.
+    let default = send(&c, json!({"prompt": "Default mode", "apps": ["vectorcraft"], "agent": "claude"}));
+    assert_eq!(default.session.mode, SessionMode::PerApp);
+    done(&c, &default.task.id);
+    s.ok(&["config", "set", "sessions.default_mode", "single"]);
+    let single = send(&c, json!({"prompt": "One agent, please", "agent": "claude"}));
+    assert_eq!(single.session.mode, SessionMode::Single);
+    done(&c, &single.task.id);
 }
 
 /// The run whose prompt ends with `stdin`.

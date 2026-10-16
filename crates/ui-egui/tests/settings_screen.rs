@@ -178,6 +178,11 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("Fresh start after (tokens)");
     assert!(h.query_all_by_role(Role::SpinButton).any(|n| n.accesskit_node().numeric_value() == Some(120_000.0)));
     assert_eq!(h.state().state.defaults.fresh_after_tokens, 120_000);
+    // How new sessions work: an agent per app unless set otherwise.
+    h.get_by_label("New sessions");
+    top(h.query_all_by_role_and_label(Role::Button, "One agent")).click();
+    until(&mut h, "default_mode", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "sessions.default_mode"));
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "sessions.default_mode", "value": "single"}));
 
     // A number: dragged to the right, saved when the drag ends (not while dragging).
     let at = h.query_all_by_role(Role::SpinButton).find(|n| n.accesskit_node().numeric_value() == Some(300.0)).unwrap().rect().center();

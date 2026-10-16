@@ -788,8 +788,9 @@ const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sess
                             other agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
                             When the last conversation's context grew past sessions.fresh_after_tokens (150000 by default), or with\n\
                             --fresh, the message starts a fresh agent conversation with the session's journal (crew.md) instead.\n\n\
-                            With --per-app the session has an agent per app: each message names one app (--app) and resumes only that\n\
-                            app's own conversation; the journal is what the agents share (`craftcrew session agents <SESSION>`).\n\n\
+                            A new session has an agent per app (sessions.default_mode; --single for one agent): a message for one app\n\
+                            (--app) resumes only that app's own conversation, one for several apps goes through a coordinator; the journal\n\
+                            is what the agents share (`craftcrew session agents <SESSION>`).\n\n\
                             Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
                             Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
                             craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";

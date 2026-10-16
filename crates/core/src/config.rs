@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, SessionMode};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
@@ -169,6 +169,9 @@ pub struct Skills {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sessions {
+    /// How a new session gives its messages to agents: an agent per app (each app its own agent
+    /// and conversation, several apps through a coordinator) or one agent for every app.
+    pub default_mode: SessionMode,
     /// A message starts a fresh agent conversation (with the session's journal) instead of
     /// resuming the last one when that one's last request read more than this many tokens;
     /// `0`: always resume.
@@ -180,7 +183,7 @@ pub struct Sessions {
 
 impl Default for Sessions {
     fn default() -> Self {
-        Self { fresh_after_tokens: 150_000, coordinator_model: String::new() }
+        Self { default_mode: SessionMode::PerApp, fresh_after_tokens: 150_000, coordinator_model: String::new() }
     }
 }
 
@@ -258,6 +261,9 @@ disabled = []
 
 # Sessions: conversations in one folder (~/CraftCrew/sessions/<id>).
 [sessions]
+# How a new session works: per_app (each app has its own agent and conversation; a message for
+# several apps goes through a coordinator) | single (one agent for every app).
+default_mode = "per_app"
 # A message resumes the agent's conversation of the message before, so its context keeps growing.
 # When the last request of that conversation read more than this many tokens, the next message
 # starts a fresh conversation instead, with the session's journal (crew.md). 0: always resume.
@@ -335,6 +341,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("ui.control_port", PORT),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
+    ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),
 ];

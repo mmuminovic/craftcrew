@@ -227,7 +227,8 @@ it goes on from there.
   middle, the other agent starts its own session and is told what was asked and answered before.
 - **An agent per app.** A session can instead have its own agent for each app: every message is
   for one app, and that app's agent continues its own conversation (it gets only that app's tools,
-  so its context stays small); what the other agents did comes from the journal. Choose it with
+  so its context stays small); what the other agents did comes from the journal. **New sessions
+  work this way by default** (Settings › New sessions, `sessions.default_mode`); switch with
   **One agent / Agent per app** under the session's title (for a new session, before its first
   message; a change counts from the next message). Such a session shows a chip per app agent —
   its messages, its context, a spinner while it works; click one to see only that agent's
@@ -518,6 +519,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `updates.check_every_hours` | `6` | how often to look for new releases |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
 | `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
+| `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
 

@@ -110,7 +110,8 @@ fn a_session_chooses_its_skills() {
     let unknown = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "x", "skills": ["nope"]})).unwrap_err();
     let why = unknown.to_string();
     assert!(why.contains("no skill \"nope\"; there are: ") && why.contains("craftcrew-basics") && why.contains("poster-rules"), "{why}");
-    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "skills": ["poster-rules"]})).unwrap();
+    let sent: SessionSent =
+        c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "skills": ["poster-rules"], "mode": "single"})).unwrap();
     assert_eq!(sent.session.skills.as_deref(), Some(&["poster-rules".to_owned()][..]));
     done(&c, &sent.task.id);
     let skills = s.workspace().join("sessions").join(&sent.session.id).join(".claude/skills");

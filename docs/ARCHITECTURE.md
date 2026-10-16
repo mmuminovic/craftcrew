@@ -240,7 +240,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
   `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
   the session folder.
-- **An agent per app** (`sessions.mode`, migration 10: `single` | `per_app`; `SessionMode`).
+- **An agent per app** (`sessions.mode`, migration 10: `single` | `per_app`; `SessionMode`). A new
+  session starts in `sessions.default_mode` (`per_app` by default) unless its first message says
+  otherwise; sessions made before keep their own mode.
   `sessions.set_mode {id, mode}` or `sessions.send {mode}` (a new session's, or a change) set it
   from the next message on. In a `per_app` session a message for one app gets a task with
   `apps = [app]`, so the hub offers only that app's tools (a message for several apps, or none

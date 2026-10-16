@@ -237,6 +237,8 @@ pub struct Defaults {
     /// A session's next message starts a fresh agent conversation when the last one read more
     /// than this many tokens (`sessions.fresh_after_tokens`; 0: never).
     pub fresh_after_tokens: u64,
+    /// How a new session works (`sessions.default_mode`).
+    pub session_mode: craftcrew_proto::SessionMode,
 }
 
 impl Default for Defaults {
@@ -247,6 +249,7 @@ impl Default for Defaults {
             confirm_dangerous: true,
             notifications: false,
             fresh_after_tokens: 150_000,
+            session_mode: craftcrew_proto::SessionMode::PerApp,
         }
     }
 }
@@ -774,6 +777,7 @@ impl UiState {
                     confirm_dangerous: s.flag("confirm_dangerous").unwrap_or(d.confirm_dangerous),
                     notifications: s.flag("ui.notifications").unwrap_or(d.notifications),
                     fresh_after_tokens: s.number("sessions.fresh_after_tokens").unwrap_or(d.fresh_after_tokens),
+                    session_mode: s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
                 };
             }
             LinkEvent::Saved { key, result } => {
@@ -968,7 +972,7 @@ impl UiState {
     pub fn session_mode(&self) -> craftcrew_proto::SessionMode {
         match &self.sessions.open {
             Some(id) => self.sessions.view.as_ref().filter(|v| v.id() == id).map(|v| v.info.summary.mode).unwrap_or_default(),
-            None => self.sessions.new_mode,
+            None => self.sessions.new_mode.unwrap_or(self.defaults.session_mode),
         }
     }
 
@@ -997,8 +1001,7 @@ impl UiState {
         match &self.sessions.open {
             Some(id) => params["id"] = json!(id),
             // A new session's mode goes with its first message.
-            None if per_app => params["mode"] = json!(craftcrew_proto::SessionMode::PerApp),
-            None => {}
+            None => params["mode"] = json!(self.session_mode()),
         }
         if let Some(permission) = self.prompt.permission {
             params["permission"] = json!(permission);

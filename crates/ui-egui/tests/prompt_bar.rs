@@ -70,6 +70,8 @@ fn offline() -> UiState {
     let mut s = UiState { screen: Screen::Sessions, ..UiState::default() };
     s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
     s.apply(LinkEvent::Apps(serde_json::from_value(apps()).unwrap()));
+    // One agent for every app (`sessions.default_mode = "single"`): no app chosen is fine.
+    s.defaults.session_mode = craftcrew_proto::SessionMode::Single;
     s
 }
 
@@ -166,6 +168,8 @@ impl Handler for FakeDaemon {
                 Some("default_permission") => "standard",
                 Some("confirm_dangerous") => "true",
                 Some("sessions.fresh_after_tokens") => "150000",
+                // These sessions have one agent for every app.
+                Some("sessions.default_mode") => "single",
                 _ => return Err("unknown key".into()),
             }})),
             "config.set" => Ok(json!({"value": params["value"]})),
@@ -237,14 +241,17 @@ fn sending_standard_then_dangerous_with_its_question() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 5);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 6);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
     // No session open: the first message starts one.
     write(&mut h, "Draw a logo");
     h.get_by_role_and_label(Role::Button, &send_label()).click();
     until(&mut h, "the new session", |a| session_ready(a, 1));
-    assert_eq!(last(&daemon, "sessions.send").unwrap(), json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "agent": "claude"}));
+    assert_eq!(
+        last(&daemon, "sessions.send").unwrap(),
+        json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "mode": "single"})
+    );
     // Sent: the bar is empty again, and the screen stays on the session.
     assert_eq!(h.state().state.prompt.text, "");
     assert_eq!((h.state().state.screen, h.state().state.sessions.open.as_deref()), (Screen::Sessions, Some("s1")));

@@ -256,6 +256,23 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             ui.horizontal(|ui| number(ui, s, "max_turns", 1..=500, "", actions));
             ui.end_row();
 
+            ui.label("New sessions");
+            ui.horizontal(|ui| {
+                use craftcrew_proto::SessionMode;
+                let mode: SessionMode = s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(SessionMode::PerApp);
+                let options = [(SessionMode::PerApp, "Agent per app", None), (SessionMode::Single, "One agent", None)];
+                if let Some(m) = segmented(ui, &options, mode) {
+                    actions.push(Action::SetConfig("sessions.default_mode".into(), m.as_str().into()));
+                }
+                ui.label(
+                    RichText::new("each app its own agent (several apps through a coordinator), or one agent for every app")
+                        .size(12.0)
+                        .color(TOKENS.muted),
+                );
+                result(ui, s, "sessions.default_mode");
+            });
+            ui.end_row();
+
             ui.label("Fresh start after (tokens)");
             ui.horizontal(|ui| {
                 number(ui, s, "sessions.fresh_after_tokens", 0..=2_000_000, "", actions);
