@@ -1,0 +1,43 @@
+# Criteria (score 1–5)
+
+| # | Criterion | 5 means | Look at |
+|---|---|---|---|
+| 1 | **Hook** (video: first 1–3 s; image: first glance) | a reason to stop scrolling at once: motion, a face, a bold claim, the product in use | frames 0–3 s; the thumbnail at phone size |
+| 2 | **Message** | one idea, clear in 3 s, benefit before feature | headline, the first line of copy |
+| 3 | **Readability** | every word readable at phone size; ≤ 7 words on screen at a time; contrast at least 4.5:1 for small text | zoomed-out screenshot, frames with text |
+| 4 | **Safe zones and format** | right size and aspect for the placement; nothing important under the platform's UI | `social-formats` reference |
+| 5 | **Pacing** (video) | a change every 1–2 s early on; no dead frames; length fits the placement | the frame series |
+| 6 | **Sound off** (video) | understood muted: burned-in captions, text carries the story | frames with and without captions |
+| 7 | **Brand** | brand visible in the first 3 s, colors and fonts from `brand.json`, logo used right | frames, `brand.json` |
+| 8 | **Call to action** | one clear CTA, a verb, on screen long enough (≥ 2 s), at the end and early | last frames, end card |
+| 9 | **Technical** | sharp, no compression artifacts, no cut-off text, clean audio levels | full-size screenshots |
+
+Overall score: the average, rounded to one decimal.
+
+# Template
+
+```markdown
+# Review: <file>
+
+Placement: <platform, placement, size> · Goal: <goal> · Audience: <audience> · Assumed: <what you assumed>
+
+| Criterion | Score | Why |
+|---|---|---|
+| Hook | 3 | The logo animation takes the first 2 s; the app appears at 2.5 s. |
+| … | | |
+
+**Overall: 3.4 / 5**
+
+## What to change first
+1. **<what>** — at <time/area>: <how>. Why: <effect>.
+2. …
+3. …
+
+## Also worth fixing
+- …
+
+## What works
+- …
+
+Frames: `review/<file>-<time>.png`
+```

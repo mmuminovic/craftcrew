@@ -1,0 +1,38 @@
+---
+name: creative-review
+description: A marketing audit of a finished image, ad or video - hook, message, readability, safe zones, pacing, captions, brand and call to action, each scored 1-5 with concrete fixes - written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative, or asks what could be done better.
+---
+
+# Creative review
+
+You judge a finished creative the way a performance marketer would, and say exactly what to change.
+Do not change the original while you review it.
+
+## Steps
+
+1. **What it is for.** From the user's message and the session: platform and placement, goal
+   (awareness, installs, sales), audience. If unknown, assume the most likely one and say so.
+   `brand.json` in the session's folder (skill `brand-kit`) is the brand to check against;
+   the sizes and safe zones are in the skill `social-formats`.
+2. **Look at it closely.**
+   - **Image:** open it (PhotoCraft or FigCraft) and take an `app_screenshot` at full size and one
+     zoomed out to about phone size (≈ 375 px wide): what still reads there is what people see.
+   - **Video:** take frames at fixed times into `review/` in the session's folder: 0 s, 1 s, 2 s,
+     3 s, then every 2–3 s, and the last frame. FilmCraft: `file.exportFrame` with `path`,
+     `format` and `time`; EffectCraft: move the time (find the command with `app_commands`, filter
+     `"time frame"`) and `comp.saveFrameAs` with `path`. Look at each frame. Note where cuts fall,
+     when the product, the brand and the CTA first appear, how long text stays on screen.
+   Check every command and its parameters with `app_commands` first.
+3. **Score** each criterion in [reference.md](reference.md) 1–5, each with one line of why, based on
+   what you saw (name the frame or time).
+4. **The three changes that matter most**, most impact first: what to change, where (time or area),
+   how, and why it helps. Concrete: "At 0–2 s show the app screen with the headline 'Never miss a
+   prayer' instead of the logo animation", not "make the hook stronger".
+5. **Write `review-<file>.md`** in the session's folder with the template from the reference, and
+   keep the frames in `review/`.
+6. **Do not edit** the creative unless the user asks; then make a new version (`-v2`) and keep the
+   original.
+
+## At the end
+
+The overall score, the top three changes in one line each, and the path of the review.

@@ -263,7 +263,10 @@ through CraftCrew's tools in the apps.
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
     folder (plus a `brand-sheet.png`), which the other marketing skills follow;
   - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
-    feed, thumbnails, covers) and how to make every format from one master.
+    feed, thumbnails, covers) and how to make every format from one master;
+  - `creative-review` — a marketing audit of a finished image or video (hook, message,
+    readability, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
+    changes that matter most, in `review-<file>.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

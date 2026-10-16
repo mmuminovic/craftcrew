@@ -2,17 +2,28 @@
 schema_version: 1
 id: f2d55b54-5062-40ad-9d46-1e84c67d2b86
 slug: skill-creative-review
-title: "Skill creative-review"
+title: Skill creative-review
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 57c850579977c297f76a8d22641351b62fec1495
+git_base: 57c850579977c297f76a8d22641351b62fec1495
 acceptance:
-  - "`skills/creative-review/SKILL.md`: marketinški audit gotove slike ili videa — za video uzeti kadrove u pravilnim razmacima (FilmCraft `file.exportFrame` / EffectCraft `comp.saveFrameAs` u folder sesije, ili `app_screenshot`), za sliku pregled u punoj veličini i umanjeno na veličinu telefona"
-  - "Kriteriji sa ocjenom 1–5 i obrazloženjem: hook u prve 1–3 s, jasnoća poruke, čitljivost i kontrast, safe zone, tempo i dužina, titlovi (gledanje bez zvuka), brend (`brand.json` ako postoji), CTA, tehnička ispravnost (rezolucija, odnos, kompresija)"
-  - "Izlaz: `review-<fajl>.md` u folderu sesije sa ocjenama, top 3 problema i konkretnim izmjenama (vrijeme/kadar, šta promijeniti); bez mijenjanja originala dok korisnik ne kaže"
-  - "Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`"
+  - >-
+    `skills/creative-review/SKILL.md`: marketinški audit gotove slike ili videa
+    — za video uzeti kadrove u pravilnim razmacima (FilmCraft `file.exportFrame`
+    / EffectCraft `comp.saveFrameAs` u folder sesije, ili `app_screenshot`), za
+    sliku pregled u punoj veličini i umanjeno na veličinu telefona
+  - >-
+    Kriteriji sa ocjenom 1–5 i obrazloženjem: hook u prve 1–3 s, jasnoća poruke,
+    čitljivost i kontrast, safe zone, tempo i dužina, titlovi (gledanje bez
+    zvuka), brend (`brand.json` ako postoji), CTA, tehnička ispravnost
+    (rezolucija, odnos, kompresija)
+  - >-
+    Izlaz: `review-<fajl>.md` u folderu sesije sa ocjenama, top 3 problema i
+    konkretnim izmjenama (vrijeme/kadar, šta promijeniti); bez mijenjanja
+    originala dok korisnik ne kaže
+  - 'Registrovan u `BUILTIN`, prolazi test ispravnosti; red u `docs/GUIDE.md`'
 priority: normal
 tags:
   - skills
