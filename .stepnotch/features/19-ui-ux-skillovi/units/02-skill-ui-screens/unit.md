@@ -2,24 +2,47 @@
 schema_version: 1
 id: ee34ca5e-a4d6-40df-a216-41b0b23ae4ee
 slug: skill-ui-screens
-title: "Skill ui-screens"
+title: Skill ui-screens
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 2
+unit_base: 470f559aa43487c609021cac798959f4bc6ea82e
+git_base: 470f559aa43487c609021cac798959f4bc6ea82e
 acceptance:
-  - "`skills/ui-screens/SKILL.md`: tok od briefa do handoffa u FigCraft-u — brief (proizvod, korisnici, glavni zadaci), korisnički tokovi i spisak ekrana, wireframe (šablon `wireframe-kit` ili sivi blokovi), hi-fi ekrani od design systema (`ui-design-system`) sa auto layoutom i instancama komponenti, sva stanja (prazno, učitavanje, greška, uspjeh), responsive/veličine, prototip (veze između ekrana), Dev Mode handoff (`devStatus: readyForDev`, anotacije), izvoz PNG po ekranu i `flows.png`"
-  - "Referentni fajlovi po tipu proizvoda, svaki sa veličinama/breakpointima, obaveznim ekranima i obrascima, i čestim greškama: `website.md` (landing, marketing site: 1440/1024/768/390, hero, sekcije, CTA, footer), `web-app.md` (SaaS/dashboard: navigacija, tabele, filteri, gustina, prazna stanja), `desktop-app.md` (macOS i Windows konvencije, prozori, meniji, prečice), `mobile-app.md` (iOS HIG i Material 3: 393×852 / 412×915, safe area, tab bar, gestovi, 44 pt / 48 dp), `ecommerce.md` (lista proizvoda, stranica proizvoda, korpa, checkout, povjerenje), `productivity.md` (liste, editori, prečice, onboarding, sinhronizacija)"
-  - "SKILL.md kaže koji referentni fajl pročitati za koji tip (samo onaj koji treba) i upućuje na sve preko relativnih putanja; imena izlaza `<product>_<flow>_<nn>-<screen>_<w>x<h>.png`; checklista (dosljednost, stanja, kontrast, dodirne površine, tekst iz stvarnog sadržaja a ne lorem ipsum gdje je moguće)"
-  - "Registrovan u `BUILTIN` (svi fajlovi), prolazi test ispravnosti skillova; red u `docs/GUIDE.md` 6.8"
+  - >-
+    `skills/ui-screens/SKILL.md`: tok od briefa do handoffa u FigCraft-u — brief
+    (proizvod, korisnici, glavni zadaci), korisnički tokovi i spisak ekrana,
+    wireframe (šablon `wireframe-kit` ili sivi blokovi), hi-fi ekrani od design
+    systema (`ui-design-system`) sa auto layoutom i instancama komponenti, sva
+    stanja (prazno, učitavanje, greška, uspjeh), responsive/veličine, prototip
+    (veze između ekrana), Dev Mode handoff (`devStatus: readyForDev`,
+    anotacije), izvoz PNG po ekranu i `flows.png`
+  - >-
+    Referentni fajlovi po tipu proizvoda, svaki sa veličinama/breakpointima,
+    obaveznim ekranima i obrascima, i čestim greškama: `website.md` (landing,
+    marketing site: 1440/1024/768/390, hero, sekcije, CTA, footer), `web-app.md`
+    (SaaS/dashboard: navigacija, tabele, filteri, gustina, prazna stanja),
+    `desktop-app.md` (macOS i Windows konvencije, prozori, meniji, prečice),
+    `mobile-app.md` (iOS HIG i Material 3: 393×852 / 412×915, safe area, tab
+    bar, gestovi, 44 pt / 48 dp), `ecommerce.md` (lista proizvoda, stranica
+    proizvoda, korpa, checkout, povjerenje), `productivity.md` (liste, editori,
+    prečice, onboarding, sinhronizacija)
+  - >-
+    SKILL.md kaže koji referentni fajl pročitati za koji tip (samo onaj koji
+    treba) i upućuje na sve preko relativnih putanja; imena izlaza
+    `<product>_<flow>_<nn>-<screen>_<w>x<h>.png`; checklista (dosljednost,
+    stanja, kontrast, dodirne površine, tekst iz stvarnog sadržaja a ne lorem
+    ipsum gdje je moguće)
+  - >-
+    Registrovan u `BUILTIN` (svi fajlovi), prolazi test ispravnosti skillova;
+    red u `docs/GUIDE.md` 6.8
 priority: normal
 tags:
   - skills
   - ui-ux
   - figcraft
 estimate: null
-depends_on: 
+depends_on:
   - e5c7dae7-6711-44d8-a76b-34b92e74832b
 checks:
   - bash .stepnotch/ci-linux.sh lint

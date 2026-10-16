@@ -1,0 +1,71 @@
+---
+name: ui-screens
+description: Design the screens and flows of a website, web app, desktop app, mobile app, e-commerce store or productivity app in FigCraft - brief, user flows, wireframes, high-fidelity screens from the design system with every state, responsive sizes, a clickable prototype and a Dev Mode hand-off. Use it when the user asks for UI or UX design, screens, a landing page, a dashboard, an app design, a prototype, wireframes or mockups.
+---
+
+# UI screens
+
+Design what users need to get their tasks done, with the parts of one design system, in every
+state they will meet. Check every FigCraft command and its parameters with `app_commands` first
+(or use the official `figcraft__…` tools: `run_command`, `batch`, `create_node`,
+`set_properties`, `inspect_document`, `screenshot`, `export`).
+
+## Read the rules for the product type
+
+Read only the one(s) that fit (they have sizes, required screens, patterns and common mistakes):
+
+- marketing website, landing page: [website.md](website.md)
+- web app, SaaS, dashboard, admin: [web-app.md](web-app.md)
+- desktop app (macOS, Windows): [desktop-app.md](desktop-app.md)
+- mobile app (iOS, Android): [mobile-app.md](mobile-app.md)
+- online store, product pages, checkout: [ecommerce.md](ecommerce.md)
+- productivity (tasks, notes, documents, calendar, mail): [productivity.md](productivity.md)
+
+The sizes and platform conventions are as of 2026-10; say which ones you used, and the user's win.
+
+## Steps
+
+1. **Brief** (write it to `brief.md` in the session's folder): the product, who uses it, their
+   3–5 main tasks, the platform(s), what success looks like. Assume what is missing and say so.
+2. **Flows and screens:** for each main task, the steps and the screens it passes through; one
+   list of screens (`screens.md`). Fewer screens and steps is better.
+3. **Design system:** use the one in the session's folder; if there is none, make it first with
+   the skill `ui-design-system` (brand from `brand-kit`).
+4. **Wireframes:** grey boxes and real labels for each screen at its main size
+   (`file.newFromTemplate` with `wireframe-kit`, or frames with auto layout). Check the flow end to
+   end before adding detail. FigCraft's templates `mobile-app`, `landing-page` and `dashboard` are
+   a good start for those types.
+5. **High fidelity:** one frame per screen and size (`frame.create` with `width`, `height`,
+   `name`), auto layout everywhere (`layout.add`; `node.set` with `layout`, `gap`, `padding`,
+   `sizingH`/`sizingV`), instances of the system's components (`instance.create`), only its
+   variables and styles. Real content: names, numbers and copy that fit the product (no lorem
+   ipsum where you can avoid it).
+6. **Every state:** for the screens that have them — empty (first use), loading (skeletons), error
+   (what happened, how to fix it), success, long content, no permission, offline (mobile).
+7. **Sizes:** the breakpoints or devices of the product type; re-lay out, do not just scale.
+8. **Prototype:** connect the screens of each main flow (`proto.interaction.add` from the tapped
+   element to the next frame; one `proto.flow.add` per flow) and look at it with `proto.preview`.
+9. **Hand-off:** mark the finished frames ready for development (`node.set` with
+   `devStatus: "readyForDev"`), annotate what is not obvious (behavior, limits, edge cases).
+10. **Look and export:** `app_screenshot` of every screen at real size (zoomed to the device
+    width); `file.export` each frame as PNG, and one overview of each flow (`flows.png`). Save the
+    file (`file.saveAs`, `<product>.figcraft`).
+
+## Names
+
+Frames and files: `<product>_<flow>_<nn>-<screen>_<w>x<h>`, e.g.
+`habit_onboarding_02-goals_393x852.png`; states as `-empty`, `-error`; new versions `-v2`.
+
+## Checklist
+
+- [ ] Every main task can be done in the prototype, start to end.
+- [ ] Same components, spacing and type everywhere; nothing outside the design system.
+- [ ] Every screen has its empty, loading and error states where they can happen.
+- [ ] Contrast WCAG AA; touch targets 44 pt / 48 dp on mobile; visible focus on web and desktop.
+- [ ] The product type's rules (the reference file you read) are met.
+- [ ] Copy is short, specific and in the brand's tone; buttons say what they do.
+
+## At the end
+
+The flows and their screens, the files (`.figcraft`, PNGs, `flows.png`), the states covered,
+what you assumed, and open questions for the user.

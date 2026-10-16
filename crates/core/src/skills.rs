@@ -68,6 +68,18 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/ui-design-system/reference.md")),
         ],
     ),
+    (
+        "ui-screens",
+        &[
+            ("SKILL.md", include_str!("../../../skills/ui-screens/SKILL.md")),
+            ("website.md", include_str!("../../../skills/ui-screens/website.md")),
+            ("web-app.md", include_str!("../../../skills/ui-screens/web-app.md")),
+            ("desktop-app.md", include_str!("../../../skills/ui-screens/desktop-app.md")),
+            ("mobile-app.md", include_str!("../../../skills/ui-screens/mobile-app.md")),
+            ("ecommerce.md", include_str!("../../../skills/ui-screens/ecommerce.md")),
+            ("productivity.md", include_str!("../../../skills/ui-screens/productivity.md")),
+        ],
+    ),
 ];
 
 /// One skill, ready to be copied.
