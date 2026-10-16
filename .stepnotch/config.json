@@ -29,7 +29,7 @@
   "respectDependencies": true,
   "strictOrder": true,
   "newTasksToBacklog": false,
-  "focusPlan": "06-marketing-skillovi",
+  "focusPlan": "07-ui-ux-skillovi",
   "autoCommit": true,
   "autoPush": false,
   "commitMessage": "{{feature}}: {{unit}}"
