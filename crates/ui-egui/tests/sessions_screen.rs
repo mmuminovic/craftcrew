@@ -471,3 +471,169 @@ fn each_session_chooses_its_skills() {
     assert_eq!(daemon.calls("sessions.set_skills")[0], json!({"id": "s1", "skills": ["craftcrew-basics"]}));
     handle.stop();
 }
+
+/// A message of session `s9` (an agent per app) for `apps`, maybe a part of crew `batch`.
+fn part(id: &str, prompt: &str, apps: &[&str], crew: Option<(&str, Option<&str>)>, state: &str, answer: Option<&str>) -> Value {
+    let mut m = message(id, prompt, state, answer);
+    m["task"]["session"] = json!("s9");
+    m["task"]["apps"] = json!(apps);
+    m["task"]["finished_at"] = if state == "running" { json!(null) } else { json!(125_000) };
+    if let Some((role, step)) = crew {
+        m["task"]["crew_role"] = json!(role);
+        m["task"]["crew_step"] = json!(step);
+        m["task"]["batch_id"] = json!("c1");
+    }
+    m
+}
+
+/// `s9`: a VectorCraft message; a message for both apps done by a crew (its plan, `badge` failed,
+/// `poster` skipped, the answer); a PhotoCraft message still working.
+fn per_app_session(mode: &str) -> Value {
+    let mut info = summary("s9", "Festival poster", 6, "running");
+    info["mode"] = json!(mode);
+    if mode == "per_app" {
+        info["agents"] = json!([
+            {"app": "vectorcraft", "agent": "claude", "messages": 2, "last_task": "c2", "context_tokens": 31_800, "state": "failed"},
+            {"app": "photocraft", "agent": "claude", "messages": 2, "last_task": "p1", "context_tokens": 120_400, "state": "running"}
+        ]);
+    }
+    let plan = "```json\n{\"steps\": [{\"id\": \"badge\", \"app\": \"vectorcraft\", \"prompt\": \"Make a square badge of logo.svg.\", \"needs\": []}, \
+                {\"id\": \"poster\", \"app\": \"photocraft\", \"prompt\": \"Place badge.png on the photo.\", \"needs\": [\"badge\"]}]}\n```";
+    let mut badge = part("c2", "Make a square badge of logo.svg.", &["vectorcraft"], Some(("step", Some("badge"))), "failed", None);
+    badge["task"]["error"] = json!("VectorCraft did not answer");
+    let mut poster = part("c3", "Place badge.png on the photo.", &["photocraft"], Some(("step", Some("poster"))), "cancelled", None);
+    poster["task"]["error"] = json!("skipped: step badge failed");
+    info["messages"] = json!([
+        part("v1", "Draw a fox logo", &["vectorcraft"], None, "done", Some("The logo is in **logo.svg**.")),
+        part("c1", "A poster with a badge of the logo", &[], Some(("coordinator", None)), "done", Some(plan)),
+        badge,
+        poster,
+        part(
+            "c4",
+            "The steps of your plan have ended.",
+            &[],
+            Some(("merge", None)),
+            "done",
+            Some("The badge could not be made, so there is no poster yet.")
+        ),
+        part("p1", "Warmer colors", &["photocraft"], None, "running", None),
+    ]);
+    info
+}
+
+#[derive(Clone, Default)]
+struct CrewDaemon {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+impl CrewDaemon {
+    fn calls(&self, method: &str) -> Vec<Value> {
+        self.calls.lock().unwrap().iter().filter(|(m, _)| m == method).map(|(_, p)| p.clone()).collect()
+    }
+}
+
+impl Handler for CrewDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        self.calls.lock().unwrap().push((method.to_owned(), params.clone()));
+        let summary_of = |mut info: Value| {
+            if let Some(o) = info.as_object_mut() {
+                o.remove("messages");
+            }
+            info
+        };
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" | "approvals.list" | "tasks.events" | "skills.list" => Ok(json!([])),
+            "apps.list" => Ok(apps()),
+            "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "sessions.list" => Ok(json!([summary_of(per_app_session("per_app"))])),
+            "sessions.get" => Ok(per_app_session("per_app")),
+            "sessions.set_mode" => Ok(summary_of(per_app_session(params["mode"].as_str().unwrap_or("single")))),
+            "sessions.send" => Err("not in this test".into()),
+            _ => Err(format!("unknown method {method}")),
+        }
+    }
+}
+
+#[test]
+fn an_agent_per_app_its_lanes_and_a_crews_message() {
+    use craftcrew_proto::{CraftApp, SessionMode};
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = CrewDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "the list", |a| a.state.sessions.list.is_some() && a.state.prompt.seeded);
+    h.get_by_label("Festival poster").click();
+    until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s9"));
+
+    // The lanes: each app's agent with its messages, context and state.
+    h.get_by_label("VectorCraft · 2 messages · context 32K");
+    h.get_by_label("PhotoCraft · 2 messages · context 120K");
+    // The crew's message is one: the user's text, the plan with each step's state, the answer.
+    assert_eq!(h.query_all_by_label("A poster with a badge of the logo").count(), 1);
+    h.get_by_label("Plan · 2 steps");
+    h.get_by_label("badge");
+    h.get_by_label("skipped");
+    h.get_by_label("skipped: step badge failed");
+    h.get_by_label("The badge could not be made, so there is no poster yet.");
+    assert!(h.query_by_label_contains("Whole message: took").is_some(), "what it took, all together");
+    assert!(h.query_by_label("The steps of your plan have ended.").is_none(), "the answer's own prompt is not shown");
+    h.get_by_label("Draw a fox logo");
+    h.get_by_label("Warmer colors");
+
+    // A lane's chip shows only its messages; again, all.
+    h.get_by_label("PhotoCraft · 2 messages · context 120K").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.sessions.lane, Some(CraftApp::PhotoCraft));
+    assert!(h.query_by_label("Draw a fox logo").is_none(), "VectorCraft's message is left out");
+    h.get_by_label("Warmer colors");
+    h.get_by_label("Plan · 2 steps");
+    h.get_by_label("Only PhotoCraft's messages");
+    h.get_by_label("PhotoCraft · 2 messages · context 120K").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.sessions.lane, None);
+    h.get_by_label("Draw a fox logo");
+
+    // The prompt bar: no app is not sent; one goes to its agent, several to a coordinator.
+    h.state_mut().state.prompt.apps.clear();
+    h.state_mut().state.prompt.text = "And now?".into();
+    h.run_steps(2);
+    h.get_by_label("Agent per app: choose the apps for this message.");
+    h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.prompt.error.as_deref(), Some(craftcrew_ui_egui::state::NO_APP_PER_APP));
+    h.get_by_label(craftcrew_ui_egui::state::NO_APP_PER_APP);
+    assert!(daemon.calls("sessions.send").is_empty());
+    h.state_mut().state.prompt.apps.insert(CraftApp::VectorCraft);
+    h.run_steps(2);
+    h.get_by_label("Goes to the VectorCraft agent.");
+    h.state_mut().state.prompt.apps.insert(CraftApp::PhotoCraft);
+    h.run_steps(2);
+    h.get_by_label("A coordinator plans it and the app agents do the steps.");
+
+    // The mode, from the header: one agent again (the lanes go).
+    h.get_by_label("One agent").click();
+    until(&mut h, "set_mode", |_| !daemon.calls("sessions.set_mode").is_empty());
+    assert_eq!(daemon.calls("sessions.set_mode")[0], json!({"id": "s9", "mode": "single"}));
+    until(&mut h, "single", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.summary.mode == SessionMode::Single));
+    assert!(h.query_by_label_contains("VectorCraft · 2 messages").is_none());
+
+    // A new session: its mode goes with the first message.
+    h.get_by_role_and_label(Role::Button, "New session").click();
+    h.run_steps(2);
+    h.get_by_label("Agent per app").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.sessions.new_mode, SessionMode::PerApp);
+    h.state_mut().state.prompt.text = "A first message".into();
+    let request = h.state().state.session_request().unwrap();
+    assert_eq!((request.get("id"), request["mode"].clone()), (None, json!("per_app")));
+    handle.stop();
+}

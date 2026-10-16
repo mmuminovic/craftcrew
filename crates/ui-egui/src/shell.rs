@@ -56,6 +56,8 @@ pub enum Action {
     RetrySession(serde_json::Value),
     /// `sessions.set_skills {id, skills}` (`None`: the default ones).
     SetSessionSkills(String, Option<Vec<String>>),
+    /// `sessions.set_mode {id, mode}`: one agent, or an agent per app.
+    SetSessionMode(String, craftcrew_proto::SessionMode),
     /// `sessions.rename {id, title}`.
     RenameSession(String, String),
     /// `sessions.delete {id}` (after the user agreed).

@@ -4,10 +4,10 @@ id: 9f086120-4235-4290-8867-e21fa6856475
 slug: sessions-ekran-agenti-sesije
 title: 'Sessions ekran: agenti sesije'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 36008f9eb3f68403c568e2b949194a101eddccef
+git_base: 36008f9eb3f68403c568e2b949194a101eddccef
 acceptance:
   - >-
     Prekidač "One agent / Agent per app" u zaglavlju sesije (i za novu sesiju uz

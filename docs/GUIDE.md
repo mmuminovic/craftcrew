@@ -227,8 +227,13 @@ it goes on from there.
   middle, the other agent starts its own session and is told what was asked and answered before.
 - **An agent per app.** A session can instead have its own agent for each app: every message is
   for one app, and that app's agent continues its own conversation (it gets only that app's tools,
-  so its context stays small); what the other agents did comes from the journal. From the
-  terminal: `craftcrew session send --per-app --app vectorcraft "<message>"` starts such a session,
+  so its context stays small); what the other agents did comes from the journal. Choose it with
+  **One agent / Agent per app** under the session's title (for a new session, before its first
+  message; a change counts from the next message). Such a session shows a chip per app agent —
+  its messages, its context, a spinner while it works; click one to see only that agent's
+  messages, again to see all. The prompt bar then needs the apps of the message and says where it
+  goes: one app — "Goes to the VectorCraft agent"; several — "A coordinator plans it and the app
+  agents do the steps". From the terminal: `craftcrew session send --per-app --app vectorcraft "<message>"` starts such a session,
   `craftcrew session send --id <id> --app photocraft "<message>"` goes on in it,
   `craftcrew session mode <id> single|per-app` switches (from the next message on) and
   `craftcrew session agents <id>` lists each app's agent: messages, context, state.
@@ -238,8 +243,17 @@ it goes on from there.
   for each other at the same time — and each step gets the results and file names of the steps
   it needs. When a step fails, the steps that need it are skipped. Then the coordinator writes the
   answer. Every step is in the journal (`## Step logo of message 3`). The session is busy until
-  the answer is there; cancelling the message's first task (the plan) cancels all of it. A
-  cheaper model can plan: `craftcrew config set sessions.coordinator_model claude-haiku-5-5`.
+  the answer is there; **Cancel** on the message cancels all of it. In the chat it is one message:
+  your text, a **Plan** with each step (its id, app, what it is to do, and *waiting*, *running*,
+  *done*, *failed* or *skipped*), each step's activity and screenshots folded under it with what it
+  took, then the answer and what the whole message took. A cheaper model can plan:
+  `craftcrew config set sessions.coordinator_model claude-haiku-5-5`.
+
+  For example, with VectorCraft and PhotoCraft chosen: *"Put the logo on the concert photo as a
+  poster, with a square badge of the logo in the corner."* The plan has two steps — `badge`
+  (VectorCraft: a square badge of `logo.svg`, saved as `badge.png`) and `poster` (PhotoCraft,
+  needs `badge`: place `badge.png` on the photo, export `poster.png`); the PhotoCraft agent starts
+  when the badge is done, and the answer says where `poster.png` is.
 - **A fresh start when the conversation grows too big.** Every resumed step reads the whole
   conversation again, so it gets slower and uses more of your plan. When the last step of the
   agent's conversation read more than **Fresh start after (tokens)** (Settings,

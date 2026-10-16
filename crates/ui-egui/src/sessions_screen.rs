@@ -15,8 +15,8 @@ use std::path::Path;
 use craftcrew_proto::ipc::{
     ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, SkillInfo, TaskInfo, TaskSummary,
 };
-use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, TaskState};
-use egui::{Align, Align2, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, SessionMode, TaskState};
+use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
 
@@ -64,6 +64,11 @@ pub struct SessionsState {
     pub new_skills: Option<Vec<String>>,
     /// The skill choices are shown.
     pub skills_open: bool,
+    /// The mode of a new session (sent with its first message, like its skills).
+    pub new_mode: SessionMode,
+    /// Only the messages of this app's agent are shown (a chip of a session with an agent per
+    /// app); `None`: all.
+    pub lane: Option<CraftApp>,
 }
 
 /// The open session: its messages and the files in its folder.
@@ -96,9 +101,13 @@ impl SessionView {
         self.info.messages.iter_mut().find(|m| m.task.summary.id == task_id)
     }
 
-    /// Whether a message waits for an answer.
+    /// Whether a message waits for an answer: one still working, or a crew's whose answer has not
+    /// come yet.
     pub fn working(&self) -> bool {
-        self.info.messages.last().is_some_and(|m| busy(m.task.summary.state))
+        items(&self.info.messages).iter().any(|item| match item {
+            Item::One(m) => busy(m.task.summary.state),
+            Item::Crew(crew) => crew.open(),
+        })
     }
 
     /// The approvals the session waits for, oldest first.
@@ -135,6 +144,181 @@ pub fn retry_request(session: &str, m: &SessionMessage) -> Value {
 /// Running, waiting, or limited (it goes on by itself): the next message must wait.
 fn busy(state: TaskState) -> bool {
     !state.is_terminal() || state == TaskState::Limited
+}
+
+/// What the chat shows: a message, or a message done by a crew (its tasks, by `batch_id`).
+pub enum Item<'a> {
+    One(&'a SessionMessage),
+    Crew(Crew<'a>),
+}
+
+/// A message of a session with an agent per app that a crew did: the coordinator's plan (and its
+/// second try), the steps the apps' agents did, the answer. Each oldest first.
+pub struct Crew<'a> {
+    pub coordinators: Vec<&'a SessionMessage>,
+    pub steps: Vec<&'a SessionMessage>,
+    pub merge: Option<&'a SessionMessage>,
+}
+
+/// One step of a crew's plan, as the coordinator wrote it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanStep {
+    pub id: String,
+    pub app: Option<CraftApp>,
+    pub prompt: String,
+}
+
+/// The session's messages as the chat shows them: a crew's tasks together, where its first one is.
+pub fn items(messages: &[SessionMessage]) -> Vec<Item<'_>> {
+    let mut out: Vec<Item<'_>> = Vec::new();
+    let mut crews: Vec<(String, usize)> = Vec::new();
+    for m in messages {
+        let task = &m.task.summary;
+        let Some(role) = task.crew_role.as_deref() else {
+            out.push(Item::One(m));
+            continue;
+        };
+        let key = m.task.batch_id.clone().unwrap_or_else(|| task.id.clone());
+        let at = match crews.iter().find(|(k, _)| *k == key) {
+            Some((_, at)) => *at,
+            None => {
+                out.push(Item::Crew(Crew { coordinators: Vec::new(), steps: Vec::new(), merge: None }));
+                crews.push((key, out.len() - 1));
+                out.len() - 1
+            }
+        };
+        if let Some(Item::Crew(crew)) = out.get_mut(at) {
+            match role {
+                "step" => crew.steps.push(m),
+                "merge" => crew.merge = Some(m),
+                _ => crew.coordinators.push(m),
+            }
+        }
+    }
+    out
+}
+
+impl<'a> Crew<'a> {
+    /// The coordinator's first task: the user's message.
+    pub fn first(&self) -> Option<&'a SessionMessage> {
+        self.coordinators.first().copied()
+    }
+
+    /// Every task of the message, oldest first.
+    pub fn tasks(&self) -> Vec<&'a SessionMessage> {
+        let mut all: Vec<&SessionMessage> = self.coordinators.iter().chain(&self.steps).copied().chain(self.merge).collect();
+        all.sort_by_key(|m| m.task.summary.created_at);
+        all
+    }
+
+    /// It has not answered yet: a task still works, or the plan is done and the answer is to come.
+    pub fn open(&self) -> bool {
+        if self.tasks().iter().any(|m| busy(m.task.summary.state)) {
+            return true;
+        }
+        self.coordinators.last().is_some_and(|c| c.task.summary.state == TaskState::Done)
+            && !self.merge.is_some_and(|m| m.task.summary.state.is_terminal())
+    }
+
+    /// How the message stands: working while open, else its answer's state, else its plan's.
+    pub fn state(&self) -> TaskState {
+        if self.open() {
+            return TaskState::Running;
+        }
+        self.merge.or(self.coordinators.last().copied()).map_or(TaskState::Queued, |m| m.task.summary.state)
+    }
+
+    /// The steps of its plan (from the coordinator's last ```json block), and any step it ran that
+    /// the plan does not name.
+    pub fn plan(&self) -> Vec<PlanStep> {
+        let mut steps = self.coordinators.iter().rev().find_map(|c| c.task.final_text.as_deref().map(plan_steps)).unwrap_or_default();
+        for m in &self.steps {
+            let Some(id) = m.task.summary.crew_step.as_deref() else { continue };
+            if !steps.iter().any(|s| s.id == id) {
+                steps.push(PlanStep { id: id.to_owned(), app: m.task.summary.apps.first().copied(), prompt: m.task.prompt.clone() });
+            }
+        }
+        steps
+    }
+
+    /// The task of step `id`, once it was made.
+    pub fn step(&self, id: &str) -> Option<&'a SessionMessage> {
+        self.steps.iter().rev().find(|m| m.task.summary.crew_step.as_deref() == Some(id)).copied()
+    }
+
+    /// The message is about `app`: one of its steps works in it.
+    fn about(&self, app: CraftApp) -> bool {
+        self.steps.iter().any(|m| m.task.summary.apps == [app]) || self.plan().iter().any(|s| s.app == Some(app))
+    }
+}
+
+/// The steps of the plan in a coordinator's answer (its last ```json block, or the whole answer);
+/// none when it has none.
+pub fn plan_steps(text: &str) -> Vec<PlanStep> {
+    let json = text.rfind("```json").and_then(|at| text.get(at + "```json".len()..)).map_or(text, |rest| rest.split("```").next().unwrap_or(rest));
+    let Ok(v) = serde_json::from_str::<Value>(json.trim()) else { return Vec::new() };
+    let Some(steps) = v.get("steps").and_then(Value::as_array) else { return Vec::new() };
+    steps
+        .iter()
+        .filter_map(|s| {
+            let id = s.get("id")?.as_str()?.trim().to_owned();
+            let app = s.get("app").and_then(Value::as_str).and_then(|a| a.parse().ok());
+            let prompt = s.get("prompt").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            (!id.is_empty()).then_some(PlanStep { id, app, prompt })
+        })
+        .collect()
+}
+
+/// How a step of a plan stands: waiting (not started, or for its plan's limit), running, done,
+/// failed, skipped (a step it needs did not finish) or cancelled.
+pub fn step_state(task: Option<&SessionMessage>) -> &'static str {
+    let Some(m) = task else { return "waiting" };
+    match m.task.summary.state {
+        TaskState::Queued | TaskState::Limited => "waiting",
+        TaskState::Running | TaskState::WaitingApproval => "running",
+        TaskState::Done => "done",
+        TaskState::Failed => "failed",
+        TaskState::Cancelled if m.task.error.as_deref().is_some_and(|e| e.starts_with("skipped")) => "skipped",
+        TaskState::Cancelled => "cancelled",
+    }
+}
+
+/// What a whole crew's message took: "Whole message: took 3 min 05 s · 52,114 tokens (48,210 in,
+/// 3,904 out) · 14 turns", summed over its tasks; `None` while it works.
+pub fn crew_spent_text(crew: &Crew<'_>) -> Option<String> {
+    if crew.open() {
+        return None;
+    }
+    let tasks = crew.tasks();
+    let start = tasks.iter().filter_map(|m| m.task.summary.started_at).min();
+    let end = tasks.iter().filter_map(|m| m.task.summary.finished_at).max();
+    let usage: Vec<craftcrew_proto::ipc::TaskUsage> = tasks.iter().filter_map(|m| serde_json::from_value(m.task.usage.clone()?).ok()).collect();
+    let sum = |f: fn(&craftcrew_proto::ipc::TaskUsage) -> Option<u64>| {
+        usage.iter().filter_map(f).fold(None, |a: Option<u64>, n| Some(a.unwrap_or(0).saturating_add(n)))
+    };
+    let grouped = crate::history_view::grouped;
+    let mut parts = Vec::new();
+    if let (Some(start), Some(end)) = (start, end) {
+        parts.push(format!("took {}", crate::task_detail::duration_text(end - start)));
+    }
+    match (sum(|u| u.input_tokens), sum(|u| u.output_tokens)) {
+        (Some(i), Some(o)) => parts.push(format!("{} tokens ({} in, {} out)", grouped(i.saturating_add(o)), grouped(i), grouped(o))),
+        (Some(i), None) => parts.push(format!("{} tokens in", grouped(i))),
+        _ => {}
+    }
+    if let Some(turns) = usage.iter().filter_map(|u| u.turns).map(u64::from).reduce(u64::saturating_add) {
+        parts.push(if turns == 1 { "1 turn".into() } else { format!("{turns} turns") });
+    }
+    (!parts.is_empty()).then(|| format!("Whole message: {}", parts.join(" · ")))
+}
+
+/// The chat shows `item` with the lane filter `lane`.
+fn shown(item: &Item<'_>, lane: Option<CraftApp>) -> bool {
+    match (item, lane) {
+        (_, None) => true,
+        (Item::One(m), Some(app)) => m.task.summary.apps == [app],
+        (Item::Crew(crew), Some(app)) => crew.about(app),
+    }
 }
 
 impl SessionsState {
@@ -234,6 +418,7 @@ impl SessionsState {
     pub fn sent(&mut self, sent: &SessionSent) {
         self.message = None;
         self.new_skills = None;
+        self.new_mode = SessionMode::Single;
         if self.open.as_deref() != Some(sent.session.id.as_str()) {
             self.open = Some(sent.session.id.clone());
             self.view = None;
@@ -318,6 +503,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
             let new = egui::Button::new(RichText::new("New session").color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
             if ui.add(new).on_hover_text("A new, independent session with its own folder; the next message starts it.").clicked() {
                 state.sessions.open = None;
+                state.sessions.lane = None;
                 state.sessions.view = None;
                 state.sessions.renaming = None;
                 state.sessions.message = None;
@@ -352,6 +538,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
             }
             if response.on_hover_text(&s.title).clicked() && !selected {
                 state.sessions.open = Some(s.id.clone());
+                state.sessions.lane = None;
                 state.sessions.view = None;
                 state.sessions.renaming = None;
                 state.sessions.message = None;
@@ -370,6 +557,13 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState) {
             let chosen = state.sessions.new_skills.clone();
             skills_button(ui, state, chosen.as_deref());
         });
+    });
+    // Goes with the first message, like the skills.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if let Some(mode) = mode_switch(ui, state.sessions.new_mode, true) {
+            state.sessions.new_mode = mode;
+        }
     });
     if state.sessions.skills_open {
         let chosen = state.sessions.new_skills.clone();
@@ -440,6 +634,19 @@ fn conversation(
         });
     });
     ui.label(RichText::new(format!("Folder: {}", summary.workdir)).size(11.0).color(t.muted));
+    // How it gives its messages to agents, and in a session with an agent per app, each agent.
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if let Some(mode) = mode_switch(ui, summary.mode, !view.working())
+            && mode != summary.mode
+        {
+            actions.push(Action::SetSessionMode(summary.id.clone(), mode));
+        }
+    });
+    if summary.mode == SessionMode::PerApp {
+        lanes(ui, state, &summary);
+    }
     if state.sessions.skills_open
         && let Some(choice) = skills_panel(ui, state, summary.skills.as_deref())
     {
@@ -463,15 +670,26 @@ fn conversation(
         if view.info.messages.is_empty() {
             ui.label(RichText::new("No messages yet. Write the first one in the bar below.").color(t.muted));
         }
-        for (i, m) in view.info.messages.iter().enumerate() {
-            if let Some(line) = fresh_line(&view.info.messages, i) {
+        let messages = &view.info.messages;
+        let lane = state.sessions.lane;
+        for item in items(messages).iter().filter(|item| shown(item, lane)) {
+            let first = match item {
+                Item::One(m) => Some(*m),
+                Item::Crew(crew) => crew.first(),
+            };
+            if let Some(i) = first.and_then(|m| messages.iter().position(|x| std::ptr::eq(x, m)))
+                && let Some(line) = fresh_line(messages, i)
+            {
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new(line).size(11.5).color(t.muted)).on_hover_text(
                         "The agent did not continue its last conversation: it started a new one, with the session's journal (crew.md) and the files in the folder.",
                     );
                 });
             }
-            message(ui, state, m, thumbs, markdown, retry, actions);
+            match item {
+                Item::One(m) => message(ui, state, m, thumbs, markdown, retry, actions),
+                Item::Crew(crew) => crew_message(ui, state, crew, thumbs, markdown, actions),
+            }
         }
     });
 }
@@ -597,35 +815,8 @@ fn message(
                 }
             });
         });
-        let lines: Vec<StreamLine> = m.events.iter().flat_map(stream_lines).collect();
-        if !lines.is_empty() {
-            let running = busy(task.state);
-            let title = format!("Activity · {} {}", lines.len(), if lines.len() == 1 { "step" } else { "steps" });
-            egui::CollapsingHeader::new(RichText::new(title).size(12.0).color(t.muted))
-                .id_salt(("activity", task.id.as_str()))
-                .default_open(running)
-                .show(ui, |ui| {
-                    // While it works, the last steps; all of them in Details.
-                    for line in lines.iter().skip(lines.len().saturating_sub(60)) {
-                        let text = match line {
-                            StreamLine::Say(s) => RichText::new(s).size(12.0).color(t.text),
-                            StreamLine::Tool(s) => RichText::new(s).font(FontId::monospace(11.0)).color(t.muted),
-                            StreamLine::Error(s) => RichText::new(s).size(12.0).color(t.danger),
-                        };
-                        ui.add(egui::Label::new(text).wrap());
-                    }
-                });
-        }
-        let shots: Vec<&String> =
-            m.events.iter().filter_map(|e| if let AgentEvent::Screenshot { path, .. } = e { Some(path) } else { None }).collect();
-        if !shots.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-                for path in shots {
-                    shot(ui, state, thumbs, path);
-                }
-            });
-        }
+        activity(ui, m, busy(task.state));
+        shots(ui, state, thumbs, m);
         if let Some(text) = &m.task.final_text {
             // The viewer names its tables after the `ui`'s id and their place in the text: each
             // answer gets an id of its own, or two answers' tables would share one.
@@ -673,6 +864,263 @@ fn message(
                     }
                 }
             });
+        }
+        crate::tasks_screen::spent(ui, &m.task);
+    });
+}
+
+/// What the agent of `m` did, collapsible (open while it works).
+fn activity(ui: &mut egui::Ui, m: &SessionMessage, open: bool) {
+    let t = TOKENS;
+    let lines: Vec<StreamLine> = m.events.iter().flat_map(stream_lines).collect();
+    if lines.is_empty() {
+        return;
+    }
+    let title = format!("Activity · {} {}", lines.len(), if lines.len() == 1 { "step" } else { "steps" });
+    egui::CollapsingHeader::new(RichText::new(title).size(12.0).color(t.muted))
+        .id_salt(("activity", m.task.summary.id.as_str()))
+        .default_open(open)
+        .show(ui, |ui| {
+            // While it works, the last steps; all of them in Details.
+            for line in lines.iter().skip(lines.len().saturating_sub(60)) {
+                let text = match line {
+                    StreamLine::Say(s) => RichText::new(s).size(12.0).color(t.text),
+                    StreamLine::Tool(s) => RichText::new(s).font(FontId::monospace(11.0)).color(t.muted),
+                    StreamLine::Error(s) => RichText::new(s).size(12.0).color(t.danger),
+                };
+                ui.add(egui::Label::new(text).wrap());
+            }
+        });
+}
+
+/// The screenshots `m` took, larger on a click.
+fn shots(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, m: &SessionMessage) {
+    let shots: Vec<&String> = m.events.iter().filter_map(|e| if let AgentEvent::Screenshot { path, .. } = e { Some(path) } else { None }).collect();
+    if shots.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+        for path in shots {
+            shot(ui, state, thumbs, path);
+        }
+    });
+}
+
+/// "One agent" | "Agent per app"; the one clicked, if any. Not while a message works.
+fn mode_switch(ui: &mut egui::Ui, mode: SessionMode, enabled: bool) -> Option<SessionMode> {
+    let t = TOKENS;
+    let hint = "One agent: a single agent works in every app and keeps one conversation. Agent per app: each app has its own agent and \
+conversation; messages for several apps go through a coordinator, which plans the steps for the app agents and writes the answer.";
+    let mut chosen = None;
+    for (m, label) in [(SessionMode::Single, "One agent"), (SessionMode::PerApp, "Agent per app")] {
+        let on = mode == m;
+        let text = RichText::new(label).size(12.0).color(if on { t.text } else { t.muted });
+        let b = egui::Button::selectable(on, text)
+            .fill(if on { t.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT })
+            .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
+            .corner_radius(CornerRadius::same(7));
+        let r = ui.add_enabled(enabled, b).on_hover_text(hint).on_disabled_hover_text("Not while a message works.");
+        if r.clicked() && !on {
+            chosen = Some(m);
+        }
+    }
+    chosen
+}
+
+/// The agents of a session with an agent per app, one chip each: the app, its messages, its last
+/// context, its state. A click shows only that agent's messages; another click shows all again.
+fn lanes(ui: &mut egui::Ui, state: &mut UiState, summary: &SessionSummary) {
+    let t = TOKENS;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if summary.agents.is_empty() {
+            ui.label(RichText::new("No app agent has worked yet: each app's first message starts its agent.").size(12.0).color(t.muted));
+        }
+        for lane in &summary.agents {
+            let on = state.sessions.lane == Some(lane.app);
+            let mut text = lane.app.display_name().to_owned();
+            text.push_str(&if lane.messages == 1 { " · 1 message".to_owned() } else { format!(" · {} messages", lane.messages) });
+            if let Some(tokens) = lane.context_tokens {
+                text.push_str(&format!(" · context {}", short_tokens(tokens)));
+            }
+            let working = lane.state.is_some_and(busy);
+            let b = egui::Button::selectable(on, RichText::new(text).size(11.5).color(if on { t.text } else { t.muted }))
+                .fill(if on { t.accent.gamma_multiply(0.14) } else { t.panel })
+                .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
+                .corner_radius(CornerRadius::same(255));
+            let state_text = lane.state.map_or("no message yet", |s| s.label());
+            let hint = format!(
+                "The {} agent ({}): its own conversation, {}. Click to show only its messages{}.",
+                lane.app.display_name(),
+                agent_name(lane.agent),
+                state_text,
+                if on { "; click again for all" } else { "" }
+            );
+            if ui.add(b).on_hover_text(hint).clicked() {
+                state.sessions.lane = if on { None } else { Some(lane.app) };
+            }
+            // An agent at work: a spinner right after its chip.
+            if working {
+                ui.add(egui::Spinner::new().size(11.0));
+            }
+        }
+        if let Some(app) = state.sessions.lane {
+            ui.label(RichText::new(format!("Only {}'s messages", app.display_name())).size(11.5).color(t.muted));
+            if ui.small_button("Show all").clicked() {
+                state.sessions.lane = None;
+            }
+        }
+    });
+}
+
+/// A message a crew did, as one: the user's text, the plan with each step's state (its activity
+/// and screenshots folded under it, what it took), the answer, and what the whole message took.
+fn crew_message(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    crew: &Crew<'_>,
+    thumbs: &mut Thumbnails,
+    markdown: &mut CommonMarkCache,
+    actions: &mut Vec<Action>,
+) {
+    let t = TOKENS;
+    let Some(first) = crew.first() else { return };
+    let task = &first.task.summary;
+    let shown_state = crew.state();
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        Frame::NONE
+            .fill(t.accent.gamma_multiply(0.14))
+            .stroke(Stroke::new(1.0, t.accent.gamma_multiply(0.4)))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.set_max_width((ui.available_width() * 0.8).max(200.0));
+                ui.add(egui::Label::new(RichText::new(&first.task.prompt).size(13.5)).wrap());
+            });
+    });
+    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let plan = crew.plan();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if let Some(agent) = task.agent {
+                ui.label(RichText::new(format!("{} · coordinator", agent_name(agent))).size(12.0).strong().color(agent_color(agent)));
+            }
+            pill(ui, shown_state.label(), state_color(shown_state), false);
+            let apps: Vec<&str> = plan.iter().filter_map(|s| s.app).fold(Vec::new(), |mut v, a| {
+                if !v.contains(&a.display_name()) {
+                    v.push(a.display_name());
+                }
+                v
+            });
+            if !apps.is_empty() {
+                ui.label(RichText::new(format!("agents of {}", apps.join(", "))).size(11.5).color(t.muted));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if crew.open()
+                    && ui
+                        .add(egui::Button::new(RichText::new("Cancel").color(t.danger)).small())
+                        .on_hover_text("Stops the whole message: the plan, every step, the answer.")
+                        .clicked()
+                {
+                    actions.push(Action::Cancel(task.id.clone()));
+                }
+                if ui.small_button("Details").on_hover_text("Opens the plan as a task.").clicked() {
+                    state.open_task = Some(task.id.clone());
+                    state.screen = Screen::Tasks;
+                }
+            });
+        });
+        // The plan, with each step's state.
+        let planning = crew.coordinators.last().is_some_and(|c| busy(c.task.summary.state));
+        if plan.is_empty() {
+            let text = if planning { "Planning the steps…" } else { "No plan." };
+            ui.horizontal(|ui| {
+                if planning {
+                    ui.add(egui::Spinner::new().size(12.0));
+                }
+                ui.label(RichText::new(text).size(12.5).color(t.muted));
+            });
+        } else {
+            let title = format!("Plan · {} {}", plan.len(), if plan.len() == 1 { "step" } else { "steps" });
+            egui::CollapsingHeader::new(RichText::new(title).size(12.5).strong()).id_salt(("plan", task.id.as_str())).default_open(true).show(
+                ui,
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for step in &plan {
+                        plan_step(ui, state, thumbs, crew, step);
+                    }
+                },
+            );
+        }
+        // The answer.
+        let answer = crew.merge.and_then(|m| m.task.final_text.as_deref());
+        if let Some(text) = answer {
+            ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, text));
+        } else if crew.open() && !planning {
+            let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(12.0));
+                ui.label(RichText::new(doing).size(12.5).color(t.muted));
+            });
+        }
+        // Why it ended without an answer: the plan failed, or it was cancelled.
+        if !crew.open()
+            && crew.merge.is_none()
+            && let Some(last) = crew.coordinators.last()
+            && let Some(error) = &last.task.error
+        {
+            ui.add(egui::Label::new(RichText::new(format!("Error: {error}")).size(12.0).color(t.danger)).wrap());
+        }
+        if let Some(text) = crew_spent_text(crew) {
+            ui.label(RichText::new(text).size(11.5).color(t.muted))
+                .on_hover_text("The plan, every step and the answer together, as the agent CLI reported them; nothing is billed per token.");
+        }
+    });
+}
+
+/// One step of a crew's plan: its state, id, app and what it is to do; under it, folded, what its
+/// agent did, its screenshots and what it took.
+fn plan_step(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, crew: &Crew<'_>, step: &PlanStep) {
+    let t = TOKENS;
+    let task = crew.step(&step.id);
+    let what = step_state(task);
+    let color = match what {
+        "running" => t.accent,
+        "done" => t.ok,
+        "failed" => t.danger,
+        "skipped" | "cancelled" => t.warn,
+        _ => t.muted,
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        pill(ui, what, color, false);
+        if what == "running" {
+            ui.add(egui::Spinner::new().size(11.0));
+        }
+        ui.label(RichText::new(&step.id).font(FontId::monospace(12.0)).color(t.text));
+        if let Some(app) = step.app {
+            ui.label(RichText::new(app.display_name()).size(12.0).strong());
+        }
+        // Cut to the line; the whole prompt on hover.
+        ui.add(egui::Label::new(RichText::new(crate::tasks_screen::first_line(&step.prompt, 90)).size(12.0).color(t.muted)).truncate());
+    });
+    let Some(m) = task else { return };
+    ui.indent(("step", m.task.summary.id.as_str()), |ui| {
+        activity(ui, m, false);
+        let shots_count = m.events.iter().filter(|e| matches!(e, AgentEvent::Screenshot { .. })).count();
+        if shots_count > 0 {
+            egui::CollapsingHeader::new(RichText::new(format!("Screenshots · {shots_count}")).size(12.0).color(t.muted))
+                .id_salt(("step-shots", m.task.summary.id.as_str()))
+                .default_open(false)
+                .show(ui, |ui| shots(ui, state, thumbs, m));
+        }
+        if let Some(error) = &m.task.error
+            && m.task.summary.state != TaskState::Done
+        {
+            ui.add(egui::Label::new(RichText::new(error).size(11.5).color(if what == "skipped" { t.muted } else { t.danger })).wrap());
         }
         crate::tasks_screen::spent(ui, &m.task);
     });

@@ -374,6 +374,16 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::SessionRetried(Err(self.offline()))),
                 },
+                Action::SetSessionMode(id, mode) => match &self.link {
+                    // The answer is the session as it is now: shown at once.
+                    Some(link) => link.call("sessions.set_mode", json!({"id": id, "mode": mode}), |r| {
+                        Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                            Ok(summary) => LinkEvent::Push(craftcrew_proto::ipc::Push::Session(summary)),
+                            Err(e) => LinkEvent::SessionChanged(Err(e)),
+                        })
+                    }),
+                    None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
+                },
                 Action::SetSessionSkills(id, skills) => match &self.link {
                     Some(link) => {
                         link.call("sessions.set_skills", json!({"id": id, "skills": skills}), |r| Some(LinkEvent::SessionChanged(r.map(drop))))

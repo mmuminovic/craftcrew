@@ -105,11 +105,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 }
             });
         });
-        let note = if state.prompt.apps.iter().any(|a| state.app(*a).installed) {
-            "The agent may use the chosen apps and starts only the ones the message needs."
-        } else {
-            "No app chosen: the agent may use any installed app and starts only the ones the message needs."
-        };
+        let note = apps_note(state);
         ui.label(RichText::new(note).size(11.5).color(t.muted));
         if dangerous {
             ui.label(RichText::new(DANGER_NOTE).size(12.0).color(t.danger)).on_hover_text(DANGEROUS_TOOLTIP);
@@ -122,6 +118,24 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         }
     });
     confirm(ui.ctx(), state, actions);
+}
+
+/// Under the controls: where the message goes with the apps chosen. In a session with an agent per
+/// app, one app goes to that app's agent and several to a coordinator (and none is not sent).
+pub fn apps_note(state: &UiState) -> String {
+    let apps = state.prompt_apps();
+    if state.session_mode() == craftcrew_proto::SessionMode::PerApp {
+        return match apps.as_slice() {
+            [] => "Agent per app: choose the apps for this message.".to_owned(),
+            [app] => format!("Goes to the {} agent.", app.display_name()),
+            _ => "A coordinator plans it and the app agents do the steps.".to_owned(),
+        };
+    }
+    if apps.is_empty() {
+        "No app chosen: the agent may use any installed app and starts only the ones the message needs.".to_owned()
+    } else {
+        "The agent may use the chosen apps and starts only the ones the message needs.".to_owned()
+    }
 }
 
 /// The material: the folders chosen, each removable, and "Add folder…" (or drop folders on the

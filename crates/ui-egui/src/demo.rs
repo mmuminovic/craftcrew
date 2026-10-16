@@ -357,10 +357,12 @@ together and export a PNG."
     s
 }
 
-/// The Sessions screen: a poster made over two messages, the second still working, and an older
-/// session.
+/// The Sessions screen: a poster made in a session with an agent per app — a logo by the
+/// VectorCraft agent, a message for both apps done by a crew (a plan of two steps and its answer),
+/// a PhotoCraft message still working — and an older session.
 fn sessions(s: &mut UiState) {
-    use craftcrew_proto::ipc::{SessionInfo, SessionMessage, SessionSummary};
+    use craftcrew_proto::SessionMode;
+    use craftcrew_proto::ipc::{SessionAgent, SessionInfo, SessionMessage, SessionSummary};
     let workdir = "~/CraftCrew/sessions/jz8k2q";
     let summary = |id: &str, title: &str, count: u32, state: TaskState, ago: i64| SessionSummary {
         id: id.into(),
@@ -372,39 +374,57 @@ fn sessions(s: &mut UiState) {
         state: Some(state),
         agent: Some(AgentKind::Claude),
         skills: None,
-        mode: craftcrew_proto::SessionMode::Single,
+        mode: SessionMode::Single,
         agents: Vec::new(),
     };
-    let message = |id: &str, prompt: &str, state: TaskState, answer: Option<&str>, events: Vec<AgentEvent>| SessionMessage {
-        task: TaskInfo {
+    // A task of the session: (id, its apps, its part in a crew, its step), started `ago` ms ago.
+    let task_of = |id: &str, apps: &[CraftApp], role: Option<&str>, step: Option<&str>, prompt: &str, state: TaskState, ago: i64| {
+        let started = now() - ago;
+        let usage = (state == TaskState::Done)
+            .then(|| json!({"input_tokens": 61_200, "output_tokens": 1_850, "turns": 6, "cache_read_tokens": 55_900, "context_tokens": 24_300}));
+        TaskInfo {
             summary: TaskSummary {
                 state,
-                apps: vec![CraftApp::VectorCraft, CraftApp::PhotoCraft],
+                apps: apps.to_vec(),
                 session: Some("jz8k2q".into()),
-                finished_at: (state == TaskState::Done).then(|| now() - 300_000),
-                ..task(id, CraftApp::VectorCraft, AgentKind::Claude, PermissionMode::Standard, prompt)
+                created_at: started - 2_000,
+                started_at: Some(started),
+                finished_at: (state == TaskState::Done).then_some(started + 48_000),
+                crew_role: role.map(str::to_owned),
+                crew_step: step.map(str::to_owned),
+                ..task(id, apps.first().copied().unwrap_or(CraftApp::VectorCraft), AgentKind::Claude, PermissionMode::Standard, prompt)
             },
-            batch_id: None,
+            batch_id: role.map(|_| "dmo020".to_owned()),
             prompt: prompt.into(),
             permission_source: Some("global".into()),
-            session_id: Some("5f0c2a8e".into()),
+            session_id: Some(format!("{id}-conversation")),
             workdir: workdir.into(),
-            final_text: answer.map(str::to_owned),
+            final_text: None,
             error: None,
-            usage: None,
+            usage,
             model: None,
             max_turns: None,
             parent: None,
             folders: Vec::new(),
-        },
+        }
+    };
+    let message = |task: TaskInfo, answer: Option<&str>, events: Vec<AgentEvent>| SessionMessage {
+        task: TaskInfo { final_text: answer.map(str::to_owned), ..task },
         events,
         approvals: Vec::new(),
     };
     let call = |app: &str, command: &str| AgentEvent::ToolCall { name: "app_execute".into(), input: json!({"app": app, "command": command}) };
-    let first = message(
-        "dmo010",
-        "Make a logo for the \"Sarajevo Jazz\" concert: a saxophone and the name, dark blue and gold.",
-        TaskState::Done,
+    let (vc, ph) = (&[CraftApp::VectorCraft][..], &[CraftApp::PhotoCraft][..]);
+    let logo = message(
+        task_of(
+            "dmo010",
+            vc,
+            None,
+            None,
+            "Make a logo for the \"Sarajevo Jazz\" concert: a saxophone and the name, dark blue and gold.",
+            TaskState::Done,
+            1_500_000,
+        ),
         Some("The logo is ready: **logo.svg** and **logo.png** in the session folder. A saxophone in gold on dark blue, the name set in Futura."),
         vec![
             call("vectorcraft", "file.new"),
@@ -414,24 +434,62 @@ fn sessions(s: &mut UiState) {
             AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
         ],
     );
-    let second = message(
-        "dmo011",
-        "Now put the logo on the concert photo in PhotoCraft and export a poster PNG.",
-        TaskState::Running,
-        None,
+    // A message for both apps: the coordinator's plan, two steps, the answer.
+    let plan = "```json\n{\"steps\": [\
+        {\"id\": \"badge\", \"app\": \"vectorcraft\", \"prompt\": \"Make a square badge of logo.svg for the poster corner and save badge.png (1200 px).\", \"needs\": []},\
+        {\"id\": \"poster\", \"app\": \"photocraft\", \"prompt\": \"Open concert.jpg, place badge.png in the top right corner, export poster.png.\", \"needs\": [\"badge\"]}],\
+        \"note\": \"The badge first, then the poster.\"}\n```";
+    let ask = "Put the logo on the concert photo as a poster, with a square badge version of the logo in the corner.";
+    let coordinator = message(task_of("dmo020", &[], Some("coordinator"), None, ask, TaskState::Done, 900_000), Some(plan), Vec::new());
+    let badge = message(
+        task_of("dmo021", vc, Some("step"), Some("badge"), "Make a square badge of logo.svg…", TaskState::Done, 850_000),
+        Some("badge.png is saved (1200 × 1200)."),
+        vec![
+            call("vectorcraft", "file.open"),
+            call("vectorcraft", "file.export.png"),
+            AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
+        ],
+    );
+    let poster = message(
+        task_of("dmo022", ph, Some("step"), Some("poster"), "Open concert.jpg, place badge.png…", TaskState::Done, 780_000),
+        Some("poster.png is exported (3000 × 4000)."),
         vec![
             call("photocraft", "app.open"),
-            AgentEvent::Text { text: "Opening concert.jpg and placing logo.png on top.".into() },
+            AgentEvent::Text { text: "Placing badge.png in the top right corner.".into() },
             AgentEvent::Screenshot { app: CraftApp::PhotoCraft, path: PHOTOCRAFT_SHOT.into() },
         ],
     );
-    let open = summary("jz8k2q", "Sarajevo Jazz poster", 2, TaskState::Running, 60_000);
+    let answer = message(
+        task_of("dmo023", &[], Some("merge"), None, "The steps of your plan have ended.", TaskState::Done, 700_000),
+        Some("The poster is ready: **poster.png** in the session folder, with the gold badge (**badge.png**) in the top right corner."),
+        Vec::new(),
+    );
+    let warmer = message(
+        task_of("dmo030", ph, None, None, "Make the poster's colors a little warmer.", TaskState::Running, 40_000),
+        None,
+        vec![call("photocraft", "app.open"), AgentEvent::Text { text: "Opening poster.png and warming the midtones.".into() }],
+    );
+    let mut open = summary("jz8k2q", "Sarajevo Jazz poster", 6, TaskState::Running, 60_000);
+    open.mode = SessionMode::PerApp;
+    let lane = |app: CraftApp, messages: u32, last: &str, context: u64, state: TaskState| SessionAgent {
+        app,
+        agent: AgentKind::Claude,
+        messages,
+        last_task: last.into(),
+        context_tokens: Some(context),
+        state: Some(state),
+    };
+    open.agents =
+        vec![lane(CraftApp::VectorCraft, 2, "dmo021", 31_800, TaskState::Done), lane(CraftApp::PhotoCraft, 2, "dmo030", 120_400, TaskState::Running)];
     s.sessions.list = Some(vec![open.clone(), summary("p4m1xa", "Holiday photos, warmer tones", 3, TaskState::Done, 86_400_000)]);
     s.sessions.open = Some(open.id.clone());
-    let mut view = crate::sessions_screen::SessionView::new(SessionInfo { summary: open, messages: vec![first, second] });
+    let mut view =
+        crate::sessions_screen::SessionView::new(SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer] });
     view.files = vec![
+        FileEntry { name: "badge.png".into(), path: format!("{workdir}/badge.png"), size: 96_000, dir: false },
         FileEntry { name: "logo.png".into(), path: format!("{workdir}/logo.png"), size: 184_000, dir: false },
         FileEntry { name: "logo.svg".into(), path: format!("{workdir}/logo.svg"), size: 12_400, dir: false },
+        FileEntry { name: "poster.png".into(), path: format!("{workdir}/poster.png"), size: 2_400_000, dir: false },
     ];
     s.sessions.view = Some(view);
     let skill = |name: &str, description: &str, enabled: bool| craftcrew_proto::ipc::SkillInfo {

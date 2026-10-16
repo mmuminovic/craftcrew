@@ -428,6 +428,10 @@ pub struct PromptState {
     pub fresh: bool,
 }
 
+/// Why a message of a session with an agent per app is not sent without an app.
+pub const NO_APP_PER_APP: &str =
+    "Choose the apps for this message: in a session with an agent per app, one app goes to its agent and several go through a coordinator.";
+
 /// Something the Apps screen asks the daemon to do with one app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppOp {
@@ -960,8 +964,22 @@ impl UiState {
         self.prompt.agent.unwrap_or(self.defaults.agent)
     }
 
+    /// How the open session (or the new one) gives its messages to agents.
+    pub fn session_mode(&self) -> craftcrew_proto::SessionMode {
+        match &self.sessions.open {
+            Some(id) => self.sessions.view.as_ref().filter(|v| v.id() == id).map(|v| v.info.summary.mode).unwrap_or_default(),
+            None => self.sessions.new_mode,
+        }
+    }
+
+    /// The chosen apps that are installed: the ones a message goes to.
+    pub fn prompt_apps(&self) -> Vec<CraftApp> {
+        self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect()
+    }
+
     /// The `sessions.send` params of the prompt (to the open session, or a new one), or why it
-    /// cannot be sent. No app chosen: the agent may use any installed app.
+    /// cannot be sent. No app chosen: the agent may use any installed app — but in a session with
+    /// an agent per app the apps say which agents get it.
     pub fn session_request(&self) -> Result<Value, String> {
         let text = self.prompt.text.trim();
         if text.is_empty() {
@@ -970,10 +988,17 @@ impl UiState {
         if self.sessions.open.is_some() && self.sessions.view.as_ref().is_some_and(|v| Some(v.id()) == self.sessions.open.as_deref() && v.working()) {
             return Err("The agent is still working on the last message; wait for it or cancel it.".into());
         }
-        let apps: Vec<CraftApp> = self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect();
+        let apps = self.prompt_apps();
+        let per_app = self.session_mode() == craftcrew_proto::SessionMode::PerApp;
+        if per_app && apps.is_empty() {
+            return Err(NO_APP_PER_APP.into());
+        }
         let mut params = json!({"prompt": text, "apps": apps, "agent": self.prompt_agent()});
-        if let Some(id) = &self.sessions.open {
-            params["id"] = json!(id);
+        match &self.sessions.open {
+            Some(id) => params["id"] = json!(id),
+            // A new session's mode goes with its first message.
+            None if per_app => params["mode"] = json!(craftcrew_proto::SessionMode::PerApp),
+            None => {}
         }
         if let Some(permission) = self.prompt.permission {
             params["permission"] = json!(permission);

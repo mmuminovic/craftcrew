@@ -4,7 +4,7 @@ id: 062fce8d-cb5f-4aef-901a-0597d44ca81b
 slug: crew-sesije
 title: Crew sesije
 order: 8
-status: active
+status: done
 created_at: '2026-10-16T20:22:44.451Z'
 goal: >-
   Polazište je analiza sesije b3lq5m (14. 10.): 16,4M ulaznih tokena, od toga
