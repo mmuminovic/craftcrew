@@ -148,9 +148,6 @@ pub fn cmd(root: &Path, options: &Options) -> Result<(), String> {
     Ok(())
 }
 
-/// `dist/CraftCrew-macos-<arch>.{zip,dmg}` and `SHA256SUMS.txt`. No version in the names: a
-/// GitHub release's `releases/latest/download/<name>` link then always gets the newest one (the
-/// version is in the app's Info.plist).
 /// Sign the binaries, then the bundle (hardened runtime, a secure timestamp, the entitlements).
 fn sign(root: &Path, app: &Path, identity: &str) -> Result<(), String> {
     let entitlements = root.join("assets/CraftCrew.entitlements").display().to_string();
@@ -190,6 +187,9 @@ fn notarize(file: &Path, staple: &Path, profile: &str) -> Result<(), String> {
     tool("xcrun", &["stapler", "staple", &staple_s], &format!("stapler staple {staple_s}"))
 }
 
+/// `dist/CraftCrew-macos-<arch>.{zip,dmg}` and `SHA256SUMS.txt`. No version in the names: a
+/// GitHub release's `releases/latest/download/<name>` link then always gets the newest one (the
+/// version is in the app's Info.plist).
 fn dist(root: &Path, app: &Path, arch: &str, options: &Options) -> Result<(), String> {
     let dist = root.join("dist");
     std::fs::create_dir_all(&dist).map_err(|e| format!("{}: {e}", dist.display()))?;
@@ -209,17 +209,8 @@ fn dist(root: &Path, app: &Path, arch: &str, options: &Options) -> Result<(), St
         std::fs::remove_file(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
         tool("ditto", &["-c", "-k", "--sequesterRsrc", "--keepParent", &app_s, &zip_s], "ditto (zip, stapled)")?;
     }
-    // The disk image: the app and a link to /Applications to drag it onto.
-    let stage = root.join("target/dmg-stage");
-    if stage.exists() {
-        std::fs::remove_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
-    }
-    std::fs::create_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
-    let staged = stage.join("CraftCrew.app").display().to_string();
-    tool("ditto", &[&app_s, &staged], "ditto (dmg stage)")?;
-    std::os::unix::fs::symlink("/Applications", stage.join("Applications")).map_err(|e| format!("Applications link: {e}"))?;
-    let (stage_s, dmg_s) = (stage.display().to_string(), dmg.display().to_string());
-    tool("hdiutil", &["create", "-quiet", "-volname", "CraftCrew", "-srcfolder", &stage_s, "-ov", "-format", "UDZO", &dmg_s], "hdiutil create")?;
+    disk_image(root, app, &dmg)?;
+    let dmg_s = dmg.display().to_string();
     if let Some(identity) = options.sign.as_deref().filter(|i| *i != "-") {
         tool("codesign", &["--force", "--timestamp", "--sign", identity, &dmg_s], "codesign (dmg)")?;
     }
@@ -244,9 +235,173 @@ fn dist(root: &Path, app: &Path, arch: &str, options: &Options) -> Result<(), St
     Ok(())
 }
 
+/// Finder's window over the disk image: its size (the background's, in points), and where the
+/// icons' centres are on it.
+const WINDOW: (u32, u32) = (660, 400);
+const APP_AT: (u32, u32) = (170, 180);
+const APPLICATIONS_AT: (u32, u32) = (490, 180);
+
+/// The disk image: the app and a link to /Applications to drag it onto, laid out in Finder over
+/// `assets/dmg-background.tiff` (`assets/dmg-background.svg` at 1x and 2x, joined with `tiffutil
+/// -cathidpicheck`), with the app's icon as the volume's. Finder lays it out in a writable copy,
+/// which is then compressed; if Finder can't (no window server, or Automation not allowed), the
+/// image is the same without the layout.
+fn disk_image(root: &Path, app: &Path, dmg: &Path) -> Result<(), String> {
+    let stage = root.join("target/dmg-stage");
+    if stage.exists() {
+        std::fs::remove_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
+    }
+    let background = stage.join(".background");
+    std::fs::create_dir_all(&background).map_err(|e| format!("{}: {e}", background.display()))?;
+    let (app_s, staged) = (app.display().to_string(), stage.join("CraftCrew.app").display().to_string());
+    tool("ditto", &[&app_s, &staged], "ditto (dmg stage)")?;
+    std::os::unix::fs::symlink("/Applications", stage.join("Applications")).map_err(|e| format!("Applications link: {e}"))?;
+    let copy = |from: &str, to: &Path| std::fs::copy(root.join(from), to).map(drop).map_err(|e| format!("{from} → {}: {e}", to.display()));
+    copy("assets/dmg-background.tiff", &background.join("background.tiff"))?;
+    copy("assets/CraftCrew.icns", &stage.join(".VolumeIcon.icns"))?;
+
+    let writable = root.join("target/dmg-writable.dmg");
+    let (stage_s, writable_s) = (stage.display().to_string(), writable.display().to_string());
+    // The files and room for the .DS_Store Finder writes.
+    let size = format!("{}m", size_of(&stage) / (1024 * 1024) + 32);
+    tool(
+        "hdiutil",
+        &["create", "-quiet", "-volname", "CraftCrew", "-srcfolder", &stage_s, "-ov", "-format", "UDRW", "-size", &size, &writable_s],
+        "hdiutil create (writable)",
+    )?;
+    let mount = attach(&writable_s)?;
+    let laid_out = lay_out(root, &mount);
+    if let Err(e) = &laid_out {
+        eprintln!("warning: the disk image gets no Finder layout: {e}");
+    }
+    // Finder's leftovers, then the volume's custom icon (from .VolumeIcon.icns).
+    let events = Path::new(&mount).join(".fseventsd");
+    if events.exists() {
+        let _ = std::fs::remove_dir_all(&events);
+    }
+    let icon = tool("SetFile", &["-a", "C", &mount], "SetFile -a C (volume icon)");
+    let detached = detach(&mount);
+    icon?;
+    detached?;
+    let dmg_s = dmg.display().to_string();
+    tool("hdiutil", &["convert", "-quiet", &writable_s, "-format", "UDZO", "-imagekey", "zlib-level=9", "-ov", "-o", &dmg_s], "hdiutil convert")?;
+    std::fs::remove_file(&writable).map_err(|e| format!("{}: {e}", writable.display()))
+}
+
+/// Bytes of the files under `dir` (links not followed).
+fn size_of(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| match e.file_type() {
+                    Ok(t) if t.is_dir() => size_of(&e.path()),
+                    Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+                    _ => 0,
+                })
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+/// Mount `image` where Finder sees it; its mount point.
+fn attach(image: &str) -> Result<String, String> {
+    eprintln!("$ hdiutil attach {image}");
+    let out = std::process::Command::new("hdiutil")
+        .args(["attach", "-readwrite", "-noverify", "-noautoopen", image])
+        .output()
+        .map_err(|e| format!("hdiutil attach: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("hdiutil attach: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    // The last column of the volume's line: `/dev/disk4s1  Apple_HFS  /Volumes/CraftCrew`.
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split('\t').next_back())
+        .map(str::trim)
+        .find(|p| p.starts_with("/Volumes/"))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("hdiutil attach: no mount point in {:?}", String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Unmount; Finder or Spotlight may still hold the volume for a moment.
+fn detach(mount: &str) -> Result<(), String> {
+    for attempt in 0..5 {
+        let ok = std::process::Command::new("hdiutil").args(["detach", "-quiet", mount]).status().is_ok_and(|s| s.success());
+        if ok {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1 + attempt));
+    }
+    tool("hdiutil", &["detach", "-force", mount], &format!("hdiutil detach -force {mount}"))
+}
+
+/// Finder lays the mounted volume out (`layout_script`) and writes its .DS_Store.
+fn lay_out(root: &Path, mount: &str) -> Result<(), String> {
+    let script = root.join("target/dmg-layout.applescript");
+    std::fs::write(&script, layout_script()).map_err(|e| format!("{}: {e}", script.display()))?;
+    let script_s = script.display().to_string();
+    tool("osascript", &[&script_s, mount], "osascript (Finder layout)")?;
+    // Finder writes .DS_Store a moment after the window closes.
+    let store = Path::new(mount).join(".DS_Store");
+    for _ in 0..20 {
+        if store.is_file() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err("Finder wrote no .DS_Store".into())
+}
+
+/// AppleScript for Finder: an icon view without toolbar and status bar, `WINDOW` big, over the
+/// background, with the app and the Applications link at `APP_AT` and `APPLICATIONS_AT`. The
+/// mount point is its argument.
+fn layout_script() -> String {
+    let (w, h) = WINDOW;
+    let ((ax, ay), (bx, by)) = (APP_AT, APPLICATIONS_AT);
+    // The window's bounds include its title bar.
+    let (left, top) = (200, 120);
+    let (right, bottom) = (left + w, top + h + 28);
+    format!(
+        r#"on run argv
+    set mountPoint to (POSIX file (item 1 of argv)) as alias
+    tell application "Finder"
+        set theDisk to item mountPoint
+        open theDisk
+        set theWindow to container window of theDisk
+        set current view of theWindow to icon view
+        set toolbar visible of theWindow to false
+        set statusbar visible of theWindow to false
+        set bounds of theWindow to {{{left}, {top}, {right}, {bottom}}}
+        set viewOptions to icon view options of theWindow
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 128
+        set text size of viewOptions to 13
+        set background picture of viewOptions to file ".background:background.tiff" of theDisk
+        set position of item "CraftCrew.app" of theDisk to {{{ax}, {ay}}}
+        set position of item "Applications" of theDisk to {{{bx}, {by}}}
+        close theWindow
+        open theDisk
+        delay 1
+        close container window of theDisk
+    end tell
+end run
+"#
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finder_layout() {
+        let script = layout_script();
+        assert!(script.contains("set bounds of theWindow to {200, 120, 860, 548}"), "{script}");
+        assert!(script.contains(r#"position of item "CraftCrew.app" of theDisk to {170, 180}"#), "{script}");
+        assert!(script.contains(r#"position of item "Applications" of theDisk to {490, 180}"#), "{script}");
+        assert!(script.contains(r#"file ".background:background.tiff" of theDisk"#), "{script}");
+    }
 
     #[test]
     fn options() {

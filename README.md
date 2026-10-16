@@ -101,6 +101,11 @@ the six ArtCraft apps on an orbit around a central hub — the crew CraftCrew co
 [`assets/icon.svg`](assets/icon.svg); exports: `assets/icon.png` (1024 px), `assets/icon-256.png`
 (the window icon) and `assets/CraftCrew.icns` (the `.app` bundle).
 
+The disk image opens as a Finder window with the app, an arrow and **Applications** over
+[`assets/dmg-background.svg`](assets/dmg-background.svg) (exported at 1x and 2x into
+`assets/dmg-background.tiff` with `tiffutil -cathidpicheck`); `cargo xtask bundle --dist` has
+Finder lay it out, so the first build asks to let the terminal control Finder.
+
 ## License
 
 [MIT](LICENSE): anyone may use, copy, change, share and sell CraftCrew, for any purpose, as long as
