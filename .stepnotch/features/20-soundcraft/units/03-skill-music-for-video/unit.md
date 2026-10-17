@@ -2,23 +2,42 @@
 schema_version: 1
 id: 81f1449c-059d-4aa2-9a91-a6c400adcc1e
 slug: skill-music-for-video
-title: "Skill music-for-video"
+title: Skill music-for-video
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b8aa53e10920191a4f98377781654e8ee2242d07
+git_base: b8aa53e10920191a4f98377781654e8ee2242d07
 acceptance:
-  - "`skills/music-for-video/SKILL.md` + `reference.md`: propratna muzika uz video u SoundCraft-u — brief (dužina, rezovi, raspoloženje, platforma), uvoz videa (`file.import_video`) ili samo dužine, tempo i markeri na rezove, struktura (intro, gradnja, vrhunac na ključnom kadru/CTA, kraj na end card-u), instrument trake (`track.new`, `mix.instrument` sa `subtractive_synth`/`drum_synth`), MIDI (`midi.new_clip`, `midi.note_add`), miks (`mix.volume`, `mix.insert` za EQ/kompresor/reverb, maximizer), bounce `file.bounce_mix` na oko −14 LUFS i true peak ≤ −1 dBTP, stemovi `file.bounce_stems`, verzije 15/30/60 s, prenos u FilmCraft/EffectCraft"
-  - "`reference.md`: recepti za 4–5 stilova (upbeat/corporate, ambient/calm, lo-fi, energetic/electronic, cinematic build) — tempo, tonalitet i akordi, ritam bubnja po GM notama drum_synth-a, podešavanja subtractive_synth-a (pad, bas, pluck/arp, lead), efekti; GM mapa bubnja; pravila za ducking ispod glasa i za kraj na tačnom kadru"
-  - "Bez skripti, samo CraftCrew alati i zvanični `soundcraft__…` alati; komande uz „provjeri sa `app_commands`“; korisnikovi sample-ovi kroz `sampler` (`mix.sampler_load`) ako ih ima; iskreno o ograničenjima (sintetički zvuk)"
-  - "Registrovan u `crates/core/src/skills.rs` › `BUILTIN`; red u `docs/GUIDE.md` 6.8"
+  - >-
+    `skills/music-for-video/SKILL.md` + `reference.md`: propratna muzika uz
+    video u SoundCraft-u — brief (dužina, rezovi, raspoloženje, platforma), uvoz
+    videa (`file.import_video`) ili samo dužine, tempo i markeri na rezove,
+    struktura (intro, gradnja, vrhunac na ključnom kadru/CTA, kraj na end
+    card-u), instrument trake (`track.new`, `mix.instrument` sa
+    `subtractive_synth`/`drum_synth`), MIDI (`midi.new_clip`, `midi.note_add`),
+    miks (`mix.volume`, `mix.insert` za EQ/kompresor/reverb, maximizer), bounce
+    `file.bounce_mix` na oko −14 LUFS i true peak ≤ −1 dBTP, stemovi
+    `file.bounce_stems`, verzije 15/30/60 s, prenos u FilmCraft/EffectCraft
+  - >-
+    `reference.md`: recepti za 4–5 stilova (upbeat/corporate, ambient/calm,
+    lo-fi, energetic/electronic, cinematic build) — tempo, tonalitet i akordi,
+    ritam bubnja po GM notama drum_synth-a, podešavanja subtractive_synth-a
+    (pad, bas, pluck/arp, lead), efekti; GM mapa bubnja; pravila za ducking
+    ispod glasa i za kraj na tačnom kadru
+  - >-
+    Bez skripti, samo CraftCrew alati i zvanični `soundcraft__…` alati; komande
+    uz „provjeri sa `app_commands`“; korisnikovi sample-ovi kroz `sampler`
+    (`mix.sampler_load`) ako ih ima; iskreno o ograničenjima (sintetički zvuk)
+  - >-
+    Registrovan u `crates/core/src/skills.rs` › `BUILTIN`; red u `docs/GUIDE.md`
+    6.8
 priority: normal
 tags:
   - soundcraft
   - skills
 estimate: null
-depends_on: 
+depends_on:
   - 6f4c8ee4-d49c-4cb3-aa51-9535c4a7c3ee
 checks:
   - bash .stepnotch/ci-linux.sh skip

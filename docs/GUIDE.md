@@ -288,7 +288,10 @@ through CraftCrew's tools in the apps.
     sizes, prototype and Dev Mode hand-off, with the rules of each product type;
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
-    the problems ranked by severity and their fixes, in `ux-review-<name>.md`.
+    the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
+  - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
+    drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
+    ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
