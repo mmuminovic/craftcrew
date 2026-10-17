@@ -175,6 +175,7 @@ named_enum! {
         EffectCraft = "effectcraft",
         FilmCraft = "filmcraft",
         FigCraft = "figcraft",
+        SoundCraft = "soundcraft",
     }
 }
 
@@ -190,6 +191,7 @@ impl CraftApp {
             Self::EffectCraft => "EffectCraft",
             Self::FilmCraft => "FilmCraft",
             Self::FigCraft => "FigCraft",
+            Self::SoundCraft => "SoundCraft",
         }
     }
 }
@@ -494,7 +496,7 @@ mod tests {
         round_trips(AgentKind::ALL, &["claude", "codex"]);
         round_trips(PermissionMode::ALL, &["read", "standard", "auto", "dangerous"]);
         round_trips(PermissionSource::ALL, &["explicit", "recipe_step", "app_default", "global"]);
-        round_trips(CraftApp::ALL, &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft", "figcraft"]);
+        round_trips(CraftApp::ALL, &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft", "figcraft", "soundcraft"]);
         round_trips(RunMode::ALL, &["per_app", "single"]);
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);

@@ -102,7 +102,7 @@ fn choices_and_reasons_not_to_send() {
     assert_eq!(h.state().state.prompt.apps.len(), 2);
     h.get_by_role_and_label(Role::Button, "VectorCraft");
     h.get_by_role_and_label(Role::Button, "PhotoCraft");
-    for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft"] {
+    for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft", "SoundCraft"] {
         h.get_by_role_and_label(Role::Button, &format!("{app} · install"));
     }
     // The bar has no way of working and no "Both" (those are for `craftcrew run` and recipes);

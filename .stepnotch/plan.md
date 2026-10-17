@@ -1,9 +1,9 @@
 ---
 schema_version: 1
-total_features: 21
-total_units: 73
-completed_units: 69
-updated_at: '2026-10-16T22:18:20.270Z'
+total_features: 22
+total_units: 77
+completed_units: 73
+updated_at: '2026-10-17T18:00:00.000Z'
 ---
 
 # Orkestar — plan (samo Orkestar, zvanične ArtCraft aplikacije)
@@ -17,6 +17,7 @@ Orkestar upravlja zvaničnim ArtCraft aplikacijama iz DMG-a preko njihovog kontr
 | 3 — Desktop aplikacija (egui) | ekrani iz skice: Aplikacije, prompt bar, Zadaci, Ažuriranja, Podešavanja, Audit, Istorija | 8 |
 | 4 — Prenos i kombinacije | prebacivanje fajlova između aplikacija, TOML recepti, gotovi recepti, „Oba“ preko headless sesija | 12 |
 | Kasnije (backlog) | Orkestar kao .app/DMG, launchd, pregled sa telefona, panel u EffectCraft-u | 4 |
+| SoundCraft | osma aplikacija (DAW), prenos i rizične komande, skill music-for-video, promo-video sa muzikom (grana `skills-marketing`, testovi na Macu) | 4 |
 | UI/UX skillovi | design system, ekrani po tipu proizvoda i UX audit za FigCraft (grana `skills-marketing`) | 3 |
 | Marketing skillovi | mehanizam skillova (folder sesije, izbor po sesiji) i 8 skillova za marketinški foto/video + 2 recepta (grana `skills-marketing`) | 11 |
 

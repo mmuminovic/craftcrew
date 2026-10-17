@@ -1,4 +1,4 @@
-//! The transfer adapters of all seven apps, row by row, against `fake-craft`: each action checked
+//! The transfer adapters of all eight apps, row by row, against `fake-craft`: each action checked
 //! against the fake's `engine.commands` (the app's fixture), carried out on its channel, and what
 //! the fake received and wrote.
 
@@ -14,7 +14,7 @@ use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
-use CraftApp::{DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+use CraftApp::{DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
 
 /// What a row expects: the requests in order (an engine command's id, or a method's name) and the
@@ -75,6 +75,13 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (FigCraft, Export, "mp4", "landing", Unsupported("does not export the format \"mp4\"")),
     (FigCraft, ImportOrPlace, "", "logo.svg", Does(&["file.import"], None)),
     (FigCraft, SaveAs, "", "landing", Does(&["file.saveAs"], Some("landing.figcraft"))),
+    (SoundCraft, NewDoc, "", "promo-music", Does(&["session.new"], None)),
+    (SoundCraft, Open, "", "promo-music.scraft", Does(&["session.open"], None)),
+    (SoundCraft, Export, "wav", "promo-music", Does(&["file.bounce_mix"], Some("promo-music.wav"))),
+    (SoundCraft, Export, "flac", "promo-music", Does(&["file.bounce_mix"], Some("promo-music.flac"))),
+    (SoundCraft, Export, "mp3", "promo-music", Unsupported("does not export the format \"mp3\"")),
+    (SoundCraft, ImportOrPlace, "", "voice.wav", Does(&["file.import_audio"], None)),
+    (SoundCraft, SaveAs, "", "promo-music", Does(&["session.save_as"], Some("promo-music.scraft"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

@@ -1,6 +1,6 @@
 # Official ArtCraft apps
 
-How each of the seven official ArtCraft apps is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
+How each of the eight official ArtCraft apps is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
 
 ## How to read the sources
 
@@ -19,6 +19,7 @@ How each of the seven official ArtCraft apps is packaged, launched with the cont
 | EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | not installed |
 | FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | not installed |
 | FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | not installed |
+| SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | not installed |
 
 The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched.
 
@@ -33,6 +34,7 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | EffectCraft | `--control <port>` / `EFFECTCRAFT_CONTROL_PORT` | **none**; `9877` in the documentation | none | only in `mcp` (`--automation-read-root`, `--automation-write-root`); **the raw channel bypasses them** | `EFFECTCRAFT_CONFIG_DIR` | headless; `--bridge PORT\|host:port`. **No** `--connect` | `effectcraft/apps/effectcraft/src/main.rs:63-71`, `:75-80`; `effectcraft/docs/control-protocol.md:22-23`; `effectcraft/apps/effectcraft-cli/src/main.rs:324-361`, `:609-613`; `effectcraft/crates/automation/src/backend.rs:62-76`; `effectcraft/crates/host/src/lib.rs:98-113` |
 | FilmCraft | `--control <port>` / `FILMCRAFT_CONTROL_PORT` | **none**; `9876` in the documentation | none | **none** | `FILMCRAFT_DATA_DIR` (fully) or `--data-dir` (without models) | headless; `--bridge ADDR`. **No** `--connect` | `filmcraft/apps/filmcraft/src/args.rs:8-9`, `:16-17`, `:155-156`; `filmcraft/docs/control-protocol.md:16-17`; `filmcraft/docs/agents.md:17-19`; `filmcraft/crates/engine/src/transcript.rs:34`; `filmcraft/apps/filmcraft-cli/src/main.rs:466-480` |
 | FigCraft | `--control <port>` / `FIGCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation, **same as VectorCraft** (CraftCrew uses 7982) | none | **none** | none (settings in `Application Support/FigCraft`) | headless; `--attach PORT\|HOST:PORT`. **No** `--connect` or `--bridge` | `figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`; `figcraft/docs/control-protocol.md:6-8`; `figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft/src/services.rs:26-30` |
+| SoundCraft | `--control <port>` (`0` picks a free one, printed as `SOUNDCRAFT_CONTROL_PORT=…`) / `SOUNDCRAFT_CONTROL_PORT` | **none**; `7801` in the documentation | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`); **the app's channel has none** | `SOUNDCRAFT_CONFIG_DIR` (settings, Autosave, Presets, logs); `SOUNDCRAFT_NO_PREFS` | headless; `--connect PORT\|HOST:PORT` (roots refused with it) | `soundcraft/apps/soundcraft/src/main.rs:215-222`; `soundcraft/docs/control-protocol.md`; `soundcraft/docs/mcp.md`; `soundcraft/apps/soundcraft-cli/src/main.rs:11-16`, `:408-417` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -50,6 +52,7 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | EffectCraft | `EffectCraft.app` → `Contents/MacOS/EffectCraft` | `ai.storyteller.effectcraft` | `effectcraft-<v>-macos-universal.dmg` | `effectcraft-cli-<v>-macos-universal.zip` | `effectcraft/packaging/macos/Info.plist.in:13-16`; `effectcraft/packaging/macos/package.sh:4-5`, `:43-44`; `effectcraft/docs/releasing.md:55` |
 | FilmCraft | `FilmCraft.app` → `Contents/MacOS/FilmCraft` | `ai.storyteller.filmcraft` | `filmcraft-<v>-macos-universal.dmg` | `filmcraft-cli-<v>-macos-universal.zip` | `filmcraft/packaging/macos/Info.plist.in:13-16`; `filmcraft/packaging/macos/package.sh:4-5`, `:43-44`; `filmcraft/docs/releasing.md:26`, `:47` |
 | FigCraft | `FigCraft.app` → `Contents/MacOS/FigCraft` | `ai.storyteller.figcraft` | `figcraft-<v>-macos-universal.dmg` | `figcraft-cli-<v>-macos-universal.zip` | `figcraft/packaging/macos/Info.plist.in`; `figcraft/docs/releasing.md` |
+| SoundCraft | `SoundCraft.app` → `Contents/MacOS/SoundCraft` | `ai.storyteller.soundcraft` | `soundcraft-<v>-macos-universal.dmg` | `soundcraft-cli-<v>-macos-universal.zip` | `soundcraft/packaging/macos/Info.plist.in:13-16`; `soundcraft/README.md` › Downloads |
 
 **What holds for releases**
 - Every release has `SHA256SUMS.txt`.
@@ -139,6 +142,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | EffectCraft | `app.quit {force:true}` (without `force` it asks) | `engine.execute` with `file.open`, `file.newProject`, `file.closeProject`, `file.revert`, `file.openDemoProject` (they don't ask) | `file.save`, `file.saveAs`, `file.saveCopy`, render outputs, `templates.saveAs` (`overwrite` defaults to true) | `roto.model.remove`, `face.model.remove`, `file.uninstallScript`, `templates.delete`, `renderQueue.deleteTemplate`, `edit.purge` | `effect.plugins.load`, `file.installScript`, `file.installScriptUIPanel`, `*.model.install`/`download`; `script.run`, `file.runScript`, `file.executeFile` |
 | FilmCraft | method `app.quit` (**does not ask**); command `app.quit` asks | `file.closeProject {force:true}`, `file.closeAllProjects {force:true}`; without a check `file.open`, `file.newProject`, `file.openDemoProject`, `file.import {replace:true}`, `file.revert` | `file.save`, `file.saveAs`, `file.exportMedia`, `file.exportFrame {path}` | `media.makeOffline {deleteFiles:true}`, `mediaCache.clean`, `file.discardRecovery`, `presets.delete`, `export.presets.delete`, `graphics.template.remove`, `lut.remove`, `transcript.delete` | no plug-ins; `graphics.template.install`, `transcript.downloadModel`, `tts.downloadVoices` |
 | FigCraft | `app.quit` (**does not ask**: closes every window) | `file.close {force:true}`; `file.revert` | `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}` (without a path they return base64 and write nothing) | `plugin.remove` | `plugin.import`, `plugin.run`, `plugin.wasm`, `plugins.runLast`, `plugin.directory.install`; **reaches outside**: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`; `collab.registerLinks` (system links), `app.preferences` |
+| SoundCraft | `app.quit` (asks to save a changed session in the app; not verified) | `session.close`, `session.revert`, `session.new`/`session.open` over a changed session (ask in the app) | `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`; `session.save*` only with `replace: true` | no command | `clap:`/`vst3:`/`au:` plug-ins in `mix.insert`/`mix.instrument` (native code); **microphone**: `mix.record_arm`, `mix.input_monitor`, `transport.record` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -206,6 +210,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | EffectCraft | method `app.quit` (without `force`) | for a modified project it asks Save / Don't Save / Cancel | `effectcraft/crates/ui-egui/src/control.rs:438-445` |
 | FilmCraft | `engine.execute {"command": "app.quit"}` | method `app.quit` quits without asking, and the menu command asks (`quit.save`/`quit.dontSave`/`quit.cancel`) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:216-219` |
 | FigCraft | macOS (`osascript … quit`) | method `app.quit` closes every window **without asking** about unsaved changes; closing a window asks when a file has unsaved changes | `figcraft/docs/control-protocol.md` (`app.quit`, Windows) |
+| SoundCraft | macOS (`osascript … quit`) | whether the channel's `app.quit` asks is not verified (`ask_to_save` covers it in the UI); macOS's quit goes through the window | `soundcraft/crates/ui-egui/src/control.rs:235-238`; `soundcraft/crates/ui-egui/src/dialogs.rs:155-170` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -1798,6 +1803,58 @@ Besides `engine.*`: `document.inspect`, `node.get`, `ui.inspect`, `ui.pointer`, 
 ### Releases
 
 - `figcraft-<v>-macos-universal.dmg`, `figcraft-cli-<v>-macos-universal.zip` and `SHA256SUMS.txt` (`figcraft/docs/releasing.md:75`). Other platforms: Windows `.msi` and `-portable.zip`, Linux AppImage/deb/rpm/flatpak/tar.gz, FreeBSD, `figcraft-web-<v>.zip`, `figcraft-server-<v>-linux-*.tar.gz`.
+
+## SoundCraft
+
+Repo `storytold/soundcraft` HEAD `f3a1948` (2026-10-15), release `v0.7.0` (2026-10-14). A digital audio workstation (a clean-room take on Pro Tools): multitrack editing, a mixer with plug-ins, sends and automation, MIDI with a piano roll, recording, a video track, bouncing with loudness. **Pre-alpha**: record, edit, mix and bounce work end to end (`soundcraft/README.md` › Status). Not installed. Read from a shallow clone of the public repo.
+
+### Package (macOS)
+
+- `SoundCraft.app`, executable `SoundCraft`, bundle id `ai.storyteller.soundcraft` (`soundcraft/packaging/macos/Info.plist.in:13-16`); `soundcraft-cli` is a separate zip.
+- Settings, `Autosave/`, `Presets/` and `logs/` live in `~/Library/Application Support/SoundCraft/`; `SOUNDCRAFT_CONFIG_DIR` replaces that folder completely (an empty value disables it), `SOUNDCRAFT_NO_PREFS` reads and writes none (`soundcraft/docs/control-protocol.md` › Isolated automation profiles).
+- `--demo` opens the demo song (synthesised, no third-party samples); `--no-audio` opens no output device (for UI automation).
+
+### Control channel
+
+- `--control <port>` or `SOUNDCRAFT_CONTROL_PORT`; `0` picks a free port and prints `SOUNDCRAFT_CONTROL_PORT=…`. Loopback only, no token. NDJSON `{id, method, params}` → `{id, ok, result|error}`.
+- Methods: `engine.execute` (alias `command`; never opens a dialog, empty params use the selection), `engine.commands {filter?}`, `engine.parity`, `session.inspect {detail?: summary|full}`, `ui.inspect`, `ui.set`, `ui.menu.list`, `ui.menu.invoke`, `ui.click`, `ui.drag`, `ui.scroll`, `ui.zoom`, `ui.move`, `ui.key`, `ui.text`, `ui.screenshot {path?}`, `app.quit`.
+- Positions: samples, `{"seconds": x}` or `"bars_beats:5|1|000"`, `"min_secs:0:12.500"`, `"timecode:00:00:10:00"`; tracks by id or name.
+- An automated run must never arm a track, turn on input monitoring or record (the microphone).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `session.new {name?, sample_rate?: 48000, bit_depth?: 24, template?: blank\|demo}` |
+| open | `session.open {path}` (`.scraft`, audio in `Audio Files/`) |
+| save | `session.save {path?, replace?: false}` (refuses another existing file without `replace`), `session.save_as`, `session.save_copy`, `session.save_template` |
+| import | `file.import_audio {path\|paths, track?, at?, new_tracks?}` (WAV, AIFF, FLAC, MP3, OGG, AAC/M4A, ALAC, CAF), `file.import_midi`, `file.import_video` (H.264, ProRes, MJPEG) |
+| export | `file.bounce_mix {path, format?: wav\|aiff\|flac, bit_depth?: 16\|24\|32f, start?, end?, source?, normalize?, dither?}` → peak, true peak, integrated LUFS; `file.bounce_stems {dir, …}`; `file.export_midi`, `file.export_clips` |
+| make music | `track.new`, `mix.instrument {track, plugin, params}` (`subtractive_synth`, `drum_synth`, `sampler`), `mix.instrument_param`, `mix.sampler_load`, `midi.new_clip`, `midi.note_add`, `midi.notes`, `mix.insert` (EQ, compressor, reverb, delay, maximizer…), `mix.volume`, `mix.pan`, `mix.send`, tempo and markers |
+
+### Instruments
+
+- `subtractive_synth`: 16 voices, two oscillators (sine, square, saw, triangle, white and pink noise), resonant low-pass with its own ADSR, amp ADSR, glide (`soundcraft/crates/dsp/src/plugins/synth.rs:71-91`).
+- `drum_synth`: a synthesised kit on a General-MIDI-style map — 35/36 kick, 37/39 clap, 38/40 snare, 42/44 closed hat, 46 open hat, 41/43/45/47/48/50 toms, 49/57 crash, 51/59 ride; tune and decay per drum (`soundcraft/crates/dsp/src/plugins/drums.rs:1-27`).
+- `sampler`: plays any WAV, AIFF, FLAC, MP3 or OGG across the keyboard — the user's own sounds.
+- **No loops or sample packs** ship with it. CLAP, VST3 and Audio Units plug-ins on the Mac load too.
+
+### Risky actions
+
+- **Microphone:** `mix.record_arm` and `mix.input_monitor` (unless `value: false`) and `transport.record` turn the microphone on or record from it: always an approval (dangerous mode apart).
+- **Quitting and dropping changes:** `app.quit`, `session.close`, `session.revert`.
+- **Writing files:** `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`, `track.bounce`, `session.save_template`; `session.save`, `session.save_as` and `session.save_copy` only with `replace: true` (otherwise they refuse another existing session).
+- **Native code:** a hosted plug-in (`clap:`, `vst3:`, `au:` ids) in `mix.insert` or `mix.instrument`; the built-in ones are ordinary edits.
+- CraftCrew's transfers without AI: new `session.new {name}`, open `session.open {path}`, export `file.bounce_mix {path, format: wav|aiff|flac, bit_depth: 24}` (the whole mix), import `file.import_audio {path}` (a new track), save as `session.save_as {path}` (`.scraft`).
+
+### `soundcraft-cli mcp`
+
+- Headless by default (`mcp`, `mcp --demo`), confined with `--automation-read-root` / `--automation-write-root`; `--connect <port|host:port>` drives the running app (the roots are refused with it) (`soundcraft/docs/mcp.md`).
+- Tools: `list_commands`, `execute`, `batch`, `inspect_session`, `new_session`, `open_session`, `save_session`, `import_audio`, `bounce_mix`, `parity`, and with `--connect` also `screenshot`, `ui_inspect`, `ui_set`, `menu_invoke`, `click`, `drag`, `key`.
+
+### Releases
+
+- `soundcraft-<v>-macos-universal.dmg`, `soundcraft-cli-<v>-macos-universal.zip`, `SHA256SUMS.txt`; Windows `.msi`/portable, Linux AppImage/deb/rpm/Flatpak/tar.gz, FreeBSD, `soundcraft-web-<v>.zip` (`soundcraft/README.md` › Downloads).
 
 ## Verification
 

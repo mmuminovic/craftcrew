@@ -1,0 +1,123 @@
+[
+  {
+    "id": "session.new",
+    "label": "New...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{name?: 'Untitled', sample_rate?: 48000, bit_depth?: 24, template?: blank|demo}",
+    "enabled": true
+  },
+  {
+    "id": "session.open",
+    "label": "Open Session...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "session.save",
+    "label": "Save Session",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{path?, replace?: false}",
+    "enabled": true
+  },
+  {
+    "id": "session.save_as",
+    "label": "Save Session As...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{path, replace?: false}",
+    "enabled": true
+  },
+  {
+    "id": "file.import_audio",
+    "label": "Import Audio...",
+    "menu": [
+      "File",
+      "Import"
+    ],
+    "shortcut": "Cmd+Shift+I",
+    "params": "{path | paths: [..], track?, at?, new_tracks?: true}",
+    "enabled": true
+  },
+  {
+    "id": "file.bounce_mix",
+    "label": "Bounce Mix...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Alt+B",
+    "params": "{path, format?: wav|aiff|flac, bit_depth?: 16|24|32f, start?, end?, source?, normalize?: false, dither?: true}",
+    "enabled": true
+  },
+  {
+    "id": "file.bounce_stems",
+    "label": "Bounce Stems...",
+    "menu": [],
+    "shortcut": null,
+    "params": "{dir, format?: wav|aiff|flac, bit_depth?, start?, end?}",
+    "enabled": true
+  },
+  {
+    "id": "track.new",
+    "label": "New...",
+    "menu": [
+      "Track"
+    ],
+    "shortcut": "Cmd+Shift+N",
+    "params": "{count?, format?, kind?, name?}",
+    "enabled": true
+  },
+  {
+    "id": "mix.instrument",
+    "label": "Set Instrument",
+    "menu": [],
+    "shortcut": null,
+    "params": "{track?, plugin: id, params?: {id: value}}",
+    "enabled": true
+  },
+  {
+    "id": "midi.note_add",
+    "label": "Add Note",
+    "menu": [],
+    "shortcut": null,
+    "params": "{track?, pitch, start, length, velocity?}",
+    "enabled": true
+  },
+  {
+    "id": "mix.record_arm",
+    "label": "Record Enable",
+    "menu": [],
+    "shortcut": "Shift+R",
+    "params": "{tracks?, value?: bool}",
+    "enabled": true
+  },
+  {
+    "id": "transport.record",
+    "label": "Record",
+    "menu": [],
+    "shortcut": "Cmd+Space",
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "shortcut": "Cmd+Z",
+    "params": "{}",
+    "enabled": true
+  }
+]

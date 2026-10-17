@@ -45,7 +45,13 @@ Check every command and its parameters with `app_commands` for the installed ver
     on-screen sentence, timed to the cut), or the app's caption commands (filter `"caption"`);
   - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `wait: true`.
 - Cut to the music's beat where there is music; no shot longer than ~2 s in the first 6 s.
-- Sound: music under voice, about −14 LUFS overall; the video must still work muted.
+- **Music:** if the material has none (or the user asks for it), make it in SoundCraft with the
+  skill `music-for-video` once the cut is locked: one bounce per cut, exactly its length, the peak
+  on the CTA, the ending on the end card. Put the WAV under the video — FilmCraft: `file.import`
+  with `paths`, then `timeline.place` on an audio track; EffectCraft: `file.import` with
+  `addToComp` — or move it with `transfer`.
+- Sound: music under voice (12–18 dB below it, ducked where the voice speaks), about −14 LUFS
+  overall; the video must still work muted.
 
 ## Check before you deliver
 
@@ -54,6 +60,7 @@ Check every command and its parameters with `app_commands` for the installed ver
 - [ ] Every line of text readable at phone size, inside the safe zones, on screen long enough.
 - [ ] Captions on, matching what is said.
 - [ ] End card: logo, CTA verb, for at least 2 s.
+- [ ] Music ends on the end card (no fade running past it); the voice stays clearly above it.
 - [ ] Exact length and size per cut; MP4 H.264, 30 fps (or the footage's rate), AAC audio.
 - For a deeper look use the skill `creative-review` on the export.
 

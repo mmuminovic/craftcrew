@@ -329,7 +329,7 @@ fn apps_list_scans_and_records_the_installed_apps() {
     let vc = craftcrew_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap();
 
     let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
-    assert_eq!(all.len(), 7);
+    assert_eq!(all.len(), 8);
     let v = &all[0];
     assert_eq!((v.app, v.installed, v.version.as_deref(), v.path.as_deref()), (CraftApp::VectorCraft, true, Some("0.9.0"), vc.to_str()));
     assert_eq!((v.running, v.channel), (false, ChannelState::NoAnswer));

@@ -121,3 +121,24 @@ description says, shortened.
 | `shape.rectangle` | `figcraft/docs/control-protocol.md` (`engine.execute`) |
 | `node.set` | `figcraft/docs/control-protocol.md` (`engine.execute`) |
 | `edit.undo` | `figcraft/crates/engine/src/catalog.rs` |
+
+## soundcraft
+
+From the official repo (`storytold/soundcraft`, release 0.7.0, HEAD `f3a1948`); `params` as the
+command's own description says, shortened.
+
+| id | source |
+|---|---|
+| `session.new` | `soundcraft/crates/engine/src/cmd/file.rs:11` |
+| `session.open` | `soundcraft/crates/engine/src/cmd/file.rs:12` |
+| `session.save` | `soundcraft/crates/engine/src/cmd/file.rs:18` |
+| `session.save_as` | `soundcraft/crates/engine/src/cmd/file.rs` |
+| `file.import_audio` | `soundcraft/crates/engine/src/cmd/file.rs:62` |
+| `file.bounce_mix` | `soundcraft/crates/engine/src/cmd/file.rs:87` |
+| `file.bounce_stems` | `soundcraft/crates/engine/src/cmd/file.rs:88` |
+| `track.new` | `soundcraft/crates/engine/src/cmd/track.rs` |
+| `mix.instrument` | `soundcraft/crates/engine/src/cmd/instrument.rs:13` |
+| `midi.note_add` | `soundcraft/crates/engine/src/cmd/midi.rs` |
+| `mix.record_arm` | `soundcraft/crates/engine/src/cmd/mix.rs:43` |
+| `transport.record` | `soundcraft/crates/engine/src/cmd/transport.rs:19` |
+| `edit.undo` | `soundcraft/crates/engine/src/cmd/edit.rs` |

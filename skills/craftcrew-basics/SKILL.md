@@ -1,6 +1,6 @@
 ---
 name: craftcrew-basics
-description: How to work in the ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft) through the CraftCrew tools. Use it for any task that opens, edits, exports or moves files in these apps.
+description: How to work in the ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft) through the CraftCrew tools. Use it for any task that opens, edits, exports or moves files in these apps.
 ---
 
 # Working through CraftCrew

@@ -18,6 +18,7 @@
 //! | EffectCraft | `file.newProject` + `comp.new` | `file.open` | `comp.saveFrameAs*` (a frame), `renderQueue.add` + `renderQueue.render` (video), `file.exportLottie` | `file.import` | `file.saveAs` |
 //! | FilmCraft | `file.newProject` | `file.open` | `file.exportFrame` (a frame), `file.exportMedia` (video, audio) | `file.import` | `file.saveAs` |
 //! | FigCraft | `file.new` | `file.open` | `file.export {path, format}` (the selection, else the page) | `file.import` | `file.saveAs` |
+//! | SoundCraft | `session.new` | `session.open` | `file.bounce_mix {path, format}` (wav, aiff, flac; the whole mix) | `file.import_audio` (a new track) | `session.save_as` (`.scraft`) |
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -128,6 +129,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::EffectCraft, &[]),
     (CraftApp::FilmCraft, &[]),
     (CraftApp::FigCraft, &[]),
+    (CraftApp::SoundCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -175,7 +177,7 @@ fn with_ext(path: &Path, ext: &str) -> PathBuf {
     path.with_extension(ext)
 }
 
-// ---- the seven apps ---------------------------------------------------------------------------
+// ---- the eight apps ---------------------------------------------------------------------------
 
 struct VectorCraft;
 
@@ -452,6 +454,38 @@ impl CraftAdapter for FigCraft {
     }
 }
 
+struct SoundCraft;
+
+impl CraftAdapter for SoundCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::SoundCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["wav", "aiff", "flac"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("session.new", json!({"name": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("session.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        // The whole session's mix; the reply says its peak and loudness.
+        Plan::Calls(vec![Call::command("file.bounce_mix", json!({"path": p(&with_ext(path, format)), "format": format, "bit_depth": 24}))])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        // Onto a new track at the start (audio, or the sound of a movie).
+        Plan::Calls(vec![Call::command("file.import_audio", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        // Never over another session: without `replace` it refuses.
+        Plan::Calls(vec![Call::command("session.save_as", json!({"path": p(&with_ext(path, "scraft"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -462,6 +496,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::EffectCraft => &EffectCraft,
         CraftApp::FilmCraft => &FilmCraft,
         CraftApp::FigCraft => &FigCraft,
+        CraftApp::SoundCraft => &SoundCraft,
     }
 }
 

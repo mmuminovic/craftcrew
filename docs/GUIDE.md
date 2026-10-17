@@ -3,7 +3,7 @@
 ## 1. What CraftCrew is for
 
 CraftCrew is one place from which you get work done in the official **ArtCraft apps** —
-VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft and FigCraft — by AI agents.
+VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft and SoundCraft — by AI agents.
 
 You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
 PNG"), pick the apps, and CraftCrew starts **Claude Code** or **Codex** for you. The agent works
@@ -133,7 +133,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | Screen | What it is for |
 |---|---|
 | **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat, and the files of the session's folder are listed on the right. **Rename**, **Open folder**, **Delete** (the files stay). |
-| **Apps** | All seven apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
+| **Apps** | All eight apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
@@ -329,7 +329,8 @@ through CraftCrew's tools in the apps.
     readability, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`;
   - `promo-video` — a short promo in EffectCraft or FilmCraft: script table, hook / problem /
-    product / proof / CTA, 15–30–60 s cuts, burned-in captions, MP4 and a poster frame per cut;
+    product / proof / CTA, 15–30–60 s cuts, burned-in captions, music from SoundCraft
+    (`music-for-video`) when there is none, MP4 and a poster frame per cut;
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
     device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
@@ -345,7 +346,10 @@ through CraftCrew's tools in the apps.
     sizes, prototype and Dev Mode hand-off, with the rules of each product type;
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
-    the problems ranked by severity and their fixes, in `ux-review-<name>.md`.
+    the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
+  - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
+    drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
+    ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

@@ -1,0 +1,42 @@
+{
+  "url": "https://api.github.com/repos/storytold/soundcraft/releases/412926131",
+  "html_url": "https://github.com/storytold/soundcraft/releases/tag/v0.7.0",
+  "tag_name": "v0.7.0",
+  "name": "SoundCraft v0.7.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-10-14T13:33:59Z",
+  "published_at": "2026-10-14T16:16:07Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 2589,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "soundcraft-0.7.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 16365271,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-0.7.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "soundcraft-0.7.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 23094327,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-0.7.0-macos-universal.dmg"
+    },
+    {
+      "name": "soundcraft-0.7.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 11431936,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-0.7.0-windows-x64.msi"
+    },
+    {
+      "name": "soundcraft-cli-0.7.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 6733366,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-cli-0.7.0-macos-universal.zip"
+    }
+  ]
+}
