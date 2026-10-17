@@ -4,7 +4,7 @@ id: 778e834b-f10d-4c60-8389-20b3a1dd9dd1
 slug: soundcraft
 title: SoundCraft
 order: 20
-status: in_progress
+status: done
 plan: 08-soundcraft
 ---
 

@@ -2,22 +2,28 @@
 schema_version: 1
 id: bc02b76e-a04d-4637-beca-e7b6f3298f76
 slug: promo-video-sa-muzikom
-title: "promo-video: muzika iz SoundCraft-a"
+title: 'promo-video: muzika iz SoundCraft-a'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 45b17b9754fe8124b355eb78bbb925227189dc3c
+git_base: 45b17b9754fe8124b355eb78bbb925227189dc3c
 acceptance:
-  - "`skills/promo-video/SKILL.md`: kad u materijalu nema muzike (ili je korisnik traži), napraviti je skillom `music-for-video` u SoundCraft-u prije završnog miksa; WAV ispod videa u FilmCraft-u (`file.import`, `timeline.place`) ili EffectCraft-u; dužina muzike = dužina verzije"
-  - "Checklista `promo-video` dopunjena: muzika završava na end card-u, glas iznad muzike (ducking), −14 LUFS za cijeli video"
-  - "`docs/GUIDE.md` 6.8 red za `promo-video` pominje SoundCraft"
+  - >-
+    `skills/promo-video/SKILL.md`: kad u materijalu nema muzike (ili je korisnik
+    traži), napraviti je skillom `music-for-video` u SoundCraft-u prije završnog
+    miksa; WAV ispod videa u FilmCraft-u (`file.import`, `timeline.place`) ili
+    EffectCraft-u; dužina muzike = dužina verzije
+  - >-
+    Checklista `promo-video` dopunjena: muzika završava na end card-u, glas
+    iznad muzike (ducking), −14 LUFS za cijeli video
+  - '`docs/GUIDE.md` 6.8 red za `promo-video` pominje SoundCraft'
 priority: normal
 tags:
   - soundcraft
   - skills
 estimate: null
-depends_on: 
+depends_on:
   - 81f1449c-059d-4aa2-9a91-a6c400adcc1e
 checks:
   - bash .stepnotch/ci-linux.sh skip
