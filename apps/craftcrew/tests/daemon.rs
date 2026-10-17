@@ -83,7 +83,9 @@ fn foreground_status_and_stop() {
     };
     assert_eq!(pid, child.id(), "the daemon runs in the foreground process");
     let status = s.ok(&["daemon", "--status"]);
-    for needle in ["daemon is running", "version:     0.1.0 (protocol 1)", &format!("socket:      {}", s.socket().display())] {
+    for needle in
+        ["daemon is running", &format!("version:     {} (protocol 1)", env!("CARGO_PKG_VERSION")), &format!("socket:      {}", s.socket().display())]
+    {
         assert!(status.contains(needle), "{needle} in:\n{status}");
     }
 
