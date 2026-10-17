@@ -1839,6 +1839,14 @@ Repo `storytold/soundcraft` HEAD `f3a1948` (2026-10-15), release `v0.7.0` (2026-
 - `sampler`: plays any WAV, AIFF, FLAC, MP3 or OGG across the keyboard — the user's own sounds.
 - **No loops or sample packs** ship with it. CLAP, VST3 and Audio Units plug-ins on the Mac load too.
 
+### Risky actions
+
+- **Microphone:** `mix.record_arm` and `mix.input_monitor` (unless `value: false`) and `transport.record` turn the microphone on or record from it: always an approval (dangerous mode apart).
+- **Quitting and dropping changes:** `app.quit`, `session.close`, `session.revert`.
+- **Writing files:** `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`, `track.bounce`, `session.save_template`; `session.save`, `session.save_as` and `session.save_copy` only with `replace: true` (otherwise they refuse another existing session).
+- **Native code:** a hosted plug-in (`clap:`, `vst3:`, `au:` ids) in `mix.insert` or `mix.instrument`; the built-in ones are ordinary edits.
+- CraftCrew's transfers without AI: new `session.new {name}`, open `session.open {path}`, export `file.bounce_mix {path, format: wav|aiff|flac, bit_depth: 24}` (the whole mix), import `file.import_audio {path}` (a new track), save as `session.save_as {path}` (`.scraft`).
+
 ### `soundcraft-cli mcp`
 
 - Headless by default (`mcp`, `mcp --demo`), confined with `--automation-read-root` / `--automation-write-root`; `--connect <port|host:port>` drives the running app (the roots are refused with it) (`soundcraft/docs/mcp.md`).

@@ -9,7 +9,7 @@ use craftcrew_craft::capabilities::classify;
 use craftcrew_proto::{CraftApp, PermissionMode};
 use serde_json::{Value, json};
 
-use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
 
 /// `A` allow, `N` needs approval, `D` deny — for read, standard, auto, dangerous.
 type Expect = [char; 4];
@@ -108,6 +108,14 @@ fn the_table() {
         (FilmCraft, command("file.closeProject", json!({"force": true})), RISKY, "closing with force"),
         (FilmCraft, command("file.closeProject", json!({})), CHANGE, "without force it asks the user"),
         (VectorCraft, command("file.revert", json!({"confirmed": true})), RISKY, "revert with confirmed"),
+        // SoundCraft: the microphone, hosted plug-ins, saving over another session.
+        (SoundCraft, command("mix.record_arm", json!({"tracks": ["Vox"]})), RISKY, "arming a track records from the microphone"),
+        (SoundCraft, command("mix.record_arm", json!({"tracks": ["Vox"], "value": false})), CHANGE, "disarming"),
+        (SoundCraft, command("transport.record", json!({})), RISKY, "recording"),
+        (SoundCraft, command("mix.insert", json!({"track": "Bass", "plugin": "eq_7band"})), CHANGE, "a built-in plug-in"),
+        (SoundCraft, command("mix.insert", json!({"track": "Bass", "plugin": "clap:com.example.synth"})), RISKY, "a hosted plug-in is native code"),
+        (SoundCraft, command("session.save_as", json!({"path": ws("song.scraft")})), CHANGE, "a save that refuses another file"),
+        (SoundCraft, command("session.save_as", json!({"path": ws("song.scraft"), "replace": true})), RISKY, "saving over another session"),
         (VectorCraft, command("file.revert", json!({})), CHANGE, "revert asks"),
         // Risky: writing over an existing file outside ~/CraftCrew
         (DesignCraft, command("file.saveAs", json!({"path": out("exists.svg")})), RISKY, "over an existing file outside the workspace"),

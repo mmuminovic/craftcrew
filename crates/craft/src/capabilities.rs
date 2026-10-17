@@ -456,7 +456,23 @@ const FIGCRAFT: &[Documented] = &[
 ];
 
 /// `docs/APPS.md` › SoundCraft › Risky actions.
-const SOUNDCRAFT: &[Documented] = &[];
+const SOUNDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "whether the channel's quit asks about an unsaved session is not verified"),
+    r("session.close", Discard, "may drop unsaved changes"),
+    r("session.revert", Discard, "drops the changes since the last save"),
+    r("session.save", Overwrite, "with `replace: true` writes over another session"),
+    r("session.save_as", Overwrite, "with `replace: true` writes over another session"),
+    r("session.save_copy", Overwrite, "with `replace: true` writes over another session"),
+    r("session.save_template", Overwrite, ""),
+    r("file.bounce_mix", Overwrite, "writes the file at `path`"),
+    r("file.bounce_stems", Overwrite, "writes into `dir`"),
+    r("file.export_*", Overwrite, "writes the file at `path`"),
+    r("track.save_preset", Overwrite, ""),
+    r("track.bounce", Overwrite, ""),
+    r("mix.record_arm", Outside, "arms recording: the microphone"),
+    r("mix.input_monitor", Outside, "turns the microphone on"),
+    r("transport.record", Outside, "records from the microphone"),
+];
 
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
@@ -593,6 +609,12 @@ mod tests {
         assert_eq!(kind(LightCraft, "keyword.purgeUnused"), (CommandKind::Modify, None));
         assert_eq!(classify(LightCraft, "keyword.purgeUnused").basis, DOC);
         assert_eq!(kind(EffectCraft, "file.incrementAndSave"), (CommandKind::Modify, None));
+        // SoundCraft: the microphone and writing files.
+        assert_eq!(kind(SoundCraft, "mix.record_arm"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(SoundCraft, "transport.record"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(SoundCraft, "file.bounce_stems"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(SoundCraft, "file.export_midi"), (CommandKind::Risky, Some(Overwrite)), "`file.export_*`");
+        assert_eq!(kind(SoundCraft, "midi.note_add"), (CommandKind::Modify, None));
     }
 
     #[test]

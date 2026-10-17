@@ -2,21 +2,35 @@
 schema_version: 1
 id: 81aae764-b379-40c1-b27d-9e8263f4d1d0
 slug: prenos-i-rizicne-komande
-title: "SoundCraft: prenos bez AI-ja i rizične komande"
+title: 'SoundCraft: prenos bez AI-ja i rizične komande'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 2316cc5a6613aa62bf62822fd5e9d2791d556cb5
+git_base: 2316cc5a6613aa62bf62822fd5e9d2791d556cb5
 acceptance:
-  - "Adapter: new `session.new {name}`, open `session.open {path}`, export `file.bounce_mix {path, format}` za wav/aiff/flac (bit_depth 24), import `file.import_audio {path}`, save as `session.save_as` / `session.save {path}` u `.scraft`; tabela u doc komentaru `adapters.rs`"
-  - "Rizične komande u `capabilities.rs` (`docs/APPS.md` › SoundCraft › Risky actions): `mix.record_arm`, `mix.input_monitor`, `transport.record` (mikrofon), `app.quit`, `session.close`/`session.revert` (odbacivanje), `session.save*` sa `replace`, `file.bounce_mix`/`file.bounce_stems`/`file.export_*` (pisanje), `track.save_preset`, učitavanje tuđih plug-inova (`clap:`/`vst3:`/`au:` u `mix.insert`/`mix.instrument`); pravila parametara u `crates/core/src/policy.rs` gdje zavisi od parametra"
-  - "Testovi adaptera i klasifikacije napisani (bez pokretanja); `docs/APPS.md` › SoundCraft › Document commands i Risky actions"
+  - >-
+    Adapter: new `session.new {name}`, open `session.open {path}`, export
+    `file.bounce_mix {path, format}` za wav/aiff/flac (bit_depth 24), import
+    `file.import_audio {path}`, save as `session.save_as` / `session.save
+    {path}` u `.scraft`; tabela u doc komentaru `adapters.rs`
+  - >-
+    Rizične komande u `capabilities.rs` (`docs/APPS.md` › SoundCraft › Risky
+    actions): `mix.record_arm`, `mix.input_monitor`, `transport.record`
+    (mikrofon), `app.quit`, `session.close`/`session.revert` (odbacivanje),
+    `session.save*` sa `replace`,
+    `file.bounce_mix`/`file.bounce_stems`/`file.export_*` (pisanje),
+    `track.save_preset`, učitavanje tuđih plug-inova (`clap:`/`vst3:`/`au:` u
+    `mix.insert`/`mix.instrument`); pravila parametara u
+    `crates/core/src/policy.rs` gdje zavisi od parametra
+  - >-
+    Testovi adaptera i klasifikacije napisani (bez pokretanja); `docs/APPS.md` ›
+    SoundCraft › Document commands i Risky actions
 priority: normal
 tags:
   - soundcraft
 estimate: null
-depends_on: 
+depends_on:
   - 6f4c8ee4-d49c-4cb3-aa51-9535c4a7c3ee
 checks:
   - bash .stepnotch/ci-linux.sh skip

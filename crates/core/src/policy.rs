@@ -287,10 +287,15 @@ fn has(params: &Value, key: &str) -> bool {
     params.get(key).is_some_and(|v| !v.is_null())
 }
 
+/// SoundCraft: a `clap:`, `vst3:` or `au:` plug-in rather than a built-in one.
+fn hosted_plugin(params: &Value) -> bool {
+    params.get("plugin").and_then(Value::as_str).is_some_and(|p| ["clap:", "vst3:", "au:"].iter().any(|k| p.starts_with(k)))
+}
+
 /// Conditions from `docs/APPS.md` › risky actions ("with `force: true`", …).
 const PARAM_RULES: &[ParamRule] = {
     use CommandKind::{Modify, Read};
-    use CraftApp::{FigCraft, FilmCraft, LightCraft, PhotoCraft, VectorCraft};
+    use CraftApp::{FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
     use Effect::{OnlyRiskyWhen, RiskyWhen};
     &[
         ParamRule {
@@ -370,6 +375,34 @@ const PARAM_RULES: &[ParamRule] = {
         ParamRule { app: Some(FigCraft), command: "file.exportSvg", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.exportFramesPdf", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.exportLayers", risky_when: |p| has(p, "dir"), effect: OnlyRiskyWhen(Read), note: "" },
+        // A session save refuses another existing file unless `replace` is true.
+        ParamRule { app: Some(SoundCraft), command: "session.save", risky_when: |p| flag(p, "replace"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule { app: Some(SoundCraft), command: "session.save_as", risky_when: |p| flag(p, "replace"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule {
+            app: Some(SoundCraft),
+            command: "session.save_copy",
+            risky_when: |p| flag(p, "replace"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        // A hosted plug-in is native code from the system's plug-in folders.
+        ParamRule { app: Some(SoundCraft), command: "mix.insert", risky_when: hosted_plugin, effect: RiskyWhen(Risk::Code), note: "" },
+        ParamRule { app: Some(SoundCraft), command: "mix.instrument", risky_when: hosted_plugin, effect: RiskyWhen(Risk::Code), note: "" },
+        // Recording only when it is turned on.
+        ParamRule {
+            app: Some(SoundCraft),
+            command: "mix.record_arm",
+            risky_when: |p| p.get("value") != Some(&Value::Bool(false)),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
+        ParamRule {
+            app: Some(SoundCraft),
+            command: "mix.input_monitor",
+            risky_when: |p| p.get("value") != Some(&Value::Bool(false)),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
     ]
 };
 
