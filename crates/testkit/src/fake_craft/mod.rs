@@ -45,7 +45,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 7] = [
+const FIXTURES: [(CraftApp, &str); 8] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -53,6 +53,7 @@ const FIXTURES: [(CraftApp, &str); 7] = [
     (CraftApp::EffectCraft, include_str!("../../fixtures/craft/effectcraft/commands.json")),
     (CraftApp::FilmCraft, include_str!("../../fixtures/craft/filmcraft/commands.json")),
     (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/commands.json")),
+    (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/commands.json")),
 ];
 
 /// The file in a fake bundle's `Contents/Resources` that replaces the fixture.
@@ -69,6 +70,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::VectorCraft => "0.9.0",
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
+        CraftApp::SoundCraft => "0.7.0",
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => "0.6.0",
     }
 }

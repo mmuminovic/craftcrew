@@ -128,6 +128,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::EffectCraft, &[]),
     (CraftApp::FilmCraft, &[]),
     (CraftApp::FigCraft, &[]),
+    (CraftApp::SoundCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -175,7 +176,7 @@ fn with_ext(path: &Path, ext: &str) -> PathBuf {
     path.with_extension(ext)
 }
 
-// ---- the seven apps ---------------------------------------------------------------------------
+// ---- the eight apps ---------------------------------------------------------------------------
 
 struct VectorCraft;
 
@@ -452,6 +453,33 @@ impl CraftAdapter for FigCraft {
     }
 }
 
+/// SoundCraft has no document commands here yet: every action goes through an agent.
+struct SoundCraft;
+
+impl CraftAdapter for SoundCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::SoundCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn new_doc(&self, _d: &NewDoc) -> Plan {
+        Plan::Unsupported("SoundCraft: not without an agent yet".into())
+    }
+    fn open(&self, _path: &Path) -> Plan {
+        Plan::Unsupported("SoundCraft: not without an agent yet".into())
+    }
+    fn export(&self, _path: &Path, _format: &str) -> Plan {
+        Plan::Unsupported("SoundCraft: not without an agent yet".into())
+    }
+    fn import_or_place(&self, _path: &Path) -> Plan {
+        Plan::Unsupported("SoundCraft: not without an agent yet".into())
+    }
+    fn save_as(&self, _path: &Path) -> Plan {
+        Plan::Unsupported("SoundCraft: not without an agent yet".into())
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -462,6 +490,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::EffectCraft => &EffectCraft,
         CraftApp::FilmCraft => &FilmCraft,
         CraftApp::FigCraft => &FigCraft,
+        CraftApp::SoundCraft => &SoundCraft,
     }
 }
 

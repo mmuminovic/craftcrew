@@ -2,17 +2,32 @@
 schema_version: 1
 id: 6f4c8ee4-d49c-4cb3-aa51-9535c4a7c3ee
 slug: soundcraft-kao-osma-aplikacija
-title: "SoundCraft kao osma aplikacija"
+title: SoundCraft kao osma aplikacija
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b96d904118c4349dcaa226f385bedb482c2a073d
+git_base: b96d904118c4349dcaa226f385bedb482c2a073d
 acceptance:
-  - "`CraftApp::SoundCraft` (`soundcraft`, „SoundCraft“) u proto i svuda gdje se aplikacije nabrajaju (UI oznaka „Sd“, demo, CLI pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`, tekstovi „seven apps“ → „eight apps“)"
-  - "Katalog: `SoundCraft.app`, `ai.storyteller.soundcraft`, `SoundCraft`, `soundcraft-cli`, `SOUNDCRAFT_CONTROL_PORT`, podrazumijevani port 7801, bez tokena, `SOUNDCRAFT_CONFIG_DIR`, MCP `--connect`, headless sa `--automation-read-root/--write-root`, gašenje kroz macOS"
-  - "fake-craft: fixture `crates/testkit/fixtures/craft/soundcraft/commands.json` (+ README tabela), podrazumijevana verzija 0.7.0; release fixture `crates/testkit/fixtures/releases/soundcraft.json` iz stvarnog izdanja v0.7.0"
-  - "`docs/APPS.md` poglavlje SoundCraft i redovi u tabelama; README, `docs/GUIDE.md`, `docs/ARCHITECTURE.md`; testovi koji broje aplikacije ažurirani (bez pokretanja)"
+  - >-
+    `CraftApp::SoundCraft` (`soundcraft`, „SoundCraft“) u proto i svuda gdje se
+    aplikacije nabrajaju (UI oznaka „Sd“, demo, CLI pomoć, CraftCrew MCP `APPS`,
+    tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`, tekstovi
+    „seven apps“ → „eight apps“)
+  - >-
+    Katalog: `SoundCraft.app`, `ai.storyteller.soundcraft`, `SoundCraft`,
+    `soundcraft-cli`, `SOUNDCRAFT_CONTROL_PORT`, podrazumijevani port 7801, bez
+    tokena, `SOUNDCRAFT_CONFIG_DIR`, MCP `--connect`, headless sa
+    `--automation-read-root/--write-root`, gašenje kroz macOS
+  - >-
+    fake-craft: fixture `crates/testkit/fixtures/craft/soundcraft/commands.json`
+    (+ README tabela), podrazumijevana verzija 0.7.0; release fixture
+    `crates/testkit/fixtures/releases/soundcraft.json` iz stvarnog izdanja
+    v0.7.0
+  - >-
+    `docs/APPS.md` poglavlje SoundCraft i redovi u tabelama; README,
+    `docs/GUIDE.md`, `docs/ARCHITECTURE.md`; testovi koji broje aplikacije
+    ažurirani (bez pokretanja)
 priority: normal
 tags:
   - soundcraft

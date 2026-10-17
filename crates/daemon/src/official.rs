@@ -3,7 +3,7 @@
 //! - Used only when the installed `<app>-cli` is from the app's own release (same version, as
 //!   `docs/APPS.md` requires); otherwise the hub says so and suggests `craftcrew install-cli`.
 //! - Started as `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft,
-//!   DesignCraft) or `--bridge 127.0.0.1:<port>` (PhotoCraft with `--control-token-file`,
+//!   DesignCraft, SoundCraft) or `--bridge 127.0.0.1:<port>` (PhotoCraft with `--control-token-file`,
 //!   EffectCraft, FilmCraft) or `--attach 127.0.0.1:<port>` (FigCraft), to the app running with
 //!   CraftCrew's channel.
 //! - One process per app, shared by every task of that app; a new one when the port, the CLI or
@@ -169,7 +169,7 @@ pub type Headless = std::collections::HashMap<(String, CraftApp), Arc<Mutex<Offi
 
 /// `<app>-cli mcp` arguments for a headless session held to `root` (`docs/APPS.md` ›
 /// `<app>-cli mcp`): VectorCraft needs `--headless` (without it, it looks for the app on 7979);
-/// VectorCraft, PhotoCraft and EffectCraft take automation roots; the others are headless by
+/// VectorCraft, PhotoCraft, EffectCraft and SoundCraft take automation roots; the others are headless by
 /// default and have no roots.
 pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
     let root = root.display().to_string();
@@ -180,7 +180,7 @@ pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
             args.push("--headless".to_owned());
             args.extend(roots());
         }
-        CraftApp::PhotoCraft | CraftApp::EffectCraft => args.extend(roots()),
+        CraftApp::PhotoCraft | CraftApp::EffectCraft | CraftApp::SoundCraft => args.extend(roots()),
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => {}
     }
     args

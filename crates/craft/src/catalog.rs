@@ -1,4 +1,4 @@
-//! The seven official apps, from `docs/APPS.md` (sources there: each app's
+//! The eight official apps, from `docs/APPS.md` (sources there: each app's
 //! `packaging/macos/Info.plist.in`, `apps/<app>/src/main.rs` and `docs/control-protocol.md`).
 
 use craftcrew_proto::CraftApp;
@@ -6,7 +6,7 @@ use craftcrew_proto::CraftApp;
 /// How `<app>-cli mcp` reaches a running app (`docs/APPS.md` › Summary table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpMode {
-    /// `--connect <port>` (VectorCraft, LightCraft, DesignCraft).
+    /// `--connect <port>` (VectorCraft, LightCraft, DesignCraft, SoundCraft).
     Connect,
     /// `--bridge 127.0.0.1:<port>` (PhotoCraft, EffectCraft, FilmCraft).
     Bridge,
@@ -73,7 +73,7 @@ pub struct CatalogEntry {
     pub closes_idle: bool,
 }
 
-pub const CATALOG: [CatalogEntry; 7] = [
+pub const CATALOG: [CatalogEntry; 8] = [
     CatalogEntry {
         app: CraftApp::VectorCraft,
         bundle: "VectorCraft.app",
@@ -221,6 +221,29 @@ pub const CATALOG: [CatalogEntry; 7] = [
         // After 60 s without a request.
         closes_idle: true,
     },
+    CatalogEntry {
+        app: CraftApp::SoundCraft,
+        bundle: "SoundCraft.app",
+        bundle_id: "ai.storyteller.soundcraft",
+        executable: "SoundCraft",
+        cli: "soundcraft-cli",
+        port_env: "SOUNDCRAFT_CONTROL_PORT",
+        default_port: 7801,
+        documented_port: 7801,
+        token: false,
+        token_file_env: None,
+        // Only the headless `soundcraft-cli mcp` confines files; the app's channel does not.
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "SOUNDCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+        // Whether the channel's `app.quit` asks about an unsaved session is not verified; macOS
+        // quits through the window, which asks.
+        quit: Quit::Os,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
+    },
 ];
 
 /// The catalog entry of `app`.
@@ -267,7 +290,7 @@ mod tests {
     #[test]
     fn quitting_never_drops_unsaved_work_silently() {
         let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
-        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command, Quit::Os]);
+        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command, Quit::Os, Quit::Os]);
     }
 
     #[test]

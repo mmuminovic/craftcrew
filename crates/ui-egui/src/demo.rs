@@ -106,6 +106,7 @@ pub fn state() -> UiState {
         app(EffectCraft, AppState::NotInstalled, None, 9877),
         app(FilmCraft, AppState::NotInstalled, None, 9876),
         app(FigCraft, AppState::NotInstalled, None, 7982),
+        app(SoundCraft, AppState::NotInstalled, None, 7801),
     ];
     s.updates = vec![
         update(VectorCraft, Some("0.9.0"), "0.9.0"),
@@ -115,6 +116,7 @@ pub fn state() -> UiState {
         update(EffectCraft, None, "0.8.0"),
         update(FilmCraft, None, "0.6.0"),
         update(FigCraft, None, "0.6.0"),
+        update(SoundCraft, None, "0.7.0"),
     ];
     if let Some(vc) = s.updates.first_mut() {
         vc.previous = Some("0.8.2".into());
@@ -781,7 +783,7 @@ mod tests {
     #[test]
     fn the_demo_is_the_sketch() {
         let s = state();
-        assert_eq!(s.apps.len(), 7);
+        assert_eq!(s.apps.len(), 8);
         assert_eq!(s.latest(CraftApp::EffectCraft), Some("0.8.0"));
         assert_eq!(s.running_task(CraftApp::PhotoCraft).map(|t| t.permission), Some(PermissionMode::Dangerous));
         assert_eq!(s.stream_tail("dmo001", 2).len(), 2);

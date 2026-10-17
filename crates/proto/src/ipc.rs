@@ -606,7 +606,7 @@ impl AgentStatus {
 pub struct DoctorReport {
     /// Claude Code and Codex.
     pub agents: Vec<AgentStatus>,
-    /// All seven apps, as `apps.list`.
+    /// All eight apps, as `apps.list`.
     pub apps: Vec<AppStatus>,
     /// From the cache only, as `updates.list` last saw them (nothing is asked here).
     pub updates: Vec<AppUpdate>,

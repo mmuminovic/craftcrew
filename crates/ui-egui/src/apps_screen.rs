@@ -1,4 +1,4 @@
-//! The Apps screen (the sketch's main screen): a card for each of the seven official apps, with
+//! The Apps screen (the sketch's main screen): a card for each of the eight official apps, with
 //! its version and path, its state, the task working in it (agent, mode, the last lines of its
 //! stream), a thumbnail of its last screenshot, and the buttons its state allows.
 
@@ -39,6 +39,7 @@ pub const fn mark(app: CraftApp) -> &'static str {
         CraftApp::EffectCraft => "Fx",
         CraftApp::FilmCraft => "Fm",
         CraftApp::FigCraft => "Fg",
+        CraftApp::SoundCraft => "Sd",
     }
 }
 

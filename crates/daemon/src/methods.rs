@@ -764,7 +764,7 @@ fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
     })
 }
 
-/// Look at every app (start nothing), remember the installed ones in `apps`, return all seven.
+/// Look at every app (start nothing), remember the installed ones in `apps`, return all eight.
 fn apps_list(d: &Daemon) -> Result<Value, String> {
     to_value(scan_apps(d)?)
 }

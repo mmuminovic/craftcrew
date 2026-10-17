@@ -129,7 +129,7 @@ pub struct HubTask {
 }
 
 pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
-EffectCraft, FilmCraft, FigCraft) through their control channels. Only the apps of this task are available (see apps_list). \
+EffectCraft, FilmCraft, FigCraft, SoundCraft) through their control channels. Only the apps of this task are available (see apps_list). \
 Before working in an app, call app_commands to learn what its installed version can do (ids; then with a filter for \
 parameters); then run commands with \
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \

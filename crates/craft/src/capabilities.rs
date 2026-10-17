@@ -455,6 +455,9 @@ const FIGCRAFT: &[Documented] = &[
     r("app.preferences", Profile, ""),
 ];
 
+/// `docs/APPS.md` › SoundCraft › Risky actions.
+const SOUNDCRAFT: &[Documented] = &[];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -465,6 +468,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::EffectCraft => EFFECTCRAFT,
         CraftApp::FilmCraft => FILMCRAFT,
         CraftApp::FigCraft => FIGCRAFT,
+        CraftApp::SoundCraft => SOUNDCRAFT,
     }
 }
 
