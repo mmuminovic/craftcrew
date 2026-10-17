@@ -52,4 +52,8 @@ case "${1:-all}" in
     "$0" lint
     "$0" test
     ;;
+  skip)
+    # The user runs the tests on the Mac (`cargo xtask ci`); nothing runs here.
+    echo "Checks skipped: run \`cargo xtask ci\` on the Mac."
+    ;;
 esac

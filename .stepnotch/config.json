@@ -29,7 +29,7 @@
   "respectDependencies": true,
   "strictOrder": true,
   "newTasksToBacklog": false,
-  "focusPlan": "07-ui-ux-skillovi",
+  "focusPlan": "08-soundcraft",
   "autoCommit": true,
   "autoPush": false,
   "commitMessage": "{{feature}}: {{unit}}"
