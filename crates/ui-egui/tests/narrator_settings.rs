@@ -235,9 +235,10 @@ fn the_section_draws_and_a_language_filters_the_voices() {
     click(h, |h| h.get_by_label("Croatian (Croatia) · hr-HR"));
     let daemon = lab.daemon.clone();
     until(h, "language", |_| daemon.all("config.set").len() >= 2);
+    // Each request goes on a thread of its own: they may arrive in either order.
     let sets = lab.daemon.all("config.set");
-    assert_eq!(sets[0], json!({"key": "narration.edge.language", "value": "hr-HR"}));
-    assert_eq!(sets[1], json!({"key": "narration.edge.voice", "value": "hr-HR-GabrijelaNeural"}));
+    assert!(sets.contains(&json!({"key": "narration.edge.language", "value": "hr-HR"})), "{sets:?}");
+    assert!(sets.contains(&json!({"key": "narration.edge.voice", "value": "hr-HR-GabrijelaNeural"})), "{sets:?}");
     until(h, "reloaded", |a| a.state.settings.text("narration.edge.voice") == Some("hr-HR-GabrijelaNeural"));
     click(h, |h| combo(h, "Gabrijela · female"));
     let shown = labels(h);
@@ -301,10 +302,13 @@ fn the_elevenlabs_key_is_checked_masked_and_removed() {
     // A voice: its id and its name are saved.
     click(h, |h| combo(h, "—"));
     click(h, |h| h.get_by_label("Rachel · female — calm"));
-    until(h, "voice", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "narration.elevenlabs.voice_name"));
+    until(h, "voice", |_| {
+        let sets = daemon.all("config.set");
+        ["narration.elevenlabs.voice", "narration.elevenlabs.voice_name"].iter().all(|k| sets.iter().any(|p| p["key"] == *k))
+    });
     let sets = lab.daemon.all("config.set");
-    assert_eq!(sets[sets.len() - 2], json!({"key": "narration.elevenlabs.voice", "value": "21m00Tcm4TlvDq8ikWAM"}));
-    assert_eq!(sets[sets.len() - 1], json!({"key": "narration.elevenlabs.voice_name", "value": "Rachel"}));
+    assert!(sets.contains(&json!({"key": "narration.elevenlabs.voice", "value": "21m00Tcm4TlvDq8ikWAM"})), "{sets:?}");
+    assert!(sets.contains(&json!({"key": "narration.elevenlabs.voice_name", "value": "Rachel"})), "{sets:?}");
 
     // Preview without a text: the voice's sample (no characters).
     until(h, "voice shown", |a| a.state.settings.text("narration.elevenlabs.voice") == Some("21m00Tcm4TlvDq8ikWAM"));

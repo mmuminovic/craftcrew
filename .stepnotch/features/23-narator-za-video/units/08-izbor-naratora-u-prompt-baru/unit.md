@@ -4,10 +4,10 @@ id: d5f6bd41-eb60-4c16-a377-7f4cfcaf8f66
 slug: izbor-naratora-u-prompt-baru
 title: Izbor naratora u prompt baru
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 2b0af076d1ffbe0f64bb803d373c99214611ded7
+git_base: 2b0af076d1ffbe0f64bb803d373c99214611ded7
 acceptance:
   - >-
     Prompt bar ima dugme "Narrator · …" koje otvara panel izbora provajdera,

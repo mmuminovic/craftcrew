@@ -15,12 +15,12 @@ use std::path::Path;
 use craftcrew_proto::ipc::{
     ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, SkillInfo, TaskInfo, TaskSummary,
 };
-use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, SessionMode, TaskState};
+use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, Narrator, SessionMode, TaskState, TtsProvider};
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
 
-use crate::shell::Action;
+use crate::shell::{Action, TtsCall};
 use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
 use crate::task_detail::{FileEntry, event_app, list_files, size_text};
 use crate::tasks_screen::{SHOT_SIZE, agent_color, approval_card, duration, pill, section, short_tokens, state_color};
@@ -67,6 +67,10 @@ pub struct SessionsState {
     /// The mode of a new session (sent with its first message, like its skills); `None`: the
     /// default one (`sessions.default_mode`).
     pub new_mode: Option<SessionMode>,
+    /// The narrator of a new session (sent with its first message); `None`: the settings'.
+    pub new_narrator: Option<Narrator>,
+    /// The narrator choices are shown.
+    pub narrator_open: bool,
     /// Only the messages of this app's agent are shown (a chip of a session with an agent per
     /// app); `None`: all.
     pub lane: Option<CraftApp>,
@@ -420,6 +424,7 @@ impl SessionsState {
         self.message = None;
         self.new_skills = None;
         self.new_mode = None;
+        self.new_narrator = None;
         if self.open.as_deref() != Some(sent.session.id.as_str()) {
             self.open = Some(sent.session.id.clone());
             self.view = None;
@@ -482,7 +487,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             None if open.is_some() => {
                 ui.label(RichText::new("Loading session…").color(TOKENS.muted));
             }
-            None => new_session(ui, state),
+            None => new_session(ui, state, actions),
         }
     });
     if let Some(v) = view
@@ -549,7 +554,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
-fn new_session(ui: &mut egui::Ui, state: &mut UiState) {
+fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.add_space(24.0);
     ui.horizontal(|ui| {
@@ -557,6 +562,8 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let chosen = state.sessions.new_skills.clone();
             skills_button(ui, state, chosen.as_deref());
+            let narrator = state.sessions.new_narrator.clone();
+            narrator_button(ui, state, narrator.as_ref());
         });
     });
     // Goes with the first message, like the skills.
@@ -570,6 +577,13 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState) {
         let chosen = state.sessions.new_skills.clone();
         if let Some(choice) = skills_panel(ui, state, chosen.as_deref()) {
             state.sessions.new_skills = choice;
+        }
+    }
+    // Goes with the first message too.
+    if state.sessions.narrator_open {
+        let chosen = state.sessions.new_narrator.clone();
+        if let Some(choice) = narrator_panel(ui, state, chosen.as_ref(), actions) {
+            state.sessions.new_narrator = choice;
         }
     }
     ui.add_space(6.0);
@@ -631,10 +645,13 @@ fn conversation(
             if ui.button("Open folder").on_hover_text(&summary.workdir).clicked() {
                 actions.push(Action::OpenFolder(summary.workdir.clone()));
             }
-            skills_button(ui, state, summary.skills.as_deref());
         });
     });
     ui.label(RichText::new(format!("Folder: {}", summary.workdir)).size(11.0).color(t.muted));
+    if let Some(narrator) = &summary.narrator {
+        let who = crate::voice_picker::describe(&state.settings.narrator, narrator);
+        ui.label(RichText::new(format!("Narrator: {who}")).size(11.0).color(t.muted));
+    }
     // How it gives its messages to agents, and in a session with an agent per app, each agent.
     ui.add_space(2.0);
     ui.horizontal(|ui| {
@@ -644,6 +661,11 @@ fn conversation(
         {
             actions.push(Action::SetSessionMode(summary.id.clone(), mode));
         }
+        // What the session's agents get, on the right of the same row.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            narrator_button(ui, state, summary.narrator.as_ref());
+            skills_button(ui, state, summary.skills.as_deref());
+        });
     });
     if summary.mode == SessionMode::PerApp {
         lanes(ui, state, &summary);
@@ -652,6 +674,11 @@ fn conversation(
         && let Some(choice) = skills_panel(ui, state, summary.skills.as_deref())
     {
         actions.push(Action::SetSessionSkills(summary.id.clone(), choice));
+    }
+    if state.sessions.narrator_open
+        && let Some(choice) = narrator_panel(ui, state, summary.narrator.as_ref(), actions)
+    {
+        actions.push(Action::SetSessionNarrator(summary.id.clone(), choice));
     }
     if let Some((ok, text)) = &state.sessions.message {
         ui.label(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger }));
@@ -1270,6 +1297,122 @@ fn skills_button(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&[String
     if ui.add(egui::Button::selectable(state.sessions.skills_open, label)).on_hover_text(hint).clicked() {
         state.sessions.skills_open = !state.sessions.skills_open;
     }
+}
+
+/// What the Narrator button says: the session's narrator, or "default"; shorter when narrow.
+pub fn narrator_label(state: &UiState, chosen: Option<&Narrator>, narrow: bool) -> String {
+    let n = &state.settings.narrator;
+    match chosen {
+        None => "Narrator · default".to_owned(),
+        Some(narrator) if narrow => match &narrator.voice {
+            Some(voice) => format!("Narrator · {}", crate::voice_picker::voice_name(n, narrator.provider, voice)),
+            None => format!("Narrator · {}", narrator.provider.display_name()),
+        },
+        Some(narrator) => format!("Narrator · {}", crate::voice_picker::describe(n, narrator)),
+    }
+}
+
+/// "Narrator · Edge · Vesna": shows or hides the choices (loading the voices the first time).
+fn narrator_button(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&Narrator>) {
+    let label = narrator_label(state, chosen, ui.available_width() < 300.0);
+    let hint = "The voice the agent uses for voice-overs in this session. A change counts from the next message.";
+    if ui.add(egui::Button::selectable(state.sessions.narrator_open, label)).on_hover_text(hint).clicked() {
+        state.sessions.narrator_open = !state.sessions.narrator_open;
+        // The voices are asked for once, when they are first needed (Settings shares them).
+        if state.sessions.narrator_open && state.settings.narrator.status.is_none() {
+            state.settings.narrator.dirty = Some(false);
+        }
+    }
+}
+
+/// The session's narrator: the default, or a provider with its language and voice; a preview.
+/// `Some(choice)` when it changed (`None` in it: the settings' narrator).
+fn narrator_panel(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&Narrator>, actions: &mut Vec<Action>) -> Option<Option<Narrator>> {
+    use crate::voice_picker::{default_narrator, describe, language_items, pick_sized, voice_items};
+    let t = TOKENS;
+    let n = &mut state.settings.narrator;
+    let mut changed = None;
+    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::same(10)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let default = default_narrator(n);
+            let default_text = default.as_ref().map_or_else(|| "from the settings".to_owned(), |d| describe(n, d));
+            let mut use_default = chosen.is_none();
+            if ui.checkbox(&mut use_default, format!("Use the default ({default_text})")).changed() {
+                changed = Some(if use_default { None } else { Some(default.clone().unwrap_or_default()) });
+            }
+            if n.status.is_none() {
+                ui.label(RichText::new("Loading the voices…").size(11.5).color(t.muted));
+            }
+            let Some(current) = changed.clone().flatten().or_else(|| chosen.cloned()) else { return };
+            let key_set = n.status.as_ref().is_some_and(|s| s.elevenlabs.key_set);
+            ui.horizontal(|ui| {
+                ui.label("Provider");
+                for (provider, label) in [(TtsProvider::Edge, "Edge TTS"), (TtsProvider::ElevenLabs, "ElevenLabs")] {
+                    let enabled = provider == TtsProvider::Edge || key_set;
+                    let button = ui
+                        .add_enabled(enabled, egui::Button::selectable(current.provider == provider, label))
+                        .on_disabled_hover_text("ElevenLabs has no key: add it in Settings › Narrator.");
+                    if button.clicked() && current.provider != provider {
+                        changed = Some(Some(Narrator { provider, voice: None, language: None }));
+                    }
+                }
+                if !key_set {
+                    ui.label(RichText::new("ElevenLabs needs a key (Settings › Narrator)").size(11.5).color(t.muted));
+                }
+            });
+            let provider = current.provider;
+            let language = current.language.clone().unwrap_or_default();
+            egui::Grid::new("session-narrator").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                ui.label("Language");
+                let items = language_items(n, provider, provider == TtsProvider::ElevenLabs);
+                if let Some(code) = pick_sized(ui, &mut n.filters, "session-narrator-language", &language, &items, 280.0) {
+                    let language = Some(code.clone()).filter(|c| !c.is_empty());
+                    // A voice of the new language, unless the chosen one speaks it.
+                    let keeps = current.voice.as_ref().is_some_and(|v| n.voices_for(provider, language.as_deref()).iter().any(|x| x.id == *v));
+                    let voice = if keeps { current.voice.clone() } else { n.voices_for(provider, language.as_deref()).first().map(|v| v.id.clone()) };
+                    changed = Some(Some(Narrator { provider, voice, language }));
+                }
+                ui.end_row();
+                ui.label("Voice");
+                let items = voice_items(n, provider, Some(&language));
+                let voice = current.voice.clone().unwrap_or_default();
+                if let Some(id) = pick_sized(ui, &mut n.filters, "session-narrator-voice", &voice, &items, 280.0) {
+                    changed = Some(Some(Narrator { voice: Some(id), ..current.clone() }));
+                }
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                // Without a voice of its own the provider's default one is heard.
+                let voice = current.voice.clone().or_else(|| {
+                    let status = n.status.as_ref()?;
+                    match provider {
+                        TtsProvider::Edge => Some(status.edge.voice.clone()),
+                        TtsProvider::ElevenLabs => status.elevenlabs.voice.clone(),
+                    }
+                });
+                let hover = match provider {
+                    TtsProvider::Edge => "Hear the voice say a short sentence.",
+                    TtsProvider::ElevenLabs => "Hear the voice's own sample (no characters spent).",
+                };
+                let preview = ui.add_enabled(voice.is_some(), egui::Button::new("▶ Preview")).on_hover_text(hover);
+                if preview.clicked()
+                    && let Some(voice) = voice
+                {
+                    actions.push(Action::Tts(TtsCall::Preview { provider, voice, language: current.language.clone(), text: None }));
+                }
+                if ui.button("■ Stop").clicked() {
+                    actions.push(Action::Tts(TtsCall::StopPreview));
+                }
+                if let Some((ok, text)) = n.messages.get("preview") {
+                    ui.label(RichText::new(text).size(11.5).color(if *ok { t.muted } else { t.danger }));
+                }
+            });
+        },
+    );
+    changed
 }
 
 /// A check box for every skill and "Default skills": `Some(choice)` when it changed (`None` in it:

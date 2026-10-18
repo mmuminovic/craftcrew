@@ -68,6 +68,8 @@ pub enum Action {
     DeleteSession(String),
     /// A request of the Narrator section (`tts.*`).
     Tts(TtsCall),
+    /// `sessions.set_narrator {id, narrator}` (`None`: the settings' narrator).
+    SetSessionNarrator(String, Option<craftcrew_proto::Narrator>),
 }
 
 /// What the Narrator section asks the daemon.

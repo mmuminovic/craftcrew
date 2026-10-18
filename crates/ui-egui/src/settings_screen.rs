@@ -22,6 +22,7 @@ use crate::prompt_bar::segmented;
 use crate::shell::{Action, TtsCall};
 use crate::state::{NarratorState, SettingsState, UiState, agent_name};
 use crate::theme::TOKENS;
+use crate::voice_picker::{Item, pick};
 
 /// The note the subscriptions panel always shows.
 pub const NO_API_KEYS: &str =
@@ -208,50 +209,6 @@ fn slider(
         actions.push(Action::SetConfig(key.to_owned(), to_config(value)));
     }
     result(ui, s, key);
-}
-
-/// One choice of a list: what is saved, what is shown, and a hover text.
-struct Item {
-    value: String,
-    label: String,
-    hover: Option<String>,
-}
-
-/// Most entries an open list draws; the filter finds the rest.
-const LIST_MAX: usize = 200;
-
-/// A list to pick from, with a filter typed at its top (hundreds of Edge voices are not drawn at
-/// once). Returns the value picked.
-fn pick(ui: &mut egui::Ui, filters: &mut std::collections::BTreeMap<String, String>, id: &str, current: &str, items: &[Item]) -> Option<String> {
-    let selected = items
-        .iter()
-        .find(|i| i.value == current)
-        .map_or_else(|| if current.is_empty() { "—".to_owned() } else { current.to_owned() }, |i| i.label.clone());
-    let filter = filters.entry(id.to_owned()).or_default();
-    let mut chosen = None;
-    egui::ComboBox::from_id_salt(id).selected_text(selected).width(330.0).height(320.0).show_ui(ui, |ui| {
-        ui.add(egui::TextEdit::singleline(filter).hint_text("Type to filter").desired_width(300.0));
-        let needle = filter.to_lowercase();
-        let matching =
-            items.iter().filter(|i| needle.is_empty() || i.label.to_lowercase().contains(&needle) || i.value.to_lowercase().contains(&needle));
-        for (n, item) in matching.enumerate() {
-            if n == LIST_MAX {
-                ui.label(RichText::new("… type to find more").size(11.5).color(TOKENS.muted));
-                break;
-            }
-            let mut response = ui.selectable_label(item.value == current, &item.label);
-            if let Some(hover) = &item.hover {
-                response = response.on_hover_text(hover);
-            }
-            if response.clicked() {
-                chosen = Some(item.value.clone());
-            }
-        }
-    });
-    if chosen.is_some() {
-        filter.clear();
-    }
-    chosen
 }
 
 /// How the last request of `part` went.

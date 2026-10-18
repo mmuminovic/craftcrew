@@ -1124,11 +1124,16 @@ impl UiState {
         if self.prompt.fresh && self.sessions.open.is_some() {
             params["fresh"] = json!(true);
         }
-        // A new session's skills go with its first message.
+        // A new session's skills and narrator go with its first message.
         if self.sessions.open.is_none()
             && let Some(skills) = &self.sessions.new_skills
         {
             params["skills"] = json!(skills);
+        }
+        if self.sessions.open.is_none()
+            && let Some(narrator) = &self.sessions.new_narrator
+        {
+            params["narrator"] = json!(narrator);
         }
         Ok(params)
     }

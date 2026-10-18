@@ -355,7 +355,12 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   narrator, or — when the message has the `voice-over` or `promo-video` skill — the settings' one;
   otherwise none. A coordinator gets neither. `craftcrew session narrator <SESSION>
   edge|elevenlabs|default [--voice] [--language]`, `craftcrew session send --narrator … [--voice]
-  [--language]`. `craftcrew run` and recipes use the settings' narrator.
+  [--language]`. `craftcrew run` and recipes use the settings' narrator. In the window, "Narrator · …"
+  beside "Skills · N" opens a panel (`sessions_screen::narrator_panel`, lists from
+  `voice_picker.rs`, shared with Settings › Narrator): the default, or a provider (ElevenLabs only
+  with a key), language and voice, Preview. An open session's change goes to
+  `sessions.set_narrator` at once; a new session's goes with its first message. The open session's
+  header says "Narrator: Edge · Vesna". The voices are loaded when the panel first opens.
 
 ## Skills
 

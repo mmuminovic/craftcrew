@@ -29,6 +29,7 @@ pub mod theme;
 pub mod thumbs;
 pub mod transfer_screen;
 pub mod updates_screen;
+pub mod voice_picker;
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -381,8 +382,9 @@ impl CraftCrewApp {
             link.settings();
             self.state.settings.narrator.dirty = Some(false);
         }
-        // The Narrator section's lists: when the screen opened, "Refresh voices", a saved key.
-        if self.state.screen == state::Screen::Settings && self.state.connection.is_connected() {
+        // The narrator's lists (Settings and a session's Narrator panel share them): when Settings
+        // opened or the panel was first shown, "Refresh voices", a saved key.
+        if self.state.connection.is_connected() {
             if let Some(refresh) = self.state.settings.narrator.dirty.take() {
                 self.tts(shell::TtsCall::Load { refresh });
             }
@@ -437,6 +439,12 @@ impl CraftCrewApp {
                 Action::SetSessionSkills(id, skills) => match &self.link {
                     Some(link) => {
                         link.call("sessions.set_skills", json!({"id": id, "skills": skills}), |r| Some(LinkEvent::SessionChanged(r.map(drop))))
+                    }
+                    None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
+                },
+                Action::SetSessionNarrator(id, narrator) => match &self.link {
+                    Some(link) => {
+                        link.call("sessions.set_narrator", json!({"id": id, "narrator": narrator}), |r| Some(LinkEvent::SessionChanged(r.map(drop))))
                     }
                     None => self.state.apply(LinkEvent::SessionChanged(Err(self.offline()))),
                 },
