@@ -108,7 +108,8 @@ fn only_the_apps_craftcrew_started_are_quit() {
     };
     assert!(s.ok(&["apps"]).contains(&format!("running: yes (pid {vc_pid}, started by CraftCrew)")));
 
-    // Remembered across a restart of the daemon.
+    // Remembered across a restart of the daemon (which, told so, leaves them open).
+    s.ok(&["config", "set", "apps_lifecycle.quit_on_daemon_stop", "false"]);
     s.ok(&["daemon", "--stop"]);
     assert_eq!(flags(&s), [("vectorcraft".to_owned(), true), ("lightcraft".to_owned(), false)]);
 

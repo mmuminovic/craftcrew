@@ -57,6 +57,9 @@ pub struct Runner {
     jobs: Mutex<Vec<Job>>,
     /// Recipe runs asked to stop.
     pub(crate) cancelled_runs: Mutex<std::collections::HashSet<String>>,
+    /// When something last ran (a task, a job, an app started); `None`: not since the daemon
+    /// started. `apps_lifecycle.idle_quit_minutes` counts from here.
+    last_busy: Mutex<Option<std::time::Instant>>,
 }
 
 /// Work the scheduler starts on a thread of its own (it holds the daemon for it).
@@ -75,6 +78,22 @@ struct Running {
 }
 
 impl Runner {
+    /// Something runs now: the idle time starts again.
+    pub(crate) fn touch(&self) {
+        *self.last_busy.lock().unwrap_or_else(PoisonError::into_inner) = Some(std::time::Instant::now());
+    }
+
+    /// How long nothing has run, counted from `since` (the daemon's start) when nothing ran yet.
+    pub(crate) fn idle_for(&self, since: std::time::Instant) -> Duration {
+        self.last_busy.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(since).elapsed()
+    }
+
+    /// An agent task or a job (transfer, recipe) runs in this daemon.
+    pub(crate) fn busy(&self) -> bool {
+        !self.running.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+            || !self.jobs.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+    }
+
     /// Look at the queue now.
     pub fn wake(&self) {
         let (lock, cv) = &self.wake;
@@ -292,8 +311,10 @@ pub fn recover(d: &Daemon) {
 /// after the server stopped (wake it first with [`Runner::wake`]).
 pub fn spawn_scheduler(d: Arc<Daemon>) -> Option<std::thread::JoinHandle<()>> {
     let spawned = std::thread::Builder::new().name("scheduler".into()).spawn(move || {
+        let since = std::time::Instant::now();
         while !d.server.is_stopping() {
             schedule(&d);
+            crate::started::quit_when_idle(&d, since);
             d.runner.sleep();
         }
         stop_all(&d);

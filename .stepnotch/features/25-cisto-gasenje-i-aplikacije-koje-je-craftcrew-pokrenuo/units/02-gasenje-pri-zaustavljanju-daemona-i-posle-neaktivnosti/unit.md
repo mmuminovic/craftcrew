@@ -4,10 +4,10 @@ id: f384d060-ab9a-4cf9-809d-1ef3a92f36cf
 slug: gasenje-pri-zaustavljanju-daemona-i-posle-neaktivnosti
 title: Gašenje pri zaustavljanju daemona i posle neaktivnosti
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 3fa748daea9f056b3c5f8bb3b27cf6f1c96d3914
+git_base: 3fa748daea9f056b3c5f8bb3b27cf6f1c96d3914
 acceptance:
   - >-
     `[apps_lifecycle]` je u `Config` i `DEFAULT_TOML` sa komentarima, a `config

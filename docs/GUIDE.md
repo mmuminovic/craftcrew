@@ -39,7 +39,10 @@ What makes it different from just chatting with an AI:
 - **craftcrew daemon** runs in the background (it starts by itself). It keeps the connections to
   the apps, the task queue, the history and the settings. Opening the desktop app restarts it
   (so it is always the app's own version), and quitting the app stops it; tasks still running
-  are interrupted and can be resumed.
+  are interrupted and can be resumed. When it stops it also quits the apps it started itself
+  (never the ones you opened), the regular way: an app with unsaved changes asks you and stays
+  open. Settings › Per app › Apps CraftCrew started turns that off, and can also quit them after
+  some minutes with no task running (`craftcrew apps stop --started` does it at once).
 - **The desktop app** (`craftcrew-app`) and the **CLI** (`craftcrew`) are two ways to use the
   same daemon; what you start in one shows in the other.
 - **Agents** only see one MCP server: the CraftCrew hub, limited to the apps of their task. The
@@ -534,6 +537,8 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `apps.<app>.always_on` | `false` | keep the control channel even when opened from the Dock |
 | `updates.check_every_hours` | `6` | how often to look for new releases |
 | `updates.self_release_url` | GitHub `mmuminovic/craftcrew` latest release | where CraftCrew's own newest release is read (the top bar's Update button) |
+| `apps_lifecycle.quit_on_daemon_stop` | `true` | quit the apps CraftCrew started (not yours) when the daemon stops |
+| `apps_lifecycle.idle_quit_minutes` | `0` | quit them after this many minutes with no task running; `0`: never; the next task starts them again |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
 | `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |

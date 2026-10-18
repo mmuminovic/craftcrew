@@ -190,6 +190,9 @@ impl Handler for Service {
     }
 }
 
+/// How long the daemon, stopping, gives the apps it started to quit (they are asked at once).
+pub const APPS_QUIT_TIMEOUT: std::time::Duration = craftcrew_craft::manage::STOP_TIMEOUT;
+
 /// Run the daemon for `paths` with `registry` until a client asks it to stop (`shutdown`) or its
 /// socket disappears. Refuses to start while another daemon runs for the same `~/.craftcrew`.
 pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
@@ -239,6 +242,8 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     if let Some(s) = scheduler {
         let _ = s.join();
     }
+    // After the tasks: what CraftCrew started goes with it (`[apps_lifecycle]`).
+    started::quit_on_daemon_stop(&daemon);
     served?;
 
     if std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {

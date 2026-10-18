@@ -138,6 +138,7 @@ fn every_setting_is_saved_through_the_daemon() {
             "apps": {"photocraft": {"default_permission": "read"}},
             "updates": {"check_every_hours": 6, "keep_old_versions": 2},
             "sessions": {"fresh_after_tokens": 120_000},
+            "apps_lifecycle": {"quit_on_daemon_stop": true, "idle_quit_minutes": 45},
         }))),
     };
     let served = daemon.clone();
@@ -204,6 +205,30 @@ fn every_setting_is_saved_through_the_daemon() {
     until(&mut h, "approval_timeout_s", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "approval_timeout_s"));
     let saved: u64 = daemon.last("config.set").unwrap()["value"].as_str().unwrap().parse().unwrap();
     assert!(saved > 300, "{saved}");
+
+    // The apps CraftCrew started: quit with CraftCrew (a checkbox), and after a while idle.
+    h.get_by_label("Apps CraftCrew started");
+    let quit = h.get_by_role_and_label(Role::CheckBox, "Quit them when CraftCrew stops");
+    quit.scroll_to_me();
+    h.run();
+    h.get_by_role_and_label(Role::CheckBox, "Quit them when CraftCrew stops").click();
+    until(&mut h, "quit_on_daemon_stop", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "apps_lifecycle.quit_on_daemon_stop"));
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "apps_lifecycle.quit_on_daemon_stop", "value": "false"}));
+    h.get_by_label("Quit when idle");
+    // Dragged, saved when the drag ends.
+    let at = h.query_all_by_role(Role::SpinButton).find(|n| n.accesskit_node().numeric_value() == Some(45.0)).unwrap().rect().center();
+    let press = |pressed, pos| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    h.event(egui::Event::PointerMoved(at));
+    h.event(press(true, at));
+    h.run_steps(1);
+    for dx in [10.0, 20.0, 30.0] {
+        h.event(egui::Event::PointerMoved(at + egui::vec2(dx, 0.0)));
+        h.run_steps(1);
+    }
+    h.event(press(false, at + egui::vec2(30.0, 0.0)));
+    until(&mut h, "idle_quit_minutes", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "apps_lifecycle.idle_quit_minutes"));
+    let minutes: u64 = daemon.last("config.set").unwrap()["value"].as_str().unwrap().parse().unwrap();
+    assert!(minutes > 45, "{minutes}");
 
     // Per app: PhotoCraft's own mode cleared (the global one applies again).
     let separate: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::CheckBox, "separate for this app").collect();

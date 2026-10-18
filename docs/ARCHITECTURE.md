@@ -574,6 +574,15 @@ attach), so `apps.stop_started {force?}` → `[StartedStopped]` quits only those
 writes `app_stop` to `audit`. A row holds while its pid still runs the app's executable, and is dropped
 otherwise; `AppStatus.started_by_craftcrew` carries it to the CLI and the window
 (`crates/daemon/src/started.rs`; `docs/APPS.md` › Apps CraftCrew started).
+`[apps_lifecycle]` decides when the daemon does it by itself: `quit_on_daemon_stop` (default `true`)
+when it stops, after the scheduler has stopped the tasks (so closing the desktop app, which runs
+`craftcrew daemon --stop`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
+(default `0`, never) from the scheduler's tick, once no task is queued, running or waiting for an
+approval, no job runs, and nothing started an app for that long; the next task starts them again
+through the hub. They are asked at once and given `STOP_TIMEOUT` (30 s) together; one still asking
+about unsaved work stays open and is logged and audited (`still_running`), never killed. `craftcrew
+daemon --stop` waits for that. Tests shorten the times with `CRAFTCREW_IDLE_QUIT_MS` and
+`CRAFTCREW_STOP_TIMEOUT_MS`.
 
 ## Key types (craftcrew-proto)
 

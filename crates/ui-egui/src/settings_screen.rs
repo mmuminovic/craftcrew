@@ -708,6 +708,27 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let statuses: Vec<_> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
     let s = &mut state.settings;
     section(ui, "Per app", |ui| {
+        // The apps CraftCrew started itself (`[apps_lifecycle]`); the ones you opened stay open.
+        egui::Grid::new("settings-apps-lifecycle").num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
+            ui.label("Apps CraftCrew started")
+                .on_hover_text("Quit the regular way: an app with unsaved changes asks you and stays open. Apps you opened yourself are never quit.");
+            ui.horizontal(|ui| {
+                let key = "apps_lifecycle.quit_on_daemon_stop";
+                let mut on = s.flag(key).unwrap_or(true);
+                if ui.checkbox(&mut on, "Quit them when CraftCrew stops").changed() {
+                    actions.push(Action::SetConfig(key.into(), on.to_string()));
+                }
+                result(ui, s, key);
+            });
+            ui.end_row();
+            ui.label("Quit when idle");
+            ui.horizontal(|ui| {
+                number(ui, s, "apps_lifecycle.idle_quit_minutes", 0..=1440, " min", actions);
+                ui.label(RichText::new("after this long with no task running; 0: never").size(12.0).color(t.muted));
+            });
+            ui.end_row();
+        });
+        ui.add_space(8.0);
         for status in &statuses {
             let app = status.app;
             let id = app.as_str();

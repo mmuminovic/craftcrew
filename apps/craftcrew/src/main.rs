@@ -2442,11 +2442,13 @@ fn daemon_stop(paths: &Paths) -> Result<(), String> {
     };
     request(&client, "shutdown", Value::Null)?;
     drop(client);
-    // Done when it has let go of the lock (after removing its socket).
-    let deadline = Instant::now() + daemon_client::HELLO_TIMEOUT;
+    // Done when it has let go of the lock (after removing its socket). It first quits the apps it
+    // started (`[apps_lifecycle]`), each given at most `STOP_TIMEOUT` to ask about unsaved work.
+    let wait = daemon_client::HELLO_TIMEOUT + craftcrew_daemon::APPS_QUIT_TIMEOUT;
+    let deadline = Instant::now() + wait;
     while lock_state(paths) != LockState::Free {
         if Instant::now() > deadline {
-            return Err(format!("daemon (pid {}) did not stop within {} s", hello.pid, daemon_client::HELLO_TIMEOUT.as_secs()));
+            return Err(format!("daemon (pid {}) did not stop within {} s", hello.pid, wait.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(25));
     }

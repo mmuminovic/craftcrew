@@ -40,6 +40,7 @@ pub struct Config {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub apps: BTreeMap<CraftApp, AppConfig>,
     pub updates: Updates,
+    pub apps_lifecycle: AppsLifecycle,
     pub ui: Ui,
     pub skills: Skills,
     pub sessions: Sessions,
@@ -62,6 +63,7 @@ impl Default for Config {
             concurrency: Concurrency::default(),
             apps: BTreeMap::new(),
             updates: Updates::default(),
+            apps_lifecycle: AppsLifecycle::default(),
             ui: Ui::default(),
             skills: Skills::default(),
             sessions: Sessions::default(),
@@ -170,6 +172,23 @@ impl Default for Ui {
 pub struct Skills {
     /// Skills agents do not get unless a session chooses them (by name).
     pub disabled: Vec<String>,
+}
+
+/// `[apps_lifecycle]`: when CraftCrew quits the apps it started itself (never the ones the user
+/// opened), the regular way, so they still ask about unsaved changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppsLifecycle {
+    /// Quit them when the daemon stops (`craftcrew daemon --stop`, closing the desktop app).
+    pub quit_on_daemon_stop: bool,
+    /// Quit them after this many minutes with no task running; `0`: never.
+    pub idle_quit_minutes: u32,
+}
+
+impl Default for AppsLifecycle {
+    fn default() -> Self {
+        Self { quit_on_daemon_stop: true, idle_quit_minutes: 0 }
+    }
 }
 
 /// `[sessions]`: conversations in one folder.
@@ -367,6 +386,14 @@ keep_old_versions = 2
 self_release_url = "https://api.github.com/repos/mmuminovic/craftcrew/releases/latest"
 
 # The CraftCrew desktop app.
+# The apps CraftCrew started itself (never the ones you opened). They are quit the regular way,
+# so an app with unsaved changes asks you and stays open until you answer.
+[apps_lifecycle]
+# Quit them when the daemon stops (craftcrew daemon --stop, or closing the desktop app).
+quit_on_daemon_stop = true
+# Quit them after this many minutes with no task running; 0: never. The next task starts them again.
+idle_quit_minutes = 0
+
 [ui]
 # Port of the app's own control channel.
 control_port = 7990
@@ -500,6 +527,8 @@ const KEYS: &[(&str, Kind)] = &[
     ("updates.keep_old_versions", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("updates.self_release_url", Kind::Text),
     ("ui.control_port", PORT),
+    ("apps_lifecycle.quit_on_daemon_stop", Kind::Bool),
+    ("apps_lifecycle.idle_quit_minutes", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
     ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
@@ -993,6 +1022,16 @@ mod tests {
     }
 
     #[test]
+    fn apps_lifecycle_settings() {
+        let (_tmp, paths) = temp();
+        assert_eq!(load_config(&paths).unwrap().apps_lifecycle, AppsLifecycle { quit_on_daemon_stop: true, idle_quit_minutes: 0 });
+        set(&paths, "apps_lifecycle.idle_quit_minutes", "30").unwrap();
+        set(&paths, "apps_lifecycle.quit_on_daemon_stop", "false").unwrap();
+        assert_eq!(load_config(&paths).unwrap().apps_lifecycle, AppsLifecycle { quit_on_daemon_stop: false, idle_quit_minutes: 30 });
+        assert!(file(&paths).contains("# Quit them after this many minutes with no task running; 0: never."), "comments stay");
+    }
+
+    #[test]
     fn invalid_values_are_refused_and_file_stays() {
         let (_tmp, paths) = temp();
         set(&paths, "max_turns", "12").unwrap();
@@ -1007,6 +1046,9 @@ mod tests {
             ("concurrency.global", "three", "a whole number from 1"),
             ("ui.control_port", "70000", "a whole number from 1 to 65535 expected"),
             ("app_dirs", "[1, 2]", "a list expected"),
+            ("apps_lifecycle.idle_quit_minutes", "-5", "a whole number from 0 to 4294967295 expected"),
+            ("apps_lifecycle.idle_quit_minutes", "soon", "a whole number from 0"),
+            ("apps_lifecycle.quit_on_daemon_stop", "maybe", "allowed values: true, false"),
         ];
         for (key, value, allowed) in cases {
             let e = set(&paths, key, value).unwrap_err();

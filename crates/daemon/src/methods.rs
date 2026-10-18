@@ -832,7 +832,11 @@ pub(crate) fn manage_config(d: &Daemon) -> Result<ManageConfig, String> {
         osascript: tool("CRAFTCREW_OSASCRIPT", "/usr/bin/osascript"),
         launchctl: tool("CRAFTCREW_LAUNCHCTL", "/bin/launchctl"),
         channel_timeout: CHANNEL_TIMEOUT,
-        stop_timeout: STOP_TIMEOUT,
+        // Tests wait less for an app that keeps asking.
+        stop_timeout: std::env::var("CRAFTCREW_STOP_TIMEOUT_MS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .map_or(STOP_TIMEOUT, std::time::Duration::from_millis),
     })
 }
 
