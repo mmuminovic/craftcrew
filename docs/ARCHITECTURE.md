@@ -406,6 +406,17 @@ turns the music down under the voice.
   `cache/tts/`, removed after the call. `language_code` is sent only when the model lists the
   language. Error answers: 401 the key, 402 or `quota_exceeded` the quota, 429 busy, 400/404/422
   refused (with ElevenLabs' message, the key replaced should it appear).
+  `craftcrew_tts::edge` speaks the protocol of the Python package `edge-tts`: the voice list
+  through `curl` (`trustedclienttoken`, `Sec-MS-GEC`, `Sec-MS-GEC-Version=1-<client_version>`),
+  synthesis over the WebSocket (blocking `tungstenite` + `native-tls`, 60 s a turn): `speech.config`,
+  then `ssml` (the voice's long name, `prosody` rate/pitch, text XML-escaped without control
+  characters); `audio.metadata` word boundaries (100 ns units) and binary `Path:audio` MP3 until
+  `turn.end`. `Sec-MS-GEC` is SHA-256 of the Windows file time rounded down to 5 minutes and the
+  public client token; a 403 at the handshake is tried once more with the clock of the refusal's
+  `Date` (kept for later calls), a second 403 points to `narration.edge.client_version`. Text over
+  4000 escaped bytes goes in several turns, cut after a sentence or a word, and the later words
+  are moved by the earlier parts (their last word's end, or the MP3's length at 48 kbit/s when
+  longer).
 - **Settings:** `[narration]` in `config.toml` — `provider`, `max_chars` (most characters in one
   call), `[narration.edge]` (`language` locale, `voice` ShortName, `rate`, `pitch`, the endpoints,
   `client_version`) and `[narration.elevenlabs]` (`model`, `voice` voice_id and `voice_name`,

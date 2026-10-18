@@ -1,0 +1,53 @@
+[
+  {
+    "Name": "Microsoft Server Speech Text to Speech Voice (bs-BA, VesnaNeural)",
+    "ShortName": "bs-BA-VesnaNeural",
+    "Gender": "Female",
+    "Locale": "bs-BA",
+    "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+    "FriendlyName": "Microsoft Vesna Online (Natural) - Bosnian (Bosnia and Herzegovina)",
+    "Status": "GA",
+    "VoiceTag": { "ContentCategories": ["General"], "VoicePersonalities": ["Friendly", "Positive"] }
+  },
+  {
+    "Name": "Microsoft Server Speech Text to Speech Voice (en-US, AriaNeural)",
+    "ShortName": "en-US-AriaNeural",
+    "Gender": "Female",
+    "Locale": "en-US",
+    "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+    "FriendlyName": "Microsoft Aria Online (Natural) - English (United States)",
+    "Status": "GA",
+    "VoiceTag": { "ContentCategories": ["News", "Novel"], "VoicePersonalities": ["Positive", "Confident"] }
+  },
+  {
+    "Name": "Microsoft Server Speech Text to Speech Voice (en-US, GuyNeural)",
+    "ShortName": "en-US-GuyNeural",
+    "Gender": "Male",
+    "Locale": "en-US",
+    "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+    "FriendlyName": "Microsoft Guy Online (Natural) - English (United States)",
+    "Status": "GA",
+    "VoiceTag": { "ContentCategories": ["News"], "VoicePersonalities": ["Passion"] }
+  },
+  {
+    "Name": "Microsoft Server Speech Text to Speech Voice (hr-HR, GabrijelaNeural)",
+    "ShortName": "hr-HR-GabrijelaNeural",
+    "Gender": "Female",
+    "Locale": "hr-HR",
+    "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+    "FriendlyName": "Microsoft Gabrijela Online (Natural) - Croatian (Croatia)",
+    "Status": "GA",
+    "VoiceTag": { "ContentCategories": ["General"], "VoicePersonalities": ["Friendly", "Positive"] }
+  },
+  {
+    "Name": "Microsoft Server Speech Text to Speech Voice (sr-RS, SophieNeural)",
+    "ShortName": "sr-RS-SophieNeural",
+    "Gender": "Female",
+    "Locale": "sr-RS",
+    "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+    "FriendlyName": "Microsoft Sophie Online (Natural) - Serbian (Cyrillic, Serbia)",
+    "Status": "GA",
+    "VoiceTag": { "ContentCategories": ["General"], "VoicePersonalities": ["Friendly", "Positive"] }
+  },
+  { "FriendlyName": "no ShortName, left out", "Locale": "xx-XX" }
+]

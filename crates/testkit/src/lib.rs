@@ -10,7 +10,8 @@
 //! - [`limit_fixtures_dir`] holds agent outputs with and without a usage limit
 //!   (`fixtures/limits/`, expected results in `cases.json`).
 //! - [`fixture_commands`] is an app's `engine.commands` (`fixtures/craft/<app>/commands.json`).
-//! - [`FakeElevenLabs`] is a stand-in ElevenLabs API on `127.0.0.1` (`fixtures/tts/elevenlabs/`).
+//! - [`FakeElevenLabs`] is a stand-in ElevenLabs API on `127.0.0.1` (`fixtures/tts/elevenlabs/`),
+//!   [`FakeEdge`] a stand-in Edge TTS WebSocket (`fixtures/tts/edge/`).
 
 mod bundle;
 pub mod fake_agent;
@@ -25,7 +26,7 @@ use std::path::PathBuf;
 
 pub use bundle::{fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, set_fake_bundle_commands};
 pub use fake_craft::fixture_commands;
-pub use fake_tts::{FakeElevenLabs, FakeRequest};
+pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
 pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
 

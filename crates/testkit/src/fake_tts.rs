@@ -1,5 +1,8 @@
-//! `FakeElevenLabs`: a stand-in for the ElevenLabs API on `127.0.0.1`, so narration tests never
-//! call the real service. Minimal HTTP/1.1 (one request per connection, `Content-Length` bodies),
+//! Stand-ins for the narrator's services on `127.0.0.1`, so narration tests never call the real
+//! ones: [`FakeElevenLabs`] (HTTP) and [`FakeEdge`] (a WebSocket, with its voice list on a
+//! `FakeElevenLabs`).
+//!
+//! `FakeElevenLabs` Minimal HTTP/1.1 (one request per connection, `Content-Length` bodies),
 //! answering from `fixtures/tts/elevenlabs/*.json`.
 //!
 //! | Request | Answer |
@@ -12,6 +15,9 @@
 //! A request without `xi-api-key: <FakeElevenLabs::KEY>` gets 401 `invalid_api_key`; an unknown
 //! path 404. [`FakeElevenLabs::respond`] replaces the answer for a path (errors, quotas). Every
 //! request is recorded ([`FakeElevenLabs::requests`]).
+//!
+//! `GET …/voices/list` (Edge TTS) needs no key: with `trustedclienttoken` and `Sec-MS-GEC` in the
+//! query it answers `fixtures/tts/edge/voices.json`, otherwise 403.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -23,6 +29,9 @@ const VOICES_PAGE2: &str = include_str!("../fixtures/tts/elevenlabs/voices-page2
 const MODELS: &str = include_str!("../fixtures/tts/elevenlabs/models.json");
 const SUBSCRIPTION: &str = include_str!("../fixtures/tts/elevenlabs/subscription.json");
 const WITH_TIMESTAMPS: &str = include_str!("../fixtures/tts/elevenlabs/with-timestamps.json");
+const EDGE_VOICES: &str = include_str!("../fixtures/tts/edge/voices.json");
+/// The MP3 bytes `FakeEdge` sends for every turn, in two messages.
+pub const EDGE_HELLO_MP3: &[u8] = include_bytes!("../fixtures/tts/edge/hello.mp3");
 
 /// The `next_page_token` of `voices-page1.json`, as it arrives in the query.
 const PAGE2_QUERY: &str = "next_page_token=page%202%2Fnext";
@@ -151,12 +160,21 @@ fn serve(stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
 }
 
 fn answer(request: &FakeRequest, overrides: &[(String, u16, String)]) -> (u16, String) {
+    let (path, query) = request.path.split_once('?').unwrap_or((&request.path, ""));
+    let overridden = overrides.iter().rev().find(|(prefix, _, _)| path.starts_with(prefix.as_str())).map(|(_, status, body)| (*status, body.clone()));
+    if path.ends_with("/voices/list") {
+        let has = |name: &str| query.split('&').any(|p| p.split_once('=').is_some_and(|(n, v)| n == name && !v.is_empty()));
+        return match overridden {
+            Some(answer) => answer,
+            None if has("trustedclienttoken") && has("Sec-MS-GEC") => (200, EDGE_VOICES.to_owned()),
+            None => (403, String::new()),
+        };
+    }
     if request.header("xi-api-key") != Some(FakeElevenLabs::KEY) {
         return (401, r#"{"detail":{"status":"invalid_api_key","message":"Invalid API key"}}"#.to_owned());
     }
-    let (path, query) = request.path.split_once('?').unwrap_or((&request.path, ""));
-    if let Some((_, status, body)) = overrides.iter().rev().find(|(prefix, _, _)| path.starts_with(prefix.as_str())) {
-        return (*status, body.clone());
+    if let Some(answer) = overridden {
+        return answer;
     }
     let fixture = match (request.method.as_str(), path) {
         ("GET", "/v2/voices") if query.split('&').any(|p| p == PAGE2_QUERY) => VOICES_PAGE2,
@@ -174,6 +192,7 @@ fn respond(mut stream: TcpStream, status: u16, body: &str) -> std::io::Result<()
         200 => "OK",
         401 => "Unauthorized",
         402 => "Payment Required",
+        403 => "Forbidden",
         404 => "Not Found",
         422 => "Unprocessable Entity",
         429 => "Too Many Requests",
@@ -187,13 +206,221 @@ fn respond(mut stream: TcpStream, status: u16, body: &str) -> std::io::Result<()
     stream.flush()
 }
 
+/// How [`FakeEdge`] behaves.
+#[derive(Debug, Clone, Default)]
+pub struct FakeEdgeOptions {
+    /// Refuse the first connection with 403 (and `date`), accept the rest.
+    pub refuse_first: bool,
+    /// Refuse every connection with 403.
+    pub refuse_always: bool,
+    /// The `Date` header of a refusal (an HTTP date); `None`: no `Date`.
+    pub date: Option<String>,
+    /// Answer a turn with its words and `turn.end`, but no audio.
+    pub no_audio: bool,
+}
+
+/// One WebSocket connection [`FakeEdge`] got.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeEdgeConnection {
+    /// With the query.
+    pub path: String,
+    /// Names in lowercase.
+    pub headers: Vec<(String, String)>,
+    /// Refused with 403 at the handshake.
+    pub refused: bool,
+    /// The text messages the client sent (`speech.config`, `ssml`).
+    pub messages: Vec<String>,
+}
+
+impl FakeEdgeConnection {
+    /// The raw (still percent-encoded) value of query parameter `name`.
+    pub fn query(&self, name: &str) -> Option<&str> {
+        let query = self.path.split_once('?')?.1;
+        query.split('&').find_map(|p| p.split_once('=').filter(|(n, _)| *n == name).map(|(_, v)| v))
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let name = name.to_ascii_lowercase();
+        self.headers.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str())
+    }
+
+    /// The SSML the client sent, after its headers.
+    pub fn ssml(&self) -> Option<&str> {
+        self.messages.iter().find(|m| m.contains("Path:ssml")).and_then(|m| m.split_once("\r\n\r\n")).map(|(_, body)| body)
+    }
+}
+
+#[derive(Default)]
+struct EdgeState {
+    options: FakeEdgeOptions,
+    connections: Vec<FakeEdgeConnection>,
+}
+
+/// A stand-in Edge TTS: plain `ws://` on `127.0.0.1`, the voice list on a [`FakeElevenLabs`].
+///
+/// A connection needs `TrustedClientToken` and `Sec-MS-GEC` in its query and an `Origin`
+/// header (otherwise 403). For each `ssml` message it sends `turn.start`, the word boundaries of
+/// "Hello" (100–500 ms) and "world" (550–1050 ms), [`EDGE_HELLO_MP3`] in two `Path:audio`
+/// messages (and an empty one) and `turn.end`.
+pub struct FakeEdge {
+    addr: SocketAddr,
+    http: FakeElevenLabs,
+    state: Arc<Mutex<EdgeState>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl FakeEdge {
+    pub fn start() -> std::io::Result<FakeEdge> {
+        Self::start_with(FakeEdgeOptions::default())
+    }
+
+    pub fn start_with(options: FakeEdgeOptions) -> std::io::Result<FakeEdge> {
+        let (_, http) = FakeElevenLabs::start()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let state = Arc::new(Mutex::new(EdgeState { options, connections: Vec::new() }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (thread_state, thread_stop) = (Arc::clone(&state), Arc::clone(&stop));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if thread_stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(stream) = stream else { continue };
+                let state = Arc::clone(&thread_state);
+                std::thread::spawn(move || serve_edge(stream, &state));
+            }
+        });
+        Ok(FakeEdge { addr, http, state, stop })
+    }
+
+    /// The synthesis address (`narration.edge.url`).
+    pub fn url(&self) -> String {
+        format!("ws://{}/consumer/speech/synthesize/readaloud/edge/v1", self.addr)
+    }
+
+    /// The voice list address (`narration.edge.voices_url`).
+    pub fn voices_url(&self) -> String {
+        format!("{}/consumer/speech/synthesize/readaloud/voices/list", self.http.url())
+    }
+
+    /// The HTTP server of the voice list (its requests, [`FakeElevenLabs::respond`]).
+    pub fn http(&self) -> &FakeElevenLabs {
+        &self.http
+    }
+
+    /// Every WebSocket connection so far, oldest first.
+    pub fn connections(&self) -> Vec<FakeEdgeConnection> {
+        lock_edge(&self.state).connections.clone()
+    }
+}
+
+impl Drop for FakeEdge {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.addr);
+    }
+}
+
+fn lock_edge(state: &Mutex<EdgeState>) -> MutexGuard<'_, EdgeState> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// tungstenite's handshake callback returns its `ErrorResponse` unboxed.
+#[allow(clippy::result_large_err)]
+fn serve_edge(stream: TcpStream, state: &Mutex<EdgeState>) {
+    use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+    use tungstenite::http::{HeaderValue, StatusCode};
+
+    let index = std::cell::Cell::new(None);
+    let callback = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
+        let path = request.uri().path_and_query().map(|p| p.as_str().to_owned()).unwrap_or_default();
+        let headers: Vec<(String, String)> =
+            request.headers().iter().map(|(n, v)| (n.as_str().to_ascii_lowercase(), v.to_str().unwrap_or_default().to_owned())).collect();
+        let mut connection = FakeEdgeConnection { path, headers, refused: false, messages: Vec::new() };
+        let ok =
+            connection.query("TrustedClientToken").is_some() && connection.query("Sec-MS-GEC").is_some() && connection.header("origin").is_some();
+        let mut state = lock_edge(state);
+        let refused_before = state.connections.iter().any(|c| c.refused);
+        connection.refused = !ok || state.options.refuse_always || (state.options.refuse_first && !refused_before);
+        let refusal = connection.refused.then(|| {
+            let mut refusal = ErrorResponse::new(Some("Forbidden".to_owned()));
+            *refusal.status_mut() = StatusCode::FORBIDDEN;
+            if let Some(date) = state.options.date.as_deref().and_then(|d| HeaderValue::from_str(d).ok()) {
+                refusal.headers_mut().insert("date", date);
+            }
+            refusal
+        });
+        index.set(Some(state.connections.len()));
+        state.connections.push(connection);
+        match refusal {
+            Some(refusal) => Err(refusal),
+            None => Ok(response),
+        }
+    };
+    let Ok(mut ws) = tungstenite::accept_hdr(stream, callback) else { return };
+    let Some(index) = index.get() else { return };
+    let no_audio = lock_edge(state).options.no_audio;
+    while let Ok(message) = ws.read() {
+        let text = match message {
+            tungstenite::Message::Text(text) => text.as_str().to_owned(),
+            tungstenite::Message::Close(_) => break,
+            _ => continue,
+        };
+        let is_ssml = text.contains("Path:ssml");
+        if let Some(connection) = lock_edge(state).connections.get_mut(index) {
+            connection.messages.push(text);
+        }
+        if is_ssml && edge_turn(&mut ws, no_audio).is_err() {
+            break;
+        }
+    }
+}
+
+/// The answer to one `ssml` message.
+fn edge_turn<S: Read + Write>(ws: &mut tungstenite::WebSocket<S>, no_audio: bool) -> tungstenite::Result<()> {
+    use tungstenite::Message;
+    let id = "0123456789abcdef0123456789abcdef";
+    let text = |path: &str, body: &str| {
+        Message::text(format!("X-RequestId:{id}\r\nContent-Type:application/json; charset=utf-8\r\nPath:{path}\r\n\r\n{body}"))
+    };
+    let word = |word: &str, offset: u64, duration: u64| {
+        text(
+            "audio.metadata",
+            &format!(
+                r#"{{"Metadata":[{{"Type":"WordBoundary","Data":{{"Offset":{offset},"Duration":{duration},"text":{{"Text":"{word}","Length":{},"BoundaryType":"WordBoundary"}}}}}}]}}"#,
+                word.len()
+            ),
+        )
+    };
+    let audio = |data: &[u8]| {
+        let headers = format!("X-RequestId:{id}\r\nContent-Type:audio/mpeg\r\nX-StreamId:1\r\nPath:audio\r\n");
+        let mut message = u16::try_from(headers.len()).unwrap_or(u16::MAX).to_be_bytes().to_vec();
+        message.extend_from_slice(headers.as_bytes());
+        message.extend_from_slice(data);
+        Message::binary(message)
+    };
+    let (first, second) = EDGE_HELLO_MP3.split_at(EDGE_HELLO_MP3.len() / 2);
+    ws.send(text("turn.start", r#"{"context":{"serviceTag":"fake"}}"#))?;
+    ws.send(word("Hello", 1_000_000, 4_000_000))?;
+    if !no_audio {
+        ws.send(audio(first))?;
+    }
+    ws.send(word("world", 5_500_000, 5_000_000))?;
+    if !no_audio {
+        ws.send(audio(second))?;
+    }
+    ws.send(audio(&[]))?;
+    ws.send(text("turn.end", "{}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn fixtures_are_json() {
-        for text in [VOICES_PAGE1, VOICES_PAGE2, MODELS, SUBSCRIPTION, WITH_TIMESTAMPS] {
+        for text in [VOICES_PAGE1, VOICES_PAGE2, MODELS, SUBSCRIPTION, WITH_TIMESTAMPS, EDGE_VOICES] {
             serde_json::from_str::<serde_json::Value>(text).unwrap();
         }
     }
@@ -215,5 +442,12 @@ mod tests {
         assert_eq!(answer(&get("/v9/nothing", key), &[]).0, 404);
         let overrides = [("/v1/models".to_owned(), 429, "{}".to_owned())];
         assert_eq!(answer(&get("/v1/models", key), &overrides), (429, "{}".to_owned()));
+
+        let edge = "/consumer/speech/synthesize/readaloud/voices/list";
+        assert_eq!(
+            answer(&get(&format!("{edge}?trustedclienttoken=T&Sec-MS-GEC=ABC&Sec-MS-GEC-Version=1-130"), None), &[]),
+            (200, EDGE_VOICES.to_owned())
+        );
+        assert_eq!(answer(&get(&format!("{edge}?trustedclienttoken=T"), None), &[]).0, 403);
     }
 }

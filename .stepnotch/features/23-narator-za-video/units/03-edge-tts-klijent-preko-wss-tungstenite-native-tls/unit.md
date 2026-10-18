@@ -4,10 +4,10 @@ id: 581fd38e-7889-4437-b876-669598585733
 slug: edge-tts-klijent-preko-wss-tungstenite-native-tls
 title: Edge TTS klijent preko wss (tungstenite + native-tls)
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 0ce02730b39faf72394d765a9372e5ca593a9aee
+git_base: 0ce02730b39faf72394d765a9372e5ca593a9aee
 acceptance:
   - >-
     `tungstenite` (native-tls), `native-tls` i `sha2` su dodati samo u

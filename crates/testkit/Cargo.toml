@@ -25,6 +25,8 @@ toml = { workspace = true }
 thiserror = { workspace = true }
 escargot = { workspace = true }
 tempfile = { workspace = true }
+# The fake Edge TTS WebSocket server (`fake_tts.rs`).
+tungstenite = { workspace = true }
 
 [dev-dependencies]
 plist = { workspace = true }

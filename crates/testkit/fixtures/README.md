@@ -51,6 +51,10 @@ new output lacks a field a hand-written fixture uses, the test says so.
   `subscription.json` (`/v1/user/subscription`) and `with-timestamps.json` (24 samples of PCM and
   the per-character `alignment` of "Hi there."). Hand-written from the API reference; tests never
   call the real service.
+- `tts/edge/` — for `FakeEdge` (`src/fake_tts.rs`, a plain `ws://` server with `tungstenite`):
+  `voices.json` (the Edge TTS voice list: `bs-BA-VesnaNeural`, `en-US-AriaNeural`,
+  `en-US-GuyNeural`, `hr-HR-GabrijelaNeural`, `sr-RS-SophieNeural` and one entry without a
+  `ShortName`) and `hello.mp3` (600 made-up bytes with an MP3 look; tests only compare bytes).
 
 The shapes the "OK" prompt does not show (`tool_use`/`tool_result`, `error_max_turns`, limit, Codex
 `mcp_tool_call`/`reasoning`/`turn.failed`/`error`) are taken from the code of the CLIs themselves,

@@ -7,6 +7,7 @@
 //! key in `~/.craftcrew/tokens/elevenlabs`, which never reaches an agent.
 
 pub mod audio;
+pub mod edge;
 pub mod elevenlabs;
 pub mod key;
 pub mod srt;

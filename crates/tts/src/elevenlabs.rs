@@ -237,7 +237,7 @@ impl ElevenLabs {
 
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
-            return Err(TtsError::Network(self.redact(&curl_failure(out.status.code(), stderr.trim(), timeout_s))));
+            return Err(TtsError::Network(self.redact(&curl_failure(out.status.code(), stderr.trim(), "ElevenLabs", timeout_s))));
         }
         let (answer, status) = split_status(&out.stdout).ok_or_else(|| TtsError::Protocol("curl reported no HTTP status".into()))?;
         let json: Option<Value> = serde_json::from_slice(answer).ok();
@@ -289,12 +289,12 @@ fn detail_message(detail: &Value) -> String {
 }
 
 /// What a failed `curl` means, for people (exit codes from `man curl`).
-fn curl_failure(code: Option<i32>, stderr: &str, timeout_s: u64) -> String {
+pub(crate) fn curl_failure(code: Option<i32>, stderr: &str, service: &str, timeout_s: u64) -> String {
     match code {
-        Some(6) => "no network: the ElevenLabs address was not found".to_owned(),
-        Some(7) => "no connection to ElevenLabs".to_owned(),
-        Some(28) => format!("ElevenLabs did not answer in {timeout_s} s"),
-        Some(35 | 60) => format!("the TLS connection to ElevenLabs failed: {stderr}"),
+        Some(6) => format!("no network: the {service} address was not found"),
+        Some(7) => format!("no connection to {service}"),
+        Some(28) => format!("{service} did not answer in {timeout_s} s"),
+        Some(35 | 60) => format!("the TLS connection to {service} failed: {stderr}"),
         Some(c) => format!("curl ended with code {c}: {stderr}"),
         None => "curl was interrupted".to_owned(),
     }
