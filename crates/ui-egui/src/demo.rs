@@ -167,7 +167,14 @@ pub fn state() -> UiState {
         "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
         "updates": {"check_every_hours": 6, "keep_old_versions": 2},
         "ui": {"control_port": 7990},
+        "narration": {
+            "provider": "edge", "max_chars": 5000,
+            "edge": {"language": "bs-BA", "voice": "bs-BA-VesnaNeural", "rate": "+0%", "pitch": "+0Hz"},
+            "elevenlabs": {"model": "eleven_multilingual_v2", "voice": "21m00Tcm4TlvDq8ikWAM", "voice_name": "Rachel", "language": "",
+                "speed": 1.0, "stability": 0.5, "similarity": 0.75},
+        },
     }));
+    s.settings.narrator = narrator();
     s.settings.limits = vec![(AgentKind::Claude, None), (AgentKind::Codex, Some(now() + 2 * 3_600_000 + 5 * 60_000))];
     let record = |id: i64, ago_min: i64, action: &str, task: Option<&str>, details: serde_json::Value| craftcrew_proto::ipc::AuditRecord {
         id,
@@ -849,6 +856,91 @@ fn photocraft() -> ColorImage {
         }
     }
     ColorImage::new([W, H], pixels)
+}
+
+/// The Narrator section: both providers with a few voices, an ElevenLabs key (masked) and its
+/// characters.
+pub fn narrator() -> crate::state::NarratorState {
+    use craftcrew_proto::ipc::{EdgeStatus, ElevenLabsStatus, TtsStatus};
+    use craftcrew_proto::{TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice};
+    let edge_voice = |id: &str, name: &str, locale: &str, gender: &str, description: &str| TtsVoice {
+        id: id.into(),
+        name: name.into(),
+        locale: Some(locale.into()),
+        languages: vec![locale.into()],
+        gender: Some(gender.into()),
+        description: Some(description.into()),
+        preview_url: None,
+    };
+    let eleven_voice = |id: &str, name: &str, languages: &[&str], gender: &str, description: &str| TtsVoice {
+        id: id.into(),
+        name: name.into(),
+        locale: None,
+        languages: languages.iter().map(|l| (*l).to_owned()).collect(),
+        gender: Some(gender.into()),
+        description: Some(description.into()),
+        preview_url: Some(format!("https://example.invalid/{id}.mp3")),
+    };
+    let language = |code: &str, name: &str| TtsLanguage { code: code.into(), name: name.into() };
+    let mut n = crate::state::NarratorState {
+        status: Some(TtsStatus {
+            default_provider: TtsProvider::Edge,
+            edge: EdgeStatus { voice: "bs-BA-VesnaNeural".into(), language: "bs-BA".into(), problem: None },
+            elevenlabs: ElevenLabsStatus {
+                key_set: true,
+                key_masked: Some("sk_…a1b2".into()),
+                voice: Some("21m00Tcm4TlvDq8ikWAM".into()),
+                voice_name: Some("Rachel".into()),
+                model: "eleven_multilingual_v2".into(),
+                language: None,
+                credits: Some(TtsCredits { used: 87_655, limit: 100_000, resets_at_ms: Some(now() + 6 * 86_400_000 + 3_600_000) }),
+                problem: None,
+            },
+        }),
+        ..Default::default()
+    };
+    n.voices.insert(
+        TtsProvider::Edge,
+        vec![
+            edge_voice("bs-BA-VesnaNeural", "Vesna", "bs-BA", "Female", "General, Friendly, Positive"),
+            edge_voice("bs-BA-GoranNeural", "Goran", "bs-BA", "Male", "General, Friendly, Positive"),
+            edge_voice("hr-HR-GabrijelaNeural", "Gabrijela", "hr-HR", "Female", "General, Friendly, Positive"),
+            edge_voice("sr-RS-SophieNeural", "Sophie", "sr-RS", "Female", "General, Friendly, Positive"),
+            edge_voice("en-US-AriaNeural", "Aria", "en-US", "Female", "News, Novel, Positive, Confident"),
+            edge_voice("en-US-GuyNeural", "Guy", "en-US", "Male", "News, Passion"),
+        ],
+    );
+    n.languages.insert(
+        TtsProvider::Edge,
+        vec![
+            language("bs-BA", "Bosnian (Bosnia and Herzegovina)"),
+            language("en-US", "English (United States)"),
+            language("hr-HR", "Croatian (Croatia)"),
+            language("sr-RS", "Serbian (Cyrillic, Serbia)"),
+        ],
+    );
+    n.voices.insert(
+        TtsProvider::ElevenLabs,
+        vec![
+            eleven_voice("21m00Tcm4TlvDq8ikWAM", "Rachel", &["en", "bs"], "Female", "american, calm"),
+            eleven_voice("pNInz6obpgDQGcFmaJgB", "Adam", &["en"], "Male", "british, deep"),
+            eleven_voice("custom0001", "My clone", &["hr"], "Female", "my own voice"),
+        ],
+    );
+    n.languages.insert(TtsProvider::ElevenLabs, vec![language("en", "English"), language("bs", "Bosnian"), language("hr", "Croatian")]);
+    n.models = vec![
+        TtsModel {
+            id: "eleven_multilingual_v2".into(),
+            name: "Eleven Multilingual v2".into(),
+            languages: vec![language("en", "English"), language("hr", "Croatian")],
+        },
+        TtsModel {
+            id: "eleven_flash_v2_5".into(),
+            name: "Eleven Flash v2.5".into(),
+            languages: vec![language("en", "English"), language("bs", "Bosnian")],
+        },
+    ];
+    n
 }
 
 #[cfg(test)]

@@ -170,6 +170,8 @@ pub enum LinkEvent {
         limits: Vec<(AgentKind, Option<i64>)>,
         skills: Vec<craftcrew_proto::ipc::SkillInfo>,
     },
+    /// The narrator's part of the Settings screen (`tts.*`).
+    Tts(TtsEvent),
     /// A setting was saved (`config.set`, `config.unset`, `apps.always_on`, `apps.new_token`):
     /// what it says now, or why not.
     Saved {
@@ -271,6 +273,49 @@ pub struct SettingsState {
     pub results: BTreeMap<String, (bool, String)>,
     /// `skills.list`: the skills agents may get.
     pub skills: Vec<craftcrew_proto::ipc::SkillInfo>,
+    /// The Narrator section (`tts.*`).
+    pub narrator: NarratorState,
+}
+
+/// What the daemon answered to the Narrator section's requests.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TtsEvent {
+    /// `tts.status` (also the answer of `tts.set_key` / `tts.clear_key`).
+    Status(Box<craftcrew_proto::ipc::TtsStatus>),
+    Voices(craftcrew_proto::TtsProvider, Vec<craftcrew_proto::TtsVoice>),
+    Languages(craftcrew_proto::TtsProvider, Vec<craftcrew_proto::TtsLanguage>),
+    Models(Vec<craftcrew_proto::TtsModel>),
+    /// How a request went, shown under `part` (`edge`, `elevenlabs`, `key`, `preview`).
+    Message {
+        part: String,
+        ok: bool,
+        text: String,
+    },
+}
+
+/// The Narrator section of the Settings screen: what the daemon said, and what is being typed.
+/// The ElevenLabs key typed here leaves memory as soon as it is sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NarratorState {
+    pub status: Option<craftcrew_proto::ipc::TtsStatus>,
+    pub voices: BTreeMap<craftcrew_proto::TtsProvider, Vec<craftcrew_proto::TtsVoice>>,
+    pub languages: BTreeMap<craftcrew_proto::TtsProvider, Vec<craftcrew_proto::TtsLanguage>>,
+    pub models: Vec<craftcrew_proto::TtsModel>,
+    /// The ElevenLabs key being typed (a password field); emptied when it is sent.
+    pub key_input: String,
+    /// The text a preview speaks, per provider; empty: a short sentence (ElevenLabs: the voice's
+    /// own sample, which spends no characters).
+    pub samples: BTreeMap<craftcrew_proto::TtsProvider, String>,
+    /// The filter typed at the top of an open list, by the list's id.
+    pub filters: BTreeMap<String, String>,
+    /// How the last request of each part went: `(ok, text)`.
+    pub messages: BTreeMap<String, (bool, String)>,
+    /// "Remove" was clicked: the confirmation is showing.
+    pub confirm_remove: bool,
+    /// To load everything (the screen was opened, or "Refresh voices" asked with `refresh`).
+    pub dirty: Option<bool>,
+    /// To load ElevenLabs' voices, languages and models (a key was saved).
+    pub reload_elevenlabs: bool,
 }
 
 impl SettingsState {
@@ -298,6 +343,53 @@ impl SettingsState {
     /// A list of texts (`automation_read_roots`).
     pub fn list(&self, key: &str) -> Vec<String> {
         self.value(key).as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+    }
+}
+
+impl NarratorState {
+    pub fn apply(&mut self, event: TtsEvent) {
+        use craftcrew_proto::TtsProvider;
+        match event {
+            TtsEvent::Status(status) => {
+                let had_key = self.status.as_ref().is_some_and(|s| s.elevenlabs.key_set);
+                if status.elevenlabs.key_set && !had_key {
+                    self.reload_elevenlabs = true;
+                }
+                if !status.elevenlabs.key_set {
+                    // Another account's (or none's) lists are gone.
+                    self.voices.remove(&TtsProvider::ElevenLabs);
+                    self.languages.remove(&TtsProvider::ElevenLabs);
+                    self.models.clear();
+                }
+                self.status = Some(*status);
+            }
+            TtsEvent::Voices(provider, voices) => {
+                self.voices.insert(provider, voices);
+            }
+            TtsEvent::Languages(provider, languages) => {
+                self.languages.insert(provider, languages);
+            }
+            TtsEvent::Models(models) => self.models = models,
+            TtsEvent::Message { part, ok, text } => {
+                self.messages.insert(part, (ok, text));
+            }
+        }
+    }
+
+    /// The voices of `provider` that speak `language` (none: all). Edge: the locale starts with
+    /// it; ElevenLabs: the voice lists it, or lists none (it speaks every language).
+    pub fn voices_for(&self, provider: craftcrew_proto::TtsProvider, language: Option<&str>) -> Vec<&craftcrew_proto::TtsVoice> {
+        let all = self.voices.get(&provider).map(Vec::as_slice).unwrap_or_default();
+        let Some(language) = language.map(str::trim).filter(|l| !l.is_empty()) else { return all.iter().collect() };
+        let primary = |s: &str| s.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
+        all.iter()
+            .filter(|v| match provider {
+                craftcrew_proto::TtsProvider::Edge => {
+                    v.locale.as_deref().is_some_and(|l| l.to_ascii_lowercase().starts_with(&language.to_ascii_lowercase()))
+                }
+                craftcrew_proto::TtsProvider::ElevenLabs => v.languages.is_empty() || v.languages.iter().any(|l| primary(l) == primary(language)),
+            })
+            .collect()
     }
 }
 
@@ -788,6 +880,7 @@ impl UiState {
                     session_mode: s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
                 };
             }
+            LinkEvent::Tts(event) => self.settings.narrator.apply(event),
             LinkEvent::Saved { key, result } => {
                 self.settings.drafts.remove(&key);
                 // The Sessions screen's default skills follow.

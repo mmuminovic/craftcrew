@@ -4,10 +4,10 @@ id: 7c3931d9-7361-4a41-a001-7aa967ed13d8
 slug: podesavanja-narrator
 title: Podešavanja › Narrator
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a793c0fa40f47f33bb52226bfc43823ef96c0da8
+git_base: a793c0fa40f47f33bb52226bfc43823ef96c0da8
 acceptance:
   - >-
     Podešavanja imaju sekciju "Narrator" sa podrazumijevanim provajderom i

@@ -458,6 +458,14 @@ turns the music down under the voice.
   `CRAFTCREW_CURL`, `CRAFTCREW_AFCONVERT` and `CRAFTCREW_AFPLAY` (tests). `synthesize_to` (shared
   with the hub) picks the provider, voice and language (the request, then the settings; an Edge
   language without a voice takes the first voice of it) and never writes over a file (`-2`, `-3`, …).
+- **Settings › Narrator** (desktop app, `settings_screen.rs`, `NarratorState`): the default provider;
+  Edge TTS (language, then a voice of it, rate and pitch sliders, sample text, Preview) and
+  ElevenLabs (a password field for the key — sent with `tts.set_key` and emptied at once, shown
+  afterwards only as `key_masked`, removed after a confirmation —, the characters left, model,
+  language or "Detect automatically", a voice of that language — its id and name both saved —,
+  speed/stability/similarity, Preview: without a sample text the voice's own sample, no characters).
+  Lists open with a filter at the top and draw at most 200 entries. Everything goes through the daemon
+  (`tts.*`, `config.set narration.*`); ElevenLabs' lists are asked only when a key is set.
 - **CLI:** `craftcrew tts status | voices | languages | models | key set | key clear | say`; `key
   set` reads the key from stdin or typed without echo, never as an argument. `craftcrew doctor`
   has a Narrator section: how the last Edge call went, whether the key is set, `afconvert` and

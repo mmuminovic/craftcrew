@@ -379,6 +379,16 @@ impl CraftCrewApp {
         {
             self.settings_asked = true;
             link.settings();
+            self.state.settings.narrator.dirty = Some(false);
+        }
+        // The Narrator section's lists: when the screen opened, "Refresh voices", a saved key.
+        if self.state.screen == state::Screen::Settings && self.state.connection.is_connected() {
+            if let Some(refresh) = self.state.settings.narrator.dirty.take() {
+                self.tts(shell::TtsCall::Load { refresh });
+            }
+            if std::mem::take(&mut self.state.settings.narrator.reload_elevenlabs) {
+                self.tts(shell::TtsCall::LoadElevenLabs);
+            }
         }
         let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs, &mut self.markdown);
         if std::mem::take(&mut self.prompt_send) {
@@ -513,6 +523,7 @@ impl CraftCrewApp {
                         None => self.state.apply(LinkEvent::Saved { key, result: Err(self.offline()) }),
                     }
                 }
+                Action::Tts(call) => self.tts(call),
                 Action::App(app, op) => match &self.link {
                     Some(link) => {
                         self.state.busy.insert(app, op.busy_label().to_owned());
@@ -615,6 +626,78 @@ impl CraftCrewApp {
                     Err(error) => LinkEvent::Failed { method: "audit.list".into(), error },
                 })
             });
+        }
+    }
+
+    /// A request of the Narrator section; every answer comes back as [`LinkEvent::Tts`].
+    fn tts(&mut self, call: shell::TtsCall) {
+        use craftcrew_proto::TtsProvider;
+        use shell::TtsCall;
+        use state::TtsEvent;
+        let Some(link) = &self.link else {
+            let text = self.offline();
+            self.state.apply(LinkEvent::Tts(TtsEvent::Message { part: "key".into(), ok: false, text }));
+            return;
+        };
+        let status = |part: &'static str| {
+            move |r: Result<serde_json::Value, String>| match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                Ok(status) => Some(LinkEvent::Tts(TtsEvent::Status(Box::new(status)))),
+                Err(e) => Some(LinkEvent::Tts(TtsEvent::Message { part: part.to_owned(), ok: false, text: e })),
+            }
+        };
+        // A provider's lists; a failure is said under the provider's part.
+        let lists = |provider: TtsProvider, refresh: bool| {
+            let part = provider.as_str();
+            link.call("tts.voices", json!({"provider": provider, "refresh": refresh}), move |r| {
+                Some(match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(voices) => LinkEvent::Tts(TtsEvent::Voices(provider, voices)),
+                    Err(text) => LinkEvent::Tts(TtsEvent::Message { part: part.to_owned(), ok: false, text }),
+                })
+            });
+            link.call("tts.languages", json!({"provider": provider}), move |r| {
+                r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).ok().map(|l| LinkEvent::Tts(TtsEvent::Languages(provider, l)))
+            });
+            if provider == TtsProvider::ElevenLabs {
+                link.call("tts.models", json!({"refresh": refresh}), |r| {
+                    r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).ok().map(|m| LinkEvent::Tts(TtsEvent::Models(m)))
+                });
+            }
+        };
+        match call {
+            TtsCall::Load { refresh } => {
+                link.call("tts.status", json!({"refresh": refresh}), status("status"));
+                lists(TtsProvider::Edge, refresh);
+                // Without a key ElevenLabs has no lists to give: they are asked once one is saved.
+                // (Before the first status, its answer asks for them when there is a key.)
+                if self.state.settings.narrator.status.as_ref().is_some_and(|s| s.elevenlabs.key_set) {
+                    lists(TtsProvider::ElevenLabs, refresh);
+                }
+            }
+            TtsCall::LoadElevenLabs => lists(TtsProvider::ElevenLabs, false),
+            TtsCall::SetKey(key) => {
+                self.state.apply(LinkEvent::Tts(TtsEvent::Message {
+                    part: "key".into(),
+                    ok: true,
+                    text: "Checking the key with ElevenLabs…".into(),
+                }));
+                link.call("tts.set_key", json!({"key": key}), |r| match r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                    Ok(status) => Some(LinkEvent::Tts(TtsEvent::Status(Box::new(status)))),
+                    Err(e) => Some(LinkEvent::Tts(TtsEvent::Message { part: "key".into(), ok: false, text: e })),
+                });
+            }
+            TtsCall::ClearKey => link.call("tts.clear_key", json!(null), status("key")),
+            TtsCall::Preview { provider, voice, language, text } => {
+                let sample = provider == TtsProvider::ElevenLabs && text.is_none();
+                let playing = if sample { "Playing the voice's sample (no characters spent)…" } else { "Speaking the preview…" };
+                self.state.apply(LinkEvent::Tts(TtsEvent::Message { part: "preview".into(), ok: true, text: playing.into() }));
+                link.call("tts.preview", json!({"provider": provider, "voice": voice, "language": language, "text": text}), |r| match r {
+                    Ok(_) => None,
+                    Err(e) => Some(LinkEvent::Tts(TtsEvent::Message { part: "preview".into(), ok: false, text: e })),
+                });
+            }
+            TtsCall::StopPreview => link.call("tts.preview_stop", json!(null), |_| {
+                Some(LinkEvent::Tts(TtsEvent::Message { part: "preview".into(), ok: true, text: "Stopped.".into() }))
+            }),
         }
     }
 

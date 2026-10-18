@@ -66,6 +66,26 @@ pub enum Action {
     RenameSession(String, String),
     /// `sessions.delete {id}` (after the user agreed).
     DeleteSession(String),
+    /// A request of the Narrator section (`tts.*`).
+    Tts(TtsCall),
+}
+
+/// What the Narrator section asks the daemon.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TtsCall {
+    /// `tts.status`, the voices and languages of both providers and ElevenLabs' models; `refresh`
+    /// asks the providers again instead of the lists kept for a day.
+    Load { refresh: bool },
+    /// ElevenLabs' voices, languages and models (after a key was saved).
+    LoadElevenLabs,
+    /// `tts.set_key {key}`: checked by the daemon before it is saved.
+    SetKey(String),
+    /// `tts.clear_key` (after the user agreed).
+    ClearKey,
+    /// `tts.preview {provider, voice, language, text}`.
+    Preview { provider: craftcrew_proto::TtsProvider, voice: String, language: Option<String>, text: Option<String> },
+    /// `tts.preview_stop`.
+    StopPreview,
 }
 
 /// Draw the frame and the current screen.

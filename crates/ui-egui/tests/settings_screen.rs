@@ -236,7 +236,8 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("poster-rules (yours)");
     let basics = h.get_by_role_and_label(Role::CheckBox, "craftcrew-basics");
     basics.scroll_to_me();
-    h.run_steps(2);
+    // The Narrator section below it leaves room to scroll: let the scroll finish.
+    h.run();
     h.get_by_role_and_label(Role::CheckBox, "craftcrew-basics").click();
     until(&mut h, "skills", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "skills.disabled"));
     assert_eq!(daemon.last("config.set").unwrap()["value"], r#"["craftcrew-basics"]"#);

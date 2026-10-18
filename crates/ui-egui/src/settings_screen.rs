@@ -9,15 +9,18 @@
 //!   PhotoCraft token.
 //! - **Skills**: the how-tos agents get in their working folder, each on or off
 //!   (`skills.disabled`).
+//! - **Narrator**: who speaks the agents' voice-overs (`narration.*`): Edge TTS (free) or ElevenLabs
+//!   (the user's key, `tts.set_key`, shown only masked), each with its language and voice, sliders,
+//!   a preview (`tts.preview`) and the characters left.
 
 use craftcrew_proto::ipc::AgentStatus;
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TtsCredits, TtsProvider};
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
 use crate::permission_select::permission_select;
 use crate::prompt_bar::segmented;
-use crate::shell::Action;
-use crate::state::{SettingsState, UiState, agent_name};
+use crate::shell::{Action, TtsCall};
+use crate::state::{NarratorState, SettingsState, UiState, agent_name};
 use crate::theme::TOKENS;
 
 /// The note the subscriptions panel always shows.
@@ -104,6 +107,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         global(ui, state, actions);
         per_app(ui, state, actions);
         skills(ui, state, actions);
+        narrator(ui, state, actions);
     });
 }
 
@@ -142,6 +146,418 @@ fn skills(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         }
         result(ui, s, "skills.disabled");
     });
+}
+
+/// Where an ElevenLabs key is made.
+pub const ELEVENLABS_KEYS: &str = "https://elevenlabs.io/app/settings/api-keys";
+/// The note under Edge TTS.
+pub const EDGE_NOTE: &str = "Free, through Microsoft Edge's read-aloud service; it is not an official API and may stop working.";
+
+/// `12 345`.
+pub fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "Characters: 12 345 of 100 000 left · resets in 6 d".
+pub fn credits_text(c: &TtsCredits, now: i64) -> String {
+    let mut text = format!("Characters: {} of {} left", grouped(c.limit.saturating_sub(c.used)), grouped(c.limit));
+    if let Some(at) = c.resets_at_ms {
+        let days = (at - now).max(0) / 86_400_000;
+        let when = if days >= 1 { format!("{days} d") } else { remaining(at, now).trim_end_matches(" left").to_owned() };
+        text.push_str(&format!(" · resets in {when}"));
+    }
+    text
+}
+
+/// `+10%` → 10, `-5Hz` → -5.
+fn signed(text: Option<&str>, unit: &str) -> Option<f64> {
+    text?.trim().strip_suffix(unit)?.trim_start_matches('+').parse::<i32>().ok().map(f64::from)
+}
+
+/// A slider saved when the drag ends (or the typed value is left); `to_config` is what goes to
+/// `config.set`.
+#[allow(clippy::too_many_arguments)]
+fn slider(
+    ui: &mut egui::Ui,
+    s: &mut SettingsState,
+    key: &str,
+    saved: f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    decimals: usize,
+    suffix: &str,
+    to_config: impl Fn(f64) -> String,
+    actions: &mut Vec<Action>,
+) {
+    let mut value: f64 = s.drafts.get(key).and_then(|d| d.parse().ok()).unwrap_or(saved);
+    let before = value;
+    let response = ui.add(egui::Slider::new(&mut value, range).step_by(step).fixed_decimals(decimals).suffix(suffix));
+    if value != before {
+        s.drafts.insert(key.to_owned(), value.to_string());
+    }
+    let done = response.drag_stopped() || response.lost_focus() || (value != before && !response.dragged() && !response.has_focus());
+    if done && (value - saved).abs() > 1e-9 {
+        actions.push(Action::SetConfig(key.to_owned(), to_config(value)));
+    }
+    result(ui, s, key);
+}
+
+/// One choice of a list: what is saved, what is shown, and a hover text.
+struct Item {
+    value: String,
+    label: String,
+    hover: Option<String>,
+}
+
+/// Most entries an open list draws; the filter finds the rest.
+const LIST_MAX: usize = 200;
+
+/// A list to pick from, with a filter typed at its top (hundreds of Edge voices are not drawn at
+/// once). Returns the value picked.
+fn pick(ui: &mut egui::Ui, filters: &mut std::collections::BTreeMap<String, String>, id: &str, current: &str, items: &[Item]) -> Option<String> {
+    let selected = items
+        .iter()
+        .find(|i| i.value == current)
+        .map_or_else(|| if current.is_empty() { "—".to_owned() } else { current.to_owned() }, |i| i.label.clone());
+    let filter = filters.entry(id.to_owned()).or_default();
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(id).selected_text(selected).width(330.0).height(320.0).show_ui(ui, |ui| {
+        ui.add(egui::TextEdit::singleline(filter).hint_text("Type to filter").desired_width(300.0));
+        let needle = filter.to_lowercase();
+        let matching =
+            items.iter().filter(|i| needle.is_empty() || i.label.to_lowercase().contains(&needle) || i.value.to_lowercase().contains(&needle));
+        for (n, item) in matching.enumerate() {
+            if n == LIST_MAX {
+                ui.label(RichText::new("… type to find more").size(11.5).color(TOKENS.muted));
+                break;
+            }
+            let mut response = ui.selectable_label(item.value == current, &item.label);
+            if let Some(hover) = &item.hover {
+                response = response.on_hover_text(hover);
+            }
+            if response.clicked() {
+                chosen = Some(item.value.clone());
+            }
+        }
+    });
+    if chosen.is_some() {
+        filter.clear();
+    }
+    chosen
+}
+
+/// How the last request of `part` went.
+fn message(ui: &mut egui::Ui, n: &NarratorState, part: &str) {
+    if let Some((ok, text)) = n.messages.get(part) {
+        ui.label(RichText::new(text).size(11.5).color(if *ok { TOKENS.muted } else { TOKENS.danger }));
+    }
+}
+
+fn subheading(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(10.0);
+    ui.label(RichText::new(text).size(13.0).strong());
+}
+
+/// Preview and Stop, and how the preview went.
+fn preview_row(
+    ui: &mut egui::Ui,
+    n: &NarratorState,
+    provider: TtsProvider,
+    voice: &str,
+    language: Option<String>,
+    hover: &str,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal(|ui| {
+        let text = n.samples.get(&provider).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+        let preview =
+            ui.add_enabled(!voice.is_empty(), egui::Button::new("▶ Preview")).on_hover_text(hover).on_disabled_hover_text("Choose a voice first.");
+        if preview.clicked() {
+            actions.push(Action::Tts(TtsCall::Preview { provider, voice: voice.to_owned(), language, text }));
+        }
+        if ui.button("■ Stop").clicked() {
+            actions.push(Action::Tts(TtsCall::StopPreview));
+        }
+        message(ui, n, "preview");
+    });
+}
+
+/// The Narrator section: the default provider, then Edge TTS and ElevenLabs.
+fn narrator(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let s = &mut state.settings;
+    section(ui, "Narrator", |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("CraftCrew speaks the voice-overs agents write (narrate) and saves them as WAV with subtitles in the task's folder.")
+                    .size(12.0)
+                    .color(t.muted),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Refresh voices").on_hover_text("Ask both services for their voices again (they are kept a day).").clicked() {
+                    s.narrator.dirty = Some(true);
+                }
+            });
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Default narrator");
+            ui.add_space(12.0);
+            let provider: TtsProvider = s.text("narration.provider").and_then(|v| v.parse().ok()).unwrap_or_default();
+            let options = [(TtsProvider::Edge, "Edge TTS (free)", None), (TtsProvider::ElevenLabs, "ElevenLabs", None)];
+            if let Some(p) = segmented(ui, &options, provider) {
+                actions.push(Action::SetConfig("narration.provider".into(), p.as_str().into()));
+            }
+            result(ui, s, "narration.provider");
+        });
+        message(ui, &s.narrator, "status");
+        edge(ui, s, actions);
+        elevenlabs(ui, s, actions);
+    });
+}
+
+fn edge(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    subheading(ui, "Edge TTS");
+    ui.label(RichText::new(EDGE_NOTE).size(12.0).color(t.muted));
+    if let Some(problem) = s.narrator.status.as_ref().and_then(|st| st.edge.problem.clone()) {
+        ui.label(RichText::new(format!("Last time: {problem}")).size(11.5).color(t.warn));
+    }
+    let language = s.text("narration.edge.language").unwrap_or_default().to_owned();
+    let voice = s.text("narration.edge.voice").unwrap_or_default().to_owned();
+    egui::Grid::new("settings-narrator-edge").num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
+        ui.label("Language");
+        ui.horizontal(|ui| {
+            let n = &mut s.narrator;
+            let items: Vec<Item> = n
+                .languages
+                .get(&TtsProvider::Edge)
+                .map(|list| list.iter().map(|l| Item { value: l.code.clone(), label: format!("{} · {}", l.name, l.code), hover: None }).collect())
+                .unwrap_or_default();
+            if let Some(code) = pick(ui, &mut n.filters, "edge-language", &language, &items) {
+                actions.push(Action::SetConfig("narration.edge.language".into(), code.clone()));
+                // A voice of the new language, unless the one chosen speaks it.
+                if !voice.to_ascii_lowercase().starts_with(&code.to_ascii_lowercase())
+                    && let Some(first) = n.voices_for(TtsProvider::Edge, Some(&code)).first()
+                {
+                    actions.push(Action::SetConfig("narration.edge.voice".into(), first.id.clone()));
+                }
+            }
+            result(ui, s, "narration.edge.language");
+        });
+        ui.end_row();
+
+        ui.label("Voice");
+        ui.horizontal(|ui| {
+            let n = &mut s.narrator;
+            let items: Vec<Item> = n
+                .voices_for(TtsProvider::Edge, Some(&language))
+                .into_iter()
+                .map(|v| Item {
+                    value: v.id.clone(),
+                    label: match &v.gender {
+                        Some(g) => format!("{} · {}", v.name, g.to_lowercase()),
+                        None => v.name.clone(),
+                    },
+                    hover: Some(format!("{}{}", v.id, v.description.as_deref().map(|d| format!(" — {d}")).unwrap_or_default())),
+                })
+                .collect();
+            if let Some(id) = pick(ui, &mut n.filters, "edge-voice", &voice, &items) {
+                actions.push(Action::SetConfig("narration.edge.voice".into(), id));
+            }
+            result(ui, s, "narration.edge.voice");
+        });
+        ui.end_row();
+
+        ui.label("Rate");
+        ui.horizontal(|ui| {
+            let saved = signed(s.text("narration.edge.rate"), "%").unwrap_or(0.0);
+            slider(ui, s, "narration.edge.rate", saved, -50.0..=100.0, 5.0, 0, " %", |v| format!("{:+}%", v.round() as i64), actions);
+        });
+        ui.end_row();
+
+        ui.label("Pitch");
+        ui.horizontal(|ui| {
+            let saved = signed(s.text("narration.edge.pitch"), "Hz").unwrap_or(0.0);
+            slider(ui, s, "narration.edge.pitch", saved, -20.0..=20.0, 1.0, 0, " Hz", |v| format!("{:+}Hz", v.round() as i64), actions);
+        });
+        ui.end_row();
+
+        ui.label("Sample text");
+        let sample = s.narrator.samples.entry(TtsProvider::Edge).or_default();
+        ui.add(egui::TextEdit::singleline(sample).hint_text("Hello, I will be the narrator of your video.").desired_width(420.0));
+        ui.end_row();
+
+        ui.label("");
+        let language = Some(language.clone()).filter(|l| !l.is_empty());
+        preview_row(ui, &s.narrator, TtsProvider::Edge, &voice, language, "Hear the voice with the sample text (or a short sentence).", actions);
+        ui.end_row();
+    });
+    message(ui, &s.narrator, "edge");
+}
+
+fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("ElevenLabs").size(13.0).strong());
+        ui.add_space(8.0);
+        if ui.link("Get a key").on_hover_text(ELEVENLABS_KEYS).clicked() {
+            actions.push(Action::OpenLink(ELEVENLABS_KEYS.into()));
+        }
+    });
+    ui.label(
+        RichText::new("Paid, with your ElevenLabs plan's characters. The key stays on this Mac (~/.craftcrew/tokens); agents never see it.")
+            .size(12.0)
+            .color(t.muted),
+    );
+    let status = s.narrator.status.clone();
+    let key = status.as_ref().filter(|st| st.elevenlabs.key_set).and_then(|st| st.elevenlabs.key_masked.clone());
+    match &key {
+        None => {
+            ui.horizontal(|ui| {
+                ui.label("API key");
+                ui.add_space(12.0);
+                let n = &mut s.narrator;
+                let field = ui.add(egui::TextEdit::singleline(&mut n.key_input).password(true).hint_text("sk_…").desired_width(320.0));
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let save = ui
+                    .add_enabled(!n.key_input.trim().is_empty(), egui::Button::new("Save key"))
+                    .on_hover_text("ElevenLabs is asked first: a key it refuses is not saved.");
+                if (save.clicked() || enter) && !n.key_input.trim().is_empty() {
+                    // The key leaves memory as soon as it is sent.
+                    let typed = std::mem::take(&mut n.key_input);
+                    actions.push(Action::Tts(TtsCall::SetKey(typed.trim().to_owned())));
+                }
+            });
+            message(ui, &s.narrator, "key");
+            return;
+        }
+        Some(masked) => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("Key {masked}")).monospace());
+                let n = &mut s.narrator;
+                if n.confirm_remove {
+                    ui.label(RichText::new("Remove the key from this Mac?").color(t.warn));
+                    if ui.button("Remove key").clicked() {
+                        n.confirm_remove = false;
+                        actions.push(Action::Tts(TtsCall::ClearKey));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        n.confirm_remove = false;
+                    }
+                } else if ui.button("Remove").clicked() {
+                    n.confirm_remove = true;
+                }
+            });
+            message(ui, &s.narrator, "key");
+        }
+    }
+    if let Some(st) = &status {
+        if let Some(credits) = &st.elevenlabs.credits {
+            ui.label(RichText::new(credits_text(credits, now_ms())).size(12.0));
+        }
+        if let Some(problem) = &st.elevenlabs.problem {
+            ui.label(RichText::new(problem).size(11.5).color(t.danger));
+        }
+    }
+    let language = s.text("narration.elevenlabs.language").unwrap_or_default().to_owned();
+    let voice = s.text("narration.elevenlabs.voice").unwrap_or_default().to_owned();
+    let model = s.text("narration.elevenlabs.model").unwrap_or_default().to_owned();
+    egui::Grid::new("settings-narrator-elevenlabs").num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
+        ui.label("Model");
+        ui.horizontal(|ui| {
+            let n = &mut s.narrator;
+            let items: Vec<Item> = n
+                .models
+                .iter()
+                .map(|m| Item { value: m.id.clone(), label: m.name.clone(), hover: Some(format!("{} · {} languages", m.id, m.languages.len())) })
+                .collect();
+            if let Some(id) = pick(ui, &mut n.filters, "elevenlabs-model", &model, &items) {
+                actions.push(Action::SetConfig("narration.elevenlabs.model".into(), id));
+            }
+            result(ui, s, "narration.elevenlabs.model");
+        });
+        ui.end_row();
+
+        ui.label("Language");
+        ui.horizontal(|ui| {
+            let n = &mut s.narrator;
+            let mut items = vec![Item { value: String::new(), label: "Detect automatically".into(), hover: None }];
+            items.extend(n.languages.get(&TtsProvider::ElevenLabs).into_iter().flatten().map(|l| Item {
+                value: l.code.clone(),
+                label: format!("{} · {}", l.name, l.code),
+                hover: None,
+            }));
+            if let Some(code) = pick(ui, &mut n.filters, "elevenlabs-language", &language, &items) {
+                actions.push(Action::SetConfig("narration.elevenlabs.language".into(), code));
+            }
+            result(ui, s, "narration.elevenlabs.language");
+        });
+        ui.end_row();
+
+        ui.label("Voice");
+        ui.horizontal(|ui| {
+            let n = &mut s.narrator;
+            let voices: Vec<(String, String, Item)> = n
+                .voices_for(TtsProvider::ElevenLabs, Some(&language))
+                .into_iter()
+                .map(|v| {
+                    let mut label = v.name.clone();
+                    if let Some(g) = &v.gender {
+                        label.push_str(&format!(" · {}", g.to_lowercase()));
+                    }
+                    if let Some(d) = &v.description {
+                        label.push_str(&format!(" — {d}"));
+                    }
+                    (v.id.clone(), v.name.clone(), Item { value: v.id.clone(), label, hover: Some(v.id.clone()) })
+                })
+                .collect();
+            let items: Vec<Item> =
+                voices.iter().map(|(_, _, i)| Item { value: i.value.clone(), label: i.label.clone(), hover: i.hover.clone() }).collect();
+            if let Some(id) = pick(ui, &mut n.filters, "elevenlabs-voice", &voice, &items) {
+                // The id for the requests, the name for people.
+                let name = voices.iter().find(|(v, _, _)| *v == id).map(|(_, name, _)| name.clone()).unwrap_or_default();
+                actions.push(Action::SetConfig("narration.elevenlabs.voice".into(), id));
+                actions.push(Action::SetConfig("narration.elevenlabs.voice_name".into(), name));
+            }
+            result(ui, s, "narration.elevenlabs.voice");
+        });
+        ui.end_row();
+
+        for (label, key, range, saved_default) in [
+            ("Speed", "narration.elevenlabs.speed", 0.7..=1.2, 1.0),
+            ("Stability", "narration.elevenlabs.stability", 0.0..=1.0, 0.5),
+            ("Similarity", "narration.elevenlabs.similarity", 0.0..=1.0, 0.75),
+        ] {
+            ui.label(label);
+            ui.horizontal(|ui| {
+                let saved = s.value(key).as_f64().unwrap_or(saved_default);
+                slider(ui, s, key, saved, range, 0.05, 2, "", |v| format!("{v:.2}"), actions);
+            });
+            ui.end_row();
+        }
+
+        ui.label("Sample text");
+        let sample = s.narrator.samples.entry(TtsProvider::ElevenLabs).or_default();
+        ui.add(egui::TextEdit::singleline(sample).hint_text("Empty: the voice's own sample, no characters spent").desired_width(420.0));
+        ui.end_row();
+
+        ui.label("");
+        let language = Some(language.clone()).filter(|l| !l.is_empty());
+        let hover = "Without a sample text: the voice's own sample, which spends no characters. With one: it is spoken, which spends characters.";
+        preview_row(ui, &s.narrator, TtsProvider::ElevenLabs, &voice, language, hover, actions);
+        ui.end_row();
+    });
+    message(ui, &s.narrator, "elevenlabs");
 }
 
 fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
@@ -422,6 +838,28 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narrator_numbers_read_well() {
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(12_345), "12 345");
+        assert_eq!(grouped(100_000), "100 000");
+        assert_eq!(grouped(1_234_567), "1 234 567");
+        let day = 86_400_000;
+        assert_eq!(
+            credits_text(&TtsCredits { used: 87_655, limit: 100_000, resets_at_ms: Some(6 * day + 5_000) }, 0),
+            "Characters: 12 345 of 100 000 left · resets in 6 d"
+        );
+        assert_eq!(
+            credits_text(&TtsCredits { used: 0, limit: 10_000, resets_at_ms: Some(125 * 60_000) }, 0),
+            "Characters: 10 000 of 10 000 left · resets in 2 h 05 min"
+        );
+        assert_eq!(credits_text(&TtsCredits { used: 20, limit: 10, resets_at_ms: None }, 0), "Characters: 0 of 10 left");
+        assert_eq!(signed(Some("+10%"), "%"), Some(10.0));
+        assert_eq!(signed(Some("-5Hz"), "Hz"), Some(-5.0));
+        assert_eq!(signed(Some("fast"), "%"), None);
+    }
 
     #[test]
     fn remaining_reads_well() {
