@@ -145,6 +145,8 @@ mod tests {
                 dmg: None,
                 cli_zip: None,
                 sums: None,
+                portable: None,
+                platform: None,
             }),
             state: UpdateState::UpdateAvailable,
             checked_at: None,

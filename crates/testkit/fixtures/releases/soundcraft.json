@@ -37,6 +37,18 @@
       "content_type": "application/zip",
       "size": 6733366,
       "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-cli-0.7.0-macos-universal.zip"
+    },
+    {
+      "name": "soundcraft-0.7.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-0.7.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "soundcraft-0.7.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/soundcraft/releases/download/v0.7.0/soundcraft-0.7.0-windows-x64-portable.zip"
     }
   ]
 }

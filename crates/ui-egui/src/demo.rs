@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 use craftcrew_proto::ipc::{
     AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ApprovalInfo, ChannelState, RecipeRunInfo, RecipeRunSummary, RecipeStepInfo,
-    RecipeStepPlan, Release, TaskInfo, TaskSummary, UpdateState,
+    RecipeStepPlan, Release, ReleaseAsset, TaskInfo, TaskSummary, UpdateState,
 };
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
 use egui::{Color32, ColorImage};
@@ -46,9 +46,15 @@ fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
             name: None,
             published_at: None,
             url: None,
-            dmg: None,
+            dmg: Some(ReleaseAsset {
+                name: format!("{app}-{latest}-macos-universal.dmg"),
+                url: format!("https://github.com/storytold/{app}/releases/download/v{latest}/{app}-{latest}-macos-universal.dmg"),
+                size: None,
+            }),
             cli_zip: None,
             sums: None,
+            portable: None,
+            platform: None,
         }),
         state: if installed.is_some() { UpdateState::UpToDate } else { UpdateState::Available },
         checked_at: None,

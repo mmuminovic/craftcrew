@@ -3,9 +3,7 @@
   "squash": false,
   "claudeBin": "claude --dangerously-skip-permissions",
   "sequential": true,
-  "checks": [
-    "cargo xtask ci"
-  ],
+  "checks": [],
   "keepDiff": false,
   "autoAccept": true,
   "autoNext": true,

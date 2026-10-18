@@ -54,6 +54,20 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | FigCraft | `FigCraft.app` → `Contents/MacOS/FigCraft` | `ai.storyteller.figcraft` | `figcraft-<v>-macos-universal.dmg` | `figcraft-cli-<v>-macos-universal.zip` | `figcraft/packaging/macos/Info.plist.in`; `figcraft/docs/releasing.md` |
 | SoundCraft | `SoundCraft.app` → `Contents/MacOS/SoundCraft` | `ai.storyteller.soundcraft` | `soundcraft-<v>-macos-universal.dmg` | `soundcraft-cli-<v>-macos-universal.zip` | `soundcraft/packaging/macos/Info.plist.in:13-16`; `soundcraft/README.md` › Downloads |
 
+**Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
+
+| platform (`Platform`: `std::env::consts::{OS, ARCH}`) | package | CLI |
+|---|---|---|
+| macOS (any processor) | `<app>-<v>-macos-universal.dmg` (`Release.dmg`) | `<app>-cli-<v>-macos-universal.zip` (`Release.cli_zip`) |
+| Linux `x86_64` / `aarch64` / `riscv64` | `<app>-<v>-linux-<arch>.tar.gz` (`Release.portable`): a tree of `bin/` and `share/` | in the package (`bin/<app>-cli`) |
+| Windows `x86_64` / `x86` / `aarch64` | `<app>-<v>-windows-<x64\|x86\|arm64>-portable.zip` (`Release.portable`) | in the package (`<app>-cli.exe`) |
+
+- The names come from `vectorcraft/docs/releasing.md:48-54` (the other apps use the same pattern, `docs/APPS.md` › Releases of each app); riscv64 is made only for Linux, and only as a tar.gz.
+- On Linux and Windows only the portable package is used: no `.deb`, `.rpm`, `.AppImage`, `.flatpak` or `.msi`, so nothing needs root or an installer. `dmg` and `cli_zip` stay empty there.
+- `Release.platform` records the platform the files were picked for; releases cached before it existed have none and are macOS ones.
+- When a release has no package for the platform, `craftcrew updates` and the Updates screen say so: "no package for linux-riscv64 in VectorCraft v0.9.0".
+- `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, `windows-aarch64`, `macos-aarch64`) makes the daemon read releases for another platform: the tests use it, and it shows what another system would get.
+
 **What holds for releases**
 - Every release has `SHA256SUMS.txt`.
 - A draft release `<App> v<v>` with tag `v<v>` (the tag is created when the draft is published) is confirmed for VectorCraft, PhotoCraft, LightCraft, EffectCraft and FilmCraft (`filmcraft/docs/releasing.md:5-6`, `:29`). For DesignCraft this can't be seen from the repo.
@@ -344,7 +358,7 @@ This is what `craftcrew updates [--refresh] [--json]` does (`crates/craft/src/re
   - All six apps are checked at the same time.
 - **From the response:**
   - it reads `tag_name` (the version is the tag without `v`), `name`, `published_at`, `html_url` and `assets[].name`/`browser_download_url`/`size`;
-  - files are recognized by exact name (§ Packages and releases): `<app>-<v>-macos-universal.dmg`, `<app>-cli-<v>-macos-universal.zip` and `SHA256SUMS.txt`;
+  - files are recognized by exact name, ignoring case, for the platform CraftCrew runs on (§ Packages and releases): on macOS `<app>-<v>-macos-universal.dmg` and `<app>-cli-<v>-macos-universal.zip`, on Linux and Windows the portable package; always `SHA256SUMS.txt`;
   - a CLI zip of another version doesn't count, because the app and the CLI always come from the same release.
 - **Comparison:** semver (`0.9.0 < 0.10.0`; a pre-release comes before the release; `+build` is ignored). The states are:
   - "latest";

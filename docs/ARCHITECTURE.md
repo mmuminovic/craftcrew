@@ -508,7 +508,7 @@ turns the music down under the voice.
   exchange folder for files transferred between apps), `narration/` (`craftcrew tts say`).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
   `<app>-cli`), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
-  `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).
+  `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It
@@ -574,6 +574,13 @@ pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
 pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft }
 pub enum TtsProvider { Edge, ElevenLabs }   // tts.rs, with TtsVoice, TtsLanguage, Narrator, WordTiming
+
+// ipc.rs: where CraftCrew runs, which picks the package of an official release
+pub enum Os { MacOs, Linux, Windows }                    // "macos" | "linux" | "windows"
+pub enum Arch { X86_64, Aarch64, X86, Riscv64 }          // as std::env::consts::ARCH
+pub struct Platform { pub os: Os, pub arch: Arch }       // Platform::current(): None elsewhere; Display "linux-x86_64"
+// Release { …, dmg, cli_zip (macOS), portable (Linux tar.gz / Windows portable zip), platform }
+// Release::package() and Release::missing_package(app): "no package for linux-riscv64 in VectorCraft v0.9.0"
 
 pub enum AgentEvent {
     SessionStarted { session_id: String },

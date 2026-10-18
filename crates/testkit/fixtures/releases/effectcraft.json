@@ -37,6 +37,18 @@
       "content_type": "text/plain; charset=utf-8",
       "size": 2410,
       "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "effectcraft-0.8.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/effectcraft-0.8.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "effectcraft-0.8.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/effectcraft/releases/download/v0.8.0/effectcraft-0.8.0-windows-x64-portable.zip"
     }
   ]
 }

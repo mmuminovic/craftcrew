@@ -1,16 +1,18 @@
 //! Official releases (`github.com/storytold/<app>/releases`): the latest one of an app, read
 //! with the system `curl` (no TLS crate), and its version against the installed one.
 //!
-//! The files CraftCrew uses on macOS are recognized by name (`docs/APPS.md` › Packages and
-//! releases): `<app>-<v>-macos-universal.dmg`, `<app>-cli-<v>-macos-universal.zip` and
-//! `SHA256SUMS.txt`, all from the same release.
+//! The files CraftCrew uses are recognized by name (`docs/APPS.md` › Packages and releases), all
+//! from the same release, with `SHA256SUMS.txt`:
+//! - macOS: `<app>-<v>-macos-universal.dmg` and `<app>-cli-<v>-macos-universal.zip`;
+//! - Linux: the portable `<app>-<v>-linux-<x86_64|aarch64|riscv64>.tar.gz` (`bin/` and `share/`);
+//! - Windows: the portable `<app>-<v>-windows-<x64|x86|arm64>-portable.zip`.
 
 use std::cmp::Ordering;
 use std::path::Path;
 use std::process::Command;
 
 use craftcrew_proto::CraftApp;
-use craftcrew_proto::ipc::{Release, ReleaseAsset, UpdateState};
+use craftcrew_proto::ipc::{Arch, Os, Platform, Release, ReleaseAsset, UpdateState};
 use serde_json::Value;
 
 /// How long one request may take, in seconds (`curl --max-time`).
@@ -67,8 +69,46 @@ pub(crate) fn curl_failure(code: Option<i32>, stderr: &str, url: &str) -> String
     }
 }
 
-/// A GitHub release (`/releases/latest`) as a [`Release`] of `app`.
+/// Names another platform whose packages CraftCrew takes (`linux-x86_64`, `windows-aarch64`,
+/// `macos-aarch64`): tests use it, and it shows what another system would get.
+pub const PLATFORM_ENV: &str = "CRAFTCREW_PLATFORM";
+
+/// The platform whose packages CraftCrew takes: [`PLATFORM_ENV`] when it names one, else this
+/// machine. A machine no package is made for is taken as macOS, which has one package for all.
+pub fn host_platform() -> Platform {
+    std::env::var(PLATFORM_ENV)
+        .ok()
+        .and_then(|v| v.split_once('-').and_then(|(os, arch)| Platform::from_consts(os, arch)))
+        .or_else(Platform::current)
+        .unwrap_or(Platform { os: Os::MacOs, arch: Arch::Aarch64 })
+}
+
+/// A GitHub release (`/releases/latest`) as a [`Release`] of `app`, with the files for
+/// [`host_platform`].
 pub fn parse(app: CraftApp, json: &Value) -> Result<Release, ReleaseError> {
+    parse_for(app, json, host_platform())
+}
+
+/// The name of the portable package of `app` `version` for `platform`; `None` on macOS, which
+/// installs from the DMG.
+pub fn portable_name(app: CraftApp, version: &str, platform: Platform) -> Option<String> {
+    match platform.os {
+        Os::MacOs => None,
+        Os::Linux => Some(format!("{app}-{version}-linux-{}.tar.gz", platform.arch.as_str())),
+        Os::Windows => {
+            let arch = match platform.arch {
+                Arch::X86_64 => "x64",
+                Arch::Aarch64 => "arm64",
+                Arch::X86 => "x86",
+                Arch::Riscv64 => "riscv64",
+            };
+            Some(format!("{app}-{version}-windows-{arch}-portable.zip"))
+        }
+    }
+}
+
+/// A GitHub release as a [`Release`] of `app`, with the files `platform` installs from.
+pub fn parse_for(app: CraftApp, json: &Value, platform: Platform) -> Result<Release, ReleaseError> {
     let text = |key: &str| json.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
     let tag = text("tag_name").ok_or(ReleaseError::NoTag)?;
     let version = tag.strip_prefix(['v', 'V']).unwrap_or(&tag).to_owned();
@@ -88,10 +128,13 @@ pub fn parse(app: CraftApp, json: &Value) -> Result<Release, ReleaseError> {
         })
         .unwrap_or_default();
     let named = |name: String| assets.iter().find(|a| a.name.eq_ignore_ascii_case(&name)).cloned();
+    let mac = platform.os == Os::MacOs;
     Ok(Release {
-        dmg: named(format!("{app}-{version}-macos-universal.dmg")),
-        cli_zip: named(format!("{app}-cli-{version}-macos-universal.zip")),
+        dmg: if mac { named(format!("{app}-{version}-macos-universal.dmg")) } else { None },
+        cli_zip: if mac { named(format!("{app}-cli-{version}-macos-universal.zip")) } else { None },
         sums: named("SHA256SUMS.txt".to_owned()),
+        portable: portable_name(app, &version, platform).and_then(named),
+        platform: Some(platform),
         name: text("name"),
         published_at: text("published_at"),
         url: text("html_url"),
@@ -220,6 +263,8 @@ mod tests {
             dmg: None,
             cli_zip: None,
             sums: None,
+            portable: None,
+            platform: None,
         }
     }
 
@@ -250,13 +295,73 @@ mod tests {
                 {"name": "no url"},
             ],
         });
-        let r = parse(CraftApp::LightCraft, &json).unwrap();
+        let r = parse_for(CraftApp::LightCraft, &json, MAC).unwrap();
         assert_eq!((r.tag.as_str(), r.version.as_str()), ("v0.6.0", "0.6.0"));
         assert_eq!(r.published_at.as_deref(), Some("2026-10-11T00:54:31Z"));
         assert_eq!(r.dmg, Some(ReleaseAsset { name: "lightcraft-0.6.0-macos-universal.dmg".into(), url: "https://x/dmg".into(), size: Some(90) }));
         assert_eq!(r.cli_zip, None, "a CLI from another version is not this release's");
         assert_eq!(r.sums.map(|s| s.url), Some("https://x/sums".into()));
+        assert_eq!((r.portable, r.platform), (None, Some(MAC)));
         assert_eq!(parse(CraftApp::LightCraft, &json!({"message": "Not Found"})), Err(ReleaseError::NoTag));
+    }
+
+    const MAC: Platform = Platform { os: Os::MacOs, arch: Arch::Aarch64 };
+
+    #[test]
+    fn the_package_for_each_platform() {
+        let p = |os, arch| Platform { os, arch };
+        for app in CraftApp::ALL {
+            let json = craftcrew_testkit::release_fixture(*app);
+            let mac = parse_for(*app, &json, MAC).unwrap();
+            let v = mac.version.clone();
+            assert_eq!(mac.package().map(|a| a.name.clone()), Some(format!("{app}-{v}-macos-universal.dmg")), "{app}");
+            assert_eq!(mac.cli_zip.map(|a| a.name), Some(format!("{app}-cli-{v}-macos-universal.zip")), "{app}");
+            assert_eq!(mac.portable, None, "{app}");
+            for (platform, name) in [
+                (p(Os::Linux, Arch::X86_64), format!("{app}-{v}-linux-x86_64.tar.gz")),
+                (p(Os::Linux, Arch::Aarch64), format!("{app}-{v}-linux-aarch64.tar.gz")),
+                (p(Os::Windows, Arch::X86_64), format!("{app}-{v}-windows-x64-portable.zip")),
+            ] {
+                let r = parse_for(*app, &json, platform).unwrap();
+                let portable = r.portable.as_ref().unwrap_or_else(|| panic!("{app} {platform}"));
+                assert_eq!(portable.name, name);
+                assert_eq!(portable.url, format!("https://github.com/storytold/{app}/releases/download/v{v}/{name}"));
+                assert_eq!(r.package(), Some(portable), "{app} {platform}");
+                assert_eq!((r.dmg.as_ref(), r.cli_zip.as_ref()), (None, None), "{app} {platform}: macOS files are not for it");
+                assert!(r.sums.is_some(), "{app}");
+                assert_eq!(r.missing_package(*app), None);
+            }
+            // Not in the trimmed fixtures (and riscv64 is never made for Windows).
+            for platform in [p(Os::Linux, Arch::Riscv64), p(Os::Windows, Arch::Aarch64), p(Os::Windows, Arch::Riscv64)] {
+                let r = parse_for(*app, &json, platform).unwrap();
+                assert_eq!(r.package(), None);
+                assert_eq!(r.missing_package(*app), Some(format!("no package for {platform} in {} v{v}", app.display_name())));
+            }
+        }
+    }
+
+    #[test]
+    fn portable_names() {
+        let p = |os, arch| Platform { os, arch };
+        assert_eq!(portable_name(CraftApp::PhotoCraft, "0.7.0", MAC), None);
+        assert_eq!(
+            portable_name(CraftApp::PhotoCraft, "0.7.0", p(Os::Linux, Arch::Riscv64)).as_deref(),
+            Some("photocraft-0.7.0-linux-riscv64.tar.gz")
+        );
+        assert_eq!(
+            portable_name(CraftApp::PhotoCraft, "0.7.0", p(Os::Windows, Arch::X86)).as_deref(),
+            Some("photocraft-0.7.0-windows-x86-portable.zip")
+        );
+        assert_eq!(
+            portable_name(CraftApp::PhotoCraft, "0.7.0", p(Os::Windows, Arch::Aarch64)).as_deref(),
+            Some("photocraft-0.7.0-windows-arm64-portable.zip")
+        );
+        // The case of the names does not matter, as GitHub's does not.
+        let json = json!({"tag_name": "v1.0.0", "assets": [
+            {"name": "VectorCraft-1.0.0-Windows-X64-Portable.zip", "browser_download_url": "https://x/zip"},
+        ]});
+        let r = parse_for(CraftApp::VectorCraft, &json, p(Os::Windows, Arch::X86_64)).unwrap();
+        assert_eq!(r.portable.map(|a| a.url).as_deref(), Some("https://x/zip"));
     }
 
     #[test]

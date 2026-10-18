@@ -572,8 +572,94 @@ pub struct SelfUpdate {
     pub app: Option<String>,
 }
 
+/// An operating system CraftCrew knows the official packages of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Os {
+    #[serde(rename = "macos")]
+    MacOs,
+    #[serde(rename = "linux")]
+    Linux,
+    #[serde(rename = "windows")]
+    Windows,
+}
+
+impl Os {
+    /// As `std::env::consts::OS` names it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MacOs => "macos",
+            Self::Linux => "linux",
+            Self::Windows => "windows",
+        }
+    }
+}
+
+/// A processor architecture, named as `std::env::consts::ARCH` and the Linux packages name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Arch {
+    #[serde(rename = "x86_64")]
+    X86_64,
+    #[serde(rename = "aarch64")]
+    Aarch64,
+    #[serde(rename = "x86")]
+    X86,
+    #[serde(rename = "riscv64")]
+    Riscv64,
+}
+
+impl Arch {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x86_64",
+            Self::Aarch64 => "aarch64",
+            Self::X86 => "x86",
+            Self::Riscv64 => "riscv64",
+        }
+    }
+}
+
+/// Where CraftCrew runs, which decides the package it takes from a release (`docs/APPS.md` ›
+/// Packages and releases).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Platform {
+    pub os: Os,
+    pub arch: Arch,
+}
+
+impl Platform {
+    /// This machine; `None` on a system or processor no official package is made for.
+    pub fn current() -> Option<Self> {
+        Self::from_consts(std::env::consts::OS, std::env::consts::ARCH)
+    }
+
+    /// From the names `std::env::consts::{OS, ARCH}` use.
+    pub fn from_consts(os: &str, arch: &str) -> Option<Self> {
+        let os = match os {
+            "macos" => Os::MacOs,
+            "linux" => Os::Linux,
+            "windows" => Os::Windows,
+            _ => return None,
+        };
+        let arch = match arch {
+            "x86_64" => Arch::X86_64,
+            "aarch64" => Arch::Aarch64,
+            "x86" => Arch::X86,
+            "riscv64" => Arch::Riscv64,
+            _ => return None,
+        };
+        Some(Self { os, arch })
+    }
+}
+
+/// `linux-x86_64`, as people and the Linux packages name it.
+impl std::fmt::Display for Platform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.os.as_str(), self.arch.as_str())
+    }
+}
+
 /// The latest official release of an app (`github.com/storytold/<app>/releases`), with the
-/// files CraftCrew uses on macOS.
+/// files CraftCrew uses: on macOS the DMG and the CLI zip, elsewhere the portable package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Release {
     /// `v0.9.0`.
@@ -592,6 +678,36 @@ pub struct Release {
     pub cli_zip: Option<ReleaseAsset>,
     /// `SHA256SUMS.txt`.
     pub sums: Option<ReleaseAsset>,
+    /// Linux `<app>-<version>-linux-<arch>.tar.gz`, Windows
+    /// `<app>-<version>-windows-<x64|x86|arm64>-portable.zip`: the app and its CLI, unpacked
+    /// without an installer. `None` on macOS.
+    #[serde(default)]
+    pub portable: Option<ReleaseAsset>,
+    /// The platform the files were picked for; `None` in releases read before it was recorded,
+    /// which were all for macOS.
+    #[serde(default)]
+    pub platform: Option<Platform>,
+}
+
+impl Release {
+    /// The package that installs the app on [`Self::platform`]: the DMG on macOS, else the
+    /// portable package.
+    pub fn package(&self) -> Option<&ReleaseAsset> {
+        match self.platform.map(|p| p.os) {
+            None | Some(Os::MacOs) => self.dmg.as_ref(),
+            Some(Os::Linux | Os::Windows) => self.portable.as_ref(),
+        }
+    }
+
+    /// Why `app` cannot be installed from this release here, for people; `None` when it has the
+    /// package.
+    pub fn missing_package(&self, app: CraftApp) -> Option<String> {
+        if self.package().is_some() {
+            return None;
+        }
+        let platform = self.platform.map_or_else(|| "macos".to_owned(), |p| p.to_string());
+        Some(format!("no package for {platform} in {} v{}", app.display_name(), self.version))
+    }
 }
 
 /// The installed version against the latest official release.
@@ -1392,5 +1508,58 @@ mod tests {
             "cache_read_tokens": 285_000, "cache_write_tokens": 14_000, "context_tokens": 120_500}))
         .unwrap();
         assert_eq!((new.cache_read_tokens, new.cache_write_tokens, new.context_tokens), (Some(285_000), Some(14_000), Some(120_500)));
+    }
+
+    #[test]
+    fn platforms() {
+        let here = Platform::current();
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!(here, Some(Platform { os: Os::MacOs, arch: Arch::Aarch64 }));
+        }
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            assert_eq!(here, Some(Platform { os: Os::Linux, arch: Arch::X86_64 }));
+        }
+        assert_eq!(Platform::from_consts("windows", "aarch64"), Some(Platform { os: Os::Windows, arch: Arch::Aarch64 }));
+        assert_eq!(Platform::from_consts("freebsd", "x86_64"), None);
+        assert_eq!(Platform::from_consts("linux", "powerpc64"), None);
+        assert_eq!(Platform { os: Os::Linux, arch: Arch::Riscv64 }.to_string(), "linux-riscv64");
+        let json = serde_json::to_value(Platform { os: Os::MacOs, arch: Arch::X86_64 }).unwrap();
+        assert_eq!(json, json!({"os": "macos", "arch": "x86_64"}));
+    }
+
+    #[test]
+    fn releases_old_and_new() {
+        let asset = |name: &str| ReleaseAsset { name: name.into(), url: format!("https://x/{name}"), size: Some(1) };
+        let linux = Platform { os: Os::Linux, arch: Arch::Aarch64 };
+        let release = Release {
+            tag: "v0.9.0".into(),
+            version: "0.9.0".into(),
+            name: Some("VectorCraft v0.9.0".into()),
+            published_at: None,
+            url: None,
+            dmg: None,
+            cli_zip: None,
+            sums: Some(asset("SHA256SUMS.txt")),
+            portable: Some(asset("vectorcraft-0.9.0-linux-aarch64.tar.gz")),
+            platform: Some(linux),
+        };
+        let back: Release = serde_json::from_value(serde_json::to_value(&release).unwrap()).unwrap();
+        assert_eq!(back, release);
+        assert_eq!(release.package().map(|a| a.name.as_str()), Some("vectorcraft-0.9.0-linux-aarch64.tar.gz"));
+        assert_eq!(release.missing_package(CraftApp::VectorCraft), None);
+        let none_here = Release { portable: None, platform: Some(Platform { os: Os::Linux, arch: Arch::Riscv64 }), ..release };
+        assert_eq!(none_here.missing_package(CraftApp::VectorCraft).as_deref(), Some("no package for linux-riscv64 in VectorCraft v0.9.0"));
+
+        // Cached before `portable` and `platform` existed: a macOS release.
+        let old: Release = serde_json::from_value(json!({
+            "tag": "v0.6.0", "version": "0.6.0", "name": null, "published_at": null, "url": null,
+            "dmg": {"name": "lightcraft-0.6.0-macos-universal.dmg", "url": "https://x/dmg", "size": 9},
+            "cli_zip": null, "sums": null
+        }))
+        .unwrap();
+        assert_eq!((old.portable.as_ref(), old.platform), (None, None));
+        assert_eq!(old.package().map(|a| a.name.as_str()), Some("lightcraft-0.6.0-macos-universal.dmg"));
+        let no_dmg = Release { dmg: None, ..old };
+        assert_eq!(no_dmg.missing_package(CraftApp::LightCraft).as_deref(), Some("no package for macos in LightCraft v0.6.0"));
     }
 }

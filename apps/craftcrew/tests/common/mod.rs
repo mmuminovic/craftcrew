@@ -88,6 +88,8 @@ impl Sandbox {
             ("CRAFTCREW_CURL".into(), path(&self.curl)),
             ("CRAFTCREW_AFCONVERT".into(), path(&self.afconvert)),
             ("CRAFTCREW_AFPLAY".into(), path(&self.afplay)),
+            // Releases are read for a Mac, also when the tests run on Linux; a test may say otherwise.
+            ("CRAFTCREW_PLATFORM".into(), "macos-aarch64".into()),
             ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),
             ("FAKE_AUTH_FILE".into(), path(&self.tmp.path().join("fake-auth"))),
             ("FAKE_AGENT_LOG".into(), path(&self.tmp.path().join("agents.jsonl"))),

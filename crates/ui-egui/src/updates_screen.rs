@@ -120,7 +120,12 @@ fn row(ui: &mut egui::Ui, state: &UiState, app: CraftApp, actions: &mut Vec<Acti
         }
     });
     ui.label(update.installed.as_deref().map_or_else(|| dim("—"), RichText::new));
-    ui.label(update.latest.as_ref().map_or_else(|| dim("unknown"), |r| RichText::new(&r.version)));
+    ui.horizontal(|ui| {
+        ui.label(update.latest.as_ref().map_or_else(|| dim("unknown"), |r| RichText::new(&r.version)));
+        if let Some(missing) = update.latest.as_ref().and_then(|r| r.missing_package(app)) {
+            ui.label(RichText::new("⚠").color(t.warn)).on_hover_text(missing);
+        }
+    });
     // The CLI.
     ui.horizontal(|ui| match (&status.cli_version, status.installed) {
         (Some(v), _) => {

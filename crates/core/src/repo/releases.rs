@@ -76,6 +76,8 @@ mod tests {
             dmg: None,
             cli_zip: None,
             sums: None,
+            portable: None,
+            platform: None,
         }
     }
 

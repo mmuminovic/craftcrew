@@ -43,12 +43,27 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
 }
 
 fn release(version: &str) -> Value {
-    json!({"tag": format!("v{version}"), "version": version, "name": null, "published_at": null, "url": null, "dmg": null, "cli_zip": null, "sums": null})
+    let dmg = format!("vectorcraft-{version}-macos-universal.dmg");
+    json!({"tag": format!("v{version}"), "version": version, "name": null, "published_at": null, "url": null,
+        "dmg": {"name": dmg, "url": "https://x/dmg", "size": 1}, "cli_zip": null, "sums": null})
+}
+
+/// A release read for Linux on RISC-V, which has no package for it.
+fn release_without_package(version: &str) -> Value {
+    json!({"tag": format!("v{version}"), "version": version, "name": null, "published_at": null, "url": null, "dmg": null,
+        "cli_zip": null, "sums": null, "portable": null, "platform": {"os": "linux", "arch": "riscv64"}})
 }
 
 fn update(app: &str, installed: Option<&str>, latest: Option<&str>, state: &str, previous: Option<&str>) -> Value {
     json!({"app": app, "installed": installed, "latest": latest.map(release), "state": state, "checked_at": 1, "error": null,
         "cached": true, "previous": previous})
+}
+
+/// EffectCraft 0.8.0 is out, but has no package for this platform.
+fn effectcraft_without_package() -> Value {
+    let mut u = update("effectcraft", None, None, "available", None);
+    u["latest"] = release_without_package("0.8.0");
+    u
 }
 
 fn status(app: &str, version: Option<&str>, running: bool, cli: Option<&str>) -> Value {
@@ -86,7 +101,7 @@ impl Handler for FakeDaemon {
                 update("photocraft", Some("0.7.0"), Some("0.7.0"), "up_to_date", None),
                 update("lightcraft", None, Some("0.6.0"), "available", None),
                 update("designcraft", None, None, "unknown", None),
-                update("effectcraft", None, None, "unknown", None),
+                effectcraft_without_package(),
                 update("filmcraft", None, None, "unknown", None),
             ])),
             "updates.prepare" => {
@@ -154,8 +169,8 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     // Opening the screen asks `updates.list`.
     until(&mut h, "updates", |a| a.state.updates.len() == 6);
     assert_eq!(daemon.last("updates.list").unwrap(), json!({"refresh": false}));
-    // The menu's count: one update, one install.
-    assert_eq!(available(&h.state().state), 2);
+    // The menu's count: one update, two installs.
+    assert_eq!(available(&h.state().state), 3);
 
     // The table.
     for head in ["App", "Installed", "Latest official", "MCP CLI"] {
@@ -165,6 +180,8 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     h.get_by_label("Latest");
     h.get_by_role_and_label(Role::Button, "Install 0.6.0");
     h.get_by_role_and_label(Role::Button, "Roll back (0.8.0)");
+    // A release with no package for this platform is marked (the reason is in the hover text).
+    h.get_by_label("⚠");
 
     // Update: downloaded and checked first, the plan shown, nothing done before the answer.
     h.get_by_role_and_label(Role::Button, "Update to 0.10.0").click();

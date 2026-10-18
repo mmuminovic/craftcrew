@@ -1717,7 +1717,10 @@ fn cmd_updates(refresh: bool, json: bool) -> Result<(), String> {
 /// A table of the apps' versions, then what went wrong and how old the answer is.
 fn describe_updates(list: &[AppUpdate]) -> String {
     let yes_no = |present: bool| if present { "yes" } else { "no" };
-    let mut rows = vec![["app", "installed", "latest", "released", "DMG", "CLI zip", "SHA256SUMS", "state"].map(str::to_owned)];
+    // On macOS the DMG and the CLI zip; elsewhere the portable package, which holds the CLI too.
+    let mac = list.iter().filter_map(|u| u.latest.as_ref()?.platform).all(|p| p.os == craftcrew_proto::ipc::Os::MacOs);
+    let (package, cli) = if mac { ("DMG", "CLI zip") } else { ("package", "CLI") };
+    let mut rows = vec![["app", "installed", "latest", "released", package, cli, "SHA256SUMS", "state"].map(str::to_owned)];
     for u in list {
         let latest = u.latest.as_ref();
         let has = |f: fn(&craftcrew_proto::ipc::Release) -> bool| latest.map_or("?", |r| yes_no(f(r))).to_owned();
@@ -1726,8 +1729,12 @@ fn describe_updates(list: &[AppUpdate]) -> String {
             u.installed.clone().unwrap_or_else(|| "—".into()),
             latest.map_or_else(|| "?".into(), |r| r.version.clone()),
             latest.and_then(|r| r.published_at.as_deref()).and_then(|d| d.get(..10)).unwrap_or("?").to_owned(),
-            has(|r| r.dmg.is_some()),
-            has(|r| r.cli_zip.is_some()),
+            has(|r| r.package().is_some()),
+            if mac {
+                has(|r| r.cli_zip.is_some())
+            } else {
+                latest.map_or("?", |r| if r.package().is_some() { "in package" } else { "no" }).to_owned()
+            },
             has(|r| r.sums.is_some()),
             u.state.label().to_owned(),
         ]);
@@ -1741,6 +1748,9 @@ fn describe_updates(list: &[AppUpdate]) -> String {
     }
     text.push('\n');
     for u in list {
+        if let Some(missing) = u.latest.as_ref().and_then(|r| r.missing_package(u.app)) {
+            text.push_str(&format!("{}: {missing}\n", u.app.display_name()));
+        }
         if let Some(e) = &u.error {
             let known = match (&u.latest, u.checked_at) {
                 (Some(_), Some(at)) => format!("; showing the last known release (checked {})", craftcrew_core::time::utc_minute(at)),

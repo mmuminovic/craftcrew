@@ -68,6 +68,35 @@ Just checked.
 }
 
 #[test]
+fn the_portable_package_elsewhere() {
+    let (s, _) = sandbox_like_this_mac();
+    s.ok(&["daemon", "--stop"]);
+    // The daemon started by this command reads the releases for Linux on RISC-V, whose packages
+    // the fixtures do not have.
+    let out = s.command(&["updates"]).env("CRAFTCREW_PLATFORM", "linux-riscv64").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "app          installed  latest  released    package  CLI  SHA256SUMS  state", "{text}");
+    assert_eq!(lines[1], "VectorCraft  0.9.0      0.9.0   2026-10-11  no       no   yes         latest", "{text}");
+    assert!(lines.contains(&"VectorCraft: no package for linux-riscv64 in VectorCraft v0.9.0"), "{text}");
+    assert!(lines.contains(&"SoundCraft: no package for linux-riscv64 in SoundCraft v0.7.0"), "{text}");
+    let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
+    assert_eq!(json[0]["latest"]["platform"], serde_json::json!({"os": "linux", "arch": "riscv64"}));
+    assert_eq!(json[0]["latest"]["dmg"], Value::Null, "macOS files are not for Linux");
+
+    // On x86_64 the tar.gz, which holds the CLI too.
+    s.ok(&["daemon", "--stop"]);
+    let out = s.command(&["updates", "--refresh", "--json"]).env("CRAFTCREW_PLATFORM", "linux-x86_64").output().unwrap();
+    let json: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json[1]["latest"]["portable"]["name"], "photocraft-0.7.0-linux-x86_64.tar.gz");
+    let text = s.ok(&["updates"]);
+    assert!(text.starts_with("app          installed  latest  released    package  CLI         SHA256SUMS  state\n"), "{text}");
+    assert!(text.contains("PhotoCraft   0.7.0      0.7.0   2026-10-11  yes      in package  yes         latest\n"), "{text}");
+    assert!(!text.contains("no package"), "{text}");
+}
+
+#[test]
 fn a_stale_cache_is_checked_again() {
     let (s, _) = sandbox_like_this_mac();
     s.ok(&["updates"]);

@@ -37,6 +37,18 @@
       "content_type": "application/zip",
       "size": 69756789,
       "browser_download_url": "https://github.com/storytold/vectorcraft/releases/download/v0.9.0/vectorcraft-cli-0.9.0-macos-universal.zip"
+    },
+    {
+      "name": "vectorcraft-0.9.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/vectorcraft/releases/download/v0.9.0/vectorcraft-0.9.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "vectorcraft-0.9.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/vectorcraft/releases/download/v0.9.0/vectorcraft-0.9.0-windows-x64-portable.zip"
     }
   ]
 }

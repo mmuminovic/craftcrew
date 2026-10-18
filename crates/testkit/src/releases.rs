@@ -1,6 +1,7 @@
 //! Release fixtures: real `/releases/latest` answers from `api.github.com` (2026-10-11), trimmed
 //! to the fields CraftCrew reads (`fixtures/releases/<app>.json`), served as `file://` URLs so
-//! tests never reach the network; and whole fake releases to install ([`make_fake_release`]).
+//! tests never reach the network. The `linux-aarch64.tar.gz` and `windows-x64-portable.zip`
+//! entries were added by hand, with the real names and URLs but a size of 1; and whole fake releases to install ([`make_fake_release`]).
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::PermissionsExt;

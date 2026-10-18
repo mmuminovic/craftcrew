@@ -37,6 +37,18 @@
       "content_type": "text/plain; charset=utf-8",
       "size": 2364,
       "browser_download_url": "https://github.com/storytold/filmcraft/releases/download/v0.6.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "filmcraft-0.6.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/filmcraft/releases/download/v0.6.0/filmcraft-0.6.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "filmcraft-0.6.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 1,
+      "browser_download_url": "https://github.com/storytold/filmcraft/releases/download/v0.6.0/filmcraft-0.6.0-windows-x64-portable.zip"
     }
   ]
 }
