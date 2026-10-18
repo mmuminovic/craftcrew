@@ -1,0 +1,21 @@
+[package]
+name = "craftcrew-tts"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "CraftCrew's narrator: text to speech through ElevenLabs and Edge TTS, WAV and SRT files"
+
+[lints]
+workspace = true
+
+[dependencies]
+craftcrew-proto = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

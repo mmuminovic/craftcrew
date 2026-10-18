@@ -2,7 +2,7 @@
 //! cache knows of, in one answer for `craftcrew doctor` and the desktop app.
 
 use craftcrew_agents::auth;
-use craftcrew_agents::env::{is_removed, process_env};
+use craftcrew_agents::env::{is_billing, process_env};
 use craftcrew_proto::AgentKind;
 use craftcrew_proto::ipc::{AgentLogin, AgentStatus, DoctorReport};
 
@@ -29,9 +29,9 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
     })
 }
 
-/// The names among `names` that an agent must never get, sorted, each once.
+/// The names among `names` that would bill an API instead of the subscription, sorted, each once.
 fn api_vars<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut found: Vec<String> = names.filter(|n| is_removed(n)).map(str::to_owned).collect();
+    let mut found: Vec<String> = names.filter(|n| is_billing(n)).map(str::to_owned).collect();
     found.sort_unstable();
     found.dedup();
     found
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn only_billing_variables_are_reported() {
-        let names = ["PATH", "OPENAI_API_KEY", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_VERTEX", "OPENAI_API_KEY"];
+        let names = ["PATH", "OPENAI_API_KEY", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_VERTEX", "OPENAI_API_KEY", "ELEVENLABS_API_KEY"];
         assert_eq!(api_vars(names.into_iter()), ["CLAUDE_CODE_USE_VERTEX", "OPENAI_API_KEY"]);
     }
 }

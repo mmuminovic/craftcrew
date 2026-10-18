@@ -1,8 +1,8 @@
 //! The environment an agent process gets: the user's, minus everything that would bill an API
-//! instead of the subscription.
+//! instead of the subscription, and the narrator's key.
 //!
-//! Removed (docs/ARCHITECTURE.md › Hard rules, rule 2):
-//! - every name in [`REMOVED_VARS`];
+//! Removed (docs/ARCHITECTURE.md › Hard rules, rule 2, and › Narration):
+//! - every name in [`REMOVED_VARS`] and [`NARRATION_VARS`];
 //! - every name matching `^(ANTHROPIC|OPENAI|CODEX)_.*(KEY|TOKEN|BASE_URL)$`;
 //! - every name starting with `CLAUDE_CODE_USE_` (Bedrock, Vertex, Foundry, …).
 //!
@@ -23,12 +23,21 @@ pub const REMOVED_VARS: &[&str] = &[
     "CODEX_API_KEY",
 ];
 
+/// The ElevenLabs key under the names its tools read: the narrator calls ElevenLabs itself, so an
+/// agent never needs it (docs/ARCHITECTURE.md › Narration).
+pub const NARRATION_VARS: &[&str] = &["ELEVENLABS_API_KEY", "XI_API_KEY"];
+
 const PROVIDER_PREFIXES: &[&str] = &["ANTHROPIC_", "OPENAI_", "CODEX_"];
 const BILLING_SUFFIXES: &[&str] = &["KEY", "TOKEN", "BASE_URL"];
 const CLAUDE_PROVIDER_SWITCH: &str = "CLAUDE_CODE_USE_";
 
 /// Whether an agent must never see the variable `name`.
 pub fn is_removed(name: &str) -> bool {
+    is_billing(name) || NARRATION_VARS.contains(&name)
+}
+
+/// Whether `name` would bill an API instead of the subscription (what `doctor` warns about).
+pub fn is_billing(name: &str) -> bool {
     if REMOVED_VARS.contains(&name) || name.starts_with(CLAUDE_PROVIDER_SWITCH) {
         return true;
     }
@@ -90,6 +99,19 @@ mod tests {
         let mut expected: Vec<String> = REMOVED_VARS.iter().map(|s| (*s).to_owned()).collect();
         expected.sort_unstable();
         assert_eq!(removed, expected);
+    }
+
+    #[test]
+    fn the_elevenlabs_key_never_reaches_an_agent() {
+        let base = vars(&[("PATH", "/bin"), ("ELEVENLABS_API_KEY", "sk_a"), ("XI_API_KEY", "sk_b"), ("ELEVENLABS_VOICE", "Rachel")]);
+        let extra = vars(&[("XI_API_KEY", "sk_c")]);
+        let (env, removed) = build_agent_env(base, &extra);
+        assert_eq!(env, vars(&[("ELEVENLABS_VOICE", "Rachel"), ("PATH", "/bin")]));
+        assert_eq!(removed, ["ELEVENLABS_API_KEY", "XI_API_KEY"]);
+        for name in NARRATION_VARS {
+            assert!(is_removed(name), "{name}");
+            assert!(!is_billing(name), "{name} bills ElevenLabs, not an agent");
+        }
     }
 
     #[test]

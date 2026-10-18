@@ -1,0 +1,69 @@
+//! `craftcrew-tts` (L1): CraftCrew's narrator.
+//!
+//! An agent writes the text, CraftCrew speaks it through ElevenLabs (paid, the user's API key)
+//! or Microsoft Edge TTS (free, the unofficial "Read aloud" endpoint) and writes a WAV, with an
+//! SRT of the words' timings, into the task's or session's folder. This crate holds what both
+//! providers share: the result of a synthesis, its errors, WAV and SRT files, and the ElevenLabs
+//! key in `~/.craftcrew/tokens/elevenlabs`, which never reaches an agent.
+
+pub mod audio;
+pub mod key;
+pub mod srt;
+
+pub use craftcrew_proto::{Narrator, TtsLanguage, TtsProvider, TtsVoice, WordTiming};
+
+/// The spoken text, as a provider returned it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Synthesis {
+    pub audio: Vec<u8>,
+    pub format: AudioFormat,
+    /// When each word is heard; empty when the provider did not say.
+    pub words: Vec<WordTiming>,
+}
+
+/// What `Synthesis::audio` holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioFormat {
+    /// MP3 (Edge TTS); made into a WAV with `afconvert` ([`audio::to_wav`]).
+    Mp3,
+    /// Raw signed 16-bit little-endian mono samples (ElevenLabs `pcm_24000`); made into a WAV
+    /// without outside tools ([`audio::wav_from_pcm16`]).
+    Pcm16 { sample_rate: u32 },
+}
+
+/// Why a narration failed, for people.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TtsError {
+    #[error("there is no ElevenLabs API key: add it in Settings › Narrator")]
+    NoKey,
+    #[error("the ElevenLabs API key is empty: paste the whole key")]
+    EmptyKey,
+    #[error("ElevenLabs refused the key: check it in Settings › Narrator")]
+    BadKey,
+    #[error("the ElevenLabs quota is used up: {0}")]
+    Quota(String),
+    #[error("the speech service is busy (too many requests): try again in a moment")]
+    RateLimited,
+    #[error("cannot reach the speech service: {0}")]
+    Network(String),
+    #[error("the speech service refused the request: {0}")]
+    Refused(String),
+    #[error("the speech service answered something unexpected: {0}")]
+    Protocol(String),
+    #[error("the text is too long: at most {max} characters in one narration")]
+    TooLong { max: usize },
+    #[error("{0}")]
+    Io(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_read_for_people() {
+        assert_eq!(TtsError::BadKey.to_string(), "ElevenLabs refused the key: check it in Settings › Narrator");
+        assert_eq!(TtsError::TooLong { max: 5000 }.to_string(), "the text is too long: at most 5000 characters in one narration");
+        assert_eq!(TtsError::Network("timed out".into()).to_string(), "cannot reach the speech service: timed out");
+    }
+}

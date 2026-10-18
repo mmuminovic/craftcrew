@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, SessionMode};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, SessionMode, TtsProvider};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
@@ -43,6 +43,7 @@ pub struct Config {
     pub ui: Ui,
     pub skills: Skills,
     pub sessions: Sessions,
+    pub narration: Narration,
 }
 
 impl Default for Config {
@@ -63,6 +64,7 @@ impl Default for Config {
             ui: Ui::default(),
             skills: Skills::default(),
             sessions: Sessions::default(),
+            narration: Narration::default(),
         }
     }
 }
@@ -191,6 +193,95 @@ impl Default for Sessions {
     }
 }
 
+/// `[narration]`: the narrator, which speaks a text an agent wrote (`craftcrew-tts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Narration {
+    /// Who speaks when a session or a call does not say.
+    pub provider: TtsProvider,
+    /// Most characters in one `narrate` call.
+    pub max_chars: u32,
+    pub edge: EdgeNarration,
+    pub elevenlabs: ElevenLabsNarration,
+}
+
+impl Default for Narration {
+    fn default() -> Self {
+        Self { provider: TtsProvider::Edge, max_chars: 5000, edge: EdgeNarration::default(), elevenlabs: ElevenLabsNarration::default() }
+    }
+}
+
+/// `[narration.edge]`: Microsoft Edge "Read aloud" (free, no key, an unofficial endpoint).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EdgeNarration {
+    /// A locale (`en-US`, `bs-BA`).
+    pub language: String,
+    /// A voice's `ShortName` (`en-US-AriaNeural`).
+    pub voice: String,
+    /// Speaking rate, `-50%`..`+100%`.
+    pub rate: String,
+    /// Pitch, e.g. `+0Hz`, `-5Hz`.
+    pub pitch: String,
+    /// The synthesis endpoint (`wss`); tests use a local server.
+    pub url: String,
+    /// The voice list.
+    pub voices_url: String,
+    /// The Edge version the requests say they come from.
+    pub client_version: String,
+}
+
+impl Default for EdgeNarration {
+    fn default() -> Self {
+        Self {
+            language: "en-US".into(),
+            voice: "en-US-AriaNeural".into(),
+            rate: "+0%".into(),
+            pitch: "+0Hz".into(),
+            url: "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1".into(),
+            voices_url: "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list".into(),
+            client_version: "130.0.2849.68".into(),
+        }
+    }
+}
+
+/// `[narration.elevenlabs]`: ElevenLabs (paid; the key is in `~/.craftcrew/tokens/elevenlabs`,
+/// never here).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ElevenLabsNarration {
+    pub model: String,
+    /// A `voice_id`; empty: none chosen yet.
+    pub voice: String,
+    /// The voice's name, shown in the app.
+    pub voice_name: String,
+    /// ISO 639-1 (`bs`, `en`); empty: the model detects it.
+    pub language: String,
+    /// 0.7 (slower) to 1.2 (faster).
+    pub speed: f64,
+    /// 0 (more expressive) to 1 (steadier).
+    pub stability: f64,
+    /// How closely the voice keeps to the original, 0 to 1.
+    pub similarity: f64,
+    /// The API's address; tests use a local server.
+    pub url: String,
+}
+
+impl Default for ElevenLabsNarration {
+    fn default() -> Self {
+        Self {
+            model: "eleven_multilingual_v2".into(),
+            voice: String::new(),
+            voice_name: String::new(),
+            language: String::new(),
+            speed: 1.0,
+            stability: 0.5,
+            similarity: 0.75,
+            url: "https://api.elevenlabs.io".into(),
+        }
+    }
+}
+
 /// The file written on first use: `Config::default()`, explained.
 pub const DEFAULT_TOML: &str = r#"# CraftCrew — settings.
 # Change them here or with `craftcrew config set <key> <value>`; comments stay.
@@ -280,6 +371,45 @@ fresh_after_tokens = 150000
 # also writes the answer; it reads no app and works with few tokens, so a cheaper model will do,
 # e.g. "claude-haiku-5-5". Empty: the message's own model.
 coordinator_model = ""
+
+# The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
+# in the task's or session's folder; the agent then puts it on an audio track.
+[narration]
+# Who speaks when a session does not choose: edge (Microsoft Edge TTS, free, no key) |
+# elevenlabs (paid; the API key is kept in ~/.craftcrew/tokens/elevenlabs, never here).
+provider = "edge"
+# Most characters in one narrate call.
+max_chars = 5000
+
+# Microsoft Edge TTS (the unofficial "Read aloud" endpoint of the Edge browser).
+[narration.edge]
+# Language (a locale, e.g. "bs-BA") and voice (its ShortName; craftcrew tts voices lists them).
+language = "en-US"
+voice = "en-US-AriaNeural"
+# Speaking rate, -50%..+100%.
+rate = "+0%"
+# Pitch, e.g. "+0Hz" or "-5Hz".
+pitch = "+0Hz"
+url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+voices_url = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list"
+# The Edge version the requests say they come from.
+client_version = "130.0.2849.68"
+
+# ElevenLabs (paid, your API key from Settings › Narrator).
+[narration.elevenlabs]
+model = "eleven_multilingual_v2"
+# The voice: its voice_id, and the name the app shows.
+voice = ""
+voice_name = ""
+# ISO 639-1 language code, e.g. "bs" or "en"; empty: the model detects it.
+language = ""
+# Speed, 0.7 (slower) to 1.2 (faster).
+speed = 1.0
+# Stability, 0 (more expressive) to 1 (steadier).
+stability = 0.5
+# How closely the voice keeps to the original, 0 to 1.
+similarity = 0.75
+url = "https://api.elevenlabs.io"
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -313,6 +443,7 @@ enum Kind {
     TextList,
     Bool,
     Int { min: i64, max: i64 },
+    Float { min: f64, max: f64 },
     Choice(&'static [&'static str]),
 }
 
@@ -353,6 +484,23 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),
+    ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
+    ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
+    ("narration.edge.language", Kind::Text),
+    ("narration.edge.voice", Kind::Text),
+    ("narration.edge.rate", Kind::Text),
+    ("narration.edge.pitch", Kind::Text),
+    ("narration.edge.url", Kind::Text),
+    ("narration.edge.voices_url", Kind::Text),
+    ("narration.edge.client_version", Kind::Text),
+    ("narration.elevenlabs.model", Kind::Text),
+    ("narration.elevenlabs.voice", Kind::Text),
+    ("narration.elevenlabs.voice_name", Kind::Text),
+    ("narration.elevenlabs.language", Kind::Text),
+    ("narration.elevenlabs.speed", Kind::Float { min: 0.7, max: 1.2 }),
+    ("narration.elevenlabs.stability", Kind::Float { min: 0.0, max: 1.0 }),
+    ("narration.elevenlabs.similarity", Kind::Float { min: 0.0, max: 1.0 }),
+    ("narration.elevenlabs.url", Kind::Text),
 ];
 
 fn known_keys() -> String {
@@ -367,6 +515,7 @@ impl Kind {
             Kind::TextList => r#"a list expected, e.g. ["/Applications", "~/Applications"] or /Applications,~/Applications"#.into(),
             Kind::Bool => "allowed values: true, false".into(),
             Kind::Int { min, max } => format!("a whole number from {min} to {max} expected"),
+            Kind::Float { min, max } => format!("a number from {min} to {max} expected"),
             Kind::Choice(names) => format!("allowed values: {}", names.join(", ")),
         }
     }
@@ -376,6 +525,9 @@ impl Kind {
             (Kind::Text, Value::String(_)) | (Kind::Bool, Value::Boolean(_)) => true,
             (Kind::TextList, Value::Array(a)) => a.iter().all(|v| v.is_str()),
             (Kind::Int { min, max }, Value::Integer(i)) => (min..=max).contains(i.value()),
+            (Kind::Float { min, max }, Value::Float(f)) => (min..=max).contains(f.value()),
+            // `speed = 1` in a hand-edited file is a number too.
+            (Kind::Float { min, max }, Value::Integer(i)) => (min..=max).contains(&(*i.value() as f64)),
             (Kind::Choice(names), Value::String(s)) => names.contains(&s.value().as_str()),
             _ => false,
         }
@@ -389,6 +541,7 @@ impl Kind {
             Kind::Text | Kind::Choice(_) => Value::from(unquote(raw)),
             Kind::Bool => Value::from(trimmed.parse::<bool>().ok()?),
             Kind::Int { .. } => Value::from(trimmed.parse::<i64>().ok()?),
+            Kind::Float { .. } => Value::from(trimmed.parse::<f64>().ok()?),
             Kind::TextList if trimmed.starts_with('[') => trimmed.parse::<Value>().ok()?,
             Kind::TextList => Value::Array(trimmed.split(',').map(str::trim).filter(|s| !s.is_empty()).collect::<Array>()),
         };
@@ -942,6 +1095,61 @@ mod tests {
         let config = load_config(&paths).unwrap();
         save(&paths, &config).unwrap();
         assert!(file(&paths).starts_with(text), "{}", file(&paths));
+    }
+
+    #[test]
+    fn narration_settings() {
+        let (_tmp, paths) = temp();
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.narration.provider, TtsProvider::Edge);
+        assert_eq!(config.narration.edge.voice, "en-US-AriaNeural");
+        assert_eq!(config.narration.elevenlabs.model, "eleven_multilingual_v2");
+        assert!(file(&paths).contains("[narration.edge]\n"));
+
+        set(&paths, "narration.edge.voice", "bs-BA-VesnaNeural").unwrap();
+        set(&paths, "narration.edge.language", "bs-BA").unwrap();
+        set(&paths, "narration.provider", "elevenlabs").unwrap();
+        set(&paths, "narration.elevenlabs.voice", "21m00Tcm4TlvDq8ikWAM").unwrap();
+        set(&paths, "narration.elevenlabs.speed", "1.1").unwrap();
+        set(&paths, "narration.elevenlabs.stability", "1").unwrap();
+        set(&paths, "narration.max_chars", "8000").unwrap();
+        let text = file(&paths);
+        assert!(text.contains("# Language (a locale, e.g. \"bs-BA\") and voice"), "comments stay: {text}");
+        assert!(text.contains("voice = \"bs-BA-VesnaNeural\"\n"), "{text}");
+        assert!(text.contains("speed = 1.1\n"), "{text}");
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.narration.provider, TtsProvider::ElevenLabs);
+        assert_eq!(config.narration.edge.voice, "bs-BA-VesnaNeural");
+        assert_eq!(config.narration.edge.language, "bs-BA");
+        assert_eq!(config.narration.elevenlabs.voice, "21m00Tcm4TlvDq8ikWAM");
+        assert_eq!(config.narration.elevenlabs.speed, 1.1);
+        assert_eq!(config.narration.elevenlabs.stability, 1.0);
+        assert_eq!(config.narration.max_chars, 8000);
+        assert_eq!(get(&paths, "narration.edge.voice").unwrap().as_deref(), Some("bs-BA-VesnaNeural"));
+        assert_eq!(get(&paths, "narration.elevenlabs.similarity").unwrap().as_deref(), Some("0.75"));
+        assert!(get(&paths, "narration.edge").unwrap().unwrap().contains("rate = \"+0%\""));
+
+        let before = file(&paths);
+        let cases = [
+            ("narration.provider", "polly", "allowed values: edge, elevenlabs"),
+            ("narration.elevenlabs.speed", "2", "a number from 0.7 to 1.2 expected"),
+            ("narration.elevenlabs.stability", "-0.1", "a number from 0 to 1 expected"),
+            ("narration.elevenlabs.similarity", "high", "a number from 0 to 1 expected"),
+            ("narration.max_chars", "0", "a whole number from 1 to 100000 expected"),
+        ];
+        for (key, value, allowed) in cases {
+            let e = set(&paths, key, value).unwrap_err();
+            assert!(matches!(e, ConfigError::InvalidValue { .. }), "{key}: {e:?}");
+            assert!(e.to_string().contains(allowed), "{e}");
+        }
+        assert!(matches!(set(&paths, "narration.edge.speaker", "x"), Err(ConfigError::UnknownKey { .. })));
+        assert_eq!(file(&paths), before);
+
+        fs::write(paths.config_file(), "[narration]\nprovider = \"google\"\n").unwrap();
+        let e = load_config(&paths).unwrap_err().to_string();
+        assert!(e.contains("invalid value \"google\" for \"narration.provider\""), "{e}");
+        fs::write(paths.config_file(), "[narration.elevenlabs]\nspeed = 1\n").unwrap();
+        assert_eq!(load_config(&paths).unwrap().narration.elevenlabs.speed, 1.0, "a whole number is a number too");
     }
 
     /// `KEYS` lists exactly the settings of `Config`.

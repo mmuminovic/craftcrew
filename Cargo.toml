@@ -21,6 +21,7 @@ craftcrew-daemon = { path = "crates/daemon" }
 craftcrew-testkit = { path = "crates/testkit" }
 craftcrew-ui-egui = { path = "crates/ui-egui" }
 craftcrew-recipes = { path = "crates/recipes" }
+craftcrew-tts = { path = "crates/tts" }
 
 # foundation
 serde = { version = "1", features = ["derive"] }

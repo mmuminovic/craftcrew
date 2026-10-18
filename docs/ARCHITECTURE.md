@@ -387,13 +387,45 @@ agent gets them read-only (Claude `--add-dir`; Codex's sandbox reads everywhere 
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.
 
+## Narration
+
+CraftCrew can speak a text an agent wrote: the narrator (`craftcrew-tts`) turns it into a WAV with
+SRT subtitles in the task's or session's folder, and the agent puts that file on an audio track
+(FilmCraft `file.import` + `timeline.place` with `audioTrack`, or an EffectCraft composition) and
+turns the music down under the voice.
+
+- **Providers** (`TtsProvider`): `edge` — Microsoft Edge TTS, the free "Read aloud" endpoint of the
+  Edge browser (unofficial, no key; synthesis over `wss`, the voice list over `https`; it returns
+  MP3) — and `elevenlabs` — ElevenLabs, paid, with the user's API key (REST through `curl`; CraftCrew
+  asks for `pcm_24000`, raw 16-bit mono samples). The hard rule against APIs (rule 2) is about
+  Anthropic and OpenAI only; ElevenLabs is a service the user chose to pay for.
+- **Settings:** `[narration]` in `config.toml` — `provider`, `max_chars` (most characters in one
+  call), `[narration.edge]` (`language` locale, `voice` ShortName, `rate`, `pitch`, the endpoints,
+  `client_version`) and `[narration.elevenlabs]` (`model`, `voice` voice_id and `voice_name`,
+  `language` ISO 639-1 or empty, `speed`, `stability`, `similarity`, `url`). A session can choose its
+  own narrator (`Narrator {provider, voice, language}`, `None`: the settings'), and the agent another
+  voice for one clip.
+- **The key** is in `~/.craftcrew/tokens/elevenlabs` (0600, in the 0700 `tokens/` folder;
+  `craftcrew_tts::key`), written from Settings › Narrator and shown only masked (`sk_…a1b2`). Only
+  the daemon reads it, to call ElevenLabs itself. **An agent never sees the key**: it is not in the
+  agent's environment (`ELEVENLABS_API_KEY` and `XI_API_KEY` are removed like the API variables,
+  `craftcrew_agents::env::NARRATION_VARS`), its instructions or any tool result, and it is never
+  logged.
+- **Hub tools:** `narrate` (text, optional voice/language/provider, the file name) and
+  `narration_voices` (the voices and languages of a provider). The agent gets back the file paths
+  and the duration, never anything about the key.
+- **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
+  Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
+  fails, the `.mp3` stays and the answer says so) and `<name>.srt` (subtitles from the word timings,
+  at most 42 characters and 3.5 s each, broken at sentence ends).
+
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
   screenshots), `sessions/<id>/` (one folder for every message of a session), `exchange/` (the
   exchange folder for files transferred between apps).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
-  `<app>-cli`), `tokens/` (0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
+  `<app>-cli`), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
@@ -409,8 +441,10 @@ approval. A headless task gets copies in `<task folder>/material/`.
   ("resets 3pm (Europe/Belgrade)") uses `jiff`, for its time zone database.
 - Processes: `std::process::Command` + `process_group(0)`; killing the group and `statvfs` via
   `rustix` (safe API). `Info.plist` via `plist`.
-- Network: the control channel over `std::net::TcpStream` (loopback only); GitHub releases and
-  downloads via the system `curl` (no TLS crates); DMGs via `hdiutil`.
+- Network: the control channel over `std::net::TcpStream` (loopback only); GitHub releases,
+  downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
+  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
+  system `afconvert` (MP3 → WAV).
 - IPC: Unix socket JSON lines. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
@@ -428,6 +462,7 @@ crates/
   agents/    craftcrew-agents   L1  claude/codex adapters, env, auth, limits, permissions → flags
   ipc/       craftcrew-ipc      L1  Unix socket framing, client, server
   mcp/       craftcrew-mcp      L1  MCP JSON-RPC: stdio server and client
+  tts/       craftcrew-tts      L1  text to speech: ElevenLabs (curl) and Edge TTS (wss), WAV, SRT
   core/      craftcrew-core     L2  config, db, runner and queue, app permission policy, MCP hub, transfer, audit
   recipes/   craftcrew-recipes  L3  TOML recipes, DAG execution
   daemon/    craftcrew-daemon   L4  craftcrew daemon: holds all app connections and the runner
@@ -456,6 +491,7 @@ pub enum AgentKind { Claude, Codex }
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
 pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft }
+pub enum TtsProvider { Edge, ElevenLabs }   // tts.rs, with TtsVoice, TtsLanguage, Narrator, WordTiming
 
 pub enum AgentEvent {
     SessionStarted { session_id: String },
