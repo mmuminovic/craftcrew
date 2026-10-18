@@ -4,10 +4,10 @@ id: 7d422011-371c-4eea-b9db-8600eec8b229
 slug: daemon-tts-i-cli-craftcrew-tts
 title: Daemon tts.* i CLI craftcrew tts
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 30befbb6505946b1438fe3cd41f4db69d75aadfb
+git_base: 30befbb6505946b1438fe3cd41f4db69d75aadfb
 acceptance:
   - >-
     `tts.status`, `tts.voices`, `tts.languages`, `tts.models`, `tts.set_key`,

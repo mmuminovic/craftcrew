@@ -8,13 +8,15 @@
 //! daemon → client   {"push": {"type": "task", "id": "abc123", …}}   (after `subscribe`)
 //! ```
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::SessionMode;
 use crate::{
     AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, RecipeStepState, Risk, TaskKind,
-    TaskState, TransferAs,
+    TaskState, TransferAs, TtsCredits, TtsProvider,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
@@ -718,6 +720,9 @@ pub struct DoctorReport {
     pub shell_api_vars: Vec<String>,
     /// The same for the daemon's own environment.
     pub daemon_api_vars: Vec<String>,
+    /// The narrator; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub narration: NarrationHealth,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.
@@ -1145,11 +1150,120 @@ pub struct ExchangeCleaned {
     pub deleted: bool,
 }
 
+/// `tts.say` (and the hub's `narrate`): what to speak; `None` takes `[narration]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SayRequest {
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<TtsProvider>,
+    /// Edge `ShortName` or ElevenLabs `voice_id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
+    /// Edge: a locale (`bs-BA`), which picks a voice of it when none is given; ElevenLabs: ISO
+    /// 639-1, sent when the model speaks it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+/// A spoken text on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    /// `<name>.wav`, or `<name>.mp3` when it could not be made into a WAV (`note` says why).
+    pub audio: PathBuf,
+    /// `<name>.srt`, when the provider told when the words are heard.
+    pub srt: Option<PathBuf>,
+    pub duration_ms: u64,
+    pub provider: TtsProvider,
+    pub voice: String,
+    pub language: Option<String>,
+    /// Characters spoken.
+    pub chars: usize,
+    pub note: Option<String>,
+}
+
+/// `tts.status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TtsStatus {
+    /// `narration.provider`.
+    pub default_provider: TtsProvider,
+    pub edge: EdgeStatus,
+    pub elevenlabs: ElevenLabsStatus,
+}
+
+/// `[narration.edge]` and how the last call went.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeStatus {
+    pub voice: String,
+    pub language: String,
+    /// Why the last Edge TTS call failed; `None` when it worked or there was none.
+    pub problem: Option<String>,
+}
+
+/// `[narration.elevenlabs]`, the key (only masked: the key itself never leaves the daemon) and
+/// the month's characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElevenLabsStatus {
+    pub key_set: bool,
+    /// `sk_…a1b2`.
+    pub key_masked: Option<String>,
+    pub voice: Option<String>,
+    pub voice_name: Option<String>,
+    pub model: String,
+    pub language: Option<String>,
+    pub credits: Option<TtsCredits>,
+    /// Why the credits could not be read (a refused key, no network, …).
+    pub problem: Option<String>,
+}
+
+/// `tts.preview`: what plays now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TtsPreview {
+    pub file: PathBuf,
+    /// The voice's own sample (ElevenLabs `preview_url`, no credits spent), not a synthesis.
+    pub sample: bool,
+}
+
+/// `doctor`: the narrator, from what the daemon already knows (no service is asked).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NarrationHealth {
+    /// Whether the last Edge TTS call worked; `None` before the first.
+    pub edge_ok: Option<bool>,
+    pub edge_problem: Option<String>,
+    pub elevenlabs_key_set: bool,
+    /// `afconvert` (MP3 → WAV) is there.
+    pub afconvert: bool,
+    /// `afplay` (voice previews) is there.
+    pub afplay: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn narration_messages() {
+        let req: SayRequest = serde_json::from_value(json!({"text": "Hello", "provider": "elevenlabs"})).unwrap();
+        assert_eq!(req, SayRequest { text: "Hello".into(), provider: Some(TtsProvider::ElevenLabs), voice: None, language: None });
+        assert_eq!(serde_json::to_value(&req).unwrap(), json!({"text": "Hello", "provider": "elevenlabs"}));
+        let said = Said {
+            audio: "/w/narration.wav".into(),
+            srt: Some("/w/narration.srt".into()),
+            duration_ms: 1050,
+            provider: TtsProvider::Edge,
+            voice: "en-US-AriaNeural".into(),
+            language: Some("en-US".into()),
+            chars: 11,
+            note: None,
+        };
+        assert_eq!(serde_json::from_value::<Said>(serde_json::to_value(&said).unwrap()).unwrap(), said);
+        // A doctor answer from before the narrator still reads.
+        let old = json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []});
+        assert_eq!(serde_json::from_value::<DoctorReport>(old).unwrap().narration, NarrationHealth::default());
+    }
 
     #[test]
     fn wire_format() {

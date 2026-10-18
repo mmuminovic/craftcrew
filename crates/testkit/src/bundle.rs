@@ -89,6 +89,22 @@ pub fn fake_curl(dir: &Path) -> Result<PathBuf, TestkitError> {
     write_script(&dir.join("fake-curl"), &script)
 }
 
+/// An `afconvert` in `dir` that appends its arguments to `dir/afconvert.log` and copies its input
+/// to its output (`afconvert -f WAVE -d LEI16 <in> <out>`): no real conversion, tests compare bytes.
+pub fn fake_afconvert(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let log = dir.join("afconvert.log");
+    let script = format!("#!/bin/sh\necho \"$*\" >> {}\ncp \"$5\" \"$6\"\n", sh_quote(&log.to_string_lossy()));
+    write_script(&dir.join("fake-afconvert"), &script)
+}
+
+/// An `afplay` in `dir` that appends `<pid> <file>` to `dir/afplay.log` and then sleeps 5 s, like
+/// a short sound playing (it never makes a sound).
+pub fn fake_afplay(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let log = dir.join("afplay.log");
+    let script = format!("#!/bin/sh\necho \"$$ $*\" >> {}\nexec /bin/sleep 5\n", sh_quote(&log.to_string_lossy()));
+    write_script(&dir.join("fake-afplay"), &script)
+}
+
 fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
     use std::os::unix::fs::PermissionsExt;
     let io = |source| TestkitError::Io { path: path.to_owned(), source };

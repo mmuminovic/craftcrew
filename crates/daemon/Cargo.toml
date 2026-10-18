@@ -20,6 +20,7 @@ craftcrew-ipc = { workspace = true }
 craftcrew-mcp = { workspace = true }
 craftcrew-proto = { workspace = true }
 craftcrew-recipes = { workspace = true }
+craftcrew-tts = { workspace = true }
 env_logger = { workspace = true }
 log = { workspace = true }
 rustix = { workspace = true }

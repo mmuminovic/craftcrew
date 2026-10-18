@@ -11,13 +11,15 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_craftcrew");
 /// `fake-agent`, signed in as [`Sandbox::set_fake_auth`] says (the subscription by default),
 /// so no test reaches the real CLIs. `osascript` and `launchctl` are stand-ins
 /// that only record (and quit fake apps), so no test touches a real app or the session; `curl`
-/// records its calls. On drop the daemon is stopped and fake apps started from the sandbox are
+/// records its calls; `afconvert` copies and `afplay` only records (no sound). On drop the daemon is stopped and fake apps started from the sandbox are
 /// killed.
 pub struct Sandbox {
     pub tmp: tempfile::TempDir,
     osascript: PathBuf,
     launchctl: PathBuf,
     curl: PathBuf,
+    afconvert: PathBuf,
+    afplay: PathBuf,
 }
 
 impl Sandbox {
@@ -26,8 +28,10 @@ impl Sandbox {
         let osascript = craftcrew_testkit::fake_osascript(tmp.path()).unwrap();
         let launchctl = craftcrew_testkit::fake_launchctl(tmp.path()).unwrap();
         let curl = craftcrew_testkit::fake_curl(tmp.path()).unwrap();
+        let afconvert = craftcrew_testkit::fake_afconvert(tmp.path()).unwrap();
+        let afplay = craftcrew_testkit::fake_afplay(tmp.path()).unwrap();
         craftcrew_testkit::link_fake_agents(&tmp.path().join("agents-bin")).unwrap();
-        Self { tmp, osascript, launchctl, curl }
+        Self { tmp, osascript, launchctl, curl, afconvert, afplay }
     }
 
     /// How the fake `claude` / `codex` are signed in from now on, also for a daemon that already
@@ -82,6 +86,8 @@ impl Sandbox {
             ("CRAFTCREW_OSASCRIPT".into(), path(&self.osascript)),
             ("CRAFTCREW_LAUNCHCTL".into(), path(&self.launchctl)),
             ("CRAFTCREW_CURL".into(), path(&self.curl)),
+            ("CRAFTCREW_AFCONVERT".into(), path(&self.afconvert)),
+            ("CRAFTCREW_AFPLAY".into(), path(&self.afplay)),
             ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),
             ("FAKE_AUTH_FILE".into(), path(&self.tmp.path().join("fake-auth"))),
             ("FAKE_AGENT_LOG".into(), path(&self.tmp.path().join("agents.jsonl"))),

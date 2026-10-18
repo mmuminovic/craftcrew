@@ -1,5 +1,5 @@
-//! `doctor`: the agents (signed in through the subscription?), the eight apps and the updates the
-//! cache knows of, in one answer for `craftcrew doctor` and the desktop app.
+//! `doctor`: the agents (signed in through the subscription?), the eight apps, the narrator and the
+//! updates the cache knows of, in one answer for `craftcrew doctor` and the desktop app.
 
 use craftcrew_agents::auth;
 use craftcrew_agents::env::{is_billing, process_env};
@@ -26,6 +26,7 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
         updates: crate::updates::cached(d)?,
         shell_api_vars: api_vars(client_env.iter().map(String::as_str)),
         daemon_api_vars: api_vars(process_env().iter().map(|(name, _)| name.as_str())),
+        narration: crate::narration::health(d),
     })
 }
 

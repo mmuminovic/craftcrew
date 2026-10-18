@@ -124,6 +124,33 @@ struct EnqueueParams {
     folders: Vec<std::path::PathBuf>,
 }
 
+/// `tts.voices` / `tts.languages`.
+#[derive(Deserialize, Default)]
+struct TtsListParams {
+    provider: Option<craftcrew_proto::TtsProvider>,
+    language: Option<String>,
+    #[serde(default)]
+    refresh: bool,
+}
+
+/// `tts.say`: what to speak, the folder (default `~/CraftCrew/narration`) and the file name.
+#[derive(Deserialize)]
+struct SayParams {
+    #[serde(flatten)]
+    request: craftcrew_proto::ipc::SayRequest,
+    out: Option<std::path::PathBuf>,
+    name: Option<String>,
+}
+
+/// `tts.preview`.
+#[derive(Deserialize, Default)]
+struct PreviewParams {
+    provider: Option<craftcrew_proto::TtsProvider>,
+    voice: Option<String>,
+    language: Option<String>,
+    text: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct TaskParams {
     id: String,
@@ -642,6 +669,37 @@ pub fn builtin() -> Registry {
         log::info!("{app}: always-on {}", if on { "on" } else { "off" });
         to_value(result)
     });
+    r.add("tts.status", |d, _, p| {
+        let UpdatesParams { refresh } = params("tts.status", p)?;
+        to_value(crate::narration::status(d, refresh)?)
+    });
+    r.add("tts.voices", |d, _, p| {
+        let TtsListParams { provider, language, refresh } = params("tts.voices", p)?;
+        to_value(crate::narration::voices(d, provider, language.as_deref(), refresh)?)
+    });
+    r.add("tts.languages", |d, _, p| {
+        let TtsListParams { provider, refresh, .. } = params("tts.languages", p)?;
+        to_value(crate::narration::languages(d, provider, refresh)?)
+    });
+    r.add("tts.models", |d, _, p| {
+        let UpdatesParams { refresh } = params("tts.models", p)?;
+        to_value(crate::narration::models(d, refresh)?)
+    });
+    // The key is never echoed: not in the answer, the audit or the log.
+    r.add("tts.set_key", |d, _, p| {
+        let Key { key } = params("tts.set_key", p).map_err(|_| "tts.set_key needs {\"key\": \"…\"}".to_owned())?;
+        to_value(crate::narration::set_key(d, &key)?)
+    });
+    r.add("tts.clear_key", |d, _, _| to_value(crate::narration::clear_key(d)?));
+    r.add("tts.say", |d, _, p| {
+        let SayParams { request, out, name } = params("tts.say", p)?;
+        to_value(crate::narration::say(d, &request, out.as_deref(), name.as_deref())?)
+    });
+    r.add("tts.preview", |d, _, p| {
+        let PreviewParams { provider, voice, language, text } = params("tts.preview", p)?;
+        to_value(crate::narration::preview(d, provider, voice, language, text)?)
+    });
+    r.add("tts.preview_stop", |d, _, _| Ok(json!({"stopped": crate::narration::stop_preview(d)})));
     r.add("shutdown", |_, ctx, _| {
         log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();

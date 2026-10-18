@@ -977,6 +977,7 @@ dependencies = [
  "craftcrew-proto",
  "craftcrew-recipes",
  "craftcrew-testkit",
+ "craftcrew-tts",
  "env_logger",
  "jiff",
  "log",

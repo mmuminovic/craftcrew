@@ -1207,6 +1207,7 @@ mod tests {
             updates: vec![],
             shell_api_vars: vec![],
             daemon_api_vars: vec![],
+            narration: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report));
         let b = s.badges();

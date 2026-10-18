@@ -74,6 +74,7 @@ mod run;
 mod session_cmd;
 mod tasks_cmd;
 mod transfer_cmd;
+mod tts_cmd;
 
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -660,6 +661,25 @@ enum Command {
         #[command(subcommand)]
         action: SkillsCommand,
     },
+    /// The narrator: speak a text with Edge TTS (free) or ElevenLabs (your key) into a WAV and SRT
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew tts <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    Tts {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: TtsCommand,
+    },
     /// Settings (~/.craftcrew/config.toml)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -678,6 +698,151 @@ enum Command {
 
         #[command(subcommand)]
         action: ConfigCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum TtsCommand {
+    /// The providers' settings, the ElevenLabs key (masked) and its characters this month
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew tts status [--refresh] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Status {
+        /// Ask ElevenLabs for the characters now
+        #[arg(long)]
+        refresh: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// A provider's voices (kept a day)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew tts voices [--provider edge|elevenlabs] [--language CODE] [--refresh] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Voices {
+        /// edge or elevenlabs (default: narration.provider)
+        #[arg(long, value_name = "PROVIDER")]
+        provider: Option<String>,
+        /// Only voices of this language, e.g. bs-BA (Edge) or bs (ElevenLabs)
+        #[arg(long, value_name = "CODE")]
+        language: Option<String>,
+        /// Ask the provider again instead of the list kept for a day
+        #[arg(long)]
+        refresh: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// The languages a provider speaks (ElevenLabs: those of narration.elevenlabs.model)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew tts languages [--provider edge|elevenlabs] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Languages {
+        /// edge or elevenlabs (default: narration.provider)
+        #[arg(long, value_name = "PROVIDER")]
+        provider: Option<String>,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// ElevenLabs' models that speak text
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew tts models [--refresh] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Models {
+        /// Ask ElevenLabs again instead of the list kept for a day
+        #[arg(long)]
+        refresh: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// The ElevenLabs API key (~/.craftcrew/tokens/elevenlabs)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew tts key <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    Key {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: TtsKeyCommand,
+    },
+    /// Speak a text into a WAV (and SRT) in ~/CraftCrew/narration or --out
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew tts say <TEXT|-> [--provider edge|elevenlabs] [--voice ID] [--language CODE] [--out DIR] [--name NAME] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Say {
+        /// The text; - reads it from stdin
+        #[arg(value_name = "TEXT", help_heading = "Arguments", allow_hyphen_values = true)]
+        text: String,
+        /// edge or elevenlabs (default: narration.provider)
+        #[arg(long, value_name = "PROVIDER")]
+        provider: Option<String>,
+        /// A voice: an Edge ShortName (en-US-AriaNeural) or an ElevenLabs voice_id
+        #[arg(long, value_name = "ID")]
+        voice: Option<String>,
+        /// The language, e.g. bs-BA (Edge picks a voice of it) or bs (ElevenLabs)
+        #[arg(long, value_name = "CODE")]
+        language: Option<String>,
+        /// The folder for the files (default ~/CraftCrew/narration)
+        #[arg(long, value_name = "DIR")]
+        out: Option<std::path::PathBuf>,
+        /// The file name without extension (default narration; -2, -3… when taken)
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum TtsKeyCommand {
+    /// Save the key: it is read from stdin or typed without echo, never given as an argument
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew tts key set   (the key on stdin, or typed when asked)",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Set {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Remove the key from this Mac
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew tts key clear [--yes]", disable_help_flag = true, next_help_heading = "Options")]
+    Clear {
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
     },
 }
 
@@ -1154,6 +1319,7 @@ fn main() -> ExitCode {
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Tts { action, .. }) => cmd_tts(action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `craftcrew` alone shows what it is.
         None => Cli::command().print_help().map_err(|e| format!("cannot print the help: {e}")),
@@ -1729,7 +1895,21 @@ fn describe_agent(a: &AgentStatus) -> String {
     out
 }
 
-/// Agents, apps, updates and the shell, in that order.
+/// The narrator's lines of `craftcrew doctor`.
+fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
+    let edge = match (n.edge_ok, &n.edge_problem) {
+        (Some(true), _) => "✓ worked last time".to_owned(),
+        (Some(false), Some(problem)) => format!("✗ {problem}"),
+        (Some(false), None) => "✗ failed last time".to_owned(),
+        (None, _) => "not used yet".to_owned(),
+    };
+    let key = if n.elevenlabs_key_set { "✓ key set" } else { "no key (`craftcrew tts key set`)" };
+    let afconvert = if n.afconvert { "✓ found" } else { "✗ not found: Edge narration stays MP3" };
+    let afplay = if n.afplay { "✓ found" } else { "✗ not found: voice previews cannot play" };
+    format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
+}
+
+/// Agents, apps, the narrator, updates and the shell, in that order.
 fn describe_doctor(r: &DoctorReport) -> String {
     let mut text = String::from("Agents (subscription only, no API keys)\n");
     for a in &r.agents {
@@ -1741,6 +1921,7 @@ fn describe_doctor(r: &DoctorReport) -> String {
             text.push_str(&format!("  {line}\n"));
         }
     }
+    text.push_str(&describe_narration(&r.narration));
     text.push_str("\nUpdates\n");
     let newer: Vec<&AppUpdate> = r.updates.iter().filter(|u| matches!(u.state, UpdateState::UpdateAvailable | UpdateState::Available)).collect();
     for u in &newer {
@@ -2068,6 +2249,22 @@ fn cmd_approve(id: i64, deny: bool, always: bool) -> Result<(), String> {
         done.reason.as_deref().unwrap_or(&done.action)
     );
     Ok(())
+}
+
+fn cmd_tts(action: TtsCommand) -> Result<(), String> {
+    let provider = |p: Option<String>| p.as_deref().map(tts_cmd::parse_provider).transpose();
+    let client = daemon()?.with_timeout(tts_cmd::TTS_TIMEOUT);
+    match action {
+        TtsCommand::Status { refresh, json, .. } => tts_cmd::status(&client, refresh, json),
+        TtsCommand::Voices { provider: p, language, refresh, json, .. } => tts_cmd::voices(&client, provider(p)?, language.as_deref(), refresh, json),
+        TtsCommand::Languages { provider: p, json, .. } => tts_cmd::languages(&client, provider(p)?, json),
+        TtsCommand::Models { refresh, json, .. } => tts_cmd::models(&client, refresh, json),
+        TtsCommand::Key { action: TtsKeyCommand::Set { .. }, .. } => tts_cmd::key_set(&client),
+        TtsCommand::Key { action: TtsKeyCommand::Clear { yes, .. }, .. } => tts_cmd::key_clear(&client, yes),
+        TtsCommand::Say { text, provider: p, voice, language, out, name, json, .. } => {
+            tts_cmd::say(&client, &text, tts_cmd::SayOptions { provider: provider(p)?, voice, language, out, name }, json)
+        }
+    }
 }
 
 fn cmd_config(action: ConfigCommand) -> Result<(), String> {

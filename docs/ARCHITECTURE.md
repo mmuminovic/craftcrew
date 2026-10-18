@@ -429,6 +429,28 @@ turns the music down under the voice.
   agent's environment (`ELEVENLABS_API_KEY` and `XI_API_KEY` are removed like the API variables,
   `craftcrew_agents::env::NARRATION_VARS`), its instructions or any tool result, and it is never
   logged.
+- **Daemon** (`craftcrew_daemon::narration`): `tts.status {refresh?}` (both providers' settings,
+  the key only as `key_masked`, ElevenLabs' characters asked at most every 10 minutes unless
+  `refresh`), `tts.voices {provider?, language?, refresh?}` (kept a day in
+  `~/.craftcrew/cache/tts/<provider>-voices.json`; Edge: the locale starts with the language,
+  ElevenLabs: the voice lists it or lists none), `tts.languages {provider?}` (Edge's from its voice
+  list, ElevenLabs' from the model in `narration.elevenlabs.model`), `tts.models`, `tts.set_key {key}`
+  (tried with `/v1/user/subscription` first: a refused key is not saved; the ElevenLabs lists are
+  dropped; audit `tts_key` `{"action": "set", "masked"}`), `tts.clear_key` (audit `{"action": "clear"}`),
+  `tts.say {text, provider?, voice?, language?, out?, name?}` → `Said` (audit `narrate`
+  `{provider, voice, chars, file}`; default folder `~/CraftCrew/narration/`), `tts.preview
+  {provider?, voice?, language?, text?}` (an ElevenLabs voice without text plays its `preview_url`,
+  no credits; otherwise a short sentence, English or Bosnian for bs/sr/hr, at most 300 characters,
+  into `cache/tts/preview/`) and `tts.preview_stop`. A preview plays with `afplay` in its own
+  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. Clients are made
+  from `[narration]` at every call; `curl`, `afconvert` and `afplay` can be replaced with
+  `CRAFTCREW_CURL`, `CRAFTCREW_AFCONVERT` and `CRAFTCREW_AFPLAY` (tests). `synthesize_to` (shared
+  with the hub) picks the provider, voice and language (the request, then the settings; an Edge
+  language without a voice takes the first voice of it) and never writes over a file (`-2`, `-3`, …).
+- **CLI:** `craftcrew tts status | voices | languages | models | key set | key clear | say`; `key
+  set` reads the key from stdin or typed without echo, never as an argument. `craftcrew doctor`
+  has a Narrator section: how the last Edge call went, whether the key is set, `afconvert` and
+  `afplay` found (`DoctorReport.narration`, from what the daemon knows, nothing is asked).
 - **Hub tools:** `narrate` (text, optional voice/language/provider, the file name) and
   `narration_voices` (the voices and languages of a provider). The agent gets back the file paths
   and the duration, never anything about the key.
@@ -441,7 +463,7 @@ turns the music down under the voice.
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
   screenshots), `sessions/<id>/` (one folder for every message of a session), `exchange/` (the
-  exchange folder for files transferred between apps).
+  exchange folder for files transferred between apps), `narration/` (`craftcrew tts say`).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
   `<app>-cli`), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`).

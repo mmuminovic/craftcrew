@@ -16,6 +16,7 @@ mod doctor;
 mod hub;
 mod install;
 mod methods;
+mod narration;
 mod official;
 mod recipes;
 mod runner;
@@ -134,6 +135,8 @@ pub struct Daemon {
     official: Mutex<official::Servers>,
     /// Headless sessions of the official CLIs, per (task, app) (`official::headless_*`).
     headless: Mutex<official::Headless>,
+    /// The narrator's credits, last Edge call and preview playing (`narration`).
+    narration: narration::State,
     methods: Vec<String>,
 }
 
@@ -218,6 +221,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         official: Mutex::new(HashMap::new()),
         headless: Mutex::new(HashMap::new()),
         runner: runner::Runner::default(),
+        narration: narration::State::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
@@ -230,6 +234,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     log::info!("daemon started: pid {}, version {VERSION}, socket {}", std::process::id(), socket.display());
     let served = server.run(Service { daemon: Arc::clone(&daemon), registry });
     daemon.runner.wake();
+    narration::stop_preview(&daemon);
     if let Some(s) = scheduler {
         let _ = s.join();
     }

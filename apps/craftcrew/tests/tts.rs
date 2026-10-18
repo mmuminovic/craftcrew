@@ -1,0 +1,279 @@
+//! The narrator end to end: `craftcrew tts …` through the daemon against `FakeEdge` and
+//! `FakeElevenLabs` (never the real services), with stand-in `afconvert` / `afplay`.
+
+// Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::fs;
+use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
+use std::process::{Output, Stdio};
+use std::time::{Duration, Instant};
+
+use common::Sandbox;
+use craftcrew_ipc::Client;
+use craftcrew_proto::ipc::{AuditRecord, DoctorReport, Said, TtsPreview, TtsStatus};
+use craftcrew_proto::{TtsLanguage, TtsModel, TtsProvider, TtsVoice};
+use craftcrew_testkit::{EDGE_HELLO_MP3, FakeEdge, FakeElevenLabs};
+use serde_json::{Value, json};
+
+const KEY: &str = FakeElevenLabs::KEY;
+const RACHEL: &str = "21m00Tcm4TlvDq8ikWAM";
+
+struct Lab {
+    s: Sandbox,
+    edge: FakeEdge,
+    eleven: FakeElevenLabs,
+}
+
+fn lab() -> Lab {
+    let s = Sandbox::new();
+    let edge = FakeEdge::start().unwrap();
+    let (_, eleven) = FakeElevenLabs::start().unwrap();
+    s.ok(&["config", "set", "narration.edge.url", &edge.url()]);
+    s.ok(&["config", "set", "narration.edge.voices_url", &edge.voices_url()]);
+    s.ok(&["config", "set", "narration.elevenlabs.url", &eleven.url()]);
+    Lab { s, edge, eleven }
+}
+
+impl Lab {
+    fn json<T: serde::de::DeserializeOwned>(&self, args: &[&str]) -> T {
+        serde_json::from_str(&self.s.ok(args)).unwrap()
+    }
+
+    /// `craftcrew tts key set` with `key` on stdin.
+    fn set_key(&self, key: &str) -> Output {
+        let mut child = self.s.command(&["tts", "key", "set"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(format!("{key}\n").as_bytes()).unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    fn client(&self) -> Client {
+        Client::connect(&self.s.socket()).unwrap().with_timeout(Duration::from_secs(60))
+    }
+
+    fn audit(&self, action: &str) -> Vec<AuditRecord> {
+        self.client().call("audit.list", &json!({"action": action})).unwrap()
+    }
+
+    fn file(&self, path: &str) -> String {
+        fs::read_to_string(self.s.tmp.path().join(path)).unwrap_or_default()
+    }
+}
+
+#[test]
+fn edge_speaks_into_a_wav_with_subtitles_and_never_over_a_file() {
+    let lab = lab();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    let folder = lab.s.workspace().join("narration");
+    assert_eq!(said.audio, folder.join("narration.wav"));
+    assert_eq!(said.srt.as_deref(), Some(folder.join("narration.srt").as_path()));
+    assert_eq!(
+        (said.provider, said.voice.as_str(), said.language.as_deref(), said.chars),
+        (TtsProvider::Edge, "en-US-AriaNeural", Some("en-US"), 11)
+    );
+    assert_eq!(said.note, None);
+    // The stand-in afconvert copies its input: the WAV holds the MP3's bytes.
+    assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
+    assert!(!folder.join("narration.mp3").exists(), "the MP3 goes once it is a WAV");
+    assert_eq!(fs::read_to_string(said.srt.as_ref().unwrap()).unwrap(), "1\n00:00:00,100 --> 00:00:01,050\nHello world\n\n");
+    assert!(lab.file("afconvert.log").contains("-f WAVE -d LEI16 "), "{}", lab.file("afconvert.log"));
+
+    let out = lab.s.ok(&["tts", "say", "Hello world", "--voice", "bs-BA-VesnaNeural"]);
+    assert!(out.starts_with(&format!("{} (", folder.join("narration-2.wav").display())), "{out}");
+    assert!(out.contains(&folder.join("narration-2.srt").display().to_string()), "{out}");
+    assert_eq!(fs::read(folder.join("narration.wav")).unwrap(), EDGE_HELLO_MP3, "the first stays");
+    let ssml = lab.edge.connections()[1].ssml().unwrap().to_owned();
+    assert!(ssml.contains("xml:lang='bs-BA'"), "{ssml}");
+
+    // A language without a voice picks one of its voices.
+    let said: Said = lab.json(&["tts", "say", "Zdravo", "--language", "hr", "--out", lab.s.tmp.path().join("out").to_str().unwrap(), "--json"]);
+    assert_eq!(said.voice, "hr-HR-GabrijelaNeural");
+    assert_eq!(said.audio, lab.s.tmp.path().join("out/narration.wav"));
+
+    let audit = lab.audit("narrate");
+    assert_eq!(audit.len(), 3);
+    assert_eq!(audit[0].details["provider"], "edge");
+    assert_eq!(audit.iter().map(|a| a.details["chars"].as_u64().unwrap()).sum::<u64>(), 11 + 11 + 6);
+
+    let e = lab.s.craftcrew(&["tts", "say", &"a".repeat(5001)]);
+    assert!(!e.status.success());
+    assert!(String::from_utf8_lossy(&e.stderr).contains("at most 5000 characters"), "{e:?}");
+}
+
+#[test]
+fn without_afconvert_the_mp3_stays_with_a_note() {
+    let lab = lab();
+    fs::remove_file(lab.s.tmp.path().join("fake-afconvert")).unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    assert_eq!(said.audio, lab.s.workspace().join("narration/narration.mp3"));
+    assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
+    assert!(!lab.s.workspace().join("narration/narration.wav").exists());
+    assert!(said.note.as_deref().unwrap().contains("MP3"), "{:?}", said.note);
+    assert_eq!(said.duration_ms, 100, "600 bytes at 48 kbit/s");
+}
+
+#[test]
+fn the_elevenlabs_key_is_checked_kept_masked_and_never_shown() {
+    let lab = lab();
+    let status: TtsStatus = lab.json(&["tts", "status", "--json"]);
+    assert!(!status.elevenlabs.key_set);
+    assert_eq!(status.default_provider, TtsProvider::Edge);
+
+    let wrong = "sk_wrong0key0that0must0never0show0beef";
+    let out = lab.set_key(wrong);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ElevenLabs refused the key"), "{out:?}");
+    let key_file = lab.s.home().join("tokens/elevenlabs");
+    assert!(!key_file.exists(), "a refused key is not saved");
+    assert!(lab.audit("tts_key").is_empty());
+
+    let out = lab.set_key(KEY);
+    assert!(out.status.success(), "{out:?}");
+    let masked = format!("sk_…{}", &KEY[KEY.len() - 4..]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&masked), "{out:?}");
+    assert_eq!(fs::metadata(&key_file).unwrap().permissions().mode() & 0o777, 0o600);
+
+    let text = lab.s.ok(&["tts", "status", "--json"]);
+    let status: TtsStatus = serde_json::from_str(&text).unwrap();
+    assert_eq!(status.elevenlabs.key_masked.as_deref(), Some(masked.as_str()));
+    assert_eq!(status.elevenlabs.credits.as_ref().map(|c| (c.used, c.limit)), Some((12_345, 100_000)));
+
+    lab.s.ok(&["config", "set", "narration.elevenlabs.voice", RACHEL]);
+    let said: Said = lab.json(&["tts", "say", "Hi there.", "--provider", "elevenlabs", "--json"]);
+    let wav = fs::read(&said.audio).unwrap();
+    assert_eq!(&wav[..4], b"RIFF");
+    assert_eq!(wav.len(), 44 + 48);
+    assert_eq!(said.duration_ms, 1, "24 samples at 24 kHz");
+    assert!(fs::read_to_string(said.srt.unwrap()).unwrap().contains("Hi there."));
+    let post = lab.eleven.requests().into_iter().find(|r| r.method == "POST").unwrap();
+    assert_eq!(post.json()["model_id"], "eleven_multilingual_v2");
+
+    // No answer, audit record, log line or curl argument carries the key.
+    let mut seen = vec![text, lab.s.ok(&["tts", "status"]), lab.s.ok(&["tts", "voices", "--provider", "elevenlabs", "--json"])];
+    seen.push(serde_json::to_string(&lab.audit("tts_key")).unwrap());
+    seen.push(lab.file("craftcrew-home/logs/daemon.log"));
+    seen.push(lab.s.curl_log());
+    for text in &seen {
+        assert!(!text.contains(KEY) && !text.contains(wrong), "the key shows in: {text}");
+    }
+    let audit = lab.audit("tts_key");
+    assert_eq!(audit.len(), 1);
+    assert_eq!(audit[0].details, json!({"action": "set", "masked": masked}));
+
+    assert!(!lab.s.craftcrew(&["tts", "key", "clear"]).status.success(), "asks first, and stdin is no terminal");
+    lab.s.ok(&["tts", "key", "clear", "--yes"]);
+    assert!(!key_file.exists());
+    let status: TtsStatus = lab.json(&["tts", "status", "--json"]);
+    assert!(!status.elevenlabs.key_set && status.elevenlabs.key_masked.is_none());
+    assert_eq!(lab.audit("tts_key")[0].details, json!({"action": "clear"}));
+
+    // The key is never an argument.
+    assert!(!lab.s.craftcrew(&["tts", "key", "set", KEY]).status.success());
+}
+
+#[test]
+fn voices_are_kept_a_day_and_filtered_by_language() {
+    let lab = lab();
+    let bosnian: Vec<TtsVoice> = lab.json(&["tts", "voices", "--provider", "edge", "--language", "bs", "--json"]);
+    assert_eq!(bosnian.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["bs-BA-VesnaNeural"]);
+    let all: Vec<TtsVoice> = lab.json(&["tts", "voices", "--json"]);
+    assert_eq!(all.len(), 5);
+    assert_eq!(lab.edge.http().requests().len(), 1, "the second list comes from the cache");
+    assert!(lab.s.home().join("cache/tts/edge-voices.json").is_file());
+    lab.s.ok(&["tts", "voices", "--refresh"]);
+    assert_eq!(lab.edge.http().requests().len(), 2);
+
+    let table = lab.s.ok(&["tts", "voices", "--language", "en-US"]);
+    assert!(table.starts_with("ID "), "{table}");
+    assert!(table.contains("en-US-AriaNeural  Aria  en-US     Female\n"), "{table}");
+    assert!(lab.s.ok(&["tts", "languages"]).contains("bs-BA  Bosnian (Bosnia and Herzegovina)\n"));
+
+    assert!(lab.set_key(KEY).status.success());
+    let voices: Vec<TtsVoice> = lab.json(&["tts", "voices", "--provider", "elevenlabs", "--language", "bs", "--json"]);
+    assert_eq!(voices.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), [RACHEL]);
+    let english: Vec<TtsVoice> = lab.json(&["tts", "voices", "--provider", "elevenlabs", "--language", "en", "--json"]);
+    assert_eq!(english.len(), 2);
+    let pages = |lab: &Lab| lab.eleven.requests().iter().filter(|r| r.path.starts_with("/v2/voices")).count();
+    assert_eq!(pages(&lab), 2, "two pages, once");
+
+    let languages: Vec<TtsLanguage> = lab.json(&["tts", "languages", "--provider", "elevenlabs", "--json"]);
+    assert_eq!(languages.iter().map(|l| l.code.as_str()).collect::<Vec<_>>(), ["en", "hr", "de"]);
+    let models: Vec<TtsModel> = lab.json(&["tts", "models", "--json"]);
+    assert_eq!(models.len(), 2);
+
+    // A new key is another account: its voices are asked again.
+    assert!(lab.set_key(KEY).status.success());
+    lab.s.ok(&["tts", "voices", "--provider", "elevenlabs"]);
+    assert_eq!(pages(&lab), 4);
+}
+
+/// Process `pid` is gone (its waiting thread reaps it right after the kill).
+fn gone(pid: &str) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        if !std::process::Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn previews_play_samples_and_stop_the_one_before() {
+    let lab = lab();
+    assert!(lab.set_key(KEY).status.success());
+    let sample = format!("{}/samples/rachel.mp3", lab.eleven.url());
+    let voices = json!({"voices": [{"voice_id": RACHEL, "name": "Rachel", "preview_url": sample}], "has_more": false});
+    lab.eleven.respond("/v2/voices", 200, &voices.to_string());
+    lab.eleven.respond("/samples/", 200, "sample bytes");
+
+    let c = lab.client();
+    let preview: TtsPreview = c.call("tts.preview", &json!({"provider": "elevenlabs", "voice": RACHEL})).unwrap();
+    assert!(preview.sample);
+    assert_eq!(fs::read_to_string(&preview.file).unwrap(), "sample bytes");
+    assert!(!lab.eleven.requests().iter().any(|r| r.path.contains("text-to-speech")), "a sample spends no credits");
+
+    let preview: TtsPreview = c.call("tts.preview", &json!({"provider": "edge"})).unwrap();
+    assert!(!preview.sample);
+    let ssml = lab.edge.connections().last().unwrap().ssml().unwrap().to_owned();
+    assert!(ssml.contains(">Hello, I will be the narrator of your video.<"), "{ssml}");
+    let played = lab.file("afplay.log");
+    let lines: Vec<&str> = played.lines().collect();
+    assert_eq!(lines.len(), 2, "{played}");
+    let (first, second) = (lines[0].split(' ').next().unwrap(), lines[1].split(' ').next().unwrap());
+    assert!(lines[0].ends_with("sample.mp3"), "{played}");
+    assert!(gone(first), "the new preview stopped the one before");
+
+    let stopped: Value = c.call("tts.preview_stop", &Value::Null).unwrap();
+    assert_eq!(stopped["stopped"], true);
+    assert!(gone(second));
+
+    let _: TtsPreview = c.call("tts.preview", &json!({"provider": "edge", "language": "bs-BA", "voice": "bs-BA-VesnaNeural"})).unwrap();
+    let ssml = lab.edge.connections().last().unwrap().ssml().unwrap().to_owned();
+    assert!(ssml.contains(">Zdravo, ja ću biti narator vašeg videa.<"), "{ssml}");
+    let _: Value = c.call("tts.preview_stop", &Value::Null).unwrap();
+}
+
+#[test]
+fn doctor_shows_the_narrator() {
+    let lab = lab();
+    let report: DoctorReport = lab.json(&["doctor", "--json"]);
+    assert_eq!(report.narration.edge_ok, None);
+    assert!(!report.narration.elevenlabs_key_set);
+    assert!(report.narration.afconvert && report.narration.afplay);
+    lab.s.ok(&["tts", "say", "Hello"]);
+    assert!(lab.set_key(KEY).status.success());
+    let out = lab.s.ok(&["doctor"]);
+    assert!(out.contains("\nNarrator\n  Edge TTS:    ✓ worked last time\n  ElevenLabs:  ✓ key set\n"), "{out}");
+    assert!(out.contains("  afconvert:   ✓ found\n  afplay:      ✓ found\n"), "{out}");
+
+    fs::remove_file(lab.s.tmp.path().join("fake-afplay")).unwrap();
+    lab.s.ok(&["config", "set", "narration.edge.url", "ws://127.0.0.1:1/edge/v1"]);
+    assert!(!lab.s.craftcrew(&["tts", "say", "Hello"]).status.success());
+    let out = lab.s.ok(&["doctor"]);
+    assert!(out.contains("  Edge TTS:    ✗ cannot reach the speech service: no connection to Edge TTS"), "{out}");
+    assert!(out.contains("  afplay:      ✗ not found: voice previews cannot play\n"), "{out}");
+}

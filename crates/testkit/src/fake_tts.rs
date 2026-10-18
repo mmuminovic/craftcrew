@@ -16,6 +16,7 @@
 //! path 404. [`FakeElevenLabs::respond`] replaces the answer for a path (errors, quotas). Every
 //! request is recorded ([`FakeElevenLabs::requests`]).
 //!
+//! `GET /samples/…` (voice samples) needs no key and answers `fake sample`.
 //! `GET …/voices/list` (Edge TTS) needs no key: with `trustedclienttoken` and `Sec-MS-GEC` in the
 //! query it answers `fixtures/tts/edge/voices.json`, otherwise 403.
 
@@ -169,6 +170,10 @@ fn answer(request: &FakeRequest, overrides: &[(String, u16, String)]) -> (u16, S
             None if has("trustedclienttoken") && has("Sec-MS-GEC") => (200, EDGE_VOICES.to_owned()),
             None => (403, String::new()),
         };
+    }
+    // Voice samples (`preview_url`) are public files.
+    if path.starts_with("/samples/") {
+        return overridden.unwrap_or_else(|| (200, "fake sample".to_owned()));
     }
     if request.header("xi-api-key") != Some(FakeElevenLabs::KEY) {
         return (401, r#"{"detail":{"status":"invalid_api_key","message":"Invalid API key"}}"#.to_owned());
