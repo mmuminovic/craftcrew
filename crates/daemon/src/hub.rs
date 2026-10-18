@@ -23,8 +23,9 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     let workspace = d.paths.workspace().to_owned();
     let workdir = task.workdir.clone().unwrap_or_else(|| d.paths.dir(Dir::Tasks).join(&task.id));
     let exchange = craftcrew_core::runner::exchange_dir(task, &workspace);
-    // The session's narrator comes with the session's choice (later); until then the settings'.
-    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, narrator: None }
+    // A message of a session (a crew's step too) speaks with the session's narrator.
+    let narrator = crate::narration::task_narrator(d, task);
+    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, narrator }
 }
 
 fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {
@@ -36,7 +37,8 @@ pub(crate) fn for_task<'a>(d: &'a Daemon, task_id: &str) -> Result<(Hub, DaemonH
     let task = task(d, task_id)?;
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let hub = hub_for(d, &task, &config);
-    Ok((hub, DaemonHub { d, task, config, narrator: None }))
+    let narrator = hub.task().narrator.clone();
+    Ok((hub, DaemonHub { d, task, config, narrator }))
 }
 
 /// `hub.list`: the tools for the task's apps and the instructions.

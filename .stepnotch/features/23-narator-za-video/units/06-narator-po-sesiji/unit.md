@@ -4,10 +4,10 @@ id: ead2cd8b-f6fa-474b-acd1-742f5bec6ab2
 slug: narator-po-sesiji
 title: Narator po sesiji
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 6ca0977a424e1b2fa2ba0ed13eac4cb156d16cfb
+git_base: 6ca0977a424e1b2fa2ba0ed13eac4cb156d16cfb
 acceptance:
   - >-
     Migracija 12 dodaje `sessions.narrator_json`; stare sesije imaju `narrator:

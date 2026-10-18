@@ -4,8 +4,8 @@
 //! `craftcrew skills list` (`skills.list`).
 
 use craftcrew_ipc::Client;
-use craftcrew_proto::SessionMode;
 use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, SkillInfo};
+use craftcrew_proto::{Narrator, SessionMode, TtsProvider};
 use serde_json::{Value, json};
 
 use crate::run::{follow, prefix, state_label};
@@ -46,6 +46,41 @@ pub fn set_mode(client: &Client, id: &str, mode: &str) -> Result<(), String> {
             "session {} \"{}\": an agent per app from its next message on; name one app per message: `craftcrew session send --id {} --app <APP> \"…\"`",
             s.id, s.title, s.id
         ),
+    }
+    Ok(())
+}
+
+/// A narrator from the command line: `edge` / `elevenlabs` (with a voice and language), or
+/// `default` (`None`: the settings').
+pub fn narrator(provider: &str, voice: Option<String>, language: Option<String>) -> Result<Option<Narrator>, String> {
+    let provider = provider.trim().to_ascii_lowercase();
+    if provider == "default" {
+        if voice.is_some() || language.is_some() {
+            return Err("the default narrator takes its voice and language from the settings: leave out --voice and --language".into());
+        }
+        return Ok(None);
+    }
+    let provider: TtsProvider =
+        provider.parse().map_err(|_| format!("unknown narrator \"{provider}\"; allowed values: edge, elevenlabs, default"))?;
+    Ok(Some(Narrator { provider, voice, language }))
+}
+
+/// `craftcrew session narrator <SESSION> edge|elevenlabs|default [--voice] [--language]`.
+pub fn set_narrator(client: &Client, id: &str, provider: &str, voice: Option<String>, language: Option<String>) -> Result<(), String> {
+    let narrator = narrator(provider, voice, language)?;
+    let s: SessionSummary = client.call("sessions.set_narrator", &json!({"id": id, "narrator": narrator})).map_err(|e| e.to_string())?;
+    match &s.narrator {
+        None => println!("session {} \"{}\": the narrator of the settings from its next message on", s.id, s.title),
+        Some(n) => {
+            let mut what = n.provider.display_name().to_owned();
+            if let Some(voice) = &n.voice {
+                what.push_str(&format!(", voice {voice}"));
+            }
+            if let Some(language) = &n.language {
+                what.push_str(&format!(", language {language}"));
+            }
+            println!("session {} \"{}\": narrator {what} from its next message on", s.id, s.title);
+        }
     }
     Ok(())
 }

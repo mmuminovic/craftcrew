@@ -30,6 +30,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (9, include_str!("migrations/009_fresh_start.sql")),
     (10, include_str!("migrations/010_session_mode.sql")),
     (11, include_str!("migrations/011_crew_roles.sql")),
+    (12, include_str!("migrations/012_session_narrator.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -230,6 +231,27 @@ mod tests {
             Some(&["fresh_reason", "crew_role", "crew_step", "crew_json"].map(String::from)[..]),
             "{columns:?}"
         );
+    }
+
+    #[test]
+    fn sessions_from_before_the_narrator_read_without_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("craftcrew.db");
+        {
+            // A database as version 11 left it, with a session.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)").unwrap();
+            for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v <= 11) {
+                conn.execute_batch(sql).unwrap();
+                conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 0)", params![version]).unwrap();
+            }
+            conn.execute("INSERT INTO sessions (id, title, workdir, created_at, updated_at) VALUES ('old1', 'Old', '/w/sessions/old1', 1, 1)", [])
+                .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 12);
+        let old = db.with(|c| crate::repo::get_session(c, "old1")).unwrap().unwrap();
+        assert_eq!((old.title.as_str(), old.narrator), ("Old", None));
     }
 
     #[test]

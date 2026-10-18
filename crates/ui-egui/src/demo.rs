@@ -388,6 +388,7 @@ fn sessions(s: &mut UiState) {
         skills: None,
         mode: SessionMode::Single,
         agents: Vec::new(),
+        narrator: None,
     };
     // A task of the session: (id, its apps, its part in a crew, its step), started `ago` ms ago.
     let task_of = |id: &str, apps: &[CraftApp], role: Option<&str>, step: Option<&str>, prompt: &str, state: TaskState, ago: i64| {

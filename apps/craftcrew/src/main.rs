@@ -875,7 +875,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex] [--per-app | --single] [--skills <A,B>] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -904,6 +904,15 @@ enum SessionCommand {
         skills: Option<Vec<String>>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
+        /// The session's narrator from this message on: edge or elevenlabs (`craftcrew session narrator` changes it alone)
+        #[arg(long, value_name = "PROVIDER")]
+        narrator: Option<String>,
+        /// The narrator's voice: an Edge ShortName or an ElevenLabs voice_id (with --narrator)
+        #[arg(long, value_name = "ID", requires = "narrator")]
+        voice: Option<String>,
+        /// The narrator's language, e.g. bs-BA (Edge) or bs (ElevenLabs) (with --narrator)
+        #[arg(long, value_name = "CODE", requires = "narrator")]
+        language: Option<String>,
         /// Start a fresh agent conversation (with the session's journal) instead of resuming the last one
         #[arg(long)]
         fresh: bool,
@@ -929,6 +938,31 @@ enum SessionCommand {
         /// single or per-app
         #[arg(value_name = "MODE", help_heading = "Arguments")]
         mode: String,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Who speaks the session's voice-overs (the agents' narrate tool), from its next message on
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew session narrator <SESSION> edge|elevenlabs|default [--voice <ID>] [--language <CODE>]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "default: the narrator of the settings (`craftcrew tts status`). Voices: `craftcrew tts voices --provider <PROVIDER>`."
+    )]
+    Narrator {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// edge, elevenlabs, or default
+        #[arg(value_name = "PROVIDER", help_heading = "Arguments")]
+        provider: String,
+        /// An Edge ShortName (bs-BA-VesnaNeural) or an ElevenLabs voice_id
+        #[arg(long, value_name = "ID")]
+        voice: Option<String>,
+        /// e.g. bs-BA (Edge) or bs (ElevenLabs)
+        #[arg(long, value_name = "CODE")]
+        language: Option<String>,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -2029,7 +2063,25 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
         SessionCommand::List { json, .. } => session_cmd::list(&daemon()?, json),
         SessionCommand::Mode { id, mode, .. } => session_cmd::set_mode(&daemon()?, &id, &mode),
         SessionCommand::Agents { id, json, .. } => session_cmd::agents(&daemon()?, &id, json),
-        SessionCommand::Send { id, prompt, file, apps, agent, folders, skills, permission, fresh, per_app, single, detach, .. } => {
+        SessionCommand::Narrator { id, provider, voice, language, .. } => session_cmd::set_narrator(&daemon()?, &id, &provider, voice, language),
+        SessionCommand::Send {
+            id,
+            prompt,
+            file,
+            apps,
+            agent,
+            folders,
+            skills,
+            permission,
+            narrator,
+            voice,
+            language,
+            fresh,
+            per_app,
+            single,
+            detach,
+            ..
+        } => {
             let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
                 Some(run::AgentChoice::One(a)) => Some(a),
                 Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude or --agent codex".into()),
@@ -2045,6 +2097,11 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             if let Some(skills) = skills {
                 let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
                 params["skills"] = serde_json::json!(skills);
+            }
+            if let Some(provider) = narrator {
+                params["narrator"] =
+                    serde_json::to_value(session_cmd::narrator(&provider, voice, language)?.ok_or("--narrator: edge or elevenlabs")?)
+                        .map_err(|e| e.to_string())?;
             }
             if per_app {
                 params["mode"] = serde_json::json!(craftcrew_proto::SessionMode::PerApp);

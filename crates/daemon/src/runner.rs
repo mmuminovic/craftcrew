@@ -470,6 +470,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     }
     // The skills, in the folder: Claude Code finds them there; Codex is told where they are.
     let skills = if coordinating { Vec::new() } else { selected_skills(d, task, &config) };
+    // Who speaks its voice-overs (a coordinator has no tools).
+    if !coordinating && let Some(narrator) = crate::narration::instructions_section(d, task, &skills) {
+        text.push_str(&narrator);
+    }
     match craftcrew_core::skills::install(&dir, &skills) {
         Ok(copied) if agent == AgentKind::Codex => {
             let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();

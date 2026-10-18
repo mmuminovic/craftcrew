@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use craftcrew_proto::SessionMode;
+use craftcrew_proto::{Narrator, SessionMode};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::tasks::{COLUMNS, Task, from_row, new_task_id};
@@ -25,6 +25,8 @@ pub struct Session {
     pub skills: Option<Vec<String>>,
     /// One agent for every app, or an agent per app.
     pub mode: SessionMode,
+    /// The narrator its messages speak with; `None`: the settings' (migration 12).
+    pub narrator: Option<Narrator>,
 }
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
@@ -37,6 +39,8 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         skills: row.get::<_, Option<String>>("skills_json")?.and_then(|j| serde_json::from_str(&j).ok()),
         // A mode a newer version wrote is read as the one every version knows.
         mode: row.get::<_, String>("mode")?.parse().unwrap_or_default(),
+        // One a newer version wrote in a form this one cannot read: the settings' narrator.
+        narrator: row.get::<_, Option<String>>("narrator_json")?.and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -76,6 +80,13 @@ pub fn rename_session(conn: &Connection, id: &str, title: &str) -> Result<(), Db
 pub fn set_session_skills(conn: &Connection, id: &str, skills: Option<&[String]>) -> Result<(), DbError> {
     let json = skills.map(serde_json::to_string).transpose()?;
     let changed = conn.prepare_cached("UPDATE sessions SET skills_json = ?2 WHERE id = ?1")?.execute(params![id, json])?;
+    if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// The narrator of the session's messages from now on; `None`: the settings'.
+pub fn set_session_narrator(conn: &Connection, id: &str, narrator: Option<&Narrator>) -> Result<(), DbError> {
+    let json = narrator.map(serde_json::to_string).transpose()?;
+    let changed = conn.prepare_cached("UPDATE sessions SET narrator_json = ?2 WHERE id = ?1")?.execute(params![id, json])?;
     if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
 }
 
@@ -151,6 +162,15 @@ mod tests {
             assert_eq!(get_session(c, &s.id)?.map(|x| x.mode), Some(SessionMode::PerApp));
             assert_eq!(get_session(c, &other.id)?.map(|x| x.mode), Some(SessionMode::Single));
             assert!(matches!(set_session_mode(c, "nope", SessionMode::Single), Err(DbError::SessionNotFound(_))));
+            // Its narrator: the settings' until chosen (migration 12).
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.narrator), None);
+            let vesna =
+                Narrator { provider: craftcrew_proto::TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: Some("bs-BA".into()) };
+            set_session_narrator(c, &s.id, Some(&vesna))?;
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.narrator), Some(vesna));
+            set_session_narrator(c, &s.id, None)?;
+            assert_eq!(get_session(c, &s.id)?.and_then(|x| x.narrator), None);
+            assert!(matches!(set_session_narrator(c, "nope", None), Err(DbError::SessionNotFound(_))));
             // Deleting a session keeps its tasks, without a session.
             assert!(delete_session(c, &s.id)?);
             assert!(!delete_session(c, &s.id)?);

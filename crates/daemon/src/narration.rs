@@ -490,6 +490,62 @@ fn with_narrator(args: &NarrateArgs, narrator: Option<&Narrator>) -> SayRequest 
     }
 }
 
+/// The narrator a task speaks with: its session's choice (`sessions.narrator_json`); `None` for a
+/// task of no session or a session without one (the settings' then).
+pub(crate) fn task_narrator(d: &Daemon, task: &craftcrew_core::repo::Task) -> Option<Narrator> {
+    let id = task.crew_session.as_deref()?;
+    d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()?.narrator
+}
+
+/// The `## Narrator` section of a session message's instructions: the session's narrator, or —
+/// when the message has a skill for voice-overs — the settings' one; otherwise none.
+pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task, skills: &[craftcrew_core::skills::Skill]) -> Option<String> {
+    task.crew_session.as_ref()?;
+    let chosen = task_narrator(d, task);
+    let voice_skill = skills.iter().any(|s| s.name == "voice-over" || s.name == "promo-video");
+    if chosen.is_none() && !voice_skill {
+        return None;
+    }
+    let config = narration_config(d).ok()?;
+    let narrator = chosen.clone().unwrap_or(Narrator { provider: config.provider, voice: None, language: None });
+    let text = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_owned());
+    let (voice, language) = match narrator.provider {
+        TtsProvider::Edge => {
+            let voice = narrator.voice.clone().unwrap_or_else(|| config.edge.voice.clone());
+            let language = narrator.language.clone().or_else(|| voice_locale(&voice)).unwrap_or_else(|| config.edge.language.clone());
+            (voice, language)
+        }
+        TtsProvider::ElevenLabs => {
+            let el = &config.elevenlabs;
+            let voice = match narrator.voice.clone().or_else(|| text(&el.voice)) {
+                // The settings' voice is shown with its name.
+                Some(id) if id == el.voice.trim() && !el.voice_name.trim().is_empty() => format!("{} ({id})", el.voice_name.trim()),
+                Some(id) => id,
+                None => "not chosen yet (narration_voices lists them; pass one to narrate)".to_owned(),
+            };
+            let language = narrator.language.clone().or_else(|| text(&el.language)).unwrap_or_else(|| "detected by the model".to_owned());
+            (voice, language)
+        }
+    };
+    Some(craftcrew_core::runner::narrator_section(narrator.provider, &voice, &language, chosen.is_some()))
+}
+
+/// A session's narrator as given (`sessions.set_narrator`, `sessions.send`): ElevenLabs needs its
+/// key; a voice or language is not empty (the voice is not looked up: CraftCrew may be offline).
+pub(crate) fn check_narrator(d: &Daemon, narrator: Narrator) -> Result<Narrator, String> {
+    let given = |what: &str, s: Option<String>| -> Result<Option<String>, String> {
+        match s {
+            Some(s) if s.trim().is_empty() => Err(format!("the narrator's {what} is empty; leave it out for the default")),
+            other => Ok(other.map(|s| s.trim().to_owned())),
+        }
+    };
+    let narrator = Narrator { provider: narrator.provider, voice: given("voice", narrator.voice)?, language: given("language", narrator.language)? };
+    if narrator.provider == TtsProvider::ElevenLabs && key::read_key(&tokens_dir(d)).ok().flatten().is_none() {
+        return Err("ElevenLabs has no key: add it in Settings › Narrator".into());
+    }
+    Ok(narrator)
+}
+
 /// `bs-BA-VesnaNeural` → `bs-BA`.
 fn voice_locale(voice: &str) -> Option<String> {
     let mut parts = voice.split('-');

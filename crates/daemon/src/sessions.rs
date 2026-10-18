@@ -35,12 +35,12 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
     NewTask, Session, Task, TaskOutcome, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals,
-    rename_session, session_tasks, set_session_mode, set_session_skills, set_task_crew, set_task_crew_session, set_task_folders,
-    set_task_fresh_reason, set_task_options, set_task_session, touch_session,
+    rename_session, session_tasks, set_session_mode, set_session_narrator, set_session_skills, set_task_crew, set_task_crew_session,
+    set_task_folders, set_task_fresh_reason, set_task_options, set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
 use craftcrew_proto::ipc::{Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSummary};
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, PermissionSource, RunMode, SessionMode, TaskKind, TaskState};
+use craftcrew_proto::{AgentKind, CraftApp, Narrator, PermissionMode, PermissionSource, RunMode, SessionMode, TaskKind, TaskState};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -78,6 +78,9 @@ pub struct SendParams {
     /// The session's mode from this message on (a new session's, or a change).
     #[serde(default)]
     pub mode: Option<SessionMode>,
+    /// The session's narrator from this message on (`sessions.set_narrator`).
+    #[serde(default)]
+    pub narrator: Option<Narrator>,
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
@@ -99,6 +102,7 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         skills: s.skills.clone(),
         mode: s.mode,
         agents: if s.mode == SessionMode::PerApp { lanes(tasks) } else { Vec::new() },
+        narrator: s.narrator.clone(),
     }
 }
 
@@ -214,6 +218,18 @@ pub fn set_skills(d: &Daemon, id: &str, skills: Option<Vec<String>>) -> Result<S
     Ok(summary)
 }
 
+/// `sessions.set_narrator`: the narrator the session's messages speak with from its next message
+/// on; `None`: the settings'.
+pub fn set_narrator(d: &Daemon, id: &str, narrator: Option<Narrator>) -> Result<SessionSummary, String> {
+    let s = session(d, id)?;
+    let narrator = narrator.map(|n| crate::narration::check_narrator(d, n)).transpose()?;
+    d.db.with(|c| set_session_narrator(c, &s.id, narrator.as_ref())).map_err(|e| e.to_string())?;
+    log::info!("session {}: narrator {}", s.id, narrator.as_ref().map_or("from the settings", |n| n.provider.display_name()));
+    let summary = summary(d, &session(d, &s.id)?)?;
+    d.server.push(&Push::Session(summary.clone()));
+    Ok(summary)
+}
+
 /// `list` without repeats, each a known skill.
 fn check_skills(d: &Daemon, list: Vec<String>) -> Result<Vec<String>, String> {
     let (known, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
@@ -259,6 +275,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     // Checked before a new session is made for them.
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
+    let narrator = p.narrator.clone().map(|n| crate::narration::check_narrator(d, n)).transpose()?;
     let existing = p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()).map(|id| session(d, id)).transpose()?;
     // A new session: the message's mode, else `sessions.default_mode`.
     let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or(config.sessions.default_mode);
@@ -280,6 +297,9 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     }
     if let Some(list) = &skills {
         d.db.with(|c| set_session_skills(c, &s.id, Some(list))).map_err(|e| e.to_string())?;
+    }
+    if let Some(narrator) = &narrator {
+        d.db.with(|c| set_session_narrator(c, &s.id, Some(narrator))).map_err(|e| e.to_string())?;
     }
     if mode != s.mode {
         d.db.with(|c| set_session_mode(c, &s.id, mode)).map_err(|e| e.to_string())?;

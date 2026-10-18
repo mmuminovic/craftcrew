@@ -15,8 +15,8 @@ use serde_json::Value;
 
 pub use crate::SessionMode;
 use crate::{
-    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, PermissionMode, PermissionSource, RecipeStepState, Risk, TaskKind,
-    TaskState, TransferAs, TtsCredits, TtsProvider,
+    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, Narrator, PermissionMode, PermissionSource, RecipeStepState, Risk,
+    TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
@@ -180,6 +180,9 @@ pub struct SessionSummary {
     /// In a `per_app` session: each app's agent (its lane), in the order they first worked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<SessionAgent>,
+    /// The narrator its messages speak with (`sessions.set_narrator`); `None`: the settings'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrator: Option<Narrator>,
 }
 
 /// One lane of a `per_app` session: the agent of one app and its own conversation.
@@ -1333,6 +1336,7 @@ mod tests {
                     context_tokens: Some(41_300),
                     state: Some(TaskState::Running),
                 }],
+                narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {

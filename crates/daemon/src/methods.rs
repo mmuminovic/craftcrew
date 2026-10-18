@@ -177,6 +177,14 @@ struct SessionSkillsParams {
     skills: Option<Vec<String>>,
 }
 
+/// `sessions.set_narrator {id, narrator}`: `narrator` null or missing for the settings' one.
+#[derive(Deserialize)]
+struct SessionNarratorParams {
+    id: String,
+    #[serde(default)]
+    narrator: Option<craftcrew_proto::Narrator>,
+}
+
 #[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<craftcrew_proto::TaskState>,
@@ -559,6 +567,10 @@ pub fn builtin() -> Registry {
     r.add("sessions.set_skills", |d, _, p| {
         let SessionSkillsParams { id, skills } = params("sessions.set_skills", p)?;
         to_value(crate::sessions::set_skills(d, &id, skills)?)
+    });
+    r.add("sessions.set_narrator", |d, _, p| {
+        let SessionNarratorParams { id, narrator } = params("sessions.set_narrator", p)?;
+        to_value(crate::sessions::set_narrator(d, &id, narrator)?)
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
     r.add("tasks.get", |d, _, p| {

@@ -315,6 +315,16 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
     text
 }
 
+/// `## Narrator`: who speaks the voice-overs of a session's message (the hub's `narrate`).
+/// `chosen`: the session's own choice, otherwise the default from the settings.
+pub fn narrator_section(provider: craftcrew_proto::TtsProvider, voice: &str, language: &str, chosen: bool) -> String {
+    let who = if chosen { "The session's narrator" } else { "The narrator (the default from the settings)" };
+    format!(
+        "\n## Narrator\n\n{who} is {}, voice {voice}, language {language}. Use narrate for voice-overs; pass voice only to use a different voice for one clip.\n",
+        provider.display_name()
+    )
+}
+
 /// Where a task finds its material: the folders themselves, or for a headless task (whose apps
 /// see only its folder) their copies in `<task folder>/material/`.
 pub fn material_folders(task: &Task, workspace: &Path) -> Vec<PathBuf> {
@@ -412,6 +422,22 @@ mod tests {
             input: None,
             folders: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_narrator_section() {
+        let chosen = narrator_section(craftcrew_proto::TtsProvider::Edge, "bs-BA-VesnaNeural", "bs-BA", true);
+        assert_eq!(
+            chosen,
+            "\n## Narrator\n\nThe session's narrator is Edge TTS, voice bs-BA-VesnaNeural, language bs-BA. Use narrate for voice-overs; pass voice only to use a different voice for one clip.\n"
+        );
+        let default = narrator_section(craftcrew_proto::TtsProvider::ElevenLabs, "Rachel (21m00Tcm4TlvDq8ikWAM)", "detected by the model", false);
+        assert!(
+            default.contains(
+                "The narrator (the default from the settings) is ElevenLabs, voice Rachel (21m00Tcm4TlvDq8ikWAM), language detected by the model."
+            ),
+            "{default}"
+        );
     }
 
     #[test]

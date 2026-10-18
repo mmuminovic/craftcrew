@@ -345,6 +345,17 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes.
+- **Narrator per session:** `sessions.narrator_json` (migration 12) holds the session's
+  `Narrator {provider, voice?, language?}` (`sessions.set_narrator {id, narrator}`, or `narrator`
+  with `sessions.send`; null: the settings'). ElevenLabs without its key is refused ("ElevenLabs has
+  no key: add it in Settings › Narrator"); a voice is not looked up (CraftCrew may be offline), only
+  not empty. A change sends `Push::Session` (`SessionSummary.narrator`). The hub of every message (a
+  crew's steps too) gets it as `HubTask.narrator` (read when the hub is made), so `narrate` speaks
+  with it; the message's instructions get `## Narrator` (`runner::narrator_section`): the session's
+  narrator, or — when the message has the `voice-over` or `promo-video` skill — the settings' one;
+  otherwise none. A coordinator gets neither. `craftcrew session narrator <SESSION>
+  edge|elevenlabs|default [--voice] [--language]`, `craftcrew session send --narrator … [--voice]
+  [--language]`. `craftcrew run` and recipes use the settings' narrator.
 
 ## Skills
 
