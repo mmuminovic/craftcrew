@@ -9,6 +9,7 @@
 pub mod audio;
 pub mod edge;
 pub mod elevenlabs;
+mod gec;
 pub mod key;
 pub mod srt;
 

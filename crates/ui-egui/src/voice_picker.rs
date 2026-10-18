@@ -33,7 +33,13 @@ pub fn pick_sized(ui: &mut egui::Ui, filters: &mut BTreeMap<String, String>, id:
         .map_or_else(|| if current.is_empty() { "—".to_owned() } else { current.to_owned() }, |i| i.label.clone());
     let filter = filters.entry(id.to_owned()).or_default();
     let mut chosen = None;
-    egui::ComboBox::from_id_salt(id).selected_text(selected).width(width).height(320.0).show_ui(ui, |ui| {
+    // A click into the filter must not close the list: only a click outside it or a pick does.
+    let combo = egui::ComboBox::from_id_salt(id)
+        .selected_text(selected)
+        .width(width)
+        .height(320.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    combo.show_ui(ui, |ui| {
         ui.add(egui::TextEdit::singleline(filter).hint_text("Type to filter").desired_width(width - 30.0));
         let needle = filter.to_lowercase();
         let matching =
@@ -49,6 +55,7 @@ pub fn pick_sized(ui: &mut egui::Ui, filters: &mut BTreeMap<String, String>, id:
             }
             if response.clicked() {
                 chosen = Some(item.value.clone());
+                ui.close();
             }
         }
     });

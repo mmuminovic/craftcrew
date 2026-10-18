@@ -1,6 +1,6 @@
 ---
 name: voice-over
-description: Write and record a voice-over (narration) for a promo, explainer or tutorial video with CraftCrew's narrator (ElevenLabs or Edge TTS) and lay it under the cut in FilmCraft or EffectCraft, with captions from its timing. Use it when a video needs a narrator, voice-over, VO or spoken script.
+description: Write and record a voice-over (narration) for a promo, explainer or tutorial video with CraftCrew's narrator (ElevenLabs or Edge TTS) and lay it under the cut in FilmCraft or EffectCraft, with captions from its timing. Use it only when the user asks for a narrator, voice-over, VO or spoken script, never on your own.
 ---
 
 # Voice-over
@@ -26,12 +26,16 @@ The video's script (skill `promo-video`) gives the times.
 
 ## 2. The voice
 
-- Use the **session's narrator** (see `## Narrator` in your instructions): call `narrate` without
-  `voice`, so the user's choice applies.
+- The **language** is the one the voice-over is in: what the user asks for ("na engleskom",
+  "in Serbian"), otherwise the language they write in. Pass it as `language` on every clip
+  (Edge: a locale such as `sr-RS` or `en-US`; ElevenLabs: a code such as `sr` or `en`).
+- The **voice**: when the user chose one for the session (`## Narrator` says so), use it.
+  Otherwise choose it yourself: `narration_voices` with the language lists the voices with gender
+  and description; pick the one that fits the brand, the audience and the tone (warm and calm for
+  a family product, energetic for an app launch, steady for a tutorial), say in the script which
+  one and why, and pass it as `voice` on every clip. One voice for the whole video.
 - Another voice only when the script asks for it — a customer's quote, a dialogue, a second
-  speaker: `narration_voices` with `language` lists the voices; pass that clip's `voice`.
-- The language follows the script; pass `language` (e.g. `bs-BA` for Edge, `bs` for ElevenLabs)
-  when the narrator speaks another one by default.
+  speaker.
 
 ## 3. Recording
 

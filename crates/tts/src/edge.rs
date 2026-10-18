@@ -2,9 +2,9 @@
 //!
 //! The voice list is plain HTTPS (the system `curl`); synthesis is a WebSocket over TLS (`wss`),
 //! which `curl` cannot do, so it goes through blocking `tungstenite` with `native-tls`
-//! (Security.framework). Every request carries the browser's public client token and a
-//! `Sec-MS-GEC` token made from the clock ([`sec_ms_gec`]). The protocol is the one the Python
-//! package `edge-tts` speaks; Microsoft may change it at any time.
+//! (Security.framework). Every request carries the browser's public client token, a
+//! `Sec-MS-GEC` token made from the clock ([`sec_ms_gec`]) and a random `muid` cookie. The
+//! protocol is the one the Python package `edge-tts` speaks; Microsoft may change it at any time.
 //!
 //! One synthesis: connect, send `speech.config` and `ssml`, then read `audio.metadata` (word
 //! boundaries, in 100 ns units), binary `Path:audio` messages (MP3) and `turn.end`. A text longer
@@ -43,14 +43,22 @@ const SPEECH_CONFIG: &str = r#"{"context":{"synthesis":{"audio":{"metadataoption
 const MP3_BYTES_PER_MS: u64 = 6;
 const REFUSED: &str = "Edge TTS refused the request; Microsoft may have changed it — check narration.edge.client_version";
 
-/// The `Sec-MS-GEC` token at `now_unix_s`: SHA-256 of the Windows file time (100 ns units),
-/// rounded down to 5 minutes, followed by [`TRUSTED_CLIENT_TOKEN`], in upper-case hex.
+/// `Sec-MS-GEC-Version` is this, a dash and the client version.
+const GEC_VERSION: &str = "2";
+
+/// The `Sec-MS-GEC` token at `now_unix_s` (version 2, [`crate::gec`]) of the Windows file time
+/// (100 ns units), rounded down to 5 minutes, followed by [`TRUSTED_CLIENT_TOKEN`].
 pub fn sec_ms_gec(now_unix_s: u64) -> String {
     let mut seconds = now_unix_s.saturating_add(WIN_EPOCH_S);
     seconds -= seconds % 300;
     let ticks = u128::from(seconds) * 10_000_000;
-    let digest = Sha256::digest(format!("{ticks}{TRUSTED_CLIENT_TOKEN}").as_bytes());
-    digest.iter().map(|b| format!("{b:02X}")).collect()
+    // The text is always longer than the 7 bytes the token needs.
+    crate::gec::token(format!("{ticks}{TRUSTED_CLIENT_TOKEN}").as_bytes()).unwrap_or_default()
+}
+
+/// The `muid` cookie: 32 random upper-case hex characters, new for every request.
+fn muid_cookie() -> String {
+    format!("muid={};", request_id().to_ascii_uppercase())
 }
 
 /// Edge TTS, configured by `[narration.edge]`.
@@ -106,7 +114,7 @@ impl Edge {
     /// The voices and their languages from one request of the voice list.
     pub fn catalog(&self) -> Result<(Vec<TtsVoice>, Vec<TtsLanguage>), TtsError> {
         let url = format!(
-            "{}?trustedclienttoken={TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC={}&Sec-MS-GEC-Version=1-{}",
+            "{}?trustedclienttoken={TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC={}&Sec-MS-GEC-Version={GEC_VERSION}-{}",
             self.voices_url,
             sec_ms_gec(self.now_s()),
             self.client_version
@@ -115,6 +123,7 @@ impl Edge {
         let out = Command::new(&self.curl)
             .args(["-fsS", "--max-time", &TIMEOUT.as_secs().to_string()])
             .args(["-H", &format!("User-Agent: {}", self.user_agent()), "-H", "Accept: */*", "-H", "Accept-Language: en-US,en;q=0.9"])
+            .args(["-H", &format!("Cookie: {}", muid_cookie())])
             .arg(&url)
             .stdin(Stdio::null())
             .output()
@@ -239,7 +248,7 @@ impl Edge {
         let failed = |e| Connect::Failed(e);
         let (secure, host, port) = parse_ws_url(&self.url).map_err(failed)?;
         let url = format!(
-            "{}?TrustedClientToken={TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC={}&Sec-MS-GEC-Version=1-{}&ConnectionId={}",
+            "{}?TrustedClientToken={TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC={}&Sec-MS-GEC-Version={GEC_VERSION}-{}&ConnectionId={}",
             self.url,
             sec_ms_gec(self.now_s()),
             self.client_version,
@@ -257,6 +266,9 @@ impl Edge {
         headers.insert("Pragma", HeaderValue::from_static("no-cache"));
         headers.insert("Cache-Control", HeaderValue::from_static("no-cache"));
         headers.insert("Accept-Language", HeaderValue::from_static("en-US,en;q=0.9"));
+        if let Ok(cookie) = HeaderValue::from_str(&muid_cookie()) {
+            headers.insert("Cookie", cookie);
+        }
 
         let addrs: Vec<_> = (host.as_str(), port)
             .to_socket_addrs()
@@ -664,13 +676,21 @@ mod tests {
 
     use super::*;
 
-    const VERSION: &str = "130.0.2849.68";
+    const VERSION: &str = "143.0.3650.75";
 
     fn client(fake: &FakeEdge) -> Edge {
         Edge::new(CURL_FOR_TESTS, &fake.url(), &fake.voices_url(), VERSION)
     }
 
     const CURL_FOR_TESTS: &str = "/usr/bin/curl";
+
+    /// `muid=` and 32 upper-case hex characters, then `;`.
+    fn is_muid(cookie: &str) -> bool {
+        cookie
+            .strip_prefix("muid=")
+            .and_then(|c| c.strip_suffix(';'))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)))
+    }
 
     /// The token of any second in `from..=to`.
     fn tokens(from: u64, to: u64) -> Vec<String> {
@@ -679,9 +699,11 @@ mod tests {
 
     #[test]
     fn the_token_of_a_known_time() {
-        assert_eq!(sec_ms_gec(1_760_000_000), "70AED27457006C255086B4F079B9FE44A4D10827C4AFDFC3C45583B6F40D7DDF");
+        // As `edge-tts` 7.3.1 (`generate_sec_ms_gec_v2`) makes them.
+        assert_eq!(sec_ms_gec(0), "52BC7A17B50DFEC9-28C4394775C8751CD2F6859C030C06DB1489ACAB3B3A7651831FC26895177ED6");
+        assert_eq!(sec_ms_gec(1_700_000_000), "2CD23A2CA0B2595A-F3C846C370E05F9CC83ACC5F995C5F5D87A4D0F14CE8936A0F902E64099E38A2");
+        assert_eq!(sec_ms_gec(1_760_792_700), "F59837EE3B832B5B-6621F54483455928B94725B814ECE44C736DBB5E5422DF440F98BACB56B5A266");
         // Rounded down to 5 minutes: the same token for the whole window.
-        assert_eq!(sec_ms_gec(1_760_000_123), "32A87B305304212BBADE91B2770A75D030D53CE656470B1761F45AB0E85C0B4B");
         assert_eq!(sec_ms_gec(1_760_000_299), sec_ms_gec(1_760_000_123));
         // The windows start at Windows file time multiples of 300 s: here at …100 and …400.
         assert_ne!(sec_ms_gec(1_760_000_400), sec_ms_gec(1_760_000_399));
@@ -725,8 +747,9 @@ mod tests {
             "{}",
             request.path
         );
-        assert!(request.path.ends_with("&Sec-MS-GEC-Version=1-130.0.2849.68"), "{}", request.path);
-        assert!(request.header("user-agent").unwrap().contains("Edg/130.0.0.0"));
+        assert!(request.path.ends_with("&Sec-MS-GEC-Version=2-143.0.3650.75"), "{}", request.path);
+        assert!(request.header("user-agent").unwrap().contains("Edg/143.0.0.0"));
+        assert!(is_muid(request.header("cookie").unwrap()), "{:?}", request.header("cookie"));
     }
 
     #[test]
@@ -758,11 +781,12 @@ mod tests {
         assert!(c.path.starts_with("/consumer/speech/synthesize/readaloud/edge/v1?"), "{}", c.path);
         assert_eq!(c.query("TrustedClientToken"), Some(TRUSTED_CLIENT_TOKEN));
         assert!(tokens(before, after).iter().any(|t| Some(t.as_str()) == c.query("Sec-MS-GEC")), "{}", c.path);
-        assert_eq!(c.query("Sec-MS-GEC-Version"), Some("1-130.0.2849.68"));
+        assert_eq!(c.query("Sec-MS-GEC-Version"), Some("2-143.0.3650.75"));
         let id = c.query("ConnectionId").unwrap();
         assert!(id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()), "{id}");
         assert_eq!(c.header("origin"), Some(ORIGIN));
-        assert!(c.header("user-agent").unwrap().ends_with("Edg/130.0.0.0"));
+        assert!(c.header("user-agent").unwrap().ends_with("Edg/143.0.0.0"));
+        assert!(is_muid(c.header("cookie").unwrap()), "{:?}", c.header("cookie"));
         assert_eq!(c.header("pragma"), Some("no-cache"));
         assert_eq!(c.header("cache-control"), Some("no-cache"));
 

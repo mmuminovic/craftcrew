@@ -243,7 +243,9 @@ fn preview_row(
         if ui.button("■ Stop").clicked() {
             actions.push(Action::Tts(TtsCall::StopPreview));
         }
-        message(ui, n, "preview");
+        if n.preview_provider.is_none_or(|p| p == provider) {
+            message(ui, n, "preview");
+        }
     });
 }
 
@@ -485,6 +487,9 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
                 let name = voices.iter().find(|(v, _, _)| *v == id).map(|(_, name, _)| name.clone()).unwrap_or_default();
                 actions.push(Action::SetConfig("narration.elevenlabs.voice".into(), id));
                 actions.push(Action::SetConfig("narration.elevenlabs.voice_name".into(), name));
+            }
+            if voice.is_empty() && !items.is_empty() {
+                ui.label(RichText::new("Choose a voice to preview and narrate.").size(11.5).color(TOKENS.muted));
             }
             result(ui, s, "narration.elevenlabs.voice");
         });

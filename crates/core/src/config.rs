@@ -240,7 +240,7 @@ impl Default for EdgeNarration {
             pitch: "+0Hz".into(),
             url: "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1".into(),
             voices_url: "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list".into(),
-            client_version: "130.0.2849.68".into(),
+            client_version: "143.0.3650.75".into(),
         }
     }
 }
@@ -393,7 +393,7 @@ pitch = "+0Hz"
 url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
 voices_url = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list"
 # The Edge version the requests say they come from.
-client_version = "130.0.2849.68"
+client_version = "143.0.3650.75"
 
 # ElevenLabs (paid, your API key from Settings › Narrator).
 [narration.elevenlabs]

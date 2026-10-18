@@ -287,8 +287,39 @@ pub(crate) fn voices(d: &Daemon, provider: Option<TtsProvider>, language: Option
     let language = language.map(str::trim).filter(|l| !l.is_empty());
     Ok(match language {
         None => all,
-        Some(language) => all.into_iter().filter(|v| speaks(provider, v, language)).collect(),
+        Some(language) => of_language(provider, all, language),
     })
+}
+
+/// The voices for `language`. Edge: those of its locale. ElevenLabs: all of them, since every
+/// voice speaks every language of a multilingual model, those that list it first (they sound
+/// most native).
+fn of_language(provider: TtsProvider, voices: Vec<TtsVoice>, language: &str) -> Vec<TtsVoice> {
+    match provider {
+        TtsProvider::Edge => voices.into_iter().filter(|v| speaks(provider, v, language)).collect(),
+        TtsProvider::ElevenLabs => {
+            let (native, other): (Vec<_>, Vec<_>) = voices.into_iter().partition(|v| v.languages.iter().any(|l| same_language(l, language)));
+            native.into_iter().chain(other).collect()
+        }
+    }
+}
+
+/// The ElevenLabs model for `language`: the settings' `configured` one when it speaks it (or no
+/// language is asked, or the models are not known), otherwise the first of `models` that does,
+/// with a note saying so. Also the languages of the model, when known.
+fn model_for(models: Option<&[TtsModel]>, configured: &str, language: Option<&str>) -> (String, Option<Vec<String>>, Option<String>) {
+    let codes = |m: &TtsModel| m.languages.iter().map(|l| l.code.clone()).collect::<Vec<_>>();
+    let Some(models) = models else { return (configured.to_owned(), None, None) };
+    let speaks_it = |m: &TtsModel| language.is_some_and(|l| m.languages.iter().any(|x| same_language(&x.code, l)));
+    let current = models.iter().find(|m| m.id == configured);
+    if let Some(language) = language
+        && !current.is_some_and(speaks_it)
+        && let Some(other) = models.iter().find(|m| speaks_it(m))
+    {
+        let note = format!("{configured} does not speak \"{language}\", so {} spoke it", other.id);
+        return (other.id.clone(), Some(codes(other)), Some(note));
+    }
+    (configured.to_owned(), Some(current.map(codes).unwrap_or_default()), None)
 }
 
 /// Edge: the voice's locale starts with `language` (`bs` or `bs-BA`); ElevenLabs: the voice lists
@@ -382,6 +413,8 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
     }
     let provider = req.provider.unwrap_or(config.provider);
     let given = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    // What the agent should know besides the files (another ElevenLabs model spoke).
+    let mut note = None;
     let (synthesis, voice, language) = match provider {
         TtsProvider::Edge => {
             let language = given(&req.language);
@@ -405,11 +438,11 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
                     .ok_or("no ElevenLabs voice is chosen: choose one in Settings › Narrator (or narration.elevenlabs.voice), or pass a voice")?,
             };
             let language = given(&req.language).or_else(|| given(&Some(el.language.clone())));
-            let model_languages = elevenlabs_models(d, &config, false).ok().map(|models| {
-                models.into_iter().find(|m| m.id == el.model).map(|m| m.languages.into_iter().map(|l| l.code).collect()).unwrap_or_default()
-            });
+            let models = elevenlabs_models(d, &config, false).ok();
+            let (model, model_languages, model_note) = model_for(models.as_deref(), &el.model, language.as_deref());
+            note = model_note;
             let opts = ElevenOpts {
-                model: el.model.clone(),
+                model,
                 language: language.clone(),
                 stability: el.stability,
                 similarity: el.similarity,
@@ -423,7 +456,11 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
             (synthesis, voice, language)
         }
     };
-    let (audio, srt, duration_ms, note) = write_files(&synthesis, out_dir, name)?;
+    let (audio, srt, duration_ms, file_note) = write_files(&synthesis, out_dir, name)?;
+    let note = match (note, file_note) {
+        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+        (a, b) => a.or(b),
+    };
     log::info!("narrator: {provider} spoke {chars} characters into {}", audio.display());
     Ok(Said { audio, srt, duration_ms, provider, voice, language, chars, note })
 }
@@ -507,27 +544,19 @@ pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task
         return None;
     }
     let config = narration_config(d).ok()?;
-    let narrator = chosen.clone().unwrap_or(Narrator { provider: config.provider, voice: None, language: None });
-    let text = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_owned());
-    let (voice, language) = match narrator.provider {
-        TtsProvider::Edge => {
-            let voice = narrator.voice.clone().unwrap_or_else(|| config.edge.voice.clone());
-            let language = narrator.language.clone().or_else(|| voice_locale(&voice)).unwrap_or_else(|| config.edge.language.clone());
-            (voice, language)
-        }
+    let narrator = chosen.unwrap_or(Narrator { provider: config.provider, voice: None, language: None });
+    let fallback = match narrator.provider {
+        TtsProvider::Edge => format!("the settings' voice {} (or, for another language, the first voice of it)", config.edge.voice.trim()),
         TtsProvider::ElevenLabs => {
             let el = &config.elevenlabs;
-            let voice = match narrator.voice.clone().or_else(|| text(&el.voice)) {
-                // The settings' voice is shown with its name.
-                Some(id) if id == el.voice.trim() && !el.voice_name.trim().is_empty() => format!("{} ({id})", el.voice_name.trim()),
-                Some(id) => id,
-                None => "not chosen yet (narration_voices lists them; pass one to narrate)".to_owned(),
-            };
-            let language = narrator.language.clone().or_else(|| text(&el.language)).unwrap_or_else(|| "detected by the model".to_owned());
-            (voice, language)
+            match (el.voice.trim(), el.voice_name.trim()) {
+                ("", _) => "nobody: the settings have no ElevenLabs voice, so always pass one".to_owned(),
+                (id, "") => format!("the settings' voice {id}"),
+                (id, name) => format!("the settings' voice {name} ({id})"),
+            }
         }
     };
-    Some(craftcrew_core::runner::narrator_section(narrator.provider, &voice, &language, chosen.is_some()))
+    Some(craftcrew_core::runner::narrator_section(narrator.provider, narrator.voice.as_deref(), narrator.language.as_deref(), &fallback))
 }
 
 /// A session's narrator as given (`sessions.set_narrator`, `sessions.send`): ElevenLabs needs its
@@ -805,6 +834,47 @@ mod tests {
         // No narrator: nothing chosen, the settings decide.
         let req = with_narrator(&args(None, None), None);
         assert_eq!((req.provider, req.voice, req.language), (None, None, None));
+    }
+
+    #[test]
+    fn elevenlabs_voices_of_a_language_list_the_native_ones_first() {
+        let voice = |id: &str, languages: &[&str]| TtsVoice {
+            id: id.into(),
+            languages: languages.iter().map(|l| (*l).to_owned()).collect(),
+            ..TtsVoice::default()
+        };
+        let voices = vec![voice("daniel", &["en", "de"]), voice("will", &["en", "sr"]), voice("plain", &[])];
+        let ids = |v: Vec<TtsVoice>| v.into_iter().map(|v| v.id).collect::<Vec<_>>();
+        assert_eq!(ids(of_language(TtsProvider::ElevenLabs, voices.clone(), "sr-RS")), ["will", "daniel", "plain"]);
+        // Edge: only the locale's voices.
+        let edge = vec![
+            TtsVoice { id: "sr-RS-SophieNeural".into(), locale: Some("sr-RS".into()), ..TtsVoice::default() },
+            TtsVoice { id: "en-US-AriaNeural".into(), locale: Some("en-US".into()), ..TtsVoice::default() },
+        ];
+        assert_eq!(ids(of_language(TtsProvider::Edge, edge, "sr")), ["sr-RS-SophieNeural"]);
+    }
+
+    #[test]
+    fn a_language_the_model_does_not_speak_takes_one_that_does() {
+        let model = |id: &str, codes: &[&str]| TtsModel {
+            id: id.into(),
+            name: id.into(),
+            languages: codes.iter().map(|c| TtsLanguage { code: (*c).to_owned(), name: String::new() }).collect(),
+        };
+        let models = [model("eleven_v3", &["en", "sr", "bs"]), model("eleven_multilingual_v2", &["en", "hr"])];
+        // The settings' model speaks it, or nothing is asked: it stays.
+        assert_eq!(
+            model_for(Some(&models), "eleven_multilingual_v2", Some("en")),
+            ("eleven_multilingual_v2".into(), Some(vec!["en".into(), "hr".into()]), None)
+        );
+        assert_eq!(model_for(Some(&models), "eleven_multilingual_v2", None).0, "eleven_multilingual_v2");
+        // Serbian: another model, and the agent is told.
+        let (id, languages, note) = model_for(Some(&models), "eleven_multilingual_v2", Some("sr"));
+        assert_eq!((id.as_str(), languages.unwrap().len()), ("eleven_v3", 3));
+        assert_eq!(note.as_deref(), Some("eleven_multilingual_v2 does not speak \"sr\", so eleven_v3 spoke it"));
+        // No model speaks it, or the models are unknown: the settings' one.
+        assert_eq!(model_for(Some(&models), "eleven_multilingual_v2", Some("xx")).0, "eleven_multilingual_v2");
+        assert_eq!(model_for(None, "eleven_multilingual_v2", Some("sr")), ("eleven_multilingual_v2".into(), None, None));
     }
 
     #[test]

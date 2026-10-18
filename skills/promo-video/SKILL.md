@@ -13,8 +13,8 @@ A promo works when it is understood in the first seconds, with the sound off, on
    skill `social-formats`), length. The brand from `brand.json` (skill `brand-kit`). Material:
    the folders the user gave (screen recordings, footage, photos, logo, music).
 2. **Script, as a table** in the session's folder (`script.md`): time, what is seen, on-screen
-   text, voice/music (a voice-over is written and recorded with the skill `voice-over`). The
-   structure for a 15 s cut:
+   text, voice/music (a voice-over only when the user asked for one; it is written and recorded
+   with the skill `voice-over`). The structure for a 15 s cut:
 
    | Time | Part | What it does |
    |---|---|---|
@@ -46,9 +46,10 @@ Check every command and its parameters with `app_commands` for the installed ver
     on-screen sentence, timed to the cut), or the app's caption commands (filter `"caption"`);
   - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `wait: true`.
 - Cut to the music's beat where there is music; no shot longer than ~2 s in the first 6 s.
-- **Voice-over** (when the script has one): record it with `narrate` line by line and place it
-  with the skill `voice-over` **before the music**, so the music is made when the voice is locked
-  and its peak does not fight the voice. Captions come from the clips' `.srt`.
+- **Voice-over** (only when the user asked for one; never on your own): record it with
+  `narrate` line by line and place it with the skill `voice-over` **before the music**, so the
+  music is made when the voice is locked and its peak does not fight the voice. Captions come
+  from the clips' `.srt`.
 - **Music:** if the material has none (or the user asks for it), make it in SoundCraft with the
   skill `music-for-video` once the cut is locked: one bounce per cut, exactly its length, the peak
   on the CTA, the ending on the end card. Put the WAV under the video — FilmCraft: `file.import`
@@ -63,7 +64,7 @@ Check every command and its parameters with `app_commands` for the installed ver
       `comp.saveFrameAs`): hook visible at once, product early, brand in the first 3 s.
 - [ ] Every line of text readable at phone size, inside the safe zones, on screen long enough.
 - [ ] Captions on, matching what is said.
-- [ ] Voice-over recorded with narrate, captions from its .srt.
+- [ ] When the user asked for a voice-over: recorded with narrate, captions from its .srt.
 - [ ] End card: logo, CTA verb, for at least 2 s.
 - [ ] Music ends on the end card (no fade running past it); the voice stays clearly above it.
 - [ ] Exact length and size per cut; MP4 H.264, 30 fps (or the footage's rate), AAC audio.

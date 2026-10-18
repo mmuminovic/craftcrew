@@ -697,6 +697,7 @@ impl CraftCrewApp {
             TtsCall::Preview { provider, voice, language, text } => {
                 let sample = provider == TtsProvider::ElevenLabs && text.is_none();
                 let playing = if sample { "Playing the voice's sample (no characters spent)…" } else { "Speaking the preview…" };
+                self.state.settings.narrator.preview_provider = Some(provider);
                 self.state.apply(LinkEvent::Tts(TtsEvent::Message { part: "preview".into(), ok: true, text: playing.into() }));
                 link.call("tts.preview", json!({"provider": provider, "voice": voice, "language": language, "text": text}), |r| match r {
                     Ok(_) => None,

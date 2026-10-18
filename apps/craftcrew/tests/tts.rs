@@ -206,10 +206,12 @@ fn voices_are_kept_a_day_and_filtered_by_language() {
     assert!(lab.s.ok(&["tts", "languages"]).contains("bs-BA  Bosnian (Bosnia and Herzegovina)\n"));
 
     assert!(lab.set_key(KEY).status.success());
+    // ElevenLabs: every voice speaks every language of the model, those that list it first.
+    let ids = |voices: &[TtsVoice]| voices.iter().map(|v| v.id.clone()).collect::<Vec<_>>();
     let voices: Vec<TtsVoice> = lab.json(&["tts", "voices", "--provider", "elevenlabs", "--language", "bs", "--json"]);
-    assert_eq!(voices.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), [RACHEL]);
-    let english: Vec<TtsVoice> = lab.json(&["tts", "voices", "--provider", "elevenlabs", "--language", "en", "--json"]);
-    assert_eq!(english.len(), 2);
+    assert_eq!(ids(&voices), [RACHEL, "pNInz6obpgDQGcFmaJgB", "custom0001"]);
+    let croatian: Vec<TtsVoice> = lab.json(&["tts", "voices", "--provider", "elevenlabs", "--language", "hr", "--json"]);
+    assert_eq!(ids(&croatian), ["custom0001", RACHEL, "pNInz6obpgDQGcFmaJgB"]);
     let pages = |lab: &Lab| lab.eleven.requests().iter().filter(|r| r.path.starts_with("/v2/voices")).count();
     assert_eq!(pages(&lab), 2, "two pages, once");
 

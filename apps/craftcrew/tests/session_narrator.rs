@@ -70,14 +70,18 @@ fn the_sessions_narrator_speaks_its_messages() {
     assert!(ssml.contains("xml:lang='bs-BA'") && ssml.contains("(bs-BA, VesnaNeural)"), "{ssml}");
     let text = system(&s, &sent.task.id);
     assert!(
-        text.contains("\n## Narrator\n\nThe session's narrator is Edge TTS, voice bs-BA-VesnaNeural, language bs-BA. Use narrate for voice-overs; pass voice only to use a different voice for one clip.\n"),
+        text.contains(
+            "\n## Narrator\n\nThe narrator is Edge TTS. Use narrate only when the user asks for a voice-over or narration, never on your own.\n\n\
+             - Language: bs-BA, the user's choice for this session.\n\
+             - Voice: bs-BA-VesnaNeural, the user's choice: use it (another voice only for a second speaker or a quote).\n"
+        ),
         "{text}"
     );
     let info: SessionInfo = c.call("sessions.get", &json!({"id": sent.session.id})).unwrap();
     assert_eq!(info.summary.narrator, Some(vesna()));
 
-    // Back to the settings' narrator: with a voice-over skill the section names it, without one
-    // there is none.
+    // Back to the settings' narrator: with a voice-over skill the section has the agent pick the
+    // language and voice (the settings' voice the fallback), without one there is none.
     let pushes = Client::connect(&s.socket()).unwrap();
     let rx = pushes.subscribe().unwrap();
     let summary: SessionSummary = c.call("sessions.set_narrator", &json!({"id": sent.session.id, "narrator": null})).unwrap();
@@ -93,10 +97,10 @@ fn the_sessions_narrator_speaks_its_messages() {
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Again", "apps": ["filmcraft"], "skills": ["promo-video"]})).unwrap();
     done(&c, &second.task.id);
     let text = system(&s, &second.task.id);
-    assert!(
-        text.contains("## Narrator\n\nThe narrator (the default from the settings) is Edge TTS, voice en-US-AriaNeural, language en-US."),
-        "{text}"
-    );
+    assert!(text.contains("## Narrator\n\nThe narrator is Edge TTS."), "{text}");
+    assert!(text.contains("- Language: the one the voice-over is in"), "{text}");
+    assert!(text.contains("- Voice: choose the one that fits this video best"), "{text}");
+    assert!(text.contains("Without voice, the settings' voice en-US-AriaNeural (or, for another language, the first voice of it) speaks."), "{text}");
     let ssml = edge.connections()[1].ssml().unwrap().to_owned();
     assert!(ssml.contains("(en-US, AriaNeural)"), "the settings' voice: {ssml}");
     let third: SessionSent =

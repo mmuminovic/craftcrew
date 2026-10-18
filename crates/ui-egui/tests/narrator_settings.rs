@@ -243,7 +243,21 @@ fn the_section_draws_and_a_language_filters_the_voices() {
     click(h, |h| combo(h, "Gabrijela · female"));
     let shown = labels(h);
     assert!(shown.iter().any(|l| l == "Srecko · male") && !shown.iter().any(|l| l == "Vesna · female"), "{shown:?}");
+    // Clicking into the filter and typing keeps the list open.
+    let filter = |h: &Harness<'static, CraftCrewApp>| {
+        h.query_all_by_role(Role::TextInput)
+            .any(|n| n.accesskit_node().placeholder() == Some("Type to filter") || n.accesskit_node().value().as_deref() == Some("sre"))
+    };
+    h.query_all_by_role(Role::TextInput).find(|n| n.accesskit_node().placeholder() == Some("Type to filter")).unwrap().click();
+    h.run_steps(2);
+    assert!(filter(h), "the list stayed open: {:?}", labels(h));
+    h.query_all_by_role(Role::TextInput).find(|n| n.accesskit_node().placeholder() == Some("Type to filter")).unwrap().type_text("sre");
+    h.run_steps(2);
+    let shown = labels(h);
+    assert!(filter(h) && shown.iter().any(|l| l == "Srecko · male"), "{shown:?}");
+    assert!(!shown.iter().any(|l| l == "Gabrijela · female"), "filtered: {shown:?}");
     click(h, |h| h.get_by_label("Srecko · male"));
+    assert!(!filter(h), "a pick closes the list");
     until(h, "voice", |_| daemon.last("config.set").is_some_and(|p| p["value"] == "hr-HR-SreckoNeural"));
 
     // The default narrator.
@@ -263,6 +277,8 @@ fn the_section_draws_and_a_language_filters_the_voices() {
         lab.daemon.last("tts.preview").unwrap(),
         json!({"provider": "edge", "voice": "hr-HR-SreckoNeural", "language": "hr-HR", "text": "Dobar dan"})
     );
+    h.run_steps(2);
+    assert_eq!(h.query_all_by_label("Speaking the preview…").count(), 1, "said beside Edge's Preview only");
     lab.stop.stop();
 }
 
@@ -299,7 +315,8 @@ fn the_elevenlabs_key_is_checked_masked_and_removed() {
     assert!(!labels(h).iter().any(|l| l.contains(GOOD_KEY)));
     assert!(h.query_all_by_role(Role::PasswordInput).next().is_none());
 
-    // A voice: its id and its name are saved.
+    // A voice: none yet, so a hint; its id and its name are saved.
+    h.get_by_label("Choose a voice to preview and narrate.");
     click(h, |h| combo(h, "—"));
     click(h, |h| h.get_by_label("Rachel · female — calm"));
     until(h, "voice", |_| {

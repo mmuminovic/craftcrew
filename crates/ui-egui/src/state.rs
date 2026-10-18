@@ -310,6 +310,8 @@ pub struct NarratorState {
     pub filters: BTreeMap<String, String>,
     /// How the last request of each part went: `(ok, text)`.
     pub messages: BTreeMap<String, (bool, String)>,
+    /// Whose voice the last preview was: its message shows beside that provider's Preview only.
+    pub preview_provider: Option<craftcrew_proto::TtsProvider>,
     /// "Remove" was clicked: the confirmation is showing.
     pub confirm_remove: bool,
     /// To load everything (the screen was opened, or "Refresh voices" asked with `refresh`).

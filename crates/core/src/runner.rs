@@ -316,11 +316,25 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
 }
 
 /// `## Narrator`: who speaks the voice-overs of a session's message (the hub's `narrate`).
-/// `chosen`: the session's own choice, otherwise the default from the settings.
-pub fn narrator_section(provider: craftcrew_proto::TtsProvider, voice: &str, language: &str, chosen: bool) -> String {
-    let who = if chosen { "The session's narrator" } else { "The narrator (the default from the settings)" };
+/// `voice` and `language` are the user's choice for the session; without one the agent picks it
+/// for the video. `fallback` says who speaks when no voice is passed.
+pub fn narrator_section(provider: craftcrew_proto::TtsProvider, voice: Option<&str>, language: Option<&str>, fallback: &str) -> String {
+    let language = match language {
+        Some(l) => format!("{l}, the user's choice for this session."),
+        None => "the one the voice-over is in: the language the user asks for, otherwise the one they write in. Pass it as \
+                 language to narration_voices and narrate (Edge: a locale such as sr-RS or en-US; ElevenLabs: a code such as sr or en)."
+            .to_owned(),
+    };
+    let voice = match voice {
+        Some(v) => format!("{v}, the user's choice: use it (another voice only for a second speaker or a quote)."),
+        None => format!(
+            "choose the one that fits this video best: narration_voices with the language lists them with gender and description. \
+             Match the brand, the audience and the tone, keep one voice for the whole video and pass it as voice on every clip. \
+             Without voice, {fallback} speaks."
+        ),
+    };
     format!(
-        "\n## Narrator\n\n{who} is {}, voice {voice}, language {language}. Use narrate for voice-overs; pass voice only to use a different voice for one clip.\n",
+        "\n## Narrator\n\nThe narrator is {}. Use narrate only when the user asks for a voice-over or narration, never on your own.\n\n- Language: {language}\n- Voice: {voice}\n",
         provider.display_name()
     )
 }
@@ -426,18 +440,19 @@ mod tests {
 
     #[test]
     fn the_narrator_section() {
-        let chosen = narrator_section(craftcrew_proto::TtsProvider::Edge, "bs-BA-VesnaNeural", "bs-BA", true);
+        let chosen = narrator_section(craftcrew_proto::TtsProvider::Edge, Some("bs-BA-VesnaNeural"), Some("bs-BA"), "bs-BA-VesnaNeural");
         assert_eq!(
             chosen,
-            "\n## Narrator\n\nThe session's narrator is Edge TTS, voice bs-BA-VesnaNeural, language bs-BA. Use narrate for voice-overs; pass voice only to use a different voice for one clip.\n"
+            "\n## Narrator\n\nThe narrator is Edge TTS. Use narrate only when the user asks for a voice-over or narration, never on your own.\n\n\
+             - Language: bs-BA, the user's choice for this session.\n\
+             - Voice: bs-BA-VesnaNeural, the user's choice: use it (another voice only for a second speaker or a quote).\n"
         );
-        let default = narrator_section(craftcrew_proto::TtsProvider::ElevenLabs, "Rachel (21m00Tcm4TlvDq8ikWAM)", "detected by the model", false);
-        assert!(
-            default.contains(
-                "The narrator (the default from the settings) is ElevenLabs, voice Rachel (21m00Tcm4TlvDq8ikWAM), language detected by the model."
-            ),
-            "{default}"
-        );
+        // Nothing chosen: the agent picks the language and the voice, the settings' voice is the fallback.
+        let open = narrator_section(craftcrew_proto::TtsProvider::ElevenLabs, None, None, "Rachel (21m00Tcm4TlvDq8ikWAM)");
+        assert!(open.contains("The narrator is ElevenLabs."), "{open}");
+        assert!(open.contains("- Language: the one the voice-over is in"), "{open}");
+        assert!(open.contains("- Voice: choose the one that fits this video best"), "{open}");
+        assert!(open.contains("Without voice, Rachel (21m00Tcm4TlvDq8ikWAM) speaks."), "{open}");
     }
 
     #[test]

@@ -168,7 +168,9 @@ closing without saving, overwriting files outside ~/CraftCrew, deleting files, p
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions. \
 For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the task folder; \
-put it under the video yourself (narration_voices lists other voices for a clip).";
+put it under the video yourself. Narrate only when the user asked for a voice-over or narration: never add one on your own. \
+Unless the user chose them, pick the language (the one the voice-over is in) and the voice that fits the video best \
+(narration_voices with that language) yourself, and pass both on every clip.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
 /// (a session's coordinator, which only plans) gets none that work in an app.
@@ -206,17 +208,17 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the task folder, with an .srt of its timing. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
+        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the task folder, with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
                "inputSchema": object(json!({
                    "text": {"type": "string", "description": "What to say, as it should be spoken."},
                    "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default narration. A taken name gets -2, -3, …"},
-                   "voice": {"type": "string", "description": "Another voice for this clip: an Edge ShortName (en-US-AriaNeural), an ElevenLabs voice_id, or a voice's exact name (see narration_voices)."},
-                   "language": {"type": "string", "description": "The language: a locale such as bs-BA for Edge, an ISO 639-1 code such as bs for ElevenLabs."},
+                   "voice": {"type": "string", "description": "The voice that fits the video, from narration_voices: an Edge ShortName (en-US-AriaNeural), an ElevenLabs voice_id, or a voice's exact name. Leave it out only when the user chose the session's voice."},
+                   "language": {"type": "string", "description": "The language the text is in: a locale such as sr-RS or en-US for Edge, an ISO 639-1 code such as sr or en for ElevenLabs. ElevenLabs takes a model that speaks it when the settings' one does not."},
                    "provider": {"type": "string", "enum": ["edge", "elevenlabs"], "description": "Who speaks, instead of the session's narrator."},
                    "rate": {"type": "string", "description": "Edge only: speaking rate, e.g. +10% or -15%."},
                    "speed": {"type": "number", "minimum": 0.7, "maximum": 1.2, "description": "ElevenLabs only: speed, 0.7 to 1.2."}}), &["text"]),
                "annotations": {"readOnlyHint": false}}),
-        json!({"name": "narration_voices", "description": "The voices of the session's narrator (or of provider), optionally for one language: id, name, language, gender, description. Use it to pick a different voice for a clip.",
+        json!({"name": "narration_voices", "description": "The voices of the session's narrator (or of provider), optionally for one language: id, name, language, gender, description. Use it to pick the voice that fits the video. ElevenLabs: every voice speaks every language of a multilingual model; those whose language lists it come first and sound most native.",
                "inputSchema": object(json!({
                    "language": {"type": "string", "description": "Only voices of this language, e.g. bs-BA or bs."},
                    "provider": {"type": "string", "enum": ["edge", "elevenlabs"]}}), &[]),
