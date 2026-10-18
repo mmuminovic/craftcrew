@@ -24,9 +24,17 @@ mod spawn;
 
 use std::path::PathBuf;
 
-pub use bundle::{fake_afconvert, fake_afplay, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, set_fake_bundle_commands};
+pub use bundle::{
+    fake_afconvert, fake_afplay, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, make_fake_portable_install,
+    set_fake_bundle_commands,
+};
 pub use fake_craft::fixture_commands;
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
+/// macOS on Apple silicon: tests that build `.app` bundles look for them as on a Mac, also when
+/// they run on Linux.
+pub const MAC_PLATFORM: craftcrew_proto::ipc::Platform =
+    craftcrew_proto::ipc::Platform { os: craftcrew_proto::ipc::Os::MacOs, arch: craftcrew_proto::ipc::Arch::Aarch64 };
+
 pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
 

@@ -336,7 +336,12 @@ fn apps_list_scans_and_records_the_installed_apps() {
         let port = craftcrew_testkit::unused_port();
         c.request("config.set", json!({"key": format!("apps.{app}.control_port"), "value": port.to_string()})).unwrap();
     }
-    let vc = craftcrew_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // On Linux the daemon looks for portable installs in `~/.craftcrew/apps` instead of bundles.
+    let vc = if cfg!(target_os = "macos") {
+        craftcrew_testkit::make_fake_app_bundle(&apps_dir, CraftApp::VectorCraft, "0.9.0").unwrap()
+    } else {
+        craftcrew_testkit::make_fake_portable_install(d.paths.home(), CraftApp::VectorCraft, "0.9.0").unwrap()
+    };
 
     let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
     assert_eq!(all.len(), 8);

@@ -848,6 +848,8 @@ fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
             })
             .collect(),
         bin_dir: d.paths.dir(Dir::Bin),
+        apps_dir: d.paths.dir(Dir::Apps),
+        platform: None,
         tokens_dir: d.paths.dir(Dir::Tokens),
         probe_timeout: None,
     })

@@ -7,7 +7,7 @@ use craftcrew_core::db::now_ms;
 use craftcrew_core::repo::{Capabilities, get_capabilities, list_capabilities, put_capabilities};
 use craftcrew_craft::capabilities::{diff, fetch, filter, parse};
 use craftcrew_craft::control::ControlClient;
-use craftcrew_craft::discover::{Found, find};
+use craftcrew_craft::discover::Found;
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{AppCommands, CommandsDiff};
 
@@ -17,8 +17,8 @@ use crate::Daemon;
 pub fn installed_version(d: &Daemon, app: CraftApp) -> Result<String, String> {
     let scan = crate::methods::manage_config(d)?.scan;
     let name = app.display_name();
-    match find(app, &scan.app_dirs, scan.settings(app).path.as_deref()) {
-        Found::Installed(i) => i.version.ok_or_else(|| format!("{name}: Info.plist has no version ({})", i.bundle.display())),
+    match scan.find(app) {
+        Found::Installed(i) => i.version.ok_or_else(|| format!("{name}: its installation does not say its version ({})", i.bundle.display())),
         Found::Missing { problem } => Err(problem.unwrap_or_else(|| format!("{name} is not installed"))),
     }
 }

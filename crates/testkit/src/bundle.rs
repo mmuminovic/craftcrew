@@ -37,6 +37,42 @@ pub fn make_fake_app_bundle(dir: &Path, app: CraftApp, version: &str) -> Result<
     Ok(bundle)
 }
 
+/// Make a portable install of `app` at `version` in `<home>/apps` (`home` is `CRAFTCREW_HOME`), laid
+/// out as CraftCrew unpacks one on Linux (`docs/APPS.md` › Portable installs):
+/// `<home>/apps/<app>/<version>/bin/<app>` (a symlink to `fake-craft`, which then plays `app` at
+/// the manifest's version), `bin/<app>-cli` (another link to it), `craftcrew-install.json`, and
+/// `<home>/apps/<app>/current` naming `version`. Returns the install's root.
+pub fn make_fake_portable_install(home: &Path, app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
+    let bin = fake_craft_bin()?;
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| TestkitError::Io { path, source }
+    };
+    let dir = home.join("apps").join(app.as_str());
+    let root = dir.join(version);
+    let bin_dir = root.join("bin");
+    std::fs::create_dir_all(&bin_dir).map_err(io(&bin_dir))?;
+    let manifest = serde_json::json!({
+        "app": app.as_str(),
+        "version": version,
+        "source": "release",
+        "asset": format!("{app}-{version}-linux-x86_64.tar.gz"),
+        "sha256": "0".repeat(64),
+        "installed_at": 0,
+    });
+    let file = root.join("craftcrew-install.json");
+    std::fs::write(&file, format!("{manifest:#}\n")).map_err(io(&file))?;
+    for name in [app.as_str().to_owned(), format!("{app}-cli")] {
+        let exe = bin_dir.join(name);
+        if std::fs::symlink_metadata(&exe).is_err() {
+            std::os::unix::fs::symlink(&bin, &exe).map_err(io(&exe))?;
+        }
+    }
+    let current = dir.join("current");
+    std::fs::write(&current, format!("{version}\n")).map_err(io(&current))?;
+    Ok(root)
+}
+
 /// Give a fake bundle its own `engine.commands` (instead of the app's fixture) from the next
 /// start on.
 pub fn set_fake_bundle_commands(bundle: &Path, commands: &[serde_json::Value]) -> Result<(), TestkitError> {

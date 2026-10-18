@@ -50,6 +50,8 @@ fn config(dirs: &[PathBuf], tmp: &Path) -> ScanConfig {
             .map(|(app, port)| (*app, AppSettings { control_port: Some(port), ..AppSettings::default() }))
             .collect(),
         bin_dir: tmp.join("bin"),
+        apps_dir: tmp.join("apps"),
+        platform: Some(craftcrew_testkit::MAC_PLATFORM),
         tokens_dir: tmp.join("tokens"),
         probe_timeout: Some(Duration::from_secs(2)),
     }

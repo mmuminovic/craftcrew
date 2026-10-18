@@ -20,7 +20,6 @@ use craftcrew_core::hub::Official;
 use craftcrew_core::repo::{get_capabilities, put_tools};
 use craftcrew_craft::capabilities::classify_tool;
 use craftcrew_craft::catalog::{McpMode, entry};
-use craftcrew_craft::discover::{cli_version_from_path, installed_cli};
 use craftcrew_mcp::{McpProcess, ServerSpec, ToolResult};
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::AppState;
@@ -46,11 +45,11 @@ fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official>
     let Some(app_version) = status.version.filter(|_| status.installed) else {
         return Err(Official::Unavailable(format!("{} is not installed", app.display_name())));
     };
-    let (cli_version, path) = match scan.settings(app).cli_path {
-        Some(path) if path.is_file() => (cli_version_from_path(&path).unwrap_or_else(|| "?".into()), path),
-        Some(_) => return Err(Official::NoCli),
-        None => installed_cli(app, &scan.bin_dir).ok_or(Official::NoCli)?,
-    };
+    let found = scan.find(app);
+    let installed = if let craftcrew_craft::discover::Found::Installed(i) = &found { Some(i) } else { None };
+    let (cli_version, path) = scan.cli(app, installed).ok_or(Official::NoCli)?;
+    // A configured CLI without a version folder may still be the right one.
+    let cli_version = if cli_version == "unknown" { "?".to_owned() } else { cli_version };
     if cli_version != app_version {
         log::warn!(
             "{}: {}-cli {cli_version} is not from the app's release {app_version}; the official MCP is not used (`craftcrew install-cli {app}`)",

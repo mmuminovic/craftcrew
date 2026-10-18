@@ -189,13 +189,39 @@ This is what the code at HEAD shows, and the tasks that follow should take it in
    - At launch the env from the summary table is set, and for LightCraft also `--library` + `--no-demo`.
    - Without it the user's profile and recovery open: DesignCraft opens documents from Recovery on its own, and LightCraft may open the user's library.
 
+## Portable installs (Linux, Windows)
+
+On Linux and Windows there are no `.app` bundles. CraftCrew unpacks the official portable package (§ Packages and releases) into its own folder and finds the apps there (`crates/craft/src/discover.rs`: `locate`, `find_portable`, `read_portable`). macOS uses the same layout when it has no bundle (an app built from source).
+
+```
+~/.craftcrew/apps/<app>/<version>/                         the unpacked package
+~/.craftcrew/apps/<app>/<version>/bin/<app>                Linux (and macOS): the app; bin/<app>-cli beside it
+~/.craftcrew/apps/<app>/<version>/<app>.exe                Windows: the app; <app>-cli.exe beside it
+~/.craftcrew/apps/<app>/<version>/craftcrew-install.json   what CraftCrew installed there
+~/.craftcrew/apps/<app>/current                            the version in use, one line (a file, not a link: Windows)
+```
+
+- **The packages:**
+  - the Linux tar.gz holds one folder `<app>-<v>-linux-<arch>/` with `bin/` and `share/` (`vectorcraft/packaging/linux/package.sh:84-90`);
+  - the Windows zip holds one folder `<app>-<v>-windows-<arch>-portable/` with `<app>.exe`, `<app>-cli.exe` and the licences (`vectorcraft/packaging/windows/package.ps1:145-162`);
+  - CraftCrew unpacks that folder's contents into `<version>/`.
+- **`craftcrew-install.json`:** `{"app", "version", "source": "release" | "git", "asset", "sha256", "installed_at", "commit"?}`. The version comes from here (there is no `Info.plist`); `app` must be the app.
+- **Which version:** the one `current` names, when its folder exists; else the newest folder named like a version (numbers compared as numbers). Other folders (`.staging-…`) are ignored.
+- **Problems, never a panic:** no or broken manifest, a manifest of another app, no version, no executable. They are shown as the app's `problem`, as for a broken bundle.
+- **`apps.<app>.path`** may name the executable (`…/bin/vectorcraft`, `…\vectorcraft.exe`) or the folder holding `bin/` (or the `.exe`). A manifest there is optional; without one the version is unknown.
+- **The CLI** comes in the same package: CraftCrew uses `bin/<app>-cli` (`<app>-cli.exe`) of the install, at the app's version, unless `apps.<app>.cli_path` says otherwise. `~/.craftcrew/bin/` stays for macOS.
+- **`app_dirs` and `install_dir`** are for macOS only. Elsewhere the first `config.toml` has `app_dirs = []` and `install_dir = ""` (`craftcrew_core::config::default_toml`).
+- **Processes:** CraftCrew starts the executable by its full path (`~/.craftcrew/apps/<app>/<v>/bin/<app> --control <port>`), so `ps -axww -o pid=,command=` shows that path; procps-ng on Linux accepts these BSD options. There is no `/private` on Linux; `executable_forms` also tries the resolved path, which covers a `~/.craftcrew` reached through a link.
+- **Platform:** `CRAFTCREW_PLATFORM=<os>-<arch>` makes CraftCrew look for another platform's layout (tests).
+- Installing, updating and rolling back these packages: § How CraftCrew installs, updates and rolls back.
+
 ## How CraftCrew launches and quits apps
 
 This is what `craftcrew apps start|stop|restart|always-on` does (`crates/craft/src/manage.rs`).
 
 ### Launching
 
-- **Command:** `<App>.app/Contents/MacOS/<exe> --control <port>`. It is started in a new process group, and output goes to `~/.craftcrew/logs/apps/<app>.log`. CraftCrew then waits at most 20 s for the channel to answer `ui.inspect` (summary table; § Common protocol).
+- **Command:** `<App>.app/Contents/MacOS/<exe> --control <port>`; a portable install: `~/.craftcrew/apps/<app>/<v>/bin/<app> --control <port>` (Windows `<app>.exe`, § Portable installs). It is started in a new process group, and output goes to `~/.craftcrew/logs/apps/<app>.log`. CraftCrew then waits at most 20 s for the channel to answer `ui.inspect` (summary table; § Common protocol).
 - **Port:**
   - Taken from `apps.<app>.control_port`, and if it is missing, from the catalog: vectorcraft 7979, photocraft 7878, lightcraft 7980, designcraft **7981**, effectcraft 9877, filmcraft 9876. No app has its own default port (§ Where the code differs); DesignCraft's documented 7979 is also VectorCraft's.
   - If the port is taken or belongs to another app, the next free one is used and written to the config.

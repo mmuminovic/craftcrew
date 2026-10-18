@@ -49,8 +49,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            app_dirs: vec!["/Applications".into(), "~/Applications".into()],
-            install_dir: "/Applications".into(),
+            // Bundles are a macOS thing; elsewhere apps are portable installs in `~/.craftcrew/apps`.
+            app_dirs: if cfg!(target_os = "macos") { vec!["/Applications".into(), "~/Applications".into()] } else { Vec::new() },
+            install_dir: if cfg!(target_os = "macos") { "/Applications".into() } else { PathBuf::new() },
             default_agent: AgentKind::Claude,
             default_mode: RunMode::PerApp,
             default_permission: PermissionMode::Standard,
@@ -282,7 +283,27 @@ impl Default for ElevenLabsNarration {
     }
 }
 
-/// The file written on first use: `Config::default()`, explained.
+/// The apps' folders in [`DEFAULT_TOML`], which is the macOS file.
+const MAC_APP_DIRS: &str = r#"# Folders where CraftCrew looks for installed ArtCraft apps (~ is your home folder).
+app_dirs = ["/Applications", "~/Applications"]
+# Where new official releases are installed.
+install_dir = "/Applications"
+"#;
+
+/// What Linux and Windows have in their place.
+const PORTABLE_APP_DIRS: &str = r#"# macOS only: folders with installed .app bundles, and where new ones go. On Linux and Windows
+# CraftCrew unpacks the official portable packages into ~/.craftcrew/apps/<app>/<version>/.
+app_dirs = []
+install_dir = ""
+"#;
+
+/// The file written on first use: [`DEFAULT_TOML`] on macOS; elsewhere without the macOS app
+/// folders.
+pub fn default_toml() -> String {
+    if cfg!(target_os = "macos") { DEFAULT_TOML.to_owned() } else { DEFAULT_TOML.replace(MAC_APP_DIRS, PORTABLE_APP_DIRS) }
+}
+
+/// The file written on first use on macOS: `Config::default()`, explained ([`default_toml`]).
 pub const DEFAULT_TOML: &str = r#"# CraftCrew — settings.
 # Change them here or with `craftcrew config set <key> <value>`; comments stay.
 
@@ -602,7 +623,7 @@ pub fn init(paths: &Paths) -> Result<PathBuf, ConfigError> {
     paths.ensure_workspace()?;
     let path = paths.config_file();
     match OpenOptions::new().write(true).create_new(true).open(&path) {
-        Ok(mut file) => file.write_all(DEFAULT_TOML.as_bytes()).map_err(|source| ConfigError::Write { path: path.clone(), source })?,
+        Ok(mut file) => file.write_all(default_toml().as_bytes()).map_err(|source| ConfigError::Write { path: path.clone(), source })?,
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
         Err(source) => return Err(ConfigError::Write { path, source }),
     }
@@ -864,7 +885,12 @@ mod tests {
 
     #[test]
     fn default_file_is_the_default_config() {
-        assert_eq!(toml::from_str::<Config>(DEFAULT_TOML).unwrap(), Config::default());
+        assert_eq!(toml::from_str::<Config>(&default_toml()).unwrap(), Config::default());
+        assert!(DEFAULT_TOML.contains(MAC_APP_DIRS));
+        let portable = DEFAULT_TOML.replace(MAC_APP_DIRS, PORTABLE_APP_DIRS);
+        let elsewhere = toml::from_str::<Config>(&portable).unwrap();
+        assert_eq!((elsewhere.app_dirs.len(), elsewhere.install_dir.as_os_str().is_empty()), (0, true));
+        assert!(!portable.contains("\"/Applications\""));
         assert_eq!(toml::from_str::<Config>("").unwrap(), Config::default());
     }
 
@@ -872,7 +898,7 @@ mod tests {
     fn first_load_creates_file_and_workspace() {
         let (_tmp, paths) = temp();
         assert_eq!(load_config(&paths).unwrap(), Config::default());
-        assert_eq!(file(&paths), DEFAULT_TOML);
+        assert_eq!(file(&paths), default_toml());
         assert!(file(&paths).contains("# Permission mode: read | standard | auto | dangerous"));
         for dir in ["tasks", "exchange", "screenshots"] {
             assert!(paths.workspace().join(dir).is_dir(), "{dir}");
@@ -898,7 +924,7 @@ mod tests {
         let config = set(&paths, "default_permission", "dangerous").unwrap();
         assert_eq!(config.default_permission, PermissionMode::Dangerous);
         assert_eq!(get(&paths, "default_permission").unwrap().as_deref(), Some("dangerous"));
-        let expected = DEFAULT_TOML.replace(r#"default_permission = "standard""#, r#"default_permission = "dangerous""#);
+        let expected = default_toml().replace(r#"default_permission = "standard""#, r#"default_permission = "dangerous""#);
         assert_eq!(file(&paths), expected, "only the value changes");
     }
 

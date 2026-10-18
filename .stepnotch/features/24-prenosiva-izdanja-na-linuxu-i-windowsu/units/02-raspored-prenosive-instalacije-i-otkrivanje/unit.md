@@ -4,10 +4,10 @@ id: 89dccb67-7e5e-428d-9eb3-c49ecd6cd2c9
 slug: raspored-prenosive-instalacije-i-otkrivanje
 title: Raspored prenosive instalacije i otkrivanje
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 2a5eab06b2954ec0cc984f3381e5f19dfde51e2c
+git_base: 2a5eab06b2954ec0cc984f3381e5f19dfde51e2c
 acceptance:
   - >-
     `find_portable` pronalazi instalaciju preko `current` i manifesta i vraća

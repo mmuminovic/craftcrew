@@ -10,7 +10,9 @@
 //!
 //! - Started as `<App>.app/Contents/MacOS/<App>` (a symlink made by `make_fake_app_bundle`), it
 //!   takes the app from its own name and the version from the bundle's `Info.plist`, so `ps`
-//!   shows the bundle's executable like for a real app.
+//!   shows the bundle's executable like for a real app. Started as `<root>/bin/<app>` of a
+//!   portable install (`make_fake_portable_install`), the version comes from
+//!   `<root>/craftcrew-install.json`.
 //! - The port also comes from `<APP>_CONTROL_PORT`, as in the real apps; `0` picks a free one.
 //!   Readiness is the real apps' stderr line `<app>: control server listening on 127.0.0.1:<port>`.
 //! - Authentication (`auth` as the first request) is on for PhotoCraft, and for any app given a
@@ -189,7 +191,9 @@ enum Command {
 /// The app a bundle executable is named after (`…/VectorCraft.app/Contents/MacOS/VectorCraft`).
 fn app_from_exe(exe: &Path) -> Option<CraftApp> {
     let name = exe.file_name()?.to_str()?;
-    CraftApp::ALL.iter().copied().find(|a| a.display_name() == name)
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    // `VectorCraft` in a bundle, `vectorcraft` in a portable install.
+    CraftApp::ALL.iter().copied().find(|a| a.display_name() == name || a.as_str() == name)
 }
 
 /// The bundle's own command list (`Contents/Resources/fake-commands.json`), if it has one.
@@ -198,9 +202,14 @@ fn commands_from_bundle(exe: &Path) -> Option<Vec<Value>> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
 
-/// `CFBundleShortVersionString` from the `Info.plist` next to a bundle executable.
+/// `CFBundleShortVersionString` from the `Info.plist` next to a bundle executable, or the
+/// `version` of the `craftcrew-install.json` of a portable install (`<root>/bin/<app>`).
 fn version_from_bundle(exe: &Path) -> Option<String> {
-    let plist = std::fs::read_to_string(exe.parent()?.parent()?.join("Info.plist")).ok()?;
+    let root = exe.parent()?.parent()?;
+    if let Ok(text) = std::fs::read_to_string(root.join("craftcrew-install.json")) {
+        return serde_json::from_str::<Value>(&text).ok()?.get("version")?.as_str().map(str::to_owned);
+    }
+    let plist = std::fs::read_to_string(root.join("Info.plist")).ok()?;
     let after = plist.split("<key>CFBundleShortVersionString</key>").nth(1)?;
     let value = after.split("<string>").nth(1)?.split("</string>").next()?;
     Some(value.trim().to_owned())

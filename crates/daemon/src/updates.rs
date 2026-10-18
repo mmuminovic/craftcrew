@@ -11,7 +11,7 @@ use craftcrew_core::config::load_config;
 use craftcrew_core::db::now_ms;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::repo::{ReleaseCheck, get_release_check, put_release, put_release_error};
-use craftcrew_craft::discover::{Found, find};
+use craftcrew_craft::discover::Found;
 use craftcrew_craft::releases::{check, release_url, update_state};
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{AppUpdate, Release};
@@ -107,7 +107,7 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
 
     let mut list = Vec::new();
     for app in CraftApp::ALL.iter().copied() {
-        let installed = match find(app, &scan.app_dirs, scan.settings(app).path.as_deref()) {
+        let installed = match scan.find(app) {
             Found::Installed(i) => i.version,
             Found::Missing { .. } => None,
         };

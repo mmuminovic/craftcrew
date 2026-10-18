@@ -507,7 +507,9 @@ turns the music down under the voice.
   screenshots), `sessions/<id>/` (one folder for every message of a session), `exchange/` (the
   exchange folder for files transferred between apps), `narration/` (`craftcrew tts say`).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
-  `<app>-cli`), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
+  `<app>-cli` on macOS), `apps/` (Linux, Windows: portable installs `apps/<app>/<version>/` with
+  `craftcrew-install.json`, and `apps/<app>/current` naming the version in use; `docs/APPS.md` ›
+  Portable installs), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):

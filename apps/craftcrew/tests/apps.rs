@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use common::sandbox_with_apps;
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{AppState, Push};
-use craftcrew_testkit::make_fake_app_bundle;
+use craftcrew_testkit::{make_fake_app_bundle, make_fake_portable_install};
 use serde_json::Value;
 
 #[test]
@@ -50,6 +50,36 @@ fn craftcrew_apps_lists_all_eight() {
         i = " ".repeat(13),
     );
     assert_eq!(out, expected);
+}
+
+/// Linux: an app unpacked into `~/.craftcrew/apps` is found, started with its channel and quit.
+#[test]
+fn a_portable_install_is_found_started_and_quit() {
+    let (s, _, ports) = sandbox_with_apps();
+    let root = make_fake_portable_install(&s.home(), CraftApp::LightCraft, "0.6.0").unwrap();
+    // The daemon started next looks for apps as on Linux.
+    s.ok(&["daemon", "--stop"]);
+    let linux = |args: &[&str]| {
+        let out = s.command(args).env("CRAFTCREW_PLATFORM", "linux-x86_64").output().unwrap();
+        assert!(out.status.success(), "craftcrew {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let all: Vec<Value> = serde_json::from_str(&linux(&["apps", "--json"])).unwrap();
+    let lc = &all[2];
+    assert_eq!(lc["app"], "lightcraft");
+    assert_eq!((lc["installed"].as_bool(), lc["version"].as_str(), lc["path"].as_str()), (Some(true), Some("0.6.0"), root.to_str()));
+    assert_eq!(lc["cli_version"], "0.6.0", "the CLI comes in the package");
+    assert_eq!(lc["problem"], Value::Null);
+
+    linux(&["apps", "start", "lightcraft"]);
+    let all: Vec<Value> = serde_json::from_str(&linux(&["apps", "--json"])).unwrap();
+    assert_eq!((all[2]["state"].as_str(), all[2]["control_port"].as_u64()), (Some("running_with_channel"), Some(u64::from(ports[2]))));
+    let inspect: Value = serde_json::from_str(&linux(&["app", "lightcraft", "call", "ui.inspect"])).unwrap();
+    assert_eq!(inspect["version"], "0.6.0", "fake-craft plays LightCraft at the manifest's version: {inspect}");
+
+    linux(&["apps", "stop", "lightcraft"]);
+    let all: Vec<Value> = serde_json::from_str(&linux(&["apps", "--json"])).unwrap();
+    assert_eq!(all[2]["state"], "not_running");
 }
 
 #[test]

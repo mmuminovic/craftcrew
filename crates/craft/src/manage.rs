@@ -16,7 +16,7 @@ use craftcrew_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped
 use serde_json::{Value, json};
 
 use crate::catalog::{Quit, entry};
-use crate::discover::{Found, find};
+use crate::discover::Found;
 use crate::probe::{CallError, call, probe};
 use crate::process::is_alive;
 use crate::scan::{ScanConfig, status_of};
@@ -178,7 +178,7 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
         AppState::RunningWithoutChannel => return Err(ManageError::RunningWithoutChannel { app, pid: status.pid.unwrap_or(0) }),
         AppState::NotRunning => {}
     }
-    let Found::Installed(installed) = find(app, &cfg.scan.app_dirs, cfg.scan.settings(app).path.as_deref()) else {
+    let Found::Installed(installed) = cfg.scan.find(app) else {
         return Err(ManageError::NotInstalled(app));
     };
     if !installed.executable.is_file() {

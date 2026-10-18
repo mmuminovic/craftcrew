@@ -33,6 +33,8 @@ pub enum PathsError {
 pub enum Dir {
     /// `~/.craftcrew/bin/`: official `<app>-cli` binaries.
     Bin,
+    /// `~/.craftcrew/apps/`: portable installs (Linux, Windows): `<app>/<version>/`, `<app>/current`.
+    Apps,
     /// `~/.craftcrew/tokens/`: control channel tokens (0700).
     Tokens,
     /// `~/.craftcrew/old-versions/`: previous `.app` versions, for rolling back.
@@ -58,13 +60,14 @@ pub enum Dir {
 }
 
 impl Dir {
-    pub const HOME: &[Dir] = &[Dir::Bin, Dir::Tokens, Dir::OldVersions, Dir::Cache, Dir::Logs, Dir::Prompts, Dir::Recipes, Dir::Skills];
+    pub const HOME: &[Dir] = &[Dir::Bin, Dir::Apps, Dir::Tokens, Dir::OldVersions, Dir::Cache, Dir::Logs, Dir::Prompts, Dir::Recipes, Dir::Skills];
     pub const WORKSPACE: &[Dir] = &[Dir::Tasks, Dir::Exchange, Dir::Sessions, Dir::Screenshots];
 
     /// Folder name on disk.
     pub const fn name(self) -> &'static str {
         match self {
             Dir::Bin => "bin",
+            Dir::Apps => "apps",
             Dir::Tokens => "tokens",
             Dir::OldVersions => "old-versions",
             Dir::Cache => "cache",
@@ -264,7 +267,7 @@ mod tests {
         assert_eq!(p.db_file(), Path::new("/h/craftcrew.db"));
         assert_eq!(p.socket(), Path::new("/h/craftcrew.sock"));
         let home: Vec<PathBuf> = Dir::HOME.iter().map(|d| p.dir(*d)).collect();
-        let expected = ["bin", "tokens", "old-versions", "cache", "logs", "prompts", "recipes", "skills"].map(|n| Path::new("/h").join(n));
+        let expected = ["bin", "apps", "tokens", "old-versions", "cache", "logs", "prompts", "recipes", "skills"].map(|n| Path::new("/h").join(n));
         assert_eq!(home, expected);
         let ws: Vec<PathBuf> = Dir::WORKSPACE.iter().map(|d| p.dir(*d)).collect();
         assert_eq!(ws, ["tasks", "exchange", "sessions", "screenshots"].map(|n| Path::new("/w").join(n)));

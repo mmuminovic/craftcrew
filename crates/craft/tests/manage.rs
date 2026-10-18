@@ -36,6 +36,8 @@ impl Lab {
                 .map(|(a, port)| (*a, AppSettings { control_port: Some(port), ..AppSettings::default() }))
                 .collect(),
             bin_dir: tmp.path().join("bin"),
+            apps_dir: tmp.path().join("apps"),
+            platform: Some(craftcrew_testkit::MAC_PLATFORM),
             tokens_dir: tmp.path().join("tokens"),
             probe_timeout: Some(Duration::from_secs(1)),
         };

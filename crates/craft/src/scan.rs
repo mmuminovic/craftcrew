@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use craftcrew_proto::CraftApp;
-use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState};
+use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState, Platform};
 
 use crate::catalog::entry;
-use crate::discover::{Found, cli_version_from_path, find, installed_cli};
+use crate::discover::{Found, InstallKind, Installed, Places, cli_version_from_path, installed_cli, locate, portable_cli};
 use crate::probe::{PROBE_TIMEOUT, probe};
 use crate::process::{self, Process, control_port_from_command, executable_forms, find_running};
 
@@ -31,6 +31,10 @@ pub struct ScanConfig {
     pub apps: BTreeMap<CraftApp, AppSettings>,
     /// `~/.craftcrew/bin`: `<app>/<version>/<app>-cli`.
     pub bin_dir: PathBuf,
+    /// `~/.craftcrew/apps`: portable installs, `<app>/<version>/` and `<app>/current`.
+    pub apps_dir: PathBuf,
+    /// The platform whose layout is looked for; `None` = [`crate::releases::host_platform`].
+    pub platform: Option<Platform>,
     /// `~/.craftcrew/tokens`: `<app>.token`, the token file when none is configured.
     pub tokens_dir: PathBuf,
     /// How long each channel probe may take; `None` = [`PROBE_TIMEOUT`].
@@ -55,6 +59,29 @@ impl ScanConfig {
     /// The token of an app that wants one: `Some(None)` when its file is missing or empty.
     pub fn token(&self, app: CraftApp) -> Option<Option<String>> {
         self.token_file(app).map(|f| std::fs::read_to_string(f).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()))
+    }
+
+    pub fn platform(&self) -> Platform {
+        self.platform.unwrap_or_else(crate::releases::host_platform)
+    }
+
+    /// Where `app` is installed (`docs/APPS.md` › Portable installs for Linux and Windows).
+    pub fn find(&self, app: CraftApp) -> Found {
+        let places = Places { platform: self.platform(), app_dirs: &self.app_dirs, apps_dir: &self.apps_dir };
+        locate(app, places, self.settings(app).path.as_deref())
+    }
+
+    /// The `<app>-cli` to use, as `(version, path)`: `apps.<app>.cli_path`; for a portable install
+    /// the one in its package; else the newest CraftCrew installed in `bin_dir`.
+    pub fn cli(&self, app: CraftApp, installed: Option<&Installed>) -> Option<(String, PathBuf)> {
+        if let Some(path) = self.settings(app).cli_path {
+            return path.is_file().then(|| (cli_version_from_path(&path).unwrap_or_else(|| "unknown".to_owned()), path));
+        }
+        if let Some(i) = installed.filter(|i| i.kind == InstallKind::Portable) {
+            let path = portable_cli(app, &i.bundle, self.platform().os);
+            return path.is_file().then(|| (i.version.clone().unwrap_or_else(|| "unknown".to_owned()), path));
+        }
+        installed_cli(app, &self.bin_dir)
     }
 
     fn timeout(&self) -> Duration {
@@ -82,12 +109,9 @@ fn processes() -> (Vec<Process>, Option<String>) {
 }
 
 fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem: Option<&str>) -> AppStatus {
-    let settings = config.settings(app);
-    let cli_version = match &settings.cli_path {
-        Some(path) => path.is_file().then(|| cli_version_from_path(path).unwrap_or_else(|| "unknown".to_owned())),
-        None => installed_cli(app, &config.bin_dir).map(|(version, _)| version),
-    };
-    let installed = match find(app, &config.app_dirs, settings.path.as_deref()) {
+    let found = config.find(app);
+    let cli_version = config.cli(app, if let Found::Installed(i) = &found { Some(i) } else { None }).map(|(version, _)| version);
+    let installed = match found {
         Found::Installed(i) => i,
         Found::Missing { problem } => {
             return AppStatus {
