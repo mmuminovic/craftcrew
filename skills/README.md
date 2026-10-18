@@ -15,7 +15,9 @@ path to `SKILL.md`) in its instructions and reads the file itself.
 - **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
   ArtCraft apps only through the CraftCrew MCP tools (`apps_list`, `app_commands`,
   `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `transfer`,
-  `workspace_info`) and the apps' official `<app>__…` tools.
+  `workspace_info`, and the narrator's `narrate` and `narration_voices`) and the apps' official
+  `<app>__…` tools. A voice-over is spoken by CraftCrew's narrator (skill `voice-over`); a skill
+  never names a speech service, a program or a key.
 - App commands are examples from `docs/APPS.md`: the skill tells the agent to check them with
   `app_commands` for the installed version first.
 - Every built-in skill is listed in `crates/core/src/skills.rs` (`BUILTIN`); a test checks its

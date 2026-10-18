@@ -37,6 +37,12 @@ Check every command and its parameters with `app_commands` for SoundCraft first 
    `mix.insert` for `eq_7band` (cut lows on everything but kick and bass), `compressor` on drums,
    `plate_reverb` or `room_reverb` on pad/keys, `maximizer` last on the master. With a
    voice-over: keep the music about 12–18 dB under the voice and leave 1–4 kHz space.
+   **When the voice-over comes from `narrate`** (skill `voice-over`, recorded before the music):
+   import its WAVs with `file.import_audio` (`paths`, `at` = each line's time) **only as a
+   reference**, to hear where the music must make room — lower the music there (automation or
+   quieter parts) — then mute the voice track (find the command with `app_commands` filter
+   `"mute"`) before bouncing. **The bounce is the music alone**: the voice stays its own clip on
+   the editor's voice track, so it can still be moved or re-recorded.
 7. **Listen with your eyes:** `inspect_session` (clips, levels), `app_screenshot` of the Edit and
    Mix windows; check that the parts line up with the markers.
 8. **Bounce:** `file.bounce_mix` with `path`, `format: "wav"`, `bit_depth: 24` — the reply gives
@@ -64,6 +70,7 @@ finishes the edit.
 - [ ] The peak sits on the key moment/CTA; the first 2 s already have energy (the hook).
 - [ ] About −14 LUFS integrated, true peak ≤ −1 dBTP; no clipping.
 - [ ] Under a voice, the music stays clearly below it.
+- [ ] A reference voice-over from `narrate` is muted (not in the bounce).
 - [ ] No microphone used: never arm a track, turn on input monitoring or record.
 
 ## At the end

@@ -13,6 +13,12 @@ apps. The ArtCraft apps' code is never changed. The interfaces are the desktop a
 `craftcrew-app`, the CLI `craftcrew` and the background process `craftcrew daemon`; the architecture and hard
 rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+**Narrator:** for voice-overs the agents write, CraftCrew speaks the text itself and saves a WAV
+with subtitles in the task's folder — free through Microsoft Edge TTS, or with ElevenLabs voices
+using your own API key, added in Settings › Narrator (or `craftcrew tts key set`) and never shown to
+the agents. Pick the voice in Settings, per session in the Sessions screen, or from the CLI
+(`craftcrew tts`).
+
 ## Install
 
 ### Download (Mac)

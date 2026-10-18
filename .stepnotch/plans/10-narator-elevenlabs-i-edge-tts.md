@@ -4,7 +4,7 @@ id: 8e4a63e0-6b40-4f71-911c-4a5a14cb7715
 slug: narator-elevenlabs-i-edge-tts
 title: Narator (ElevenLabs i Edge TTS)
 order: 10
-status: active
+status: done
 created_at: '2026-10-18T10:31:31.321Z'
 goal: >-
   Odluke koje je korisnik već donio: Edge TTS ide preko WebSocket crate-a

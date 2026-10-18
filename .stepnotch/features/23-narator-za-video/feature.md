@@ -4,7 +4,7 @@ id: 044e9c39-2666-47a9-825e-4614296d1a4e
 slug: narator-za-video
 title: Narator za video
 order: 23
-status: in_progress
+status: done
 plan: 10-narator-elevenlabs-i-edge-tts
 ---
 

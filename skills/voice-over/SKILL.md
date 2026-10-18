@@ -1,0 +1,88 @@
+---
+name: voice-over
+description: Write and record a voice-over (narration) for a promo, explainer or tutorial video with CraftCrew's narrator (ElevenLabs or Edge TTS) and lay it under the cut in FilmCraft or EffectCraft, with captions from its timing. Use it when a video needs a narrator, voice-over, VO or spoken script.
+---
+
+# Voice-over
+
+CraftCrew speaks your text with the session's narrator and saves it as a WAV with an `.srt` of
+its timing in the session's folder: you write for the ear, record line by line with `narrate`, and
+place the clips under the picture yourself. The narrator's service and its key are CraftCrew's
+business: you never see or need a key.
+
+## 1. A script for the ear
+
+Write it as a table in the session's folder (`vo-script.md`): line, time in the cut, text, voice.
+The video's script (skill `promo-video`) gives the times.
+
+- **Pace:** about 2.5 words a second — a 15 s cut holds about 35 words, 30 s about 70. Leave
+  0.3–0.5 s of air between lines and before the end card.
+- **Short sentences**, one idea each; the most important words at the end of a sentence.
+- Write **numbers and names as they are spoken**: "twenty-four seven", "three point five",
+  the product's name as people say it (spell it the way it sounds if the voice gets it wrong).
+- No abbreviations or symbols the voice would read letter by letter ("e.g.", "&", "%" → "for
+  example", "and", "percent").
+- **One line of the script = one clip.** A line is a sentence or two that belongs to one shot.
+
+## 2. The voice
+
+- Use the **session's narrator** (see `## Narrator` in your instructions): call `narrate` without
+  `voice`, so the user's choice applies.
+- Another voice only when the script asks for it — a customer's quote, a dialogue, a second
+  speaker: `narration_voices` with `language` lists the voices; pass that clip's `voice`.
+- The language follows the script; pass `language` (e.g. `bs-BA` for Edge, `bs` for ElevenLabs)
+  when the narrator speaks another one by default.
+
+## 3. Recording
+
+1. **One line first.** `narrate` with `text` (that line) and `name`
+   `<campaign>_vo_01`. Listen to it in the editor (or look at its length): is the voice right,
+   is the name pronounced right? Fix the text before recording the rest.
+2. Then **each line**: `narrate` with `name` `<campaign>_vo_<nn>` (two digits, in script order).
+3. **Check `duration_s`** against the line's time in the script. Too long:
+   - shorten the text first (a word less is better than a faster voice);
+   - otherwise a little faster: Edge `rate: "+10%"`, ElevenLabs `speed: 1.1`;
+   - never faster than +20 % (`rate: "+20%"`, `speed: 1.2`): it stops sounding human.
+4. A taken `name` gets `-2`, `-3`…: the answer's `audio` is the file to use.
+5. **ElevenLabs spends the user's characters** (the answer says `provider`): record one line,
+   make sure it is good, then the rest; never record the same text again without a reason. If
+   `narrate` says the characters are used up or there is no key, tell the user (the message says
+   what) and offer Edge TTS (`provider: "edge"`).
+
+## 4. Under the picture
+
+Check every command and its parameters with `app_commands` for the installed version first (the
+names below are examples), and run them with `app_execute`.
+
+- **FilmCraft:**
+  - import the clips: `file.import` with `paths` (all the WAVs at once);
+  - place each on a voice track at its line's time: `timeline.place` with `audioTrack` (e.g.
+    `"A2"`) and the start;
+  - captions: `captions.import` with `path` of a clip's `.srt` — or, for the whole cut, write one
+    `.srt` in the session's folder from all of them, each moved by its clip's start (numbered
+    again from 1), and import that one;
+  - music on another audio track, **12–18 dB under the voice while it speaks** (ducked there, up
+    again between lines): find the commands with `app_commands` filter `"gain volume duck"`.
+- **EffectCraft:** `file.import` with `paths` and `addToComp`, then move each layer to its line's
+  time (find the command with `app_commands` filter `"layer time start"`). Captions as text layers
+  timed from the `.srt`.
+
+## 5. Check
+
+- [ ] Export the cut (or a range) and take an `app_screenshot` of the timeline: every clip at its
+      line's time, none running into the next one or into the end card.
+- [ ] The voice is clearly above the music everywhere; the music comes back up between lines.
+- [ ] Captions match what is heard, word for word, and appear while it is heard.
+- [ ] Names, numbers and the product's name pronounced right.
+- [ ] The video still works muted (the captions carry it).
+
+## Names
+
+- Clips: `<campaign>_vo_<nn>.wav` with `<campaign>_vo_<nn>.srt` beside each (from `narrate`).
+- The script: `vo-script.md`; one caption file for a cut: `<campaign>_captions_<length>s.srt`.
+- New takes get a new name (`narrate` adds `-2`); never write over an older file.
+
+## At the end
+
+A table: line, text, voice, duration, file; which provider spoke it (and that ElevenLabs used the
+user's characters); what you would change (a line that runs tight, a word the voice says oddly).

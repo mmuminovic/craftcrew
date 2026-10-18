@@ -329,8 +329,12 @@ through CraftCrew's tools in the apps.
     readability, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`;
   - `promo-video` — a short promo in EffectCraft or FilmCraft: script table, hook / problem /
-    product / proof / CTA, 15–30–60 s cuts, burned-in captions, music from SoundCraft
-    (`music-for-video`) when there is none, MP4 and a poster frame per cut;
+    product / proof / CTA, 15–30–60 s cuts, burned-in captions, a voice-over (`voice-over`) and
+    then music from SoundCraft (`music-for-video`) when there is none, MP4 and a poster frame per cut;
+  - `voice-over` — a narration written for the ear (about 2.5 words a second), recorded line by
+    line with CraftCrew's narrator (`narrate`; the session's voice, another one per clip when the
+    script asks), each clip's length checked against the script, placed on a voice track in
+    FilmCraft or EffectCraft with captions from its `.srt` and the music ducked 12–18 dB under it;
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
     device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
@@ -349,7 +353,8 @@ through CraftCrew's tools in the apps.
     the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
   - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
-    ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions.
+    ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
+    from the narrator is only a muted reference there, never in the music's bounce.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
@@ -534,6 +539,9 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
+| `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
+| `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
+| `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |
 
 ```sh
 craftcrew config path                     # where config.toml is

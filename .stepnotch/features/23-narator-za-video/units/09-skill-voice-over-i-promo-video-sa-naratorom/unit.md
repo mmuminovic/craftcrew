@@ -4,10 +4,10 @@ id: 3cbc2379-3ffa-402a-be6c-4cf62eb43762
 slug: skill-voice-over-i-promo-video-sa-naratorom
 title: Skill voice-over i promo-video sa naratorom
 order: 9
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 53e974c3027ff5bb92810d360da294617a6516b4
+git_base: 53e974c3027ff5bb92810d360da294617a6516b4
 acceptance:
   - >-
     `skills/voice-over/SKILL.md` postoji sa ispravnim frontmatter-om, u
