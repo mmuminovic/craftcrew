@@ -4,10 +4,10 @@ id: 6961d118-75e9-4663-8b04-0d3adad2a3ff
 slug: elevenlabs-klijent-preko-curl-a
 title: ElevenLabs klijent preko curl-a
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 4c036579f1c43f3dc0907567d0daa5a336c6711a
+git_base: 4c036579f1c43f3dc0907567d0daa5a336c6711a
 acceptance:
   - >-
     `ElevenLabs::voices` čita sve strane `/v2/voices` (test sa dvije strane

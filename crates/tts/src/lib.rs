@@ -7,10 +7,11 @@
 //! key in `~/.craftcrew/tokens/elevenlabs`, which never reaches an agent.
 
 pub mod audio;
+pub mod elevenlabs;
 pub mod key;
 pub mod srt;
 
-pub use craftcrew_proto::{Narrator, TtsLanguage, TtsProvider, TtsVoice, WordTiming};
+pub use craftcrew_proto::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
 
 /// The spoken text, as a provider returned it.
 #[derive(Debug, Clone, PartialEq, Eq)]

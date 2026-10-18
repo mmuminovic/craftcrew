@@ -1,0 +1,30 @@
+{
+  "voices": [
+    {
+      "voice_id": "21m00Tcm4TlvDq8ikWAM",
+      "name": "Rachel",
+      "category": "premade",
+      "labels": { "accent": "american", "description": "calm", "age": "young", "gender": "female", "use_case": "narration" },
+      "description": "Matter-of-fact, personable woman.",
+      "preview_url": "https://storage.googleapis.com/eleven-public-prod/premade/voices/21m00Tcm4TlvDq8ikWAM/preview.mp3",
+      "verified_languages": [
+        { "language": "en", "model_id": "eleven_multilingual_v2", "accent": "american", "locale": "en-US", "preview_url": null },
+        { "language": "bs", "model_id": "eleven_flash_v2_5", "accent": "standard", "locale": "bs-BA", "preview_url": null }
+      ],
+      "settings": null,
+      "is_owner": false
+    },
+    {
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "name": "Adam",
+      "category": "premade",
+      "labels": { "accent": "british", "gender": "male", "language": "en" },
+      "description": "",
+      "preview_url": "",
+      "verified_languages": []
+    }
+  ],
+  "has_more": true,
+  "total_count": 3,
+  "next_page_token": "page 2/next"
+}

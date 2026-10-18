@@ -1022,7 +1022,9 @@ dependencies = [
 name = "craftcrew-tts"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "craftcrew-proto",
+ "craftcrew-testkit",
  "log",
  "serde",
  "serde_json",

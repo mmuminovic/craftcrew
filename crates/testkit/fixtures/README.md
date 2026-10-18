@@ -45,6 +45,12 @@ new output lacks a field a hand-written fixture uses, the test says so.
     2026 3:05 PM.".
 - `limits/` — texts of limit messages (`craftcrew_agents::limits`).
 - `craft/`, `releases/` — fake ArtCraft apps and releases.
+- `tts/elevenlabs/` — what the ElevenLabs API answers, for `FakeElevenLabs`
+  (`src/fake_tts.rs`): `voices-page1.json` / `voices-page2.json` (`/v2/voices`, two pages joined by
+  `next_page_token`), `models.json` (`/v1/models`, one model that does not speak text),
+  `subscription.json` (`/v1/user/subscription`) and `with-timestamps.json` (24 samples of PCM and
+  the per-character `alignment` of "Hi there."). Hand-written from the API reference; tests never
+  call the real service.
 
 The shapes the "OK" prompt does not show (`tool_use`/`tool_result`, `error_max_turns`, limit, Codex
 `mcp_tool_call`/`reasoning`/`turn.failed`/`error`) are taken from the code of the CLIs themselves,

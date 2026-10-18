@@ -399,6 +399,13 @@ turns the music down under the voice.
   MP3) — and `elevenlabs` — ElevenLabs, paid, with the user's API key (REST through `curl`; CraftCrew
   asks for `pcm_24000`, raw 16-bit mono samples). The hard rule against APIs (rule 2) is about
   Anthropic and OpenAI only; ElevenLabs is a service the user chose to pay for.
+  `craftcrew_tts::elevenlabs`: voices (`/v2/voices`, every page), TTS models with their languages,
+  the month's characters (`/v1/user/subscription`) and `with-timestamps` synthesis, whose
+  per-character alignment becomes word timings. The key reaches `curl` only on stdin (`-K -` with
+  `header = "xi-api-key: …"`), never in its arguments; a POST body goes through a 0600 file in
+  `cache/tts/`, removed after the call. `language_code` is sent only when the model lists the
+  language. Error answers: 401 the key, 402 or `quota_exceeded` the quota, 429 busy, 400/404/422
+  refused (with ElevenLabs' message, the key replaced should it appear).
 - **Settings:** `[narration]` in `config.toml` — `provider`, `max_chars` (most characters in one
   call), `[narration.edge]` (`language` locale, `voice` ShortName, `rate`, `pitch`, the endpoints,
   `client_version`) and `[narration.elevenlabs]` (`model`, `voice` voice_id and `voice_name`,

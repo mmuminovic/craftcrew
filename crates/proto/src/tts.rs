@@ -62,6 +62,27 @@ pub struct TtsLanguage {
     pub name: String,
 }
 
+/// A model of a provider that speaks text (ElevenLabs `eleven_multilingual_v2`, …).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TtsModel {
+    pub id: String,
+    pub name: String,
+    /// The languages it speaks (ISO 639-1 codes for ElevenLabs).
+    pub languages: Vec<TtsLanguage>,
+}
+
+/// How much of a paid provider's monthly quota is used, in characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TtsCredits {
+    pub used: u64,
+    pub limit: u64,
+    /// When `used` goes back to 0, unix ms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<i64>,
+}
+
 /// A session's narrator; `None` takes the provider's default from the settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -139,6 +160,24 @@ mod tests {
         assert_eq!(serde_json::to_string(&edge).unwrap(), r#"{"provider":"edge"}"#);
         assert_eq!(serde_json::from_str::<Narrator>("{}").unwrap(), edge);
         assert!(serde_json::from_str::<Narrator>(r#"{"provider":"polly"}"#).is_err());
+    }
+
+    #[test]
+    fn model_and_credits_round_trip() {
+        let model = TtsModel {
+            id: "eleven_flash_v2_5".into(),
+            name: "Eleven Flash v2.5".into(),
+            languages: vec![TtsLanguage { code: "bs".into(), name: "Bosnian".into() }],
+        };
+        let json = serde_json::to_string(&model).unwrap();
+        assert_eq!(json, r#"{"id":"eleven_flash_v2_5","name":"Eleven Flash v2.5","languages":[{"code":"bs","name":"Bosnian"}]}"#);
+        assert_eq!(serde_json::from_str::<TtsModel>(&json).unwrap(), model);
+
+        let credits = TtsCredits { used: 12_345, limit: 100_000, resets_at_ms: Some(1_793_491_200_000) };
+        let json = serde_json::to_string(&credits).unwrap();
+        assert_eq!(json, r#"{"used":12345,"limit":100000,"resets_at_ms":1793491200000}"#);
+        assert_eq!(serde_json::from_str::<TtsCredits>(&json).unwrap(), credits);
+        assert_eq!(serde_json::from_str::<TtsCredits>("{}").unwrap(), TtsCredits::default());
     }
 
     #[test]

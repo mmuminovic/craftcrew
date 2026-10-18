@@ -1,0 +1,29 @@
+[
+  {
+    "model_id": "eleven_multilingual_v2",
+    "name": "Eleven Multilingual v2",
+    "can_do_text_to_speech": true,
+    "can_do_voice_conversion": true,
+    "max_characters_request_free_user": 2500,
+    "languages": [
+      { "language_id": "en", "name": "English" },
+      { "language_id": "hr", "name": "Croatian" },
+      { "language_id": "de", "name": "German" }
+    ]
+  },
+  {
+    "model_id": "eleven_flash_v2_5",
+    "name": "Eleven Flash v2.5",
+    "can_do_text_to_speech": true,
+    "languages": [
+      { "language_id": "en", "name": "English" },
+      { "language_id": "bs", "name": "Bosnian" }
+    ]
+  },
+  {
+    "model_id": "eleven_english_sts_v2",
+    "name": "Eleven English v2 (speech to speech)",
+    "can_do_text_to_speech": false,
+    "languages": [{ "language_id": "en", "name": "English" }]
+  }
+]

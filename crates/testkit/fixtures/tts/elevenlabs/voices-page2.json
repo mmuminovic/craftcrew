@@ -1,0 +1,16 @@
+{
+  "voices": [
+    {
+      "voice_id": "custom0001",
+      "name": "My clone",
+      "category": "cloned",
+      "labels": {},
+      "description": "My own voice",
+      "verified_languages": [{ "language": "hr" }]
+    },
+    { "name": "no id, left out" }
+  ],
+  "has_more": false,
+  "total_count": 3,
+  "next_page_token": null
+}
