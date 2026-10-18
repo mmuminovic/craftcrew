@@ -4,10 +4,10 @@ id: 7022cc9b-d827-496f-8e4b-363cea8eb95e
 slug: alati-huba-narrate-i-narration-voices
 title: Alati huba narrate i narration_voices
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: dc4f3ff087dcb1d287270b5934a34250d7a6f870
+git_base: dc4f3ff087dcb1d287270b5934a34250d7a6f870
 acceptance:
   - >-
     `narrate` i `narration_voices` su u `tool_definitions` za taskove sa

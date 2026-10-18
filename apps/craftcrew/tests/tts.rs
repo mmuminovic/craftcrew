@@ -1,5 +1,6 @@
 //! The narrator end to end: `craftcrew tts …` through the daemon against `FakeEdge` and
-//! `FakeElevenLabs` (never the real services), with stand-in `afconvert` / `afplay`.
+//! `FakeElevenLabs` (never the real services), with stand-in `afconvert` / `afplay`; and the hub's
+//! `narrate` / `narration_voices` for a task.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -12,9 +13,11 @@ use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 use common::Sandbox;
+use craftcrew_core::db::Db;
+use craftcrew_core::repo::{NewTask, insert_task, list_events};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{AuditRecord, DoctorReport, Said, TtsPreview, TtsStatus};
-use craftcrew_proto::{TtsLanguage, TtsModel, TtsProvider, TtsVoice};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskKind, TtsLanguage, TtsModel, TtsProvider, TtsVoice};
 use craftcrew_testkit::{EDGE_HELLO_MP3, FakeEdge, FakeElevenLabs};
 use serde_json::{Value, json};
 
@@ -59,6 +62,18 @@ impl Lab {
 
     fn file(&self, path: &str) -> String {
         fs::read_to_string(self.s.tmp.path().join(path)).unwrap_or_default()
+    }
+
+    /// `afplay.log` once it has `n` lines: the stand-in writes its line a moment after it starts.
+    fn played(&self, n: usize) -> String {
+        let started = Instant::now();
+        loop {
+            let log = self.file("afplay.log");
+            if log.lines().count() >= n || started.elapsed() > Duration::from_secs(5) {
+                return log;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -235,12 +250,13 @@ fn previews_play_samples_and_stop_the_one_before() {
     assert!(preview.sample);
     assert_eq!(fs::read_to_string(&preview.file).unwrap(), "sample bytes");
     assert!(!lab.eleven.requests().iter().any(|r| r.path.contains("text-to-speech")), "a sample spends no credits");
+    lab.played(1);
 
     let preview: TtsPreview = c.call("tts.preview", &json!({"provider": "edge"})).unwrap();
     assert!(!preview.sample);
     let ssml = lab.edge.connections().last().unwrap().ssml().unwrap().to_owned();
     assert!(ssml.contains(">Hello, I will be the narrator of your video.<"), "{ssml}");
-    let played = lab.file("afplay.log");
+    let played = lab.played(2);
     let lines: Vec<&str> = played.lines().collect();
     assert_eq!(lines.len(), 2, "{played}");
     let (first, second) = (lines[0].split(' ').next().unwrap(), lines[1].split(' ').next().unwrap());
@@ -276,4 +292,111 @@ fn doctor_shows_the_narrator() {
     let out = lab.s.ok(&["doctor"]);
     assert!(out.contains("  Edge TTS:    ✗ cannot reach the speech service: no connection to Edge TTS"), "{out}");
     assert!(out.contains("  afplay:      ✗ not found: voice previews cannot play\n"), "{out}");
+}
+
+/// A running agent task (the queue leaves it alone) for `hub.call`.
+fn new_task(lab: &Lab, apps: &[CraftApp], permission: PermissionMode) -> String {
+    let db = Db::open(lab.s.home().join("craftcrew.db")).unwrap();
+    db.with(|c| {
+        let t = insert_task(
+            c,
+            &NewTask {
+                batch_id: None,
+                kind: TaskKind::Agent,
+                mode: None,
+                apps: apps.to_vec(),
+                agent: Some(AgentKind::Claude),
+                permission,
+                permission_source: Some("explicit".into()),
+                prompt: "Make a promo video".into(),
+                workdir: None,
+                parent_task_id: None,
+            },
+        )?;
+        craftcrew_core::repo::set_task_state(c, &t.id, craftcrew_proto::TaskState::Running)?;
+        Ok(t.id)
+    })
+    .unwrap()
+}
+
+/// `hub.call` of the task: the result's text and whether it is an error.
+fn hub(lab: &Lab, task: &str, name: &str, arguments: Value) -> (String, bool) {
+    let r: Value = lab.client().call("hub.call", &json!({"task_id": task, "name": name, "arguments": arguments})).unwrap();
+    let text = r["content"].as_array().unwrap().iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n");
+    (text, r["isError"].as_bool().unwrap_or(false))
+}
+
+#[test]
+fn the_hub_narrates_into_the_task_folder() {
+    let lab = lab();
+    let task = new_task(&lab, &[CraftApp::FilmCraft], PermissionMode::Standard);
+    let folder = lab.s.workspace().join("tasks").join(&task);
+
+    let (text, error) = hub(&lab, &task, "narrate", json!({"text": "Hello world", "name": "intro"}));
+    assert!(!error, "{text}");
+    let answer: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(answer["audio"], json!(folder.join("intro.wav")));
+    assert_eq!(answer["srt"], json!(folder.join("intro.srt")));
+    assert_eq!(
+        (answer["provider"].as_str(), answer["voice"].as_str(), answer["duration_s"].as_f64()),
+        (Some("edge"), Some("en-US-AriaNeural"), Some(0.1))
+    );
+    assert_eq!(fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
+    assert!(folder.join("intro.srt").is_file());
+
+    // The same name again: a new file next to it.
+    let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Hello world", "name": "intro"}));
+    assert!(text.contains("intro-2.wav"), "{text}");
+    assert_eq!(fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
+
+    // A voice by its exact name; the settings' voice otherwise.
+    let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Zdravo", "voice": "vesna"}));
+    assert!(text.contains("\"voice\": \"bs-BA-VesnaNeural\""), "{text}");
+    lab.s.ok(&["config", "set", "narration.edge.voice", "hr-HR-GabrijelaNeural"]);
+    let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Bok"}));
+    assert!(text.contains("\"voice\": \"hr-HR-GabrijelaNeural\""), "{text}");
+
+    let (text, error) = hub(&lab, &task, "narration_voices", json!({"language": "bs"}));
+    assert!(!error, "{text}");
+    let voices: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(voices["voices"][0]["id"], "bs-BA-VesnaNeural");
+    assert_eq!(voices["total"], 1);
+
+    // Files written and the audit, never the key.
+    let db = Db::open(lab.s.home().join("craftcrew.db")).unwrap();
+    let events: Vec<Value> = db.with(|c| list_events(c, &task, 0, None)).unwrap().into_iter().map(|e| e.payload).collect();
+    let written: Vec<&str> = events.iter().filter(|e| e["type"] == "file_written").filter_map(|e| e["path"].as_str()).collect();
+    assert!(
+        written.contains(&folder.join("intro.wav").to_str().unwrap()) && written.contains(&folder.join("intro.srt").to_str().unwrap()),
+        "{written:?}"
+    );
+    let audit = lab.audit("narrate");
+    assert_eq!(audit.len(), 4);
+    assert_eq!(audit[3].details["task"], json!(task));
+    assert_eq!(audit[3].task_id.as_deref(), Some(task.as_str()));
+
+    // ElevenLabs without a key: what to tell the user.
+    let (text, error) = hub(&lab, &task, "narrate", json!({"text": "Hi", "provider": "elevenlabs"}));
+    assert!(error);
+    assert!(text.contains("ElevenLabs has no key: ask the user to add it in Settings › Narrator, or use provider edge."), "{text}");
+    assert!(lab.set_key(KEY).status.success());
+    let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Hi", "provider": "elevenlabs", "voice": "Rachel", "speed": 1.2}));
+    assert!(text.contains(&format!("\"voice\": \"{RACHEL}\"")), "{text}");
+    let post = lab.eleven.requests().into_iter().find(|r| r.method == "POST").unwrap();
+    assert_eq!(post.json()["voice_settings"]["speed"], 1.2);
+    assert!(!serde_json::to_string(&lab.audit("narrate")).unwrap().contains(KEY));
+
+    // Bad arguments: nothing is spoken.
+    let spoken = lab.edge.connections().len();
+    for args in [json!({"text": ""}), json!({"text": "Hi", "name": "../x"}), json!({"text": "Hi", "speed": 3})] {
+        let (text, error) = hub(&lab, &task, "narrate", args.clone());
+        assert!(error, "{args}: {text}");
+    }
+    assert_eq!(lab.edge.connections().len(), spoken);
+
+    // A read-only task may list voices but not narrate.
+    let read = new_task(&lab, &[CraftApp::FilmCraft], PermissionMode::Read);
+    let (text, error) = hub(&lab, &read, "narrate", json!({"text": "Hi"}));
+    assert!(error && text.contains("this task is read only"), "{text}");
+    assert!(!hub(&lab, &read, "narration_voices", json!({})).1);
 }

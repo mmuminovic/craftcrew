@@ -13,9 +13,10 @@ use std::sync::{Mutex, PoisonError};
 
 use craftcrew_core::config::{self, Narration};
 use craftcrew_core::db::now_ms;
+use craftcrew_core::hub::NarrateArgs;
 use craftcrew_core::paths::Dir;
 use craftcrew_proto::ipc::{EdgeStatus, ElevenLabsStatus, NarrationHealth, Said, SayRequest, TtsPreview, TtsStatus};
-use craftcrew_proto::{TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice};
+use craftcrew_proto::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice};
 use craftcrew_tts::audio::{self, AudioTools};
 use craftcrew_tts::edge::Edge;
 use craftcrew_tts::elevenlabs::{ElevenLabs, ElevenOpts};
@@ -75,9 +76,73 @@ fn edge(config: &Narration) -> Edge {
     Edge::new(crate::updates::curl(), &config.edge.url, &config.edge.voices_url, &config.edge.client_version)
 }
 
-fn elevenlabs(d: &Daemon, config: &Narration) -> Result<ElevenLabs, String> {
-    let key = key::read_key(&tokens_dir(d)).map_err(|e| e.to_string())?.ok_or_else(|| TtsError::NoKey.to_string())?;
+fn elevenlabs(d: &Daemon, config: &Narration) -> Result<ElevenLabs, TtsError> {
+    let key = key::read_key(&tokens_dir(d))?.ok_or(TtsError::NoKey)?;
     Ok(ElevenLabs::new(crate::updates::curl(), &config.elevenlabs.url, &key, cache_dir(d)))
+}
+
+/// Why a narration failed: a provider's own error, or anything else.
+#[derive(Debug)]
+pub(crate) enum SayError {
+    Provider(TtsProvider, TtsError),
+    Other(String),
+}
+
+impl std::fmt::Display for SayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Provider(_, e) => write!(f, "{e}"),
+            Self::Other(m) => f.write_str(m),
+        }
+    }
+}
+
+impl From<String> for SayError {
+    fn from(m: String) -> Self {
+        Self::Other(m)
+    }
+}
+
+impl From<&str> for SayError {
+    fn from(m: &str) -> Self {
+        Self::Other(m.to_owned())
+    }
+}
+
+impl SayError {
+    /// For an agent: what went wrong and what to tell the user (or do instead).
+    pub(crate) fn for_agent(&self) -> String {
+        use TtsProvider::{Edge, ElevenLabs};
+        let instead = |p: TtsProvider| match p {
+            Edge => ", or with an ElevenLabs key (Settings › Narrator) use provider elevenlabs",
+            ElevenLabs => ", or use provider edge",
+        };
+        match self {
+            Self::Provider(ElevenLabs, TtsError::NoKey | TtsError::EmptyKey) => {
+                "ElevenLabs has no key: ask the user to add it in Settings › Narrator, or use provider edge.".to_owned()
+            }
+            Self::Provider(ElevenLabs, TtsError::BadKey) => {
+                "ElevenLabs refused its key: ask the user to check it in Settings › Narrator, or use provider edge.".to_owned()
+            }
+            Self::Provider(ElevenLabs, TtsError::Quota(m)) => {
+                format!(
+                    "ElevenLabs' characters for this month are used up ({m}): tell the user (they can add more on elevenlabs.io), or use provider edge."
+                )
+            }
+            Self::Provider(p, TtsError::RateLimited) => format!("{} is busy: try again in a moment{}.", p.display_name(), instead(*p)),
+            Self::Provider(Edge, TtsError::Refused(m)) => {
+                format!("Edge TTS refused the request ({m}). Tell the user (Microsoft may have changed its free service){}.", instead(Edge))
+            }
+            Self::Provider(p, TtsError::Network(m)) => {
+                format!("{} could not be reached ({m}): try again; tell the user if it goes on{}.", p.display_name(), instead(*p))
+            }
+            Self::Provider(_, TtsError::TooLong { max }) => {
+                format!("The text is too long for one narration (at most {max} characters): split it into several clips.")
+            }
+            Self::Provider(p, other) => format!("{} failed: {other}. Tell the user{}.", p.display_name(), instead(*p)),
+            Self::Other(m) => m.clone(),
+        }
+    }
 }
 
 /// Remember how an Edge call went, for `tts.status` and `doctor`.
@@ -126,7 +191,7 @@ fn credits(d: &Daemon, config: &Narration, refresh: bool) -> Result<TtsCredits, 
     {
         return cached.clone();
     }
-    let asked = elevenlabs(d, config).and_then(|c| c.subscription().map_err(|e| e.to_string()));
+    let asked = elevenlabs(d, config).and_then(|c| c.subscription()).map_err(|e| e.to_string());
     *lock(&d.narration.credits) = Some((now, asked.clone()));
     asked
 }
@@ -204,11 +269,11 @@ fn edge_catalog(d: &Daemon, config: &Narration, refresh: bool) -> Result<(Vec<Tt
 }
 
 fn elevenlabs_voices(d: &Daemon, config: &Narration, refresh: bool) -> Result<Vec<TtsVoice>, String> {
-    cached(&voices_file(d, TtsProvider::ElevenLabs), refresh, || elevenlabs(d, config)?.voices().map_err(|e| e.to_string()))
+    cached(&voices_file(d, TtsProvider::ElevenLabs), refresh, || elevenlabs(d, config).and_then(|c| c.voices()).map_err(|e| e.to_string()))
 }
 
 fn elevenlabs_models(d: &Daemon, config: &Narration, refresh: bool) -> Result<Vec<TtsModel>, String> {
-    cached(&cache_dir(d).join("elevenlabs-models.json"), refresh, || elevenlabs(d, config)?.models().map_err(|e| e.to_string()))
+    cached(&cache_dir(d).join("elevenlabs-models.json"), refresh, || elevenlabs(d, config).and_then(|c| c.models()).map_err(|e| e.to_string()))
 }
 
 /// `tts.voices`: a provider's voices (kept a day), those that speak `language` when given.
@@ -304,7 +369,7 @@ fn forget_elevenlabs_lists(d: &Daemon) {
 /// Speak `req` and write `<out_dir>/<name>.wav` (or `.mp3` when `afconvert` fails) and
 /// `<name>.srt` when the provider told when the words are heard. An existing file is never
 /// replaced: the name gets `-2`, `-3`, ….
-pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: &str) -> Result<Said, String> {
+pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: &str) -> Result<Said, SayError> {
     let config = narration_config(d)?;
     let text = req.text.trim();
     let chars = text.chars().count();
@@ -313,7 +378,7 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
     }
     let max = usize::try_from(config.max_chars).unwrap_or(usize::MAX);
     if chars > max {
-        return Err(TtsError::TooLong { max }.to_string());
+        return Err(SayError::Provider(req.provider.unwrap_or(config.provider), TtsError::TooLong { max }));
     }
     let provider = req.provider.unwrap_or(config.provider);
     let given = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
@@ -321,19 +386,24 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
         TtsProvider::Edge => {
             let language = given(&req.language);
             let voice = match given(&req.voice) {
-                Some(voice) => voice,
+                Some(voice) => voice_id(d, &config, provider, &voice),
                 None => edge_voice_for(d, &config, language.as_deref())?,
             };
-            let result = edge(&config).synthesize(text, &voice, &config.edge.rate, &config.edge.pitch);
+            let rate = given(&req.rate).unwrap_or_else(|| config.edge.rate.clone());
+            let result = edge(&config).synthesize(text, &voice, &rate, &config.edge.pitch);
             note_edge(d, &result);
             let language = language.or_else(|| voice_locale(&voice));
-            (result.map_err(|e| e.to_string())?, voice, language)
+            (result.map_err(|e| SayError::Provider(provider, e))?, voice, language)
         }
         TtsProvider::ElevenLabs => {
             let el = &config.elevenlabs;
-            let voice = given(&req.voice)
-                .or_else(|| given(&Some(el.voice.clone())))
-                .ok_or("no ElevenLabs voice is chosen: choose one in Settings › Narrator (or narration.elevenlabs.voice)")?;
+            // Without a key nothing else matters.
+            let client = elevenlabs(d, &config).map_err(|e| SayError::Provider(provider, e))?;
+            let voice = match given(&req.voice) {
+                Some(voice) => voice_id(d, &config, provider, &voice),
+                None => given(&Some(el.voice.clone()))
+                    .ok_or("no ElevenLabs voice is chosen: choose one in Settings › Narrator (or narration.elevenlabs.voice), or pass a voice")?,
+            };
             let language = given(&req.language).or_else(|| given(&Some(el.language.clone())));
             let model_languages = elevenlabs_models(d, &config, false).ok().map(|models| {
                 models.into_iter().find(|m| m.id == el.model).map(|m| m.languages.into_iter().map(|l| l.code).collect()).unwrap_or_default()
@@ -343,11 +413,11 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
                 language: language.clone(),
                 stability: el.stability,
                 similarity: el.similarity,
-                speed: el.speed,
+                speed: req.speed.unwrap_or(el.speed),
                 max_chars: max,
                 model_languages,
             };
-            let synthesis = elevenlabs(d, &config)?.synthesize(text, &voice, &opts).map_err(|e| e.to_string())?;
+            let synthesis = client.synthesize(text, &voice, &opts).map_err(|e| SayError::Provider(provider, e))?;
             // The credits changed.
             *lock(&d.narration.credits) = None;
             (synthesis, voice, language)
@@ -374,6 +444,50 @@ fn edge_voice_for(d: &Daemon, config: &Narration, language: Option<&str>) -> Res
         .find(|v| speaks(TtsProvider::Edge, v, language))
         .map(|v| v.id)
         .ok_or_else(|| format!("no Edge TTS voice speaks \"{language}\" (`craftcrew tts languages --provider edge` lists them)"))
+}
+
+/// A voice the caller named: its id when the list has it by id or by its exact name (any case),
+/// otherwise as given (the provider then says whether it knows it).
+fn voice_id(d: &Daemon, config: &Narration, provider: TtsProvider, voice: &str) -> String {
+    let voices = match provider {
+        TtsProvider::Edge => edge_catalog(d, config, false).map(|(v, _)| v),
+        TtsProvider::ElevenLabs => elevenlabs_voices(d, config, false),
+    };
+    let Ok(voices) = voices else { return voice.to_owned() };
+    if voices.iter().any(|v| v.id == voice) {
+        return voice.to_owned();
+    }
+    voices.into_iter().find(|v| v.name.eq_ignore_ascii_case(voice)).map_or_else(|| voice.to_owned(), |v| v.id)
+}
+
+/// The hub's `narrate`: the call's choices, then the task's narrator (its voice and language only
+/// for its own provider), then the settings; into the task folder, written to the audit.
+pub(crate) fn narrate_for_task(d: &Daemon, task_id: &str, narrator: Option<&Narrator>, args: &NarrateArgs, out_dir: &Path) -> Result<Said, String> {
+    let req = with_narrator(args, narrator);
+    let said = synthesize_to(d, &req, out_dir, &args.name).map_err(|e| e.for_agent())?;
+    d.db.with(|c| {
+        craftcrew_core::repo::insert_audit(
+            c,
+            "narrate",
+            Some(task_id),
+            &json!({"task": task_id, "provider": said.provider, "voice": said.voice, "chars": said.chars, "file": said.audio}),
+        )
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(said)
+}
+
+fn with_narrator(args: &NarrateArgs, narrator: Option<&Narrator>) -> SayRequest {
+    let provider = args.provider.or_else(|| narrator.map(|n| n.provider));
+    let own = narrator.filter(|n| provider.is_none_or(|p| p == n.provider));
+    SayRequest {
+        text: args.text.clone(),
+        provider,
+        voice: args.voice.clone().or_else(|| own.and_then(|n| n.voice.clone())),
+        language: args.language.clone().or_else(|| own.and_then(|n| n.language.clone())),
+        rate: args.rate.clone(),
+        speed: args.speed,
+    }
 }
 
 /// `bs-BA-VesnaNeural` → `bs-BA`.
@@ -462,7 +576,7 @@ pub(crate) fn say(d: &Daemon, req: &SayRequest, out: Option<&Path>, name: Option
         Some(dir) => craftcrew_core::paths::expand_tilde(dir, &craftcrew_core::paths::user_home().map_err(|e| e.to_string())?),
         None => d.paths.workspace().join("narration"),
     };
-    let said = synthesize_to(d, req, &out_dir, name.unwrap_or("narration"))?;
+    let said = synthesize_to(d, req, &out_dir, name.unwrap_or("narration")).map_err(|e| e.to_string())?;
     d.db.with(|c| {
         craftcrew_core::repo::insert_audit(
             c,
@@ -514,8 +628,8 @@ pub(crate) fn preview(
     } else {
         let _ = fs::remove_dir_all(&dir);
         let text: String = text.unwrap_or_else(|| preview_text(language.as_deref()).to_owned()).chars().take(PREVIEW_MAX_CHARS).collect();
-        let req = SayRequest { text, provider: Some(provider), voice, language };
-        synthesize_to(d, &req, &dir, "preview")?.audio
+        let req = SayRequest { text, provider: Some(provider), voice, language, ..SayRequest::default() };
+        synthesize_to(d, &req, &dir, "preview").map_err(|e| e.to_string())?.audio
     };
     play(d, &file)?;
     Ok(TtsPreview { file, sample })
@@ -606,6 +720,49 @@ mod tests {
         assert_eq!(preview_text(Some("bs-BA")), "Zdravo, ja ću biti narator vašeg videa.");
         assert_eq!(preview_text(Some("hr")), "Zdravo, ja ću biti narator vašeg videa.");
         assert_eq!(preview_text(None), "Hello, I will be the narrator of your video.");
+    }
+
+    #[test]
+    fn the_call_then_the_narrator_then_the_settings() {
+        let args = |voice: Option<&str>, provider: Option<TtsProvider>| NarrateArgs {
+            text: "Hi".into(),
+            name: "n".into(),
+            voice: voice.map(str::to_owned),
+            language: None,
+            provider,
+            rate: None,
+            speed: None,
+        };
+        let vesna = Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: Some("bs-BA".into()) };
+        // The call's voice wins; the narrator's language still counts.
+        let req = with_narrator(&args(Some("hr-HR-GabrijelaNeural"), None), Some(&vesna));
+        assert_eq!(
+            (req.provider, req.voice.as_deref(), req.language.as_deref()),
+            (Some(TtsProvider::Edge), Some("hr-HR-GabrijelaNeural"), Some("bs-BA"))
+        );
+        // No voice in the call: the narrator's.
+        let req = with_narrator(&args(None, None), Some(&vesna));
+        assert_eq!(req.voice.as_deref(), Some("bs-BA-VesnaNeural"));
+        // Another provider: none of the narrator's Edge choices.
+        let req = with_narrator(&args(None, Some(TtsProvider::ElevenLabs)), Some(&vesna));
+        assert_eq!((req.provider, req.voice, req.language), (Some(TtsProvider::ElevenLabs), None, None));
+        // No narrator: nothing chosen, the settings decide.
+        let req = with_narrator(&args(None, None), None);
+        assert_eq!((req.provider, req.voice, req.language), (None, None, None));
+    }
+
+    #[test]
+    fn provider_errors_tell_the_agent_what_to_say() {
+        let msg = |p, e| SayError::Provider(p, e).for_agent();
+        assert_eq!(
+            msg(TtsProvider::ElevenLabs, TtsError::NoKey),
+            "ElevenLabs has no key: ask the user to add it in Settings › Narrator, or use provider edge."
+        );
+        assert!(msg(TtsProvider::ElevenLabs, TtsError::BadKey).contains("check it in Settings › Narrator"));
+        assert!(msg(TtsProvider::ElevenLabs, TtsError::Quota("12 left".into())).contains("used up (12 left)"));
+        assert!(msg(TtsProvider::Edge, TtsError::Refused("403".into())).contains("use provider elevenlabs"));
+        assert!(msg(TtsProvider::Edge, TtsError::Network("no connection".into())).starts_with("Edge TTS could not be reached (no connection)"));
+        assert_eq!(SayError::from("plain").for_agent(), "plain");
     }
 
     #[test]

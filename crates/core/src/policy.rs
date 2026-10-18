@@ -192,13 +192,16 @@ impl Policy {
     fn with_params(&self, app: CraftApp, id: &str, params: &Value, mut class: Classification) -> (Classification, Option<String>) {
         // What the call is when it turns out harmless (a snapshot into ~/CraftCrew still reads).
         let mut harmless = CommandKind::Modify;
+        // The call replaces an existing file on purpose: the path does not make it harmless.
+        let mut on_purpose = false;
         if let Some(rule) = PARAM_RULES.iter().find(|r| r.app.is_none_or(|a| a == app) && r.command == id) {
-            if let Effect::OnlyRiskyWhen(otherwise) = rule.effect {
+            if let Effect::OnlyRiskyWhen(otherwise) | Effect::OnPurpose(otherwise) = rule.effect {
                 harmless = otherwise;
             }
             match ((rule.risky_when)(params), rule.effect) {
                 (true, Effect::RiskyWhen(risk)) => class = risky(risk, rule.note),
-                (false, Effect::OnlyRiskyWhen(otherwise)) if class.kind == CommandKind::Risky => {
+                (true, Effect::OnPurpose(_)) => on_purpose = true,
+                (false, Effect::OnlyRiskyWhen(otherwise) | Effect::OnPurpose(otherwise)) if class.kind == CommandKind::Risky => {
                     class = Classification { kind: otherwise, risk: None, note: None };
                 }
                 _ => {}
@@ -220,7 +223,7 @@ impl Policy {
             }
         }
         // Every target checked and none overwrites a file outside the workspace: a change.
-        if class.risk == Some(Risk::Overwrite) && !unverifiable {
+        if class.risk == Some(Risk::Overwrite) && !unverifiable && !on_purpose {
             class = Classification { kind: harmless, risk: None, note: None };
         }
         (class, None)
@@ -269,6 +272,9 @@ enum Effect {
     RiskyWhen(Risk),
     /// Risky only when the condition holds; otherwise this kind.
     OnlyRiskyWhen(CommandKind),
+    /// Like `OnlyRiskyWhen`, but the condition replaces an existing file on purpose (`replace:
+    /// true`), which is risky even inside the workspace (as [`Policy::overwrite`]).
+    OnPurpose(CommandKind),
 }
 
 struct ParamRule {
@@ -296,7 +302,7 @@ fn hosted_plugin(params: &Value) -> bool {
 const PARAM_RULES: &[ParamRule] = {
     use CommandKind::{Modify, Read};
     use CraftApp::{FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
-    use Effect::{OnlyRiskyWhen, RiskyWhen};
+    use Effect::{OnPurpose, OnlyRiskyWhen, RiskyWhen};
     &[
         ParamRule {
             app: Some(VectorCraft),
@@ -375,16 +381,11 @@ const PARAM_RULES: &[ParamRule] = {
         ParamRule { app: Some(FigCraft), command: "file.exportSvg", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.exportFramesPdf", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.exportLayers", risky_when: |p| has(p, "dir"), effect: OnlyRiskyWhen(Read), note: "" },
-        // A session save refuses another existing file unless `replace` is true.
-        ParamRule { app: Some(SoundCraft), command: "session.save", risky_when: |p| flag(p, "replace"), effect: OnlyRiskyWhen(Modify), note: "" },
-        ParamRule { app: Some(SoundCraft), command: "session.save_as", risky_when: |p| flag(p, "replace"), effect: OnlyRiskyWhen(Modify), note: "" },
-        ParamRule {
-            app: Some(SoundCraft),
-            command: "session.save_copy",
-            risky_when: |p| flag(p, "replace"),
-            effect: OnlyRiskyWhen(Modify),
-            note: "",
-        },
+        // A session save refuses another existing file unless `replace` is true, which writes over
+        // that session wherever it is.
+        ParamRule { app: Some(SoundCraft), command: "session.save", risky_when: |p| flag(p, "replace"), effect: OnPurpose(Modify), note: "" },
+        ParamRule { app: Some(SoundCraft), command: "session.save_as", risky_when: |p| flag(p, "replace"), effect: OnPurpose(Modify), note: "" },
+        ParamRule { app: Some(SoundCraft), command: "session.save_copy", risky_when: |p| flag(p, "replace"), effect: OnPurpose(Modify), note: "" },
         // A hosted plug-in is native code from the system's plug-in folders.
         ParamRule { app: Some(SoundCraft), command: "mix.insert", risky_when: hosted_plugin, effect: RiskyWhen(Risk::Code), note: "" },
         ParamRule { app: Some(SoundCraft), command: "mix.instrument", risky_when: hosted_plugin, effect: RiskyWhen(Risk::Code), note: "" },

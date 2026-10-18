@@ -81,7 +81,19 @@ fn every_tool_against_a_fake_app() {
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["apps_list", "app_commands", "app_execute", "app_call", "app_inspect", "app_screenshot", "app_ui", "workspace_info", "transfer"]
+        [
+            "apps_list",
+            "app_commands",
+            "app_execute",
+            "app_call",
+            "app_inspect",
+            "app_screenshot",
+            "app_ui",
+            "workspace_info",
+            "narrate",
+            "narration_voices",
+            "transfer"
+        ]
     );
     assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft"]));
 

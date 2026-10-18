@@ -25,6 +25,15 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
         },
         "apps_list" | "workspace_info" => format!("→ {name}"),
         "transfer" => format!("→ transfer {} {} {} ({})", s("from_app"), s("to_app"), s("format"), s("as")),
+        "narrate" => {
+            let text = s("text");
+            let text = if text.chars().count() > 40 { format!("{}…", text.chars().take(39).collect::<String>()) } else { text.to_owned() };
+            let name = input.get("name").and_then(Value::as_str).unwrap_or("narration");
+            format!("→ narrate {name}: \"{text}\"")
+        }
+        "narration_voices" => {
+            input.get("language").and_then(Value::as_str).map_or_else(|| "→ narration_voices".to_owned(), |l| format!("→ narration_voices {l}"))
+        }
         other => match other.split_once("__") {
             // An official tool: `vectorcraft__command_run`.
             Some((app, tool)) if app.parse::<CraftApp>().is_ok() => {
@@ -79,6 +88,12 @@ mod tests {
             line("transfer", json!({"from_app": "photocraft", "to_app": "vectorcraft", "format": "png", "as": "place"})).unwrap(),
             "→ transfer photocraft vectorcraft png (place)"
         );
+        assert_eq!(line("narrate", json!({"text": "Welcome to CraftCrew", "name": "intro"})).unwrap(), "→ narrate intro: \"Welcome to CraftCrew\"");
+        assert_eq!(
+            line("narrate", json!({"text": "A long narration that goes on and on about the video"})).unwrap(),
+            "→ narrate narration: \"A long narration that goes on and on ab…\""
+        );
+        assert_eq!(line("narration_voices", json!({"language": "bs"})).unwrap(), "→ narration_voices bs");
         assert_eq!(line("mcp__craftcrew__app_execute", json!({})), None, "the hub reports it");
     }
 }

@@ -4,13 +4,13 @@
 use std::path::Path;
 
 use craftcrew_core::config::{Config, load_config};
-use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, Official};
+use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, NarrateArgs, Official};
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{Task, get_task};
 use craftcrew_mcp::ToolResult;
-use craftcrew_proto::ipc::{AppCommands, AppStatus};
-use craftcrew_proto::{AgentEvent, ApprovalDecision, CraftApp, PermissionMode, PermissionSource};
+use craftcrew_proto::ipc::{AppCommands, AppStatus, Said};
+use craftcrew_proto::{AgentEvent, ApprovalDecision, CraftApp, Narrator, PermissionMode, PermissionSource, TtsProvider, TtsVoice};
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -23,23 +23,29 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     let workspace = d.paths.workspace().to_owned();
     let workdir = task.workdir.clone().unwrap_or_else(|| d.paths.dir(Dir::Tasks).join(&task.id));
     let exchange = craftcrew_core::runner::exchange_dir(task, &workspace);
-    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange }
+    // The session's narrator comes with the session's choice (later); until then the settings'.
+    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, narrator: None }
+}
+
+fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {
+    Hub::new(hub_task(d, task)).with_max_narration_chars(usize::try_from(config.narration.max_chars).unwrap_or(usize::MAX))
 }
 
 /// The hub and its backend for the task `task_id` (for a transfer task, too).
 pub(crate) fn for_task<'a>(d: &'a Daemon, task_id: &str) -> Result<(Hub, DaemonHub<'a>), String> {
     let task = task(d, task_id)?;
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-    let hub = Hub::new(hub_task(d, &task));
-    Ok((hub, DaemonHub { d, task, config }))
+    let hub = hub_for(d, &task, &config);
+    Ok((hub, DaemonHub { d, task, config, narrator: None }))
 }
 
 /// `hub.list`: the tools for the task's apps and the instructions.
 pub fn list(d: &Daemon, task_id: &str) -> Result<Value, String> {
     let task = task(d, task_id)?;
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-    let hub = Hub::new(hub_task(d, &task));
-    let mut backend = DaemonHub { d, task, config };
+    let hub = hub_for(d, &task, &config);
+    let narrator = hub.task().narrator.clone();
+    let mut backend = DaemonHub { d, task, config, narrator };
     Ok(json!({"tools": hub.tools(&mut backend), "instructions": INSTRUCTIONS}))
 }
 
@@ -47,8 +53,9 @@ pub fn list(d: &Daemon, task_id: &str) -> Result<Value, String> {
 pub fn call(d: &Daemon, task_id: &str, name: &str, arguments: &Value) -> Result<Value, String> {
     let task = task(d, task_id)?;
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-    let hub = Hub::new(hub_task(d, &task));
-    let mut backend = DaemonHub { d, task, config };
+    let hub = hub_for(d, &task, &config);
+    let narrator = hub.task().narrator.clone();
+    let mut backend = DaemonHub { d, task, config, narrator };
     Ok(hub.call(&mut backend, name, arguments).to_value())
 }
 
@@ -56,6 +63,8 @@ pub(crate) struct DaemonHub<'a> {
     d: &'a Daemon,
     task: Task,
     config: Config,
+    /// The task's narrator (`HubTask::narrator`).
+    narrator: Option<Narrator>,
 }
 
 impl HubBackend for DaemonHub<'_> {
@@ -134,6 +143,15 @@ impl HubBackend for DaemonHub<'_> {
 
     fn headless(&self) -> bool {
         self.task.headless
+    }
+
+    fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String> {
+        crate::narration::narrate_for_task(self.d, &self.task.id, self.narrator.as_ref(), req, out_dir)
+    }
+
+    fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+        let provider = provider.or_else(|| self.narrator.as_ref().map(|n| n.provider));
+        crate::narration::voices(self.d, provider, language, false)
     }
 }
 

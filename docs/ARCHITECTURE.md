@@ -279,7 +279,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   (`TaskSummary.crew_role` / `.crew_step`).
   1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, empty: the
      message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
-     `workspace_info` (`hub::tool_definitions(&[])`), and the scheduler counts no app window for
+     `workspace_info` (`hub::tool_definitions(&[])`; no `narrate` either), and the scheduler counts no app window for
      it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, the exact
      answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
      journal entries its conversation does not remember and the files of the session folder; no
@@ -451,9 +451,20 @@ turns the music down under the voice.
   set` reads the key from stdin or typed without echo, never as an argument. `craftcrew doctor`
   has a Narrator section: how the last Edge call went, whether the key is set, `afconvert` and
   `afplay` found (`DoctorReport.narration`, from what the daemon knows, nothing is asked).
-- **Hub tools:** `narrate` (text, optional voice/language/provider, the file name) and
-  `narration_voices` (the voices and languages of a provider). The agent gets back the file paths
-  and the duration, never anything about the key.
+- **Hub tools** (every task with apps, headless ones too; not a session's coordinator):
+  `narrate {text, name?, voice?, language?, provider?, rate?, speed?}` speaks into
+  `<task folder>/<name>.wav` (and `.srt`) through `HubBackend::narrate` → `narration::synthesize_to`,
+  never over a file, and answers `{audio, srt, duration_s, provider, voice, language, chars, note?}`;
+  `narration_voices {language?, provider?}` lists at most 60 voices (id, name, language, gender,
+  description). Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
+  its voice and language only for its own provider), then `[narration]`; a voice may also be named by
+  its exact name. `parse` refuses an empty or too long text, a `name` that is not letters, digits,
+  `-`, `_`, an unknown provider, a bad `rate` or a `speed` outside 0.7–1.2 before anything is spoken.
+  In `read` mode (the strictest of the task's apps) `narrate` is refused, `narration_voices` allowed.
+  Each `narrate` gives `FileWritten` events for its files and the audit `narrate {task, provider,
+  voice, chars, file}`; a provider's error reaches the agent as what to tell the user ("ElevenLabs
+  has no key: ask the user to add it in Settings › Narrator, or use provider edge"). The agent gets
+  back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
   Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
   fails, the `.mp3` stays and the answer says so) and `<name>.srt` (subtitles from the word timings,

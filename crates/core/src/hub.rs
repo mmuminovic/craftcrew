@@ -16,6 +16,8 @@
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
+//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the task folder |
+//! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
@@ -25,8 +27,8 @@
 use std::path::{Path, PathBuf};
 
 use craftcrew_mcp::ToolResult;
-use craftcrew_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState};
-use craftcrew_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, PermissionMode};
+use craftcrew_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState, Said};
+use craftcrew_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, Narrator, PermissionMode, TtsProvider, TtsVoice};
 use serde_json::{Value, json};
 
 use crate::policy::{AppCall, Classification, Decision, Policy};
@@ -65,7 +67,33 @@ pub trait HubBackend {
     fn headless(&self) -> bool {
         false
     }
+    /// Speak `req` with the task's narrator into `<out_dir>/<name>.wav` (and `.srt`), never over
+    /// a file, and write it to the audit. An error is already what the agent should tell the user.
+    fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String>;
+    /// The voices of `provider` (default: the task's narrator, then the settings), of `language`.
+    fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String>;
 }
+
+/// The arguments of `narrate`, checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NarrateArgs {
+    pub text: String,
+    /// A file name without extension (letters, digits, `-`, `_`).
+    pub name: String,
+    /// An Edge `ShortName`, an ElevenLabs `voice_id`, or a voice's exact name.
+    pub voice: Option<String>,
+    pub language: Option<String>,
+    pub provider: Option<TtsProvider>,
+    /// Edge's speaking rate (`+10%`).
+    pub rate: Option<String>,
+    /// ElevenLabs' speed (0.7–1.2).
+    pub speed: Option<f64>,
+}
+
+/// Most characters of one `narrate`, when the task does not say (`narration.max_chars`).
+pub const NARRATION_MAX_CHARS: usize = 5000;
+/// Most voices one `narration_voices` answer lists.
+pub const VOICES_MAX: usize = 60;
 
 /// One approval to ask for.
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +154,8 @@ pub struct HubTask {
     /// Where files moved between apps go: `~/CraftCrew/exchange`, or a session's own folder
     /// (`craftcrew_core::runner::exchange_dir`).
     pub exchange: PathBuf,
+    /// The session's narrator; `None`: the settings' (`[narration]`).
+    pub narrator: Option<Narrator>,
 }
 
 pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
@@ -136,7 +166,9 @@ app_execute, look with app_inspect and app_screenshot, and use app_ui only when 
 give file paths: files go in the task folder or ~/CraftCrew/exchange (see workspace_info). Risky actions (quitting, \
 closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
-richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions.";
+richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions. \
+For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the task folder; \
+put it under the video yourself (narration_voices lists other voices for a clip).";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
 /// (a session's coordinator, which only plans) gets none that work in an app.
@@ -174,6 +206,21 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the task folder, with an .srt of its timing. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
+               "inputSchema": object(json!({
+                   "text": {"type": "string", "description": "What to say, as it should be spoken."},
+                   "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default narration. A taken name gets -2, -3, …"},
+                   "voice": {"type": "string", "description": "Another voice for this clip: an Edge ShortName (en-US-AriaNeural), an ElevenLabs voice_id, or a voice's exact name (see narration_voices)."},
+                   "language": {"type": "string", "description": "The language: a locale such as bs-BA for Edge, an ISO 639-1 code such as bs for ElevenLabs."},
+                   "provider": {"type": "string", "enum": ["edge", "elevenlabs"], "description": "Who speaks, instead of the session's narrator."},
+                   "rate": {"type": "string", "description": "Edge only: speaking rate, e.g. +10% or -15%."},
+                   "speed": {"type": "number", "minimum": 0.7, "maximum": 1.2, "description": "ElevenLabs only: speed, 0.7 to 1.2."}}), &["text"]),
+               "annotations": {"readOnlyHint": false}}),
+        json!({"name": "narration_voices", "description": "The voices of the session's narrator (or of provider), optionally for one language: id, name, language, gender, description. Use it to pick a different voice for a clip.",
+               "inputSchema": object(json!({
+                   "language": {"type": "string", "description": "Only voices of this language, e.g. bs-BA or bs."},
+                   "provider": {"type": "string", "enum": ["edge", "elevenlabs"]}}), &[]),
+               "annotations": {"readOnlyHint": true}}),
         json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
                    "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
@@ -209,13 +256,19 @@ enum HubCall {
         tool: String,
         arguments: Value,
     },
+    /// Speak a text into the task folder.
+    Narrate(NarrateArgs),
+    NarrationVoices {
+        provider: Option<TtsProvider>,
+        language: Option<String>,
+    },
 }
 
 impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
             // A transfer makes both of its apps ready itself.
-            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) => None,
+            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } => None,
             Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -224,12 +277,20 @@ impl HubCall {
 pub struct Hub {
     task: HubTask,
     policy: Policy,
+    /// Most characters of one `narrate` (`narration.max_chars`).
+    max_narration_chars: usize,
 }
 
 impl Hub {
     pub fn new(task: HubTask) -> Self {
         let policy = Policy::new(task.workspace.clone());
-        Self { task, policy }
+        Self { task, policy, max_narration_chars: NARRATION_MAX_CHARS }
+    }
+
+    /// `narration.max_chars` instead of [`NARRATION_MAX_CHARS`].
+    pub fn with_max_narration_chars(mut self, max: usize) -> Self {
+        self.max_narration_chars = max;
+        self
     }
 
     pub fn task(&self) -> &HubTask {
@@ -351,6 +412,42 @@ impl Hub {
                 }
                 Ok(result)
             }
+            HubCall::Narrate(args) => {
+                // The strictest mode of the task's apps, as the agent itself gets.
+                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
+                if mode == PermissionMode::Read {
+                    return Err("Narration writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
+                }
+                let said = backend.narrate(&args, &self.task.workdir)?;
+                for file in std::iter::once(&said.audio).chain(said.srt.as_ref()) {
+                    backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
+                }
+                let mut answer = json!({
+                    "audio": said.audio, "srt": said.srt, "duration_s": (said.duration_ms as f64 / 100.0).round() / 10.0,
+                    "provider": said.provider, "voice": said.voice, "language": said.language, "chars": said.chars,
+                });
+                if let Some(note) = &said.note {
+                    answer["note"] = json!(note);
+                }
+                Ok(json_text(&answer))
+            }
+            HubCall::NarrationVoices { provider, language } => {
+                let voices = backend.narration_voices(provider, language.as_deref())?;
+                let total = voices.len();
+                let listed: Vec<Value> = voices
+                    .iter()
+                    .take(VOICES_MAX)
+                    .map(|v| {
+                        let language = v.locale.clone().or_else(|| (!v.languages.is_empty()).then(|| v.languages.join(",")));
+                        json!({"id": v.id, "name": v.name, "language": language, "gender": v.gender, "description": v.description})
+                    })
+                    .collect();
+                let mut answer = json!({"voices": listed, "total": total});
+                if total > VOICES_MAX {
+                    answer["note"] = json!(format!("The first {VOICES_MAX} of {total}; pass `language` for the voices of one language."));
+                }
+                Ok(compact_text(&answer))
+            }
             HubCall::Screenshot { app } => {
                 let dir = self.task.workdir.join("screenshots");
                 let out = reserve_numbered(&dir, app)?;
@@ -406,6 +503,11 @@ impl Hub {
             "app_call" => HubCall::Channel { app: app()?, method: need("method")?, params: object("params")? },
             "app_inspect" => HubCall::Channel { app: app()?, method: "ui.inspect".into(), params: json!({}) },
             "app_screenshot" => HubCall::Screenshot { app: app()? },
+            "narrate" => HubCall::Narrate(self.narrate_args(args)?),
+            "narration_voices" => HubCall::NarrationVoices {
+                provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
+                language: text("language").filter(|l| !l.trim().is_empty()),
+            },
             "transfer" => {
                 let mine = |key: &str| -> Result<CraftApp, String> {
                     let given = need(key)?;
@@ -461,6 +563,47 @@ impl Hub {
                 }
                 _ => return Err(format!("unknown tool `{other}`")),
             },
+        })
+    }
+
+    /// `narrate`'s arguments, checked before anything is spoken.
+    fn narrate_args(&self, args: &Value) -> Result<NarrateArgs, String> {
+        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let spoken = text("text").ok_or("`narrate` needs `text`: what to say")?;
+        let chars = spoken.chars().count();
+        if chars > self.max_narration_chars {
+            return Err(format!(
+                "The text has {chars} characters; one narration takes at most {}. Split it into several clips (name them, e.g. part-1, part-2).",
+                self.max_narration_chars
+            ));
+        }
+        let name = text("name").unwrap_or_else(|| "narration".to_owned());
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(format!(
+                "`name` \"{name}\" may hold only letters, digits, - and _ (no folders, dots or spaces): the file goes in the task folder."
+            ));
+        }
+        let rate = text("rate");
+        if let Some(rate) = &rate
+            && !signed_percent(rate)
+        {
+            return Err(format!("`rate` \"{rate}\" must look like +10% or -15% (from -50% to +100%)."));
+        }
+        let speed = match args.get("speed") {
+            None | Some(Value::Null) => None,
+            Some(v) => match v.as_f64() {
+                Some(speed) if (0.7..=1.2).contains(&speed) => Some(speed),
+                _ => return Err(format!("`speed` {v} must be a number from 0.7 to 1.2.")),
+            },
+        };
+        Ok(NarrateArgs {
+            text: spoken,
+            name,
+            voice: text("voice"),
+            language: text("language"),
+            provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
+            rate,
+            speed,
         })
     }
 
@@ -554,6 +697,16 @@ impl Hub {
             }
         }
     }
+}
+
+fn parse_provider(text: &str) -> Result<TtsProvider, String> {
+    text.trim().to_ascii_lowercase().parse().map_err(|_| format!("unknown `provider` \"{text}\": edge or elevenlabs"))
+}
+
+/// `+10%`, `-15%`: a sign, 1 to 3 digits, `%`.
+fn signed_percent(rate: &str) -> bool {
+    let Some(digits) = rate.strip_suffix('%').and_then(|r| r.strip_prefix(['+', '-'])) else { return false };
+    (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// An official tool as the hub offers it: `<app>__<tool>`, its description marked.
@@ -755,9 +908,23 @@ mod tests {
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["apps_list", "app_commands", "app_execute", "app_call", "app_inspect", "app_screenshot", "app_ui", "workspace_info", "transfer"]
+            [
+                "apps_list",
+                "app_commands",
+                "app_execute",
+                "app_call",
+                "app_inspect",
+                "app_screenshot",
+                "app_ui",
+                "workspace_info",
+                "narrate",
+                "narration_voices",
+                "transfer"
+            ]
         );
-        assert_eq!(tools[8]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tools[10]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tools[8]["inputSchema"]["required"], json!(["text"]));
+        assert_eq!(tools[9]["annotations"]["readOnlyHint"], json!(true));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert!(tools[1]["description"].as_str().unwrap().contains("Call it before working"));
     }
@@ -768,15 +935,20 @@ mod tests {
         assert_eq!(names, ["apps_list", "workspace_info"]);
     }
 
-    #[test]
-    fn calls_are_checked() {
-        let hub = Hub::new(HubTask {
+    fn task(apps: &[CraftApp], workdir: &Path) -> HubTask {
+        HubTask {
             id: "t".into(),
-            apps: vec![CraftApp::VectorCraft],
-            workdir: "/w/tasks/t".into(),
+            apps: apps.to_vec(),
+            workdir: workdir.into(),
             workspace: "/w".into(),
             exchange: "/w/exchange".into(),
-        });
+            narrator: None,
+        }
+    }
+
+    #[test]
+    fn calls_are_checked() {
+        let hub = Hub::new(task(&[CraftApp::VectorCraft], Path::new("/w/tasks/t")));
         assert!(
             hub.parse("app_execute", &json!({"app": "photocraft", "command": "x"}))
                 .unwrap_err()
@@ -805,5 +977,191 @@ mod tests {
             hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "open", "name": " "})).unwrap(),
             HubCall::Transfer(t) if t.name.is_none() && t.as_ == craftcrew_proto::TransferAs::Open
         ));
+    }
+
+    /// A backend that only narrates: it records what it was asked and every event.
+    struct Narrating {
+        mode: PermissionMode,
+        asked: Vec<(NarrateArgs, PathBuf)>,
+        events: Vec<AgentEvent>,
+        voices: Vec<TtsVoice>,
+        fail: Option<String>,
+    }
+
+    impl Narrating {
+        fn new(mode: PermissionMode) -> Self {
+            Self { mode, asked: vec![], events: vec![], voices: vec![], fail: None }
+        }
+    }
+
+    impl HubBackend for Narrating {
+        fn mode(&self, _: CraftApp) -> PermissionMode {
+            self.mode
+        }
+        fn app_status(&mut self, _: CraftApp) -> Result<AppStatus, String> {
+            Err("no apps here".into())
+        }
+        fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no apps here".into())
+        }
+        fn call(&mut self, _: CraftApp, _: &str, _: Value, _: bool) -> Result<Value, String> {
+            Err("no apps here".into())
+        }
+        fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+            Err("no apps here".into())
+        }
+        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+            Err("no apps here".into())
+        }
+        fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            Err("no approvals here".into())
+        }
+        fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no apps here".into())
+        }
+        fn event(&mut self, event: AgentEvent) {
+            self.events.push(event);
+        }
+        fn official_tools(&mut self, _: CraftApp) -> Official {
+            Official::NoCli
+        }
+        fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+            Err("no official tools here".into())
+        }
+        fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String> {
+            self.asked.push((req.clone(), out_dir.to_owned()));
+            if let Some(e) = &self.fail {
+                return Err(e.clone());
+            }
+            Ok(Said {
+                audio: out_dir.join(format!("{}.wav", req.name)),
+                srt: Some(out_dir.join(format!("{}.srt", req.name))),
+                duration_ms: 3456,
+                provider: TtsProvider::Edge,
+                voice: "en-US-AriaNeural".into(),
+                language: Some("en-US".into()),
+                chars: req.text.chars().count(),
+                note: None,
+            })
+        }
+        fn narration_voices(&mut self, _: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+            Ok(self.voices.iter().filter(|v| language.is_none_or(|l| v.locale.as_deref().is_some_and(|x| x.starts_with(l)))).cloned().collect())
+        }
+    }
+
+    fn text_of(r: &ToolResult) -> String {
+        r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect()
+    }
+
+    #[test]
+    fn narrate_writes_into_the_task_folder_and_reports_it() {
+        let hub = Hub::new(task(&[CraftApp::FilmCraft], Path::new("/w/tasks/t")));
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        let r = hub.call(&mut backend, "narrate", &json!({"text": "  Welcome to the show.  ", "name": "intro", "voice": "Aria", "speed": 1.1}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(answer["audio"], "/w/tasks/t/intro.wav");
+        assert_eq!(answer["srt"], "/w/tasks/t/intro.srt");
+        assert_eq!(answer["duration_s"], 3.5);
+        assert_eq!(
+            (answer["provider"].as_str(), answer["voice"].as_str(), answer["chars"].as_u64()),
+            (Some("edge"), Some("en-US-AriaNeural"), Some(20))
+        );
+        assert!(answer.get("note").is_none());
+        let (args, dir) = &backend.asked[0];
+        assert_eq!(dir, Path::new("/w/tasks/t"));
+        assert_eq!(
+            args,
+            &NarrateArgs {
+                text: "Welcome to the show.".into(),
+                name: "intro".into(),
+                voice: Some("Aria".into()),
+                language: None,
+                provider: None,
+                rate: None,
+                speed: Some(1.1),
+            }
+        );
+        let written: Vec<&str> = backend
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::FileWritten { path } => Some(path.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(written, ["/w/tasks/t/intro.wav", "/w/tasks/t/intro.srt"]);
+        // Without a name: narration.
+        hub.call(&mut backend, "narrate", &json!({"text": "Hi"}));
+        assert_eq!(backend.asked[1].0.name, "narration");
+    }
+
+    #[test]
+    fn narrate_is_refused_in_read_mode_and_checked_before_speaking() {
+        let hub = Hub::new(task(&[CraftApp::FilmCraft], Path::new("/w/tasks/t"))).with_max_narration_chars(10);
+        let mut backend = Narrating::new(PermissionMode::Read);
+        let r = hub.call(&mut backend, "narrate", &json!({"text": "Hello"}));
+        assert!(r.is_error && text_of(&r).contains("Narration writes a file; this task is read only"), "{}", text_of(&r));
+        assert!(backend.asked.is_empty());
+        backend.voices = vec![TtsVoice { id: "bs-BA-VesnaNeural".into(), locale: Some("bs-BA".into()), ..TtsVoice::default() }];
+        assert!(!hub.call(&mut backend, "narration_voices", &json!({})).is_error, "listing voices reads only");
+
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        let cases = [
+            (json!({}), "needs `text`"),
+            (json!({"text": "   "}), "needs `text`"),
+            (json!({"text": "Hello there, everyone"}), "at most 10"),
+            (json!({"text": "Hi", "name": "../x"}), "only letters, digits"),
+            (json!({"text": "Hi", "name": "a b"}), "only letters, digits"),
+            (json!({"text": "Hi", "name": "sub/clip"}), "only letters, digits"),
+            (json!({"text": "Hi", "provider": "polly"}), "edge or elevenlabs"),
+            (json!({"text": "Hi", "speed": 2}), "0.7 to 1.2"),
+            (json!({"text": "Hi", "speed": "fast"}), "0.7 to 1.2"),
+            (json!({"text": "Hi", "rate": "fast"}), "+10%"),
+        ];
+        for (args, expected) in cases {
+            let e = hub.parse("narrate", &args).unwrap_err();
+            assert!(e.contains(expected), "{args}: {e}");
+        }
+        assert!(backend.asked.is_empty());
+        let ok = hub.parse("narrate", &json!({"text": "Hi", "provider": "ElevenLabs", "rate": "-15%", "speed": 0.7})).unwrap();
+        assert!(matches!(ok, HubCall::Narrate(a) if a.provider == Some(TtsProvider::ElevenLabs) && a.rate.as_deref() == Some("-15%")));
+        // A provider's error reaches the agent as it is: it says what to tell the user.
+        backend.fail = Some("ElevenLabs has no key: ask the user to add it in Settings › Narrator, or use provider edge.".into());
+        let r = hub.call(&mut backend, "narrate", &json!({"text": "Hi"}));
+        assert!(r.is_error && text_of(&r).contains("use provider edge"));
+    }
+
+    #[test]
+    fn voices_are_listed_at_most_sixty() {
+        let hub = Hub::new(task(&[CraftApp::FilmCraft], Path::new("/w/tasks/t")));
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        backend.voices = (0..70)
+            .map(|i| TtsVoice {
+                id: format!("en-US-V{i}Neural"),
+                name: format!("V{i}"),
+                locale: Some(if i == 0 { "bs-BA".into() } else { "en-US".into() }),
+                gender: Some("Female".into()),
+                ..TtsVoice::default()
+            })
+            .collect();
+        let all: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "narration_voices", &json!({})))).unwrap();
+        assert_eq!(all["voices"].as_array().unwrap().len(), VOICES_MAX);
+        assert_eq!(all["total"], 70);
+        assert!(all["note"].as_str().unwrap().contains("pass `language`"));
+        let bosnian: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "narration_voices", &json!({"language": "bs"})))).unwrap();
+        assert_eq!(bosnian["voices"], json!([{"id": "en-US-V0Neural", "name": "V0", "language": "bs-BA", "gender": "Female", "description": null}]));
+        assert!(bosnian.get("note").is_none());
+    }
+
+    #[test]
+    fn the_coordinator_gets_no_narration() {
+        let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        assert!(!names.iter().any(|n| n.starts_with("narrat")), "{names:?}");
+        let hub = Hub::new(task(&[CraftApp::SoundCraft], Path::new("/w")));
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        assert!(names.contains(&"narrate".to_owned()) && names.contains(&"narration_voices".to_owned()));
+        assert!(INSTRUCTIONS.contains("narrate"));
     }
 }

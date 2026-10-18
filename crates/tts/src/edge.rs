@@ -683,7 +683,9 @@ mod tests {
         // Rounded down to 5 minutes: the same token for the whole window.
         assert_eq!(sec_ms_gec(1_760_000_123), "32A87B305304212BBADE91B2770A75D030D53CE656470B1761F45AB0E85C0B4B");
         assert_eq!(sec_ms_gec(1_760_000_299), sec_ms_gec(1_760_000_123));
-        assert_ne!(sec_ms_gec(1_760_000_300), sec_ms_gec(1_760_000_299));
+        // The windows start at Windows file time multiples of 300 s: here at …100 and …400.
+        assert_ne!(sec_ms_gec(1_760_000_400), sec_ms_gec(1_760_000_399));
+        assert_eq!(sec_ms_gec(1_760_000_100), sec_ms_gec(1_760_000_399));
     }
 
     #[test]

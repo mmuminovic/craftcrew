@@ -1151,7 +1151,7 @@ pub struct ExchangeCleaned {
 }
 
 /// `tts.say` (and the hub's `narrate`): what to speak; `None` takes `[narration]`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SayRequest {
     pub text: String,
@@ -1164,6 +1164,12 @@ pub struct SayRequest {
     /// 639-1, sent when the model speaks it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Edge's speaking rate (`+10%`) instead of `narration.edge.rate`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate: Option<String>,
+    /// ElevenLabs' speed (0.7–1.2) instead of `narration.elevenlabs.speed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
 }
 
 /// A spoken text on disk.
@@ -1247,7 +1253,7 @@ mod tests {
     #[test]
     fn narration_messages() {
         let req: SayRequest = serde_json::from_value(json!({"text": "Hello", "provider": "elevenlabs"})).unwrap();
-        assert_eq!(req, SayRequest { text: "Hello".into(), provider: Some(TtsProvider::ElevenLabs), voice: None, language: None });
+        assert_eq!(req, SayRequest { text: "Hello".into(), provider: Some(TtsProvider::ElevenLabs), ..SayRequest::default() });
         assert_eq!(serde_json::to_value(&req).unwrap(), json!({"text": "Hello", "provider": "elevenlabs"}));
         let said = Said {
             audio: "/w/narration.wav".into(),

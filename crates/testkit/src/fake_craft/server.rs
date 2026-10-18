@@ -334,15 +334,15 @@ fn app_method(shared: &Shared, method: &str, params: &Value) -> Result<Value, St
     Ok(json!({"method": method, "path": target.or(path)}))
 }
 
-/// Run a command from the fixture. Open/save/export-like commands move or write the document;
-/// everything else just marks it changed.
+/// Run a command from the fixture. Open/save/export-like commands (and SoundCraft's bounces, which
+/// render the mix to a file) move or write the document; everything else just marks it changed.
 fn execute(shared: &Shared, command: &str, params: &Value) -> Result<Value, String> {
     if !shared.commands.iter().any(|c| c["id"].as_str() == Some(command)) {
         return Err(format!("unknown command `{command}`"));
     }
     let path = params.get("path").and_then(Value::as_str).map(str::to_owned);
     let lower = command.to_ascii_lowercase();
-    let writes = ["save", "export", "render"].iter().any(|w| lower.contains(w));
+    let writes = ["save", "export", "render", "bounce"].iter().any(|w| lower.contains(w));
     let mut written = None;
     if let (true, Some(path)) = (writes, &path) {
         let bytes = if path.to_ascii_lowercase().ends_with(".png") {
