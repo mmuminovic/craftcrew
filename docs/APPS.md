@@ -260,6 +260,16 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
   - Verified with VectorCraft 0.9.0 (`docs/SMOKE.md` § 2026-10-12, step 2).
 - **Not verified:** PhotoCraft's behavior when quit through macOS is derived from the code, not from a check.
 
+### Apps CraftCrew started (`apps.stop_started`)
+
+CraftCrew remembers which app processes it started itself, so it can quit just those and leave the user's own alone (`crates/daemon/src/started.rs`, table `started_apps`).
+
+- **Recorded:** when `apps.start` (the CLI, the window, or the hub when an agent needs the app) really starts the app, its pid, port and time go into `started_apps` (one row per app). An app CraftCrew only attached to (already running with its channel) is not recorded. A restart (`apps.restart`) or an install that starts the app again keeps the row with the new pid only if the app was CraftCrew's before; an app the user opened stays the user's.
+- **Checked when read:** a row holds only while its pid is the process running the app's executable (`status.pid` from the process list, as in § Launching). Pids are reused: a row whose pid is gone, or now runs something else, is dropped (and logged). `AppStatus.started_by_craftcrew` says which apps hold.
+- **Forgotten** after any successful quit through `apps.stop` or `apps.stop_started`.
+- **`apps.stop_started {force?}`** quits them one after another, the regular way (§ Clean quit; `force`: SIGTERM). The result is one `StartedStopped {app, pid, outcome, message}` per app: `stopped`, `still_running` (it is probably asking about unsaved changes; nothing is killed) or `failed`. Each one is written to `audit` (`app_stop`, `reason: "started_by_craftcrew"`, `outcome`).
+- **Where:** `craftcrew apps stop --started [--force]`; `craftcrew apps` shows "running: yes (pid N, started by CraftCrew)"; the Apps screen marks such cards "started by CraftCrew" and has the button "Quit apps CraftCrew started", enabled only while there is one.
+
 ### The channel when an app is opened from the Dock (`launchctl setenv`)
 
 **Verified 2026-10-12** (macOS 27.0.1, VectorCraft 0.9.0; `docs/SMOKE.md` § 2026-10-12, step 3): `launchctl setenv VECTORCRAFT_CONTROL_PORT 7979` turns the channel on even when the app is opened through LaunchServices. An example is `open -a`, like the Dock and Finder: the process has no arguments, and the channel on 7979 answers after about 2 s. All apps also read the port from `<APP>_CONTROL_PORT` (summary table).

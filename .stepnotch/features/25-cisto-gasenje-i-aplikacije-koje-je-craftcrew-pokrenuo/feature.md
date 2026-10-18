@@ -4,7 +4,7 @@ id: 8d085982-c84e-4b00-af64-3d3d501805ad
 slug: cisto-gasenje-i-aplikacije-koje-je-craftcrew-pokrenuo
 title: Čisto gašenje i aplikacije koje je CraftCrew pokrenuo
 order: 25
-status: pending
+status: in_progress
 plan: 11-linux-i-windows
 ---
 

@@ -346,6 +346,10 @@ pub struct AppStatus {
     pub cli_version: Option<String>,
     /// Something wrong with the installation, for people.
     pub problem: Option<String>,
+    /// CraftCrew started this process (not the user, and not one it only attached to), so
+    /// `apps.stop_started` may quit it.
+    #[serde(default)]
+    pub started_by_craftcrew: bool,
 }
 
 /// What CraftCrew can do with an app right now.
@@ -439,6 +443,28 @@ pub enum QuitHow {
     Os,
     /// SIGTERM (`--force`).
     Signal,
+}
+
+/// How quitting one app CraftCrew started went (`apps.stop_started`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopOutcome {
+    /// It quit.
+    Stopped,
+    /// It is still open, probably asking the user about unsaved changes.
+    StillRunning,
+    /// It could not be asked to quit (`message` says why).
+    Failed,
+}
+
+/// `apps.stop_started` result: one per app CraftCrew had started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartedStopped {
+    pub app: CraftApp,
+    pub pid: u32,
+    pub outcome: StopOutcome,
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 /// `apps.stop` result.
@@ -1467,6 +1493,7 @@ mod tests {
                 channel: ChannelState::TokenMissing,
                 cli_version: None,
                 problem: None,
+                started_by_craftcrew: false,
             }),
             Push::Approval(ApprovalRequest {
                 id: 4,

@@ -86,6 +86,7 @@ fn hello_status_and_permissions() {
             "apps.start",
             "apps.status",
             "apps.stop",
+            "apps.stop_started",
             "audit.list",
             "config.all",
             "config.get",
@@ -297,6 +298,7 @@ fn pushes_reach_subscribed_clients() {
             channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
             problem: None,
+            started_by_craftcrew: false,
         }));
         Ok(Value::Null)
     });

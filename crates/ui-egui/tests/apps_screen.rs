@@ -108,9 +108,25 @@ impl Handler for FakeDaemon {
                  "latest": {"tag": "v0.6.0", "version": "0.6.0", "name": null, "published_at": null, "url": null, "dmg": null, "cli_zip": null, "sums": null}}]})),
             "apps.start" | "apps.restart" => {
                 set(&mut apps, &app, "running_with_channel", None);
+                if method == "apps.start" {
+                    started(&mut apps, &app);
+                }
                 Ok(
                     json!({"status": status(&app, "running_with_channel", Some("0.7.0"), 7878), "attached": false, "port": 7878, "port_changed": false}),
                 )
+            }
+            "apps.stop_started" => {
+                let ours: Vec<String> = apps
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|a| a["started_by_craftcrew"] == true)
+                    .map(|a| a["app"].as_str().unwrap().to_owned())
+                    .collect();
+                for app in &ours {
+                    set(&mut apps, app, "not_running", None);
+                }
+                Ok(Value::Array(ours.iter().map(|app| json!({"app": app, "pid": 4242, "outcome": "stopped", "message": null})).collect()))
             }
             "apps.stop" => {
                 set(&mut apps, &app, "not_running", None);
@@ -125,6 +141,15 @@ impl Handler for FakeDaemon {
                     "old_path": null, "cli_path": null, "cli_version": null, "restarted": false, "warnings": []}))
             }
             other => Err(format!("unknown method \"{other}\"")),
+        }
+    }
+}
+
+/// The fake daemon's app was started by CraftCrew.
+fn started(apps: &mut Value, app: &str) {
+    for a in apps.as_array_mut().unwrap() {
+        if a["app"] == app {
+            a["started_by_craftcrew"] = json!(true);
         }
     }
 }
@@ -194,11 +219,37 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     h.get_by_role_and_label(Role::Button, "Install 0.6.0");
     assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install").count(), 4, "no version known for four of them");
 
+    // Nothing CraftCrew started runs yet: the button waits.
+    let quit_started = "Quit apps CraftCrew started";
+    assert!(h.get_by_role_and_label(Role::Button, quit_started).accesskit_node().is_disabled());
+    assert_eq!(h.query_all_by_label("started by CraftCrew").count(), 0);
+
     // Start.
     h.get_by_role_and_label(Role::Button, "Start").click();
     until(&mut h, "start", |a| a.state.app(CraftApp::DesignCraft).state == AppState::RunningWithChannel);
     assert_eq!(asked(&daemon, "apps.start").unwrap()["app"], "designcraft");
     h.get_by_label("DesignCraft is running with the channel on port 7878.");
+
+    // CraftCrew started DesignCraft (the daemon says so in the app's status): marked, and it may
+    // be quit with the others CraftCrew started.
+    let mut designcraft = status("designcraft", "running_with_channel", Some("0.6.0"), 7878);
+    designcraft["started_by_craftcrew"] = json!(true);
+    handle.push(&Push::App(serde_json::from_value(designcraft).unwrap()));
+    until(&mut h, "marked", |a| a.state.app(CraftApp::DesignCraft).started_by_craftcrew);
+    h.get_by_label("started by CraftCrew");
+    let button = h.get_by_role_and_label(Role::Button, quit_started);
+    assert!(!button.accesskit_node().is_disabled());
+    button.click();
+    until(&mut h, "stop_started", |_| asked(&daemon, "apps.stop_started").is_some());
+    assert_eq!(asked(&daemon, "apps.stop_started").unwrap(), json!({}), "the regular way, no force");
+    until(&mut h, "notice", |a| a.state.notice.as_deref() == Some("Quit: DesignCraft."));
+    handle.push(&Push::App(serde_json::from_value(status("designcraft", "not_running", Some("0.6.0"), 7878)).unwrap()));
+    until(&mut h, "quit", |a| a.state.app(CraftApp::DesignCraft).state == AppState::NotRunning);
+    assert_eq!(h.query_all_by_label("started by CraftCrew").count(), 0);
+    assert!(h.get_by_role_and_label(Role::Button, quit_started).accesskit_node().is_disabled());
+    // The rest of the test goes on with DesignCraft running.
+    h.get_by_role_and_label(Role::Button, "Start").click();
+    until(&mut h, "start again", |a| a.state.app(CraftApp::DesignCraft).state == AppState::RunningWithChannel);
 
     // Restart with the channel: only after the question.
     h.get_by_role_and_label(Role::Button, "Restart with channel").click();

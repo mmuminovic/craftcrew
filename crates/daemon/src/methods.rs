@@ -461,7 +461,7 @@ pub fn builtin() -> Registry {
     });
     r.add("apps.status", |d, _, p| {
         let AppParams { app, .. } = params("apps.status", p)?;
-        to_value(craftcrew_craft::status_of(&manage_config(d)?.scan, app))
+        to_value(app_status(d, &manage_config(d)?, app))
     });
     r.add("apps.start", |d, _, p| {
         let AppParams { app, .. } = params("apps.start", p)?;
@@ -471,10 +471,22 @@ pub fn builtin() -> Registry {
         let AppParams { app, force, .. } = params("apps.stop", p)?;
         let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string());
+        if stopped.is_ok() {
+            crate::started::forget(d, app);
+        }
         push_app(d, app);
         let stopped = stopped?;
         log::info!("{app}: stopped ({:?})", stopped.how);
         to_value(stopped)
+    });
+    r.add("apps.stop_started", |d, _, p| {
+        #[derive(Deserialize)]
+        struct Force {
+            #[serde(default)]
+            force: bool,
+        }
+        let Force { force } = params("apps.stop_started", p)?;
+        to_value(crate::started::stop_started(d, force)?)
     });
     r.add("apps.restart", |d, _, p| {
         let AppParams { app, force, confirmed, .. } = params("apps.restart", p)?;
@@ -722,7 +734,12 @@ pub fn builtin() -> Registry {
 
 fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // An app CraftCrew started stays its own after a restart; one the user opened stays the user's.
+    let ours = crate::started::recorded(d, app);
     let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string());
+    if let (Ok(s), true) = (&started, ours) {
+        crate::started::remember(d, &s.status);
+    }
     push_app(d, app);
     let started = started?;
     if started.port_changed {
@@ -743,6 +760,11 @@ pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::
 pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string());
+    if let Ok(s) = &started
+        && !s.attached
+    {
+        crate::started::remember(d, &s.status);
+    }
     push_app(d, app);
     let started = started?;
     if started.port_changed {
@@ -779,9 +801,17 @@ fn with_method(mut p: Value) -> Value {
 /// tried to: a failed attempt may still have changed something).
 pub(crate) fn push_app(d: &Daemon, app: CraftApp) {
     match manage_config(d) {
-        Ok(c) => d.server.push(&Push::App(craftcrew_craft::status_of(&c.scan, app))),
+        Ok(c) => d.server.push(&Push::App(app_status(d, &c, app))),
         Err(e) => log::warn!("{app}: status was not sent: {e}"),
     }
+}
+
+/// `app` as it is now, with `started_by_craftcrew`.
+pub(crate) fn app_status(d: &Daemon, cfg: &ManageConfig, app: CraftApp) -> AppStatus {
+    let mut status = [craftcrew_craft::status_of(&cfg.scan, app)];
+    crate::started::mark(d, &mut status);
+    let [status] = status;
+    status
 }
 
 /// The apps' read root when none is configured: the home folder, or the workspace when it is not
@@ -863,7 +893,8 @@ fn apps_list(d: &Daemon) -> Result<Value, String> {
 /// [`apps_list`] as data (also for `doctor`).
 pub(crate) fn scan_apps(d: &Daemon) -> Result<Vec<AppStatus>, String> {
     let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
-    let statuses: Vec<AppStatus> = craftcrew_craft::scan(&scan_config(d, &config)?);
+    let mut statuses: Vec<AppStatus> = craftcrew_craft::scan(&scan_config(d, &config)?);
+    crate::started::mark(d, &mut statuses);
     let now = now_ms();
     d.db.transaction(|tx| {
         for s in &statuses {

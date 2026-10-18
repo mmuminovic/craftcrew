@@ -4,10 +4,10 @@ id: 3ee8ae51-0c29-4eba-b84a-46b9641a6517
 slug: evidencija-aplikacija-koje-je-craftcrew-pokrenuo-i-ugasi-pok
 title: Evidencija aplikacija koje je CraftCrew pokrenuo i „Ugasi pokrenute“
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: dd48e28420b78e88a5cc49978bfc15e56c3c44a6
+git_base: dd48e28420b78e88a5cc49978bfc15e56c3c44a6
 acceptance:
   - >-
     Aplikacija koju je pokrenuo CraftCrew je zapisana i preživljava restart

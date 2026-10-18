@@ -10,7 +10,7 @@ use common::sandbox_with_apps;
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{AppState, Push};
 use craftcrew_testkit::{make_fake_app_bundle, make_fake_portable_install};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[test]
 fn craftcrew_apps_lists_all_eight() {
@@ -80,6 +80,71 @@ fn a_portable_install_is_found_started_and_quit() {
     linux(&["apps", "stop", "lightcraft"]);
     let all: Vec<Value> = serde_json::from_str(&linux(&["apps", "--json"])).unwrap();
     assert_eq!(all[2]["state"], "not_running");
+}
+
+/// `craftcrew apps stop --started` quits what CraftCrew started, never what the user opened.
+#[test]
+fn only_the_apps_craftcrew_started_are_quit() {
+    let (s, apps, ports) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let lc = make_fake_app_bundle(&apps, CraftApp::LightCraft, "0.6.0").unwrap();
+    // The user opened LightCraft with its channel; CraftCrew only attaches to it.
+    let mut mine =
+        Command::new(lc.join("Contents/MacOS/LightCraft")).args(["--control", &ports[2].to_string()]).stderr(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(mine.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.contains("listening"), "{line}");
+
+    s.ok(&["apps", "start", "vectorcraft"]);
+    s.ok(&["apps", "start", "lightcraft"]);
+    let flags = |s: &common::Sandbox| -> Vec<(String, bool)> {
+        let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+        all.iter().filter(|a| a["running"] == true).map(|a| (a["app"].as_str().unwrap().to_owned(), a["started_by_craftcrew"] == true)).collect()
+    };
+    assert_eq!(flags(&s), [("vectorcraft".to_owned(), true), ("lightcraft".to_owned(), false)]);
+    let vc_pid: u32 = {
+        let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+        u32::try_from(all[0]["pid"].as_u64().unwrap()).unwrap()
+    };
+    assert!(s.ok(&["apps"]).contains(&format!("running: yes (pid {vc_pid}, started by CraftCrew)")));
+
+    // Remembered across a restart of the daemon.
+    s.ok(&["daemon", "--stop"]);
+    assert_eq!(flags(&s), [("vectorcraft".to_owned(), true), ("lightcraft".to_owned(), false)]);
+
+    // A row whose pid now runs something else (pids are reused) is not CraftCrew's app: dropped.
+    let mut other = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let db = craftcrew_core::db::Db::open(s.home().join("craftcrew.db")).unwrap();
+    let row = craftcrew_core::repo::StartedApp { app: CraftApp::PhotoCraft, pid: other.id(), port: Some(ports[1]), started_at: 1 };
+    db.with(|c| craftcrew_core::repo::put_started_app(c, &row)).unwrap();
+    let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+    assert_eq!(all[1]["started_by_craftcrew"], false);
+    let rows = db.with(craftcrew_core::repo::list_started_apps).unwrap();
+    assert_eq!(rows.iter().map(|r| r.app).collect::<Vec<_>>(), [CraftApp::VectorCraft], "the PhotoCraft row is gone");
+
+    // Quit them: only VectorCraft goes; LightCraft (the user's) and `sleep` stay.
+    let out = s.ok(&["apps", "stop", "--started"]);
+    assert_eq!(out, format!("VectorCraft quit (pid {vc_pid})\n"));
+    let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+    assert_eq!((all[0]["state"].as_str(), all[2]["state"].as_str()), (Some("not_running"), Some("running_with_channel")));
+    assert!(mine.try_wait().unwrap().is_none() && other.try_wait().unwrap().is_none());
+    let audit = db.with(|c| craftcrew_core::repo::list_audit(c, Some("app_stop"), None)).unwrap();
+    assert_eq!(audit.len(), 1);
+    assert_eq!(
+        (&audit[0].details["app"], &audit[0].details["reason"], &audit[0].details["outcome"]),
+        (&json!("vectorcraft"), &json!("started_by_craftcrew"), &json!("stopped"))
+    );
+    assert_eq!(s.ok(&["apps", "stop", "--started"]), "No app started by CraftCrew is running.\n");
+    assert!(db.with(craftcrew_core::repo::list_started_apps).unwrap().is_empty());
+
+    // `apps stop <app>` forgets it too.
+    s.ok(&["apps", "start", "vectorcraft"]);
+    s.ok(&["apps", "stop", "vectorcraft"]);
+    assert!(db.with(craftcrew_core::repo::list_started_apps).unwrap().is_empty());
+    for child in [&mut mine, &mut other] {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 }
 
 #[test]

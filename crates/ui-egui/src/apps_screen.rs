@@ -73,9 +73,24 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
     let all: Vec<AppStatus> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
     let connected = all.iter().filter(|a| a.state == AppState::RunningWithChannel).count();
     let missing = all.iter().filter(|a| !a.installed).count();
+    let started = all.iter().filter(|a| a.started_by_craftcrew).count();
     ui.horizontal(|ui| {
         ui.label(RichText::new("Apps").heading().strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let enabled = started > 0 && state.connection.shows_content();
+            let hint = if started > 0 {
+                format!("Quits the {started} app(s) CraftCrew started, the regular way: each asks about unsaved changes. Apps you opened stay open.")
+            } else {
+                "No app CraftCrew started is running.".to_owned()
+            };
+            if ui
+                .add_enabled(enabled, button("Quit apps CraftCrew started", false))
+                .on_hover_text(hint)
+                .on_disabled_hover_text("No app CraftCrew started is running.")
+                .clicked()
+            {
+                actions.push(Action::StopStarted);
+            }
             ui.label(
                 RichText::new(format!("connected: {connected} · not installed: {missing} · official versions from /Applications"))
                     .size(12.0)
@@ -169,6 +184,10 @@ fn head(ui: &mut egui::Ui, a: &AppStatus) {
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.label(RichText::new(a.app.display_name()).strong().size(13.5).color(t.text));
             ui.label(RichText::new(where_line(a)).size(11.5).color(t.muted));
+            if a.started_by_craftcrew {
+                ui.label(RichText::new("started by CraftCrew").size(11.0).color(t.accent))
+                    .on_hover_text("CraftCrew opened this app; \"Quit apps CraftCrew started\" quits it.");
+            }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let (text, color) = state_pill(a);

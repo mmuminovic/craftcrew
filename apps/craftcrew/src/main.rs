@@ -21,6 +21,7 @@
 //! craftcrew apps status <APP> [--json]
 //! craftcrew apps start <APP>
 //! craftcrew apps stop <APP> [--force]
+//! craftcrew apps stop --started [--force]
 //! craftcrew apps restart <APP> [--yes] [--force]
 //! craftcrew apps always-on <APP> [--off]
 //! craftcrew app <APP> call <METHOD> [JSON]
@@ -86,7 +87,7 @@ use craftcrew_daemon::{DaemonError, LockState, lock_state};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{
     AgentLogin, AgentStatus, AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, AuditRecord, ChannelState, CommandInfo,
-    CommandsDiff, DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, ResolvedPermission, UpdateState,
+    CommandsDiff, DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, ResolvedPermission, StartedStopped, StopOutcome, UpdateState,
 };
 use craftcrew_proto::{CommandKind, CraftApp, InstallAction};
 use serde_json::{Value, json};
@@ -1020,11 +1021,19 @@ enum AppsCommand {
         help: Option<bool>,
     },
     /// Quit the app normally (it asks about saving changes)
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew apps stop <APP> [--force]", disable_help_flag = true, next_help_heading = "Options")]
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew apps stop <APP> [--force]\n       craftcrew apps stop --started [--force]",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
     Stop {
         /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
-        #[arg(value_name = "APP", help_heading = "Arguments")]
-        app: String,
+        #[arg(value_name = "APP", help_heading = "Arguments", required_unless_present = "started", conflicts_with = "started")]
+        app: Option<String>,
+        /// Quit every app CraftCrew started itself (not the ones you opened), one after another
+        #[arg(long)]
+        started: bool,
         /// Send SIGTERM instead of quitting normally (unsaved changes are lost)
         #[arg(long)]
         force: bool,
@@ -1413,10 +1422,17 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
             let started: AppStarted = call(&daemon()?, "apps.start", json!({"app": app}))?;
             out!("{}", describe_started(&started, false));
         }
-        AppsCommand::Stop { app, force, .. } => {
+        AppsCommand::Stop { app: Some(app), force, .. } => {
             let app = parse_app(&app)?;
             let stopped: AppStopped = call(&daemon()?, "apps.stop", json!({"app": app, "force": force}))?;
             outln!("{}", describe_stopped(&stopped));
+        }
+        AppsCommand::Stop { app: None, force, .. } => {
+            let results: Vec<StartedStopped> = call(&daemon()?, "apps.stop_started", json!({"force": force}))?;
+            out!("{}", describe_stopped_started(&results));
+            if results.iter().any(|r| r.outcome != StopOutcome::Stopped) {
+                return Err("not every app CraftCrew started has quit".into());
+            }
         }
         AppsCommand::Restart { app, yes, force, .. } => {
             let app = parse_app(&app)?;
@@ -1629,6 +1645,25 @@ fn describe_started(s: &AppStarted, restarted: bool) -> String {
     out
 }
 
+/// `craftcrew apps stop --started`: one line per app.
+fn describe_stopped_started(results: &[StartedStopped]) -> String {
+    if results.is_empty() {
+        return "No app started by CraftCrew is running.\n".to_owned();
+    }
+    results
+        .iter()
+        .map(|r| {
+            let name = r.app.display_name();
+            let message = r.message.as_deref().unwrap_or("");
+            match r.outcome {
+                StopOutcome::Stopped => format!("{name} quit (pid {})\n", r.pid),
+                StopOutcome::StillRunning => format!("{name} is still open: {message}\n"),
+                StopOutcome::Failed => format!("{name} was not quit: {message}\n"),
+            }
+        })
+        .collect()
+}
+
 fn describe_stopped(s: &AppStopped) -> String {
     let name = s.app.display_name();
     match s.how {
@@ -1684,7 +1719,8 @@ fn describe_app(s: &AppStatus) -> String {
     let name = s.app.display_name();
     let cli = format!("{}-cli: {}", s.app, s.cli_version.as_deref().unwrap_or("not installed"));
     let mut out = if s.installed {
-        let running = s.pid.map_or_else(|| "no".to_owned(), |pid| format!("yes (pid {pid})"));
+        let by = if s.started_by_craftcrew { ", started by CraftCrew" } else { "" };
+        let running = s.pid.map_or_else(|| "no".to_owned(), |pid| format!("yes (pid {pid}{by})"));
         let channel = channel_text(s.channel);
         let port = s.control_port.map_or_else(|| "?".to_owned(), |p| p.to_string());
         format!(

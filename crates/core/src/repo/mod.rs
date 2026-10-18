@@ -11,6 +11,7 @@ mod history;
 mod recipes;
 mod releases;
 mod sessions;
+mod started_apps;
 mod tasks;
 mod updates;
 
@@ -29,6 +30,7 @@ pub use sessions::{
     Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_mode, set_session_narrator,
     set_session_skills, set_task_crew_session, touch_session,
 };
+pub use started_apps::{StartedApp, delete_started_app, list_started_apps, put_started_app};
 /// The columns of `tasks` a [`Task`] is read from.
 pub use tasks::COLUMNS as TASK_COLUMNS;
 pub use tasks::{

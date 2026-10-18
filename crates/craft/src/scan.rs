@@ -126,6 +126,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
                 channel: ChannelState::NoAnswer,
                 cli_version,
                 problem,
+                started_by_craftcrew: false,
             };
         }
     };
@@ -155,5 +156,6 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
         channel,
         cli_version,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
+        started_by_craftcrew: false,
     }
 }

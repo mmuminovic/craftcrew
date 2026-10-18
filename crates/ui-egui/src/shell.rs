@@ -58,6 +58,8 @@ pub enum Action {
     SetSessionSkills(String, Option<Vec<String>>),
     /// `updates.self_apply`: update CraftCrew itself (the user clicked "Update and restart").
     SelfUpdate,
+    /// `apps.stop_started`: quit, the regular way, every app CraftCrew started itself.
+    StopStarted,
     /// Open a web page (a release's notes).
     OpenLink(String),
     /// `sessions.set_mode {id, mode}`: one agent, or an agent per app.

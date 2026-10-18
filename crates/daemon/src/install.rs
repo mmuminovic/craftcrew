@@ -109,7 +109,14 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
         details: json!({"action": action, "files": files}),
     };
     let started = d.db.with(|c| insert_update(c, &record)).map_err(|e| e.to_string())?;
+    // An app CraftCrew started is started again by the install; it stays CraftCrew's.
+    let ours = crate::started::recorded(d, app);
     let result = execute(&setup, &planned);
+    if let (Ok(done), true) = (&result, ours)
+        && done.restarted
+    {
+        crate::started::remember(d, &status_of(&setup.manage.scan, app));
+    }
     let (outcome, details) = match &result {
         Ok(done) => ("ok", json!({"action": action, "files": files, "done": done})),
         Err(e) => ("failed", json!({"action": action, "files": files, "error": e.to_string()})),

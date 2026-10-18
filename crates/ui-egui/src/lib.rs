@@ -398,6 +398,15 @@ impl CraftCrewApp {
         }
         for action in actions {
             match action {
+                Action::StopStarted => match &self.link {
+                    Some(link) => link.call("apps.stop_started", json!({}), |r| {
+                        Some(match r {
+                            Ok(v) => LinkEvent::Notice(stop_started_notice(&v)),
+                            Err(e) => LinkEvent::Failed { method: "apps.stop_started".into(), error: e },
+                        })
+                    }),
+                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                },
                 Action::StopAll => match &self.link {
                     Some(link) => link.call("tasks.cancel_all", json!({}), |r| {
                         Some(match r {
@@ -879,4 +888,25 @@ fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
     if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
         state.notice = Some(format!("{}: {e}", tool.display()));
     }
+}
+
+/// What `apps.stop_started` did, in one line.
+fn stop_started_notice(result: &serde_json::Value) -> String {
+    let results: Vec<craftcrew_proto::ipc::StartedStopped> = serde_json::from_value(result.clone()).unwrap_or_default();
+    if results.is_empty() {
+        return "No app started by CraftCrew is running.".into();
+    }
+    let names = |outcome| results.iter().filter(|r| r.outcome == outcome).map(|r| r.app.display_name()).collect::<Vec<_>>().join(", ");
+    let mut parts = Vec::new();
+    for (outcome, said) in [
+        (craftcrew_proto::ipc::StopOutcome::Stopped, "Quit"),
+        (craftcrew_proto::ipc::StopOutcome::StillRunning, "Still open (they may be asking about unsaved changes)"),
+        (craftcrew_proto::ipc::StopOutcome::Failed, "Not quit"),
+    ] {
+        let list = names(outcome);
+        if !list.is_empty() {
+            parts.push(format!("{said}: {list}."));
+        }
+    }
+    parts.join(" ")
 }

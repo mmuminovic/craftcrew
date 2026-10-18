@@ -568,6 +568,13 @@ The desktop app owns the daemon's life while its window is open: it stops a runn
 opens (one left from an older build would not know newer methods), starts its own, and stops it
 when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`).
 
+**Apps CraftCrew started.** The daemon records in the table `started_apps` (`app`, `pid`, `port`,
+`started_at`; migration 13) every app process it started itself (`apps.start` that did not just
+attach), so `apps.stop_started {force?}` → `[StartedStopped]` quits only those, the regular way, and
+writes `app_stop` to `audit`. A row holds while its pid still runs the app's executable, and is dropped
+otherwise; `AppStatus.started_by_craftcrew` carries it to the CLI and the window
+(`crates/daemon/src/started.rs`; `docs/APPS.md` › Apps CraftCrew started).
+
 ## Key types (craftcrew-proto)
 
 ```rust

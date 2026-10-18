@@ -33,6 +33,7 @@ fn app(app: CraftApp, state: AppState, version: Option<&str>, port: u16) -> AppS
         channel: if state == AppState::RunningWithChannel { ChannelState::Responds } else { ChannelState::NoAnswer },
         cli_version: None,
         problem: None,
+        started_by_craftcrew: false,
     }
 }
 

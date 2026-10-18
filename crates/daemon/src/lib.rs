@@ -22,6 +22,7 @@ mod recipes;
 mod runner;
 mod self_update;
 mod sessions;
+mod started;
 mod transfer;
 mod updates;
 

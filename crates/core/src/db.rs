@@ -31,6 +31,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (10, include_str!("migrations/010_session_mode.sql")),
     (11, include_str!("migrations/011_crew_roles.sql")),
     (12, include_str!("migrations/012_session_narrator.sql")),
+    (13, include_str!("migrations/013_started_apps.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -206,6 +207,7 @@ mod tests {
                     "releases",
                     "schema_migrations",
                     "sessions",
+                    "started_apps",
                     "tasks",
                     "updates"
                 ]
@@ -249,7 +251,7 @@ mod tests {
                 .unwrap();
         }
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 12);
+        assert_eq!(db.schema_version().unwrap(), 13, "every migration since 11 applied");
         let old = db.with(|c| crate::repo::get_session(c, "old1")).unwrap().unwrap();
         assert_eq!((old.title.as_str(), old.narrator), ("Old", None));
     }

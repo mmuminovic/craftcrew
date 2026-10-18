@@ -1170,6 +1170,7 @@ impl UiState {
             channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
             problem: None,
+            started_by_craftcrew: false,
         })
     }
 
