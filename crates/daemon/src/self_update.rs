@@ -239,7 +239,7 @@ fn update(d: &Daemon) -> Result<PathBuf, String> {
         download(&tools.curl, &sums.url, &file)?;
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let expected = parse_sums(&text).remove(&asset.name).ok_or_else(|| format!("SHA256SUMS.txt does not name {}", asset.name))?;
-        let actual = sha256(&tools, &zip).map_err(|e| e.to_string())?;
+        let actual = sha256(&zip).map_err(|e| e.to_string())?;
         if actual != expected {
             return Err(format!("{} is not what the release says (SHA256 {actual}, expected {expected}); nothing was changed", asset.name));
         }

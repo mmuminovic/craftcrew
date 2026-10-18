@@ -4,10 +4,10 @@ id: fa3d082f-be8f-4d60-a4be-5bffdd676236
 slug: instalacija-azuriranje-i-vracanje-prenosivog-paketa
 title: 'Instalacija, ažuriranje i vraćanje prenosivog paketa'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: d7aa1083bd56d833e913ac67151772b741748d35
+git_base: d7aa1083bd56d833e913ac67151772b741748d35
 acceptance:
   - >-
     `craftcrew install <app> --yes` na prenosivoj platformi raspakuje lažno

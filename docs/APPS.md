@@ -417,7 +417,7 @@ This is what `craftcrew install <app>`, `craftcrew update <app>|--all`, `craftcr
 1. **Download and verification, before any change:**
    - `install` and `update` take the latest release, queried right away;
    - `install-cli` takes the release of the installed version (`updates.release_tag_url`, default `…/releases/tags/v{version}`), so the app and the CLI are always from the same release;
-   - files go to `~/.craftcrew/cache/downloads/<app>-<v>/` (`curl -fL`) and are checked with `shasum -a 256` against `SHA256SUMS.txt` of the same release;
+   - files go to `~/.craftcrew/cache/downloads/<app>-<v>/` (`curl -fL`) and are checked against `SHA256SUMS.txt` of the same release (SHA-256 computed by CraftCrew itself, crate `sha2`, on every platform; no `shasum`);
    - a file that doesn't match is deleted, and everything stops without changes; a file missing from `SHA256SUMS.txt` is not installed;
    - then the files, their SHA256 and numbered steps are shown;
    - after confirmation CraftCrew builds the plan again from the same files (checks them again) and proceeds only if the versions are the same as in the plan shown.
@@ -454,6 +454,27 @@ This is what `craftcrew install <app>`, `craftcrew update <app>|--all`, `craftcr
   - `vectorcraft-cli` 0.9.0 was installed and `--version` works;
   - LightCraft 0.6.0 was installed from the real DMG into a temporary `install_dir`: `LightCraft.app` is at the root of the DMG, and `spctl` says "accepted, source=Notarized Developer ID";
   - the CLI zip contains the executable, `README.md` and licenses.
+
+### Linux and Windows: portable packages
+
+The same commands, the same order (download and check, plan, confirmation, regular quit, change, start again), but no installer and no `.app` (`crates/craft/src/install.rs`: `prepare_portable`, `change_portable`; layout in § Portable installs):
+
+1. **Download and check:** `SHA256SUMS.txt` and the platform's portable package (`Release.portable`, § Packages and releases) go to `~/.craftcrew/cache/downloads/<app>-<v>/`. A package missing from `SHA256SUMS.txt`, or one whose SHA-256 does not match (it is deleted), stops everything without changes. A release without a package for the platform says "release <App> <v> has no package for linux-riscv64".
+2. **The steps**, for example:
+   - "I will unpack vectorcraft-0.10.0-linux-x86_64.tar.gz into ~/.craftcrew/apps/vectorcraft/0.10.0."
+   - "VectorCraft 0.10.0 becomes the current version (~/.craftcrew/apps/vectorcraft/current); 0.9.0 stays in ~/.craftcrew/apps/vectorcraft/0.9.0 for a rollback."
+   - "I will delete older kept versions (`keep_old_versions` = 2): VectorCraft 0.7.0."
+3. **Unpacking:**
+   - `tar -tf` lists the package first; an absolute name, a drive letter or a `..` anywhere refuses it ("… has an entry outside its folder (../x); nothing was installed");
+   - when every entry is in one folder (`<app>-<v>-linux-<arch>/`, `<app>-<v>-windows-<arch>-portable/`), `--strip-components 1` drops it;
+   - `tar -xf <package> -C ~/.craftcrew/apps/<app>/.staging-<v>`: `/usr/bin/tar` (GNU tar on Linux, which detects gzip by itself), on Windows `%SystemRoot%\System32\tar.exe` (bsdtar, Windows 10 and newer), which reads zips;
+   - the app must be there (`bin/<app>`, `<app>.exe`), else the staging folder is removed and nothing changes.
+4. **Putting it in place:** `craftcrew-install.json` is written (`app`, `version`, `source: "release"`, `asset`, `sha256`, `installed_at` in unix ms), the staging folder is renamed to `<v>/`, then `current` gets the version (a new file renamed over the old one).
+5. **Kept versions:** the newest `updates.keep_old_versions` folders besides the current one stay; older ones are deleted. The current version is never deleted.
+6. **Rollback** only writes `current`: the newest other version folder, checked first (its manifest must name that version). The app is quit before and started again after, if it ran.
+7. **The CLI** comes in the package (`bin/<app>-cli`): `craftcrew install-cli` says "on this platform <app>-cli comes in <App>'s package; it is installed and updated with the app" and changes nothing. `~/.craftcrew/bin/` and `~/.craftcrew/old-versions/` are not used.
+8. **Records:** the same rows in `updates` and `audit` as on macOS.
+9. **Tests:** `crates/craft/tests/install_portable.rs` and `apps/craftcrew/tests/install.rs::a_portable_package_as_on_linux` install fake portable releases (`craftcrew_testkit::make_fake_portable_release`: a real tar.gz) with `CRAFTCREW_PLATFORM=linux-x86_64`, on the Mac as well.
 
 ## VectorCraft
 

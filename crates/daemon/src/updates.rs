@@ -114,7 +114,7 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
         let check = stored(app)?;
         let latest = check.as_ref().and_then(|c| c.release.clone());
         // What a rollback goes back to (the list is newest first).
-        let previous = craftcrew_craft::install::old_versions(&d.paths.dir(Dir::OldVersions), app)
+        let previous = craftcrew_craft::install::kept_versions(&scan, &d.paths.dir(Dir::OldVersions), app)
             .into_iter()
             .map(|(v, _)| v)
             .find(|v| installed.as_deref() != Some(v.as_str()));

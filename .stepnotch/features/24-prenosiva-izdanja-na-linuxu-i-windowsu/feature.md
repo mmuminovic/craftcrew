@@ -4,7 +4,7 @@ id: b42afefa-d962-49ca-b3cc-b5b488b51137
 slug: prenosiva-izdanja-na-linuxu-i-windowsu
 title: Prenosiva izdanja na Linuxu i Windowsu
 order: 24
-status: in_progress
+status: done
 plan: 11-linux-i-windows
 ---
 

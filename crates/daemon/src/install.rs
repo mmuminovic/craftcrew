@@ -47,6 +47,8 @@ fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction) 
     match action {
         InstallAction::Rollback => Ok(None),
         InstallAction::Install | InstallAction::Update => crate::updates::latest(d, app).map(Some),
+        // The CLI comes in the portable package; `prepare` says so without asking GitHub.
+        InstallAction::InstallCli if setup.manage.scan.platform().os != craftcrew_proto::ipc::Os::MacOs => Ok(None),
         InstallAction::InstallCli => {
             let status = status_of(&setup.manage.scan, app);
             let name = app.display_name();

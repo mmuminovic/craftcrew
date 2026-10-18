@@ -15,6 +15,7 @@ craftcrew-proto = { workspace = true }
 plist = { workspace = true }
 rustix = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 

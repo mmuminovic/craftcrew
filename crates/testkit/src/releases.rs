@@ -1,7 +1,9 @@
 //! Release fixtures: real `/releases/latest` answers from `api.github.com` (2026-10-11), trimmed
 //! to the fields CraftCrew reads (`fixtures/releases/<app>.json`), served as `file://` URLs so
 //! tests never reach the network. The `linux-aarch64.tar.gz` and `windows-x64-portable.zip`
-//! entries were added by hand, with the real names and URLs but a size of 1; and whole fake releases to install ([`make_fake_release`]).
+//! entries were added by hand, with the real names and URLs but a size of 1. And whole fake
+//! releases to install: for macOS ([`make_fake_release`]) and for Linux
+//! ([`make_fake_portable_release`]).
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::PermissionsExt;
@@ -101,6 +103,66 @@ pub fn make_fake_release(dir: &Path, app: CraftApp, version: &str) -> Result<Val
         "html_url": format!("https://github.com/storytold/{app}/releases/tag/v{version}"),
         "assets": [asset(&dmg_name), asset(&zip_name), asset("SHA256SUMS.txt")],
     }))
+}
+
+/// A fake official release of `app` at `version` for Linux on x86_64, laid out like the real one
+/// (`<app>/packaging/linux/package.sh`): `<app>-<v>-linux-x86_64.tar.gz` holding one folder
+/// `<app>-<v>-linux-x86_64/` with `bin/<app>` (a link to `fake-craft`, which plays `app` at the
+/// version of the `craftcrew-install.json` CraftCrew writes beside `bin/`), `bin/<app>-cli` (a
+/// script answering `--version` with `<app>-cli <v>`) and `share/doc/<app>/README`; and
+/// `SHA256SUMS.txt`. Returns the GitHub answer describing it, with `file://` download URLs.
+pub fn make_fake_portable_release(dir: &Path, app: CraftApp, version: &str) -> Result<Value, TestkitError> {
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| TestkitError::Io { path, source }
+    };
+    std::fs::create_dir_all(dir).map_err(io(dir))?;
+    let base = format!("{app}-{version}-linux-x86_64");
+    let work = tempfile::tempdir().map_err(io(dir))?;
+    let top = work.path().join(&base);
+    let bin = top.join("bin");
+    let doc = top.join("share").join("doc").join(app.as_str());
+    std::fs::create_dir_all(&bin).map_err(io(&bin))?;
+    std::fs::create_dir_all(&doc).map_err(io(&doc))?;
+    std::os::unix::fs::symlink(fake_craft_bin()?, bin.join(app.as_str())).map_err(io(&bin))?;
+    let cli = bin.join(format!("{app}-cli"));
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in -V|--version) echo \"{app}-cli {version}\" ;; *) echo \"{app}-cli {version}: fake CLI for tests\" >&2; exit 2 ;; esac\n"
+    );
+    std::fs::write(&cli, script).map_err(io(&cli))?;
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).map_err(io(&cli))?;
+    std::fs::write(doc.join("README"), "fake package\n").map_err(io(&doc))?;
+    let name = format!("{base}.tar.gz");
+    let archive = dir.join(&name);
+    tool("tar", Command::new("/usr/bin/tar").arg("-czf").arg(&archive).arg("-C").arg(work.path()).arg(&base))?;
+    write_sums(dir, &[&name])?;
+    let asset = |name: &str| {
+        let path = dir.join(name);
+        json!({"name": name, "size": std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0), "browser_download_url": format!("file://{}", path.display())})
+    };
+    Ok(json!({
+        "tag_name": format!("v{version}"),
+        "name": format!("{} v{version}", app.display_name()),
+        "draft": false,
+        "prerelease": false,
+        "published_at": "2026-10-12T00:00:00Z",
+        "html_url": format!("https://github.com/storytold/{app}/releases/tag/v{version}"),
+        "assets": [asset(&name), asset("SHA256SUMS.txt")],
+    }))
+}
+
+/// `dir/SHA256SUMS.txt` for the files `names` in `dir`, as the releases write it (`<hash>  <name>`).
+pub fn write_sums(dir: &Path, names: &[&str]) -> Result<(), TestkitError> {
+    use sha2::{Digest as _, Sha256};
+    let mut text = String::new();
+    for name in names {
+        let path = dir.join(name);
+        let bytes = std::fs::read(&path).map_err(|source| TestkitError::Io { path: path.clone(), source })?;
+        let hash: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        text.push_str(&format!("{hash}  {name}\n"));
+    }
+    let sums = dir.join("SHA256SUMS.txt");
+    std::fs::write(&sums, text).map_err(|source| TestkitError::Io { path: sums, source })
 }
 
 /// Run a tool for a fixture; its stdout.

@@ -10,7 +10,7 @@ use common::{Sandbox, sandbox_with_apps};
 use craftcrew_core::db::Db;
 use craftcrew_core::repo::{list_audit, list_capabilities, list_updates};
 use craftcrew_proto::CraftApp;
-use craftcrew_testkit::{make_fake_app_bundle, make_fake_release, release_fixture};
+use craftcrew_testkit::{make_fake_app_bundle, make_fake_portable_release, make_fake_release, release_fixture};
 use serde_json::Value;
 
 struct Shop {
@@ -61,6 +61,55 @@ impl Shop {
     fn db(&self) -> Db {
         Db::open(self.s.home().join("craftcrew.db")).unwrap()
     }
+}
+
+/// Linux: `craftcrew install|update|rollback` unpack the portable package into `~/.craftcrew/apps`.
+#[test]
+fn a_portable_package_as_on_linux() {
+    let shop = Shop::new();
+    let s = &shop.s;
+    let app = CraftApp::LightCraft;
+    let publish = |version: &str| {
+        let json = make_fake_portable_release(&s.tmp.path().join(format!("github/{app}-{version}")), app, version).unwrap();
+        std::fs::write(shop.releases.join(format!("{app}.json")), json.to_string()).unwrap();
+    };
+    // The daemon started next reads releases and installs as on Linux.
+    s.ok(&["daemon", "--stop"]);
+    let linux = |args: &[&str]| s.command(args).env("CRAFTCREW_PLATFORM", "linux-x86_64").output().unwrap();
+    let ok = |args: &[&str]| {
+        let out = linux(args);
+        assert!(out.status.success(), "craftcrew {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let dir = s.home().join("apps/lightcraft");
+    let current = || std::fs::read_to_string(dir.join("current")).unwrap().trim().to_owned();
+
+    publish("0.6.0");
+    let out = ok(&["install", "lightcraft", "--yes"]);
+    assert!(out.contains("    lightcraft-0.6.0-linux-x86_64.tar.gz ("), "{out}");
+    assert!(out.contains(&format!("    1. I will unpack lightcraft-0.6.0-linux-x86_64.tar.gz into {}.\n", dir.join("0.6.0").display())), "{out}");
+    assert!(out.contains(&format!("LightCraft 0.6.0 is installed: {}\n", dir.join("0.6.0").display())), "{out}");
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("0.6.0/craftcrew-install.json")).unwrap()).unwrap();
+    assert_eq!((manifest["app"].as_str(), manifest["version"].as_str()), (Some("lightcraft"), Some("0.6.0")));
+    assert_eq!(current(), "0.6.0");
+    let status = ok(&["apps", "status", "lightcraft"]);
+    assert!(status.contains("version:  0.6.0") && status.contains("lightcraft-cli: 0.6.0"), "{status}");
+
+    publish("0.7.0");
+    let out = ok(&["update", "lightcraft", "--yes"]);
+    assert!(out.contains("LightCraft: update 0.6.0 → 0.7.0\n"), "{out}");
+    assert_eq!(current(), "0.7.0");
+    assert!(dir.join("0.6.0/bin/lightcraft").exists(), "kept for a rollback");
+    ok(&["rollback", "lightcraft", "--yes"]);
+    assert_eq!(current(), "0.6.0");
+
+    let (_, stderr) = failure(&linux(&["install-cli", "lightcraft", "--yes"]));
+    assert!(stderr.contains("on this platform lightcraft-cli comes in LightCraft's package"), "{stderr}");
+    // Nothing went to the macOS places.
+    assert!(!shop.bundle(app).exists() && shop.old().is_empty());
+    let db = shop.db();
+    let rows = db.with(|c| list_updates(c, Some(app), None)).unwrap();
+    assert_eq!(rows.iter().filter(|r| r.result == "ok").count(), 3, "{rows:?}");
 }
 
 fn failure(out: &std::process::Output) -> (String, String) {

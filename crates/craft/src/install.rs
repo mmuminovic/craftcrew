@@ -11,6 +11,10 @@
 //!   keeps its folder in `~/.craftcrew/bin/<app>/`, `current` points to the one in use.
 //! - **No root.** A folder CraftCrew may not write to is reported, never worked around with
 //!   `sudo`. Gatekeeper's verdict (`spctl`) on a new `.app` is reported, never bypassed.
+//! - **Linux and Windows:** no installer. The portable package is unpacked (`tar`) into
+//!   `~/.craftcrew/apps/<app>/<version>/` with `craftcrew-install.json`; `<app>/current` names
+//!   the version in use, so an update or a rollback only changes that file. The newest
+//!   `keep_old_versions` other versions stay (`docs/APPS.md` › Portable installs).
 
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read as _};
@@ -19,11 +23,13 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use craftcrew_proto::ipc::{AppState, InstallDone, InstallPlan, Release, ReleaseAsset, UpdateState, VerifiedFile};
+use craftcrew_proto::ipc::{AppState, InstallDone, InstallPlan, Os, Release, ReleaseAsset, UpdateState, VerifiedFile};
 use craftcrew_proto::{CraftApp, InstallAction};
+use serde_json::json;
+use sha2::{Digest as _, Sha256};
 
 use crate::catalog::entry;
-use crate::discover::read_bundle;
+use crate::discover::{CURRENT_FILE, MANIFEST_FILE, portable_cli, portable_executable, read_bundle, read_portable};
 use crate::manage::{self, ManageConfig, ManageError};
 use crate::releases::{Version, curl_failure, update_state};
 use crate::status_of;
@@ -35,7 +41,9 @@ pub struct Tools {
     pub hdiutil: PathBuf,
     pub ditto: PathBuf,
     pub spctl: PathBuf,
-    pub shasum: PathBuf,
+    /// Unpacks the portable packages: `/usr/bin/tar` (bsdtar on macOS, GNU tar on Linux), on
+    /// Windows the bsdtar of `%SystemRoot%\\System32\\tar.exe`, which reads zips too.
+    pub tar: PathBuf,
 }
 
 impl Tools {
@@ -45,7 +53,11 @@ impl Tools {
             hdiutil: "/usr/bin/hdiutil".into(),
             ditto: "/usr/bin/ditto".into(),
             spctl: "/usr/sbin/spctl".into(),
-            shasum: "/usr/bin/shasum".into(),
+            tar: if cfg!(windows) {
+                std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("tar.exe"), |root| PathBuf::from(root).join("System32").join("tar.exe"))
+            } else {
+                "/usr/bin/tar".into()
+            },
         }
     }
 }
@@ -151,6 +163,10 @@ pub enum InstallError {
     StillRunning { app: CraftApp, pid: u32, secs: u64 },
     #[error(transparent)]
     Manage(ManageError),
+    #[error("{name} has an entry outside its folder ({entry}); nothing was installed")]
+    UnsafeArchive { name: String, entry: String },
+    #[error("on this platform {cli} comes in {}'s package; it is installed and updated with the app", .app.display_name())]
+    CliInPackage { app: CraftApp, cli: String },
     #[error("{tool}: {message}")]
     Tool { tool: String, message: String },
     #[error("{}: {source}", .path.display())]
@@ -190,14 +206,17 @@ fn os<S: AsRef<std::ffi::OsStr> + ?Sized>(s: &S) -> &std::ffi::OsStr {
     s.as_ref()
 }
 
-/// `shasum -a 256 <path>`, lowercase hex.
-pub fn sha256(tools: &Tools, path: &Path) -> Result<String, InstallError> {
-    let out = run(&tools.shasum, &[os("-a"), os("256"), path.as_os_str()])?;
-    out.split_whitespace()
-        .next()
-        .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase)
-        .ok_or_else(|| InstallError::Tool { tool: "shasum".into(), message: format!("unexpected output: {out}") })
+/// The SHA-256 of the file at `path`, lowercase hex (computed here, no `shasum`).
+pub fn sha256(path: &Path) -> Result<String, InstallError> {
+    let mut file = std::fs::File::open(path).map_err(|e| InstallError::io(path, e))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    loop {
+        let read = file.read(&mut buffer).map_err(|e| InstallError::io(path, e))?;
+        let Some(chunk) = buffer.get(..read).filter(|c| !c.is_empty()) else { break };
+        hasher.update(chunk);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// `SHA256SUMS.txt`: file name → lowercase hex (`<hash>  <name>`, or `<hash> *<name>`).
@@ -263,12 +282,12 @@ fn fetch_verified(setup: &Setup, asset: &ReleaseAsset, sums: &BTreeMap<String, S
     let path = dir.join(&asset.name);
     let cached = path.is_file() && {
         setup.report.step(&format!("Checking the SHA256 of the already downloaded {}", asset.name));
-        sha256(tools, &path).is_ok_and(|h| &h == expected)
+        sha256(&path).is_ok_and(|h| &h == expected)
     };
     if !cached {
         download(tools, &setup.report, asset, dir)?;
         setup.report.step(&format!("Checking the SHA256 of {}", asset.name));
-        let actual = sha256(tools, &path)?;
+        let actual = sha256(&path)?;
         if &actual != expected {
             let _ = std::fs::remove_file(&path);
             return Err(InstallError::Checksum { name: asset.name.clone(), expected: expected.clone(), actual });
@@ -520,6 +539,251 @@ pub fn cli_reports(path: &Path) -> Option<String> {
     String::from_utf8_lossy(&out.stdout).lines().next().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned)
 }
 
+// ---- portable packages (Linux, Windows) ---------------------------------------------------------
+
+/// The versions unpacked in `<apps_dir>/<app>/`, newest first (not `.staging-…`).
+pub fn portable_versions(apps_dir: &Path, app: CraftApp) -> Vec<(String, PathBuf)> {
+    let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(apps_dir.join(app.as_str()))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| {
+                    let name = e.file_name().to_str()?.to_owned();
+                    name.starts_with(|c: char| c.is_ascii_digit()).then(|| (name, e.path()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by(|a, b| Version::parse(&b.0).cmp(&Version::parse(&a.0)).then_with(|| b.0.cmp(&a.0)));
+    found
+}
+
+/// The versions kept besides the installed one, newest first, wherever this platform keeps them:
+/// `old_versions` on macOS, the portable install's folder elsewhere.
+pub fn kept_versions(scan: &crate::ScanConfig, old_versions_dir: &Path, app: CraftApp) -> Vec<(String, PathBuf)> {
+    match scan.platform().os {
+        Os::MacOs => old_versions(old_versions_dir, app),
+        Os::Linux | Os::Windows => portable_versions(&scan.apps_dir, app),
+    }
+}
+
+/// The unpacked versions beyond the newest `keep` besides `current`; `current` is never among them.
+fn portable_beyond_keep(setup: &Setup, app: CraftApp, current: &str) -> Vec<(String, PathBuf)> {
+    portable_versions(&setup.manage.scan.apps_dir, app)
+        .into_iter()
+        .filter(|(v, _)| v != current)
+        .skip(usize::try_from(setup.keep_old_versions).unwrap_or(usize::MAX))
+        .collect()
+}
+
+/// Check the names `tar -tf` lists: none may be absolute or climb out with `..`. Returns whether
+/// they all sit in one folder (`<app>-<v>-linux-<arch>/…`), which is then stripped.
+fn check_entries(name: &str, listing: &str) -> Result<bool, InstallError> {
+    let entries: Vec<String> = listing.lines().map(|l| l.trim_end_matches(['\r', '\n']).replace('\\', "/")).filter(|l| !l.is_empty()).collect();
+    for entry in &entries {
+        let drive = entry.as_bytes().get(1) == Some(&b':');
+        if entry.starts_with('/') || drive || entry.split('/').any(|part| part == "..") {
+            return Err(InstallError::UnsafeArchive { name: name.to_owned(), entry: entry.clone() });
+        }
+    }
+    let first = |e: &str| e.trim_start_matches("./").split('/').next().unwrap_or_default().to_owned();
+    let tops: std::collections::BTreeSet<String> = entries.iter().map(|e| first(e)).filter(|t| !t.is_empty()).collect();
+    let nested = entries.iter().any(|e| e.trim_start_matches("./").trim_end_matches('/').contains('/'));
+    Ok(tops.len() == 1 && nested)
+}
+
+/// `<apps_dir>/<app>/`.
+fn portable_dir(setup: &Setup, app: CraftApp) -> PathBuf {
+    setup.manage.scan.apps_dir.join(app.as_str())
+}
+
+/// Unpack `archive` into `<app>/.staging-<version>` and check it holds the app; nothing else is
+/// touched, and the staging folder is removed when it fails.
+fn unpack_portable(setup: &Setup, app: CraftApp, archive: &Path, version: &str, os_: Os) -> Result<PathBuf, InstallError> {
+    let dir = portable_dir(setup, app);
+    std::fs::create_dir_all(&dir).map_err(|e| InstallError::io(&dir, e))?;
+    let staging = dir.join(format!(".staging-{version}"));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging).map_err(|e| InstallError::io(&staging, e))?;
+    }
+    std::fs::create_dir(&staging).map_err(|e| InstallError::io(&staging, e))?;
+    let name = archive.file_name().map_or_else(|| archive.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let unpacked = (|| {
+        let listing = run(&setup.tools.tar, &[os("-tf"), archive.as_os_str()])?;
+        let strip = check_entries(&name, &listing)?;
+        let mut args = vec![os("-xf"), archive.as_os_str(), os("-C"), staging.as_os_str()];
+        if strip {
+            args.extend([os("--strip-components"), os("1")]);
+        }
+        run(&setup.tools.tar, &args)?;
+        let exe = portable_executable(app, &staging, os_);
+        if !exe.is_file() {
+            let inside = exe.strip_prefix(&staging).unwrap_or(&exe).display().to_string();
+            return Err(InstallError::MissingAsset { app, version: version.to_owned(), what: format!("{inside} in {name}") });
+        }
+        Ok(())
+    })();
+    if let Err(e) = unpacked {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    Ok(staging)
+}
+
+/// Write `<app>/current` (a new file renamed over the old one).
+pub fn set_current(dir: &Path, version: &str) -> Result<(), InstallError> {
+    let fresh = dir.join(".current-new");
+    std::fs::write(&fresh, format!("{version}\n")).map_err(|e| InstallError::io(&fresh, e))?;
+    let current = dir.join(CURRENT_FILE);
+    std::fs::rename(&fresh, &current).map_err(|e| InstallError::io(&current, e))
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// The plan on Linux and Windows (see [`prepare`]).
+fn prepare_portable(setup: &Setup, app: CraftApp, action: InstallAction, release: Option<&Release>) -> Result<InstallPlan, InstallError> {
+    let name = app.display_name();
+    let now = current(setup, app);
+    let installed = now.version.clone();
+    let dir = portable_dir(setup, app);
+    let mut steps = Vec::new();
+    let warnings = Vec::new();
+    let closing = |steps: &mut Vec<String>| {
+        if let Some(pid) = now.pid {
+            steps.push(format!(
+                "I will quit {name} the regular way (pid {pid}); you can save your changes. If it stays open, everything stops without changes."
+            ));
+        }
+    };
+    let reopening = |steps: &mut Vec<String>| {
+        if now.pid.is_some() {
+            steps.push(format!("I will start {name} again with the control channel."));
+        }
+    };
+    match action {
+        InstallAction::InstallCli => return Err(InstallError::CliInPackage { app, cli: entry(app).cli.to_owned() }),
+        InstallAction::Rollback => {
+            let from = installed.clone().ok_or(InstallError::NotInstalled(app))?;
+            let (to, kept) = portable_versions(&setup.manage.scan.apps_dir, app)
+                .into_iter()
+                .find(|(v, _)| *v != from)
+                .ok_or_else(|| InstallError::NoOldVersion { app, dir: dir.clone() })?;
+            closing(&mut steps);
+            steps.push(format!(
+                "I will make {name} {to} ({}) the current version again; {from} stays in {}.",
+                kept.display(),
+                dir.join(&from).display()
+            ));
+            reopening(&mut steps);
+            return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: Vec::new(), warnings });
+        }
+        InstallAction::Install | InstallAction::Update => {}
+    }
+    let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "release description".into() })?;
+    let to = release.version.clone();
+    check_versions(app, action, installed.as_deref(), release)?;
+
+    let downloads = setup.downloads.join(format!("{app}-{to}"));
+    std::fs::create_dir_all(&downloads).map_err(|e| InstallError::io(&downloads, e))?;
+    let sums_asset = need(app, release, &release.sums, "SHA256SUMS.txt")?;
+    let sums_path = download(&setup.tools, &setup.report, sums_asset, &downloads)?;
+    let sums = parse_sums(&std::fs::read_to_string(&sums_path).map_err(|e| InstallError::io(&sums_path, e))?);
+    let platform = setup.manage.scan.platform();
+    let package = fetch_verified(setup, need(app, release, &release.portable, &format!("package for {platform}"))?, &sums, &downloads)?;
+
+    let target = dir.join(&to);
+    let current_file = dir.join(CURRENT_FILE);
+    if action == InstallAction::Update {
+        closing(&mut steps);
+    }
+    steps.push(format!("I will unpack {} into {}.", package.name, target.display()));
+    steps.push(match &installed {
+        Some(from) => format!(
+            "{name} {to} becomes the current version ({}); {from} stays in {} for a rollback.",
+            current_file.display(),
+            dir.join(from).display()
+        ),
+        None => format!("{name} {to} becomes the current version ({}).", current_file.display()),
+    });
+    let pruned = portable_beyond_keep(setup, app, &to);
+    if !pruned.is_empty() {
+        let names: Vec<String> = pruned.iter().map(|(v, _)| format!("{name} {v}")).collect();
+        steps.push(format!("I will delete older kept versions (`keep_old_versions` = {}): {}.", setup.keep_old_versions, names.join(", ")));
+    }
+    if action == InstallAction::Update {
+        reopening(&mut steps);
+    }
+    Ok(InstallPlan { app, action, from_version: installed, to_version: to, steps, files: vec![package], warnings })
+}
+
+/// What [`execute`] changes on Linux and Windows.
+fn change_portable(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone, os_: Os) -> Result<(), InstallError> {
+    let app = plan.app;
+    let to = plan.to_version.as_str();
+    let dir = portable_dir(setup, app);
+    let target = dir.join(to);
+    match plan.action {
+        InstallAction::InstallCli => return Err(InstallError::CliInPackage { app, cli: entry(app).cli.to_owned() }),
+        InstallAction::Install | InstallAction::Update => {
+            let package = plan.files.first().ok_or_else(|| InstallError::MissingAsset { app, version: to.to_owned(), what: "package".into() })?;
+            setup.report.step(&format!("Unpacking {}", package.name));
+            let staged = unpack_portable(setup, app, Path::new(&package.path), to, os_)?;
+            let manifest = json!({
+                "app": app.as_str(),
+                "version": to,
+                "source": "release",
+                "asset": package.name,
+                "sha256": package.sha256,
+                "installed_at": unix_ms(),
+            });
+            let placed = (|| {
+                let file = staged.join(MANIFEST_FILE);
+                std::fs::write(&file, format!("{manifest:#}\n")).map_err(|e| InstallError::io(&file, e))?;
+                if target.exists() {
+                    std::fs::remove_dir_all(&target).map_err(|e| InstallError::io(&target, e))?;
+                }
+                std::fs::rename(&staged, &target).map_err(|e| InstallError::io(&target, e))
+            })();
+            if let Err(e) = placed {
+                let _ = std::fs::remove_dir_all(&staged);
+                return Err(e);
+            }
+            setup.report.step(&format!("Making {} {to} the current version", app.display_name()));
+            set_current(&dir, to)?;
+            for (version, path) in portable_beyond_keep(setup, app, to) {
+                match std::fs::remove_dir_all(&path) {
+                    Ok(()) => log::info!("{} {version}: deleted the kept version {}", app.display_name(), path.display()),
+                    Err(e) => done.warnings.push(format!("{} cannot be deleted: {e}", path.display())),
+                }
+            }
+        }
+        InstallAction::Rollback => {
+            setup.report.step(&format!("Rolling back to {} {to}", app.display_name()));
+            let found = read_portable(app, &target, os_);
+            if found.version.as_deref() != Some(to) || found.problem.is_some() {
+                return Err(InstallError::WrongBundle {
+                    app,
+                    path: target,
+                    version: to.to_owned(),
+                    found: found.problem.unwrap_or_else(|| format!("version {}", found.version.unwrap_or_default())),
+                });
+            }
+            set_current(&dir, to)?;
+        }
+    }
+    done.app_path = Some(target.display().to_string());
+    done.old_path = plan.from_version.as_ref().map(|from| dir.join(from).display().to_string());
+    let cli = portable_cli(app, &target, os_);
+    if cli.is_file() {
+        done.cli_version = cli_reports(&cli);
+        done.cli_path = Some(cli.display().to_string());
+    }
+    Ok(())
+}
+
 // ---- plan and execute ---------------------------------------------------------------------------
 
 /// What `prepare` found about the app.
@@ -539,6 +803,34 @@ fn current(setup: &Setup, app: CraftApp) -> Current {
     }
 }
 
+/// Whether `action` makes sense for the installed version and the release.
+fn check_versions(app: CraftApp, action: InstallAction, installed: Option<&str>, release: &Release) -> Result<(), InstallError> {
+    let to = release.version.clone();
+    match action {
+        InstallAction::Install => {
+            if let Some(version) = installed {
+                return Err(InstallError::AlreadyInstalled { app, version: version.to_owned() });
+            }
+        }
+        InstallAction::Update => {
+            let Some(from) = installed else { return Err(InstallError::NotInstalled(app)) };
+            match update_state(Some(from), Some(release)) {
+                UpdateState::UpdateAvailable => {}
+                UpdateState::NewerInstalled => return Err(InstallError::NewerInstalled { app, installed: from.to_owned(), latest: to }),
+                _ => return Err(InstallError::UpToDate { app, version: from.to_owned() }),
+            }
+        }
+        InstallAction::InstallCli => {
+            let from = installed.ok_or(InstallError::NotInstalled(app))?;
+            if from != to {
+                return Err(InstallError::OtherRelease { app, installed: from.to_owned(), release: to });
+            }
+        }
+        InstallAction::Rollback => {}
+    }
+    Ok(())
+}
+
 fn need<'a>(app: CraftApp, release: &'a Release, asset: &'a Option<ReleaseAsset>, what: &str) -> Result<&'a ReleaseAsset, InstallError> {
     asset.as_ref().ok_or_else(|| InstallError::MissingAsset { app, version: release.version.clone(), what: what.to_owned() })
 }
@@ -546,6 +838,9 @@ fn need<'a>(app: CraftApp, release: &'a Release, asset: &'a Option<ReleaseAsset>
 /// Check what `action` needs, download and verify its files, and list the steps. Changes nothing
 /// but the download cache.
 pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Option<&Release>) -> Result<InstallPlan, InstallError> {
+    if setup.manage.scan.platform().os != Os::MacOs {
+        return prepare_portable(setup, app, action, release);
+    }
     let name = app.display_name();
     let cli = entry(app).cli;
     let now = current(setup, app);
@@ -588,30 +883,9 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
 
     let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "release description".into() })?;
     let to = release.version.clone();
-    match action {
-        InstallAction::Install => {
-            if let Some(version) = &installed {
-                return Err(InstallError::AlreadyInstalled { app, version: version.clone() });
-            }
-            if setup.install_dir.join(entry(app).bundle).exists() {
-                return Err(InstallError::TargetExists { app, dir: setup.install_dir.clone() });
-            }
-        }
-        InstallAction::Update => {
-            let Some(from) = &installed else { return Err(InstallError::NotInstalled(app)) };
-            match update_state(Some(from), Some(release)) {
-                UpdateState::UpdateAvailable => {}
-                UpdateState::NewerInstalled => return Err(InstallError::NewerInstalled { app, installed: from.clone(), latest: to }),
-                _ => return Err(InstallError::UpToDate { app, version: from.clone() }),
-            }
-        }
-        InstallAction::InstallCli => {
-            let from = installed.as_ref().ok_or(InstallError::NotInstalled(app))?;
-            if *from != to {
-                return Err(InstallError::OtherRelease { app, installed: from.clone(), release: to });
-            }
-        }
-        InstallAction::Rollback => {}
+    check_versions(app, action, installed.as_deref(), release)?;
+    if action == InstallAction::Install && setup.install_dir.join(entry(app).bundle).exists() {
+        return Err(InstallError::TargetExists { app, dir: setup.install_dir.clone() });
     }
 
     // Download and check before saying anything about installing.
@@ -711,6 +985,10 @@ fn file<'a>(plan: &'a InstallPlan, suffix: &str) -> Option<&'a Path> {
 }
 
 fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDone) -> Result<(), InstallError> {
+    let os_ = setup.manage.scan.platform().os;
+    if os_ != Os::MacOs {
+        return change_portable(setup, plan, done, os_);
+    }
     let app = plan.app;
     let to = plan.to_version.as_str();
     let cli = entry(app).cli;
@@ -815,7 +1093,7 @@ abc  short.txt
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("a.txt");
         std::fs::write(&file, "abc").unwrap();
-        assert_eq!(sha256(&Tools::system(), &file).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sha256(&file).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 
         for v in ["0.9.0", "0.10.0", "0.8.1"] {
             std::fs::create_dir_all(old_version_path(tmp.path(), CraftApp::VectorCraft, v)).unwrap();

@@ -961,6 +961,7 @@ dependencies = [
  "plist",
  "rustix 1.1.5",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -1039,6 +1040,7 @@ dependencies = [
  "escargot",
  "plist",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
  "toml",

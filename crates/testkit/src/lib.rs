@@ -35,7 +35,11 @@ pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions
 pub const MAC_PLATFORM: craftcrew_proto::ipc::Platform =
     craftcrew_proto::ipc::Platform { os: craftcrew_proto::ipc::Os::MacOs, arch: craftcrew_proto::ipc::Arch::Aarch64 };
 
-pub use releases::{make_fake_release, release_at, release_fixture, write_releases};
+/// Linux on x86_64: tests of the portable installs, also on a Mac.
+pub const LINUX_PLATFORM: craftcrew_proto::ipc::Platform =
+    craftcrew_proto::ipc::Platform { os: craftcrew_proto::ipc::Os::Linux, arch: craftcrew_proto::ipc::Arch::X86_64 };
+
+pub use releases::{make_fake_portable_release, make_fake_release, release_at, release_fixture, write_releases, write_sums};
 pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
 
 /// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec
