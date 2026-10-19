@@ -139,6 +139,8 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
                 cli_version,
                 problem,
                 started_by_craftcrew: false,
+                source: craftcrew_proto::AppSource::Release,
+                commit: None,
             };
         }
     };
@@ -169,5 +171,12 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
         cli_version,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
         started_by_craftcrew: false,
+        source: installed.source,
+        commit: installed.commit.as_deref().map(short_commit),
     }
+}
+
+/// A commit for people: its first 7 characters.
+pub fn short_commit(commit: &str) -> String {
+    commit.chars().take(7).collect()
 }

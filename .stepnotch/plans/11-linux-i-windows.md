@@ -4,7 +4,7 @@ id: 86ea0ebd-aff6-44a4-b244-29859fcb547f
 slug: linux-i-windows
 title: Linux i Windows
 order: 11
-status: active
+status: done
 created_at: '2026-10-18T22:28:22.148Z'
 goal: >-
   Preporuka iz razgovora: na Linuxu i Windowsu podrazumevano koristimo zvanične

@@ -42,6 +42,10 @@ pub struct Installed {
     pub version: Option<String>,
     /// `CFBundleIdentifier`; `None` for a portable install.
     pub bundle_id: Option<String>,
+    /// `source` of `craftcrew-install.json`: built from source (`git`) or an official package.
+    pub source: craftcrew_proto::AppSource,
+    /// Built from source: `commit` of `craftcrew-install.json`.
+    pub commit: Option<String>,
     /// What is wrong with the installation, for people.
     pub problem: Option<String>,
 }
@@ -179,6 +183,7 @@ fn read_portable_with(app: CraftApp, root: &Path, executable: PathBuf, manifest_
         Ok(_) => problems.push(format!("{} is not an executable file", executable.display())),
         Err(_) => problems.push(format!("no executable file {}", executable.display())),
     }
+    let source = if get("source").as_deref() == Some("git") { craftcrew_proto::AppSource::Git } else { craftcrew_proto::AppSource::Release };
     Installed {
         app,
         kind: InstallKind::Portable,
@@ -186,6 +191,8 @@ fn read_portable_with(app: CraftApp, root: &Path, executable: PathBuf, manifest_
         executable,
         version,
         bundle_id: None,
+        source,
+        commit: get("commit"),
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
     }
 }
@@ -260,6 +267,8 @@ pub fn read_bundle(app: CraftApp, bundle: &Path) -> Installed {
         executable,
         version,
         bundle_id,
+        source: craftcrew_proto::AppSource::Release,
+        commit: None,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
     }
 }

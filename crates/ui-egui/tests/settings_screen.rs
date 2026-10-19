@@ -230,6 +230,14 @@ fn every_setting_is_saved_through_the_daemon() {
     let minutes: u64 = daemon.last("config.set").unwrap()["value"].as_str().unwrap().parse().unwrap();
     assert!(minutes > 45, "{minutes}");
 
+    // Per app: where an app comes from; the topmost open one is VectorCraft.
+    let build = top(h.query_all_by_role_and_label(Role::Button, "Build from source"));
+    build.scroll_to_me();
+    h.run();
+    top(h.query_all_by_role_and_label(Role::Button, "Build from source")).click();
+    until(&mut h, "source", |_| daemon.last("config.set").is_some_and(|p| p["key"].as_str().is_some_and(|k| k.ends_with(".source"))));
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "apps.vectorcraft.source", "value": "git"}));
+
     // Per app: PhotoCraft's own mode cleared (the global one applies again).
     let separate: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::CheckBox, "separate for this app").collect();
     assert_eq!(separate.len(), 2);

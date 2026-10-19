@@ -140,7 +140,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
-| **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. |
+| **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. An app set to build from source (Settings › Per app › Source, or `craftcrew build <app>`) is marked "from source": its update builds the new release's tag (git and Rust needed), shows the build's steps, and "Open build log" opens its log. |
 | **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 

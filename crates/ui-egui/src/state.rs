@@ -1172,6 +1172,8 @@ impl UiState {
             cli_version: None,
             problem: None,
             started_by_craftcrew: false,
+            source: craftcrew_proto::AppSource::Release,
+            commit: None,
         })
     }
 

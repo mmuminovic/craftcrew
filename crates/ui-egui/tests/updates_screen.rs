@@ -240,3 +240,58 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     until(&mut h, "refresh", |_| daemon.last("updates.list") == Some(json!({"refresh": true})));
     handle.stop();
 }
+
+/// An app built from source: marked, its update builds the new tag, the build's steps show while
+/// it runs, and its log opens.
+#[test]
+fn an_app_built_from_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let opened = dir.path().join("opened.txt");
+    let opener = dir.path().join("open");
+    std::fs::write(&opener, format!("#!/bin/sh\necho \"$@\" >> {}\n", opened.display())).unwrap();
+    std::fs::set_permissions(&opener, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).unwrap();
+
+    let mut state = UiState::default();
+    state.screen = Screen::Updates;
+    state.connection = craftcrew_ui_egui::state::Connection::Connected { version: "test".into(), pid: 1 };
+    let mut status: craftcrew_proto::ipc::AppStatus = serde_json::from_value(status("designcraft", Some("0.6.0"), false, Some("0.6.0"))).unwrap();
+    status.source = craftcrew_proto::AppSource::Git;
+    status.commit = Some("abc1234".into());
+    state.apps = vec![status];
+    let log = "/h/logs/build/designcraft-0.7.0.log";
+    let mut update = update("designcraft", Some("0.6.0"), Some("0.7.0"), "update_available", Some("0.5.0-src"));
+    update["source"] = json!("git");
+    update["commit"] = json!("abc1234");
+    update["build_log"] = json!(log);
+    state.updates = vec![serde_json::from_value(update).unwrap()];
+    let mut h = harness(CraftCrewApp::new(state).with_opener(&opener));
+    h.run_steps(3);
+
+    h.get_by_label("from source");
+    h.get_by_role_and_label(Role::Button, "Build v0.7.0");
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Update to 0.7.0").count(), 0);
+
+    // While it builds: the step the daemon pushes.
+    h.state_mut().state.busy.insert(CraftApp::DesignCraft, "Updating…".into());
+    h.state_mut().state.progress.insert(
+        CraftApp::DesignCraft,
+        InstallProgress {
+            app: CraftApp::DesignCraft,
+            action: InstallAction::Update,
+            step: "Building DesignCraft 0.7.0 (cargo build --release --locked; this takes minutes)".into(),
+            done: None,
+            total: None,
+        },
+    );
+    h.run_steps(2);
+    h.get_by_label("Building DesignCraft 0.7.0 (cargo build --release --locked; this takes minutes)");
+
+    h.get_by_label("Open build log").click();
+    h.run_steps(2);
+    // `open` runs on its own.
+    let started = Instant::now();
+    while !opened.exists() && started.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::read_to_string(&opened).unwrap().trim(), log);
+}

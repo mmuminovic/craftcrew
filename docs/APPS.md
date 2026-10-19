@@ -512,7 +512,9 @@ For developers: instead of an official package, CraftCrew builds an app from its
 - **Only a finished build counts:** the programs are put together in `.staging-<version>-src` and renamed; `current` changes last. A failed clone, checkout or build changes nothing; the message ends with the last 20 lines of the log and its path (on Linux also a hint about the system's development libraries).
 - **Missing tools:** no `cargo` → "cargo was not found: install Rust from https://rustup.rs, then try again"; no `git` likewise. `CRAFTCREW_GIT` and `CRAFTCREW_CARGO` replace them (tests: a local `git init` repository and a `cargo` stand-in, `craftcrew_testkit::{make_fake_git_repo, fake_cargo}`).
 - A running app is quit the regular way before the switch and started again after, as in an install. The previous version's folder stays (`keep_old_versions`).
-- **Not yet:** updating and rolling back built versions from the Updates screen.
+- **Updating:** with `source = "git"`, `craftcrew update <app>` (and `--all`) still reads the latest release; when it is newer than the installed version, the plan builds its tag `v<new>` instead of downloading (the app is quit the regular way before the build and started again after). Recorded as `build` in `updates` and `audit` (with `build: {repo, git_ref, log}` in the details).
+- **Rolling back** goes from folder to folder, whatever their source: `current` back to the previous `<version>` or `<version>-src` (`updates.list` → `previous` names that folder; on a Mac too for an app built from source).
+- **Where it shows:** `AppStatus` and `updates.list` carry `source` (`release` | `git`) and the short `commit`; `updates.list` also the `build_log` of the build an update would make. The Updates screen marks such an app "from source", its button says "Build v<new>", the build's steps show while it runs, and "Open build log" opens the log. Settings › Per app › Source switches between "Official package" and "Build from source" (`apps.<app>.source`).
 
 ## VectorCraft
 

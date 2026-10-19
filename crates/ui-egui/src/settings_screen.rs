@@ -735,6 +735,21 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             let title = if status.installed { app.display_name().to_owned() } else { format!("{} (not installed)", app.display_name()) };
             egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("settings-app", id)).default_open(status.installed).show(ui, |ui| {
                 egui::Grid::new(("settings-app-grid", id)).num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
+                    ui.label("Source").on_hover_text(
+                        "The official package of a release, or built from its git repository at the release's tag (git and Rust needed; craftcrew build).",
+                    );
+                    ui.horizontal(|ui| {
+                        use craftcrew_proto::AppSource;
+                        let key = format!("apps.{id}.source");
+                        let source: AppSource = s.text(&key).and_then(|v| v.parse().ok()).unwrap_or_default();
+                        let options = [(AppSource::Release, "Official package", None), (AppSource::Git, "Build from source", None)];
+                        if let Some(chosen) = segmented(ui, &options, source) {
+                            actions.push(Action::SetConfig(key.clone(), chosen.as_str().into()));
+                        }
+                        result(ui, s, &key);
+                    });
+                    ui.end_row();
+
                     ui.label("Channel port");
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.control_port");

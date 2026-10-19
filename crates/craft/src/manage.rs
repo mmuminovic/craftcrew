@@ -686,6 +686,8 @@ mod tests {
             cli_version: None,
             problem: None,
             started_by_craftcrew: false,
+            source: craftcrew_proto::AppSource::Release,
+            commit: None,
         };
         assert_eq!(ask_to_quit(&cfg, CraftApp::PhotoCraft, &status).unwrap(), QuitHow::WindowManager);
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "/PID 4242\n", "WM_CLOSE, never /F");

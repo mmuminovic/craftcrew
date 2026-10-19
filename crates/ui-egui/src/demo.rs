@@ -34,6 +34,8 @@ fn app(app: CraftApp, state: AppState, version: Option<&str>, port: u16) -> AppS
         cli_version: None,
         problem: None,
         started_by_craftcrew: false,
+        source: craftcrew_proto::AppSource::Release,
+        commit: None,
     }
 }
 
@@ -62,6 +64,9 @@ fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
         error: None,
         cached: true,
         previous: None,
+        source: craftcrew_proto::AppSource::Release,
+        commit: None,
+        build_log: None,
     }
 }
 

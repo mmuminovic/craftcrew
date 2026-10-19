@@ -153,6 +153,9 @@ mod tests {
             error: None,
             cached: true,
             previous: None,
+            source: craftcrew_proto::AppSource::Release,
+            commit: None,
+            build_log: None,
         };
         let first = notices(&state, &LinkEvent::Updates(vec![update.clone()]), &mut told);
         assert_eq!(first[0].body, "VectorCraft 0.10.0 (installed 0.9.0); update it on the Updates screen.");

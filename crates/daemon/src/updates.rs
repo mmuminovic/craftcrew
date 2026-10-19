@@ -107,17 +107,35 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
 
     let mut list = Vec::new();
     for app in CraftApp::ALL.iter().copied() {
-        let installed = match scan.find(app) {
-            Found::Installed(i) => i.version,
+        let found = match scan.find(app) {
+            Found::Installed(i) => Some(i),
             Found::Missing { .. } => None,
         };
+        let installed = found.as_ref().and_then(|i| i.version.clone());
+        // A portable install is kept by its folder (`0.9.0`, `0.9.0-src`), a bundle by its version.
+        let current_key = found.as_ref().and_then(|i| match i.kind {
+            craftcrew_craft::discover::InstallKind::Portable => i.bundle.file_name().map(|n| n.to_string_lossy().into_owned()),
+            craftcrew_craft::discover::InstallKind::AppBundle => i.version.clone(),
+        });
         let check = stored(app)?;
         let latest = check.as_ref().and_then(|c| c.release.clone());
         // What a rollback goes back to (the list is newest first).
         let previous = craftcrew_craft::install::kept_versions(&scan, &d.paths.dir(Dir::OldVersions), app)
             .into_iter()
             .map(|(v, _)| v)
-            .find(|v| installed.as_deref() != Some(v.as_str()));
+            .find(|v| current_key.as_deref() != Some(v.as_str()));
+        let source = scan.settings(app).source;
+        let commit = found.as_ref().and_then(|i| i.commit.as_deref()).map(craftcrew_craft::short_commit);
+        // The build an update would make, else the installed one's.
+        let build_log = (source == craftcrew_proto::AppSource::Git).then(|| {
+            let version = match update_state(installed.as_deref(), latest.as_ref()) {
+                craftcrew_proto::ipc::UpdateState::UpdateAvailable | craftcrew_proto::ipc::UpdateState::Available => {
+                    latest.as_ref().map(|r| r.version.clone())
+                }
+                _ => installed.clone(),
+            };
+            d.paths.dir(Dir::Logs).join("build").join(format!("{app}-{}.log", version.unwrap_or_default())).display().to_string()
+        });
         list.push(AppUpdate {
             app,
             state: update_state(installed.as_deref(), latest.as_ref()),
@@ -127,6 +145,9 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
             error: check.and_then(|c| c.error),
             cached: !asked.iter().any(|(a, _)| *a == app),
             previous,
+            source,
+            commit,
+            build_log,
         });
     }
     Ok(list)

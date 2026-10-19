@@ -110,6 +110,9 @@ fn row(ui: &mut egui::Ui, state: &UiState, app: CraftApp, actions: &mut Vec<Acti
         error: None,
         cached: true,
         previous: None,
+        source: status.source,
+        commit: status.commit.clone(),
+        build_log: None,
     });
     let dim = |text: &str| RichText::new(text).color(t.muted);
     let enabled = state.connection.shows_content() && !state.busy.contains_key(&app);
@@ -119,7 +122,16 @@ fn row(ui: &mut egui::Ui, state: &UiState, app: CraftApp, actions: &mut Vec<Acti
             ui.label(RichText::new("⚠").color(t.warn)).on_hover_text(format!("Checking releases failed: {e}"));
         }
     });
-    ui.label(update.installed.as_deref().map_or_else(|| dim("—"), RichText::new));
+    let from_source = update.source == craftcrew_proto::AppSource::Git;
+    ui.horizontal(|ui| {
+        ui.label(update.installed.as_deref().map_or_else(|| dim("—"), RichText::new));
+        if from_source {
+            let label = ui.label(RichText::new("from source").size(11.0).color(t.accent));
+            if let Some(commit) = &update.commit {
+                label.on_hover_text(format!("Built from its git repository, commit {commit}."));
+            }
+        }
+    });
     ui.horizontal(|ui| {
         ui.label(update.latest.as_ref().map_or_else(|| dim("unknown"), |r| RichText::new(&r.version)));
         if let Some(missing) = update.latest.as_ref().and_then(|r| r.missing_package(app)) {
@@ -156,7 +168,9 @@ fn row(ui: &mut egui::Ui, state: &UiState, app: CraftApp, actions: &mut Vec<Acti
                     }
                 }
                 UpdateState::UpdateAvailable => {
-                    if ui.add_enabled(enabled, button(&format!("Update to {latest}"), true)).clicked() {
+                    // Built from source: the update builds the new release's tag.
+                    let label = if from_source { format!("Build v{latest}") } else { format!("Update to {latest}") };
+                    if ui.add_enabled(enabled, button(&label, true)).clicked() {
                         actions.push(Action::App(app, AppOp::Prepare(InstallAction::Update)));
                     }
                 }
@@ -178,6 +192,11 @@ fn row(ui: &mut egui::Ui, state: &UiState, app: CraftApp, actions: &mut Vec<Acti
             }
         });
         progress(ui, state, app);
+        if let (true, Some(log)) = (from_source, &update.build_log)
+            && ui.link(RichText::new("Open build log").size(12.0)).on_hover_text(log.as_str()).clicked()
+        {
+            actions.push(Action::OpenFolder(log.clone()));
+        }
         if let Some((ok, text)) = state.app_results.get(&app) {
             ui.add(egui::Label::new(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger })).wrap());
         }

@@ -135,12 +135,14 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
         ));
     }
     let files = json!(planned.files);
+    // A build from source is recorded as `build`, also when it is how `update` works (`source = "git"`).
+    let kind = if planned.build.is_some() { InstallAction::Build } else { action };
     let record = NewUpdate {
         app,
         from_version: planned.from_version.clone(),
         to_version: planned.to_version.clone(),
         result: "started".into(),
-        details: json!({"action": action, "files": files}),
+        details: json!({"action": kind, "files": files, "build": planned.build}),
     };
     let started = d.db.with(|c| insert_update(c, &record)).map_err(|e| e.to_string())?;
     // An app CraftCrew started is started again by the install; it stays CraftCrew's.
@@ -152,14 +154,14 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
         crate::started::remember(d, &status_of(&setup.manage.scan, app));
     }
     let (outcome, details) = match &result {
-        Ok(done) => ("ok", json!({"action": action, "files": files, "done": done})),
-        Err(e) => ("failed", json!({"action": action, "files": files, "error": e.to_string()})),
+        Ok(done) => ("ok", json!({"action": kind, "files": files, "build": planned.build, "done": done})),
+        Err(e) => ("failed", json!({"action": kind, "files": files, "build": planned.build, "error": e.to_string()})),
     };
     let recorded = d.db.transaction(|tx| {
         set_update_result(tx, started.id, outcome, &details)?;
         insert_audit(
             tx,
-            action.as_str(),
+            kind.as_str(),
             None,
             &json!({"app": app, "from": planned.from_version, "to": planned.to_version, "result": outcome, "details": details}),
         )?;

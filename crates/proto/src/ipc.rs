@@ -350,6 +350,12 @@ pub struct AppStatus {
     /// `apps.stop_started` may quit it.
     #[serde(default)]
     pub started_by_craftcrew: bool,
+    /// Installed from an official package or built from source (`craftcrew-install.json`).
+    #[serde(default)]
+    pub source: crate::AppSource,
+    /// Built from source: the commit, short (7 characters).
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// What CraftCrew can do with an app right now.
@@ -787,6 +793,15 @@ pub struct AppUpdate {
     /// a rollback goes back to.
     #[serde(default)]
     pub previous: Option<String>,
+    /// Where it comes from (`apps.<app>.source`): an update of a `git` app builds the new tag.
+    #[serde(default)]
+    pub source: crate::AppSource,
+    /// Built from source: the installed commit, short.
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// Built from source: the log of the build an update would make (or the last one).
+    #[serde(default)]
+    pub build_log: Option<String>,
 }
 
 /// `permissions.resolve`: the mode a task would run in, and why.
@@ -911,6 +926,9 @@ pub struct SourceBuild {
     /// The tag (or other ref) built: `v<version>` of a release, or `apps.<app>.git_ref`, or
     /// `craftcrew build --ref`.
     pub git_ref: String,
+    /// `~/.craftcrew/logs/build/<app>-<version>.log`.
+    #[serde(default)]
+    pub log: Option<String>,
 }
 
 /// `updates.apply` result.
@@ -1511,6 +1529,8 @@ mod tests {
                 cli_version: None,
                 problem: None,
                 started_by_craftcrew: false,
+                source: crate::AppSource::Release,
+                commit: None,
             }),
             Push::Approval(ApprovalRequest {
                 id: 4,

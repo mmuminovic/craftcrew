@@ -80,7 +80,9 @@ pub fn prepare_build(setup: &Setup, app: CraftApp, action: InstallAction, releas
     let log = setup.build_logs.join(format!("{app}-{version}.log"));
     let mut steps = Vec::new();
     if let Some(pid) = now.pid {
-        steps.push(format!("I will quit {name} the regular way (pid {pid}) once it is built; you can save your changes."));
+        steps.push(format!(
+            "I will quit {name} the regular way (pid {pid}) before the build; you can save your changes. If it stays open, everything stops without changes."
+        ));
     }
     steps.push(if src.join(".git").is_dir() {
         format!("I will fetch the tags of {repo} into {}.", src.display())
@@ -110,7 +112,7 @@ pub fn prepare_build(setup: &Setup, app: CraftApp, action: InstallAction, releas
         steps,
         files: Vec::new(),
         warnings: Vec::new(),
-        build: Some(SourceBuild { repo, git_ref }),
+        build: Some(SourceBuild { repo, git_ref, log: Some(log.display().to_string()) }),
     })
 }
 

@@ -4,10 +4,10 @@ id: 20046638-b15d-4cd3-987c-59274d71ce3f
 slug: azuriranje-iz-izvornog-koda-i-prikaz-u-aplikaciji
 title: Ažuriranje iz izvornog koda i prikaz u aplikaciji
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 3aa7b66792ed0ee560fa93aacda3a4b5105c4239
+git_base: 3aa7b66792ed0ee560fa93aacda3a4b5105c4239
 acceptance:
   - >-
     `craftcrew update <app>` za `source = "git"` gradi novi tag, čisto gasi i

@@ -581,8 +581,9 @@ pub fn portable_versions(apps_dir: &Path, app: CraftApp) -> Vec<(String, PathBuf
 /// `old_versions` on macOS, the portable install's folder elsewhere.
 pub fn kept_versions(scan: &crate::ScanConfig, old_versions_dir: &Path, app: CraftApp) -> Vec<(String, PathBuf)> {
     match scan.platform().os {
-        Os::MacOs => old_versions(old_versions_dir, app),
-        Os::Linux | Os::Windows => portable_versions(&scan.apps_dir, app),
+        // An app built from source keeps its versions as folders, on a Mac too.
+        Os::MacOs if scan.settings(app).source != AppSource::Git => old_versions(old_versions_dir, app),
+        Os::MacOs | Os::Linux | Os::Windows => portable_versions(&scan.apps_dir, app),
     }
 }
 
@@ -684,7 +685,15 @@ fn prepare_portable(setup: &Setup, app: CraftApp, action: InstallAction, release
     match action {
         InstallAction::InstallCli => return Err(InstallError::CliInPackage { app, cli: entry(app).cli.to_owned() }),
         InstallAction::Rollback => {
-            let from = installed.clone().ok_or(InstallError::NotInstalled(app))?;
+            // Versions are kept by their folders, a package's (`0.9.0`) or a build's (`0.9.0-src`):
+            // a rollback goes from one folder to another, whatever their source.
+            let from = now
+                .bundle
+                .as_ref()
+                .and_then(|b| b.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .or_else(|| installed.clone())
+                .ok_or(InstallError::NotInstalled(app))?;
             let (to, kept) = portable_versions(&setup.manage.scan.apps_dir, app)
                 .into_iter()
                 .find(|(v, _)| *v != from)
@@ -783,7 +792,9 @@ fn change_portable(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone, os
         InstallAction::Rollback => {
             setup.report.step(&format!("Rolling back to {} {to}", app.display_name()));
             let found = read_portable(app, &target, os_);
-            if found.version.as_deref() != Some(to) || found.problem.is_some() {
+            // `to` is a folder: `<version>`, or `<version>-src` for a build from source.
+            let version = to.strip_suffix("-src").unwrap_or(to);
+            if found.version.as_deref() != Some(version) || found.problem.is_some() {
                 return Err(InstallError::WrongBundle {
                     app,
                     path: target,
