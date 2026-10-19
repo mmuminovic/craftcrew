@@ -84,7 +84,26 @@ pub fn locate_in(agent: AgentKind, path: &std::ffi::OsStr, home: Option<&Path>, 
         dirs.extend(NODE_MANAGER_DIRS.iter().map(|d| home.join(d)));
     }
     dirs.extend(SYSTEM_BIN_DIRS.iter().map(PathBuf::from));
-    dirs.into_iter().map(|dir| dir.join(bin_name(agent))).find(|p| is_executable(p))
+    let pathext = if cfg!(windows) { Some(std::env::var("PATHEXT").unwrap_or_else(|_| DEFAULT_PATHEXT.to_owned())) } else { None };
+    let names = program_names(bin_name(agent), pathext.as_deref());
+    dirs.into_iter().flat_map(|dir| names.iter().map(move |name| dir.join(name))).find(|p| is_executable(p))
+}
+
+/// Windows' `PATHEXT` when the variable is missing.
+const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+/// The file names `name` may have on `PATH`: just `name` without `pathext` (Unix); on Windows
+/// `name` with each extension of `PATHEXT` in its order (`claude.exe`, `codex.cmd`, …), then bare.
+pub fn program_names(name: &str, pathext: Option<&str>) -> Vec<String> {
+    let mut names: Vec<String> = pathext
+        .unwrap_or_default()
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| ext.starts_with('.') && ext.len() > 1)
+        .map(|ext| format!("{name}{}", ext.to_ascii_lowercase()))
+        .collect();
+    names.push(name.to_owned());
+    names
 }
 
 /// `<nvm>/versions/node/<version>/bin`, the newest version first.
@@ -98,8 +117,16 @@ fn nvm_bin_dirs(nvm: &Path) -> Vec<PathBuf> {
 }
 
 fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    // No execute bit: a file found by its `PATHEXT` name is a program.
+    #[cfg(windows)]
+    {
+        std::fs::metadata(path).is_ok_and(|m| m.is_file())
+    }
 }
 
 /// What one question to the CLI produced.
@@ -124,7 +151,7 @@ fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Result<Answer, 
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < QUESTION_TIMEOUT => std::thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
-                let _ = process.signal_group(rustix::process::Signal::KILL);
+                let _ = process.signal_group(crate::spawn::GroupSignal::Kill);
                 let _ = process.child.wait();
                 return Err(format!("`{shown}` did not answer within {} s", QUESTION_TIMEOUT.as_secs()));
             }
@@ -307,6 +334,14 @@ pub fn assert_subscription(agent: AgentKind) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn program_names_follow_pathext() {
+        assert_eq!(program_names("claude", None), ["claude"], "Unix: the name as it is");
+        assert_eq!(program_names("codex", Some(".COM;.EXE;.BAT;.CMD")), ["codex.com", "codex.exe", "codex.bat", "codex.cmd", "codex"]);
+        assert_eq!(program_names("claude", Some(" .Exe ; ;exe;.CMD;")), ["claude.exe", "claude.cmd", "claude"], "blanks and bad entries skipped");
+        assert_eq!(program_names("claude", Some("")), ["claude"]);
+    }
 
     fn executable(path: &Path) {
         use std::os::unix::fs::PermissionsExt as _;

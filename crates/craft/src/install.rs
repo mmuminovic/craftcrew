@@ -479,9 +479,16 @@ fn beyond_keep(setup: &Setup, app: CraftApp, adding: Option<&str>) -> Vec<(Strin
 pub fn link_current(app_bin: &Path, version: &str) -> Result<(), InstallError> {
     let fresh = app_bin.join(".current-novo");
     let _ = std::fs::remove_file(&fresh);
-    std::os::unix::fs::symlink(version, &fresh).map_err(|e| InstallError::io(&fresh, e))?;
-    let current = app_bin.join("current");
-    std::fs::rename(&fresh, &current).map_err(|e| InstallError::io(&current, e))
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(version, &fresh).map_err(|e| InstallError::io(&fresh, e))?;
+        let current = app_bin.join("current");
+        std::fs::rename(&fresh, &current).map_err(|e| InstallError::io(&current, e))
+    }
+    #[cfg(windows)]
+    {
+        Err(InstallError::Tool { tool: "install-cli".into(), message: format!("the macOS CLI zip ({version}) is not supported on Windows") })
+    }
 }
 
 /// Unpack the CLI zip (`ditto -x -k`) to `<bin>/<app>/<version>/` and make it `current`. The zip

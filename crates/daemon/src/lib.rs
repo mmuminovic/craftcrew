@@ -29,7 +29,6 @@ mod updates;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
 use std::io::{IsTerminal, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -101,7 +100,14 @@ fn read_pid(path: &Path) -> Option<u32> {
 /// Take the lock and write our pid into it; the lock goes with the process.
 fn acquire_lock(path: &Path) -> Result<File, DaemonError> {
     let io = |source| DaemonError::Io { path: path.to_owned(), source };
-    let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path).map_err(io)?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(io)?;
     if file.try_lock().is_err() {
         return Err(DaemonError::AlreadyRunning { pid: read_pid(path) });
     }
@@ -206,8 +212,11 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         std::fs::remove_file(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?;
     }
     let server = Server::bind(&socket)?;
-    let inode = std::fs::metadata(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?.ino();
-    spawn_watchdog(socket.clone(), inode, server.handle());
+    // Windows: a named pipe, no file to watch or remove.
+    let inode = socket_id(&socket);
+    if let Some(inode) = inode {
+        spawn_watchdog(socket.clone(), inode, server.handle());
+    }
 
     let db = Db::open(paths.db_file())?;
     let daemon = Daemon {
@@ -245,11 +254,25 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     started::quit_on_daemon_stop(&daemon);
     served?;
 
-    if std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
+    if inode.is_some() && socket_id(&socket) == inode {
         let _ = std::fs::remove_file(&socket);
     }
     log::info!("daemon stopped");
     Ok(())
+}
+
+/// The socket file's inode (`None`: no file, as on Windows, where the socket is a named pipe).
+fn socket_id(socket: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(socket).ok().map(|m| m.ino())
+    }
+    #[cfg(windows)]
+    {
+        let _ = socket;
+        None
+    }
 }
 
 /// Stop the daemon when its socket is removed or replaced (e.g. `~/.craftcrew` was deleted):
@@ -258,7 +281,7 @@ fn spawn_watchdog(socket: PathBuf, inode: u64, server: ServerHandle) {
     std::thread::spawn(move || {
         while !server.is_stopping() {
             std::thread::sleep(WATCHDOG_INTERVAL);
-            if !std::fs::metadata(&socket).is_ok_and(|m| m.ino() == inode) {
+            if socket_id(&socket) != Some(inode) {
                 log::warn!("socket {} no longer exists; daemon is shutting down", socket.display());
                 server.stop();
             }

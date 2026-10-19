@@ -4,10 +4,10 @@ id: f31389b9-3eac-4f84-aa6c-fd45a5c2f031
 slug: kompajliranje-craftcrew-a-za-windows
 title: Kompajliranje CraftCrew-a za Windows
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 8576a3094646aad08e3080493e79123c93a9fba4
+git_base: 8576a3094646aad08e3080493e79123c93a9fba4
 acceptance:
   - >-
     `cargo xtask check-windows` prolazi (workspace bez `craftcrew-app` ili sa

@@ -13,11 +13,13 @@ workspace = true
 [dependencies]
 craftcrew-proto = { workspace = true }
 plist = { workspace = true }
-rustix = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
 
 [dev-dependencies]
 craftcrew-testkit = { workspace = true }

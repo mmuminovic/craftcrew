@@ -1,7 +1,6 @@
 //! Reaching `craftcrew daemon`: connect to it, or start it in the background and wait for `hello`.
 
 use std::fs::OpenOptions;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -61,12 +60,20 @@ fn start(paths: &Paths) -> Result<std::process::Child, String> {
     let log = log_file(paths);
     let stderr = OpenOptions::new().create(true).append(true).open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let exe = std::env::current_exe().map_err(|e| format!("cannot tell where craftcrew is: {e}"))?;
-    Command::new(exe)
-        .args(["daemon", "--foreground"])
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(stderr)
-        .spawn()
-        .map_err(|e| format!("cannot start the daemon: {e}"))
+    let mut command = Command::new(exe);
+    command.args(["daemon", "--foreground"]);
+    // A group of its own: Ctrl-C in this terminal does not reach the daemon.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr).spawn().map_err(|e| format!("cannot start the daemon: {e}"))
 }

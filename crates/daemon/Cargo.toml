@@ -23,10 +23,12 @@ craftcrew-recipes = { workspace = true }
 craftcrew-tts = { workspace = true }
 env_logger = { workspace = true }
 log = { workspace = true }
-rustix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
 
 [dev-dependencies]
 craftcrew-testkit = { workspace = true }

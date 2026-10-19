@@ -102,10 +102,17 @@ pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
 /// return its path, for [`AgentRunOptions::mcp_config_path`].
 pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
     std::fs::create_dir_all(prompts_dir)?;
     let path = prompts_dir.join(format!("{task_id}.mcp.json"));
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // On Windows the folders under %USERPROFILE% are the user's own already.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
     file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id)).as_bytes())?;
     Ok(path)
 }

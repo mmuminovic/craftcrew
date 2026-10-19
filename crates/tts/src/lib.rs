@@ -11,6 +11,7 @@ pub mod edge;
 pub mod elevenlabs;
 mod gec;
 pub mod key;
+mod private;
 pub mod srt;
 
 pub use craftcrew_proto::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};

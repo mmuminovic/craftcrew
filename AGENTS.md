@@ -7,6 +7,9 @@ plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
 
 - `cargo xtask ci` — fmt, clippy `-D warnings` (incl. the panic ban), tests, layers,
   check that there are no API dependencies. Must pass before a task is done.
+- `cargo xtask check-windows` — clippy `-D warnings` for `x86_64-pc-windows-gnu` (needs
+  `rustup target add x86_64-pc-windows-gnu`): the workspace still builds for Windows. Not part
+  of `ci`; it only checks, nothing runs on Windows from here.
 - `cargo run -p craftcrew -- <arguments>` — CLI.
 - `cargo run -p craftcrew-app -- --control 7990` — desktop app with the control channel.
 

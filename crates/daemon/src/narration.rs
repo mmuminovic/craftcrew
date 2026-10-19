@@ -743,11 +743,11 @@ fn download_sample(url: &str, dir: &Path) -> Result<PathBuf, String> {
 
 /// `afplay <file>` in its own process group, waited for on a thread.
 fn play(d: &Daemon, file: &Path) -> Result<(), String> {
-    use std::os::unix::process::CommandExt as _;
+    if cfg!(not(target_os = "macos")) && std::env::var_os("CRAFTCREW_AFPLAY").is_none() {
+        return Err("voice previews play with macOS's afplay: not supported on this platform yet".into());
+    }
     let tools = audio_tools();
-    let mut child = Command::new(&tools.afplay)
-        .arg(file)
-        .process_group(0)
+    let mut child = craftcrew_craft::process::own_process_group(Command::new(&tools.afplay).arg(file))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -764,8 +764,7 @@ fn play(d: &Daemon, file: &Path) -> Result<(), String> {
 /// `tts.preview_stop` (and before a new preview): stop the preview playing now.
 pub(crate) fn stop_preview(d: &Daemon) -> bool {
     let Some(pid) = lock(&d.narration.preview).take() else { return false };
-    let Some(group) = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) else { return false };
-    rustix::process::kill_process_group(group, rustix::process::Signal::TERM).is_ok()
+    craftcrew_agents::spawn::signal_process_group(pid, craftcrew_agents::spawn::GroupSignal::Terminate).is_ok()
 }
 
 #[cfg(test)]

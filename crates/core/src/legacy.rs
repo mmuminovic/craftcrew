@@ -44,6 +44,8 @@ impl Legacy {
         if !self.pending() {
             return Ok(Vec::new());
         }
+        // Orkestar ran on macOS only, so only a Unix socket can say it still runs.
+        #[cfg(unix)]
         if std::os::unix::net::UnixStream::connect(self.old_home.join("ork.sock")).is_ok() {
             return Err(format!(
                 "the old Orkestar daemon is still running ({}); stop it with `ork daemon --stop`, then start CraftCrew again so it can move your data",

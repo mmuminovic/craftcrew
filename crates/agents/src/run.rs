@@ -17,7 +17,6 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
-use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -26,11 +25,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use craftcrew_proto::{AgentEvent, AgentKind};
-use rustix::process::{Pid, Signal};
 
 use crate::adapter::{AgentAdapter, AgentRunOptions, LineParser};
 use crate::limits::{LimitInfo, detect_limit};
-use crate::spawn::{AgentStdin, SpawnError, SpawnOptions, path_with_bin_dir, spawn_agent_process};
+use crate::spawn::{AgentStdin, GroupSignal, SpawnError, SpawnOptions, group_exists, path_with_bin_dir, signal_process_group, spawn_agent_process};
 
 /// Lines of stderr kept for the result and error messages.
 pub const STDERR_LINES: usize = 200;
@@ -167,18 +165,33 @@ impl AgentRun {
     }
 }
 
+/// The signal that ended the process (Unix only).
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        status.signal()
+    }
+    #[cfg(windows)]
+    {
+        let _ = status;
+        None
+    }
+}
+
 /// Stop the process group `pid` on a thread of its own: SIGINT, then SIGTERM and SIGKILL after
 /// `timings`, until the group is gone.
 fn stop_group(pid: u32, timings: CancelTimings) {
-    let Some(group) = i32::try_from(pid).ok().and_then(Pid::from_raw) else { return };
     let escalate = move || {
-        for (signal, wait) in [(Signal::INT, timings.term_after), (Signal::TERM, timings.kill_after), (Signal::KILL, Duration::ZERO)] {
-            if rustix::process::kill_process_group(group, signal).is_err() {
+        for (signal, wait) in
+            [(GroupSignal::Interrupt, timings.term_after), (GroupSignal::Terminate, timings.kill_after), (GroupSignal::Kill, Duration::ZERO)]
+        {
+            if signal_process_group(pid, signal).is_err() {
                 return; // the group is gone
             }
             let started = Instant::now();
             while started.elapsed() < wait {
-                if rustix::process::test_kill_process_group(group).is_err() {
+                if !group_exists(pid) {
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(50));
@@ -187,7 +200,7 @@ fn stop_group(pid: u32, timings: CancelTimings) {
     };
     if let Err(e) = std::thread::Builder::new().name("agent-stop".into()).spawn(escalate) {
         log::warn!("stopping: the thread did not start ({e}); sending SIGKILL now");
-        let _ = rustix::process::kill_process_group(group, Signal::KILL);
+        let _ = signal_process_group(pid, GroupSignal::Kill);
     }
 }
 
@@ -219,7 +232,7 @@ pub fn run_adapter(adapter: &dyn AgentAdapter, opts: &AgentRunOptions) -> Result
     let (stdout_thread, stderr_thread) = match (stdout_thread, stderr_thread) {
         (Ok(o), Ok(e)) => (o, e),
         (Err(e), _) | (_, Err(e)) => {
-            let _ = process.signal_group(Signal::KILL);
+            let _ = process.signal_group(GroupSignal::Kill);
             let _ = process.child.wait();
             return Err(RunError::Thread(e));
         }
@@ -364,7 +377,7 @@ fn finish(
     tx: &Sender<AgentEvent>,
 ) -> AgentResult {
     let (exit_code, signal) = match &status {
-        Ok(s) => (s.code(), s.signal()),
+        Ok(s) => (s.code(), exit_signal(s)),
         Err(e) => {
             log::warn!("{agent}: cannot wait for the process: {e}");
             (None, None)

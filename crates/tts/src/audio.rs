@@ -103,6 +103,9 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 
 /// `afconvert -f WAVE -d LEI16 <mp3> <wav>`: an MP3 made into a 16-bit WAV.
 pub fn to_wav(tools: &AudioTools, mp3: &Path, wav: &Path) -> Result<(), TtsError> {
+    if cfg!(windows) {
+        return Err(TtsError::Io(format!("making {} a WAV needs macOS's afconvert: not supported on Windows (it stays MP3)", mp3.display())));
+    }
     let out = Command::new(&tools.afconvert)
         .args(["-f", "WAVE", "-d", "LEI16"])
         .arg(mp3)

@@ -2,11 +2,9 @@
 //! never cut off: quitting goes through the app's own quit (which offers to save), force only
 //! when asked, and restarting a running app needs a confirmation.
 
-use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -18,7 +16,7 @@ use serde_json::{Value, json};
 use crate::catalog::{Quit, entry};
 use crate::discover::Found;
 use crate::probe::{CallError, call, probe};
-use crate::process::is_alive;
+use crate::process::{create_private_dir, create_private_file, is_alive, own_process_group, random_bytes, terminate};
 use crate::scan::{ScanConfig, status_of};
 
 /// How long `start` waits for a new app's channel.
@@ -136,12 +134,11 @@ pub fn ensure_token(path: &Path) -> Result<String, ManageError> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             if let Some(dir) = path.parent() {
-                DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| token_err(e.to_string()))?;
+                create_private_dir(dir).map_err(|e| token_err(e.to_string()))?;
             }
-            let mut bytes = [0u8; 32];
-            File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).map_err(|e| token_err(e.to_string()))?;
+            let bytes = random_bytes().map_err(|e| token_err(e.to_string()))?;
             let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).map_err(|e| token_err(e.to_string()))?;
+            let mut file = create_private_file(path).map_err(|e| token_err(e.to_string()))?;
             writeln!(file, "{token}").map_err(|e| token_err(e.to_string()))?;
             Ok(token)
         }
@@ -213,7 +210,7 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     let mut log = OpenOptions::new().create(true).append(true).open(&log_path).map_err(io)?;
     writeln!(log, "--- {} craftcrew: {} {}", unix_seconds(), installed.executable.display(), args.join(" ")).map_err(io)?;
     let mut command = Command::new(&installed.executable);
-    command.args(&args).process_group(0).stdin(Stdio::null()).stdout(log.try_clone().map_err(io)?).stderr(log);
+    own_process_group(command.args(&args)).stdin(Stdio::null()).stdout(log.try_clone().map_err(io)?).stderr(log);
     // The flags decide; an inherited variable must not contradict them (PhotoCraft refuses a
     // token and a token file together).
     command.env_remove(catalog.port_env);
@@ -268,11 +265,7 @@ pub fn stop(cfg: &ManageConfig, app: CraftApp, force: bool) -> Result<AppStopped
     }
     let pid = status.pid.unwrap_or(0);
     let (how, wait) = if force {
-        let target = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw);
-        let sent = target
-            .ok_or_else(|| "invalid pid".to_owned())
-            .and_then(|p| rustix::process::kill_process(p, rustix::process::Signal::TERM).map_err(|e| e.to_string()));
-        sent.map_err(|message| ManageError::Signal { app, pid, message })?;
+        terminate(pid).map_err(|message| ManageError::Signal { app, pid, message })?;
         (QuitHow::Signal, Duration::from_secs(10))
     } else {
         (ask_to_quit(cfg, app, &status)?, cfg.stop_timeout)

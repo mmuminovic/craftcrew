@@ -7,8 +7,7 @@
 //! Folders are created when first needed, never up front.
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, Permissions};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::fs::DirBuilder;
 use std::path::{Path, PathBuf};
 
 /// Overrides `~/.craftcrew` (tests, a second profile).
@@ -93,12 +92,12 @@ impl Dir {
 
 /// `$CRAFTCREW_HOME`, or `~/.craftcrew`.
 pub fn craftcrew_home() -> Result<PathBuf, PathsError> {
-    resolve(std::env::var_os(HOME_ENV), std::env::var_os("HOME"), ".craftcrew")
+    resolve(std::env::var_os(HOME_ENV), home_var(), ".craftcrew")
 }
 
 /// `$CRAFTCREW_WORKSPACE`, or `~/CraftCrew`.
 pub fn workspace_dir() -> Result<PathBuf, PathsError> {
-    resolve(std::env::var_os(WORKSPACE_ENV), std::env::var_os("HOME"), "CraftCrew")
+    resolve(std::env::var_os(WORKSPACE_ENV), home_var(), "CraftCrew")
 }
 
 /// The override if it is set and not empty, else `<user home>/<default_name>`; always absolute.
@@ -118,9 +117,20 @@ pub fn expand_tilde(path: &Path, user_home: &Path) -> PathBuf {
     }
 }
 
-/// The user's home folder (`$HOME`).
+/// The user's home folder: `$HOME` on Unix, `%USERPROFILE%` on Windows (`std::env::home_dir`).
 pub fn user_home() -> Result<PathBuf, PathsError> {
-    std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(PathsError::NoHome)
+    home_var().filter(|v| !v.is_empty()).map(PathBuf::from).ok_or(PathsError::NoHome)
+}
+
+fn home_var() -> Option<OsString> {
+    #[cfg(unix)]
+    {
+        std::env::var_os("HOME")
+    }
+    #[cfg(windows)]
+    {
+        std::env::home_dir().map(PathBuf::into_os_string)
+    }
 }
 
 /// The two CraftCrew roots and everything inside them.
@@ -212,18 +222,30 @@ fn create_dir(path: &Path, private: bool) -> Result<(), PathsError> {
     let err = |source| PathsError::CreateDir { path: path.to_owned(), source };
     let mut builder = DirBuilder::new();
     builder.recursive(true);
+    // On Windows the folders under %USERPROFILE% are the user's own already; no ACL is set.
+    #[cfg(unix)]
     if private {
+        use std::os::unix::fs::DirBuilderExt as _;
         builder.mode(0o700);
     }
     builder.create(path).map_err(err)?;
+    #[cfg(unix)]
     if private {
-        fs::set_permissions(path, Permissions::from_mode(0o700)).map_err(err)?;
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(err)?;
     }
+    #[cfg(windows)]
+    let _ = private;
     Ok(())
 }
 
+// Folder modes are a Unix thing.
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
 
     fn os(s: &str) -> Option<OsString> {

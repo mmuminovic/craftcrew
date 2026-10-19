@@ -9,7 +9,6 @@
 //! - A binary named `codex` always gets [`CODEX_FORCE_CHATGPT_ARGS`] first.
 
 use std::io::Write as _;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -78,12 +77,76 @@ impl AgentProcess {
     }
 
     /// Sends `signal` to the agent's whole process group (the agent and everything it started).
-    pub fn signal_group(&self, signal: rustix::process::Signal) -> std::io::Result<()> {
-        let pgid = i32::try_from(self.pid())
+    pub fn signal_group(&self, signal: GroupSignal) -> std::io::Result<()> {
+        signal_process_group(self.pid(), signal)
+    }
+}
+
+/// What to send a process group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupSignal {
+    /// SIGINT (Ctrl-C).
+    Interrupt,
+    /// SIGTERM.
+    Terminate,
+    /// SIGKILL.
+    Kill,
+}
+
+/// Send `signal` to the process group led by `pid`. Windows has no signals: `taskkill /T` asks the
+/// process tree to close, and with [`GroupSignal::Kill`] ends it (`/F`).
+pub fn signal_process_group(pid: u32, signal: GroupSignal) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use rustix::process::Signal;
+        let group = i32::try_from(pid)
             .ok()
             .and_then(rustix::process::Pid::from_raw)
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid agent pid"))?;
-        rustix::process::kill_process_group(pgid, signal).map_err(std::io::Error::from)
+        let signal = match signal {
+            GroupSignal::Interrupt => Signal::INT,
+            GroupSignal::Terminate => Signal::TERM,
+            GroupSignal::Kill => Signal::KILL,
+        };
+        rustix::process::kill_process_group(group, signal).map_err(std::io::Error::from)
+    }
+    #[cfg(windows)]
+    {
+        let pid = pid.to_string();
+        let mut args = vec!["/T", "/PID", pid.as_str()];
+        if signal == GroupSignal::Kill {
+            args.insert(0, "/F");
+        }
+        let out = Command::new("taskkill").args(&args).stdin(Stdio::null()).output()?;
+        if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
+    }
+}
+
+/// Whether the process group led by `pid` still has a process (Windows: not known yet, `false`).
+pub fn group_exists(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).is_some_and(|g| rustix::process::test_kill_process_group(g).is_ok())
+    }
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+/// Put `command` in a process group of its own (Unix `setpgid`, Windows `CREATE_NEW_PROCESS_GROUP`).
+fn own_process_group(command: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP)
     }
 }
 
@@ -101,7 +164,7 @@ fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec
     let args = agent_args(bin, args);
 
     let mut command = Command::new(bin);
-    command.args(&args).env_clear().envs(env).process_group(0).stdout(Stdio::piped()).stderr(Stdio::piped());
+    own_process_group(command.args(&args).env_clear().envs(env)).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.stdin(match options.stdin {
         AgentStdin::Null => Stdio::null(),
         AgentStdin::Piped | AgentStdin::Bytes(_) => Stdio::piped(),
@@ -139,11 +202,17 @@ pub fn path_with_bin_dir(bin: &Path) -> Option<(String, String)> {
     Some(("PATH".to_owned(), path.to_string_lossy().into_owned()))
 }
 
+/// The binary is Codex: `codex`, on Windows also `codex.cmd` / `codex.exe` (`PATHEXT`).
+fn is_codex(bin: &Path) -> bool {
+    let program = |ext: &std::ffi::OsStr| ["exe", "cmd", "bat", "com"].iter().any(|e| ext.eq_ignore_ascii_case(e));
+    bin.file_name().is_some_and(|name| name == "codex") || (bin.file_stem().is_some_and(|s| s == "codex") && bin.extension().is_some_and(program))
+}
+
 /// `args` as Codex must get them: [`CODEX_FORCE_CHATGPT_ARGS`] first, and any other
 /// `forced_login_method` setting dropped (`-c`/`--config <v>`, `--config=<v>`). Other binaries'
 /// arguments are returned unchanged.
 pub fn agent_args(bin: &Path, args: &[String]) -> Vec<String> {
-    if !bin.file_name().is_some_and(|name| name == "codex") {
+    if !is_codex(bin) {
         return args.to_vec();
     }
     let sets_login = |value: &str| value.trim_start().starts_with(CODEX_FORCE_CHATGPT_KEY);
@@ -165,6 +234,16 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[test]
+    fn codex_by_its_name_on_every_platform() {
+        for codex in ["/x/codex", "codex", "C:/npm/codex.cmd", "C:/npm/codex.EXE"] {
+            assert!(is_codex(Path::new(codex)), "{codex}");
+        }
+        for other in ["/x/claude", "/x/codex.js", "/x/codex-cli", "codex.cmd.bak"] {
+            assert!(!is_codex(Path::new(other)), "{other}");
+        }
+    }
 
     fn strings(s: &[&str]) -> Vec<String> {
         s.iter().map(|s| (*s).to_owned()).collect()
@@ -207,7 +286,7 @@ mod tests {
         let pid = rustix::process::Pid::from_raw(i32::try_from(p.pid()).unwrap()).unwrap();
         assert_eq!(rustix::process::getpgid(Some(pid)).unwrap(), pid);
         assert_ne!(rustix::process::getpgid(None).unwrap(), pid);
-        p.signal_group(rustix::process::Signal::KILL).unwrap();
+        p.signal_group(GroupSignal::Kill).unwrap();
         let mut child = p.child;
         let started = Instant::now();
         while child.try_wait().unwrap().is_none() {

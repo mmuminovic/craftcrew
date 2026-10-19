@@ -4,6 +4,8 @@
 //! `std::process::Command`.
 
 mod bundle;
+#[cfg(unix)]
+mod check_windows;
 mod layers;
 mod no_api;
 mod record;
@@ -20,6 +22,9 @@ commands:
   bundle [--universal] [--dist]
            CraftCrew.app (the desktop app with its icon and the craftcrew CLI) for this Mac, or for
            Apple silicon and Intel; --dist also makes dist/ (.zip, .dmg, SHA256SUMS.txt)
+  check-windows
+           cargo clippy -D warnings for x86_64-pc-windows-gnu (rustup target add …): the workspace
+           builds for Windows; checked from macOS/Linux, not run (not part of ci)
   layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
@@ -42,6 +47,8 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("ci") => cmd_ci(),
         Some("layers") => cmd_layers(),
+        #[cfg(unix)]
+        Some("check-windows") => root().and_then(|r| check_windows::cmd(&r)),
         Some("no-api") => cmd_no_api(),
         Some("smoke") => root().and_then(|r| smoke::cmd(&r)),
         Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),

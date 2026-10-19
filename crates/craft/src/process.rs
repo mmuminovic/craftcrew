@@ -61,8 +61,90 @@ pub fn control_port_from_command(command: &str) -> Option<u16> {
 }
 
 /// Whether a process with `pid` exists (`kill(pid, 0)`).
+#[cfg(unix)]
 pub fn is_alive(pid: u32) -> bool {
     i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).is_some_and(|p| rustix::process::test_kill_process(p).is_ok())
+}
+
+/// Not yet on Windows (unit "Procesi i čisto gašenje na Windowsu"): no process is known to run.
+#[cfg(windows)]
+pub fn is_alive(_pid: u32) -> bool {
+    false
+}
+
+/// Send SIGTERM to `pid` (`--force`).
+#[cfg(unix)]
+pub fn terminate(pid: u32) -> Result<(), String> {
+    let target = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).ok_or_else(|| "invalid pid".to_owned())?;
+    rustix::process::kill_process(target, rustix::process::Signal::TERM).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+pub fn terminate(_pid: u32) -> Result<(), String> {
+    Err("ending a process is not supported on Windows yet".to_owned())
+}
+
+/// Start `command` in a process group of its own, so a signal to CraftCrew's group does not reach
+/// it (Unix `setpgid`; Windows `CREATE_NEW_PROCESS_GROUP`).
+pub fn own_process_group(command: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP)
+    }
+}
+
+/// Create `dir` (and its parents) readable only by the user (0700). On Windows the folders under
+/// `%USERPROFILE%` are already the user's own; no ACL is set.
+pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+/// Create a new file at `path` readable only by the user (0600; see [`create_private_dir`] for
+/// Windows); an existing one is an error.
+pub fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// 32 random bytes: `/dev/urandom` on Unix; on Windows the keys `std` draws from the system's
+/// random generator (`RandomState`), hashed.
+pub fn random_bytes() -> std::io::Result<[u8; 32]> {
+    let mut bytes = [0u8; 32];
+    #[cfg(unix)]
+    {
+        use std::io::Read as _;
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    }
+    #[cfg(windows)]
+    {
+        use std::hash::{BuildHasher as _, Hasher as _};
+        for (i, chunk) in bytes.chunks_mut(8).enumerate() {
+            let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+            hasher.write_usize(i);
+            chunk.copy_from_slice(&hasher.finish().to_le_bytes());
+        }
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

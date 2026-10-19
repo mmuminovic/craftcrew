@@ -537,6 +537,35 @@ turns the music down under the voice.
 - Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
   `no-api`.
 
+## Platforms
+
+CraftCrew is made and tested on macOS; Linux builds and runs its tests (`.stepnotch/ci-linux.sh`,
+without `craftcrew-app`); Windows only builds (`cargo xtask check-windows`, clippy for
+`x86_64-pc-windows-gnu`, `craftcrew-app` included), nothing has run there yet. What differs:
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Local socket (`craftcrew-ipc`) | Unix socket | Unix socket | named pipe `craftcrew-<hash>` (`interprocess`) |
+| Daemon lock | `std` file lock (`flock`) | same | `std` file lock (`LockFileEx`) |
+| Private files (tokens, keys, `mcp.json`) | 0600 in 0700 folders | same | plain files under `%USERPROFILE%`, which is the user's own (no ACL) |
+| Home (`~`) | `$HOME` | `$HOME` | `%USERPROFILE%` (`std::env::home_dir`) |
+| Apps | `.app` from the DMG | portable `tar.gz` in `~/.craftcrew/apps` | portable zip in `~/.craftcrew/apps` |
+| Process group of apps and agents | `setpgid` | same | `CREATE_NEW_PROCESS_GROUP` |
+| Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T`, then `/F` |
+| Is an app running, `--force` | `ps`, `kill` | same | not yet (a running app is not seen; `--force` says so) |
+| Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | not yet |
+| Finding `claude` / `codex` | the name on `PATH` and the usual folders | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`), then the name |
+| Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
+| Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
+| Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
+
+The platform code sits behind small helpers rather than `cfg` spread through the logic:
+`craftcrew_craft::process` (`is_alive`, `terminate`, `own_process_group`, private files,
+`random_bytes`), `craftcrew_agents::spawn` (`GroupSignal`, `signal_process_group`, `group_exists`),
+`craftcrew_tts::private`, `craftcrew_ipc::transport`. `craftcrew-testkit` (fake apps and agents) is
+for the Unix tests only. A token is 32 bytes from `/dev/urandom`; on Windows from the keys `std`
+draws from the system's generator (`RandomState`).
+
 ## Repo structure and layers
 
 ```

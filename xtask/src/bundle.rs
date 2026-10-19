@@ -250,6 +250,9 @@ const APPLICATIONS_AT: (u32, u32) = (490, 180);
 /// session and Automation, and no other "CraftCrew" disk may be mounted — the copy would become
 /// "CraftCrew 1", and Finder would lay out the wrong one.
 fn disk_image(root: &Path, app: &Path, dmg: &Path) -> Result<(), String> {
+    if cfg!(not(target_os = "macos")) {
+        return Err("the DMG is made on macOS only".to_owned());
+    }
     no_craftcrew_disk_mounted()?;
     let stage = root.join("target/dmg-stage");
     if stage.exists() {
@@ -259,6 +262,7 @@ fn disk_image(root: &Path, app: &Path, dmg: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&background).map_err(|e| format!("{}: {e}", background.display()))?;
     let (app_s, staged) = (app.display().to_string(), stage.join("CraftCrew.app").display().to_string());
     tool("ditto", &[&app_s, &staged], "ditto (dmg stage)")?;
+    #[cfg(unix)]
     std::os::unix::fs::symlink("/Applications", stage.join("Applications")).map_err(|e| format!("Applications link: {e}"))?;
     let copy = |from: &str, to: &Path| std::fs::copy(root.join(from), to).map(drop).map_err(|e| format!("{from} → {}: {e}", to.display()));
     copy("assets/dmg-background.tiff", &background.join("background.tiff"))?;

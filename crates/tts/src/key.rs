@@ -3,9 +3,8 @@
 //! Only the daemon reads it, to call ElevenLabs itself; it never goes into an agent's environment,
 //! instructions or tool results, and it is never logged. People see it [`masked`].
 
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::fs;
 use std::io::{ErrorKind, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use crate::TtsError;
@@ -37,18 +36,14 @@ pub fn write_key(tokens_dir: &Path, key: &str) -> Result<(), TtsError> {
     if key.is_empty() {
         return Err(TtsError::EmptyKey);
     }
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(tokens_dir)
-        .map_err(|e| TtsError::Io(format!("cannot create {}: {e}", tokens_dir.display())))?;
+    crate::private::create_dir(tokens_dir).map_err(|e| TtsError::Io(format!("cannot create {}: {e}", tokens_dir.display())))?;
     let path = key_file(tokens_dir);
     let tmp = tokens_dir.join(format!(".{KEY_FILE}.tmp"));
     let err = |e: std::io::Error| TtsError::Io(format!("cannot write {}: {e}", path.display()));
     let written = (|| {
-        let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        let mut file = crate::private::open_for_writing(&tmp)?;
         // `mode` applies only to a new file; one left over from an earlier attempt is reset too.
-        file.set_permissions(Permissions::from_mode(0o600))?;
+        crate::private::restrict(&file)?;
         file.write_all(key.as_bytes())?;
         file.write_all(b"\n")?;
         file.sync_all()?;
@@ -84,8 +79,13 @@ pub fn masked(key: &str) -> String {
     }
 }
 
+// File modes are a Unix thing.
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
 
     fn mode(path: &Path) -> u32 {

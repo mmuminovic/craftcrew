@@ -7,9 +7,8 @@
 //! so the body of an error stays readable.
 
 use std::fmt;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs;
 use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -407,12 +406,12 @@ struct BodyFile(PathBuf);
 impl BodyFile {
     fn write(dir: &Path, body: &Value) -> Result<Self, TtsError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
-        DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| TtsError::Io(format!("cannot create {}: {e}", dir.display())))?;
+        crate::private::create_dir(dir).map_err(|e| TtsError::Io(format!("cannot create {}: {e}", dir.display())))?;
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!("elevenlabs-{}-{n}.json", std::process::id()));
         let file = BodyFile(path);
         let err = |e: std::io::Error| TtsError::Io(format!("cannot write {}: {e}", file.0.display()));
-        let mut handle = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file.0).map_err(err)?;
+        let mut handle = crate::private::open_for_writing(&file.0).map_err(err)?;
         handle.write_all(body.to_string().as_bytes()).map_err(err)?;
         Ok(file)
     }

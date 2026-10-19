@@ -187,6 +187,9 @@ fn progress(d: &Daemon, text: &str) {
 /// user asked, with the Update button). Answers when it is in place (`Ready`, `app`) or failed
 /// (`Failed`, `error`); `updates.self` tells how far it is meanwhile.
 pub fn apply(d: &Daemon) -> Result<SelfUpdate, String> {
+    if cfg!(windows) {
+        return Err("updating CraftCrew itself replaces CraftCrew.app, which is for macOS: not supported on Windows".into());
+    }
     {
         let mut state = d.self_update.lock().unwrap_or_else(PoisonError::into_inner);
         if state.job.state == SelfUpdateState::Updating {
