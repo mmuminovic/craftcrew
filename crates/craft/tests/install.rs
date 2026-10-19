@@ -48,6 +48,7 @@ impl Lab {
             default_write_root: tmp.path().join("CraftCrew"),
             osascript: fake_osascript(tmp.path()).unwrap(),
             launchctl: fake_launchctl(tmp.path()).unwrap(),
+            wmctrl: "wmctrl".into(),
             channel_timeout: Duration::from_secs(10),
             stop_timeout: Duration::from_secs(2),
         };

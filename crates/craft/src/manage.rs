@@ -12,7 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use craftcrew_proto::CraftApp;
-use craftcrew_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, QuitHow};
+use craftcrew_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, Os, QuitHow};
 use serde_json::{Value, json};
 
 use crate::catalog::{Quit, entry};
@@ -37,10 +37,12 @@ pub struct ManageConfig {
     pub default_read_root: PathBuf,
     /// Write root when none is configured (`~/CraftCrew`).
     pub default_write_root: PathBuf,
-    /// `/usr/bin/osascript`.
+    /// `/usr/bin/osascript` (macOS only).
     pub osascript: PathBuf,
-    /// `/bin/launchctl`.
+    /// `/bin/launchctl` (macOS only).
     pub launchctl: PathBuf,
+    /// `wmctrl` (Linux with X11 or XWayland): closes an app's windows the regular way.
+    pub wmctrl: PathBuf,
     pub channel_timeout: Duration,
     pub stop_timeout: Duration,
 }
@@ -81,6 +83,8 @@ pub enum ManageError {
     Signal { app: CraftApp, pid: u32, message: String },
     #[error("launchctl {args}: {message}")]
     Launchctl { args: String, message: String },
+    #[error("{what} is for macOS only; on this platform CraftCrew starts the apps with their channel itself (`craftcrew apps start`)")]
+    Unsupported { what: String },
 }
 
 // ---- ports ------------------------------------------------------------------------------------
@@ -304,9 +308,100 @@ fn ask_to_quit(cfg: &ManageConfig, app: CraftApp, status: &AppStatus) -> Result<
             Err(_) => {}
         }
     }
-    let bundle = status.path.as_deref().map(PathBuf::from).ok_or(ManageError::NotInstalled(app))?;
-    quit_with_osascript(cfg, app, &bundle)?;
-    Ok(QuitHow::Os)
+    let env = |key: &str| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
+    match os_quit(cfg.scan.platform().os, env("DISPLAY").as_deref(), env("XDG_SESSION_TYPE").as_deref()) {
+        OsQuit::AppleScript => {
+            let bundle = status.path.as_deref().map(PathBuf::from).ok_or(ManageError::NotInstalled(app))?;
+            quit_with_osascript(cfg, app, &bundle)?;
+            Ok(QuitHow::Os)
+        }
+        OsQuit::Wmctrl => {
+            let pid = status.pid.ok_or_else(|| ManageError::Quit { app, message: "no process to close".into() })?;
+            quit_with_window_manager(cfg, app, pid)?;
+            Ok(QuitHow::WindowManager)
+        }
+        OsQuit::Unavailable(reason) => Err(ManageError::Quit { app, message: format!("{reason}: {}", close_it_yourself(app)) }),
+    }
+}
+
+/// What the user can do when CraftCrew cannot close `app` the regular way.
+fn close_it_yourself(app: CraftApp) -> String {
+    format!("close {}'s window yourself (it asks about unsaved changes); `--force` ends it without asking", app.display_name())
+}
+
+/// How the system is asked to quit an app whose channel cannot do it (see [`Quit::Os`]), the
+/// way that closes its window as a click on its close button does, so it asks about unsaved work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OsQuit {
+    /// macOS: `osascript … quit` on the bundle.
+    AppleScript,
+    /// Linux with an X display (X11, or XWayland under Wayland): `wmctrl -i -c` on each window of
+    /// the app's process (`_NET_CLOSE_WINDOW`).
+    Wmctrl,
+    /// No regular way here: why.
+    Unavailable(String),
+}
+
+/// The way for `os`, from `DISPLAY` and `XDG_SESSION_TYPE`.
+pub fn os_quit(os: Os, display: Option<&str>, session_type: Option<&str>) -> OsQuit {
+    match os {
+        Os::MacOs => OsQuit::AppleScript,
+        Os::Linux if display.is_some() => OsQuit::Wmctrl,
+        Os::Linux if session_type == Some("wayland") => {
+            OsQuit::Unavailable("on Wayland without an X display there is no common way for CraftCrew to close an app's window".into())
+        }
+        Os::Linux => OsQuit::Unavailable("there is no X display (DISPLAY is not set), so CraftCrew cannot close the app's window".into()),
+        Os::Windows => OsQuit::Unavailable("on Windows CraftCrew cannot close an app's window yet".into()),
+    }
+}
+
+/// The windows in `wmctrl -lp` output, as `(window id, pid)`: the columns are the id (`0x…`), the
+/// desktop (`-1` when sticky), the pid (`0` when unknown), the host and the title.
+pub fn parse_wmctrl(output: &str) -> Vec<(String, u32)> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut columns = line.split_whitespace();
+            let id = columns.next()?.to_owned();
+            let _desktop = columns.next()?;
+            let pid = columns.next()?.parse().ok()?;
+            id.starts_with("0x").then_some((id, pid))
+        })
+        .collect()
+}
+
+/// The `wmctrl` calls that close each window of `pid` in `windows` (`wmctrl -i -c <id>`).
+pub fn close_commands(wmctrl: &Path, windows: &[(String, u32)], pid: u32) -> Vec<Vec<String>> {
+    windows.iter().filter(|(_, p)| *p == pid).map(|(id, _)| vec![wmctrl.display().to_string(), "-i".into(), "-c".into(), id.clone()]).collect()
+}
+
+/// Ask the window manager to close every window of `pid`, without waiting for the app's answer.
+fn quit_with_window_manager(cfg: &ManageConfig, app: CraftApp, pid: u32) -> Result<(), ManageError> {
+    let failed = |message: String| ManageError::Quit { app, message };
+    let listed = match Command::new(&cfg.wmctrl).arg("-lp").stdin(Stdio::null()).output() {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
+        Ok(out) => return Err(failed(format!("wmctrl -lp: {}; {}", String::from_utf8_lossy(&out.stderr).trim(), close_it_yourself(app)))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(failed(format!(
+                "install wmctrl (`sudo apt install wmctrl`) so CraftCrew can close {} the regular way, or {}",
+                app.display_name(),
+                close_it_yourself(app)
+            )));
+        }
+        Err(e) => return Err(failed(format!("{}: {e}", cfg.wmctrl.display()))),
+    };
+    let commands = close_commands(&cfg.wmctrl, &parse_wmctrl(&listed), pid);
+    if commands.is_empty() {
+        return Err(failed(format!("pid {pid} has no X11 window CraftCrew can reach (a native Wayland window?); {}", close_it_yourself(app))));
+    }
+    for command in commands {
+        let Some((tool, args)) = command.split_first() else { continue };
+        let out = Command::new(tool).args(args).stdin(Stdio::null()).output().map_err(|e| failed(format!("{tool}: {e}")))?;
+        if !out.status.success() {
+            return Err(failed(format!("{}: {}", command.join(" "), String::from_utf8_lossy(&out.stderr).trim())));
+        }
+    }
+    Ok(())
 }
 
 /// `ui.inspect` says every open document is saved.
@@ -367,6 +462,9 @@ pub fn restart(cfg: &ManageConfig, app: CraftApp, confirmed: bool, force: bool) 
 /// or Finder (`on`), or remove them. They last until logout, so the daemon applies them again
 /// when it starts.
 pub fn always_on(cfg: &ManageConfig, app: CraftApp, on: bool) -> Result<AlwaysOn, ManageError> {
+    if cfg.scan.platform().os != Os::MacOs {
+        return Err(ManageError::Unsupported { what: "The channel from the Dock and Finder (`launchctl setenv`)".into() });
+    }
     let catalog = entry(app);
     let mut names: Vec<&str> = vec![catalog.port_env];
     names.extend(catalog.token_file_env);
@@ -466,5 +564,97 @@ mod tests {
         assert_eq!(s[0], r#"if application "/Applications/Vector \"X\".app" is running then"#);
         assert_eq!(s[1], "ignoring application responses");
         assert_eq!(s[2], r#"tell application "/Applications/Vector \"X\".app" to quit"#);
+    }
+
+    fn config_for(tmp: &Path, os: Os, wmctrl: PathBuf) -> ManageConfig {
+        ManageConfig {
+            scan: ScanConfig {
+                platform: Some(craftcrew_proto::ipc::Platform { os, arch: craftcrew_proto::ipc::Arch::X86_64 }),
+                ..ScanConfig::default()
+            },
+            logs_dir: tmp.join("logs"),
+            default_read_root: tmp.to_owned(),
+            default_write_root: tmp.to_owned(),
+            osascript: tmp.join("no-osascript"),
+            launchctl: tmp.join("no-launchctl"),
+            wmctrl,
+            channel_timeout: Duration::from_secs(1),
+            stop_timeout: Duration::from_secs(1),
+        }
+    }
+
+    #[test]
+    fn the_way_to_close_a_window_on_each_platform() {
+        assert_eq!(os_quit(Os::MacOs, None, None), OsQuit::AppleScript);
+        assert_eq!(os_quit(Os::Linux, Some(":0"), Some("x11")), OsQuit::Wmctrl);
+        assert_eq!(os_quit(Os::Linux, Some(":0"), Some("wayland")), OsQuit::Wmctrl, "XWayland");
+        assert!(matches!(os_quit(Os::Linux, None, Some("wayland")), OsQuit::Unavailable(r) if r.contains("Wayland")));
+        assert!(matches!(os_quit(Os::Linux, None, None), OsQuit::Unavailable(r) if r.contains("DISPLAY")));
+        assert!(matches!(os_quit(Os::Windows, None, None), OsQuit::Unavailable(_)));
+    }
+
+    #[test]
+    fn wmctrl_windows_and_close_commands() {
+        let out = "0x03a00003  0 4242   host VectorCraft — logo.vcraft\n\
+                   0x03a0000a -1 4242   host Save changes?\n\
+                   0x01200007  0 77     host Terminal\n\
+                   0x01400001  0 0      host  \n\
+                   garbage\n";
+        let windows = parse_wmctrl(out);
+        assert_eq!(
+            windows,
+            [("0x03a00003".to_owned(), 4242), ("0x03a0000a".to_owned(), 4242), ("0x01200007".to_owned(), 77), ("0x01400001".to_owned(), 0)]
+        );
+        let wmctrl = Path::new("/usr/bin/wmctrl");
+        assert_eq!(
+            close_commands(wmctrl, &windows, 4242),
+            [
+                ["/usr/bin/wmctrl", "-i", "-c", "0x03a00003"].map(str::to_owned).to_vec(),
+                ["/usr/bin/wmctrl", "-i", "-c", "0x03a0000a"].map(str::to_owned).to_vec()
+            ]
+        );
+        assert!(close_commands(wmctrl, &windows, 999).is_empty(), "another pid's windows are not touched");
+        assert!(parse_wmctrl("").is_empty());
+    }
+
+    #[test]
+    fn closing_through_wmctrl() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("wmctrl.log");
+        let script = tmp.path().join("wmctrl");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {log}\nif [ \"$1\" = -lp ]; then printf '0x03a00003  0 4242 host VectorCraft\\n0x01200007  0 77 host Terminal\\n'; fi\n",
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = config_for(tmp.path(), Os::Linux, script);
+        quit_with_window_manager(&cfg, CraftApp::PhotoCraft, 4242).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "-lp\n-i -c 0x03a00003\n", "only the app's window");
+
+        // A process without an X window (Wayland), and no wmctrl at all: the user is told what to do.
+        let e = quit_with_window_manager(&cfg, CraftApp::PhotoCraft, 999).unwrap_err().to_string();
+        assert!(e.contains("pid 999 has no X11 window") && e.contains("close PhotoCraft's window yourself") && e.contains("`--force`"), "{e}");
+        let missing = config_for(tmp.path(), Os::Linux, tmp.path().join("no-wmctrl"));
+        let e = quit_with_window_manager(&missing, CraftApp::FigCraft, 4242).unwrap_err().to_string();
+        assert_eq!(
+            e,
+            "FigCraft did not accept the request to quit: install wmctrl (`sudo apt install wmctrl`) so CraftCrew can close FigCraft the regular way, \
+             or close FigCraft's window yourself (it asks about unsaved changes); `--force` ends it without asking"
+        );
+    }
+
+    #[test]
+    fn always_on_is_for_macos_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = config_for(tmp.path(), Os::Linux, "wmctrl".into());
+        let e = always_on(&cfg, CraftApp::VectorCraft, true).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "The channel from the Dock and Finder (`launchctl setenv`) is for macOS only; on this platform CraftCrew starts the apps with their channel itself (`craftcrew apps start`)"
+        );
     }
 }

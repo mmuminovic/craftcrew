@@ -441,6 +441,8 @@ pub enum QuitHow {
     Channel,
     /// macOS (`osascript … quit`).
     Os,
+    /// Linux: the window manager closed its windows (`wmctrl -i -c`).
+    WindowManager,
     /// SIGTERM (`--force`).
     Signal,
 }

@@ -44,6 +44,7 @@ impl Lab {
             default_write_root: tmp.path().join("CraftCrew"),
             osascript: fake_osascript(tmp.path()).unwrap(),
             launchctl: fake_launchctl(tmp.path()).unwrap(),
+            wmctrl: "wmctrl".into(),
             channel_timeout: Duration::from_secs(10),
             stop_timeout: Duration::from_secs(5),
         };
@@ -277,4 +278,25 @@ fn a_release_without_this_platforms_package() {
     let e = prepare(&lab.setup, app, InstallAction::Install, Some(&release)).unwrap_err();
     assert_eq!(e.to_string(), "release FilmCraft 0.6.0 has no package for linux-x86_64");
     assert!(lab.folders(app).is_empty());
+}
+
+#[test]
+fn without_a_way_to_close_its_window_nothing_is_killed() {
+    // PhotoCraft quits through the system (its channel's `app.quit` would not ask). On Linux without
+    // an X display there is no regular way: CraftCrew says what to do and leaves it running.
+    if std::env::var_os("DISPLAY").is_some() {
+        return; // an X display: `wmctrl` would be used (unit tests in `manage.rs`)
+    }
+    let lab = Lab::new();
+    let app = CraftApp::PhotoCraft;
+    lab.run(app, InstallAction::Install, Some(&lab.release(app, "0.7.0"))).unwrap();
+    let started = start(&lab.setup.manage, app).unwrap();
+    let pid = started.status.pid.unwrap();
+    let e = craftcrew_craft::manage::stop(&lab.setup.manage, app, false).unwrap_err().to_string();
+    assert!(e.contains("close PhotoCraft's window yourself") && e.contains("`--force` ends it without asking"), "{e}");
+    assert!(process::is_alive(pid), "never killed without --force");
+    assert_eq!(status_of(&lab.setup.manage.scan, app).state, AppState::RunningWithChannel);
+    // `--force` does end it.
+    craftcrew_craft::manage::stop(&lab.setup.manage, app, true).unwrap();
+    assert!(!process::is_alive(pid));
 }

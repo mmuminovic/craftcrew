@@ -259,6 +259,13 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
   - `is running` keeps a quit app from being launched.
   - Verified with VectorCraft 0.9.0 (`docs/SMOKE.md` § 2026-10-12, step 2).
 - **Not verified:** PhotoCraft's behavior when quit through macOS is derived from the code, not from a check.
+- **Linux** (where the table says "macOS", and for an app without a channel; `manage::os_quit`):
+  - with an X display (`DISPLAY` set: X11, or an app under XWayland): `wmctrl -lp` lists the windows with their pid, and `wmctrl -i -c <id>` closes each window of the app's process. That is `_NET_CLOSE_WINDOW`, like a click on the window's close button, so the app asks about unsaved changes; CraftCrew does not wait for the answer (then the usual 30 s, § above). Other processes' windows are never touched. `wmctrl` comes from `PATH` (`CRAFTCREW_WMCTRL` in tests).
+  - without `wmctrl`: "install wmctrl (`sudo apt install wmctrl`) so CraftCrew can close <App> the regular way, or close <App>'s window yourself (it asks about unsaved changes); `--force` ends it without asking".
+  - Wayland without an X display, or a process with no X window: there is no common way to close another program's window, so CraftCrew says so and asks the user to close it, or to use `--force`.
+  - Nothing is ever ended with a signal without `--force` (SIGTERM would end a winit/egui app without asking).
+  - `craftcrew apps always-on` (`launchctl setenv`) is for macOS only and says so; on Linux CraftCrew starts the apps with the channel itself.
+  - `craftcrew apps stop` then reports "<App> quit (its windows closed through the window manager)" (`QuitHow::WindowManager`).
 
 ### Apps CraftCrew started (`apps.stop_started`)
 

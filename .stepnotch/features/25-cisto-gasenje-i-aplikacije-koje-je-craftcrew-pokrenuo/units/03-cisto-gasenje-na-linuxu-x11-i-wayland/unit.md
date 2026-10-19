@@ -4,10 +4,10 @@ id: f083b5a4-0ad5-46c2-b032-25f450260a03
 slug: cisto-gasenje-na-linuxu-x11-i-wayland
 title: Čisto gašenje na Linuxu (X11 i Wayland)
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 8829ff5e38e37eff53a4c215529f071db81b38cc
+git_base: 8829ff5e38e37eff53a4c215529f071db81b38cc
 acceptance:
   - >-
     Na Linuxu sa X11 `Quit::Os` i aplikacija bez kanala se gase preko `wmctrl -i

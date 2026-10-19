@@ -1670,6 +1670,7 @@ fn describe_stopped(s: &AppStopped) -> String {
         None => format!("{name} is not running"),
         Some(QuitHow::Channel) => format!("{name} quit (through the control channel)"),
         Some(QuitHow::Os) => format!("{name} quit (through macOS)"),
+        Some(QuitHow::WindowManager) => format!("{name} quit (its windows closed through the window manager)"),
         Some(QuitHow::Signal) => format!("{name} stopped (SIGTERM)"),
     }
 }
