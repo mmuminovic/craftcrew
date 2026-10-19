@@ -33,5 +33,9 @@ log = { workspace = true }
 env_logger = { workspace = true }
 notify-rust = { workspace = true }
 
+[build-dependencies]
+# The icon and version in craftcrew-app.exe (Windows only; nothing on other systems).
+winresource = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 tempfile = { workspace = true }

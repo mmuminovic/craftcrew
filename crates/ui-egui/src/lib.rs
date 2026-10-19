@@ -93,7 +93,7 @@ pub struct CraftCrewApp {
     relaunched: bool,
     /// The screen shown last frame: the Audit screen loads anew each time it is opened.
     last_screen: state::Screen,
-    /// What shows files in Finder: `open`, or `CRAFTCREW_OPEN` / [`Self::with_opener`].
+    /// What shows files and links: [`OPENER`], or `CRAFTCREW_OPEN` / [`Self::with_opener`].
     opener: std::path::PathBuf,
     /// What asks for folders: `osascript` (Finder's chooser), or `CRAFTCREW_PICK` /
     /// [`Self::with_folder_picker`].
@@ -134,7 +134,7 @@ impl CraftCrewApp {
             notifier: None,
             told: notify::Told::default(),
             releases_checked: None,
-            opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into()).into(),
+            opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| OPENER.into()).into(),
             picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/osascript".into()).into(),
             picking: None,
         }
@@ -485,7 +485,7 @@ impl CraftCrewApp {
                     }
                     None => self.state.apply(LinkEvent::TaskError { task_id: id, error: self.offline() }),
                 },
-                Action::Reveal(path) => open_in_finder(&self.opener, &["-R", &path], &mut self.state),
+                Action::Reveal(path) => reveal(&self.opener, &path, &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::OpenLink(url) => open_in_finder(&self.opener, &[&url], &mut self.state),
                 Action::SelfUpdate => match &self.link {
@@ -884,9 +884,38 @@ impl CraftCrewApp {
     }
 }
 
+/// What opens files, folders and links: `open` on macOS, Explorer on Windows, `xdg-open` elsewhere.
+const OPENER: &str = if cfg!(target_os = "macos") {
+    "/usr/bin/open"
+} else if cfg!(windows) {
+    "explorer"
+} else {
+    "xdg-open"
+};
+
 fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
     if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
         state.notice = Some(format!("{}: {e}", tool.display()));
+    }
+}
+
+/// `path` selected in its folder: `open -R` on macOS, `explorer /select,` on Windows; elsewhere the
+/// folder it is in opens.
+fn reveal(tool: &std::path::Path, path: &str, state: &mut UiState) {
+    #[cfg(target_os = "macos")]
+    open_in_finder(tool, &["-R", path], state);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // Explorer reads `/select,"<path>"` itself; quoting the whole argument, as `arg` does, breaks it.
+        if let Err(e) = std::process::Command::new(tool).raw_arg(format!("/select,\"{path}\"")).spawn() {
+            state.notice = Some(format!("{}: {e}", tool.display()));
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let folder = std::path::Path::new(path).parent().map_or_else(|| path.to_owned(), |p| p.display().to_string());
+        open_in_finder(tool, &[&folder], state);
     }
 }
 

@@ -6,6 +6,12 @@
 //! `assets/CraftCrew.entitlements`); `--notarize <keychain profile>` (with `--dist`) sends the app
 //! and the disk image to Apple's notary service and staples the tickets, so Gatekeeper opens them
 //! without a warning. The profile comes from `xcrun notarytool store-credentials`.
+//!
+//! `--windows`: `target/windows/CraftCrew/` instead — `craftcrew-app.exe` (with its icon, see
+//! `apps/craftcrew-app/build.rs`), `craftcrew.exe` and a README — built for 64-bit Windows; with
+//! `--dist` also `dist/CraftCrew-windows-x64.zip`. From a Mac or Linux machine it is cross-built
+//! with MinGW-w64 (`brew install mingw-w64`, `apt install mingw-w64`; `rustup target add
+//! x86_64-pc-windows-gnu`); on Windows with the usual toolchain.
 
 use std::path::Path;
 
@@ -55,6 +61,8 @@ pub struct Options {
     pub sign: Option<String>,
     /// A `notarytool` keychain profile: notarize and staple (needs `sign` and `dist`).
     pub notarize: Option<String>,
+    /// The Windows folder (and zip) instead of the Mac app.
+    pub windows: bool,
 }
 
 pub fn parse(args: &[String]) -> Result<Options, String> {
@@ -67,8 +75,14 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--dist" => o.dist = true,
             "--sign" => o.sign = Some(value("--sign")?),
             "--notarize" => o.notarize = Some(value("--notarize")?),
-            other => return Err(format!("bundle: unknown option `{other}` (--universal, --dist, --sign <identity>, --notarize <profile>)")),
+            "--windows" => o.windows = true,
+            other => {
+                return Err(format!("bundle: unknown option `{other}` (--universal, --dist, --sign <identity>, --notarize <profile>, --windows)"));
+            }
         }
+    }
+    if o.windows && (o.universal || o.sign.is_some() || o.notarize.is_some()) {
+        return Err("bundle: --windows goes only with --dist (--universal, --sign and --notarize are for the Mac app)".into());
     }
     if o.notarize.is_some() && (o.sign.as_deref().is_none_or(|s| s == "-") || !o.dist) {
         return Err("bundle: --notarize needs --sign with a Developer ID and --dist".into());
@@ -120,6 +134,9 @@ fn build(root: &Path, universal: bool) -> Result<std::path::PathBuf, String> {
 }
 
 pub fn cmd(root: &Path, options: &Options) -> Result<(), String> {
+    if options.windows {
+        return windows(root, options.dist);
+    }
     let bins = build(root, options.universal)?;
     let app = bins.join("CraftCrew.app");
     if app.exists() {
@@ -219,21 +236,114 @@ fn dist(root: &Path, app: &Path, arch: &str, options: &Options) -> Result<(), St
     if let Some(profile) = &options.notarize {
         notarize(&dmg, &dmg, profile)?;
     }
-    // SHA256SUMS.txt for every file in dist/.
-    let mut names: Vec<String> = std::fs::read_dir(&dist)
+    sums(&dist)?;
+    println!("{}\n{}\n{}", zip.display(), dmg.display(), dist.join("SHA256SUMS.txt").display());
+    Ok(())
+}
+
+/// `SHA256SUMS.txt` for every `.zip` and `.dmg` in `dist` (the Mac and Windows ones alike).
+fn sums(dist: &Path) -> Result<(), String> {
+    let mut names: Vec<String> = std::fs::read_dir(dist)
         .map_err(|e| format!("{}: {e}", dist.display()))?
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.ends_with(".zip") || n.ends_with(".dmg"))
         .collect();
     names.sort();
-    let out =
-        std::process::Command::new("shasum").args(["-a", "256"]).args(&names).current_dir(&dist).output().map_err(|e| format!("shasum: {e}"))?;
+    let out = std::process::Command::new("shasum").args(["-a", "256"]).args(&names).current_dir(dist).output().map_err(|e| format!("shasum: {e}"))?;
     if !out.status.success() {
         return Err(format!("shasum: {}", String::from_utf8_lossy(&out.stderr)));
     }
-    std::fs::write(dist.join("SHA256SUMS.txt"), &out.stdout).map_err(|e| format!("SHA256SUMS.txt: {e}"))?;
-    println!("{}\n{}\n{}", zip.display(), dmg.display(), dist.join("SHA256SUMS.txt").display());
+    std::fs::write(dist.join("SHA256SUMS.txt"), &out.stdout).map_err(|e| format!("SHA256SUMS.txt: {e}"))
+}
+
+/// The Windows target a Mac or Linux machine cross-builds for.
+const WINDOWS_TARGET: &str = "x86_64-pc-windows-gnu";
+
+/// The MinGW-w64 C compiler and linker for [`WINDOWS_TARGET`].
+const MINGW_GCC: &str = "x86_64-w64-mingw32-gcc";
+
+/// What the zip holds next to the programs.
+const WINDOWS_README: &str = "CraftCrew for Windows (64-bit)
+
+1. Unzip this folder wherever you like, for example C:\\Users\\<you>\\CraftCrew. Keep
+   craftcrew-app.exe and craftcrew.exe side by side: the window starts the daemon through
+   craftcrew.exe.
+2. Open craftcrew-app.exe. The app is not signed, so Windows SmartScreen may say it protected
+   your PC: More info > Run anyway.
+3. craftcrew.exe is the command line (craftcrew --help). Add this folder to PATH to type
+   `craftcrew` anywhere.
+
+The ArtCraft apps are installed from the Apps screen or with `craftcrew install <app>` (into
+%USERPROFILE%\\.craftcrew\\apps). Claude Code and Codex are installed and signed in to on their own.
+";
+
+/// `target/windows/CraftCrew/` (and with `dist`, `dist/CraftCrew-windows-x64.zip`).
+fn windows(root: &Path, dist: bool) -> Result<(), String> {
+    let bins = if cfg!(windows) {
+        let mut build = super::cargo()?;
+        build.args(["build", "--release", "-p", "craftcrew", "-p", "craftcrew-app"]);
+        super::run(build, "cargo build --release")?;
+        root.join("target/release")
+    } else {
+        cross_ready()?;
+        let mut build = super::cargo()?;
+        build.args(["build", "--release", "-p", "craftcrew", "-p", "craftcrew-app", "--target", WINDOWS_TARGET]);
+        super::run(build, &format!("cargo build --release --target {WINDOWS_TARGET}"))?;
+        root.join("target").join(WINDOWS_TARGET).join("release")
+    };
+    let folder = root.join("target/windows/CraftCrew");
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    for bin in BINARIES {
+        let (from, to) = (bins.join(format!("{bin}.exe")), folder.join(format!("{bin}.exe")));
+        std::fs::copy(&from, &to).map_err(|e| format!("{} → {}: {e}", from.display(), to.display()))?;
+    }
+    // Windows line ends, for Notepad.
+    let readme = folder.join("README.txt");
+    std::fs::write(&readme, WINDOWS_README.replace('\n', "\r\n")).map_err(|e| format!("{}: {e}", readme.display()))?;
+    println!("{}", folder.display());
+    if !dist {
+        println!("Copy the folder to a Windows machine and open craftcrew-app.exe.");
+        return Ok(());
+    }
+    let dist = root.join("dist");
+    std::fs::create_dir_all(&dist).map_err(|e| format!("{}: {e}", dist.display()))?;
+    let zip = dist.join("CraftCrew-windows-x64.zip");
+    if zip.exists() {
+        std::fs::remove_file(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
+    }
+    let (parent, zip_s) = (root.join("target/windows"), zip.display().to_string());
+    let mut cmd = if cfg!(windows) {
+        // Windows 10 and 11 come with bsdtar, which writes zips.
+        let mut c = std::process::Command::new("tar");
+        c.args(["-a", "-c", "-f", &zip_s, "CraftCrew"]);
+        c
+    } else {
+        let mut c = std::process::Command::new("zip");
+        c.args(["-q", "-r", "-X", &zip_s, "CraftCrew"]);
+        c
+    };
+    cmd.current_dir(&parent);
+    super::run(cmd, &format!("zip {zip_s}"))?;
+    sums(&dist)?;
+    println!("{}\n{}", zip.display(), dist.join("SHA256SUMS.txt").display());
+    Ok(())
+}
+
+/// The Rust target and MinGW-w64 are there for a cross-build.
+fn cross_ready() -> Result<(), String> {
+    let installed = std::process::Command::new("rustup").args(["target", "list", "--installed"]).output().map_err(|e| format!("rustup: {e}"))?;
+    if !String::from_utf8_lossy(&installed.stdout).lines().any(|l| l.trim() == WINDOWS_TARGET) {
+        return Err(format!("the Rust target {WINDOWS_TARGET} is missing: `rustup target add {WINDOWS_TARGET}`"));
+    }
+    if std::process::Command::new(MINGW_GCC).arg("--version").output().is_err() {
+        return Err(format!(
+            "{MINGW_GCC} was not found: install MinGW-w64 (`brew install mingw-w64` on a Mac, `sudo apt install mingw-w64` on Ubuntu)"
+        ));
+    }
     Ok(())
 }
 
@@ -452,7 +562,10 @@ mod tests {
         assert_eq!(all(&["--universal", "--dist"]).unwrap(), Options { universal: true, dist: true, ..Options::default() });
         let signed = all(&["--dist", "--sign", "Developer ID Application: Ana (TEAM123)", "--notarize", "craftcrew"]).unwrap();
         assert_eq!((signed.sign.as_deref(), signed.notarize.as_deref()), (Some("Developer ID Application: Ana (TEAM123)"), Some("craftcrew")));
-        assert!(all(&["--windows"]).unwrap_err().contains("--universal, --dist"));
+        assert!(all(&["--linux"]).unwrap_err().contains("--universal, --dist"));
+        assert_eq!(all(&["--windows", "--dist"]).unwrap(), Options { windows: true, dist: true, ..Options::default() });
+        assert!(all(&["--windows", "--universal"]).unwrap_err().contains("--windows goes only with --dist"));
+        assert!(all(&["--windows", "--sign", "-"]).is_err());
         assert!(all(&["--sign"]).unwrap_err().contains("--sign needs a value"));
         // Notarizing needs a real identity and the dist files.
         assert!(all(&["--dist", "--notarize", "p"]).unwrap_err().contains("--notarize needs --sign"));

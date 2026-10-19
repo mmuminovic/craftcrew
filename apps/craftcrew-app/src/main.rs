@@ -12,6 +12,10 @@
 //!   only: JSON lines, `ui.state`, `ui.screenshot`, … (see `craftcrew_ui_egui::control`).
 //! - `--demo` shows a made-up state (the sketch's example) without a daemon, to look at the
 //!   screens; nothing is started or changed.
+//!
+//! On Windows it is a window program (no console opens with it), so `--help` and the log print
+//! nowhere there.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod control_server;
 mod daemon_start;

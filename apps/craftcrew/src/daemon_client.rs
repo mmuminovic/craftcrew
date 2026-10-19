@@ -68,12 +68,15 @@ fn start(paths: &Paths) -> Result<std::process::Child, String> {
         use std::os::unix::process::CommandExt as _;
         command.process_group(0);
     }
+    // On Windows a console of its own that is never shown, not none (`DETACHED_PROCESS`): the
+    // console programs it runs (git, cargo, taskkill, PowerShell, claude, codex) share it instead of
+    // each opening a window.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr).spawn().map_err(|e| format!("cannot start the daemon: {e}"))
 }

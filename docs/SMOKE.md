@@ -576,9 +576,16 @@ Tasks: `274x6n`, `gmjau4`, `w418vt`, `7zjfof`, `vcqp5k`, `lglbfd`.
 
 ## Windows: processes and the clean quit (by hand, not run yet)
 
-Everything below was only built (`cargo xtask check-windows`); this is how to check it on a
-Windows 10/11 machine with CraftCrew built there (`cargo build -p craftcrew`) and one ArtCraft app
-installed through CraftCrew (`craftcrew install vectorcraft --yes`, the portable zip).
+Everything below was only built (`cargo xtask check-windows`, `cargo xtask bundle --windows`);
+this is how to check it on a Windows 10/11 machine with CraftCrew unzipped there
+(`dist/CraftCrew-windows-x64.zip`, or `cargo build --release -p craftcrew -p craftcrew-app` there)
+and one ArtCraft app installed through CraftCrew (`craftcrew install vectorcraft --yes`, the
+portable zip).
+
+0. Open `craftcrew-app.exe`: the window has the CraftCrew icon (also in Explorer and the
+   taskbar), no console window opens with it or later (the daemon, git, PowerShell and taskkill
+   run in a hidden console), and the Apps screen fills in (the window found `craftcrew.exe` next
+   to it and started the daemon). "Open folder" on a task opens Explorer.
 
 1. `craftcrew apps start vectorcraft`: VectorCraft opens; `craftcrew apps` shows it running, with
    its pid (PowerShell's process list found `…\.craftcrew\apps\vectorcraft\<v>\vectorcraft.exe`).

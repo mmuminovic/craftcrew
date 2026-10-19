@@ -213,7 +213,9 @@ fn the_task_screen_end_to_end() {
     // Each runs on its own: in any order.
     let mut opened: Vec<&str> = opened.lines().collect();
     opened.sort_unstable();
-    let (file, folder) = (format!("-R {}", workdir.join("logo.svg").display()), workdir.display().to_string());
+    // Selected in its folder on macOS (`open -R`); elsewhere the folder opens.
+    let file = if cfg!(target_os = "macos") { format!("-R {}", workdir.join("logo.svg").display()) } else { workdir.display().to_string() };
+    let folder = workdir.display().to_string();
     let mut expected = vec![file.as_str(), folder.as_str()];
     expected.sort_unstable();
     assert_eq!(opened, expected);

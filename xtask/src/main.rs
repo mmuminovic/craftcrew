@@ -22,6 +22,9 @@ commands:
   bundle [--universal] [--dist]
            CraftCrew.app (the desktop app with its icon and the craftcrew CLI) for this Mac, or for
            Apple silicon and Intel; --dist also makes dist/ (.zip, .dmg, SHA256SUMS.txt)
+  bundle --windows [--dist]
+           target/windows/CraftCrew/ (craftcrew-app.exe, craftcrew.exe, README.txt) for 64-bit
+           Windows, cross-built with MinGW-w64 from macOS/Linux; --dist also dist/CraftCrew-windows-x64.zip
   check-windows
            cargo clippy -D warnings for x86_64-pc-windows-gnu (rustup target add …): the workspace
            builds for Windows; checked from macOS/Linux, not run (not part of ci)

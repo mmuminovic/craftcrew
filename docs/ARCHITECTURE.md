@@ -544,7 +544,8 @@ turns the music down under the voice.
 
 CraftCrew is made and tested on macOS; Linux builds and runs its tests (`.stepnotch/ci-linux.sh`,
 without `craftcrew-app`); Windows only builds (`cargo xtask check-windows`, clippy for
-`x86_64-pc-windows-gnu`, `craftcrew-app` included), nothing has run there yet. What differs:
+`x86_64-pc-windows-gnu`, `craftcrew-app` included; `cargo xtask bundle --windows` links both
+programs with MinGW-w64), nothing has run there yet. What differs:
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
@@ -561,6 +562,9 @@ without `craftcrew-app`); Windows only builds (`cargo xtask check-windows`, clip
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
 | Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
 | Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
+| The desktop app | `CraftCrew.app` (`cargo xtask bundle`) | `cargo run -p craftcrew-app` | `craftcrew-app.exe` without a console (`windows_subsystem`), icon from `assets/CraftCrew.ico` |
+| The daemon's console | the terminal's, until it detaches | same | a console that is never shown (`CREATE_NO_WINDOW`), shared by what it runs |
+| Opening files, folders, links | `open` (`-R` to select) | `xdg-open` (the folder) | `explorer` (`/select,`) |
 
 The platform code sits behind small helpers rather than `cfg` spread through the logic:
 `craftcrew_craft::process` (`is_alive`, `terminate`, `own_process_group`, private files,

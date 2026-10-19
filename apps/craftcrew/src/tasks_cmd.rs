@@ -163,16 +163,27 @@ pub fn cancel(client: &Client, id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// `craftcrew open <id>`: the task folder in Finder (`open`; `CRAFTCREW_OPEN` replaces it in tests).
+/// `craftcrew open <id>`: the task folder in Finder (`open`), Explorer on Windows, `xdg-open` elsewhere
+/// (`CRAFTCREW_OPEN` replaces it in tests).
 pub fn open(client: &Client, id: &str) -> Result<(), String> {
     let info = get(client, id)?;
     let dir = Path::new(&info.workdir);
     if !dir.is_dir() {
         return Err(format!("folder {} does not exist yet: task {} has not started", dir.display(), info.summary.id));
     }
-    let tool = std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/open".into());
+    let tool = std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| {
+        if cfg!(target_os = "macos") {
+            "/usr/bin/open"
+        } else if cfg!(windows) {
+            "explorer"
+        } else {
+            "xdg-open"
+        }
+        .into()
+    });
     let status = std::process::Command::new(&tool).arg(dir).status().map_err(|e| format!("{}: {e}", Path::new(&tool).display()))?;
-    if !status.success() {
+    // Explorer answers 1 also when it opened the folder.
+    if !status.success() && !cfg!(windows) {
         return Err(format!("`open {}` failed ({status})", dir.display()));
     }
     println!("{}", dir.display());

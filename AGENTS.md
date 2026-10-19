@@ -10,6 +10,9 @@ plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
 - `cargo xtask check-windows` — clippy `-D warnings` for `x86_64-pc-windows-gnu` (needs
   `rustup target add x86_64-pc-windows-gnu`): the workspace still builds for Windows. Not part
   of `ci`; it only checks, nothing runs on Windows from here.
+- `cargo xtask bundle --windows [--dist]` — `craftcrew-app.exe` and `craftcrew.exe` for Windows,
+  cross-built with MinGW-w64 (`x86_64-w64-mingw32-gcc`) into `target/windows/CraftCrew/`
+  (`--dist`: `dist/CraftCrew-windows-x64.zip`).
 - `cargo run -p craftcrew -- <arguments>` — CLI.
 - `cargo run -p craftcrew-app -- --control 7990` — desktop app with the control channel.
 

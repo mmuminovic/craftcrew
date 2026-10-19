@@ -95,6 +95,7 @@ cargo run -p craftcrew -- --help     # CLI from the working tree
 cargo install --path apps/craftcrew  # global `craftcrew` in ~/.cargo/bin
 cargo xtask bundle                   # target/release/CraftCrew.app (with its icon and the CLI)
 scripts/build-macos.sh               # dist/: universal CraftCrew.app as .zip and .dmg, SHA256SUMS.txt
+cargo xtask bundle --windows --dist  # dist/CraftCrew-windows-x64.zip (cross-built with MinGW-w64)
 ```
 
 `cargo xtask ci` must pass before the work is done. Tests don't use the subscription and
@@ -105,7 +106,8 @@ don't touch the real apps (see `AGENTS.md`).
 The icon was drawn in VectorCraft itself, through its control channel: six dots in the colors of
 the six ArtCraft apps on an orbit around a central hub — the crew CraftCrew conducts. Source:
 [`assets/icon.svg`](assets/icon.svg); exports: `assets/icon.png` (1024 px), `assets/icon-256.png`
-(the window icon) and `assets/CraftCrew.icns` (the `.app` bundle).
+(the window icon), `assets/CraftCrew.icns` (the `.app` bundle) and `assets/CraftCrew.ico` (the
+Windows `.exe`, 16–256 px).
 
 The disk image opens as a Finder window with the app, an arrow and **Applications** over
 [`assets/dmg-background.svg`](assets/dmg-background.svg) (exported at 1x and 2x into

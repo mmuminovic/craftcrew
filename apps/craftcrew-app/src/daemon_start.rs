@@ -7,7 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const CLI_BIN: &str = "craftcrew";
+/// `craftcrew`, `craftcrew.exe` on Windows.
+const CLI_BIN: &str = if cfg!(windows) { "craftcrew.exe" } else { "craftcrew" };
 
 /// `craftcrew` beside `exe`, else the first on `path` (`PATH`'s value).
 pub fn find_craftcrew(exe: Option<&Path>, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
@@ -33,7 +34,15 @@ fn daemon(args: &[&str]) -> Result<(), String> {
     };
     let command = ["daemon"].iter().chain(args).copied().collect::<Vec<_>>().join(" ");
     log::info!("{} {command}", craftcrew.display());
-    let out = Command::new(&craftcrew)
+    let mut cmd = Command::new(&craftcrew);
+    // The window has no console on Windows: without this, `craftcrew` would open one.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd
         .arg("daemon")
         .args(args)
         .stdin(Stdio::null())

@@ -75,6 +75,19 @@ cargo run -p craftcrew-app                 # the desktop app
 cargo xtask bundle                         # or a real Mac app: target/release/CraftCrew.app
 ```
 
+   **Windows** (not run on Windows yet, see `docs/SMOKE.md` › Windows). Build the folder on a Mac
+   or Linux machine with MinGW-w64 (`brew install mingw-w64` / `sudo apt install mingw-w64`, and
+   `rustup target add x86_64-pc-windows-gnu`):
+
+```sh
+cargo xtask bundle --windows --dist        # dist/CraftCrew-windows-x64.zip
+```
+
+   Unzip it on Windows, keep `craftcrew-app.exe` and `craftcrew.exe` together and open
+   `craftcrew-app.exe` (SmartScreen: More info › Run anyway, the app is not signed). On Windows
+   itself, with Rust from https://rustup.rs: `cargo build --release -p craftcrew -p craftcrew-app`
+   puts both in `target\release`.
+
 Check everything with:
 
 ```sh
