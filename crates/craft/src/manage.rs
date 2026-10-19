@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::catalog::{Quit, entry};
 use crate::discover::Found;
 use crate::probe::{CallError, call, probe};
-use crate::process::{create_private_dir, create_private_file, is_alive, own_process_group, random_bytes, terminate};
+use crate::process::{create_private_dir, create_private_file, is_alive, own_process_group, random_bytes, run_words, taskkill_command, terminate};
 use crate::scan::{ScanConfig, status_of};
 
 /// How long `start` waits for a new app's channel.
@@ -41,6 +41,8 @@ pub struct ManageConfig {
     pub launchctl: PathBuf,
     /// `wmctrl` (Linux with X11 or XWayland): closes an app's windows the regular way.
     pub wmctrl: PathBuf,
+    /// `taskkill` (Windows): without `/F` it asks a process's windows to close (WM_CLOSE).
+    pub taskkill: PathBuf,
     pub channel_timeout: Duration,
     pub stop_timeout: Duration,
 }
@@ -265,7 +267,8 @@ pub fn stop(cfg: &ManageConfig, app: CraftApp, force: bool) -> Result<AppStopped
     }
     let pid = status.pid.unwrap_or(0);
     let (how, wait) = if force {
-        terminate(pid).map_err(|message| ManageError::Signal { app, pid, message })?;
+        let ended = if cfg!(windows) { run_words(&taskkill_command(&cfg.taskkill, pid, true)).map(drop) } else { terminate(pid) };
+        ended.map_err(|message| ManageError::Signal { app, pid, message })?;
         (QuitHow::Signal, Duration::from_secs(10))
     } else {
         (ask_to_quit(cfg, app, &status)?, cfg.stop_timeout)
@@ -313,6 +316,12 @@ fn ask_to_quit(cfg: &ManageConfig, app: CraftApp, status: &AppStatus) -> Result<
             quit_with_window_manager(cfg, app, pid)?;
             Ok(QuitHow::WindowManager)
         }
+        OsQuit::Taskkill => {
+            let pid = status.pid.ok_or_else(|| ManageError::Quit { app, message: "no process to close".into() })?;
+            run_words(&taskkill_command(&cfg.taskkill, pid, false))
+                .map_err(|message| ManageError::Quit { app, message: format!("{message}; {}", close_it_yourself(app)) })?;
+            Ok(QuitHow::WindowManager)
+        }
         OsQuit::Unavailable(reason) => Err(ManageError::Quit { app, message: format!("{reason}: {}", close_it_yourself(app)) }),
     }
 }
@@ -331,6 +340,8 @@ pub enum OsQuit {
     /// Linux with an X display (X11, or XWayland under Wayland): `wmctrl -i -c` on each window of
     /// the app's process (`_NET_CLOSE_WINDOW`).
     Wmctrl,
+    /// Windows: `taskkill /PID <pid>` without `/F`, which sends WM_CLOSE to the process's windows.
+    Taskkill,
     /// No regular way here: why.
     Unavailable(String),
 }
@@ -344,7 +355,7 @@ pub fn os_quit(os: Os, display: Option<&str>, session_type: Option<&str>) -> OsQ
             OsQuit::Unavailable("on Wayland without an X display there is no common way for CraftCrew to close an app's window".into())
         }
         Os::Linux => OsQuit::Unavailable("there is no X display (DISPLAY is not set), so CraftCrew cannot close the app's window".into()),
-        Os::Windows => OsQuit::Unavailable("on Windows CraftCrew cannot close an app's window yet".into()),
+        Os::Windows => OsQuit::Taskkill,
     }
 }
 
@@ -571,6 +582,7 @@ mod tests {
             osascript: tmp.join("no-osascript"),
             launchctl: tmp.join("no-launchctl"),
             wmctrl,
+            taskkill: tmp.join("no-taskkill"),
             channel_timeout: Duration::from_secs(1),
             stop_timeout: Duration::from_secs(1),
         }
@@ -583,7 +595,7 @@ mod tests {
         assert_eq!(os_quit(Os::Linux, Some(":0"), Some("wayland")), OsQuit::Wmctrl, "XWayland");
         assert!(matches!(os_quit(Os::Linux, None, Some("wayland")), OsQuit::Unavailable(r) if r.contains("Wayland")));
         assert!(matches!(os_quit(Os::Linux, None, None), OsQuit::Unavailable(r) if r.contains("DISPLAY")));
-        assert!(matches!(os_quit(Os::Windows, None, None), OsQuit::Unavailable(_)));
+        assert_eq!(os_quit(Os::Windows, None, None), OsQuit::Taskkill);
     }
 
     #[test]
@@ -649,5 +661,36 @@ mod tests {
             e.to_string(),
             "The channel from the Dock and Finder (`launchctl setenv`) is for macOS only; on this platform CraftCrew starts the apps with their channel itself (`craftcrew apps start`)"
         );
+    }
+
+    #[test]
+    fn closing_on_windows_through_taskkill() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("taskkill.log");
+        let script = tmp.path().join("taskkill");
+        std::fs::write(&script, format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display())).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cfg = config_for(tmp.path(), Os::Windows, "wmctrl".into());
+        cfg.taskkill = script;
+        // PhotoCraft quits through the system (its channel's `app.quit` would not ask).
+        let status = AppStatus {
+            app: CraftApp::PhotoCraft,
+            state: AppState::RunningWithChannel,
+            installed: true,
+            path: Some("C:/apps/photocraft/0.7.0".into()),
+            version: Some("0.7.0".into()),
+            running: true,
+            pid: Some(4242),
+            control_port: Some(7878),
+            channel: ChannelState::Responds,
+            cli_version: None,
+            problem: None,
+            started_by_craftcrew: false,
+        };
+        assert_eq!(ask_to_quit(&cfg, CraftApp::PhotoCraft, &status).unwrap(), QuitHow::WindowManager);
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "/PID 4242\n", "WM_CLOSE, never /F");
+        cfg.taskkill = tmp.path().join("no-taskkill");
+        let e = ask_to_quit(&cfg, CraftApp::PhotoCraft, &status).unwrap_err().to_string();
+        assert!(e.contains("close PhotoCraft's window yourself"), "{e}");
     }
 }

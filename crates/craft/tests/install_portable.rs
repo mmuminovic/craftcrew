@@ -45,6 +45,7 @@ impl Lab {
             osascript: fake_osascript(tmp.path()).unwrap(),
             launchctl: fake_launchctl(tmp.path()).unwrap(),
             wmctrl: "wmctrl".into(),
+            taskkill: "taskkill".into(),
             channel_timeout: Duration::from_secs(10),
             stop_timeout: Duration::from_secs(5),
         };

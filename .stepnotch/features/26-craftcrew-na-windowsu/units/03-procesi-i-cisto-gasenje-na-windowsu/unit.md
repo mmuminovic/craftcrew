@@ -4,10 +4,10 @@ id: 9ae7cc49-d3e6-4241-9d2b-420470cbc979
 slug: procesi-i-cisto-gasenje-na-windowsu
 title: Procesi i čisto gašenje na Windowsu
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5ee12273bb42639570ff1db61936b2c00be6dccb
+git_base: 5ee12273bb42639570ff1db61936b2c00be6dccb
 acceptance:
   - >-
     Lista procesa, `is_alive` i čisto gašenje imaju Windows implementaciju;

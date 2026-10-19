@@ -266,6 +266,13 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
   - Nothing is ever ended with a signal without `--force` (SIGTERM would end a winit/egui app without asking).
   - `craftcrew apps always-on` (`launchctl setenv`) is for macOS only and says so; on Linux CraftCrew starts the apps with the channel itself.
   - `craftcrew apps stop` then reports "<App> quit (its windows closed through the window manager)" (`QuitHow::WindowManager`).
+- **Windows** (`crates/craft/src/process.rs`, `manage::os_quit`; checked with `cargo xtask check-windows`, not yet run on Windows):
+  - the running processes: `powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"`; lines without a command line (system processes) are skipped, and the answer is reused for 0.8 s, since PowerShell is slow to start;
+  - an app's executable is found on a command line with or without quotes around it, whatever its case;
+  - is a pid alive: `tasklist /FI "PID eq <pid>" /NH /FO CSV` has a row for it;
+  - the clean quit (where the table says "macOS", and for an app without a channel): `taskkill /PID <pid>` **without** `/F`. Windows sends WM_CLOSE to the process's windows, as the close button does, so the app asks about unsaved changes; then the usual 30 s. If it fails: "close <App>'s window yourself …; `--force` ends it without asking";
+  - `--force`: `taskkill /F /PID <pid>`, and only then; `taskkill` comes from `PATH` (`CRAFTCREW_TASKKILL` in tests);
+  - an app is started from its portable install (`<app>.exe`, § Portable installs) in a process group of its own (`CREATE_NEW_PROCESS_GROUP`), its output in `~/.craftcrew/logs/apps/<app>.log`, as elsewhere.
 
 ### Apps CraftCrew started (`apps.stop_started`)
 

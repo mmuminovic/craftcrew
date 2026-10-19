@@ -573,3 +573,23 @@ Temporary folder: `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-sm
 | the user's app profiles untouched | OK | 0 s | 13 files in the profiles, none changed |
 
 Tasks: `274x6n`, `gmjau4`, `w418vt`, `7zjfof`, `vcqp5k`, `lglbfd`.
+
+## Windows: processes and the clean quit (by hand, not run yet)
+
+Everything below was only built (`cargo xtask check-windows`); this is how to check it on a
+Windows 10/11 machine with CraftCrew built there (`cargo build -p craftcrew`) and one ArtCraft app
+installed through CraftCrew (`craftcrew install vectorcraft --yes`, the portable zip).
+
+1. `craftcrew apps start vectorcraft`: VectorCraft opens; `craftcrew apps` shows it running, with
+   its pid (PowerShell's process list found `…\.craftcrew\apps\vectorcraft\<v>\vectorcraft.exe`).
+2. Draw something and do not save. `craftcrew apps stop photocraft` for an app that quits
+   through the system, or close VectorCraft's channel first (`craftcrew apps stop vectorcraft`
+   goes through the channel): the app must show its "Save changes?" question. That is
+   `taskkill /PID <pid>` without `/F` (WM_CLOSE). Answer "Cancel": after 30 s CraftCrew says the
+   app is still asking, and it stays open.
+3. `craftcrew apps stop <app> --force`: the app ends at once (`taskkill /F`), the unsaved drawing
+   is lost; `craftcrew apps` shows it not running (`tasklist` no longer has the pid).
+4. `craftcrew apps start vectorcraft`, then `craftcrew daemon --stop`: VectorCraft, started by
+   CraftCrew, is asked to quit the same way (`[apps_lifecycle] quit_on_daemon_stop`).
+5. Write down here what happened, with the Windows version and the date.
+

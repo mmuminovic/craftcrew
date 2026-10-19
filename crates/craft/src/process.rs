@@ -1,4 +1,6 @@
-//! Which apps are running: the process list (`ps`) matched against a bundle's executable.
+//! Which apps are running: the process list matched against an app's executable. Unix: `ps`;
+//! Windows: PowerShell's `Get-CimInstance Win32_Process` (with `tasklist` for one pid and
+//! `taskkill` to close or end one).
 
 use std::path::Path;
 use std::process::Command;
@@ -11,12 +13,103 @@ pub struct Process {
 }
 
 /// Every process of every user: `ps -axww -o pid=,command=` (`ww`: never cut the line).
+#[cfg(unix)]
 pub fn list() -> Result<Vec<Process>, String> {
     let out = Command::new("ps").args(["-axww", "-o", "pid=,command="]).output().map_err(|e| format!("cannot run ps: {e}"))?;
     if !out.status.success() {
         return Err(format!("ps failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(parse_ps(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Every process with a command line ([`cim_command`]). PowerShell takes a while to start, so
+/// an answer is reused for [`LIST_CACHE`]: a scan of all apps asks once.
+#[cfg(windows)]
+pub fn list() -> Result<Vec<Process>, String> {
+    use std::sync::{Mutex, OnceLock, PoisonError};
+    use std::time::Instant;
+    /// The last list and when it was read.
+    type Cached = Option<(Instant, Vec<Process>)>;
+    static CACHE: OnceLock<Mutex<Cached>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    if let Some((at, list)) = cache.lock().unwrap_or_else(PoisonError::into_inner).as_ref()
+        && at.elapsed() < LIST_CACHE
+    {
+        return Ok(list.clone());
+    }
+    let command = cim_command(Path::new("powershell"));
+    let (tool, args) = command.split_first().ok_or("no command")?;
+    let out = Command::new(tool).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("cannot run {tool}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("{tool} failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let list = parse_cim(&String::from_utf8_lossy(&out.stdout));
+    *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), list.clone()));
+    Ok(list)
+}
+
+/// How long a Windows process list is reused.
+#[cfg(windows)]
+const LIST_CACHE: std::time::Duration = std::time::Duration::from_millis(800);
+
+/// `powershell -NoProfile -NonInteractive -Command …`: one line per process, `<pid>\t<command line>`.
+pub fn cim_command(powershell: &Path) -> Vec<String> {
+    vec![
+        powershell.display().to_string(),
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }".into(),
+    ]
+}
+
+/// [`cim_command`]'s lines as processes; those without a command line (system processes, other
+/// users' when not elevated) are left out.
+pub fn parse_cim(output: &str) -> Vec<Process> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (pid, command) = line.split_once('\t')?;
+            let command = command.trim();
+            (!command.is_empty()).then(|| Some(Process { pid: pid.trim().parse().ok()?, command: command.to_owned() }))?
+        })
+        .collect()
+}
+
+/// `tasklist /FI "PID eq <pid>" /NH /FO CSV`: the process `pid`, if it runs.
+pub fn tasklist_command(tasklist: &Path, pid: u32) -> Vec<String> {
+    vec![tasklist.display().to_string(), "/FI".into(), format!("PID eq {pid}"), "/NH".into(), "/FO".into(), "CSV".into()]
+}
+
+/// Whether [`tasklist_command`]'s answer has a row for `pid` (`"name.exe","1234",…`; without
+/// one it prints `INFO: No tasks are running …`).
+pub fn tasklist_has(output: &str, pid: u32) -> bool {
+    let wanted = pid.to_string();
+    output.lines().any(|line| line.split(',').nth(1).is_some_and(|field| field.trim().trim_matches('"') == wanted))
+}
+
+/// `taskkill /PID <pid>`: Windows asks the process's windows to close (WM_CLOSE, as the close
+/// button does), so the app may ask about unsaved changes. With `force` (`--force` only):
+/// `taskkill /F /PID <pid>`, which ends it without asking.
+pub fn taskkill_command(taskkill: &Path, pid: u32, force: bool) -> Vec<String> {
+    let mut command = vec![taskkill.display().to_string()];
+    if force {
+        command.push("/F".into());
+    }
+    command.extend(["/PID".into(), pid.to_string()]);
+    command
+}
+
+/// Run a command built as words; its stdout, or why it failed.
+pub fn run_words(words: &[String]) -> Result<String, String> {
+    let (tool, args) = words.split_first().ok_or("no command")?;
+    let out = Command::new(tool).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("cannot run {tool}: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let said = [String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout)].join(" ");
+        Err(format!("{tool}: {}", said.trim()))
+    }
 }
 
 pub fn parse_ps(output: &str) -> Vec<Process> {
@@ -36,6 +129,8 @@ pub fn executable_forms(bundle: &Path, executable: &Path) -> Vec<String> {
     let mut forms = vec![executable.to_string_lossy().into_owned()];
     if let (Ok(real_bundle), Ok(inside)) = (std::fs::canonicalize(bundle), executable.strip_prefix(bundle)) {
         let real = real_bundle.join(inside).to_string_lossy().into_owned();
+        // Windows' canonical paths start with `\\?\`, which no command line has.
+        let real = real.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(real);
         if !forms.contains(&real) {
             forms.push(real);
         }
@@ -46,7 +141,20 @@ pub fn executable_forms(bundle: &Path, executable: &Path) -> Vec<String> {
 /// The first process started from one of `forms` (the command line is the executable, maybe
 /// followed by arguments).
 pub fn find_running<'a>(processes: &'a [Process], forms: &[String]) -> Option<&'a Process> {
-    processes.iter().find(|p| forms.iter().any(|f| p.command == *f || p.command.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with(' '))))
+    processes.iter().find(|p| forms.iter().any(|f| started_from(&p.command, f, cfg!(windows))))
+}
+
+/// Whether `command` runs the executable `form`. On Windows the path may be in quotes
+/// (`"C:\…\vectorcraft.exe" --control 7979`) and its case does not matter.
+pub fn started_from(command: &str, form: &str, windows: bool) -> bool {
+    let rest_ok = |rest: &str| rest.is_empty() || rest.starts_with(' ');
+    if !windows {
+        return command.strip_prefix(form).is_some_and(rest_ok);
+    }
+    if let Some(quoted) = command.strip_prefix('"') {
+        return quoted.split_once('"').is_some_and(|(exe, rest)| exe.eq_ignore_ascii_case(form) && rest_ok(rest));
+    }
+    command.get(..form.len()).is_some_and(|head| head.eq_ignore_ascii_case(form)) && command.get(form.len()..).is_some_and(rest_ok)
 }
 
 /// The port of `--control <port>` on a command line (`0`, "any free port", says nothing).
@@ -66,10 +174,10 @@ pub fn is_alive(pid: u32) -> bool {
     i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).is_some_and(|p| rustix::process::test_kill_process(p).is_ok())
 }
 
-/// Not yet on Windows (unit "Procesi i čisto gašenje na Windowsu"): no process is known to run.
+/// Whether `pid` runs (`tasklist`).
 #[cfg(windows)]
-pub fn is_alive(_pid: u32) -> bool {
-    false
+pub fn is_alive(pid: u32) -> bool {
+    run_words(&tasklist_command(Path::new("tasklist"), pid)).is_ok_and(|out| tasklist_has(&out, pid))
 }
 
 /// Send SIGTERM to `pid` (`--force`).
@@ -79,9 +187,10 @@ pub fn terminate(pid: u32) -> Result<(), String> {
     rustix::process::kill_process(target, rustix::process::Signal::TERM).map_err(|e| e.to_string())
 }
 
+/// `taskkill /F /PID <pid>` (`--force`).
 #[cfg(windows)]
-pub fn terminate(_pid: u32) -> Result<(), String> {
-    Err("ending a process is not supported on Windows yet".to_owned())
+pub fn terminate(pid: u32) -> Result<(), String> {
+    run_words(&taskkill_command(Path::new("taskkill"), pid, true)).map(drop)
 }
 
 /// Start `command` in a process group of its own, so a signal to CraftCrew's group does not reach
@@ -192,5 +301,51 @@ mod tests {
         assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A --control=7979"), None, "VectorCraft treats this as a file");
         assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A"), None);
         assert_eq!(control_port_from_command("/A.app/Contents/MacOS/A --control 0"), None);
+    }
+
+    #[test]
+    fn windows_process_list() {
+        let out = "4\t\r\n812\t\"C:\\Users\\ana\\.craftcrew\\apps\\vectorcraft\\0.9.0\\vectorcraft.exe\" --control 7979\r\n\
+                   900\tC:\\Windows\\explorer.exe\r\nnot a line\r\nx\tbroken\r\n";
+        assert_eq!(
+            parse_cim(out),
+            [
+                Process { pid: 812, command: r#""C:\Users\ana\.craftcrew\apps\vectorcraft\0.9.0\vectorcraft.exe" --control 7979"#.into() },
+                Process { pid: 900, command: r"C:\Windows\explorer.exe".into() },
+            ],
+            "no command line (system processes) is left out"
+        );
+        let words = cim_command(Path::new("powershell"));
+        assert_eq!(words[..4], ["powershell", "-NoProfile", "-NonInteractive", "-Command"]);
+        assert!(words[4].starts_with("Get-CimInstance Win32_Process") && words[4].contains("$($_.ProcessId)`t$($_.CommandLine)"), "{words:?}");
+    }
+
+    #[test]
+    fn windows_paths_in_command_lines() {
+        let form = r"C:\Users\ana\.craftcrew\apps\vectorcraft\0.9.0\vectorcraft.exe";
+        assert!(started_from(r#""C:\Users\Ana\.CraftCrew\apps\vectorcraft\0.9.0\VectorCraft.exe" --control 7979"#, form, true), "quotes, case");
+        assert!(started_from(r"c:\users\ana\.craftcrew\apps\vectorcraft\0.9.0\vectorcraft.exe", form, true));
+        assert!(started_from(&format!("{form} --control 7979"), form, true));
+        assert!(!started_from(&format!("{form}.bak --control 7979"), form, true));
+        assert!(!started_from(r#""C:\other\vectorcraft.exe" --control 7979"#, form, true));
+        assert!(!started_from(&format!("\"{form}"), form, true), "no closing quote");
+        // On Unix the case counts.
+        assert!(!started_from(
+            "/Applications/vectorcraft.app/Contents/MacOS/VectorCraft",
+            "/Applications/VectorCraft.app/Contents/MacOS/VectorCraft",
+            false
+        ));
+        assert_eq!(control_port_from_command(r#""C:\Program Files\x\vectorcraft.exe" --control 7979"#), Some(7979));
+    }
+
+    #[test]
+    fn tasklist_and_taskkill() {
+        assert_eq!(tasklist_command(Path::new("tasklist"), 812), ["tasklist", "/FI", "PID eq 812", "/NH", "/FO", "CSV"]);
+        assert!(tasklist_has("\"vectorcraft.exe\",\"812\",\"Console\",\"1\",\"25,000 K\"\r\n", 812));
+        assert!(!tasklist_has("INFO: No tasks are running which match the specified criteria.\r\n", 812));
+        assert!(!tasklist_has("\"x.exe\",\"8120\",\"Console\",\"1\",\"1 K\"\r\n", 812), "another pid");
+        // Never /F unless forced.
+        assert_eq!(taskkill_command(Path::new("taskkill"), 812, false), ["taskkill", "/PID", "812"]);
+        assert_eq!(taskkill_command(Path::new("taskkill"), 812, true), ["taskkill", "/F", "/PID", "812"]);
     }
 }

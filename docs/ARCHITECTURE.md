@@ -552,8 +552,8 @@ without `craftcrew-app`); Windows only builds (`cargo xtask check-windows`, clip
 | Apps | `.app` from the DMG | portable `tar.gz` in `~/.craftcrew/apps` | portable zip in `~/.craftcrew/apps` |
 | Process group of apps and agents | `setpgid` | same | `CREATE_NEW_PROCESS_GROUP` |
 | Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T`, then `/F` |
-| Is an app running, `--force` | `ps`, `kill` | same | not yet (a running app is not seen; `--force` says so) |
-| Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | not yet |
+| Is an app running, `--force` | `ps`, `kill` | same | PowerShell `Get-CimInstance Win32_Process` (kept 0.8 s), `tasklist`, `taskkill /F` |
+| Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
 | Finding `claude` / `codex` | the name on `PATH` and the usual folders | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`), then the name |
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
 | Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |

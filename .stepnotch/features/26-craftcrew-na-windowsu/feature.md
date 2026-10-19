@@ -4,7 +4,7 @@ id: b2fc74c8-4cfb-4d67-ad9d-e17fc9221166
 slug: craftcrew-na-windowsu
 title: CraftCrew na Windowsu
 order: 26
-status: in_progress
+status: done
 plan: 11-linux-i-windows
 ---
 

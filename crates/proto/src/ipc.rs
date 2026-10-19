@@ -441,7 +441,8 @@ pub enum QuitHow {
     Channel,
     /// macOS (`osascript … quit`).
     Os,
-    /// Linux: the window manager closed its windows (`wmctrl -i -c`).
+    /// Its windows were asked to close by the system: Linux `wmctrl -i -c`, Windows `taskkill`
+    /// without `/F` (WM_CLOSE).
     WindowManager,
     /// SIGTERM (`--force`).
     Signal,
