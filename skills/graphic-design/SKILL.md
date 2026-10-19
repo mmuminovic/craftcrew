@@ -22,6 +22,19 @@ and the spacing for each size.
    2. the support (one line, or the product);
    3. the action or the sign-off (CTA, logo).
    Everything else is cut or made quieter.
+4. **The direction**, in `design-direction.md` in the session's folder, before any frame:
+   - **from the subject:** what the product's world looks like (its materials, places, objects,
+     the words its people use); the distinctive choices come from there, not from "a modern ad";
+   - **colors:** 4–6 named HEX values with roles, from `brand.json`;
+   - **type:** the families and what each one does;
+   - **layout:** two or three different layouts sketched as quick wireframes (text boxes, gray
+     rectangles) or ASCII, and which one you chose and why;
+   - **the one bold move:** the single thing people will remember (a huge word, an unusual crop,
+     one strong color field). Everything around it stays quiet.
+   Then **review the direction against the brief:** for each choice ask "would I make this for
+   any product in this category?" If yes, it is a default, not a choice: change it and write
+   what changed. The look-generated list in [reference.md](reference.md) shows today's defaults.
+   A direction the user or the brand pinned down wins over this test.
 
 ## Rules
 
@@ -41,13 +54,19 @@ whole layout is centered and short. Bold for the headline, regular for the rest;
 glow, no more than two weights.
 
 **Color.** About 60% background, 30% secondary (panels, photo), 10% accent. The accent marks only
-the one thing to notice or press (the CTA, one word, one highlight). Text contrast at least 4.5:1
-(3:1 for headlines over 60 px); check the pair, do not guess. Never text straight on a busy
-photo: put it on the photo's empty area, a solid panel, or a scrim (reference › Photos and text).
+the one thing to notice or press (the CTA, one highlight). A strong color owns a whole region
+(a background, a panel) rather than being sprinkled in small spots. Text contrast at least 4.5:1
+(3:1 for headlines over 60 px); check the pair, do not guess. Secondary text on a colored
+background is a lighter or darker shade of that color, never gray. Light text on dark needs a
+little more line height and one step more weight. Never text straight on a busy photo: put it on
+the photo's empty area, a solid panel, or a scrim (reference › Photos and text).
 
 **Space.** At least a third of the frame is empty. Five or six elements at most: headline,
 support line, picture, logo, CTA, and one badge only if it matters. When it looks crowded, remove
-something; do not shrink everything.
+something; do not shrink everything. Rhythm comes from contrast between tight and generous
+spacing (a headline and its line close, the groups far apart), not from one gap repeated
+everywhere; more space above a group than inside it. Group by closeness before adding boxes or
+lines. Nothing overlaps unless on purpose, nothing runs off the frame.
 
 **Pictures.** One main picture, big (40% of the frame or more), cropped on purpose: faces and
 products on the thirds, people looking toward the text, nothing important cut at the edge. Real
@@ -58,7 +77,8 @@ Photos from PhotoCraft or LightCraft (skill `product-photo`), placed with `trans
 with its clear space; never the focal point of an ad. The CTA, when there is one, as a button or
 underlined line in the accent color, 40–48 px text, with padding 24 × 40 px.
 
-**What makes it look generated or amateur, and is never done:**
+**What makes it look generated or amateur, and is never done** (more in [reference.md](reference.md)
+› Looks generated):
 - everything centered and the same size; text boxes in every corner;
 - gradients, glows, drop shadows, bevels or 3D text on everything;
 - emoji as icons, mixed icon styles, clip-art;
@@ -66,7 +86,12 @@ underlined line in the accent color, 40–48 px text, with padding 24 × 40 px.
 - text touching or nearly touching an edge; elements placed by eye that almost line up;
 - a stock photo of smiling people at a laptop; a fake interface;
 - a rainbow of colors outside the brand; every line in its own colored box;
-- filling every empty area "because it was empty".
+- filling every empty area "because it was empty";
+- one word of the headline in another color or italic "for emphasis"; gradient text;
+- a small ALL-CAPS label above every headline; numbers 01 / 02 / 03 on things that are not steps;
+- system fonts (Impact, Arial Black) as the display face; a circle or blob cut around a photo
+  instead of a real cut-out;
+- identical rounded cards with the same soft shadow as the whole layout.
 
 ## Build
 
@@ -93,8 +118,13 @@ Check every command and its parameters with `app_commands` for the installed ver
 4. **Squint test:** blur your view (or look at an even smaller copy): only the focal point and the
    big shapes should remain. If everything melts into one gray, the contrast or the hierarchy is
    too weak.
-5. Fix the biggest problem, export again, look again. Write the rounds into `design-notes.md` in
+5. **Specificity test:** could a competitor put their logo on it unchanged? Then it is generic:
+   go back to the one bold move and the subject's world.
+6. Fix the biggest problem, export again, look again. Write the rounds into `design-notes.md` in
    the session's folder: what you saw, what you changed.
+7. **Last pass, remove one thing.** Before exporting the final, take away one element, effect or
+   color that does not earn its place, as you would take off one accessory before leaving the
+   house. Refine what is there; do not add new graphics in the last pass.
 
 ## Checklist
 
@@ -105,8 +135,15 @@ Check every command and its parameters with `app_commands` for the installed ver
 - [ ] A third of the frame empty; at most six elements.
 - [ ] Logo small with its clear space; one CTA in the accent color.
 - [ ] Nothing from the "never" list.
-- [ ] Two rounds of look-and-fix done, noted in `design-notes.md`.
+- [ ] `design-direction.md` written and checked against the defaults; one bold move, the rest
+      quiet.
+- [ ] Passes the specificity test: only this brand could publish it.
+- [ ] Two rounds of look-and-fix done and the last remove-one pass, noted in `design-notes.md`.
 
 ## At the end
 
-The files, and for each one the reading order you aimed for and what changed between the rounds.
+The files, and for each one the reading order you aimed for, the one bold move, and what changed
+between the rounds.
+
+Parts adapted from the `frontend-design` and `canvas-design` skills of Anthropic and from
+Impeccable by Paul Bakaus (Apache 2.0; the license is in NOTICE.md next to this file).

@@ -90,6 +90,30 @@ change the product's real colors.
 The same grid, margins, type scale, logo position and CTA position on every piece; only the
 content changes. A slide number or progress dots in the same corner on every slide.
 
+## Looks generated
+
+Generated design clusters around a few looks. Each is fine when the brief or the brand asks for
+it; reached for by default, it reads as "made by AI":
+
+1. a warm cream background (about #F4F1EA) with a high-contrast serif and a terracotta or clay
+   accent (about #D97757);
+2. near-black with one acid-green or bright vermilion accent;
+3. a newspaper look: hairline rules, square corners, dense columns;
+4. content chopped into identical rounded cards, one radius everywhere, the same gray shadow
+   under each, gradient washes as decoration;
+5. template trimmings on any subject: a tracked-out ALL-CAPS label above every heading, lines like
+   "A · B · C", "WORD — fragment" labels, tinted near-black (#0B0B0B, #111) instead of the brand's
+   dark, a monospace face for small labels, "→" after every CTA;
+6. one word of the headline in another color, weight or italic;
+7. glow, glass and blur as decoration; gradient text; thick colored bars on the left of boxes;
+   hard offset shadows; emoji or unicode symbols as icons;
+8. a big number with a small label and a row of supporting stats, when the number is not the
+   message.
+
+Too loud instead of generic: lower the saturation, use fewer colors, step the weights down
+(900 → 600, 700 → 500), keep one element bold. Quiet still needs a point of view: gray text on
+white in one weight with identical boxes is generic, not restrained.
+
 ## Fixing a weak design (what to try, in order)
 
 1. Remove an element.

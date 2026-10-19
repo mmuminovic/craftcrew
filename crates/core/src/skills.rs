@@ -75,6 +75,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[
             ("SKILL.md", include_str!("../../../skills/graphic-design/SKILL.md")),
             ("reference.md", include_str!("../../../skills/graphic-design/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
     (

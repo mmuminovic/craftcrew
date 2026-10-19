@@ -384,7 +384,9 @@ through CraftCrew's tools in the apps.
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
     from the narrator is only a muted reference there, never in the music's bounce.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
-  `social-formats` adapt material from marketingskills by Corey Haines (MIT, `skills/NOTICE.md`).
+  `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
+  and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
+  Impeccable by Paul Bakaus (Apache 2.0). The licenses are in `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

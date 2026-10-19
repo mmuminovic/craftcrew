@@ -37,5 +37,5 @@ Do not change the original while you review it.
 
 The overall score, the top three changes in one line each, and the path of the review.
 
-Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
-this file).
+Parts adapted from marketingskills by Corey Haines (MIT) and from Anthropic's `frontend-design`
+skill and Impeccable by Paul Bakaus (Apache 2.0); the licenses are in NOTICE.md next to this file.
