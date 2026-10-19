@@ -39,7 +39,6 @@ use craftcrew_core::paths::{Dir, Paths, PathsError};
 use craftcrew_craft::control::ControlClient;
 use craftcrew_ipc::{Ctx, Handler, IpcError, Server, ServerHandle};
 use craftcrew_proto::CraftApp;
-use rustix::fs::FlockOperation;
 use serde_json::Value;
 
 pub use methods::builtin;
@@ -86,8 +85,8 @@ pub fn lock_state(paths: &Paths) -> LockState {
     let path = lock_file(paths);
     let Ok(file) = File::open(&path) else { return LockState::Free };
     // A shared lock is refused while the daemon holds its exclusive one; it is released when
-    // `file` is dropped.
-    match rustix::fs::flock(&file, FlockOperation::NonBlockingLockShared) {
+    // `file` is dropped. (`std`'s file locks: `flock` on Unix, `LockFileEx` on Windows.)
+    match file.try_lock_shared() {
         Ok(()) => LockState::Free,
         Err(_) => LockState::Held { pid: read_pid(&path) },
     }
@@ -103,7 +102,7 @@ fn read_pid(path: &Path) -> Option<u32> {
 fn acquire_lock(path: &Path) -> Result<File, DaemonError> {
     let io = |source| DaemonError::Io { path: path.to_owned(), source };
     let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path).map_err(io)?;
-    if rustix::fs::flock(&file, FlockOperation::NonBlockingLockExclusive).is_err() {
+    if file.try_lock().is_err() {
         return Err(DaemonError::AlreadyRunning { pid: read_pid(path) });
     }
     file.set_len(0).map_err(io)?;

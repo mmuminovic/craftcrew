@@ -44,7 +44,7 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
 
 ```
 You → craftcrew (window) / craftcrew (terminal)
-       │ Unix socket ~/.craftcrew/craftcrew.sock (0600)
+       │ Unix socket ~/.craftcrew/craftcrew.sock (0600); Windows: named pipe \\.\pipe\craftcrew-<hash>
        ▼
    craftcrew daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
        │ runs: claude -p / codex exec (subscription), cwd = ~/CraftCrew/tasks/<id>/
@@ -529,7 +529,7 @@ turns the music down under the voice.
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
   `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
   system `afconvert` (MP3 → WAV).
-- IPC: Unix socket JSON lines. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
+- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: the named pipe `\\.\pipe\craftcrew-<FNV-1a of that socket path>` through the crate `interprocess` (no `unsafe` of ours), so every `CRAFTCREW_HOME` has its own pipe; its pipes have no timeouts and no `shutdown`, so the stream runs non-blocking and waits itself (a pause growing to 20 ms), a `shutdown` ends reads on every clone, and writes give up after the write timeout. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked on Windows only with `cargo check --target x86_64-pc-windows-msvc`. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
   `egui_kittest`; the CraftCrew app's own control channel `--control 7990` with
@@ -544,7 +544,7 @@ crates/
   proto/     craftcrew-proto    L0  types: AgentKind, PermissionMode, TaskState, AgentEvent, IPC messages
   craft/     craftcrew-craft    L1  ArtCraft: .app discovery, launching, ControlClient, capabilities, releases and install
   agents/    craftcrew-agents   L1  claude/codex adapters, env, auth, limits, permissions → flags
-  ipc/       craftcrew-ipc      L1  Unix socket framing, client, server
+  ipc/       craftcrew-ipc      L1  local socket framing, client, server (Unix socket / Windows pipe)
   mcp/       craftcrew-mcp      L1  MCP JSON-RPC: stdio server and client
   tts/       craftcrew-tts      L1  text to speech: ElevenLabs (curl) and Edge TTS (wss), WAV, SRT
   core/      craftcrew-core     L2  config, db, runner and queue, app permission policy, MCP hub, transfer, audit

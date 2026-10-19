@@ -42,6 +42,8 @@ schemars = "1.2"
 rusqlite = { version = "0.40", features = ["bundled"] }
 # Safe wrappers for process groups (killpg) and statvfs: the workspace denies `unsafe_code`.
 rustix = { version = "1.1", features = ["process", "fs"] }
+# Local sockets on Windows (named pipes) for `craftcrew-ipc`, without our own `unsafe`.
+interprocess = "2.4"
 plist = "1.10"
 # Reset times of subscription limits: "resets 3pm (Europe/Belgrade)" needs the zone database.
 jiff = "0.2"

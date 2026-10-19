@@ -1,12 +1,8 @@
-//! The daemon side: accept connections on the Unix socket and answer each request through a
+//! The daemon side: accept connections on the local socket and answer each request through a
 //! [`Handler`], one thread per connection.
 
 use std::collections::HashMap;
-use std::fs::Permissions;
 use std::io::BufReader;
-use std::net::Shutdown;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,6 +12,7 @@ use std::time::Duration;
 use craftcrew_proto::ipc::{Push, Request, Response, SUBSCRIBE, ServerMessage};
 use serde_json::{Value, json};
 
+use crate::transport::{Listener, Stream};
 use crate::{IpcError, check_socket_path, frame};
 
 /// A client that does not read for this long is dropped rather than blocking the daemon.
@@ -45,14 +42,14 @@ impl Ctx {
     }
 }
 
-type Writer = Arc<Mutex<UnixStream>>;
+type Writer = Arc<Mutex<Stream>>;
 
 #[derive(Default)]
 struct Shared {
     stopping: AtomicBool,
     next_connection: AtomicU64,
     /// Every open connection, to close them all on stop.
-    connections: Mutex<HashMap<u64, UnixStream>>,
+    connections: Mutex<HashMap<u64, Stream>>,
     subscribers: Mutex<Vec<(u64, Writer)>>,
 }
 
@@ -94,19 +91,17 @@ impl ServerHandle {
 }
 
 pub struct Server {
-    listener: UnixListener,
+    listener: Listener,
     handle: ServerHandle,
 }
 
 impl Server {
-    /// Listen on `path`, readable and writable only by the user (0600). A file already there is
-    /// an error: removing a stale socket is the caller's decision.
+    /// Listen on `path`, readable and writable only by the user (0600; on Windows the pipe named
+    /// after it). A file already there is an error: removing a stale socket is the caller's
+    /// decision.
     pub fn bind(path: &Path) -> Result<Self, IpcError> {
         check_socket_path(path)?;
-        let bind_err = |source| IpcError::Bind { path: path.to_owned(), source };
-        let listener = UnixListener::bind(path).map_err(bind_err)?;
-        std::fs::set_permissions(path, Permissions::from_mode(0o600)).map_err(bind_err)?;
-        listener.set_nonblocking(true).map_err(bind_err)?;
+        let listener = Listener::bind(path).map_err(|source| IpcError::Bind { path: path.to_owned(), source })?;
         Ok(Self { listener, handle: ServerHandle { shared: Arc::new(Shared::default()) } })
     }
 
@@ -121,16 +116,12 @@ impl Server {
         let mut threads: Vec<JoinHandle<()>> = Vec::new();
         while !shared.stopping.load(Ordering::SeqCst) {
             let stream = match self.listener.accept() {
-                Ok((stream, _)) => stream,
+                Ok(stream) => stream,
                 Err(_) => {
                     std::thread::sleep(ACCEPT_POLL);
                     continue;
                 }
             };
-            // Accepted sockets inherit the listener's non-blocking mode on macOS.
-            if stream.set_nonblocking(false).is_err() {
-                continue;
-            }
             let id = shared.next_connection.fetch_add(1, Ordering::SeqCst) + 1;
             let Ok(registered) = stream.try_clone() else { continue };
             shared.connections.lock().unwrap_or_else(PoisonError::into_inner).insert(id, registered);
@@ -143,7 +134,7 @@ impl Server {
             threads.retain(|t| !t.is_finished());
         }
         for stream in shared.connections.lock().unwrap_or_else(PoisonError::into_inner).values() {
-            let _ = stream.shutdown(Shutdown::Both);
+            stream.shutdown();
         }
         for t in threads {
             let _ = t.join();
@@ -152,7 +143,7 @@ impl Server {
     }
 }
 
-fn serve(handler: &dyn Handler, handle: &ServerHandle, connection: u64, stream: UnixStream) -> Result<(), IpcError> {
+fn serve(handler: &dyn Handler, handle: &ServerHandle, connection: u64, stream: Stream) -> Result<(), IpcError> {
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let writer: Writer = Arc::new(Mutex::new(stream.try_clone()?));
     let mut reader = BufReader::new(stream);
@@ -184,9 +175,12 @@ fn serve(handler: &dyn Handler, handle: &ServerHandle, connection: u64, stream: 
     Ok(())
 }
 
+// Unix sockets (permissions, raw connections); Windows pipes are only built for now.
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
     use std::path::PathBuf;
     use std::time::Duration;
 

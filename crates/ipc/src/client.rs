@@ -2,8 +2,6 @@
 
 use std::collections::HashMap;
 use std::io::BufReader;
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -15,6 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::transport::Stream;
 use crate::{IpcError, check_socket_path, frame};
 
 /// How long a request waits for its response by default.
@@ -28,8 +27,8 @@ struct Shared {
 }
 
 pub struct Client {
-    stream: UnixStream,
-    writer: Mutex<UnixStream>,
+    stream: Stream,
+    writer: Mutex<Stream>,
     shared: Arc<Shared>,
     next_id: AtomicU64,
     timeout: Duration,
@@ -39,7 +38,7 @@ impl Client {
     /// Connect to the daemon's socket. Requests can then be sent from several threads at once.
     pub fn connect(path: &Path) -> Result<Self, IpcError> {
         check_socket_path(path)?;
-        let stream = UnixStream::connect(path).map_err(|source| IpcError::Connect { path: path.to_owned(), source })?;
+        let stream = Stream::connect(path).map_err(|source| IpcError::Connect { path: path.to_owned(), source })?;
         let shared = Arc::new(Shared { pending: Mutex::new(Some(HashMap::new())), pushes: Mutex::new(None) });
         let reader = BufReader::new(stream.try_clone()?);
         let reader_shared = Arc::clone(&shared);
@@ -108,12 +107,12 @@ impl Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        self.stream.shutdown();
     }
 }
 
 /// Route each line to its waiting request or to the push channel, until the connection ends.
-fn read_loop(mut reader: BufReader<UnixStream>, shared: &Shared) {
+fn read_loop(mut reader: BufReader<Stream>, shared: &Shared) {
     loop {
         match frame::read_message::<_, ServerMessage>(&mut reader) {
             Ok(Some(ServerMessage::Response(response))) => {

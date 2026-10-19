@@ -4,10 +4,10 @@ id: 7e6790f0-b936-4f06-9fd0-c0f7235fffa6
 slug: lokalni-ipc-na-windowsu
 title: Lokalni IPC na Windowsu
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 11d558ec5d5a807964dae8c78888b416a3d142e4
+git_base: 11d558ec5d5a807964dae8c78888b416a3d142e4
 acceptance:
   - >-
     IPC transport je iza interfejsa; na Unixu se ponaša isto i svi postojeći IPC
