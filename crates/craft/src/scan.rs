@@ -22,6 +22,12 @@ pub struct AppSettings {
     pub cli_path: Option<PathBuf>,
     pub automation_read_roots: Vec<PathBuf>,
     pub automation_write_roots: Vec<PathBuf>,
+    /// The official package, or built from source (`apps.<app>.source`).
+    pub source: craftcrew_proto::AppSource,
+    /// The repository to build from (`apps.<app>.repo`).
+    pub repo: Option<String>,
+    /// The tag to build (`apps.<app>.git_ref`); empty counts as none.
+    pub git_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,8 +73,14 @@ impl ScanConfig {
 
     /// Where `app` is installed (`docs/APPS.md` › Portable installs for Linux and Windows).
     pub fn find(&self, app: CraftApp) -> Found {
-        let places = Places { platform: self.platform(), app_dirs: &self.app_dirs, apps_dir: &self.apps_dir };
-        locate(app, places, self.settings(app).path.as_deref())
+        let settings = self.settings(app);
+        let platform = self.platform();
+        // Built from source: the portable layout on every platform, not a bundle.
+        if settings.source == craftcrew_proto::AppSource::Git && settings.path.is_none() {
+            return crate::discover::find_portable(app, &self.apps_dir, platform.os);
+        }
+        let places = Places { platform, app_dirs: &self.app_dirs, apps_dir: &self.apps_dir };
+        locate(app, places, settings.path.as_deref())
     }
 
     /// The `<app>-cli` to use, as `(version, path)`: `apps.<app>.cli_path`; for a portable install

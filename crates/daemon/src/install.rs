@@ -24,11 +24,22 @@ fn setup(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<Setup, Stri
     let home = user_home().map_err(|e| e.to_string())?;
     Ok(Setup {
         manage: crate::methods::manage_config(d)?,
-        tools: Tools { curl: crate::updates::curl(), ..Tools::system() },
+        tools: {
+            let system = Tools::system();
+            let tool = |env: &str, default: PathBuf| std::env::var_os(env).filter(|v| !v.is_empty()).map_or(default, PathBuf::from);
+            Tools {
+                curl: crate::updates::curl(),
+                git: tool("CRAFTCREW_GIT", system.git.clone()),
+                cargo: tool("CRAFTCREW_CARGO", system.cargo.clone()),
+                ..system
+            }
+        },
         downloads: d.paths.dir(Dir::Cache).join("downloads"),
         old_versions: d.paths.dir(Dir::OldVersions),
         install_dir: expand_tilde(&config.install_dir, &home),
         keep_old_versions: config.updates.keep_old_versions,
+        src_dir: d.paths.dir(Dir::Src),
+        build_logs: d.paths.dir(Dir::Logs).join("build"),
         report: {
             let server = d.server.clone();
             Reporter::new(move |p| server.push(&Push::Progress(InstallProgress { app, action, step: p.step, done: p.done, total: p.total })))
@@ -43,8 +54,28 @@ fn saved_release(setup: &Setup, app: CraftApp, version: &str) -> PathBuf {
 
 /// The release `action` needs: the latest one, asked now; for the CLI, the installed version's
 /// (`updates.release_tag_url`); none for a rollback.
-fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction) -> Result<Option<Release>, String> {
+fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction, git_ref: Option<&str>) -> Result<Option<Release>, String> {
+    let settings = setup.manage.scan.settings(app);
+    let builds = action == InstallAction::Build
+        || settings.source == craftcrew_proto::AppSource::Git && matches!(action, InstallAction::Install | InstallAction::Update);
+    // A build names its tag: `--ref`, else `apps.<app>.git_ref`, else the latest release's.
+    let named = git_ref.or(settings.git_ref.as_deref()).map(str::trim).filter(|r| !r.is_empty());
+    if let (true, Some(git_ref)) = (builds, named) {
+        return Ok(Some(Release {
+            tag: git_ref.to_owned(),
+            version: craftcrew_craft::source::version_of(git_ref),
+            name: None,
+            published_at: None,
+            url: None,
+            dmg: None,
+            cli_zip: None,
+            sums: None,
+            portable: None,
+            platform: None,
+        }));
+    }
     match action {
+        InstallAction::Build => crate::updates::latest(d, app).map(Some),
         InstallAction::Rollback => Ok(None),
         InstallAction::Install | InstallAction::Update => crate::updates::latest(d, app).map(Some),
         // The CLI comes in the portable package; `prepare` says so without asking GitHub.
@@ -65,12 +96,15 @@ fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction) 
 }
 
 /// Download and check what `action` needs and list the steps; nothing is installed.
-pub fn prepare(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<InstallPlan, String> {
+pub fn prepare(d: &Daemon, app: CraftApp, action: InstallAction, git_ref: Option<&str>) -> Result<InstallPlan, String> {
     let setup = setup(d, app, action)?;
-    let release = release_for(d, &setup, app, action)?;
+    let release = release_for(d, &setup, app, action, git_ref)?;
     let planned = plan(&setup, app, action, release.as_ref()).map_err(|e| e.to_string())?;
     if let Some(release) = &release {
         let file = saved_release(&setup, app, &planned.to_version);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
         let text = serde_json::to_string_pretty(release).map_err(|e| e.to_string())?;
         std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
     }

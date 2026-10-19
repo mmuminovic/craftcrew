@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use craftcrew_proto::ipc::{AppState, InstallDone, InstallPlan, Os, Release, ReleaseAsset, UpdateState, VerifiedFile};
-use craftcrew_proto::{CraftApp, InstallAction};
+use craftcrew_proto::{AppSource, CraftApp, InstallAction};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
@@ -44,6 +44,9 @@ pub struct Tools {
     /// Unpacks the portable packages: `/usr/bin/tar` (bsdtar on macOS, GNU tar on Linux), on
     /// Windows the bsdtar of `%SystemRoot%\\System32\\tar.exe`, which reads zips too.
     pub tar: PathBuf,
+    /// Building from source (`crate::source`): `git` and `cargo` from `PATH`.
+    pub git: PathBuf,
+    pub cargo: PathBuf,
 }
 
 impl Tools {
@@ -58,6 +61,8 @@ impl Tools {
             } else {
                 "/usr/bin/tar".into()
             },
+            git: "git".into(),
+            cargo: "cargo".into(),
         }
     }
 }
@@ -75,6 +80,10 @@ pub struct Setup {
     /// Where an app that is not installed yet goes (`install_dir`).
     pub install_dir: PathBuf,
     pub keep_old_versions: u32,
+    /// `~/.craftcrew/src`: the clones apps are built from (`<app>/`).
+    pub src_dir: PathBuf,
+    /// `~/.craftcrew/logs/build`: `<app>-<version>.log` of each build.
+    pub build_logs: PathBuf,
     /// Who hears how it goes (the desktop app, through the daemon); by default no one.
     pub report: Reporter,
 }
@@ -104,7 +113,7 @@ impl Reporter {
         }
     }
 
-    fn step(&self, step: &str) {
+    pub(crate) fn step(&self, step: &str) {
         self.send(step, None, None);
     }
 }
@@ -167,6 +176,8 @@ pub enum InstallError {
     UnsafeArchive { name: String, entry: String },
     #[error("on this platform {cli} comes in {}'s package; it is installed and updated with the app", .app.display_name())]
     CliInPackage { app: CraftApp, cli: String },
+    #[error("{what} failed; the end of its log ({}):\n{tail}{hint}", .log.display())]
+    BuildFailed { what: String, tail: String, log: PathBuf, hint: String },
     #[error("{tool}: {message}")]
     Tool { tool: String, message: String },
     #[error("{}: {source}", .path.display())]
@@ -175,7 +186,7 @@ pub enum InstallError {
 
 impl InstallError {
     /// An I/O error on `path`; one from missing rights names the folder.
-    fn io(path: &Path, source: std::io::Error) -> Self {
+    pub(crate) fn io(path: &Path, source: std::io::Error) -> Self {
         if source.kind() == ErrorKind::PermissionDenied || source.raw_os_error() == Some(1) {
             let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
             return Self::NoPermission { dir: dir.to_owned() };
@@ -576,7 +587,7 @@ pub fn kept_versions(scan: &crate::ScanConfig, old_versions_dir: &Path, app: Cra
 }
 
 /// The unpacked versions beyond the newest `keep` besides `current`; `current` is never among them.
-fn portable_beyond_keep(setup: &Setup, app: CraftApp, current: &str) -> Vec<(String, PathBuf)> {
+pub(crate) fn portable_beyond_keep(setup: &Setup, app: CraftApp, current: &str) -> Vec<(String, PathBuf)> {
     portable_versions(&setup.manage.scan.apps_dir, app)
         .into_iter()
         .filter(|(v, _)| v != current)
@@ -601,7 +612,7 @@ fn check_entries(name: &str, listing: &str) -> Result<bool, InstallError> {
 }
 
 /// `<apps_dir>/<app>/`.
-fn portable_dir(setup: &Setup, app: CraftApp) -> PathBuf {
+pub(crate) fn portable_dir(setup: &Setup, app: CraftApp) -> PathBuf {
     setup.manage.scan.apps_dir.join(app.as_str())
 }
 
@@ -646,7 +657,7 @@ pub fn set_current(dir: &Path, version: &str) -> Result<(), InstallError> {
     std::fs::rename(&fresh, &current).map_err(|e| InstallError::io(&current, e))
 }
 
-fn unix_ms() -> u64 {
+pub(crate) fn unix_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
@@ -685,9 +696,10 @@ fn prepare_portable(setup: &Setup, app: CraftApp, action: InstallAction, release
                 dir.join(&from).display()
             ));
             reopening(&mut steps);
-            return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: Vec::new(), warnings });
+            return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: Vec::new(), warnings, build: None });
         }
-        InstallAction::Install | InstallAction::Update => {}
+        // A build never comes here: `plan.build` goes to `crate::source`.
+        InstallAction::Install | InstallAction::Update | InstallAction::Build => {}
     }
     let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "release description".into() })?;
     let to = release.version.clone();
@@ -723,7 +735,7 @@ fn prepare_portable(setup: &Setup, app: CraftApp, action: InstallAction, release
     if action == InstallAction::Update {
         reopening(&mut steps);
     }
-    Ok(InstallPlan { app, action, from_version: installed, to_version: to, steps, files: vec![package], warnings })
+    Ok(InstallPlan { app, action, from_version: installed, to_version: to, steps, files: vec![package], warnings, build: None })
 }
 
 /// What [`execute`] changes on Linux and Windows.
@@ -734,7 +746,8 @@ fn change_portable(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone, os
     let target = dir.join(to);
     match plan.action {
         InstallAction::InstallCli => return Err(InstallError::CliInPackage { app, cli: entry(app).cli.to_owned() }),
-        InstallAction::Install | InstallAction::Update => {
+        // A build never comes here: `plan.build` goes to `crate::source`.
+        InstallAction::Install | InstallAction::Update | InstallAction::Build => {
             let package = plan.files.first().ok_or_else(|| InstallError::MissingAsset { app, version: to.to_owned(), what: "package".into() })?;
             setup.report.step(&format!("Unpacking {}", package.name));
             let staged = unpack_portable(setup, app, Path::new(&package.path), to, os_)?;
@@ -794,13 +807,13 @@ fn change_portable(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone, os
 // ---- plan and execute ---------------------------------------------------------------------------
 
 /// What `prepare` found about the app.
-struct Current {
-    version: Option<String>,
-    bundle: Option<PathBuf>,
-    pid: Option<u32>,
+pub(crate) struct Current {
+    pub(crate) version: Option<String>,
+    pub(crate) bundle: Option<PathBuf>,
+    pub(crate) pid: Option<u32>,
 }
 
-fn current(setup: &Setup, app: CraftApp) -> Current {
+pub(crate) fn current(setup: &Setup, app: CraftApp) -> Current {
     let status = status_of(&setup.manage.scan, app);
     let running = matches!(status.state, AppState::RunningWithChannel | AppState::RunningWithoutChannel);
     Current {
@@ -811,7 +824,7 @@ fn current(setup: &Setup, app: CraftApp) -> Current {
 }
 
 /// Whether `action` makes sense for the installed version and the release.
-fn check_versions(app: CraftApp, action: InstallAction, installed: Option<&str>, release: &Release) -> Result<(), InstallError> {
+pub(crate) fn check_versions(app: CraftApp, action: InstallAction, installed: Option<&str>, release: &Release) -> Result<(), InstallError> {
     let to = release.version.clone();
     match action {
         InstallAction::Install => {
@@ -833,7 +846,7 @@ fn check_versions(app: CraftApp, action: InstallAction, installed: Option<&str>,
                 return Err(InstallError::OtherRelease { app, installed: from.to_owned(), release: to });
             }
         }
-        InstallAction::Rollback => {}
+        InstallAction::Rollback | InstallAction::Build => {}
     }
     Ok(())
 }
@@ -845,7 +858,11 @@ fn need<'a>(app: CraftApp, release: &'a Release, asset: &'a Option<ReleaseAsset>
 /// Check what `action` needs, download and verify its files, and list the steps. Changes nothing
 /// but the download cache.
 pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Option<&Release>) -> Result<InstallPlan, InstallError> {
-    if setup.manage.scan.platform().os != Os::MacOs {
+    let from_source = setup.manage.scan.settings(app).source == AppSource::Git;
+    if action == InstallAction::Build || from_source && matches!(action, InstallAction::Install | InstallAction::Update) {
+        return crate::source::prepare_build(setup, app, action, release);
+    }
+    if setup.manage.scan.platform().os != Os::MacOs || from_source {
         return prepare_portable(setup, app, action, release);
     }
     let name = app.display_name();
@@ -885,7 +902,7 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
             warnings.push(format!("{cli} {to} was not kept; after the rollback `craftcrew install-cli {app}` installs it"));
         }
         reopening(&mut steps);
-        return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: Vec::new(), warnings });
+        return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: Vec::new(), warnings, build: None });
     }
 
     let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "release description".into() })?;
@@ -947,7 +964,7 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
         }
         _ => cli_step(&mut steps),
     }
-    Ok(InstallPlan { app, action, from_version: installed, to_version: to, steps, files, warnings })
+    Ok(InstallPlan { app, action, from_version: installed, to_version: to, steps, files, warnings, build: None })
 }
 
 /// Do what `plan` says. `plan` must come from [`prepare`] just now: its files are verified.
@@ -992,15 +1009,19 @@ fn file<'a>(plan: &'a InstallPlan, suffix: &str) -> Option<&'a Path> {
 }
 
 fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDone) -> Result<(), InstallError> {
+    if plan.build.is_some() {
+        return crate::source::execute_build(setup, plan, done);
+    }
     let os_ = setup.manage.scan.platform().os;
-    if os_ != Os::MacOs {
+    if os_ != Os::MacOs || setup.manage.scan.settings(plan.app).source == AppSource::Git {
         return change_portable(setup, plan, done, os_);
     }
     let app = plan.app;
     let to = plan.to_version.as_str();
     let cli = entry(app).cli;
     match plan.action {
-        InstallAction::Install | InstallAction::Update => {
+        // A build never comes here: `plan.build` goes to `crate::source`.
+        InstallAction::Install | InstallAction::Update | InstallAction::Build => {
             let target = match (&now.bundle, plan.action) {
                 (Some(bundle), InstallAction::Update) => bundle.clone(),
                 _ => setup.install_dir.join(entry(app).bundle),

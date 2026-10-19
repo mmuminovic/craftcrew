@@ -196,6 +196,7 @@ pub fn title(plan: &craftcrew_proto::ipc::InstallPlan) -> String {
         InstallAction::Update => format!("Update {name} from {from} to {}?", plan.to_version),
         InstallAction::InstallCli => format!("Install {}-cli {}?", plan.app.as_str(), plan.to_version),
         InstallAction::Rollback => format!("Roll back {name} from {from} to {}?", plan.to_version),
+        InstallAction::Build => format!("Build {name} {} from source?", plan.to_version),
     }
 }
 
@@ -205,6 +206,7 @@ pub const fn confirm_label(action: InstallAction) -> &'static str {
         InstallAction::Install | InstallAction::InstallCli => "Confirm install",
         InstallAction::Update => "Confirm update",
         InstallAction::Rollback => "Confirm rollback",
+        InstallAction::Build => "Confirm build",
     }
 }
 

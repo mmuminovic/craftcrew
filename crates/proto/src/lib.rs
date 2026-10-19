@@ -304,6 +304,21 @@ named_enum! {
         InstallCli = "install_cli",
         /// Back to the previous version kept in `~/.craftcrew/old-versions`.
         Rollback = "rollback",
+        /// Build the app from its source at a release's tag (`craftcrew build`), in place of
+        /// the installed one.
+        Build = "build",
+    }
+}
+
+named_enum! {
+    /// Where an app comes from (`apps.<app>.source`).
+    #[derive(Default)]
+    pub enum AppSource ("source") {
+        /// The official package of a release.
+        #[default]
+        Release = "release",
+        /// Built from its git repository at a release's tag (`cargo build --release --locked`).
+        Git = "git",
     }
 }
 

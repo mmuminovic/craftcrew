@@ -897,6 +897,20 @@ pub struct InstallPlan {
     pub files: Vec<VerifiedFile>,
     /// Worth knowing before agreeing, for people.
     pub warnings: Vec<String>,
+    /// Built from source instead of a downloaded package (`apps.<app>.source = "git"`,
+    /// `craftcrew build`).
+    #[serde(default)]
+    pub build: Option<SourceBuild>,
+}
+
+/// What a build from source checks out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceBuild {
+    /// The git repository (`apps.<app>.repo`).
+    pub repo: String,
+    /// The tag (or other ref) built: `v<version>` of a release, or `apps.<app>.git_ref`, or
+    /// `craftcrew build --ref`.
+    pub git_ref: String,
 }
 
 /// `updates.apply` result.

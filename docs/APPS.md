@@ -500,6 +500,20 @@ The same commands, the same order (download and check, plan, confirmation, regul
 8. **Records:** the same rows in `updates` and `audit` as on macOS.
 9. **Tests:** `crates/craft/tests/install_portable.rs` and `apps/craftcrew/tests/install.rs::a_portable_package_as_on_linux` install fake portable releases (`craftcrew_testkit::make_fake_portable_release`: a real tar.gz) with `CRAFTCREW_PLATFORM=linux-x86_64`, on the Mac as well.
 
+## Building from source
+
+For developers: instead of an official package, CraftCrew builds an app from its git repository at a release's tag and puts it where a portable install goes (`crates/craft/src/source.rs`). On with `apps.<app>.source = "git"` (then `craftcrew install` and `update` build), or once with `craftcrew build <app> [--ref <tag>] [--yes]`.
+
+- **Settings** (`[apps.<app>]`): `source = "release" | "git"` (anything else is refused), `repo` (default `https://github.com/storytold/<app>`), `git_ref` (the tag; empty: `v<version>` of the latest release). `craftcrew build --ref` wins over `git_ref`.
+- **The clone** is CraftCrew's own, `~/.craftcrew/src/<app>` (`git clone --filter=blob:none <repo>`, later `git fetch --tags --force origin`). A developer's checkout (`~/Desktop/experiments/*craft`) is never touched.
+- **The tag, not `HEAD`:** `git checkout --detach <tag>`, because the control protocol is documented per version (this file). A tag that is not there: "<repo> has no v9.9.9; the newest tags: v1.1.0, v1.0.0".
+- **The build:** `cargo build --release --locked -p <app> -p <app>-cli` in the clone, with `CARGO_TARGET_DIR=~/.craftcrew/src/<app>/target`. Every repository has `apps/<app>` and `apps/<app>-cli` as its default members (e.g. `vectorcraft/Cargo.toml:4`, `photocraft/Cargo.toml:4`). The output of git and cargo goes to `~/.craftcrew/logs/build/<app>-<version>.log`; the steps (clone or fetch, checkout, build, copy) go to the Updates screen and the CLI.
+- **The result:** `<CARGO_TARGET_DIR>/release/<app>` and `<app>-cli` (`.exe` on Windows) are copied into `~/.craftcrew/apps/<app>/<version>-src/` in the portable layout (`bin/` on macOS and Linux) with `craftcrew-install.json`: `{"app", "version", "source": "git", "repo", "git_ref", "commit", "installed_at"}` (`commit` from `git rev-parse HEAD`). On macOS too it is a bare program, not a `.app`: with `source = "git"` CraftCrew looks for the app there, not in `/Applications`.
+- **Only a finished build counts:** the programs are put together in `.staging-<version>-src` and renamed; `current` changes last. A failed clone, checkout or build changes nothing; the message ends with the last 20 lines of the log and its path (on Linux also a hint about the system's development libraries).
+- **Missing tools:** no `cargo` → "cargo was not found: install Rust from https://rustup.rs, then try again"; no `git` likewise. `CRAFTCREW_GIT` and `CRAFTCREW_CARGO` replace them (tests: a local `git init` repository and a `cargo` stand-in, `craftcrew_testkit::{make_fake_git_repo, fake_cargo}`).
+- A running app is quit the regular way before the switch and started again after, as in an install. The previous version's folder stays (`keep_old_versions`).
+- **Not yet:** updating and rolling back built versions from the Updates screen.
+
 ## VectorCraft
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/Cargo.toml:6-7`). `/Applications/VectorCraft.app` 0.9.0 is installed, the same version as HEAD.

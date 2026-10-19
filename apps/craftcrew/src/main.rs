@@ -34,6 +34,7 @@
 //! craftcrew update <APP> | --all [--yes]
 //! craftcrew install-cli <APP> [--yes]
 //! craftcrew rollback <APP> [--yes]
+//! craftcrew build <APP> [--ref <TAG>] [--yes]
 //! craftcrew doctor [--json]
 //! craftcrew mcp --task <ID>
 //! craftcrew approvals [--all] [--watch] [--json]
@@ -493,6 +494,28 @@ enum Command {
         /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
+        /// Don't ask (for scripts)
+        #[arg(long)]
+        yes: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Build an app from its source at a release's tag (git + cargo), in place of the installed one
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew build <APP> [--ref <TAG>] [--yes]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = BUILD_HELP
+    )]
+    Build {
+        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        #[arg(value_name = "APP", help_heading = "Arguments")]
+        app: String,
+        /// The tag to build (default: apps.<app>.git_ref, else the latest release's v<version>)
+        #[arg(long = "ref", value_name = "TAG")]
+        git_ref: Option<String>,
         /// Don't ask (for scripts)
         #[arg(long)]
         yes: bool,
@@ -1345,6 +1368,7 @@ fn main() -> ExitCode {
         Some(Command::Update { app: None, yes, .. }) => cmd_update_all(yes),
         Some(Command::InstallCli { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::InstallCli, yes)),
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
+        Some(Command::Build { app, git_ref, yes, .. }) => parse_app(&app).and_then(|app| cmd_build(app, git_ref.as_deref(), yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
@@ -1813,6 +1837,13 @@ const INSTALL_HELP: &str = "Files are first downloaded to ~/.craftcrew/cache/dow
                             (`craftcrew rollback` brings it back). No sudo: without rights to install_dir, it is an error.";
 
 /// Downloads and installs take long; quitting an app waits up to 30 s for the user.
+const BUILD_HELP: &str = "\
+Clones the app's repository into ~/.craftcrew/src/<app> (apps.<app>.repo, default
+https://github.com/storytold/<app>), checks out the tag, runs `cargo build --release --locked -p <app>
+-p <app>-cli` and puts both programs into ~/.craftcrew/apps/<app>/<version>-src/. The log is
+~/.craftcrew/logs/build/<app>-<version>.log. Needs git and Rust (https://rustup.rs). With
+apps.<app>.source = \"git\", `craftcrew install` and `update` build the same way.";
+
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// `craftcrew update --all`: every installed app with a newer release.
@@ -1832,6 +1863,21 @@ fn cmd_update_all(yes: bool) -> Result<(), String> {
 }
 
 /// Prepare (download and check) every app, show the plans, ask once, then apply them.
+/// `craftcrew build`: `updates.prepare|apply` with the action `build` and its tag.
+fn cmd_build(app: CraftApp, git_ref: Option<&str>, yes: bool) -> Result<(), String> {
+    let client = daemon()?.with_timeout(INSTALL_TIMEOUT);
+    outln!("{}: preparing the build…", app.display_name());
+    let plan: InstallPlan = call(&client, "updates.prepare", json!({"app": app, "action": InstallAction::Build, "git_ref": git_ref}))?;
+    out!("{}", describe_plan(&plan));
+    if !yes && !confirm("Continue?")? {
+        return Err("cancelled; nothing was changed".into());
+    }
+    let params = json!({"app": plan.app, "action": plan.action, "from_version": plan.from_version, "to_version": plan.to_version});
+    let done: InstallDone = call(&client, "updates.apply", params)?;
+    out!("{}", describe_done(&done));
+    Ok(())
+}
+
 fn cmd_install(apps: &[CraftApp], action: InstallAction, yes: bool) -> Result<(), String> {
     let client = daemon()?.with_timeout(INSTALL_TIMEOUT);
     let mut plans = Vec::new();
@@ -1881,6 +1927,7 @@ fn describe_plan(plan: &InstallPlan) -> String {
         InstallAction::Update => format!("{name}: update {from} → {to}"),
         InstallAction::InstallCli => format!("{name}: {}-cli {to}", plan.app),
         InstallAction::Rollback => format!("{name}: rollback {from} → {to}"),
+        InstallAction::Build => format!("{name}: build {to} from source"),
     };
     let mut text = format!("{what}\n");
     if !plan.files.is_empty() {
@@ -1908,6 +1955,7 @@ fn describe_done(done: &InstallDone) -> String {
         InstallAction::Update => format!("{name} is updated: {from} → {to}\n"),
         InstallAction::InstallCli => format!("{}-cli {to} is installed\n", done.app),
         InstallAction::Rollback => format!("{name} is rolled back: {from} → {to}\n"),
+        InstallAction::Build => format!("{name} {to} is built from source: {}\n", done.app_path.as_deref().unwrap_or("?")),
     };
     if let Some(old) = &done.old_path {
         text.push_str(&format!("  The previous version is kept in {old}; `craftcrew rollback {}` brings it back.\n", done.app));

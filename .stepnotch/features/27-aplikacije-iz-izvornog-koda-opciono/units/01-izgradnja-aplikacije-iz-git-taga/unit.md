@@ -4,10 +4,10 @@ id: 90434d33-04b4-45c3-8ab8-73bcc88fc3dd
 slug: izgradnja-aplikacije-iz-git-taga
 title: Izgradnja aplikacije iz git taga
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 998aa3e4725537ce8bfe6ea5247c1424814ae073
+git_base: 998aa3e4725537ce8bfe6ea5247c1424814ae073
 acceptance:
   - >-
     `apps.<app>.source`, `repo` i `git_ref` su u konfiguraciji sa komentarima, a

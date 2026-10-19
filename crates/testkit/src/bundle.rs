@@ -3,6 +3,7 @@
 //! executable.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use craftcrew_proto::CraftApp;
 
@@ -71,6 +72,50 @@ pub fn make_fake_portable_install(home: &Path, app: CraftApp, version: &str) -> 
     let current = dir.join("current");
     std::fs::write(&current, format!("{version}\n")).map_err(io(&current))?;
     Ok(root)
+}
+
+/// A stand-in for `cargo` in `dir` (`fake-cargo`, or `fake-cargo-failing` with `fail`): it answers
+/// `--version`, and for `build … -p <name> …` puts `fake-craft` as `$CARGO_TARGET_DIR/release/<name>`
+/// for each package, printing a few lines. Failing, it prints 30 numbered error lines and exits
+/// 101. Nothing is compiled.
+pub fn fake_cargo(dir: &Path, fail: bool) -> Result<PathBuf, TestkitError> {
+    let bin = fake_craft_bin()?;
+    let build = if fail {
+        "i=1; while [ $i -le 30 ]; do echo \"error: line $i\" >&2; i=$((i+1)); done; exit 101".to_owned()
+    } else {
+        format!(
+            "out=\"$CARGO_TARGET_DIR/release\"; mkdir -p \"$out\"; next=0\n\
+             for a in \"$@\"; do if [ $next = 1 ]; then ln -sf {bin} \"$out/$a\"; echo \"   Compiling $a (fake)\"; next=0; fi; [ \"$a\" = -p ] && next=1; done\n\
+             echo \"    Finished release (fake)\"",
+            bin = sh_quote(&bin.to_string_lossy())
+        )
+    };
+    let script = format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'cargo 1.99.0 (fake)'; exit 0; fi\n{build}\n");
+    write_script(&dir.join(if fail { "fake-cargo-failing" } else { "fake-cargo" }), &script)
+}
+
+/// A git repository at `dir` with one commit tagged with each of `tags`, for builds from source
+/// without the network (`git init`, a `README`, `git tag`). Returns its path, usable as a repo URL.
+pub fn make_fake_git_repo(dir: &Path, tags: &[&str]) -> Result<PathBuf, TestkitError> {
+    std::fs::create_dir_all(dir).map_err(|source| TestkitError::Io { path: dir.to_owned(), source })?;
+    let git = |args: &[&str]| -> Result<(), TestkitError> {
+        let out = Command::new("git")
+            .args(["-c", "user.name=CraftCrew test", "-c", "user.email=test@example.invalid", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .map_err(|e| TestkitError::Build(format!("git: {e}")))?;
+        if out.status.success() { Ok(()) } else { Err(TestkitError::Build(format!("git {args:?}: {}", String::from_utf8_lossy(&out.stderr).trim()))) }
+    };
+    git(&["init", "-q"])?;
+    let readme = dir.join("README");
+    std::fs::write(&readme, "a fake app's source\n").map_err(|source| TestkitError::Io { path: readme, source })?;
+    git(&["add", "README"])?;
+    git(&["commit", "-q", "-m", "fake source"])?;
+    for tag in tags {
+        git(&["tag", tag])?;
+    }
+    Ok(dir.to_owned())
 }
 
 /// Give a fake bundle its own `engine.commands` (instead of the app's fixture) from the next

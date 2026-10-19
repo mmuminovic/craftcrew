@@ -56,6 +56,8 @@ impl Lab {
             old_versions: tmp.path().join("craftcrew/old-versions"),
             install_dir: PathBuf::new(),
             keep_old_versions: 2,
+            src_dir: tmp.path().join("craftcrew/src"),
+            build_logs: tmp.path().join("craftcrew/logs/build"),
             report: Default::default(),
         };
         Self { tmp, setup }

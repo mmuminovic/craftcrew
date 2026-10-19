@@ -25,8 +25,8 @@ mod spawn;
 use std::path::PathBuf;
 
 pub use bundle::{
-    fake_afconvert, fake_afplay, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, make_fake_portable_install,
-    set_fake_bundle_commands,
+    fake_afconvert, fake_afplay, fake_cargo, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, make_fake_git_repo,
+    make_fake_portable_install, set_fake_bundle_commands,
 };
 pub use fake_craft::fixture_commands;
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};

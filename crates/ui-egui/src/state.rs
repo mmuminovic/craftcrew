@@ -594,6 +594,7 @@ impl AppOp {
                     InstallAction::Update => format!("{name} is updated to {to}."),
                     InstallAction::InstallCli => format!("{}-cli {to} is installed.", app.as_str()),
                     InstallAction::Rollback => format!("{name} is rolled back to {to}."),
+                    InstallAction::Build => format!("{name} {to} is built from source."),
                 };
                 if let Some(old) = result.get("old_path").and_then(Value::as_str) {
                     text.push_str(&format!(" The previous version is in {old}."));

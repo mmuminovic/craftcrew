@@ -60,6 +60,9 @@ struct InstallParams {
     action: InstallAction,
     from_version: Option<String>,
     to_version: Option<String>,
+    /// A build's tag (`craftcrew build --ref`).
+    #[serde(default)]
+    git_ref: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -432,8 +435,8 @@ pub fn builtin() -> Registry {
         to_value(crate::updates::list(d, refresh)?)
     });
     r.add("updates.prepare", |d, _, p| {
-        let InstallParams { app, action, .. } = params("updates.prepare", p)?;
-        to_value(crate::install::prepare(d, app, action)?)
+        let InstallParams { app, action, git_ref, .. } = params("updates.prepare", p)?;
+        to_value(crate::install::prepare(d, app, action, git_ref.as_deref())?)
     });
     r.add("updates.self", |d, _, p| {
         let UpdatesParams { refresh } = if p.is_null() { UpdatesParams::default() } else { params("updates.self", p)? };
@@ -441,7 +444,7 @@ pub fn builtin() -> Registry {
     });
     r.add("updates.self_apply", |d, _, _| to_value(crate::self_update::apply(d)?));
     r.add("updates.apply", |d, _, p| {
-        let InstallParams { app, action, from_version, to_version } = params("updates.apply", p)?;
+        let InstallParams { app, action, from_version, to_version, .. } = params("updates.apply", p)?;
         let to = to_version.ok_or("updates.apply: missing `to_version`")?;
         let done = crate::install::apply(d, app, action, from_version, &to);
         push_app(d, app);
@@ -879,6 +882,9 @@ fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
                     cli_path: a.cli_path.as_deref().map(expand),
                     automation_read_roots: a.automation_read_roots.iter().map(|p| expand(p)).collect(),
                     automation_write_roots: a.automation_write_roots.iter().map(|p| expand(p)).collect(),
+                    source: a.source,
+                    repo: a.repo.clone(),
+                    git_ref: a.git_ref.clone(),
                 };
                 (*app, settings)
             })

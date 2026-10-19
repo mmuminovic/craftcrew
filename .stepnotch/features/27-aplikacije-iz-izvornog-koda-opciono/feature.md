@@ -4,7 +4,7 @@ id: 295ce72e-0d91-4631-815d-3a3c631cda89
 slug: aplikacije-iz-izvornog-koda-opciono
 title: Aplikacije iz izvornog koda (opciono)
 order: 27
-status: pending
+status: in_progress
 plan: 11-linux-i-windows
 ---
 

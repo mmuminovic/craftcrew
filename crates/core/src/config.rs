@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, SessionMode, TtsProvider};
+use craftcrew_proto::{AgentKind, AppSource, CraftApp, PermissionMode, RunMode, SessionMode, TtsProvider};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
@@ -118,6 +118,19 @@ pub struct AppConfig {
     /// (`launchctl setenv`, applied again by the daemon at start).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub always_on: bool,
+    /// Where the app comes from: the official package, or built from its git repository.
+    #[serde(skip_serializing_if = "is_release")]
+    pub source: AppSource,
+    /// The git repository to build from; `None`: `https://github.com/storytold/<app>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The tag (or other ref) to build; `None` or empty: `v<version>` of the latest release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+}
+
+fn is_release(source: &AppSource) -> bool {
+    *source == AppSource::Release
 }
 
 /// Official releases and updates.
@@ -370,6 +383,11 @@ codex = 2
 # default_permission = "read"              # permission mode for this app only
 # cli_path = "/path/to/photocraft-cli"     # the official <app>-cli
 # always_on = true                         # channel even when opened from the Dock (craftcrew apps always-on)
+#
+# [apps.vectorcraft]
+# source = "git"     # "release" (the official package, default) | "git" (build from source: craftcrew build)
+# repo = "https://github.com/storytold/vectorcraft"   # the repository to build from (this is the default)
+# git_ref = "v0.9.0" # the tag to build; empty: the tag of the latest release, v<version>
 
 # Official releases and updates.
 [updates]
@@ -521,6 +539,9 @@ const KEYS: &[(&str, Kind)] = &[
     ("apps.*.default_permission", Kind::Choice(PermissionMode::NAMES)),
     ("apps.*.cli_path", Kind::Text),
     ("apps.*.always_on", Kind::Bool),
+    ("apps.*.source", Kind::Choice(AppSource::NAMES)),
+    ("apps.*.repo", Kind::Text),
+    ("apps.*.git_ref", Kind::Text),
     ("updates.check_every_hours", COUNT),
     ("updates.release_url", Kind::Text),
     ("updates.release_tag_url", Kind::Text),
@@ -1235,6 +1256,9 @@ mod tests {
                 cli_path: Some("/c".into()),
                 path: Some("/p.app".into()),
                 always_on: true,
+                source: AppSource::Git,
+                repo: Some("/src/filmcraft".into()),
+                git_ref: Some("v0.6.0".into()),
             },
         );
         let doc: DocumentMut = toml::to_string(&config).unwrap().parse().unwrap();

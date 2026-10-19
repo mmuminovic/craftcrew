@@ -12,6 +12,7 @@
 //! - [`scan`]: all of the above for every app, as `AppStatus`. Nothing is started or stopped.
 //! - [`manage`]: start an app with its channel, quit it the regular way, restart, always-on.
 //! - [`control`]: the control channel client the daemon keeps per app.
+//! - [`source`]: building an app from its git repository at a release's tag.
 
 pub mod adapters;
 pub mod capabilities;
@@ -24,5 +25,6 @@ pub mod probe;
 pub mod process;
 pub mod releases;
 mod scan;
+pub mod source;
 
 pub use scan::{AppSettings, ScanConfig, scan, status_of};
