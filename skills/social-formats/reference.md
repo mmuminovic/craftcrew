@@ -13,8 +13,10 @@ may be covered by the app's UI). Verticals: 1080 × 1920 unless said otherwise.
 | YouTube Shorts | 1080 × 1920 | top 200 px, bottom 400 px, right 120 px | up to 3 min |
 | Facebook Reels | 1080 × 1920 | top 250 px, bottom 420 px, right 120 px | up to 90 s |
 
-The safe area common to all of them: x 140–940, y 250–1440. Put the essentials there when one file
-goes to several platforms.
+The safe band common to all of them: **x 180–900, y 250–1420** (720 × 1170 in the middle). Put the
+text, the faces and the CTA there when one file goes to several platforms; the bottom 500 px hold
+the platforms' captions and buttons. These margins move with app updates: look at a current
+screenshot of the platform when it matters.
 
 ## Feed posts
 
@@ -49,3 +51,5 @@ goes to several platforms.
 - **Stills:** PNG for graphics and text, JPG (quality ~85) for photos, sRGB.
 - **Video:** MP4, H.264, 1080p, 30 fps (25 for PAL footage, keep the source's rate), about 8–12 Mbit/s;
   audio AAC 48 kHz stereo, around −14 LUFS. Burned-in captions: most feeds play muted.
+- **Organic posts with music:** a trending sound added in the app reaches more people than music
+  baked into the file; bake the music in for ads and where the app cannot add a sound.

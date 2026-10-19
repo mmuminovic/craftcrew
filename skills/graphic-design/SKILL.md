@@ -1,0 +1,112 @@
+---
+name: graphic-design
+description: Design a social media post, ad, carousel slide, thumbnail, cover or banner so it looks made by a designer - one focal point, a clear reading order, a grid with real margins, a type scale sized for phones, brand colors in proportion, photos treated so text reads - then look at it at phone size and fix it in at least two rounds. Use it for every static visual for social media or ads, together with social-formats for the sizes and ad-creative for what it says.
+---
+
+# Graphic design
+
+A feed post is seen for about a second, on a phone, among hundreds of others. It works when one
+thing is seen first, the message reads in that second, and nothing looks accidental. The numbers
+below are for a 1080 px wide canvas; [reference.md](reference.md) has the layouts, the type scale
+and the spacing for each size.
+
+## Before you draw
+
+1. **The concept.** What it says and which template it follows (skill `ad-creative`;
+   `concepts.md` in the session's folder). Without a concept, write one line: the message, the
+   audience, the one action.
+2. **The brand.** `brand.json` (skill `brand-kit`): colors, fonts, logo. Without one, choose a
+   restrained palette (one dark, one light, one accent) and one sans-serif family, and say so.
+3. **The reading order.** Write it down before drawing, at most three steps:
+   1. the focal point (the headline *or* the picture, never both at the same size);
+   2. the support (one line, or the product);
+   3. the action or the sign-off (CTA, logo).
+   Everything else is cut or made quieter.
+
+## Rules
+
+**Focal point.** One element is clearly the biggest and strongest: at least twice the size of
+the next one. If two things compete, shrink one.
+
+**Grid and margins.** Margins of at least 80 px on a 1080 frame (more in the platform's safe
+zones, skill `social-formats`). Align every element to the same few edges: one left edge for all
+text, or one center axis, not both. Spacing only from the scale 8, 16, 24, 32, 48, 64, 96, 128 px;
+related things close (16–24 px), groups apart (64–96 px).
+
+**Type.** One family (two at most: heading and body from `brand.json`). Sizes from the scale in
+the reference: on a 1080 frame a headline is 96–150 px, a supporting line 44–56 px, body text
+never under 36 px, the smallest legal line 28 px. Headlines: 2–4 lines, line height 1.0–1.1, the
+breaks keeping phrases together (no single word alone on the last line), left-aligned unless the
+whole layout is centered and short. Bold for the headline, regular for the rest; no outlines, no
+glow, no more than two weights.
+
+**Color.** About 60% background, 30% secondary (panels, photo), 10% accent. The accent marks only
+the one thing to notice or press (the CTA, one word, one highlight). Text contrast at least 4.5:1
+(3:1 for headlines over 60 px); check the pair, do not guess. Never text straight on a busy
+photo: put it on the photo's empty area, a solid panel, or a scrim (reference › Photos and text).
+
+**Space.** At least a third of the frame is empty. Five or six elements at most: headline,
+support line, picture, logo, CTA, and one badge only if it matters. When it looks crowded, remove
+something; do not shrink everything.
+
+**Pictures.** One main picture, big (40% of the frame or more), cropped on purpose: faces and
+products on the thirds, people looking toward the text, nothing important cut at the edge. Real
+product screens only, cropped to the part that matters and large enough that the UI text reads.
+Photos from PhotoCraft or LightCraft (skill `product-photo`), placed with `transfer`.
+
+**Logo and CTA.** The logo small (about 8–12% of the frame width), in a corner or at the bottom,
+with its clear space; never the focal point of an ad. The CTA, when there is one, as a button or
+underlined line in the accent color, 40–48 px text, with padding 24 × 40 px.
+
+**What makes it look generated or amateur, and is never done:**
+- everything centered and the same size; text boxes in every corner;
+- gradients, glows, drop shadows, bevels or 3D text on everything;
+- emoji as icons, mixed icon styles, clip-art;
+- three or more fonts, or decorative fonts for body text;
+- text touching or nearly touching an edge; elements placed by eye that almost line up;
+- a stock photo of smiling people at a laptop; a fake interface;
+- a rainbow of colors outside the brand; every line in its own colored box;
+- filling every empty area "because it was empty".
+
+## Build
+
+Check every command and its parameters with `app_commands` for the installed version first.
+
+- **FigCraft** (preferred for layouts): one frame per format (`frame.create` with `width`,
+  `height`), auto layout for stacks of text so spacing stays even, text styles for the type scale
+  (find them with `app_commands`, filter `"text style"`), the logo and pictures placed with
+  `file.import`. For a series, make the layout a component and change only the content.
+- **VectorCraft:** an artboard per format, guides at the margins, the same type scale.
+- **PhotoCraft:** photo work first (crop, retouch, scrim, cut-outs), then the type in FigCraft or
+  VectorCraft; text set in PhotoCraft only for photo-led posts.
+- Start from the template's layout (reference › Layouts), not from an empty frame.
+
+## Look, fix, look again (at least two rounds)
+
+1. **Full size:** `app_screenshot` of the frame. Is everything on the grid, the spacing even, any
+   text touching an edge, any word alone on a line?
+2. **Phone size:** export a small copy (`file.export` with `scale` about 0.35, into `review/` in the
+   session's folder) or zoom out and take an `app_screenshot` at about 375 px wide. Can you read the
+   headline and the CTA? Is the focal point still the first thing you see?
+3. **One-second test:** look at the small copy for a moment and write what you saw first, second,
+   third. If it is not the reading order from step 3 above, change sizes or remove elements.
+4. **Squint test:** blur your view (or look at an even smaller copy): only the focal point and the
+   big shapes should remain. If everything melts into one gray, the contrast or the hierarchy is
+   too weak.
+5. Fix the biggest problem, export again, look again. Write the rounds into `design-notes.md` in
+   the session's folder: what you saw, what you changed.
+
+## Checklist
+
+- [ ] One focal point, at least twice the size of the next element; reading order as planned.
+- [ ] Margins ≥ 80 px and the platform's safe zones; every element on the grid.
+- [ ] Type from the scale; nothing under 28 px on a 1080 frame; one or two families.
+- [ ] Contrast checked for every text over its background.
+- [ ] A third of the frame empty; at most six elements.
+- [ ] Logo small with its clear space; one CTA in the accent color.
+- [ ] Nothing from the "never" list.
+- [ ] Two rounds of look-and-fix done, noted in `design-notes.md`.
+
+## At the end
+
+The files, and for each one the reading order you aimed for and what changed between the rounds.

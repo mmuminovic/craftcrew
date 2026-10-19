@@ -339,6 +339,18 @@ through CraftCrew's tools in the apps.
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
     folder (plus a `brand-sheet.png`), which the other marketing skills follow;
+  - `ad-creative` — what an ad or post says before it is designed: the awareness stage, 3–5
+    angles, a layout from a library of proven static templates (founder message, product grid,
+    demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
+    limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
+    `concepts.md`;
+  - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
+    a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
+    text over photos, what never to do, and at least two rounds of looking at it at phone size
+    and fixing it (`design-notes.md`);
+  - `carousel` — carousels for Instagram, LinkedIn (PDF) and TikTok photo mode in one of five
+    structures, a first slide that works alone, one template for every slide, numbered PNGs and
+    the caption;
   - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
     feed, thumbnails, covers) and how to make every format from one master;
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
@@ -371,6 +383,8 @@ through CraftCrew's tools in the apps.
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
     from the narrator is only a muted reference there, never in the music's bounce.
+- `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
+  `social-formats` adapt material from marketingskills by Corey Haines (MIT, `skills/NOTICE.md`).
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

@@ -41,6 +41,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[
             ("SKILL.md", include_str!("../../../skills/social-formats/SKILL.md")),
             ("reference.md", include_str!("../../../skills/social-formats/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
     (
@@ -48,9 +49,10 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[
             ("SKILL.md", include_str!("../../../skills/creative-review/SKILL.md")),
             ("reference.md", include_str!("../../../skills/creative-review/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
-    ("promo-video", &[("SKILL.md", include_str!("../../../skills/promo-video/SKILL.md"))]),
+    ("promo-video", &[("SKILL.md", include_str!("../../../skills/promo-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
     ("voice-over", &[("SKILL.md", include_str!("../../../skills/voice-over/SKILL.md"))]),
     (
         "app-store-assets",
@@ -59,7 +61,31 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/app-store-assets/reference.md")),
         ],
     ),
-    ("ad-variants", &[("SKILL.md", include_str!("../../../skills/ad-variants/SKILL.md"))]),
+    (
+        "ad-creative",
+        &[
+            ("SKILL.md", include_str!("../../../skills/ad-creative/SKILL.md")),
+            ("templates.md", include_str!("../../../skills/ad-creative/templates.md")),
+            ("copy.md", include_str!("../../../skills/ad-creative/copy.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "graphic-design",
+        &[
+            ("SKILL.md", include_str!("../../../skills/graphic-design/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/graphic-design/reference.md")),
+        ],
+    ),
+    (
+        "carousel",
+        &[
+            ("SKILL.md", include_str!("../../../skills/carousel/SKILL.md")),
+            ("frameworks.md", include_str!("../../../skills/carousel/frameworks.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    ("ad-variants", &[("SKILL.md", include_str!("../../../skills/ad-variants/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
     ("product-photo", &[("SKILL.md", include_str!("../../../skills/product-photo/SKILL.md"))]),
     ("campaign-pack", &[("SKILL.md", include_str!("../../../skills/campaign-pack/SKILL.md"))]),
     (

@@ -24,9 +24,18 @@ A promo works when it is understood in the first seconds, with the sound off, on
    | 11–13 s | **Proof** | a number, a rating, a short quote |
    | 13–15 s | **CTA and end card** | logo, one verb ("Download free"), store badges if an app |
 
-   30 s and 60 s cuts add more product and proof; keep the hook and the end card.
-3. **Text on screen:** at most ~7 words at a time, each line on screen at least ~1.5 s, inside the
-   safe zones, in the brand fonts.
+   30 s and 60 s cuts add more product and proof; keep the hook and the end card. What the video
+   says, the angle and the proof come from the skill `ad-creative` when it is an ad.
+3. **The hook is three parts** in the first 1–3 s, written into the script, each doing its own
+   job: what is seen (stops the thumb), what is said (opens a question), the text on screen
+   (carries the hook with the sound off). The text never just repeats the voice.
+4. **The next seconds (3–15 s) keep the hook's promise:** if the hook asks "what causes this",
+   the next shot starts answering, not the brand story. A new hook needs a new on-ramp.
+5. **Text on screen:** at most ~7 words at a time, each line on screen at least ~1.5 s, inside the
+   safe band (skill `social-formats`), in the brand fonts. Captions for speech: bold white with a
+   dark outline (or the brand's text color on a solid band), two lines of 3–5 words, no
+   animation in or out, each caption exactly as long as its sentence. Title cards and the end
+   card follow the skill `graphic-design`.
 
 ## Build
 
@@ -81,3 +90,6 @@ Check every command and its parameters with `app_commands` for the installed ver
 ## At the end
 
 A table: cut, length, size, file, poster; and what you would change with better material.
+
+Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
+this file).

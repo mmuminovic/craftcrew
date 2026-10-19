@@ -13,8 +13,10 @@ spec, theirs wins).
 
 1. **Which formats.** The platforms the user named, else ask yourself what the campaign needs and
    say what you chose. One file per format; do not stretch one into another.
-2. **Brand.** If `brand.json` is in the session's folder (skill `brand-kit`), use its colors, fonts
-   and logo.
+2. **Brand and concept.** If `brand.json` is in the session's folder (skill `brand-kit`), use its
+   colors, fonts and logo. What the visual says and which layout it follows come from the skill
+   `ad-creative` (`concepts.md`); how it is laid out, sized and checked from the skill
+   `graphic-design`, for every format.
 3. **One master, then the formats.** Design the master once, in the tallest format you need
    (usually 9:16) or the one the user cares most about. Then make each other format as its own
    frame or document and *re-lay out* it: move and resize the parts, do not just scale or crop.
@@ -40,7 +42,9 @@ spec, theirs wins).
 
 - [ ] Every requested format, exact pixel size.
 - [ ] Nothing important outside the safe area; nothing cut at the edges.
-- [ ] Text big enough: at least ~42 px for body text on 1080-wide verticals, more for headlines.
+- [ ] Text big enough: the type scale of the skill `graphic-design` for each canvas (nothing under
+      32 px on 1080-wide verticals).
+- [ ] Each format re-laid out and checked at phone size (`graphic-design` › Look, fix, look again).
 - [ ] Contrast: text readable on its background (the brand's text/background pair).
 - [ ] Logo and CTA visible in every format.
 - [ ] Files named as above, in the session's folder.
@@ -49,3 +53,6 @@ spec, theirs wins).
 
 A table: format, size, file, and anything you had to change between formats (e.g. "headline on
 two lines in 1:1").
+
+The safe band and the note on sounds are adapted from marketingskills by Corey Haines (MIT; the
+license is in NOTICE.md next to this file).

@@ -36,3 +36,6 @@ Do not change the original while you review it.
 ## At the end
 
 The overall score, the top three changes in one line each, and the path of the review.
+
+Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
+this file).

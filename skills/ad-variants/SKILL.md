@@ -9,18 +9,22 @@ A test only teaches something when each variant differs from the control in **on
 
 ## Plan
 
-1. **The control.** The master ad (the user's, or one you make first with the skills `brand-kit`
-   and `social-formats`). It is variant `a`.
+1. **The control.** The master ad (the user's, or one you make first with the skills `ad-creative`,
+   `graphic-design` and `social-formats`). It is variant `a`.
 2. **What to test**, one variable per variant, most likely to matter first:
    1. the **headline / hook** (the promise, the angle: benefit, pain, social proof, curiosity);
    2. the **visual** (product shot vs. person using it vs. UI screen);
    3. the **CTA** (wording: "Download free" vs. "Try it today"; not color alone);
    4. the **layout** (text top vs. bottom, big number vs. headline);
    5. the **color** of the background or CTA (within the brand palette).
-   Usually 3–5 variants. Write each one's hypothesis: "A pain-led headline gets more clicks from
-   people who already have the problem."
+   Usually 3–5 variants. A new headline means a new *reason* (another angle from `ad-creative`),
+   not the same promise in other words. Write each one's hypothesis so a result can prove it
+   wrong: the metric, what it is compared with, and the direction: "Beats `a` on click-through
+   among people who already have the problem", not "will resonate".
 3. **Same everything else:** size, logo, brand colors and fonts, image quality, copy length within
    a few words.
+4. **Cheap first.** Test an untested angle with a simple static before spending on a polished
+   version or a video; make the polished one for the angle that won.
 
 ## Build
 
@@ -51,11 +55,16 @@ Check every command and its parameters with `app_commands` for the installed ver
 
 - [ ] Each variant differs from `a` in exactly one thing (compare them side by side with
       `app_screenshot`).
-- [ ] Every variant on-brand, readable at phone size, inside the safe zones.
+- [ ] Every variant on-brand, readable at phone size, inside the safe zones, checked with the skill
+      `graphic-design`.
+- [ ] Every hypothesis names a metric, the comparison and the direction.
 - [ ] Every variant in every requested size.
 - [ ] `variants.csv` lists every file.
 
 ## At the end
 
 The variants in a short table (variant, what changes, hypothesis) and which one you would test
-first against the control, and why.
+first against the control, and why. Judge a variant only after about 1,000 impressions.
+
+Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
+this file).
