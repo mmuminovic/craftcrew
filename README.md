@@ -95,7 +95,7 @@ cargo run -p craftcrew -- --help     # CLI from the working tree
 cargo install --path apps/craftcrew  # global `craftcrew` in ~/.cargo/bin
 cargo xtask bundle                   # target/release/CraftCrew.app (with its icon and the CLI)
 scripts/build-macos.sh               # dist/: universal CraftCrew.app as .zip and .dmg, SHA256SUMS.txt
-cargo xtask bundle --windows --dist  # dist/CraftCrew-windows-x64.zip (cross-built with MinGW-w64)
+scripts/build-windows-linux.sh       # dist/: CraftCrew-windows-x64.zip and CraftCrew-linux-x64.tar.gz
 ```
 
 `cargo xtask ci` must pass before the work is done. Tests don't use the subscription and

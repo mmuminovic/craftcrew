@@ -21,6 +21,11 @@ tungstenite = { workspace = true, features = ["native-tls"] }
 native-tls = { workspace = true }
 sha2 = { workspace = true }
 
+# On Linux native-tls is OpenSSL: built from source and linked in, so the binary needs no
+# libssl of a particular version (and cross-builds from a Mac need no Linux OpenSSL).
+[target.'cfg(target_os = "linux")'.dependencies]
+native-tls = { workspace = true, features = ["vendored"] }
+
 [dev-dependencies]
 craftcrew-testkit = { workspace = true }
 tempfile = { workspace = true }

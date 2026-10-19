@@ -542,10 +542,12 @@ turns the music down under the voice.
 
 ## Platforms
 
-CraftCrew is made and tested on macOS; Linux builds and runs its tests (`.stepnotch/ci-linux.sh`,
-without `craftcrew-app`); Windows only builds (`cargo xtask check-windows`, clippy for
-`x86_64-pc-windows-gnu`, `craftcrew-app` included; `cargo xtask bundle --windows` links both
-programs with MinGW-w64), nothing has run there yet. What differs:
+CraftCrew is made and tested on macOS; Linux builds and runs its tests (`.stepnotch/ci-linux.sh`);
+Windows only builds (`cargo xtask check-windows`, clippy for `x86_64-pc-windows-gnu`,
+`craftcrew-app` included), nothing has run there yet. `scripts/build-windows-linux.sh` (`cargo
+xtask bundle --windows --linux --dist`) links both programs for Windows with MinGW-w64 and for
+Linux x86_64 with zig against glibc 2.31; on Linux, native-tls builds OpenSSL in (`vendored`) and
+notifications use zbus, so the programs need only glibc. What differs:
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
