@@ -88,3 +88,34 @@ fn codex_knows_every_flag_and_value() {
     let out = run(&codex, &["-c", "approvals_reviewer=\"bogus\"", "login", "status"]);
     assert!(out.contains("Error loading configuration"), "{out}");
 }
+
+/// `agy` is not installed here, so its flags are checked against its docs: each one is a flag the
+/// headless or modes page names, with a documented value. With `agy` on PATH, its `--help` too.
+#[test]
+fn gemini_uses_only_documented_flags() {
+    const DOCUMENTED: &[&str] = &["--mode", "--sandbox", "--dangerously-skip-permissions"];
+    for is_resume in [false, true] {
+        let args = all_args(AgentKind::Gemini, is_resume);
+        for flag in args.iter().filter(|a| a.starts_with("--")) {
+            assert!(DOCUMENTED.contains(&flag.as_str()), "{flag}");
+        }
+        for (flag, value) in args.windows(2).filter_map(|w| Some((w.first()?, w.get(1)?))) {
+            if flag == "--mode" {
+                assert!(value == "plan" || value == "accept-edits", "--mode {value}");
+            }
+        }
+    }
+    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume: false };
+    assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Read, &opts), ["--mode", "plan", "--sandbox"]);
+    assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Standard, &opts), ["--mode", "accept-edits", "--sandbox"]);
+    assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Auto, &opts), ["--mode", "accept-edits"]);
+    assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Dangerous, &opts), ["--dangerously-skip-permissions"]);
+    let Some(agy) = on_path("agy") else {
+        eprintln!("agy is not on PATH: --help not checked");
+        return;
+    };
+    let help = run(&agy, &["--help"]);
+    for flag in DOCUMENTED {
+        assert!(has_flag(&help, flag), "agy --help has no {flag}");
+    }
+}

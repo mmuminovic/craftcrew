@@ -1,7 +1,7 @@
 # Test fixtures
 
-Tests never run the real `claude` / `codex` and never use the subscription. `fake-agent` runs in
-their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
+Tests never run the real `claude` / `codex` / `agy` and never use the subscription. `fake-agent`
+runs in their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
 
 ## Versions
 
@@ -9,6 +9,7 @@ their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
 |---|---|---|
 | Claude Code | 2.1.296 | 2026-10-12, `cargo xtask record-fixtures` |
 | Codex | codex-cli 0.162.1 | 2026-10-12, `cargo xtask record-fixtures` |
+| Gemini (`agy`, Antigravity CLI) | — | not recorded: `gemini/` is written from the docs (below) |
 
 When a CLI updates, run `cargo xtask record-fixtures` again (it uses a little of the subscription
 and is not part of `ci`). Then run `cargo test -p craftcrew-testkit --test agent_fixtures`: if the
@@ -43,7 +44,27 @@ new output lacks a field a hand-written fixture uses, the test says so.
   - `error` — a failed `mcp_tool_call` (`status: "failed"`, `error.message`), `error`, `turn.failed`;
   - `limit` — `error` and `turn.failed` with "You've hit your usage limit. … try again at Oct 14th,
     2026 3:05 PM.".
-- `limits/` — texts of limit messages (`craftcrew_agents::limits`).
+- `gemini/` — `agy --output-format stream-json` (Antigravity CLI). **Assembled from the
+  documentation, not recorded**: `agy` was not installed when they were written, so every line
+  follows the event schema of the official headless page
+  (`https://antigravity.google/docs/cli/headless/`): `init` (`conversation_id`, `init {cwd, tools,
+  permission_mode, model}`), `step_update` (`step_index`, `state` `ACTIVE`/`DONE`, `step_type`
+  `user_input`/`agent_response`/`tool`/`checkpoint`, `text_delta`, `tool_name`, `tool_info {name,
+  parameters, output, error {type, message}}`, `usage`), `result` (`status`, `response`, `error`,
+  `duration_seconds`, `num_turns`, `usage {input_tokens, output_tokens, thinking_tokens,
+  cache_read_tokens, total_tokens}`). The docs do not say how `agy` names an MCP tool; these use
+  `mcp_craftcrew_<tool>`. `agent_fixtures` checks that no line uses a field the docs do not list.
+  - `ok` — `init`, `user_input`, an `agent_response` in two `text_delta`s, `result` `SUCCESS`;
+  - `mcp-tools` — `tool` steps for `app_execute` (`ACTIVE` twice, then `DONE`) and
+    `app_screenshot` (only `DONE`), an `agent_response`, a `checkpoint`, `result` (`num_turns` 3);
+  - `error` — a failed tool step (`tool_info.error`) and `result` `ERROR` ("model gemini-9 is not
+    available");
+  - `limit` — `result` `ERROR` with "You have exhausted your quota on this model. Your quota will
+    reset after 2h30m." — the docs give no quota wording, so it follows the Gemini CLI's.
+  Once `agy` is installed, record its real output (`cargo xtask record-fixtures` does not do it yet)
+  and compare.
+- `limits/` — texts of limit messages (`craftcrew_agents::limits`); `gemini-*` are made up the same
+  way as `gemini/limit`.
 - `craft/`, `releases/` — fake ArtCraft apps and releases.
 - `tts/elevenlabs/` — what the ElevenLabs API answers, for `FakeElevenLabs`
   (`src/fake_tts.rs`): `voices-page1.json` / `voices-page2.json` (`/v2/voices`, two pages joined by
@@ -64,12 +85,14 @@ same version: the schema of the `result` message in `claude` 2.1.296 and the fie
 
 ## `fake-agent`
 
-It is called as `claude` or `codex` (a symlink from `fake_bin_dir()`); as `fake-agent`,
-`FAKE_AGENT_AS` picks which.
+It is called as `claude`, `codex` or `agy` (a symlink from `fake_bin_dir()`; `agy` is the agent
+`gemini` in the variables below); as `fake-agent`, `FAKE_AGENT_AS` picks which. `agy --version`
+says `agy 1.2.4`; `agy -p …` or `agy --input-format stream-json …` runs a task (default fixture
+`gemini/ok.jsonl`), and without a sign-in exits 1 with "Error: authentication required" on stderr.
 
 | variable | meaning |
 |---|---|
-| `FAKE_AUTH`, `FAKE_AUTH_CLAUDE`, `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE` | `subscription` \| `api` \| `none` for `auth status` / `login status` |
+| `FAKE_AUTH`, `FAKE_AUTH_CLAUDE`, `FAKE_AUTH_CODEX`, `FAKE_AUTH_GEMINI`, `FAKE_AGENT_STATE`, `FAKE_AUTH_FILE` | `subscription` \| `api` \| `none` for `auth status` / `login status`; for `agy`, `none` makes a run fail with "authentication required". `FAKE_AGENT_STATE` and the file take `agent=<state>` lines (`gemini=none`; in the variable split by commas) |
 | `FAKE_FIXTURE` | the JSONL that `-p` / `exec` prints (default `<agent>/success.jsonl`) |
 | `FAKE_FIXTURE_DIR` | a folder of `01.jsonl`, `02.jsonl`, …: each run prints the next one no run took (`.taken-NN`), e.g. a coordinator's plan, its steps, its answer; none left: exit 2 |
 | `FAKE_DELAY_MS` | a pause before each line |

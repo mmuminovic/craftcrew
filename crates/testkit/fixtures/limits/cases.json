@@ -122,6 +122,36 @@
       "agent": "codex",
       "limited": false,
       "resets_at_ms": null
+    },
+    {
+      "file": "gemini-quota.jsonl",
+      "agent": "gemini",
+      "limited": true,
+      "resets_at_ms": 1791808200000
+    },
+    {
+      "file": "gemini-rate-limit.txt",
+      "agent": "gemini",
+      "limited": true,
+      "resets_at_ms": 1791799245000
+    },
+    {
+      "file": "gemini-resource-exhausted.txt",
+      "agent": "gemini",
+      "limited": true,
+      "resets_at_ms": null
+    },
+    {
+      "file": "gemini-auth-required.txt",
+      "agent": "gemini",
+      "limited": false,
+      "resets_at_ms": null
+    },
+    {
+      "file": "gemini-tool-error.jsonl",
+      "agent": "gemini",
+      "limited": false,
+      "resets_at_ms": null
     }
   ]
 }

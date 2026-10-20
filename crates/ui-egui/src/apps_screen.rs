@@ -251,6 +251,7 @@ fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
             let color = match agent {
                 AgentKind::Claude => t.claude,
                 AgentKind::Codex => t.codex,
+                AgentKind::Gemini => t.gemini,
             };
             Frame::NONE.fill(color.gamma_multiply(0.15)).corner_radius(CornerRadius::same(4)).inner_margin(Margin::symmetric(7, 1)).show(ui, |ui| {
                 ui.label(RichText::new(agent_name(agent)).size(11.5).strong().color(color));

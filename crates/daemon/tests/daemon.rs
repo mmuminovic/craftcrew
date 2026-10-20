@@ -197,7 +197,10 @@ fn config_goes_through_the_daemon() {
 
     // No agent is limited; PhotoCraft gets a new token, the others have none.
     let limits = c.request("agents.limits", Value::Null).unwrap();
-    assert_eq!(limits, json!([{"agent": "claude", "limited_until": null}, {"agent": "codex", "limited_until": null}]));
+    assert_eq!(
+        limits,
+        json!([{"agent": "claude", "limited_until": null}, {"agent": "codex", "limited_until": null}, {"agent": "gemini", "limited_until": null}])
+    );
     let first = c.request("apps.new_token", json!({"app": "photocraft"})).unwrap();
     let path = std::path::PathBuf::from(first["path"].as_str().unwrap());
     let old = std::fs::read_to_string(&path).unwrap();

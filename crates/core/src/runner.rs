@@ -4,7 +4,7 @@
 //!
 //! - `per_app`: one task (and agent) per app, working at the same time; `single`: one task, one
 //!   agent with all the apps.
-//! - At most `concurrency.global` tasks run, at most `concurrency.claude` / `concurrency.codex` of
+//! - At most `concurrency.global` tasks run, at most `concurrency.claude` / `.codex` / `.gemini` of
 //!   one agent, and at most `concurrency.per_app` in one app (an app's window and document are
 //!   shared): a task whose app is busy waits.
 //! - An agent that hit its usage limit starts nothing until the limit resets; its `Limited` tasks
@@ -110,11 +110,12 @@ pub struct Limits {
     pub per_app: u32,
     pub claude: u32,
     pub codex: u32,
+    pub gemini: u32,
 }
 
 impl From<&Concurrency> for Limits {
     fn from(c: &Concurrency) -> Self {
-        Self { global: c.global, per_app: c.per_app, claude: c.claude, codex: c.codex }
+        Self { global: c.global, per_app: c.per_app, claude: c.claude, codex: c.codex, gemini: c.gemini }
     }
 }
 
@@ -123,6 +124,7 @@ impl Limits {
         match agent {
             AgentKind::Claude => self.claude,
             AgentKind::Codex => self.codex,
+            AgentKind::Gemini => self.gemini,
         }
     }
 }
@@ -523,7 +525,7 @@ mod tests {
     use AgentKind::{Claude, Codex};
     use CraftApp::{PhotoCraft, VectorCraft};
 
-    const LIMITS: Limits = Limits { global: 3, per_app: 1, claude: 2, codex: 2 };
+    const LIMITS: Limits = Limits { global: 3, per_app: 1, claude: 2, codex: 2, gemini: 2 };
 
     #[test]
     fn one_task_per_app() {

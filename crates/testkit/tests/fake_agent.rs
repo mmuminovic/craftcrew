@@ -182,3 +182,41 @@ fn mcp_calls_without_a_server_fail() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("has no MCP servers"), "{out:?}");
 }
+
+#[test]
+fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
+    let bins = fake_bin_dir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let agy = bins.path().join("agy");
+    let (out, _) = run(&agy, &["--version"], &[], "", work.path());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "agy 1.2.4\n");
+    let (out, _) = run(&agy, &["--version"], &[("FAKE_AGENT_VERSION", "1.3.0")], "", work.path());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "agy 1.3.0\n");
+
+    // The prompt as a stream-json event on stdin; by default `gemini/ok.jsonl`.
+    let args_out = work.path().join("args.jsonl");
+    let stdin = "{\"event\":\"user\",\"message\":{\"content\":\"Draw\"}}\n";
+    let argv = ["--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "24h"];
+    let (out, _) = run(&agy, &argv, &[("FAKE_ARGS_OUT", args_out.to_str().unwrap()), ("GEMINI_API_KEY", "AIza-x")], stdin, work.path());
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(agent_fixture(AgentKind::Gemini, "ok")).unwrap());
+    let r = &read_jsonl(&args_out)[0];
+    assert_eq!((r["agent"].as_str(), r["stdin"].as_str()), (Some("gemini"), Some(stdin)));
+    assert_eq!(r["api_vars"]["GEMINI_API_KEY"], true, "it reports Google's key when it gets one");
+
+    // `-p … --output-format stream-json` and a fixture of its own.
+    let fixture = agent_fixture(AgentKind::Gemini, "mcp-tools");
+    let (out, _) = run(&agy, &["-p", "hi", "--output-format", "stream-json"], &[("FAKE_FIXTURE_GEMINI", fixture.to_str().unwrap())], "", work.path());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap());
+
+    // Not signed in: exit 1, "authentication required", nothing on stdout.
+    for state in [("FAKE_AUTH_GEMINI", "none"), ("FAKE_AGENT_STATE", "gemini=none")] {
+        let (out, _) = run(&agy, &argv, &[state], stdin, work.path());
+        assert_eq!(out.status.code(), Some(1), "{state:?}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8(out.stderr).unwrap().contains("authentication required"), "{state:?}");
+    }
+    // Another agent's state is not Gemini's.
+    let (out, _) = run(&agy, &argv, &[("FAKE_AGENT_STATE", "claude=none")], stdin, work.path());
+    assert_eq!(out.status.code(), Some(0));
+}

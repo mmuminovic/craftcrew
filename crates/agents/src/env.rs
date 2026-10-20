@@ -3,15 +3,19 @@
 //!
 //! Removed (docs/ARCHITECTURE.md › Hard rules, rule 2, and › Narration):
 //! - every name in [`REMOVED_VARS`] and [`NARRATION_VARS`];
-//! - every name matching `^(ANTHROPIC|OPENAI|CODEX)_.*(KEY|TOKEN|BASE_URL)$`;
-//! - every name starting with `CLAUDE_CODE_USE_` (Bedrock, Vertex, Foundry, …).
+//! - every name matching `^(ANTHROPIC|OPENAI|CODEX|GEMINI|GOOGLE_GEMINI)_.*(KEY|TOKEN|BASE_URL)$`;
+//! - every name starting with `CLAUDE_CODE_USE_` (Bedrock, Vertex, Foundry, …) or `GOOGLE_GENAI_USE_`
+//!   (Vertex AI);
+//! - Google's API and Cloud credentials ([`GOOGLE_VARS`]): with one of them `agy` and Google's
+//!   libraries bill a Gemini API key or a Cloud project instead of the Google AI Pro/Ultra plan.
 //!
-//! Variables that do not change billing, such as `ANTHROPIC_MODEL`, stay.
+//! Variables that do not change billing, such as `ANTHROPIC_MODEL` or `GEMINI_MODEL`, stay.
 
 use std::collections::BTreeMap;
 
-/// Variables named in the architecture's hard rule. All of them also match the patterns below;
-/// the list keeps the rule readable and tested by name.
+/// Variables named in the architecture's hard rule. The Anthropic, OpenAI and Gemini ones also match
+/// the patterns below, Google's are in [`GOOGLE_VARS`] too; the list keeps the rule readable and
+/// tested by name.
 pub const REMOVED_VARS: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -21,15 +25,38 @@ pub const REMOVED_VARS: &[&str] = &[
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "CODEX_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+];
+
+/// Google's switches away from a signed-in Google account that no pattern covers: Application
+/// Default Credentials (`AGY_ADC_AUTH`, `gcloud`'s project and quota project, a service account).
+/// `GOOGLE_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` and the Cloud project are in [`REMOVED_VARS`]
+/// too, where the architecture names them.
+pub const GOOGLE_VARS: &[&str] = &[
+    "AGY_ADC_AUTH",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_CLOUD_QUOTA_PROJECT",
+    "GCLOUD_PROJECT",
+    "CLOUDSDK_CORE_PROJECT",
 ];
 
 /// The ElevenLabs key under the names its tools read: the narrator calls ElevenLabs itself, so an
 /// agent never needs it (docs/ARCHITECTURE.md › Narration).
 pub const NARRATION_VARS: &[&str] = &["ELEVENLABS_API_KEY", "XI_API_KEY"];
 
-const PROVIDER_PREFIXES: &[&str] = &["ANTHROPIC_", "OPENAI_", "CODEX_"];
+const PROVIDER_PREFIXES: &[&str] = &["ANTHROPIC_", "OPENAI_", "CODEX_", "GEMINI_", "GOOGLE_GEMINI_"];
 const BILLING_SUFFIXES: &[&str] = &["KEY", "TOKEN", "BASE_URL"];
-const CLAUDE_PROVIDER_SWITCH: &str = "CLAUDE_CODE_USE_";
+/// Prefixes of the switches to another provider's billing: Claude's Bedrock / Vertex / Foundry,
+/// Google's Vertex AI.
+const PROVIDER_SWITCHES: &[&str] = &["CLAUDE_CODE_USE_", "GOOGLE_GENAI_USE_"];
 
 /// Whether an agent must never see the variable `name`.
 pub fn is_removed(name: &str) -> bool {
@@ -38,7 +65,7 @@ pub fn is_removed(name: &str) -> bool {
 
 /// Whether `name` would bill an API instead of the subscription (what `doctor` warns about).
 pub fn is_billing(name: &str) -> bool {
-    if REMOVED_VARS.contains(&name) || name.starts_with(CLAUDE_PROVIDER_SWITCH) {
+    if REMOVED_VARS.contains(&name) || GOOGLE_VARS.contains(&name) || PROVIDER_SWITCHES.iter().any(|s| name.starts_with(s)) {
         return true;
     }
     PROVIDER_PREFIXES.iter().filter_map(|prefix| name.strip_prefix(prefix)).any(|rest| BILLING_SUFFIXES.iter().any(|suffix| rest.ends_with(suffix)))
@@ -144,6 +171,36 @@ mod tests {
         ] {
             assert!(!is_removed(name), "{name}");
         }
+    }
+
+    /// Google's keys, Vertex AI and Cloud credentials never reach `agy` (rule 2), by name.
+    #[test]
+    fn google_keys_and_cloud_credentials_are_removed() {
+        for name in [
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_GENAI_USE_VERTEXAI",
+            "GOOGLE_GENAI_USE_GCA",
+            "GOOGLE_CLOUD_PROJECT",
+            "GOOGLE_CLOUD_LOCATION",
+            "GOOGLE_CLOUD_QUOTA_PROJECT",
+            "GOOGLE_GEMINI_BASE_URL",
+            "GEMINI_BASE_URL",
+            "GEMINI_ACCESS_TOKEN",
+            "GEMINI_OAUTH_TOKEN",
+            "AGY_ADC_AUTH",
+            "GCLOUD_PROJECT",
+        ] {
+            assert!(is_billing(name), "{name}");
+        }
+        for name in ["GEMINI_MODEL", "GEMINI_CLI_HOME", "GOOGLE_CHROME_BIN", "AGY_HOME"] {
+            assert!(!is_removed(name), "{name}");
+        }
+        let base = vars(&[("PATH", "/bin"), ("GEMINI_API_KEY", "AIza-a"), ("GOOGLE_CLOUD_PROJECT", "p"), ("GEMINI_MODEL", "flash")]);
+        let (env, removed) = build_agent_env(base, &vars(&[("GOOGLE_API_KEY", "AIza-b")]));
+        assert_eq!(env, vars(&[("GEMINI_MODEL", "flash"), ("PATH", "/bin")]));
+        assert_eq!(removed, ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CLOUD_PROJECT"]);
     }
 
     #[test]

@@ -93,6 +93,16 @@ named_enum! {
         Claude = "claude",
         /// Codex: `codex`, signed in with ChatGPT (Plus/Pro).
         Codex = "codex",
+        /// Gemini: `agy` (Antigravity CLI), signed in with a Google AI Pro/Ultra account.
+        Gemini = "gemini",
+    }
+}
+
+impl AgentKind {
+    /// An agent CraftCrew works without: when its CLI is not installed, nothing needs fixing
+    /// (Gemini; Claude Code and Codex are expected).
+    pub const fn is_extra(self) -> bool {
+        matches!(self, Self::Gemini)
     }
 }
 
@@ -512,7 +522,7 @@ mod tests {
 
     #[test]
     fn names_round_trip() {
-        round_trips(AgentKind::ALL, &["claude", "codex"]);
+        round_trips(AgentKind::ALL, &["claude", "codex", "gemini"]);
         round_trips(PermissionMode::ALL, &["read", "standard", "auto", "dangerous"]);
         round_trips(PermissionSource::ALL, &["explicit", "recipe_step", "app_default", "global"]);
         round_trips(CraftApp::ALL, &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft", "figcraft", "soundcraft"]);

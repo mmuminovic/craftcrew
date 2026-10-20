@@ -1,9 +1,10 @@
-//! `fake-agent` running a task, like `claude -p …` / `codex exec …` (see [`crate::fake_agent`]).
+//! `fake-agent` running a task, like `claude -p …` / `codex exec …` / `agy --input-format
+//! stream-json …` (see [`crate::fake_agent`]).
 //!
 //! - Reads the prompt from stdin, and with `FAKE_ARGS_OUT` appends one JSON line: `{agent,
 //!   argv, cwd, stdin, api_vars: {NAME: present}}`.
 //! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
-//!   `success.jsonl`), waiting `FAKE_DELAY_MS` before each line.
+//!   `success.jsonl`; `agy`: `gemini/ok.jsonl`), waiting `FAKE_DELAY_MS` before each line.
 //! - `FAKE_FIXTURE_DIR` (before `FAKE_FIXTURE`): a different answer for every run, e.g. a
 //!   coordinator's plan, then its steps, then its answer. The folder holds `01.jsonl`,
 //!   `02.jsonl`, …; each run takes the first one no run took before (it creates `.taken-NN` next to
@@ -14,10 +15,12 @@
 //!   server from its own configuration (`--mcp-config <file|json>` for Claude, `-c
 //!   mcp_servers.<name>.command=…`, `.args=…`, `.env=…` for Codex), sends `initialize`, then
 //!   `tools/call` for each, and prints the events the real CLI would (Claude `tool_use` /
-//!   `tool_result`, Codex `mcp_tool_call` items) around the results.
+//!   `tool_result`, Codex `mcp_tool_call` items) around the results. Not for `agy` yet: its MCP
+//!   configuration is a file in the task folder, which the runner does not write yet.
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
 //!
-//! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`, …
+//! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
+//! `FAKE_FIXTURE_GEMINI` (`agy` is the `gemini` agent), …
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -37,10 +40,16 @@ pub const API_VARS: &[&str] = &[
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "CODEX_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_CLOUD_PROJECT",
 ];
 
 const CLAUDE_SUCCESS: &str = include_str!("../fixtures/claude/success.jsonl");
 const CODEX_SUCCESS: &str = include_str!("../fixtures/codex/success.jsonl");
+const GEMINI_OK: &str = include_str!("../fixtures/gemini/ok.jsonl");
 
 /// The session id the generated Claude stream uses.
 pub const FAKE_SESSION_ID: &str = "fa4e0000-0000-4000-8000-000000000001";
@@ -52,6 +61,8 @@ pub fn is_run(agent: &str, args: &[String]) -> bool {
     match agent {
         "claude" => args.iter().any(|a| a == "-p" || a == "--print"),
         "codex" => skip_globals(args).first().is_some_and(|a| a == "exec" || a == "e"),
+        // `-p "<prompt>"`, or the prompt as stream-json on stdin.
+        "gemini" => args.iter().any(|a| matches!(a.as_str(), "-p" | "--print" | "--prompt" | "--input-format")),
         _ => false,
     }
 }
@@ -529,6 +540,7 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
                     }
                 },
                 None if agent == "codex" => CODEX_SUCCESS.to_owned(),
+                None if agent == "gemini" => GEMINI_OK.to_owned(),
                 None => CLAUDE_SUCCESS.to_owned(),
             };
             text.lines().map(str::to_owned).collect()
@@ -576,6 +588,9 @@ mod tests {
         assert!(!is_run("claude", &strings(&["auth", "status", "--json"])));
         assert!(is_run("codex", &strings(&["-c", "forced_login_method=\"chatgpt\"", "exec", "--json", "-"])));
         assert!(!is_run("codex", &strings(&["-c", "forced_login_method=\"chatgpt\"", "login", "status"])));
+        assert!(is_run("gemini", &strings(&["--input-format", "stream-json", "--output-format", "stream-json"])));
+        assert!(is_run("gemini", &strings(&["-p", "hi", "--output-format", "stream-json"])));
+        assert!(!is_run("gemini", &strings(&["--version"])));
     }
 
     #[test]

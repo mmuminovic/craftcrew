@@ -867,6 +867,11 @@ impl AgentStatus {
     pub fn ok(&self) -> bool {
         self.login == AgentLogin::Subscription
     }
+
+    /// An extra agent ([`AgentKind::is_extra`]) whose CLI is not installed: not a problem to show.
+    pub fn absent_extra(&self) -> bool {
+        self.agent.is_extra() && self.path.is_none()
+    }
 }
 
 /// `doctor`: everything CraftCrew needs, in one answer (`craftcrew doctor`, the desktop app).

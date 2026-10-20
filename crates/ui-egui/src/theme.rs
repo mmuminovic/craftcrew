@@ -23,6 +23,7 @@ pub struct Tokens {
     pub danger: Color32,
     pub claude: Color32,
     pub codex: Color32,
+    pub gemini: Color32,
 }
 
 pub const TOKENS: Tokens = Tokens {
@@ -39,6 +40,7 @@ pub const TOKENS: Tokens = Tokens {
     danger: Color32::from_rgb(0xec, 0x5d, 0x55),
     claude: Color32::from_rgb(0xe5, 0x9d, 0x66),
     codex: Color32::from_rgb(0x5f, 0xc8, 0xcd),
+    gemini: Color32::from_rgb(0x7b, 0x9c, 0xf2),
 };
 
 /// Corner radius of buttons and menu items.

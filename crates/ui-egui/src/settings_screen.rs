@@ -542,6 +542,7 @@ fn agent_row(ui: &mut egui::Ui, s: &mut SettingsState, kind: AgentKind, status: 
     let login = match kind {
         AgentKind::Claude => "claude.ai",
         AgentKind::Codex => "ChatGPT",
+        AgentKind::Gemini => "Google AI Pro/Ultra",
     };
     ui.horizontal(|ui| {
         ui.label(RichText::new(name).strong());

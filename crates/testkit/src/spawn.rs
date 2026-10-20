@@ -52,21 +52,21 @@ pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
     .map_err(TestkitError::BuildAgent)
 }
 
-/// A temporary folder with `claude` and `codex`, both symlinks to `fake-agent`. Put it first
+/// A temporary folder with `claude`, `codex` and `agy`, all symlinks to `fake-agent`. Put it first
 /// on `PATH` (`format!("{}:/usr/bin:/bin", dir.path().display())`) so nothing reaches the real
 /// CLIs; `FAKE_AUTH` (or `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE`) picks how
-/// they are signed in.
+/// they are signed in (`FAKE_AUTH_GEMINI=none`: `agy` is not).
 pub fn fake_bin_dir() -> Result<tempfile::TempDir, TestkitError> {
     let dir = tempfile::tempdir().map_err(|source| TestkitError::Io { path: std::env::temp_dir(), source })?;
     link_fake_agents(dir.path())?;
     Ok(dir)
 }
 
-/// `claude` and `codex` in `dir` (created if needed), both symlinks to `fake-agent`.
+/// `claude`, `codex` and `agy` in `dir` (created if needed), all symlinks to `fake-agent`.
 pub fn link_fake_agents(dir: &Path) -> Result<(), TestkitError> {
     let bin = fake_agent_bin()?;
     std::fs::create_dir_all(dir).map_err(|source| TestkitError::Io { path: dir.to_owned(), source })?;
-    for name in ["claude", "codex"] {
+    for name in ["claude", "codex", "agy"] {
         let link = dir.join(name);
         std::os::unix::fs::symlink(&bin, &link).map_err(|source| TestkitError::Io { path: link, source })?;
     }

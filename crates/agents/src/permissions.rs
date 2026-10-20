@@ -1,11 +1,18 @@
 //! A permission mode as the agent CLI's own flags (docs/ARCHITECTURE.md › permission modes).
 //!
-//! | Mode | Claude Code | Codex (`exec`) | Codex (`exec resume`) |
-//! |---|---|---|---|
-//! | `read` | `--permission-mode plan --allowedTools Skill` | `--sandbox read-only` | `-c sandbox_mode="read-only"` |
-//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Skill Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` |
-//! | `auto` | `--permission-mode auto --allowedTools Skill` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` |
-//! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` |
+//! | Mode | Claude Code | Codex (`exec`) | Codex (`exec resume`) | Gemini (`agy`) |
+//! |---|---|---|---|---|
+//! | `read` | `--permission-mode plan --allowedTools Skill` | `--sandbox read-only` | `-c sandbox_mode="read-only"` | `--mode plan --sandbox` |
+//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Skill Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` | `--mode accept-edits --sandbox` |
+//! | `auto` | `--permission-mode auto --allowedTools Skill` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` | `--mode accept-edits` |
+//! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
+//!
+//! `agy` (from its docs, not tried yet): `--mode plan` investigates with read-only tools,
+//! `accept-edits` writes files without asking, `--sandbox` keeps its commands in the OS sandbox and
+//! `--dangerously-skip-permissions` approves every tool. It has no automatic reviewer like Codex's,
+//! so `auto` is `accept-edits` without the sandbox. A headless `agy` denies a tool that would ask
+//! (`run_command` asks by default), so the `craftcrew` MCP server is allowed by the task's settings
+//! ([`crate::gemini::workspace_settings`]), never by a flag.
 //!
 //! Agents in CraftCrew drive the apps through MCP tools rather than code, so the standard mode
 //! gives Claude no shell: only reading, editing inside `~/CraftCrew` and the `craftcrew` MCP server.
@@ -65,6 +72,7 @@ pub fn permission_args(agent: AgentKind, mode: PermissionMode, opts: &Permission
         // beside it ("cannot be used with", codex-cli 0.162.1).
         AgentKind::Codex if mode == PermissionMode::Auto => vec!["--approve-for-me".into()],
         AgentKind::Codex => vec!["--sandbox".into(), codex_sandbox(mode).into()],
+        AgentKind::Gemini => gemini_args(mode),
     }
 }
 
@@ -74,6 +82,18 @@ fn codex_sandbox(mode: PermissionMode) -> &'static str {
         PermissionMode::Read => "read-only",
         PermissionMode::Standard | PermissionMode::Auto | PermissionMode::Dangerous => "workspace-write",
     }
+}
+
+/// `agy`'s flags; the same for a continued conversation.
+fn gemini_args(mode: PermissionMode) -> Vec<String> {
+    let flags: &[&str] = match mode {
+        PermissionMode::Read => &["--mode", "plan", "--sandbox"],
+        PermissionMode::Standard => &["--mode", "accept-edits", "--sandbox"],
+        // `agy` has nothing between accepting edits and approving everything.
+        PermissionMode::Auto => &["--mode", "accept-edits"],
+        PermissionMode::Dangerous => &["--dangerously-skip-permissions"],
+    };
+    flags.iter().map(|a| (*a).to_owned()).collect()
 }
 
 fn claude_args(mode: PermissionMode, workspace: &Path) -> Vec<String> {
@@ -118,7 +138,7 @@ mod tests {
     /// Every mode × agent × (new session, resume).
     #[test]
     fn the_whole_table() {
-        use AgentKind::{Claude, Codex};
+        use AgentKind::{Claude, Codex, Gemini};
         use PermissionMode::{Auto, Dangerous, Read, Standard};
         let standard_claude: &[&str] = &[
             "--permission-mode",
@@ -153,6 +173,14 @@ mod tests {
             (Codex, Auto, true, &["-c", "sandbox_mode=\"workspace-write\"", "-c", "approvals_reviewer=\"auto_review\""]),
             (Codex, Dangerous, false, &["--dangerously-bypass-approvals-and-sandbox"]),
             (Codex, Dangerous, true, &["--dangerously-bypass-approvals-and-sandbox"]),
+            (Gemini, Read, false, &["--mode", "plan", "--sandbox"]),
+            (Gemini, Read, true, &["--mode", "plan", "--sandbox"]),
+            (Gemini, Standard, false, &["--mode", "accept-edits", "--sandbox"]),
+            (Gemini, Standard, true, &["--mode", "accept-edits", "--sandbox"]),
+            (Gemini, Auto, false, &["--mode", "accept-edits"]),
+            (Gemini, Auto, true, &["--mode", "accept-edits"]),
+            (Gemini, Dangerous, false, &["--dangerously-skip-permissions"]),
+            (Gemini, Dangerous, true, &["--dangerously-skip-permissions"]),
         ];
         assert_eq!(table.len(), PermissionMode::ALL.len() * AgentKind::ALL.len() * 2);
         for (agent, mode, resume, expected) in table {
@@ -165,6 +193,7 @@ mod tests {
         for resume in [false, true] {
             assert_eq!(args(AgentKind::Claude, PermissionMode::Dangerous, resume), ["--dangerously-skip-permissions"]);
             assert_eq!(args(AgentKind::Codex, PermissionMode::Dangerous, resume), ["--dangerously-bypass-approvals-and-sandbox"]);
+            assert_eq!(args(AgentKind::Gemini, PermissionMode::Dangerous, resume), ["--dangerously-skip-permissions"]);
         }
     }
 

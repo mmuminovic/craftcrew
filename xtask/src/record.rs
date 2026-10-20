@@ -16,6 +16,9 @@ use craftcrew_proto::AgentKind;
 
 pub const PROMPT: &str = "Reply only: OK";
 
+/// The CLIs recorded. `agy` (Gemini) is not yet: its fixtures are written from its docs.
+pub const RECORDED: &[AgentKind] = &[AgentKind::Claude, AgentKind::Codex];
+
 /// The arguments for one read-only answer.
 pub fn args(agent: AgentKind) -> Vec<String> {
     let args: &[&str] = match agent {
@@ -31,6 +34,8 @@ pub fn args(agent: AgentKind) -> Vec<String> {
             r#"{"mcpServers":{}}"#,
         ],
         AgentKind::Codex => &["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-"],
+        // Not in `RECORDED`.
+        AgentKind::Gemini => &[],
     };
     args.iter().map(|a| (*a).to_owned()).collect()
 }
@@ -110,7 +115,7 @@ pub fn cmd(root: &Path) -> Result<(), String> {
     let tmp = std::env::temp_dir().join(format!("craftcrew-record-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
     let mut summary = Vec::new();
-    for agent in AgentKind::ALL {
+    for agent in RECORDED {
         let r = record(*agent, &tmp);
         let r = match r {
             Ok(r) => r,

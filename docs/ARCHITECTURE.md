@@ -20,13 +20,22 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    documentation** while CraftCrew is being built (they are read, never changed); the finished
    CraftCrew does not use them.
 2. **Only monthly subscriptions, never the API.** Agents run only as local CLI processes
-   `claude` (`claude.ai` login — Pro/Max) and `codex` ("ChatGPT" login — Plus/Pro). Crates
-   for the Anthropic/OpenAI API and any HTTP call to their APIs are forbidden. Every agent
+   `claude` (`claude.ai` login — Pro/Max), `codex` ("ChatGPT" login — Plus/Pro) and `agy`
+   (Google's Antigravity CLI, signed in with a Google account on Google AI Pro/Ultra; the
+   older `gemini` CLI works only with an API key since 18 June 2026 and is not used). Crates
+   for the Anthropic/OpenAI/Gemini APIs and any HTTP call to their APIs are forbidden. Every agent
    process gets an environment **without** `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
    `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
-   `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`. Before a run it checks:
+   `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
+   `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
+   `GOOGLE_CLOUD_LOCATION` (and every `GEMINI_*KEY|TOKEN|BASE_URL`, `GOOGLE_GEMINI_BASE_URL`,
+   `AGY_ADC_AUTH`, `GOOGLE_CLOUD_QUOTA_PROJECT`; `craftcrew_agents::env`). Before a run it checks:
    `claude auth status --json` → `loggedIn: true` and `authMethod: "claude.ai"`;
-   `codex login status` → "Logged in using ChatGPT".
+   `codex login status` → "Logged in using ChatGPT"; `agy` has no status command and keeps its
+   tokens in the system keyring, which CraftCrew never reads: `~/.gemini/antigravity-cli/` must
+   exist and its `settings.json` must not choose a Gemini API key (`modelProvider: "gemini"`,
+   `auth.type` `gemini-api-key` / `agent-platform`); a run that is not signed in ends with
+   "authentication required" (`craftcrew_agents::auth`).
 3. **The user chooses permissions, including "Dangerously skip permissions".** The mode is
    chosen per task, per app and globally. Dangerous mode is fully supported and not locked —
    it is only clearly marked (red badge) and written to the audit log.
@@ -34,7 +43,7 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    that is already open (possible unsaved changes) and deleting files always ask for
    confirmation.
 5. **Tests don't use the subscription and don't touch the real apps.** They use `fake-agent`
-   (fake `claude`/`codex`) and `fake-craft` (a fake ArtCraft app with a control channel) from
+   (fake `claude`/`codex`/`agy`) and `fake-craft` (a fake ArtCraft app with a control channel) from
    `craftcrew-testkit`. Real calls only in the manual `cargo xtask smoke`.
 6. **Never panic in shipped code** (as in the ArtCraft repos): workspace lints forbid
    `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!` outside tests;
@@ -115,12 +124,12 @@ gets `command`: `install.sh --ref <tag>` from that tag, which builds from source
 
 ## Permission modes
 
-| Mode | Agent (Claude / Codex) | Apps (CraftCrew MCP hub) |
-|---|---|---|
-| `read` — Read only | `--permission-mode plan --allowedTools Skill` / `--sandbox read-only` | read only: `ui.inspect`, screenshots, command list, document overview |
-| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | all commands; risky ones ask for the user's approval |
-| `auto` — Auto | `--permission-mode auto --allowedTools Skill` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | all commands; risky ones are denied without asking |
-| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | everything allowed, nothing is asked |
+| Mode | Agent (Claude / Codex) | Gemini (`agy`) | Apps (CraftCrew MCP hub) |
+|---|---|---|---|
+| `read` — Read only | `--permission-mode plan --allowedTools Skill` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
+| `auto` — Auto | `--permission-mode auto --allowedTools Skill` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode accept-edits` (no sandbox; `agy` has no automatic reviewer) | all commands; risky ones are denied without asking |
+| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
 
 - `<list>` for Claude in standard mode: `Read Glob Grep Skill Edit(//<home>/CraftCrew/**)
   Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
@@ -136,6 +145,11 @@ gets `command`: `install.sh --ref <tag>` from that tag, which builds from source
   to the audit (`craftcrew audit --dangerous`).
 - `codex exec resume` has neither `--sandbox` nor `--approve-for-me`; then `-c sandbox_mode="…"` is
   sent, and in auto mode also `-c approvals_reviewer="auto_review"` (the same thing `--approve-for-me` sets).
+- `agy` (from its docs; not tried on the real CLI yet) uses the same flags for a continued
+  conversation (`--conversation <id>`). A headless `agy` silently denies a tool that would ask
+  ("soft-denied", exit 0), so the task's settings allow the `craftcrew` MCP server in every mode
+  (`craftcrew_agents::gemini::workspace_settings`: `{"permissions": {"allow": ["mcp(craftcrew/*)"]}}`)
+  — the hub enforces the apps' permissions itself.
 
 ## Working modes
 
@@ -560,7 +574,7 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T`, then `/F` |
 | Is an app running, `--force` | `ps`, `kill` | same | PowerShell `Get-CimInstance Win32_Process` (kept 0.8 s), `tasklist`, `taskkill /F` |
 | Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
-| Finding `claude` / `codex` | the name on `PATH` and the usual folders | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`), then the name |
+| Finding `claude` / `codex` / `agy` | the name on `PATH` and the usual folders (`agy`: `~/.local/bin`) | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`, `agy.exe`), then the name; `agy` also in `%LOCALAPPDATA%\agy\bin` |
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
 | Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
 | Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
@@ -581,7 +595,7 @@ draws from the system's generator (`RandomState`).
 crates/
   proto/     craftcrew-proto    L0  types: AgentKind, PermissionMode, TaskState, AgentEvent, IPC messages
   craft/     craftcrew-craft    L1  ArtCraft: .app discovery, launching, ControlClient, capabilities, releases and install
-  agents/    craftcrew-agents   L1  claude/codex adapters, env, auth, limits, permissions → flags
+  agents/    craftcrew-agents   L1  claude/codex/agy (Gemini) adapters, env, auth, limits, permissions → flags
   ipc/       craftcrew-ipc      L1  local socket framing, client, server (Unix socket / Windows pipe)
   mcp/       craftcrew-mcp      L1  MCP JSON-RPC: stdio server and client
   tts/       craftcrew-tts      L1  text to speech: ElevenLabs (curl) and Edge TTS (wss), WAV, SRT
@@ -625,7 +639,7 @@ daemon --stop` waits for that. Tests shorten the times with `CRAFTCREW_IDLE_QUIT
 ## Key types (craftcrew-proto)
 
 ```rust
-pub enum AgentKind { Claude, Codex }
+pub enum AgentKind { Claude, Codex, Gemini }   // "claude" | "codex" | "gemini" (CLI `agy`); is_extra(): Gemini
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
 pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft }

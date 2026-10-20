@@ -16,6 +16,10 @@
 //!   time), `You've hit your usage limit for <model>. …`; older: `… try again in 2 days 4 hours
 //!   13 minutes.`; from the server: `usage_limit_reached` with `resets_at`; a rate limit with
 //!   `try again in …`.
+//! - Gemini (`agy`): its docs give no wording, so these follow the Gemini CLI it replaces: `You
+//!   have exhausted your capacity on this model. Your quota will reset after 2h30m.` (also
+//!   `… your quota …`), `RESOURCE_EXHAUSTED` from the server, `Quota exceeded for …`, a rate limit
+//!   with `retry in 45s`.
 //!
 //! [`LimitTracker`] remembers until when each agent is limited: the reset time when it is known,
 //! [`UNKNOWN_RESET_WAIT_MS`] otherwise.
@@ -60,6 +64,14 @@ pub const PATTERNS: &[LimitPattern] = &[
     LimitPattern { name: "codex-usage-limit-reached", agent: Some(AgentKind::Codex), all: &["usage_limit_reached"] },
     LimitPattern { name: "codex-rate-limit-try-again", agent: Some(AgentKind::Codex), all: &["rate limit", "try again in"] },
     LimitPattern { name: "codex-rate-limit-resets-at", agent: Some(AgentKind::Codex), all: &["rate_limit", "resets_at"] },
+    // Gemini (`agy`)
+    LimitPattern { name: "gemini-exhausted-quota", agent: Some(AgentKind::Gemini), all: &["exhausted your", "quota"] },
+    LimitPattern { name: "gemini-exhausted-capacity", agent: Some(AgentKind::Gemini), all: &["exhausted your capacity"] },
+    LimitPattern { name: "gemini-quota-will-reset", agent: Some(AgentKind::Gemini), all: &["quota will reset"] },
+    LimitPattern { name: "gemini-quota-exceeded", agent: Some(AgentKind::Gemini), all: &["quota", "exceeded"] },
+    LimitPattern { name: "gemini-resource-exhausted", agent: Some(AgentKind::Gemini), all: &["resource_exhausted"] },
+    LimitPattern { name: "gemini-usage-limit", agent: Some(AgentKind::Gemini), all: &["usage limit"] },
+    LimitPattern { name: "gemini-rate-limit", agent: Some(AgentKind::Gemini), all: &["rate limit"] },
 ];
 
 /// A usage limit found in an agent's output.
@@ -116,7 +128,7 @@ pub fn reset_time(text: &str, now_ms: i64, local: &TimeZone) -> Option<i64> {
     epoch_after(text, "limit reached|")
         .or_else(|| ["\"resets_at\"", "\"resetsat\"", "\"reset_at\"", "resets_at=", "resets_at:"].iter().find_map(|k| epoch_after(text, k)))
         .or_else(|| {
-            ["try again in", "resets in", "reset in"]
+            ["try again in", "resets in", "reset in", "reset after", "retry in", "retry after"]
                 .iter()
                 .find_map(|k| after(text, k).and_then(parse_duration_ms))
                 .map(|d| now_ms.saturating_add(d))

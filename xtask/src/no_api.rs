@@ -1,10 +1,12 @@
 //! Subscription only, never an API (docs/ARCHITECTURE.md › Hard rules, rule 2).
 //!
-//! - No package in the resolved dependency graph may have `anthropic` or `openai` in its name.
+//! - No package in the resolved dependency graph may have `anthropic`, `openai`, `gemini`, `genai`
+//!   or `generativeai` in its name (Google's Gemini API clients: `google-generativeai`,
+//!   `google-genai`, `gemini-rs`, …).
 //! - No source file may mention the API hosts (see [`forbidden_hosts`]).
 //! - Agent processes start only through `craftcrew_agents::spawn::spawn_agent_process`: no other
 //!   file in `crates/agents/src` creates a `Command`, and no Rust file anywhere else creates one
-//!   for the `claude` or `codex` binary by name.
+//!   for the `claude`, `codex` or `agy` binary by name.
 //!
 //! The checks work on plain data (package names, file text) so they can be unit-tested;
 //! `main.rs` feeds them `cargo metadata` and the workspace's files.
@@ -14,7 +16,7 @@ use std::path::Path;
 use serde_json::Value;
 
 /// Parts of a package name that mark an API client crate.
-pub const FORBIDDEN_NAME_PARTS: &[&str] = &["anthropic", "openai"];
+pub const FORBIDDEN_NAME_PARTS: &[&str] = &["anthropic", "openai", "gemini", "genai", "generativeai"];
 
 /// Folders never scanned: build output, VCS data, tool state.
 const SKIP_DIRS: &[&str] = &["target", ".git", ".stepnotch", ".claude", "node_modules"];
@@ -25,11 +27,17 @@ const CODE_EXTENSIONS: &[&str] = &["rs", "toml", "sh", "json", "yml", "yaml", "p
 /// The one file allowed to create the agent `Command`.
 const SPAWN_FILE: &str = "crates/agents/src/spawn.rs";
 const AGENTS_SRC: &str = "crates/agents/src/";
-const AGENT_BINARIES: &[&str] = &["claude", "codex"];
+const AGENT_BINARIES: &[&str] = &["claude", "codex", "agy"];
 
-/// The API hosts. Assembled from pieces so this file does not trip its own check.
-pub fn forbidden_hosts() -> [String; 2] {
-    [["api", "anthropic", "com"].join("."), ["api", "openai", "com"].join(".")]
+/// The API hosts: Anthropic's, OpenAI's, the Gemini API's and Vertex AI's. Assembled from pieces
+/// so this file does not trip its own check.
+pub fn forbidden_hosts() -> [String; 4] {
+    [
+        ["api", "anthropic", "com"].join("."),
+        ["api", "openai", "com"].join("."),
+        ["generativelanguage", "googleapis", "com"].join("."),
+        ["aiplatform", "googleapis", "com"].join("."),
+    ]
 }
 
 /// `name version` of every package whose name contains a forbidden part (case-insensitive).
@@ -73,7 +81,7 @@ pub fn scan_source(rel_path: &str, text: &str) -> Vec<String> {
             if rel_path.starts_with(AGENTS_SRC) {
                 out.push(format!("{at}: agent processes start only through spawn_agent_process ({SPAWN_FILE})"));
             } else if AGENT_BINARIES.iter().any(|bin| rest.contains(&format!("\"{bin}\""))) {
-                out.push(format!("{at}: claude/codex start only through craftcrew_agents::spawn_agent_process"));
+                out.push(format!("{at}: claude/codex/agy start only through craftcrew_agents::spawn_agent_process"));
             }
         }
     }
@@ -115,12 +123,19 @@ mod tests {
     #[test]
     fn api_client_packages_are_found_by_name() {
         let found = package_violations([("serde", "1.0.0"), ("async-openai", "0.20.0"), ("Anthropic-SDK", "0.1.0"), ("misanthropic", "0.3.0")]);
+        let google = package_violations([
+            ("google-generativeai", "0.4.0"),
+            ("google-genai", "0.1.0"),
+            ("gemini-rs", "2.0.0"),
+            ("google-cloud-auth", "0.17.0"),
+        ]);
+        assert_eq!(google.len(), 3, "{google:?}");
         assert_eq!(
             found,
             [
-                "package Anthropic-SDK 0.1.0 is an API client (forbidden: anthropic, openai)",
-                "package async-openai 0.20.0 is an API client (forbidden: anthropic, openai)",
-                "package misanthropic 0.3.0 is an API client (forbidden: anthropic, openai)",
+                "package Anthropic-SDK 0.1.0 is an API client (forbidden: anthropic, openai, gemini, genai, generativeai)",
+                "package async-openai 0.20.0 is an API client (forbidden: anthropic, openai, gemini, genai, generativeai)",
+                "package misanthropic 0.3.0 is an API client (forbidden: anthropic, openai, gemini, genai, generativeai)",
             ]
         );
         assert!(package_violations([("serde", "1"), ("rusqlite", "0.40")]).is_empty());
@@ -137,7 +152,7 @@ mod tests {
 
     #[test]
     fn api_hosts_are_found_in_any_code_file() {
-        let [anthropic, openai] = forbidden_hosts();
+        let [anthropic, openai, gemini, vertex] = forbidden_hosts();
         let rs = format!("fn main() {{\n    let url = \"https://{anthropic}/v1/messages\";\n}}\n");
         assert_eq!(
             scan_source("crates/core/src/x.rs", &rs),
@@ -145,6 +160,9 @@ mod tests {
         );
         assert_eq!(scan_source("config/base.toml", &format!("url = \"{openai}\"")).len(), 1);
         assert!(scan_source("crates/core/src/x.rs", "let url = \"https://claude.ai\";").is_empty());
+        assert_eq!(scan_source("crates/agents/src/gemini.rs", &format!("// https://{gemini}/v1beta/models")).len(), 1);
+        assert_eq!(scan_source("scripts/x.sh", &format!("curl https://us-central1-{vertex}/v1")).len(), 1);
+        assert!(scan_source("crates/agents/src/gemini.rs", "// https://antigravity.google/docs/cli/headless/").is_empty());
     }
 
     #[test]

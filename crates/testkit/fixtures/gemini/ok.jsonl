@@ -1,0 +1,6 @@
+{"event":"init","conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","init":{"cwd":"<cwd>","tools":["view_file","grep_search","code_search","write_to_file","replace_file_content","run_command"],"permission_mode":"accept-edits","model":"gemini-3.8-flash-medium"}}
+{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"O"}}
+{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"K"}}
+{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":1.92,"usage":{"input_tokens":9120,"output_tokens":2,"thinking_tokens":40,"cache_read_tokens":4096,"total_tokens":9162}}}
+{"event":"result","result":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","status":"SUCCESS","response":"OK","duration_seconds":2.41,"num_turns":1,"usage":{"input_tokens":9120,"output_tokens":2,"thinking_tokens":40,"cache_read_tokens":4096,"total_tokens":9162}}}

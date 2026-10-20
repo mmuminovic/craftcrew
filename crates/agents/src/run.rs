@@ -1,4 +1,4 @@
-//! Running an agent: the life cycle both adapters share.
+//! Running an agent: the life cycle every adapter shares.
 //!
 //! [`run_adapter`] starts the command through [`spawn_agent_process`] (cleaned environment, own
 //! process group, no shell), writes the prompt to stdin and closes it, and then:
@@ -51,6 +51,7 @@ fn agent_name(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Claude => "Claude Code",
         AgentKind::Codex => "Codex",
+        AgentKind::Gemini => "Gemini",
     }
 }
 
@@ -401,6 +402,10 @@ fn finish(
             };
             let last = stderr_tail.iter().rev().find(|l| !l.trim().is_empty());
             let message = match last {
+                // `agy` without a sign-in: what to do rather than its own words.
+                _ if agent == AgentKind::Gemini && stderr_tail.iter().any(|l| crate::auth::is_gemini_auth_error(l)) => {
+                    crate::auth::GEMINI_NOT_LOGGED_IN.to_owned()
+                }
                 Some(line) => format!("{} {how} without a result: {line}", agent_name(agent)),
                 None => format!("{} {how} without a result", agent_name(agent)),
             };

@@ -150,12 +150,13 @@ fn every_setting_is_saved_through_the_daemon() {
     h.state_mut().state.screen = Screen::Settings;
     until(&mut h, "settings", |a| a.state.settings.config.is_some());
 
-    // Subscriptions: the note, both agents with their logins and versions, the limits.
+    // Subscriptions: the note, the agents with their logins and versions, the limits.
     h.get_by_label(NO_API_KEYS);
     h.get_by_label("subscription through claude.ai (max)");
     h.get_by_label("subscription through ChatGPT (max)");
     h.get_by_label("2.1.296 · /bin/claude");
-    h.get_by_label("Plan limit not reached");
+    // Claude and Gemini (its row too, though this daemon does not report it).
+    assert_eq!(h.query_all_by_label("Plan limit not reached").count(), 2);
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("Plan limit reached")).count() == 1, "Codex waits");
 
     // A checkbox is saved at once.

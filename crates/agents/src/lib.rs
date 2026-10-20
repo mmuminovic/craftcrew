@@ -1,7 +1,7 @@
-//! `craftcrew-agents`: CraftCrew's side of the agent CLIs, `claude` and `codex`.
+//! `craftcrew-agents`: CraftCrew's side of the agent CLIs, `claude`, `codex` and `agy` (Gemini).
 //!
 //! CraftCrew runs agents only through the user's monthly subscription (docs/ARCHITECTURE.md ›
-//! hard rules, rule 2). Both CLIs silently switch to paid API billing when they find an API
+//! hard rules, rule 2). The CLIs silently switch to paid API billing when they find an API
 //! key in their environment, so:
 //!
 //! - [`env::build_agent_env`] builds an agent's environment without any variable that would
@@ -22,6 +22,7 @@ pub mod auth;
 pub mod claude;
 pub mod codex;
 pub mod env;
+pub mod gemini;
 pub mod limits;
 pub mod permissions;
 pub mod run;

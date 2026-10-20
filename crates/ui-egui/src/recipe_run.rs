@@ -405,6 +405,7 @@ fn graph(ui: &mut egui::Ui, state: &mut UiState, nodes: &[Node], selected: Optio
         let (who, who_color) = match n.plan.agent {
             Some(AgentKind::Claude) => (format!("Claude{}", if n.plan.headless { " · headless" } else { "" }), t.claude),
             Some(AgentKind::Codex) => (format!("Codex{}", if n.plan.headless { " · headless" } else { "" }), t.codex),
+            Some(AgentKind::Gemini) => (format!("Gemini{}", if n.plan.headless { " · headless" } else { "" }), t.gemini),
             None => ("without AI".to_owned(), t.muted),
         };
         painter.galley(Pos2::new(x, rect.top() + 69.0), fit(ui, &who, FontId::proportional(11.5), who_color, inner), who_color);

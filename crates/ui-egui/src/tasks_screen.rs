@@ -144,6 +144,7 @@ pub(crate) fn agent_color(agent: AgentKind) -> Color32 {
     match agent {
         AgentKind::Claude => TOKENS.claude,
         AgentKind::Codex => TOKENS.codex,
+        AgentKind::Gemini => TOKENS.gemini,
     }
 }
 

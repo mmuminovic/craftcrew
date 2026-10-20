@@ -81,11 +81,12 @@ pub struct Concurrency {
     pub per_app: u32,
     pub claude: u32,
     pub codex: u32,
+    pub gemini: u32,
 }
 
 impl Default for Concurrency {
     fn default() -> Self {
-        Self { global: 3, per_app: 1, claude: 2, codex: 2 }
+        Self { global: 3, per_app: 1, claude: 2, codex: 2, gemini: 2 }
     }
 }
 
@@ -531,6 +532,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("concurrency.per_app", COUNT),
     ("concurrency.claude", COUNT),
     ("concurrency.codex", COUNT),
+    ("concurrency.gemini", COUNT),
     ("apps.*.path", Kind::Text),
     ("apps.*.control_port", PORT),
     ("apps.*.token_file", Kind::Text),

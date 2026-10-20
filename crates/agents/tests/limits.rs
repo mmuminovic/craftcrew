@@ -83,5 +83,6 @@ fn a_limited_agent_waits_and_the_other_goes_on() {
         assert!(!tracker.is_limited_at(c.agent, until), "{}", c.file);
         let other = if c.agent == AgentKind::Claude { AgentKind::Codex } else { AgentKind::Claude };
         assert!(!tracker.is_limited_at(other, now), "{}", c.file);
+        assert!(AgentKind::ALL.iter().filter(|a| **a != c.agent).all(|a| !tracker.is_limited_at(*a, now)), "{}", c.file);
     }
 }

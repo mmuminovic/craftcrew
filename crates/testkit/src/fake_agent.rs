@@ -1,8 +1,9 @@
-//! `fake-agent`: a stand-in `claude` / `codex` CLI for tests. It never spends a subscription.
+//! `fake-agent`: a stand-in `claude` / `codex` / `agy` CLI for tests. It never spends a
+//! subscription.
 //!
-//! It is `claude` or `codex` by the name it was called with (a symlink made by
-//! [`crate::fake_bin_dir`]); called as `fake-agent`, by `FAKE_AGENT_AS`. It answers like the
-//! real CLIs (Claude Code 2.1, codex-cli 0.162):
+//! It is `claude`, `codex` or `agy` (the `gemini` agent) by the name it was called with (a symlink
+//! made by [`crate::fake_bin_dir`]); called as `fake-agent`, by `FAKE_AGENT_AS`. It answers like
+//! the real CLIs (Claude Code 2.1, codex-cli 0.162; `agy` as its docs describe it):
 //!
 //! - `--version`: `<v> (Claude Code)` / `codex-cli <v>` (`FAKE_AGENT_VERSION`, default
 //!   [`CLAUDE_VERSION`] / [`CODEX_VERSION`]).
@@ -13,13 +14,16 @@
 //! - `codex [-c k=v]… login status`: on stderr. `subscription` → "Logged in using ChatGPT";
 //!   `api` → "Logged in using an API key - sk-fake-***12345", but "Not logged in" (exit 1) with
 //!   `-c forced_login_method="chatgpt"`, as the real one; `none` → "Not logged in", exit 1.
+//! - `agy --version`: `agy <v>` ([`GEMINI_VERSION`]). `agy` has no sign-in question; with `none`
+//!   a run exits 1 with "Error: authentication required" on stderr and prints nothing.
 //!
-//! `claude -p …` and `codex exec …` run a task instead: see [`crate::fake_agent_run`] (fixtures,
+//! `claude -p …`, `codex exec …` and `agy --input-format stream-json …` (or `agy -p …`) run a task instead: see [`crate::fake_agent_run`] (fixtures,
 //! the arguments it got, real MCP calls).
 //!
-//! The state comes from `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX`, then `FAKE_AUTH`, then the file
-//! `FAKE_AUTH_FILE` (for a daemon that is already running: a line `<state>` for both, or
-//! `claude=<state>` / `codex=<state>`), and is `subscription` otherwise. With `FAKE_AGENT_LOG`, every call is appended to that file as one
+//! The state comes from `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX` / `FAKE_AUTH_GEMINI`, then
+//! `FAKE_AUTH`, then `FAKE_AGENT_STATE` (`gemini=none`, several split by commas), then the file
+//! `FAKE_AUTH_FILE` (for a daemon that is already running: a line `<state>` for all, or
+//! `claude=<state>` / `codex=<state>` / `gemini=<state>`), and is `subscription` otherwise. With `FAKE_AGENT_LOG`, every call is appended to that file as one
 //! JSON line: `{"agent", "args", "api_vars"}` (`api_vars`: names of API variables it saw).
 
 use std::io::Write as _;
@@ -29,6 +33,10 @@ use serde_json::json;
 
 pub const CLAUDE_VERSION: &str = "2.1.0";
 pub const CODEX_VERSION: &str = "0.162.0";
+pub const GEMINI_VERSION: &str = "1.2.4";
+
+/// What `agy` says when a run has no sign-in to use.
+pub const GEMINI_AUTH_REQUIRED: &str = "Error: authentication required. Run `agy` in a terminal to sign in.";
 
 /// The variables that would make a real CLI bill an API (what `fake-agent` reports in its log).
 const API_VARS: &[&str] = &[
@@ -40,6 +48,11 @@ const API_VARS: &[&str] = &[
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "CODEX_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_CLOUD_PROJECT",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +116,8 @@ pub fn reply(call: &Call) -> Reply {
     match call.agent.as_str() {
         "claude" => claude(call, &args),
         "codex" => codex(call, &args),
-        other => Reply::err(format!("fake-agent: I do not know who \"{other}\" is (call me as claude or codex, or set FAKE_AGENT_AS)\n"), 2),
+        "gemini" => gemini(call, &args),
+        other => Reply::err(format!("fake-agent: I do not know who \"{other}\" is (call me as claude, codex or agy, or set FAKE_AGENT_AS)\n"), 2),
     }
 }
 
@@ -150,6 +164,13 @@ fn codex(call: &Call, args: &[&str]) -> Reply {
     }
 }
 
+fn gemini(call: &Call, args: &[&str]) -> Reply {
+    match args {
+        ["--version" | "-v"] => Reply::out(format!("agy {}\n", call.version.as_deref().unwrap_or(GEMINI_VERSION)), 0),
+        _ => unknown(call),
+    }
+}
+
 fn unknown(call: &Call) -> Reply {
     Reply::err(format!("fake-agent ({}): unknown command: {}\n", call.agent, call.args.join(" ")), 2)
 }
@@ -168,9 +189,12 @@ pub fn main() -> ExitCode {
     let called_as = argv.next().and_then(|a| std::path::Path::new(&a).file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let agent = if called_as == "fake-agent" { env("FAKE_AGENT_AS").unwrap_or_default() } else { called_as };
+    // `agy` is the Gemini agent: its `FAKE_*_GEMINI` variables and `gemini=` lines.
+    let agent = if agent == "agy" { "gemini".to_owned() } else { agent };
     let args: Vec<String> = argv.map(|a| a.to_string_lossy().into_owned()).collect();
     let state = env(&format!("FAKE_AUTH_{}", agent.to_ascii_uppercase()))
         .or_else(|| env("FAKE_AUTH"))
+        .or_else(|| env("FAKE_AGENT_STATE").and_then(|text| state_in_file(&text.replace(',', "\n"), &agent)))
         .or_else(|| env("FAKE_AUTH_FILE").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|text| state_in_file(&text, &agent)));
     let auth = match state.as_deref().map(Auth::parse) {
         None => Auth::Subscription,
@@ -187,6 +211,10 @@ pub fn main() -> ExitCode {
             // One write per line: the agents may be asked at the same time.
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }
+    }
+    if agent == "gemini" && auth == Auth::None && crate::fake_agent_run::is_run(&agent, &args) {
+        eprintln!("{GEMINI_AUTH_REQUIRED}");
+        return ExitCode::from(1);
     }
     if crate::fake_agent_run::is_run(&agent, &args) {
         return crate::fake_agent_run::main(&agent, &args);
@@ -220,6 +248,12 @@ mod tests {
     }
 
     #[test]
+    fn gemini_versions() {
+        assert_eq!(call("gemini", &["--version"], Auth::None).stdout, "agy 1.2.4\n");
+        assert_eq!(call("gemini", &["status"], Auth::Subscription).code, 2);
+    }
+
+    #[test]
     fn states_in_a_file() {
         assert_eq!(state_in_file("api\n", "claude").as_deref(), Some("api"));
         assert_eq!(state_in_file("claude=none\ncodex = api\n", "codex").as_deref(), Some("api"));
@@ -235,6 +269,6 @@ mod tests {
         assert_eq!(call("codex", &["login", "status"], Auth::Api).stderr, "Logged in using an API key - sk-fake-***12345\n");
         assert_eq!(call("codex", &forced, Auth::None).code, 1);
         assert_eq!(call("codex", &["-c", "x=1", "--version"], Auth::None).stdout, "codex-cli 0.162.0\n");
-        assert_eq!(call("gemini", &["--version"], Auth::None).code, 2);
+        assert_eq!(call("cursor", &["--version"], Auth::None).code, 2);
     }
 }

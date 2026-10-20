@@ -8,8 +8,16 @@
 //!   says "Logged in using an API key - sk-…"; signed out, "Not logged in" (exit 1). Codex always
 //!   gets `forced_login_method="chatgpt"` ([`crate::spawn`]), and with it an API key login reads
 //!   as "Not logged in" too.
+//! - Gemini (`agy`, Antigravity CLI): it has no documented sign-in status command, and it keeps the
+//!   Google account's tokens in the system keyring (Keychain, Secret Service, Credential Manager),
+//!   which CraftCrew never reads. So the check looks at what `agy` leaves on disk:
+//!   `~/.gemini/antigravity-cli/settings.json` with `"modelProvider": "gemini"` (or an `auth.type`
+//!   of `gemini-api-key` / `agent-platform`) is an API key; the folder `~/.gemini/antigravity-cli/`
+//!   means `agy` has run and signed in (it cannot run without); no folder: not signed in. A run
+//!   without a sign-in ends with "authentication required" ([`is_gemini_auth_error`]), which the
+//!   parser and the runner turn into [`GEMINI_NOT_LOGGED_IN`].
 //!
-//! Both are asked through [`spawn_agent_process`], with the same cleaned environment an agent
+//! Claude and Codex are asked through [`spawn_agent_process`], with the same cleaned environment an agent
 //! gets, so the answer is the one that holds when the agent runs. Neither question spends the
 //! subscription. [`assert_subscription`] is the check before an agent starts: a passed check is
 //! trusted for [`ASSERT_TTL`].
@@ -28,6 +36,11 @@ pub const CLAUDE_NOT_SUBSCRIPTION: &str =
     "Claude Code is not signed in through a subscription. Run `claude auth login` and choose a Claude.ai account (Pro/Max).";
 pub const CODEX_API_KEY: &str = "Codex uses an API key. Run `codex logout`, then `codex login`, and choose ChatGPT.";
 pub const CODEX_NOT_LOGGED_IN: &str = "Codex is not signed in with a ChatGPT account (signing in with an API key does not count). Run `codex logout`, then `codex login`, and choose ChatGPT.";
+pub const GEMINI_NOT_LOGGED_IN: &str = "Gemini (Antigravity CLI) is not signed in with a Google account: sign in by running `agy` once in a terminal and choosing your Google AI Pro/Ultra account (a Gemini API key does not count).";
+pub const GEMINI_API_KEY: &str = "Gemini (Antigravity CLI) is set to use a Gemini API key (`modelProvider` or `auth.type` in ~/.gemini/antigravity-cli/settings.json). Remove that setting and sign in with your Google account by running `agy` in a terminal.";
+
+/// `agy`'s own folder under the home folder, where its settings are.
+pub const GEMINI_CLI_DIR: &str = ".gemini/antigravity-cli";
 
 /// How long a passed [`assert_subscription`] is trusted.
 pub const ASSERT_TTL: Duration = Duration::from_secs(5 * 60);
@@ -44,6 +57,7 @@ pub fn bin_name(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Claude => "claude",
         AgentKind::Codex => "codex",
+        AgentKind::Gemini => "agy",
     }
 }
 
@@ -51,7 +65,13 @@ fn display_name(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Claude => "Claude Code",
         AgentKind::Codex => "Codex",
+        AgentKind::Gemini => "Gemini (Antigravity CLI)",
     }
+}
+
+/// Whether `text` is `agy`'s error for a run without a sign-in ("authentication required").
+pub fn is_gemini_auth_error(text: &str) -> bool {
+    text.to_lowercase().contains("authentication required")
 }
 
 /// Where Node version managers put the commands of their packages (`npm install -g
@@ -65,13 +85,26 @@ const NODE_MANAGER_DIRS: &[&str] = &[
     "Library/pnpm",
 ];
 
-/// The agent's CLI: the first executable `claude` / `codex` on `PATH`, then in the usual
+/// The agent's CLI: the first executable `claude` / `codex` / `agy` on `PATH`, then in the usual
 /// install folders — a window opened from the Dock or Finder has none of the shell's `PATH`.
 pub fn locate(agent: AgentKind) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut path: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    // `agy`'s installer on Windows: `%LOCALAPPDATA%\agy\bin` (`~/.local/bin/agy` elsewhere).
+    if cfg!(windows) {
+        path.extend(windows_install_dirs(agent, std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).as_deref()));
+    }
+    let path = std::env::join_paths(path).unwrap_or_default();
+    let home = std::env::home_dir();
     let nvm = std::env::var_os("NVM_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
     locate_in(agent, &path, home.as_deref(), nvm.as_deref())
+}
+
+/// Where `agent`'s Windows installer puts it, under `%LOCALAPPDATA%`: `agy\bin` for Gemini.
+pub fn windows_install_dirs(agent: AgentKind, local_app_data: Option<&Path>) -> Vec<PathBuf> {
+    match (agent, local_app_data) {
+        (AgentKind::Gemini, Some(dir)) => vec![dir.join("agy").join("bin")],
+        _ => Vec::new(),
+    }
 }
 
 /// [`locate`] with `PATH`, the home folder and `NVM_DIR` given.
@@ -224,11 +257,42 @@ pub fn check_codex_auth() -> AgentStatus {
     check_at(AgentKind::Codex, locate(AgentKind::Codex).as_deref(), &[])
 }
 
+/// The `agy` sign-in (from its folder, see the module) and `--version`, with the `agy` found by
+/// [`locate`].
+pub fn check_gemini_auth() -> AgentStatus {
+    check_at(AgentKind::Gemini, locate(AgentKind::Gemini).as_deref(), &[])
+}
+
 pub fn check(agent: AgentKind) -> AgentStatus {
     match agent {
         AgentKind::Claude => check_claude_auth(),
         AgentKind::Codex => check_codex_auth(),
+        AgentKind::Gemini => check_gemini_auth(),
     }
+}
+
+/// What `agy` left in `cli_dir` (`~/.gemini/antigravity-cli`), judged: `settings` is its
+/// `settings.json` (`None`: not there). Nothing secret is read: the tokens are in the keyring.
+pub fn gemini_login(cli_dir_exists: bool, settings: Option<&str>) -> (AgentLogin, Option<String>) {
+    let json = settings.and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_owned);
+    let provider = text(json.as_ref().and_then(|j| j.get("modelProvider")));
+    let auth_type = text(json.as_ref().and_then(|j| j.get("auth")).and_then(|a| a.get("type")));
+    if provider.as_deref() == Some("gemini") || matches!(auth_type.as_deref(), Some("gemini-api-key" | "agent-platform")) {
+        return (AgentLogin::ApiKey, Some(auth_type.unwrap_or_else(|| "gemini-api-key".to_owned())));
+    }
+    if cli_dir_exists {
+        (AgentLogin::Subscription, Some(auth_type.unwrap_or_else(|| "Google account".to_owned())))
+    } else {
+        (AgentLogin::NotLoggedIn, None)
+    }
+}
+
+/// [`gemini_login`] for the home folder `home`.
+fn gemini_login_at(home: Option<&Path>) -> (AgentLogin, Option<String>) {
+    let Some(dir) = home.map(|h| h.join(GEMINI_CLI_DIR)) else { return (AgentLogin::Unknown, None) };
+    let settings = std::fs::read_to_string(dir.join("settings.json")).ok();
+    gemini_login(dir.is_dir(), settings.as_deref())
 }
 
 /// The check with the CLI at `bin` (`None`: not found); `extra_env` is laid over the cleaned
@@ -249,6 +313,19 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
     let question: &[&str] = match agent {
         AgentKind::Claude => &["auth", "status", "--json"],
         AgentKind::Codex => &["login", "status"],
+        AgentKind::Gemini => {
+            // No question to ask: the home folder the agent gets (`HOME` laid over, as in tests).
+            let home = extra_env.iter().rev().find(|(k, _)| k == "HOME").map(|(_, v)| PathBuf::from(v)).or_else(std::env::home_dir);
+            let (login, method) = gemini_login_at(home.as_deref());
+            status.login = login;
+            status.auth_method = method;
+            status.problem = match login {
+                AgentLogin::Subscription => None,
+                AgentLogin::ApiKey => Some(GEMINI_API_KEY.to_owned()),
+                AgentLogin::NotLoggedIn | AgentLogin::Unknown => Some(GEMINI_NOT_LOGGED_IN.to_owned()),
+            };
+            return status;
+        }
     };
     let answer = match ask(bin, question, extra_env) {
         Ok(answer) => answer,
@@ -259,7 +336,7 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
     };
     let (login, method, plan) = match agent {
         AgentKind::Claude => claude_login(&answer.stdout),
-        AgentKind::Codex => {
+        AgentKind::Codex | AgentKind::Gemini => {
             let (login, method) = codex_login(&format!("{}\n{}", answer.stdout, answer.stderr));
             (login, method, None)
         }
@@ -272,12 +349,15 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
         (AgentKind::Claude, AgentLogin::ApiKey | AgentLogin::NotLoggedIn) => Some(CLAUDE_NOT_SUBSCRIPTION.to_owned()),
         (AgentKind::Codex, AgentLogin::ApiKey) => Some(CODEX_API_KEY.to_owned()),
         (AgentKind::Codex, AgentLogin::NotLoggedIn) => Some(CODEX_NOT_LOGGED_IN.to_owned()),
+        (AgentKind::Gemini, AgentLogin::ApiKey) => Some(GEMINI_API_KEY.to_owned()),
+        (AgentKind::Gemini, AgentLogin::NotLoggedIn) => Some(GEMINI_NOT_LOGGED_IN.to_owned()),
         (_, AgentLogin::Unknown) => {
             let said = format!("{} {}", answer.stdout.trim(), answer.stderr.trim());
             let said: String = said.trim().chars().take(300).collect();
             let what_to_do = match agent {
                 AgentKind::Claude => CLAUDE_NOT_SUBSCRIPTION,
                 AgentKind::Codex => CODEX_NOT_LOGGED_IN,
+                AgentKind::Gemini => GEMINI_NOT_LOGGED_IN,
             };
             Some(format!("Unexpected answer to `{} {}`: \"{said}\". {what_to_do}", bin_name(agent), question.join(" ")))
         }
@@ -288,22 +368,22 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
 /// Remembers when each agent last passed its check.
 #[derive(Debug, Default)]
 pub struct AuthCache {
-    passed: Mutex<[Option<Instant>; 2]>,
+    /// One slot per agent, in the order of [`AgentKind::ALL`].
+    passed: Mutex<[Option<Instant>; AGENTS]>,
 }
+
+const AGENTS: usize = AgentKind::ALL.len();
 
 impl AuthCache {
     pub const fn new() -> Self {
-        Self { passed: Mutex::new([None, None]) }
+        Self { passed: Mutex::new([None; AGENTS]) }
     }
 
     /// `Ok` when `agent` passed within `ttl` before `now`, otherwise runs `check` and keeps a
     /// pass. A failed check is not kept: signing in takes effect on the next call.
     pub fn assert_with(&self, agent: AgentKind, now: Instant, ttl: Duration, check: impl FnOnce() -> AgentStatus) -> Result<(), String> {
-        let slot = match agent {
-            AgentKind::Claude => 0,
-            AgentKind::Codex => 1,
-        };
-        let fresh = |passed: &[Option<Instant>; 2]| passed.get(slot).copied().flatten().is_some_and(|t| now.saturating_duration_since(t) < ttl);
+        let slot = AgentKind::ALL.iter().position(|a| *a == agent).unwrap_or_default();
+        let fresh = |passed: &[Option<Instant>; AGENTS]| passed.get(slot).copied().flatten().is_some_and(|t| now.saturating_duration_since(t) < ttl);
         if fresh(&self.passed.lock().unwrap_or_else(PoisonError::into_inner)) {
             return Ok(());
         }
@@ -379,9 +459,43 @@ mod tests {
     }
 
     #[test]
+    fn agy_is_found_where_its_installer_puts_it() {
+        let home = tempfile::tempdir().unwrap();
+        let bare = std::ffi::OsStr::new("/usr/bin:/bin");
+        assert_eq!(locate_in(AgentKind::Gemini, bare, Some(home.path()), None), None);
+        executable(&home.path().join(".local/bin/agy"));
+        assert_eq!(locate_in(AgentKind::Gemini, bare, Some(home.path()), None), Some(home.path().join(".local/bin/agy")));
+        // Windows: `%LOCALAPPDATA%\agy\bin`, added to the folders looked in.
+        let local = Path::new("/c/Users/ana/AppData/Local");
+        assert_eq!(windows_install_dirs(AgentKind::Gemini, Some(local)), [local.join("agy").join("bin")]);
+        assert!(windows_install_dirs(AgentKind::Claude, Some(local)).is_empty());
+        assert!(windows_install_dirs(AgentKind::Gemini, None).is_empty());
+        let appdata = tempfile::tempdir().unwrap();
+        executable(&appdata.path().join("agy/bin/agy"));
+        let path = std::env::join_paths(windows_install_dirs(AgentKind::Gemini, Some(appdata.path()))).unwrap();
+        assert_eq!(locate_in(AgentKind::Gemini, &path, None, None), Some(appdata.path().join("agy/bin/agy")));
+    }
+
+    #[test]
+    fn gemini_answers() {
+        assert_eq!(gemini_login(false, None), (AgentLogin::NotLoggedIn, None));
+        assert_eq!(gemini_login(true, None), (AgentLogin::Subscription, Some("Google account".into())));
+        assert_eq!(gemini_login(true, Some(r#"{"agentMode": "plan"}"#)).0, AgentLogin::Subscription);
+        assert_eq!(gemini_login(true, Some(r#"{"auth": {"type": "oauth-personal"}}"#)), (AgentLogin::Subscription, Some("oauth-personal".into())));
+        // An API key is never the subscription.
+        assert_eq!(gemini_login(true, Some(r#"{"modelProvider": "gemini"}"#)).0, AgentLogin::ApiKey);
+        assert_eq!(gemini_login(true, Some(r#"{"auth": {"type": "gemini-api-key"}}"#)).0, AgentLogin::ApiKey);
+        assert_eq!(gemini_login(true, Some(r#"{"auth": {"type": "agent-platform"}}"#)).0, AgentLogin::ApiKey);
+        assert_eq!(gemini_login(true, Some("not json")).0, AgentLogin::Subscription, "settings that do not parse name no key");
+        assert!(is_gemini_auth_error("Error: Authentication required. Run `agy` to sign in."));
+        assert!(!is_gemini_auth_error("quota exhausted"));
+    }
+
+    #[test]
     fn versions() {
         assert_eq!(parse_version("2.1.296 (Claude Code)\n").as_deref(), Some("2.1.296"));
         assert_eq!(parse_version("codex-cli 0.162.1\n").as_deref(), Some("0.162.1"));
+        assert_eq!(parse_version("agy 1.2.4\n").as_deref(), Some("1.2.4"));
         assert_eq!(parse_version("no version"), None);
     }
 

@@ -1,0 +1,1 @@
+{"event":"result","result":{"conversation_id":"4d2b8e6f-1a3c-4f5e-9b7d-2c4e6a8b0d1f","status":"ERROR","response":"","error":"You have exhausted your quota on this model. Your quota will reset after 2h30m.","duration_seconds":0.37,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}

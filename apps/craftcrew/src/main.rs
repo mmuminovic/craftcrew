@@ -1986,7 +1986,8 @@ fn cmd_doctor(json: bool) -> Result<(), String> {
     }
     let report: DoctorReport = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     out!("{}", describe_doctor(&report));
-    let blocked: Vec<&str> = report.agents.iter().filter(|a| !a.ok()).map(|a| agent_name(a.agent)).collect();
+    // An extra agent (Gemini) that cannot run is a warning, not a reason to fail.
+    let blocked: Vec<&str> = report.agents.iter().filter(|a| !a.ok() && !a.agent.is_extra()).map(|a| agent_name(a.agent)).collect();
     if blocked.is_empty() { Ok(()) } else { Err(format!("cannot work on the subscription: {}", blocked.join(", "))) }
 }
 
@@ -1994,6 +1995,7 @@ fn agent_name(agent: craftcrew_proto::AgentKind) -> &'static str {
     match agent {
         craftcrew_proto::AgentKind::Claude => "Claude Code",
         craftcrew_proto::AgentKind::Codex => "Codex",
+        craftcrew_proto::AgentKind::Gemini => "Gemini",
     }
 }
 

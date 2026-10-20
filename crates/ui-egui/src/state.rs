@@ -728,6 +728,7 @@ pub const fn agent_name(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Claude => "Claude",
         AgentKind::Codex => "Codex",
+        AgentKind::Gemini => "Gemini",
     }
 }
 
@@ -1197,10 +1198,12 @@ impl UiState {
         self.tasks.iter().filter(|t| !t.state.is_terminal()).count()
     }
 
-    /// The subscription badges of the top bar: Claude, then Codex.
+    /// The subscription badges of the top bar: Claude, then Codex, then Gemini once doctor found
+    /// its CLI (an extra agent that is not installed has none).
     pub fn badges(&self) -> Vec<Badge> {
         AgentKind::ALL
             .iter()
+            .filter(|&&agent| !agent.is_extra() || self.agents.iter().any(|a| a.agent == agent && !a.absent_extra()))
             .map(|&agent| {
                 let name = agent_name(agent);
                 match self.agents.iter().find(|a| a.agent == agent) {
@@ -1318,6 +1321,24 @@ mod tests {
         assert_eq!((b[0].state, b[0].text.as_str()), (BadgeState::Ok, "Claude · claude.ai"));
         assert_eq!((b[1].state, b[1].text.as_str()), (BadgeState::Problem, "Codex · no subscription"));
         assert_eq!(b[1].tooltip, "Log in: codex login");
+        assert_eq!(b.len(), 2, "no Gemini badge without its report");
+        let mut gemini = agent(AgentKind::Gemini, AgentLogin::NotLoggedIn);
+        gemini.path = None;
+        let mut report = DoctorReport {
+            agents: vec![agent(AgentKind::Claude, AgentLogin::Subscription), gemini],
+            apps: vec![],
+            updates: vec![],
+            shell_api_vars: vec![],
+            daemon_api_vars: vec![],
+            narration: Default::default(),
+        };
+        s.apply(LinkEvent::Doctor(report.clone()));
+        assert_eq!(s.badges().len(), 2, "`agy` is not installed: no badge");
+        if let Some(g) = report.agents.get_mut(1) {
+            g.path = Some("/Users/ana/.local/bin/agy".into());
+        }
+        s.apply(LinkEvent::Doctor(report));
+        assert_eq!(s.badges().iter().map(|b| b.agent).collect::<Vec<_>>(), AgentKind::ALL);
     }
 
     #[test]

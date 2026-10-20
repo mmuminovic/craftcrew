@@ -58,6 +58,7 @@ pub fn entry(n: usize, task: &Task, when: &str, files: &[String]) -> String {
     let agent = match task.agent {
         Some(AgentKind::Claude) => "Claude",
         Some(AgentKind::Codex) => "Codex",
+        Some(AgentKind::Gemini) => "Gemini",
         None => "no agent",
     };
     let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();

@@ -1,6 +1,6 @@
-//! One interface for both agents: how to start the CLI ([`AgentAdapter::build_command`], pure,
+//! One interface for every agent: how to start the CLI ([`AgentAdapter::build_command`], pure,
 //! no I/O) and how to read its output ([`LineParser`]). [`crate::run::run_adapter`] does the rest
-//! the same way for both: spawn through `spawn_agent_process`, prompt on stdin, events out.
+//! the same way for all: spawn through `spawn_agent_process`, prompt on stdin, events out.
 
 use std::path::PathBuf;
 
@@ -120,6 +120,7 @@ pub fn get_adapter(kind: AgentKind) -> Box<dyn AgentAdapter> {
     match kind {
         AgentKind::Claude => Box::new(crate::claude::ClaudeAdapter),
         AgentKind::Codex => Box::new(crate::codex::CodexAdapter),
+        AgentKind::Gemini => Box::new(crate::gemini::GeminiAdapter),
     }
 }
 
@@ -163,9 +164,9 @@ mod tests {
             let a = get_adapter(*kind);
             let spec = a.build_command(&opts);
             assert_eq!(spec, a.build_command(&opts), "{kind}");
-            assert_eq!(spec.stdin.as_deref(), Some("Draw a logo; rm -rf ~"));
+            assert!(spec.stdin.as_deref().is_some_and(|s| s.contains("Draw a logo; rm -rf ~")), "{kind}");
             assert!(!spec.args.iter().any(|x| x.contains("Draw")), "{kind}: {:?}", spec.args);
-            assert_eq!(spec.bin, PathBuf::from(kind.as_str()));
+            assert_eq!(spec.bin, PathBuf::from(crate::auth::bin_name(*kind)));
         }
         opts.bin = Some("/opt/fake/claude".into());
         assert_eq!(get_adapter(AgentKind::Claude).build_command(&opts).bin, PathBuf::from("/opt/fake/claude"));

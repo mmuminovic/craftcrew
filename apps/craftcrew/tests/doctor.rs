@@ -55,8 +55,11 @@ fn json_for_the_desktop_app() {
     let report: DoctorReport = serde_json::from_str(&s.ok(&["doctor", "--json"])).unwrap();
     assert_eq!(
         report.agents.iter().map(|a| (a.agent, a.login)).collect::<Vec<_>>(),
-        [(AgentKind::Claude, AgentLogin::Subscription), (AgentKind::Codex, AgentLogin::Subscription)]
+        [(AgentKind::Claude, AgentLogin::Subscription), (AgentKind::Codex, AgentLogin::Subscription), (AgentKind::Gemini, AgentLogin::NotLoggedIn)]
     );
+    // `agy` is there (`fake-agent`), but this home has no `~/.gemini/antigravity-cli`.
+    assert_eq!(report.agents[2].version.as_deref(), Some(craftcrew_testkit::fake_agent::GEMINI_VERSION));
+    assert!(report.agents[2].path.as_deref().is_some_and(|p| p.ends_with("/agy")));
     assert_eq!(report.agents[0].auth_method.as_deref(), Some("claude.ai"));
     assert_eq!(report.agents[1].auth_method.as_deref(), Some("ChatGPT"));
     assert_eq!(report.agents[1].version.as_deref(), Some(CODEX_VERSION));
@@ -93,7 +96,7 @@ fn api_key_and_signed_out_are_refused_with_what_to_do() {
     assert!(report.agents.iter().all(|a| a.problem.is_some()));
 
     s.set_fake_auth("subscription");
-    assert!(s.craftcrew(&["doctor"]).status.success());
+    assert!(s.craftcrew(&["doctor"]).status.success(), "a Gemini that is not signed in fails nothing");
 }
 
 #[test]
@@ -118,6 +121,7 @@ fn api_variables_in_the_shell_are_named_but_never_passed_on() {
     let report: DoctorReport = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report.daemon_api_vars, ["CODEX_API_KEY"]);
     assert_eq!(report.shell_api_vars, ["CODEX_API_KEY"]);
-    assert!(report.agents.iter().all(|a| a.login == AgentLogin::Subscription));
+    // Gemini: `agy` is the fake, but this home has no sign-in.
+    assert!(report.agents.iter().filter(|a| !a.agent.is_extra()).all(|a| a.login == AgentLogin::Subscription));
     assert!(s.agent_calls().iter().all(|c| c["api_vars"] == serde_json::json!([])));
 }

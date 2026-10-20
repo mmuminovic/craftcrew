@@ -15,6 +15,31 @@ use serde_json::Value;
 const NAMES: &[(AgentKind, &[&str])] = &[
     (AgentKind::Claude, &["success", "big-context", "mcp-tools", "max-turns", "limit"]),
     (AgentKind::Codex, &["success", "mcp-tools", "error", "limit"]),
+    (AgentKind::Gemini, &["ok", "mcp-tools", "error", "limit"]),
+];
+
+/// The fields of each `agy` stream-json event, from its headless docs (no real output recorded yet).
+const GEMINI_FIELDS: &[(&str, &[&str])] = &[
+    ("event", &["event", "conversation_id", "init", "step_update", "result"]),
+    ("init", &["cwd", "tools", "permission_mode", "model", "agent", "json_schema"]),
+    (
+        "step_update",
+        &[
+            "conversation_id",
+            "step_index",
+            "state",
+            "step_type",
+            "tool_name",
+            "text_delta",
+            "duration_seconds",
+            "usage",
+            "tool_info",
+            "subagent_info",
+        ],
+    ),
+    ("tool_info", &["name", "parameters", "output", "error"]),
+    ("result", &["conversation_id", "status", "response", "error", "duration_seconds", "num_turns", "usage", "structured_output", "json_schema"]),
+    ("usage", &["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"]),
 ];
 
 fn lines(path: &PathBuf) -> Vec<Value> {
@@ -88,10 +113,58 @@ fn the_fixtures_cover_the_events_the_adapters_read() {
     }
 }
 
+/// The Gemini fixtures use only the fields and values `agy`'s docs list.
+#[test]
+fn gemini_fixtures_follow_the_documented_schema() {
+    let allowed = |what: &str| GEMINI_FIELDS.iter().find(|(w, _)| *w == what).map(|(_, f)| *f).unwrap();
+    let check = |v: &Value, what: &str, file: &str| {
+        for k in keys(v) {
+            assert!(allowed(what).contains(&k.as_str()), "gemini/{file}: {what}.{k} is not in the docs");
+        }
+    };
+    let mut events = BTreeSet::new();
+    for name in NAMES.iter().find(|(a, _)| *a == AgentKind::Gemini).unwrap().1 {
+        for line in lines(&agent_fixture(AgentKind::Gemini, name)) {
+            check(&line, "event", name);
+            let event = line["event"].as_str().unwrap().to_owned();
+            assert!(["init", "step_update", "result"].contains(&event.as_str()), "gemini/{name}: {event}");
+            let body = &line[event.as_str()];
+            check(body, &event, name);
+            if event == "step_update" {
+                assert!(["ACTIVE", "DONE"].contains(&body["state"].as_str().unwrap()), "gemini/{name}: {body}");
+                let step_type = body["step_type"].as_str().unwrap();
+                assert!(["user_input", "agent_response", "tool", "checkpoint"].contains(&step_type), "gemini/{name}: {step_type}");
+                events.insert(format!("step_update/{step_type}/{}", body["state"].as_str().unwrap()));
+                if body["tool_info"].is_object() {
+                    check(&body["tool_info"], "tool_info", name);
+                }
+            } else {
+                events.insert(event.clone());
+            }
+            if event == "result" {
+                let status = body["status"].as_str().unwrap();
+                assert!(
+                    ["SUCCESS", "ERROR", "CANCELED", "INTERRUPTED", "INVALID", "WAITING", "RUNNING"].contains(&status),
+                    "gemini/{name}: {status}"
+                );
+            }
+            if body["usage"].is_object() {
+                check(&body["usage"], "usage", name);
+            }
+        }
+    }
+    for k in
+        ["init", "result", "step_update/agent_response/ACTIVE", "step_update/agent_response/DONE", "step_update/tool/ACTIVE", "step_update/tool/DONE"]
+    {
+        assert!(events.contains(k), "gemini: {k} ({events:?})");
+    }
+}
+
 #[test]
 fn fixtures_use_only_fields_the_real_output_has() {
     let real_dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/real"));
-    for (agent, names) in NAMES {
+    // `agy` has no recorded output yet: its fixtures follow its docs (above).
+    for (agent, names) in NAMES.iter().filter(|(a, _)| *a != AgentKind::Gemini) {
         let real: BTreeMap<String, Value> = lines(&real_dir.join(format!("{agent}.jsonl"))).into_iter().map(|v| (kind(&v), v)).collect();
         let mut compared = 0;
         for name in *names {
