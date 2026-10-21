@@ -14,6 +14,11 @@
 //! - `codex [-c k=v]… login status`: on stderr. `subscription` → "Logged in using ChatGPT";
 //!   `api` → "Logged in using an API key - sk-fake-***12345", but "Not logged in" (exit 1) with
 //!   `-c forced_login_method="chatgpt"`, as the real one; `none` → "Not logged in", exit 1.
+//! - What models and efforts it offers, from `fixtures/models/`: `codex debug models` (JSON),
+//!   `claude --help`, `agy models` ("Fetching available models..." on stderr) and `agy --help` (on
+//!   stderr, as the real one).
+//!   `FAKE_MODELS` (a file; `FAKE_MODELS_CODEX`, … for one agent) replaces the answer of `codex
+//!   debug models` / `claude --help` / `agy models`, and `fail` makes it fail (exit 1).
 //! - `agy --version`: `agy <v>` ([`GEMINI_VERSION`]). `agy` has no sign-in question; with `none`
 //!   a run exits 1 with "Error: authentication required" on stderr and prints nothing.
 //!
@@ -34,6 +39,15 @@ use serde_json::json;
 pub const CLAUDE_VERSION: &str = "2.1.0";
 pub const CODEX_VERSION: &str = "0.162.0";
 pub const GEMINI_VERSION: &str = "1.2.4";
+
+/// `codex debug models` of codex-cli 0.163.0, cut down.
+pub const CODEX_MODELS: &str = include_str!("../fixtures/models/codex-debug-models.json");
+/// The relevant lines of `claude --help` (2.1.305).
+pub const CLAUDE_HELP: &str = include_str!("../fixtures/models/claude-help.txt");
+/// `agy models` (agy 1.4.3).
+pub const AGY_MODELS: &str = include_str!("../fixtures/models/agy-models.txt");
+/// The relevant lines of `agy --help` (agy 1.4.3).
+pub const AGY_HELP: &str = include_str!("../fixtures/models/agy-help.txt");
 
 /// What `agy` says when a run has no sign-in to use.
 pub const GEMINI_AUTH_REQUIRED: &str = "Error: authentication required. Run `agy` in a terminal to sign in.";
@@ -109,6 +123,17 @@ pub struct Call {
     pub version: Option<String>,
     /// `ANTHROPIC_API_KEY` is set (and not empty).
     pub anthropic_key: bool,
+    /// `FAKE_MODELS`: the text of the model list instead of the fixture, or `fail`.
+    pub models: Option<String>,
+}
+
+/// The model list (`fixture`, or what `FAKE_MODELS` gave), or a failure.
+fn model_list(call: &Call, fixture: &str) -> Reply {
+    match call.models.as_deref() {
+        Some("fail") => Reply::err("fake-agent: could not list the models\n".into(), 1),
+        Some(text) => Reply::out(text.to_owned(), 0),
+        None => Reply::out(fixture.to_owned(), 0),
+    }
 }
 
 pub fn reply(call: &Call) -> Reply {
@@ -124,6 +149,7 @@ pub fn reply(call: &Call) -> Reply {
 fn claude(call: &Call, args: &[&str]) -> Reply {
     match args {
         ["--version" | "-v"] => Reply::out(format!("{} (Claude Code)\n", call.version.as_deref().unwrap_or(CLAUDE_VERSION)), 0),
+        ["--help" | "-h"] => model_list(call, CLAUDE_HELP),
         ["auth", "status", rest @ ..] if rest.iter().all(|a| *a == "--json" || *a == "--text") => {
             let auth = if call.anthropic_key { Auth::Api } else { call.auth };
             let (status, code) = match auth {
@@ -155,6 +181,7 @@ fn codex(call: &Call, args: &[&str]) -> Reply {
     }
     match rest {
         ["--version" | "-V"] => Reply::out(format!("codex-cli {}\n", call.version.as_deref().unwrap_or(CODEX_VERSION)), 0),
+        ["debug", "models"] => model_list(call, CODEX_MODELS),
         ["login", "status"] => match call.auth {
             Auth::Subscription => Reply::err("Logged in using ChatGPT\n".into(), 0),
             Auth::Api if !forced_chatgpt => Reply::err("Logged in using an API key - sk-fake-***12345\n".into(), 0),
@@ -167,6 +194,13 @@ fn codex(call: &Call, args: &[&str]) -> Reply {
 fn gemini(call: &Call, args: &[&str]) -> Reply {
     match args {
         ["--version" | "-v"] => Reply::out(format!("agy {}\n", call.version.as_deref().unwrap_or(GEMINI_VERSION)), 0),
+        ["models"] => {
+            let mut r = model_list(call, AGY_MODELS);
+            r.stderr.insert_str(0, "Fetching available models...\n");
+            r
+        }
+        // Like the real one (Go's flag package): on stderr.
+        ["--help" | "-h"] => Reply::err(AGY_HELP.to_owned(), 0),
         _ => unknown(call),
     }
 }
@@ -219,7 +253,10 @@ pub fn main() -> ExitCode {
     if crate::fake_agent_run::is_run(&agent, &args) {
         return crate::fake_agent_run::main(&agent, &args);
     }
-    let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some() };
+    let models = env(&format!("FAKE_MODELS_{}", agent.to_ascii_uppercase()))
+        .or_else(|| env("FAKE_MODELS"))
+        .map(|v| if v == "fail" { v } else { std::fs::read_to_string(&v).unwrap_or_default() });
+    let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some(), models };
     let r = reply(&call);
     let _ = std::io::stdout().write_all(r.stdout.as_bytes());
     let _ = std::io::stderr().write_all(r.stderr.as_bytes());
@@ -231,7 +268,14 @@ mod tests {
     use super::*;
 
     fn call(agent: &str, args: &[&str], auth: Auth) -> Reply {
-        reply(&Call { agent: agent.into(), args: args.iter().map(|a| (*a).to_owned()).collect(), auth, version: None, anthropic_key: false })
+        reply(&Call {
+            agent: agent.into(),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            auth,
+            version: None,
+            anthropic_key: false,
+            models: None,
+        })
     }
 
     #[test]
@@ -245,6 +289,25 @@ mod tests {
         assert!(none.stdout.contains(r#""loggedIn": false"#));
         assert_eq!(call("claude", &["--version"], Auth::None).stdout, "2.1.0 (Claude Code)\n");
         assert_eq!(call("claude", &["-p", "hello"], Auth::Subscription).code, 2);
+    }
+
+    #[test]
+    fn the_model_catalogs() {
+        let codex = call("codex", &["-c", "forced_login_method=\"chatgpt\"", "debug", "models"], Auth::Subscription);
+        assert_eq!((codex.code, codex.stdout.as_str()), (0, CODEX_MODELS));
+        assert_eq!(call("claude", &["--help"], Auth::Subscription).stdout, CLAUDE_HELP);
+        let agy = call("gemini", &["models"], Auth::Subscription);
+        assert_eq!((agy.stdout.as_str(), agy.stderr.as_str()), (AGY_MODELS, "Fetching available models...\n"));
+        assert_eq!(call("gemini", &["--help"], Auth::Subscription).stderr, AGY_HELP);
+        let failing = reply(&Call {
+            agent: "codex".into(),
+            args: vec!["debug".into(), "models".into()],
+            auth: Auth::Subscription,
+            version: None,
+            anthropic_key: false,
+            models: Some("fail".into()),
+        });
+        assert_eq!(failing.code, 1);
     }
 
     #[test]

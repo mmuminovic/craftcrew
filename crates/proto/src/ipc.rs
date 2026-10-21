@@ -846,6 +846,45 @@ pub enum AgentLogin {
     Unknown,
 }
 
+/// Where an agent's catalog of models and efforts came from (`agents.models`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CatalogSource {
+    /// Read from the CLI itself (`codex debug models`, `claude --help`, `agy models`).
+    Cli,
+    /// CraftCrew's own list: the CLI was not found, failed, or said nothing it recognized.
+    Builtin,
+}
+
+/// One model an agent CLI offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentModel {
+    /// What the CLI takes (`--model <id>`, `-m <id>`): a slug or an alias.
+    pub id: String,
+    /// For people (`GPT-6.1-Sol`); the id when the CLI gives no other.
+    pub name: String,
+    /// The efforts this model takes, lowest first; empty: none (e.g. the effort is in the id).
+    pub efforts: Vec<String>,
+    /// The model's own default effort, when the CLI says.
+    pub default_effort: Option<String>,
+}
+
+/// `agents.models`: what one agent CLI offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentModels {
+    pub agent: AgentKind,
+    /// In the CLI's order; empty: the CLI lists none.
+    pub models: Vec<AgentModel>,
+    /// For a model the list does not name (e.g. a full Claude model name), lowest first.
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+    pub source: CatalogSource,
+    /// The CLI's version (`0.163.0`), when it was found.
+    pub cli_version: Option<String>,
+    /// Why the CLI could not be read, e.g. "agy is not installed".
+    pub error: Option<String>,
+}
+
 /// One agent CLI on this Mac (`doctor`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentStatus {
@@ -1438,6 +1477,35 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_model_catalog_on_the_wire() {
+        let catalog = AgentModels {
+            agent: AgentKind::Codex,
+            models: vec![AgentModel {
+                id: "gpt-6.1-sol".into(),
+                name: "GPT-6.1-Sol".into(),
+                efforts: vec!["low".into(), "medium".into(), "ultra".into()],
+                default_effort: Some("low".into()),
+            }],
+            efforts: vec!["low".into(), "medium".into(), "ultra".into()],
+            default_effort: Some("low".into()),
+            source: CatalogSource::Cli,
+            cli_version: Some("0.163.0".into()),
+            error: None,
+        };
+        let wire = serde_json::to_value(&catalog).unwrap();
+        assert_eq!(
+            wire,
+            json!({"agent": "codex", "models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "ultra"], "default_effort": "low"}],
+                   "efforts": ["low", "medium", "ultra"], "default_effort": "low", "source": "cli", "cli_version": "0.163.0", "error": null})
+        );
+        assert_eq!(serde_json::from_value::<AgentModels>(wire).unwrap(), catalog);
+        let missing: AgentModels = serde_json::from_value(json!({"agent": "gemini", "models": [], "efforts": ["low"], "default_effort": null,
+            "source": "builtin", "cli_version": null, "error": "agy is not installed"}))
+        .unwrap();
+        assert_eq!((missing.source, missing.error.as_deref()), (CatalogSource::Builtin, Some("agy is not installed")));
+    }
 
     #[test]
     fn narration_messages() {

@@ -14,6 +14,7 @@
 //! - [`limits`] recognizes a reached usage limit in an agent's output and remembers until when
 //!   the agent must wait ([`limits::LimitTracker`]).
 //! - [`permissions::permission_args`] turns a permission mode into the CLI's own flags.
+//! - [`models`] reads which models and efforts each CLI offers.
 //! - [`adapter::AgentAdapter`] (one per agent, [`adapter::get_adapter`]) says how to start the
 //!   CLI and read its output; [`run::run_adapter`] runs it and turns its output into events.
 
@@ -24,6 +25,7 @@ pub mod codex;
 pub mod env;
 pub mod gemini;
 pub mod limits;
+pub mod models;
 pub mod permissions;
 pub mod run;
 pub mod spawn;

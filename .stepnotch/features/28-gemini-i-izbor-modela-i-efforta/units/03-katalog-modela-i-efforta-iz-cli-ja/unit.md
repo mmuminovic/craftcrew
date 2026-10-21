@@ -2,21 +2,41 @@
 schema_version: 1
 id: e18fccda-98b0-48cf-946d-6ce06cb7882a
 slug: katalog-modela-i-efforta-iz-cli-ja
-title: Katalog modela i effort-a, pročitan iz svakog CLI-ja
+title: 'Katalog modela i effort-a, pročitan iz svakog CLI-ja'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 851c927a1af045e5f4f1a120dee22c5d4b30e674
+git_base: 851c927a1af045e5f4f1a120dee22c5d4b30e674
 acceptance:
-  - '`craftcrew-proto` ima `AgentModels {agent, models: [AgentModel {id, name, efforts, default_effort}], efforts, default_effort, source: cli|builtin, cli_version, error}` sa serde testom'
-  - 'Codex: modeli iz `codex debug models` (samo `visibility: "list"`, po `priority`), a svaki ima svoje efforte iz `supported_reasoning_levels` i `default_reasoning_level` (test na fixture JSON-u)'
-  - 'Claude: aliasi (fable/opus/sonnet/haiku) i efforti pročitani iz `claude --help`; kad tekst nije prepoznat, koristi se ugrađena lista uz `source: builtin` (test na oba slučaja)'
-  - 'Gemini: modeli iz `agy models` (red po model), efforti iz `agy --help` ili ugrađeni `low|medium|high`; `agy` koji nije instaliran daje `error`, ne pad'
-  - 'Daemon `agents.models {agent?, refresh?}` vraća katalog jednog ili sva tri agenta, keširan u `~/.craftcrew/cache/agents/<agent>-models.json` jedan dan i za verziju CLI-ja; `refresh` ga ponovo čita'
-  - '`craftcrew agents models [claude|codex|gemini] [--refresh] [--json]` ispisuje tabelu model → efforti (podrazumijevani označen)'
-  - '`fake-agent` odgovara na `codex debug models`, `claude --help` i `agy models` / `agy --help` (fixture-i), tako da testovi ne zovu prave CLI-jeve'
-  - '`docs/ARCHITECTURE.md` ima odjeljak „Models and effort“ koji opisuje izvore i keš'
+  - >-
+    `craftcrew-proto` ima `AgentModels {agent, models: [AgentModel {id, name,
+    efforts, default_effort}], efforts, default_effort, source: cli|builtin,
+    cli_version, error}` sa serde testom
+  - >-
+    Codex: modeli iz `codex debug models` (samo `visibility: "list"`, po
+    `priority`), a svaki ima svoje efforte iz `supported_reasoning_levels` i
+    `default_reasoning_level` (test na fixture JSON-u)
+  - >-
+    Claude: aliasi (fable/opus/sonnet/haiku) i efforti pročitani iz `claude
+    --help`; kad tekst nije prepoznat, koristi se ugrađena lista uz `source:
+    builtin` (test na oba slučaja)
+  - >-
+    Gemini: modeli iz `agy models` (red po model), efforti iz `agy --help` ili
+    ugrađeni `low|medium|high`; `agy` koji nije instaliran daje `error`, ne pad
+  - >-
+    Daemon `agents.models {agent?, refresh?}` vraća katalog jednog ili sva tri
+    agenta, keširan u `~/.craftcrew/cache/agents/<agent>-models.json` jedan dan
+    i za verziju CLI-ja; `refresh` ga ponovo čita
+  - >-
+    `craftcrew agents models [claude|codex|gemini] [--refresh] [--json]`
+    ispisuje tabelu model → efforti (podrazumijevani označen)
+  - >-
+    `fake-agent` odgovara na `codex debug models`, `claude --help` i `agy
+    models` / `agy --help` (fixture-i), tako da testovi ne zovu prave CLI-jeve
+  - >-
+    `docs/ARCHITECTURE.md` ima odjeljak „Models and effort“ koji opisuje izvore
+    i keš
 priority: normal
 tags:
   - agents

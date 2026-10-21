@@ -127,6 +127,14 @@ struct EnqueueParams {
     folders: Vec<std::path::PathBuf>,
 }
 
+/// `agents.models`: one agent (or all), read anew with `refresh`.
+#[derive(Deserialize, Default)]
+struct ModelsParams {
+    agent: Option<craftcrew_proto::AgentKind>,
+    #[serde(default)]
+    refresh: bool,
+}
+
 /// `tts.voices` / `tts.languages`.
 #[derive(Deserialize, Default)]
 struct TtsListParams {
@@ -380,6 +388,10 @@ pub fn builtin() -> Registry {
         Ok(json!({"app": app, "path": file, "running": running}))
     });
     r.add("agents.limits", |d, _, _| Ok(crate::runner::limits(d)));
+    r.add("agents.models", |d, _, p| {
+        let ModelsParams { agent, refresh } = params("agents.models", p)?;
+        to_value(crate::agent_models::models(d, agent, refresh))
+    });
     r.add("config.set", |d, _, p| {
         let KeyValue { key, value } = params("config.set", p)?;
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

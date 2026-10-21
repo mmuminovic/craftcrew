@@ -72,6 +72,7 @@ fn hello_status_and_permissions() {
         status.methods,
         [
             "agents.limits",
+            "agents.models",
             "app.call",
             "app.commands",
             "app.diff",

@@ -63,6 +63,16 @@ new output lacks a field a hand-written fixture uses, the test says so.
     reset after 2h30m." — the docs give no quota wording, so it follows the Gemini CLI's.
   Once `agy` is installed, record its real output (`cargo xtask record-fixtures` does not do it yet)
   and compare.
+- `models/` — what each CLI says it offers (`craftcrew_agents::models`), answered by `fake-agent`:
+  - `codex-debug-models.json` — `codex debug models` of codex-cli 0.163.0 on 2026-10-21, cut down:
+    five models (two `visibility: "hide"`), only the fields CraftCrew reads plus a few, and
+    `gpt-5.6-luna` moved before `gpt-6-sol` so the `priority` sort is tested;
+  - `claude-help.txt` — the lines of `claude --help` (2.1.305) around `--effort` and `--model`, as
+    wrapped by the CLI;
+  - `agy-models.txt` — `agy models` of agy 1.4.3 (stdout; "Fetching available models..." is on
+    stderr);
+  - `agy-help.txt` — some lines of `agy --help` of agy 1.4.3, among them `--effort` (the real one
+    prints on stderr).
 - `limits/` — texts of limit messages (`craftcrew_agents::limits`); `gemini-*` are made up the same
   way as `gemini/limit`.
 - `craft/`, `releases/` — fake ArtCraft apps and releases.
@@ -102,3 +112,4 @@ says `agy 1.2.4`; `agy -p …` or `agy --input-format stream-json …` runs a ta
 | `FAKE_MCP_CALLS` | `[{"tool", "arguments", "server"?}]`: starts the MCP server from `--mcp-config` (Claude) or `-c mcp_servers.<name>.command/args/env` (Codex), sends `initialize` and `tools/call`, then prints the matching `tool_use`/`tool_result` or `mcp_tool_call` events |
 | `FAKE_AGENT_LOG` | every call: `{agent, args, api_vars}` |
 | `FAKE_AGENT_VERSION` | the version for `--version` |
+| `FAKE_MODELS`, `FAKE_MODELS_CODEX`, … | a file whose text replaces the answer of `codex debug models` / `claude --help` / `agy models` (`fixtures/models/`); `fail`: exit 1 |

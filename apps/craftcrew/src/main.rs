@@ -36,6 +36,7 @@
 //! craftcrew rollback <APP> [--yes]
 //! craftcrew build <APP> [--ref <TAG>] [--yes]
 //! craftcrew doctor [--json]
+//! craftcrew agents models [claude|codex|gemini] [--refresh] [--json]
 //! craftcrew mcp --task <ID>
 //! craftcrew approvals [--all] [--watch] [--json]
 //! craftcrew approve <ID> [--deny | --always]
@@ -66,6 +67,7 @@ macro_rules! out {
     }};
 }
 
+mod agents_cmd;
 mod approval_prompt;
 mod daemon_client;
 mod mcp_bridge;
@@ -668,6 +670,25 @@ enum Command {
         #[command(subcommand)]
         action: SessionCommand,
     },
+    /// The agent CLIs: which models and efforts each offers
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew agents <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    Agents {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: AgentsCommand,
+    },
     /// Skills: how-tos agents get in their working folder (.claude/skills)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -866,6 +887,34 @@ enum TtsKeyCommand {
         /// Do not ask for confirmation
         #[arg(long)]
         yes: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AgentsCommand {
+    /// The models and efforts each agent CLI offers, read from the CLI itself (kept a day)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew agents models [claude|codex|gemini] [--refresh] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Codex: `codex debug models`; Claude Code: the aliases and efforts in `claude --help`; Gemini: `agy models`\n\
+                      and the efforts in `agy --help`. The default effort is marked *. Kept in ~/.craftcrew/cache/agents/ for a\n\
+                      day and while the CLI's version is the same; --refresh reads the CLIs again."
+    )]
+    Models {
+        /// One agent: claude, codex or gemini (default: all three)
+        #[arg(value_name = "AGENT", help_heading = "Arguments")]
+        agent: Option<String>,
+        /// Read the CLIs again instead of what was kept
+        #[arg(long)]
+        refresh: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -1388,6 +1437,11 @@ fn main() -> ExitCode {
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Agents { action: AgentsCommand::Models { agent, refresh, json, .. }, .. }) => agent
+            .as_deref()
+            .map(|a| a.parse::<craftcrew_proto::AgentKind>().map_err(|e| e.to_string()))
+            .transpose()
+            .and_then(|agent| daemon().and_then(|c| agents_cmd::models(c, agent, refresh, json))),
         Some(Command::Tts { action, .. }) => cmd_tts(action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `craftcrew` alone shows what it is.

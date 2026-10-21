@@ -8,6 +8,7 @@
 //! - Methods live in a [`Registry`]; later tasks add theirs.
 //! - The log is `~/.craftcrew/logs/daemon.log` ([`init_logging`]).
 
+mod agent_models;
 mod app_calls;
 mod approvals;
 mod commands;

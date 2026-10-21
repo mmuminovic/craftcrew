@@ -164,6 +164,38 @@ gets `command`: `install.sh --ref <tag>` from that tag, which builds from source
   That `agy` reads permission rules from a workspace's `.agents/settings.json` is not confirmed
   (its docs show them only in `~/.gemini/antigravity-cli/settings.json`).
 
+## Models and effort
+
+Which models and efforts each agent offers is read from its CLI, never kept by hand
+(`craftcrew_agents::models`; `AgentModels {agent, models: [AgentModel {id, name, efforts,
+default_effort}], efforts, default_effort, source: cli | builtin, cli_version, error}` in
+`craftcrew-proto`). Efforts are listed lowest first (`none < minimal < low < medium < high < xhigh
+< max < ultra`, unknown ones after).
+
+| Agent | Models | Efforts |
+|---|---|---|
+| Codex | `codex debug models` (JSON): the models with `visibility: "list"`, by `priority`; `id` = `slug`, `name` = `display_name` | each model's `supported_reasoning_levels`, its default `default_reasoning_level`; the agent's: their union, the first model's default |
+| Claude Code | no list: the aliases quoted in `claude --help`'s `--model` description (`'fable', 'opus', 'sonnet'`), plus `haiku`; a full model name is taken too | `--effort`'s description, `(low, medium, high, xhigh, max)`; every alias gets them all |
+| Gemini | `agy models`: one `<slug>\t<name>` per line (a JSON list is read too); a slug ending in `-low`/`-medium`/`-high` has its effort in its name and gets none | `agy --help`'s `--effort` (on stderr), `(low\|medium\|high\|xhigh\|max)` in agy 1.4.3; otherwise `low, medium, high` |
+
+- The questions run like the sign-in check (`auth::ask`): the agent's cleaned environment, 20 s at
+  most, nothing spent. Help text is read with its wrapped lines joined.
+- `source: builtin` when the CLI said nothing CraftCrew recognizes (Claude: `fable, opus, sonnet,
+  haiku` with `low … max`); a CLI not found or failing gives `error` ("agy is not installed",
+  "`codex debug models` failed: …"), no models (Claude: its built-in aliases) and the built-in
+  efforts (`codex`: `low … xhigh`; `agy`: `low, medium, high`), never a panic.
+- **Kept** by the daemon (`craftcrew_daemon::agent_models`, IPC `agents.models {agent?, refresh?}`
+  → `[AgentModels]`, all three in `AgentKind::ALL`'s order) in
+  `~/.craftcrew/cache/agents/<agent>-models.json` (`{fetched_at, catalog}`) for a day and only while
+  `<cli> --version` gives the same version; `refresh` reads the CLI again. A catalog with an `error`
+  is answered but not kept. The agents are read at the same time, on the asking connection's
+  thread, with no lock held.
+- `craftcrew agents models [claude|codex|gemini] [--refresh] [--json]`: a header per agent (version
+  and source, or the error) and a line per model with its efforts, the default marked `*` (Claude's
+  aliases on one line, "or a full model name").
+- Sending the chosen model and effort to the agent, defaults per agent and the pickers in the app
+  come later (feature 28, units 04–05).
+
 ## Working modes
 
 - **Agent per app:** the same prompt goes to each chosen app; each gets its own agent, and

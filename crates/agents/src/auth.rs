@@ -166,14 +166,14 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// What one question to the CLI produced.
-struct Answer {
-    success: bool,
-    stdout: String,
-    stderr: String,
+pub(crate) struct Answer {
+    pub(crate) success: bool,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
 /// Runs `bin args` through [`spawn_agent_process`] and waits up to [`QUESTION_TIMEOUT`].
-fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Result<Answer, String> {
+pub(crate) fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Result<Answer, String> {
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
     let mut extra_env: Vec<(String, String)> = crate::spawn::path_with_bin_dir(bin).into_iter().collect();
     extra_env.extend_from_slice(extra);
