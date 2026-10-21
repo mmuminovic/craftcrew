@@ -8,12 +8,18 @@
 //!   ([`install`]), where Claude Code finds them by itself. Each copy carries [`MARKER`]: CraftCrew
 //!   refreshes and removes only its own copies, never a skill the user put there.
 //! - Codex gets the list in its instructions ([`index_text`]) and reads `SKILL.md` itself.
+//! - Gemini (`agy`) loads a workspace's skills from `.agents/skills/` ([`AGENTS_SKILLS_DIR`]): they
+//!   are copied there too, by the same rules ([`install_in`]), and listed in its instructions with
+//!   those paths ([`index_text_in`]).
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 /// Where the skills go in a working folder.
 pub const SKILLS_DIR: &str = ".claude/skills";
+
+/// Where `agy` looks for a workspace's skills (`https://antigravity.google/docs/skills/`).
+pub const AGENTS_SKILLS_DIR: &str = ".agents/skills";
 
 /// In every skill folder CraftCrew wrote: its own, so it may replace or remove it.
 pub const MARKER: &str = ".craftcrew-managed";
@@ -287,7 +293,12 @@ fn safe_relative(path: &str) -> Option<&Path> {
 /// skills no longer chosen are removed; a folder without the marker (the user's own skill) is
 /// left alone, also when it has the name of one of `skills`. Returns the skills copied.
 pub fn install(dir: &Path, skills: &[Skill]) -> std::io::Result<Vec<String>> {
-    let base = dir.join(SKILLS_DIR);
+    install_in(dir, SKILLS_DIR, skills)
+}
+
+/// [`install`] into `<dir>/<skills_dir>/` (e.g. [`AGENTS_SKILLS_DIR`]).
+pub fn install_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> std::io::Result<Vec<String>> {
+    let base = dir.join(skills_dir);
     std::fs::create_dir_all(&base)?;
     let chosen: BTreeSet<&str> = skills.iter().map(|s| s.name.as_str()).collect();
     for entry in std::fs::read_dir(&base)?.filter_map(Result::ok) {
@@ -328,10 +339,15 @@ pub fn install(dir: &Path, skills: &[Skill]) -> std::io::Result<Vec<String>> {
 /// For Codex, which does not load skills by itself: the list, with the path of each `SKILL.md`
 /// in `dir`. Empty without skills.
 pub fn index_text(dir: &Path, skills: &[Skill]) -> String {
+    index_text_in(dir, SKILLS_DIR, skills)
+}
+
+/// [`index_text`] with the copies in `<dir>/<skills_dir>/`.
+pub fn index_text_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> String {
     if skills.is_empty() {
         return String::new();
     }
-    let base = dir.join(SKILLS_DIR);
+    let base = dir.join(skills_dir);
     let mut text = format!(
         "\n## Skills\n\nHow-tos for common jobs, in `{}`. Before a job one of them fits, read its `SKILL.md` and follow it:\n\n",
         base.display()
@@ -435,6 +451,15 @@ mod tests {
         assert!(on.contains(&"craftcrew-basics".to_owned()) && !on.contains(&"extra".to_owned()), "{on:?}");
         // Without the folder: the built-in ones.
         assert_eq!(load(&dir.join("missing")).0, builtin());
+    }
+
+    #[test]
+    fn gemini_gets_them_in_its_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(install_in(dir.path(), AGENTS_SKILLS_DIR, &[skill("one")]).unwrap(), ["one"]);
+        assert!(dir.path().join(".agents/skills/one/SKILL.md").is_file() && dir.path().join(".agents/skills/one").join(MARKER).is_file());
+        let text = index_text_in(Path::new("/w"), AGENTS_SKILLS_DIR, &[skill("one")]);
+        assert!(text.contains("(`/w/.agents/skills/one/SKILL.md`)"), "{text}");
     }
 
     #[test]

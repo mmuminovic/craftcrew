@@ -27,6 +27,7 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
         shell_api_vars: api_vars(client_env.iter().map(String::as_str)),
         daemon_api_vars: api_vars(process_env().iter().map(|(name, _)| name.as_str())),
         narration: crate::narration::health(d),
+        gemini_user_mcp_servers: std::env::home_dir().map(|h| craftcrew_agents::gemini::user_mcp_servers(&h)).unwrap_or_default(),
     })
 }
 

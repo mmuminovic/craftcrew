@@ -4,13 +4,14 @@
 //! |---|---|---|---|---|
 //! | `read` | `--permission-mode plan --allowedTools Skill` | `--sandbox read-only` | `-c sandbox_mode="read-only"` | `--mode plan --sandbox` |
 //! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Skill Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` | `--mode accept-edits --sandbox` |
-//! | `auto` | `--permission-mode auto --allowedTools Skill` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` | `--mode accept-edits` |
+//! | `auto` | `--permission-mode auto --allowedTools Skill` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` | `--mode auto` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
 //!
-//! `agy` (from its docs, not tried yet): `--mode plan` investigates with read-only tools,
-//! `accept-edits` writes files without asking, `--sandbox` keeps its commands in the OS sandbox and
-//! `--dangerously-skip-permissions` approves every tool. It has no automatic reviewer like Codex's,
-//! so `auto` is `accept-edits` without the sandbox. A headless `agy` denies a tool that would ask
+//! `agy` (flags checked with `agy --help` of agy 1.4.3, which offers `--mode accept-edits|auto|plan`;
+//! no task has run on the real CLI yet): `--mode plan` investigates with read-only tools,
+//! `accept-edits` writes files without asking, `auto` is its own automatic mode, `--sandbox` keeps
+//! its commands in the OS sandbox and `--dangerously-skip-permissions` approves every tool. A
+//! headless `agy` denies a tool that would ask
 //! (`run_command` asks by default), so the `craftcrew` MCP server is allowed by the task's settings
 //! ([`crate::gemini::workspace_settings`]), never by a flag.
 //!
@@ -89,8 +90,7 @@ fn gemini_args(mode: PermissionMode) -> Vec<String> {
     let flags: &[&str] = match mode {
         PermissionMode::Read => &["--mode", "plan", "--sandbox"],
         PermissionMode::Standard => &["--mode", "accept-edits", "--sandbox"],
-        // `agy` has nothing between accepting edits and approving everything.
-        PermissionMode::Auto => &["--mode", "accept-edits"],
+        PermissionMode::Auto => &["--mode", "auto"],
         PermissionMode::Dangerous => &["--dangerously-skip-permissions"],
     };
     flags.iter().map(|a| (*a).to_owned()).collect()
@@ -177,8 +177,8 @@ mod tests {
             (Gemini, Read, true, &["--mode", "plan", "--sandbox"]),
             (Gemini, Standard, false, &["--mode", "accept-edits", "--sandbox"]),
             (Gemini, Standard, true, &["--mode", "accept-edits", "--sandbox"]),
-            (Gemini, Auto, false, &["--mode", "accept-edits"]),
-            (Gemini, Auto, true, &["--mode", "accept-edits"]),
+            (Gemini, Auto, false, &["--mode", "auto"]),
+            (Gemini, Auto, true, &["--mode", "auto"]),
             (Gemini, Dangerous, false, &["--dangerously-skip-permissions"]),
             (Gemini, Dangerous, true, &["--dangerously-skip-permissions"]),
         ];

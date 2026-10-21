@@ -113,6 +113,7 @@ fn choices_and_reasons_not_to_send() {
     assert_eq!(h.query_all_by_label("Agent per app").count(), 1, "the new session's mode switch only");
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
+    h.get_by_role_and_label(Role::Button, "Gemini");
     h.get_by_role_and_label(Role::Button, "Standard  ⏷");
 
     // An empty prompt.
@@ -297,11 +298,14 @@ fn sending_standard_then_dangerous_with_its_question() {
     assert_eq!(last(&daemon, "config.set").unwrap(), json!({"key": "confirm_dangerous", "value": "false"}));
     assert!(h.state().state.tasks.iter().filter(|t| t.id == "t1").all(|t| t.permission.is_dangerous()));
 
-    // Not asked any more.
+    // Not asked any more; to Gemini this time.
+    h.get_by_role_and_label(Role::Button, "Gemini").click();
+    h.run_steps(1);
     write(&mut h, "One more time");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     until(&mut h, "third", |_| count(&daemon, "sessions.send") == 3);
     assert!(!h.state().state.prompt.confirming);
+    assert_eq!(last(&daemon, "sessions.send").unwrap()["agent"], "gemini");
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
 }

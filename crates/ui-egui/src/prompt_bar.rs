@@ -79,7 +79,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             }
             ui.add_space(6.0);
             // A session is one conversation with one agent, who uses the apps it needs.
-            let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)];
+            let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None), (AgentKind::Gemini, "Gemini", None)];
             if let Some(a) = segmented(ui, &agents, state.prompt_agent()) {
                 state.prompt.agent = Some(a);
             }

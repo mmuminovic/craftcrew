@@ -8,7 +8,7 @@
 //! craftcrew continue <ID> "<prompt>" [-f <FILE>] [--detach]
 //! craftcrew cancel <ID> | --all
 //! craftcrew open <ID>
-//! craftcrew transfer <FROM> <TO> --format <FORMAT> --as place|open [--name <NAME>] [--with-agent] [--agent claude|codex] [PERMISSION MODE] [--detach]
+//! craftcrew transfer <FROM> <TO> --format <FORMAT> --as place|open [--name <NAME>] [--with-agent] [--agent claude|codex|gemini] [PERMISSION MODE] [--detach]
 //! craftcrew exchange clean --older-than <DAYS> [--yes] [--json]
 //! craftcrew recipe list [--json]
 //! craftcrew recipe show <NAME|FILE>
@@ -130,7 +130,7 @@ enum Command {
     /// Run an agent: one prompt in one or more apps
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model <M>] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model <M>] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = RUN_HELP
@@ -151,7 +151,7 @@ enum Command {
         /// per_app (agent per app, at the same time) or single (one agent for all)
         #[arg(long, value_name = "MODE")]
         mode: Option<String>,
-        /// claude, codex or both (each in a headless session; default: default_agent)
+        /// claude, codex, gemini or both (Claude and Codex, each in a headless session; default: default_agent)
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
         /// A file every task gets a copy of, in its own folder (with --agent both: each agent its own)
@@ -178,7 +178,7 @@ enum Command {
     /// Transfer one app's active document to another (without AI, or with an agent)
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew transfer <FROM> <TO> --format <FORMAT> --as place|open [--name <NAME>] [--with-agent] [--agent claude|codex] [PERMISSION MODE] [--detach]",
+        override_usage = "craftcrew transfer <FROM> <TO> --format <FORMAT> --as place|open [--name <NAME>] [--with-agent] [--agent claude|codex|gemini] [PERMISSION MODE] [--detach]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = TRANSFER_HELP
@@ -202,7 +202,7 @@ enum Command {
         /// Let an agent do the transfer (one agent for both apps)
         #[arg(long)]
         with_agent: bool,
-        /// claude or codex, when an agent does the transfer (default: default_agent)
+        /// claude, codex or gemini, when an agent does the transfer (default: default_agent)
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
         #[command(flatten)]
@@ -302,7 +302,8 @@ enum Command {
         override_usage = "craftcrew continue <ID> \"<PROMPT>\" [-f <FILE>] [--detach]",
         disable_help_flag = true,
         next_help_heading = "Options",
-        after_help = "Claude continues with --resume <session>, Codex with exec resume <session>. The continuation is a new task\n\
+        after_help = "Claude continues with --resume <session>, Codex with exec resume <session>, Gemini with --conversation <id>.\n\
+                      The continuation is a new task\n\
                       (`craftcrew show` shows both), in the same folder ~/CraftCrew/tasks/<ID>/."
     )]
     Continue {
@@ -542,9 +543,10 @@ enum Command {
         override_usage = "craftcrew doctor [--json]",
         disable_help_flag = true,
         next_help_heading = "Options",
-        after_help = "Claude Code must be signed in with claude.ai (Pro/Max), and Codex with a ChatGPT account;\n\
-                      CraftCrew never uses API keys. Updates come from the cache (`craftcrew updates` checks\n\
-                      again). The exit code is 1 if an agent cannot work on the subscription."
+        after_help = "Claude Code must be signed in with claude.ai (Pro/Max), Codex with a ChatGPT account, and Gemini (`agy`,\n\
+                      optional) with a Google AI Pro/Ultra account; CraftCrew never uses API keys. Updates come from the cache\n\
+                      (`craftcrew updates` checks again). The exit code is 1 if Claude Code or Codex cannot work on the\n\
+                      subscription; Gemini missing or signed out is only a warning."
     )]
     Doctor {
         /// Print as JSON
@@ -899,7 +901,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -917,7 +919,7 @@ enum SessionCommand {
         /// The apps the agent may use, separated by commas (default: every installed app; it starts only the ones it needs); --app for the one app of a message to an agent per app
         #[arg(long, alias = "app", value_name = "A,B", value_delimiter = ',')]
         apps: Vec<String>,
-        /// claude or codex (default: default_agent)
+        /// claude, codex or gemini (default: default_agent)
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
         /// A folder with the material to work from (repeatable)
@@ -1007,8 +1009,8 @@ enum SessionCommand {
 }
 
 const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sessions/<SESSION>/ and continues the agent's session of the\n\
-                            message before (Claude --resume, Codex exec resume), so it remembers what was said and done. A message to the\n\
-                            other agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
+                            message before (Claude --resume, Codex exec resume, Gemini --conversation), so it remembers what was said and\n\
+                            done. A message to another agent starts its own session and is told what came before. Sessions are independent of each other.\n\n\
                             When the last conversation's context grew past sessions.fresh_after_tokens (150000 by default), or with\n\
                             --fresh, the message starts a fresh agent conversation with the session's journal (crew.md) instead.\n\n\
                             A new session has an agent per app (sessions.default_mode; --single for one agent): a message for one app\n\
@@ -2046,6 +2048,12 @@ fn describe_doctor(r: &DoctorReport) -> String {
     for a in &r.agents {
         text.push_str(&describe_agent(a));
     }
+    if !r.gemini_user_mcp_servers.is_empty() {
+        text.push_str(&format!(
+            "               ⚠ Gemini tasks also load your own agy MCP servers ({}): agy cannot leave out ~/.gemini/config/mcp_config.json.\n",
+            r.gemini_user_mcp_servers.join(", ")
+        ));
+    }
     text.push_str("\nApps\n");
     for s in &r.apps {
         for line in describe_app(s).lines() {
@@ -2112,6 +2120,7 @@ const MCP_HELP: &str = "JSON-RPC 2.0 on stdin/stdout. Add it to Claude Code with
 const RUN_HELP: &str = "Examples:\n  craftcrew run \"Draw a logo and export a PNG\" --apps vectorcraft\n  \
                         craftcrew run \"Prepare a campaign\" --apps vectorcraft,photocraft --mode per_app\n  \
                         craftcrew run -f task.md --all --mode single --agent codex\n  \
+                        craftcrew run \"Draw a fox logo\" --apps vectorcraft --agent gemini\n  \
                         craftcrew run \"Simplify the logo\" --apps vectorcraft --agent both --input logo.svg\n  \
                         craftcrew run \"Retouch every photo and lay them out on an A4 page\" --apps photocraft --folder ~/Pictures/Concert\n\n\
                         --folder DIR (repeatable): the material to work from. The agent gets the list of its files and reads\n\
@@ -2181,7 +2190,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
         } => {
             let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
                 Some(run::AgentChoice::One(a)) => Some(a),
-                Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude or --agent codex".into()),
+                Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude, codex or gemini".into()),
                 None => None,
             };
             let folders = folders
@@ -2246,7 +2255,7 @@ fn cmd_transfer(
     let as_ = as_.trim().to_ascii_lowercase().parse::<craftcrew_proto::TransferAs>().map_err(|e| e.to_string())?;
     let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
         Some(run::AgentChoice::One(a)) => Some(a),
-        Some(run::AgentChoice::Both) => return Err("one agent does a transfer: --agent claude or --agent codex".into()),
+        Some(run::AgentChoice::Both) => return Err("one agent does a transfer: --agent claude, codex or gemini".into()),
         None => None,
     };
     let args = transfer_cmd::TransferArgs {

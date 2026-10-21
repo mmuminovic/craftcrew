@@ -1,8 +1,9 @@
 //! The Settings screen: everything of `config.toml`, saved through the daemon (`config.set`,
 //! `config.unset`) as soon as a choice is made or a field is left.
 //!
-//! - **Subscriptions** (from `doctor`): Claude (claude.ai) and Codex (ChatGPT), their versions, the
-//!   subscription limit of each and how many of its tasks may run at once.
+//! - **Subscriptions** (from `doctor`): Claude (claude.ai), Codex (ChatGPT) and Gemini (Google AI
+//!   Pro/Ultra, `agy`), their versions, the subscription limit of each and how many of its tasks
+//!   may run at once.
 //! - **Global**: agent, way of working, permission mode (`PermissionSelect`, "Dangerously skip
 //!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
 //! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
@@ -25,8 +26,7 @@ use crate::theme::TOKENS;
 use crate::voice_picker::{Item, pick};
 
 /// The note the subscriptions panel always shows.
-pub const NO_API_KEYS: &str =
-    "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT).";
+pub const NO_API_KEYS: &str = "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT, Gemini through Google AI Pro/Ultra).";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -554,11 +554,21 @@ fn agent_row(ui: &mut egui::Ui, s: &mut SettingsState, kind: AgentKind, status: 
                 let plan = a.subscription_type.as_deref().map(|p| format!(" ({p})")).unwrap_or_default();
                 ui.label(RichText::new(format!("subscription through {}{plan}", a.auth_method.as_deref().unwrap_or(login))).color(t.ok));
             }
+            // An optional agent that is not installed: nothing is wrong (how to add it is below).
+            Some(a) if a.absent_extra() => {
+                ui.label(RichText::new("not installed (optional)").color(t.muted));
+            }
             Some(a) => {
-                ui.label(RichText::new(a.problem.clone().unwrap_or_else(|| format!("not logged in through {login}"))).color(t.danger));
+                ui.add(
+                    egui::Label::new(RichText::new(a.problem.clone().unwrap_or_else(|| format!("not logged in through {login}"))).color(t.danger))
+                        .wrap(),
+                );
             }
         }
     });
+    if let Some(a) = status.filter(|a| a.absent_extra()) {
+        ui.add(egui::Label::new(RichText::new(a.problem.clone().unwrap_or_default()).size(12.0).color(t.muted)).wrap());
+    }
     if let Some(a) = status {
         let version = [a.version.as_deref(), a.path.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         ui.label(RichText::new(if version.is_empty() { "CLI not found".to_owned() } else { version }).size(12.0).color(t.muted));
@@ -582,7 +592,8 @@ fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             ui.label("Default agent");
             ui.horizontal(|ui| {
                 let agent: AgentKind = s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(AgentKind::Claude);
-                if let Some(a) = segmented(ui, &[(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)], agent) {
+                let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None), (AgentKind::Gemini, "Gemini", None)];
+                if let Some(a) = segmented(ui, &agents, agent) {
                     actions.push(Action::SetConfig("default_agent".into(), a.as_str().into()));
                 }
                 result(ui, s, "default_agent");

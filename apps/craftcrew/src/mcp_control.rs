@@ -21,7 +21,7 @@ const POLL: Duration = Duration::from_millis(400);
 /// Characters of a step's output in `recipe_status`.
 const OUTPUT_CHARS: usize = 2000;
 
-const INSTRUCTIONS: &str = "CraftCrew runs Claude Code and Codex agents in the user's official ArtCraft apps (VectorCraft, \
+const INSTRUCTIONS: &str = "CraftCrew runs Claude Code, Codex and Gemini agents in the user's official ArtCraft apps (VectorCraft, \
 PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft) on the user's subscription. Hand it work instead of doing it \
 step by step: run_task with a prompt, the apps and optionally folders with the material to work from (absolute paths; the \
 agent reads them, results go to the task folder). Then follow it with task_status (wait_seconds up to 600) and get the \
@@ -63,7 +63,7 @@ pub fn definitions() -> Vec<Value> {
                 "all_apps": {"type": "boolean", "description": "Every installed app instead of `apps`."},
                 "folders": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths of folders with the material to work from (read only; results go to the task folder)."},
                 "mode": {"type": "string", "enum": ["single", "per_app"], "description": "single: one agent for all apps (default); per_app: one agent per app, at the same time."},
-                "agent": {"type": "string", "enum": ["claude", "codex", "both"], "description": "Default: the user's settings. both: Claude and Codex each do it, in headless sessions."},
+                "agent": {"type": "string", "enum": ["claude", "codex", "gemini", "both"], "description": "Default: the user's settings. gemini: Google's Antigravity CLI (agy). both: Claude and Codex each do it, in headless sessions."},
                 "permission": permission,
                 "max_turns": {"type": "integer", "minimum": 1},
                 "model": {"type": "string"},

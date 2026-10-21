@@ -1315,6 +1315,7 @@ mod tests {
             shell_api_vars: vec![],
             daemon_api_vars: vec![],
             narration: Default::default(),
+            gemini_user_mcp_servers: vec![],
         };
         s.apply(LinkEvent::Doctor(report));
         let b = s.badges();
@@ -1331,6 +1332,7 @@ mod tests {
             shell_api_vars: vec![],
             daemon_api_vars: vec![],
             narration: Default::default(),
+            gemini_user_mcp_servers: vec![],
         };
         s.apply(LinkEvent::Doctor(report.clone()));
         assert_eq!(s.badges().len(), 2, "`agy` is not installed: no badge");

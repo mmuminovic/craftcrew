@@ -6,7 +6,7 @@ CraftCrew is one place from which you get work done in the official **ArtCraft a
 VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft and SoundCraft — by AI agents.
 
 You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
-PNG"), pick the apps, and CraftCrew starts **Claude Code** or **Codex** for you. The agent works
+PNG"), pick the apps, and CraftCrew starts **Claude Code**, **Codex** or **Gemini** for you. The agent works
 *inside the real apps you have installed*: it runs their commands, looks at screenshots, moves
 files from one app to another and saves the results. You watch it live, approve risky actions,
 and get the files, screenshots and a short summary at the end.
@@ -15,8 +15,9 @@ What makes it different from just chatting with an AI:
 
 - **It works in your apps, not around them.** Everything goes through the apps' own control
   channel and official MCP tools; the ArtCraft apps themselves are never modified.
-- **It uses your monthly subscription.** Claude Code (claude.ai Pro/Max) and Codex (ChatGPT
-  Plus/Pro) run as their normal command-line programs; CraftCrew never uses API keys and refuses
+- **It uses your monthly subscription.** Claude Code (claude.ai Pro/Max), Codex (ChatGPT
+  Plus/Pro) and Gemini (Google's Antigravity CLI `agy`, Google AI Pro/Ultra) run as their normal
+  command-line programs; CraftCrew never uses API keys and refuses
   to run agents that are signed in with one.
 - **You stay in control.** Every task has a permission mode; risky actions (quitting an app,
   closing without saving, overwriting files, deleting) ask you first unless you chose otherwise,
@@ -28,7 +29,7 @@ What makes it different from just chatting with an AI:
 
 ```
  You ──► CraftCrew desktop app (craftcrew-app) ─┐
- You ──► CLI (craftcrew …)                      ├─► craftcrew daemon ─► Claude Code / Codex agents
+ You ──► CLI (craftcrew …)                      ├─► craftcrew daemon ─► Claude Code / Codex / Gemini agents
  Your Claude Code ─► MCP (craftcrew mcp) ───────┘        │                    │
                                                          │      CraftCrew MCP hub (permissions,
                                                          │      approvals, screenshots, transfers)
@@ -59,6 +60,11 @@ You need:
    subscription:
    - `claude auth login` → choose your Claude.ai account (Pro/Max);
    - `codex login` → choose ChatGPT.
+
+   Gemini is optional: install Google's Antigravity CLI with
+   `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then run `agy` once in a
+   terminal and sign in with your Google account (Google AI Pro/Ultra). The older `gemini` CLI is
+   not used: it works only with an API key.
 3. CraftCrew itself. The easiest way is the installer (it builds CraftCrew, puts CraftCrew.app in
    `/Applications` and `craftcrew` in `~/.local/bin`; run it again to update):
 
@@ -115,8 +121,9 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
 
 ### Top bar
 
-- **Claude · claude.ai / Codex · ChatGPT** — whether each agent is signed in through a
-  subscription (green dot). Hover for details.
+- **Claude · claude.ai / Codex · ChatGPT / Gemini · Google account** — whether each agent is
+  signed in through a subscription (green dot; Gemini only once `agy` is installed). Hover for
+  details.
 - **SKIP PERMISSIONS · N** (red) — how many tasks run in "Dangerously skip permissions" mode right
   now.
 - **Stop all** — cancels every running and queued task.
@@ -140,7 +147,7 @@ first message of a new one. The other screens have no prompt.
 3. **App chips** — the installed apps the agent may use (click to toggle); with none chosen it
    may use any installed app. Apps that are not installed show "· install". An app is started
    only when the agent first uses it, so an app the message does not need stays closed.
-4. **Claude / Codex** — which agent answers this message.
+4. **Claude / Codex / Gemini** — which agent answers this message.
 5. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
 6. **Send ⌘ Enter**.
 
@@ -195,7 +202,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Read only** | Look only: read files and app state, take screenshots. Nothing is changed. |
 | **Standard** (default) | All app commands; risky actions ask you first. The agent may edit files only inside `~/CraftCrew`. |
 | **Auto** | All commands; risky actions are refused without asking. |
-| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude gets `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. |
+| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude and Gemini get `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. |
 
 The mode comes from (first match wins): your choice for this task → a recipe step's mode → the
 app's `default_permission` → the global `default_permission`. `craftcrew permissions --app
@@ -250,7 +257,8 @@ it goes on from there.
 - Every message of a session works in **one folder**, `~/CraftCrew/sessions/<id>/`: whatever app
   makes a file and whichever message asks for it, it is saved there, and files moved between apps
   in the session go there too (not to `exchange/`).
-- The next message **continues the agent's own session** (Claude `--resume`, Codex `exec resume`),
+- The next message **continues the agent's own session** (Claude `--resume`, Codex `exec resume`,
+  Gemini `--conversation`),
   so it remembers what was said and done and works on the same files. If you switch agent in the
   middle, the other agent starts its own session and is told what was asked and answered before.
 - **An agent per app.** A session can instead have its own agent for each app: every message is
@@ -293,7 +301,8 @@ it goes on from there.
   tokens of context". Tick **Fresh start** in the bar to do it yourself for the next message
   ("New agent conversation, as you asked"); it turns off once the message is sent. From the
   terminal: `craftcrew session send --id <id> --fresh "<message>"`. Codex does not report the size
-  of its context, so with Codex only **Fresh start** does it.
+  of its context, so with Codex only **Fresh start** does it (the same for Gemini when `agy` does
+  not report it).
 - **The session's journal, `crew.md`.** After every message, however it ended, CraftCrew adds an
   entry to `crew.md` in the session's folder: the message's number, when, which agent and apps,
   how it ended, what was asked, the result and the files it made or changed. An agent that does
@@ -323,8 +332,8 @@ it goes on from there.
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
-  (`.claude/skills/`, hidden from the file list): Claude picks the one that fits by itself, Codex
-  is told where they are. **Skills · N** in the session's header (or above a new session) chooses
+  (`.claude/skills/`, and `.agents/skills/` for Gemini; hidden from the file list): Claude and
+  Gemini pick the one that fits by themselves, Codex is told where they are. **Skills · N** in the session's header (or above a new session) chooses
   them for this session; the choice counts from the next message, and **Default skills** goes back
   to the ones on in Settings › Skills. Add your own (section 6.8).
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
@@ -338,8 +347,9 @@ steps, which commands of which app, a checklist. It holds no programs: the agent
 through CraftCrew's tools in the apps.
 
 - Before every task CraftCrew copies the skills to the agent's working folder
-  (`<task or session folder>/.claude/skills/<name>/`). Claude Code picks one by its description;
-  Codex gets the list in its instructions.
+  (`<task or session folder>/.claude/skills/<name>/`, for Gemini also `.agents/skills/<name>/`).
+  Claude Code and Gemini pick one by its description; Codex and Gemini get the list in their
+  instructions.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
@@ -540,7 +550,7 @@ Tools your Claude gets:
 | Tool | Use |
 |---|---|
 | `apps_status` | which apps are installed and running |
-| `run_task` | prompt, `apps` or `all_apps`, `folders`, `mode`, `agent` (claude, codex, both), `permission`, `wait_seconds` |
+| `run_task` | prompt, `apps` or `all_apps`, `folders`, `mode`, `agent` (claude, codex, gemini, both), `permission`, `wait_seconds` |
 | `task_status` | state, final text, files, screenshots, pending approvals; can wait up to 600 s |
 | `task_result` | the same plus the last screenshot as an image |
 | `continue_task`, `cancel_task`, `list_tasks` | follow-ups |
@@ -558,14 +568,14 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `default_agent` | `claude` | agent when a task does not say |
+| `default_agent` | `claude` | agent when a task does not say: `claude`, `codex` or `gemini` |
 | `default_mode` | `per_app` | `per_app` or `single` |
 | `default_permission` | `standard` | `read`, `standard`, `auto`, `dangerous` |
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
 | `max_turns` | `40` | turns per task |
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
-| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers |
-| `concurrency.global` / `per_app` / `claude` / `codex` | 3 / 1 / 2 / 2 | how many tasks at once |
+| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
+| `concurrency.global` / `per_app` / `claude` / `codex` / `gemini` | 3 / 1 / 2 / 2 / 1 | how many tasks at once |
 | `apps.<app>.default_permission` | — | a mode for one app only |
 | `apps.<app>.automation_read_roots` | your home | where VectorCraft/PhotoCraft may read files |
 | `apps.<app>.always_on` | `false` | keep the control channel even when opened from the Dock |
@@ -606,11 +616,11 @@ craftcrew config set max_turns 100
 
 ## 12. Safety and privacy
 
-- Agents run only as the `claude` / `codex` programs on your subscription; API keys in the
+- Agents run only as the `claude` / `codex` / `agy` programs on your subscription; API keys in the
   environment are removed before an agent starts, and an agent signed in with an API key is
   refused.
 - Agents see only the CraftCrew hub and the apps of their task (unless you turn off
-  `isolate_mcp`).
+  `isolate_mcp`; Gemini also sees your own `agy` MCP servers, which `agy` always loads).
 - Apps are never quit by force: they quit normally and ask about unsaved changes.
 - Your material folders and documents are not changed without your approval; results go to
   `~/CraftCrew`.
@@ -628,5 +638,6 @@ craftcrew config set max_turns 100
 | "VectorCraft reads files only below …" | The material folder is outside the app's read root; add it to `apps.vectorcraft.automation_read_roots` or move the material. |
 | `craftcrew run --agent both`: "needs <app>-cli" | Install the app's official CLI: `craftcrew install-cli <app>`. |
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
+| "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
 | Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. |

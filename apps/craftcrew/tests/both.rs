@@ -114,7 +114,7 @@ fn both_needs_the_apps_cli() {
     );
     assert!(tasks(&s).is_empty());
     let out = s.craftcrew(&["transfer", "vectorcraft", "photocraft", "--format", "png", "--as", "open", "--agent", "both"]);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("one agent does a transfer: --agent claude or --agent codex"), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("one agent does a transfer: --agent claude, codex or gemini"), "{out:?}");
 }
 
 #[test]

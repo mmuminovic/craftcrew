@@ -7,8 +7,9 @@
 //! stdin: {"event":"user","message":{"content":"<prompt>"}}
 //! ```
 //!
-//! From the official headless page (`https://antigravity.google/docs/cli/headless/`); `agy` was
-//! not installed when this was written, so no flag here has been tried on the real CLI.
+//! From the official headless page (`https://antigravity.google/docs/cli/headless/`); every flag
+//! is in `agy --help` of agy 1.4.3 (`--print-timeout` there: "0 waits until the turn completes",
+//! the default). No task has run through the real CLI yet.
 //!
 //! - `-p` / `--print` takes the prompt as its value (`agy -p "…"`), so it is not used: the prompt
 //!   would be on the command line. `--input-format stream-json` reads `user` events from stdin
@@ -35,7 +36,7 @@
 //! `context_tokens` is the `input_tokens` of the last agent response step that reports usage.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
 use serde_json::{Value, json};
@@ -52,10 +53,28 @@ pub const PRINT_TIMEOUT: &str = "24h";
 /// The CraftCrew MCP server as `agy` names it in a permission rule.
 pub const CRAFTCREW_MCP_RULE: &str = "mcp(craftcrew/*)";
 
+/// The folder of a workspace's `agy` files, in the task's (or session's) folder.
+pub const AGENTS_DIR: &str = ".agents";
+
+/// The workspace's MCP servers (`https://antigravity.google/docs/mcp/`: "Workspace local setups:
+/// configured in your active project under `.agents/mcp_config.json`"), relative to the folder.
+/// `agy` has no flag for an MCP configuration file.
+pub const MCP_CONFIG_FILE: &str = ".agents/mcp_config.json";
+
 /// Where the runner writes [`workspace_settings`], relative to the task's folder. Not confirmed:
 /// the docs name the user's `~/.gemini/antigravity-cli/settings.json` and a workspace's
 /// `.agents/mcp_config.json`, but no workspace settings file.
 pub const WORKSPACE_SETTINGS_FILE: &str = ".agents/settings.json";
+
+/// In [`AGENTS_DIR`]: the names of the files CraftCrew wrote there, one per line. A file not
+/// listed is the user's and is never written over.
+pub const MANAGED_LIST: &str = ".craftcrew-managed";
+
+/// The user's own MCP servers, which every `agy` loads besides a workspace's: relative to the
+/// home folder (the docs give `~/.gemini/config/mcp_config.json`; the CLI's own folder is
+/// `~/.gemini/antigravity-cli/`). `agy` has nothing like Claude's `--strict-mcp-config`, so
+/// `isolate_mcp` cannot keep them out; `doctor` names them.
+pub const USER_MCP_CONFIGS: &[&str] = &[".gemini/config/mcp_config.json", ".gemini/antigravity-cli/mcp_config.json"];
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GeminiAdapter;
@@ -103,9 +122,90 @@ pub fn user_event(prompt: &str) -> String {
 /// tools run without a question in every mode, because a headless run would deny them; the hub
 /// decides what each app allows.
 pub fn workspace_settings(mode: PermissionMode) -> Value {
-    // The same rule in every mode: what differs between modes is in the flags and the hub.
+    workspace_settings_for(mode, &[])
+}
+
+/// [`workspace_settings`], and the material folders `read_only` may not be written: `agy` gets
+/// them with `--add-dir` (it cannot read outside its workspace otherwise), and `accept-edits`
+/// would write there without asking. A deny rule wins over every allow ("Deny > Ask > Allow").
+pub fn workspace_settings_for(mode: PermissionMode, read_only: &[PathBuf]) -> Value {
+    // The same MCP rule in every mode: what differs between modes is in the flags and the hub.
     let _ = mode;
-    json!({"permissions": {"allow": [CRAFTCREW_MCP_RULE]}})
+    let mut permissions = json!({"allow": [CRAFTCREW_MCP_RULE]});
+    if !read_only.is_empty() {
+        permissions["deny"] = read_only.iter().map(|d| Value::String(format!("write_file({})", d.display()))).collect();
+    }
+    json!({ "permissions": permissions })
+}
+
+/// The workspace MCP configuration ([`MCP_CONFIG_FILE`]) with the CraftCrew hub as its only server:
+/// `craftcrew mcp --task <id>`.
+pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
+    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id]}}})
+}
+
+/// Writes [`MCP_CONFIG_FILE`] and [`WORKSPACE_SETTINGS_FILE`] in `dir` (the task's or session's
+/// folder), only the user may read them, and lists them in `.agents/`[`MANAGED_LIST`]. A file of
+/// that name CraftCrew did not write stays as it is, and the error says so.
+pub fn write_workspace_files(dir: &Path, craftcrew: &Path, task_id: &str, mode: PermissionMode, read_only: &[PathBuf]) -> std::io::Result<()> {
+    let agents = dir.join(AGENTS_DIR);
+    std::fs::create_dir_all(&agents)?;
+    let list = agents.join(MANAGED_LIST);
+    let mut managed: Vec<String> =
+        std::fs::read_to_string(&list).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+    let files = [(MCP_CONFIG_FILE, mcp_config(craftcrew, task_id)), (WORKSPACE_SETTINGS_FILE, workspace_settings_for(mode, read_only))];
+    for (rel, _) in &files {
+        let path = dir.join(rel);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if path.exists() && !managed.contains(&name) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{} is not CraftCrew's (Gemini needs its own there); move it out of the folder", path.display()),
+            ));
+        }
+    }
+    for (rel, value) in &files {
+        let path = dir.join(rel);
+        write_private(&path, &format!("{value:#}\n"))?;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !managed.contains(&name) {
+            managed.push(name);
+        }
+    }
+    std::fs::write(&list, format!("# Written by CraftCrew before every Gemini task; it replaces only these files.\n{}\n", managed.join("\n")))
+}
+
+/// `text` in `path`, which only the user may read (on Windows the folders under %USERPROFILE%
+/// are the user's own already).
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        options.mode(0o600);
+        // An earlier file keeps its mode through `open`.
+        if path.exists() {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    options.open(path)?.write_all(text.as_bytes())
+}
+
+/// The names of the MCP servers in the user's own `agy` configurations ([`USER_MCP_CONFIGS`]) under
+/// `home`: what a Gemini task loads besides the hub. Read only, never changed.
+pub fn user_mcp_servers(home: &Path) -> Vec<String> {
+    let mut names: Vec<String> = USER_MCP_CONFIGS
+        .iter()
+        .filter_map(|rel| std::fs::read_to_string(home.join(rel)).ok())
+        .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter_map(|v| v.get("mcpServers").and_then(Value::as_object).map(|m| m.keys().cloned().collect::<Vec<_>>()))
+        .flatten()
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// `agy --output-format stream-json` → events.
@@ -352,7 +452,7 @@ mod tests {
         for (mode, flags) in [
             (PermissionMode::Read, &["--mode", "plan", "--sandbox"][..]),
             (PermissionMode::Standard, &["--mode", "accept-edits", "--sandbox"][..]),
-            (PermissionMode::Auto, &["--mode", "accept-edits"][..]),
+            (PermissionMode::Auto, &["--mode", "auto"][..]),
             (PermissionMode::Dangerous, &["--dangerously-skip-permissions"][..]),
         ] {
             o.permission = mode;
@@ -377,6 +477,58 @@ mod tests {
             let settings = workspace_settings(*mode);
             assert_eq!(settings["permissions"]["allow"], json!(["mcp(craftcrew/*)"]), "{mode}");
         }
+    }
+
+    #[test]
+    fn material_is_read_but_never_written() {
+        let s = workspace_settings_for(PermissionMode::Standard, &["/Users/ana/Pictures/Concert".into()]);
+        assert_eq!(s["permissions"]["deny"], json!(["write_file(/Users/ana/Pictures/Concert)"]));
+        assert_eq!(s["permissions"]["allow"], json!(["mcp(craftcrew/*)"]));
+        assert!(workspace_settings(PermissionMode::Read)["permissions"].get("deny").is_none());
+    }
+
+    #[test]
+    fn the_workspace_files_are_craftcrews_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let craftcrew = Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew");
+        write_workspace_files(dir.path(), craftcrew, "abc123", PermissionMode::Standard, &[]).unwrap();
+        let mcp: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE)).unwrap()).unwrap();
+        assert_eq!(mcp, json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", "abc123"]}}}));
+        let settings: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(WORKSPACE_SETTINGS_FILE)).unwrap()).unwrap();
+        assert_eq!(settings, workspace_settings(PermissionMode::Standard));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(dir.path().join(MCP_CONFIG_FILE)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // The next task replaces them.
+        write_workspace_files(dir.path(), craftcrew, "def456", PermissionMode::Read, &[]).unwrap();
+        assert!(std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE)).unwrap().contains("def456"));
+        let list = std::fs::read_to_string(dir.path().join(AGENTS_DIR).join(MANAGED_LIST)).unwrap();
+        assert_eq!(list.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(), ["mcp_config.json", "settings.json"]);
+
+        // A user's own file is never written over.
+        let other = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(other.path().join(AGENTS_DIR)).unwrap();
+        std::fs::write(other.path().join(MCP_CONFIG_FILE), "{\"mcpServers\": {}}").unwrap();
+        let e = write_workspace_files(other.path(), craftcrew, "abc123", PermissionMode::Standard, &[]).unwrap_err();
+        assert!(e.to_string().contains("is not CraftCrew's"), "{e}");
+        assert_eq!(std::fs::read_to_string(other.path().join(MCP_CONFIG_FILE)).unwrap(), "{\"mcpServers\": {}}");
+        assert!(!other.path().join(WORKSPACE_SETTINGS_FILE).exists(), "nothing written when one is not ours");
+    }
+
+    #[test]
+    fn the_users_own_mcp_servers_are_named() {
+        let home = tempfile::tempdir().unwrap();
+        assert!(user_mcp_servers(home.path()).is_empty());
+        std::fs::create_dir_all(home.path().join(".gemini/config")).unwrap();
+        std::fs::write(
+            home.path().join(".gemini/config/mcp_config.json"),
+            r#"{"mcpServers": {"github": {"command": "gh"}, "sql": {"serverUrl": "x"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(user_mcp_servers(home.path()), ["github", "sql"]);
     }
 
     #[test]

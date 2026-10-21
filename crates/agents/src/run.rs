@@ -409,9 +409,11 @@ fn finish(
                 Some(line) => format!("{} {how} without a result: {line}", agent_name(agent)),
                 None => format!("{} {how} without a result", agent_name(agent)),
             };
+            // Not signed in: that is the task's error, not the CLI's own last words.
+            let final_text = (message == crate::auth::GEMINI_NOT_LOGGED_IN).then(|| message.clone());
             let _ = tx.send(AgentEvent::Error { message });
-            let _ = tx.send(AgentEvent::Done { ok: false, final_text: None });
-            (false, None)
+            let _ = tx.send(AgentEvent::Done { ok: false, final_text: final_text.clone() });
+            (false, final_text)
         }
     };
     AgentResult {

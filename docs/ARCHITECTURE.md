@@ -56,7 +56,7 @@ You → craftcrew (window) / craftcrew (terminal)
        │ Unix socket ~/.craftcrew/craftcrew.sock (0600); Windows: named pipe \\.\pipe\craftcrew-<hash>
        ▼
    craftcrew daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
-       │ runs: claude -p / codex exec (subscription), cwd = ~/CraftCrew/tasks/<id>/
+       │ runs: claude -p / codex exec / agy (stream-json) (subscription), cwd = ~/CraftCrew/tasks/<id>/
        ▼
    agent ── MCP (stdio) ──► craftcrew mcp --task <id>  (thin bridge to the daemon)
                                │
@@ -85,7 +85,17 @@ You → craftcrew (window) / craftcrew (terminal)
   release. CraftCrew installs it into `~/.craftcrew/bin/<app>/<ver>/` and forwards its richer
   tools.
 - **Agents only see the CraftCrew MCP hub** (one MCP server `craftcrew`, limited to the task's
-  apps). The hub enforces the permission mode, asks for approvals and logs every call.
+  apps). The hub enforces the permission mode, asks for approvals and logs every call. Claude gets
+  it in `~/.craftcrew/prompts/<id>.mcp.json` (`--strict-mcp-config`), Codex with `-c
+  mcp_servers.craftcrew…`, Gemini in the working folder's `.agents/mcp_config.json` (`agy` has no
+  flag for it; its own guide: workspace customizations are read from `.agents/` at the project
+  root, walking up from the working folder) — with `.agents/settings.json` (permission rules) and
+  `.agents/.craftcrew-managed` naming the files CraftCrew wrote, 0600; a file of that name it did
+  not write fails the task rather than being written over
+  (`craftcrew_agents::gemini::write_workspace_files`). **`isolate_mcp` does not hold for Gemini:**
+  `agy` always loads the user's own servers from `~/.gemini/config/mcp_config.json` (where `agy mcp
+  add` writes; agy 1.4.3) and has nothing like `--strict-mcp-config`; CraftCrew never changes that
+  file, and `craftcrew doctor` names its servers (`DoctorReport.gemini_user_mcp_servers`).
 - **Apps start when they are first used.** A task starts no app before its agent runs: the hub
   starts an app with its channel (or asks to restart one opened without it) the first time a tool
   names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
@@ -128,7 +138,7 @@ gets `command`: `install.sh --ref <tag>` from that tag, which builds from source
 |---|---|---|---|
 | `read` — Read only | `--permission-mode plan --allowedTools Skill` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
 | `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
-| `auto` — Auto | `--permission-mode auto --allowedTools Skill` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode accept-edits` (no sandbox; `agy` has no automatic reviewer) | all commands; risky ones are denied without asking |
+| `auto` — Auto | `--permission-mode auto --allowedTools Skill` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
 
 - `<list>` for Claude in standard mode: `Read Glob Grep Skill Edit(//<home>/CraftCrew/**)
@@ -145,11 +155,14 @@ gets `command`: `install.sh --ref <tag>` from that tag, which builds from source
   to the audit (`craftcrew audit --dangerous`).
 - `codex exec resume` has neither `--sandbox` nor `--approve-for-me`; then `-c sandbox_mode="…"` is
   sent, and in auto mode also `-c approvals_reviewer="auto_review"` (the same thing `--approve-for-me` sets).
-- `agy` (from its docs; not tried on the real CLI yet) uses the same flags for a continued
-  conversation (`--conversation <id>`). A headless `agy` silently denies a tool that would ask
-  ("soft-denied", exit 0), so the task's settings allow the `craftcrew` MCP server in every mode
-  (`craftcrew_agents::gemini::workspace_settings`: `{"permissions": {"allow": ["mcp(craftcrew/*)"]}}`)
-  — the hub enforces the apps' permissions itself.
+- `agy` (flags checked with `agy --help` of agy 1.4.3: `--mode accept-edits|auto|plan`; no task has
+  run on the real CLI yet) uses the same flags for a continued conversation (`--conversation
+  <id>`). A headless `agy` silently denies a tool that would ask ("soft-denied", exit 0), so the
+  task's `.agents/settings.json` allows the `craftcrew` MCP server in every mode
+  (`craftcrew_agents::gemini::workspace_settings`: `{"permissions": {"allow": ["mcp(craftcrew/*)"]}}`,
+  plus `deny` rules for the material folders) — the hub enforces the apps' permissions itself.
+  That `agy` reads permission rules from a workspace's `.agents/settings.json` is not confirmed
+  (its docs show them only in `~/.gemini/antigravity-cli/settings.json`).
 
 ## Working modes
 
@@ -329,7 +342,10 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `tasks.fresh_reason` (migration 9) = `context` | `user` (`TaskSummary.fresh_reason`); its
   instructions say it starts afresh to keep the context small (`runner::FRESH_START`) and, as for
   any message that does not resume, carry the journal. Codex reports no `context_tokens`, so only
-  `fresh` starts it afresh. Model and `max_turns` still come from the message before. The Sessions
+  `fresh` starts it afresh; Gemini's is the `input_tokens` of its last agent-response step, when
+  `agy` reports usage there (otherwise `None`, and only `fresh` starts it afresh, as for Codex). A
+  Gemini message resumes with `--conversation <conversation_id>` (`init`'s), in the same session
+  folder. Model and `max_turns` still come from the message before. The Sessions
   screen shows the reason above such a message and, from the open session's last
   `context_tokens` and the limit (`Defaults.fresh_after_tokens`, read with the prompt bar's other
   defaults), says above the bar when the next message will start afresh.
@@ -396,7 +412,9 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   copies are replaced or removed (a skill no longer chosen); a skill the user put there without the
   marker stays. Claude Code finds them in its working folder by itself and may load them (`Skill`
   is among its allowed tools in every mode); Codex gets `## Skills` in its instructions (name,
-  description, path of each `SKILL.md`) and reads them itself. A task works without them: a copy
+  description, path of each `SKILL.md`) and reads them itself. Gemini's copies also go to
+  `<working folder>/.agents/skills/<name>/`, where `agy` finds a workspace's skills (same marker and
+  rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
   that fails is logged.
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
   scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
@@ -417,7 +435,9 @@ A task can be given folders with the material to work from (`craftcrew run --fol
 existing folder; for VectorCraft and PhotoCraft inside their `automation_read_roots`, by default the
 home folder) and stores them with the task (`tasks.folders_json`); a continuation keeps them. The
 agent gets them read-only (Claude `--add-dir`; Codex's sandbox reads everywhere and gets no
-`--add-dir`, which would make them writable) and a listing of their files in its instructions
+`--add-dir`, which would make them writable; Gemini `--add-dir`, because `agy` reads nothing outside
+its workspace otherwise, and a deny rule `write_file(<folder>)` for each in `.agents/settings.json`,
+since `--add-dir` adds the folder to its workspace, where `accept-edits` writes without asking) and a listing of their files in its instructions
 (`## Material`, at most 80 files per folder), with the rule to save results in the task folder. The
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.

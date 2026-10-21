@@ -2,22 +2,45 @@
 schema_version: 1
 id: 30339450-ece3-4ad0-b068-1fd064e1e4b0
 slug: gemini-kroz-runner-cli-i-aplikaciju
-title: Gemini zadaci kroz runner, CLI, sesije i aplikaciju
+title: 'Gemini zadaci kroz runner, CLI, sesije i aplikaciju'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: f2c6ecea5cf13618b147568325802b5216094395
+git_base: f2c6ecea5cf13618b147568325802b5216094395
 acceptance:
-  - '`craftcrew run "…" --agent gemini --apps vectorcraft` sa lažnim `agy` (`fake-agent`) završi zadatak kao `done`, s događajima, finalnim tekstom i usage-om (test u `apps/craftcrew/tests/`)'
-  - 'Folder Gemini zadatka dobija MCP konfiguraciju sa CraftCrew hubom kao serverom `craftcrew` (`<cwd>/.agents/mcp_config.json` ili lokacija koju `agy` stvarno čita) i workspace podešavanja dozvola iz `gemini::workspace_settings`; test provjerava sadržaj'
-  - Gemini dobija CraftCrew instrukcije na početku prompta nove sesije i `## Skills` sa putanjama do `SKILL.md`, kao Codex
-  - '`craftcrew session send --agent gemini` radi, a sljedeća poruka istom agentu nastavlja razgovor preko `--conversation <id>` (test sa `FAKE_AGENT_LOG`)'
-  - '`default_agent = "gemini"` i `[concurrency] gemini = 1` u `config.toml` (sa komentarom), `craftcrew config set default_agent gemini` radi'
-  - 'Prije pokretanja se provjerava prijava (`auth::assert_subscription(Gemini)`); bez prijave zadatak pada s jasnom porukom „sign in by running `agy` once“, a ne visi'
-  - '`craftcrew doctor` ima red za Gemini (instaliran/verzija/prijava; nije instaliran je upozorenje, ne greška)'
-  - 'Prompt bar u aplikaciji ima „Gemini“ pored „Claude“ i „Codex“, Podešavanja › default agent i concurrency nude Gemini (`egui_kittest`), a screenshot preko `--control 7990` to potvrđuje'
-  - '`docs/ARCHITECTURE.md` (dijagram, Sessions, Skills, Material folders) i `docs/GUIDE.md` (ako opisuje agente) spominju Gemini'
+  - >-
+    `craftcrew run "…" --agent gemini --apps vectorcraft` sa lažnim `agy`
+    (`fake-agent`) završi zadatak kao `done`, s događajima, finalnim tekstom i
+    usage-om (test u `apps/craftcrew/tests/`)
+  - >-
+    Folder Gemini zadatka dobija MCP konfiguraciju sa CraftCrew hubom kao
+    serverom `craftcrew` (`<cwd>/.agents/mcp_config.json` ili lokacija koju
+    `agy` stvarno čita) i workspace podešavanja dozvola iz
+    `gemini::workspace_settings`; test provjerava sadržaj
+  - >-
+    Gemini dobija CraftCrew instrukcije na početku prompta nove sesije i `##
+    Skills` sa putanjama do `SKILL.md`, kao Codex
+  - >-
+    `craftcrew session send --agent gemini` radi, a sljedeća poruka istom agentu
+    nastavlja razgovor preko `--conversation <id>` (test sa `FAKE_AGENT_LOG`)
+  - >-
+    `default_agent = "gemini"` i `[concurrency] gemini = 1` u `config.toml` (sa
+    komentarom), `craftcrew config set default_agent gemini` radi
+  - >-
+    Prije pokretanja se provjerava prijava
+    (`auth::assert_subscription(Gemini)`); bez prijave zadatak pada s jasnom
+    porukom „sign in by running `agy` once“, a ne visi
+  - >-
+    `craftcrew doctor` ima red za Gemini (instaliran/verzija/prijava; nije
+    instaliran je upozorenje, ne greška)
+  - >-
+    Prompt bar u aplikaciji ima „Gemini“ pored „Claude“ i „Codex“, Podešavanja ›
+    default agent i concurrency nude Gemini (`egui_kittest`), a screenshot preko
+    `--control 7990` to potvrđuje
+  - >-
+    `docs/ARCHITECTURE.md` (dijagram, Sessions, Skills, Material folders) i
+    `docs/GUIDE.md` (ako opisuje agente) spominju Gemini
 priority: normal
 tags:
   - agents

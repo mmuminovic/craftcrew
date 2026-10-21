@@ -39,6 +39,9 @@ pub const CODEX_NOT_LOGGED_IN: &str = "Codex is not signed in with a ChatGPT acc
 pub const GEMINI_NOT_LOGGED_IN: &str = "Gemini (Antigravity CLI) is not signed in with a Google account: sign in by running `agy` once in a terminal and choosing your Google AI Pro/Ultra account (a Gemini API key does not count).";
 pub const GEMINI_API_KEY: &str = "Gemini (Antigravity CLI) is set to use a Gemini API key (`modelProvider` or `auth.type` in ~/.gemini/antigravity-cli/settings.json). Remove that setting and sign in with your Google account by running `agy` in a terminal.";
 
+/// `agy` is optional: what to do to have it.
+pub const GEMINI_NOT_INSTALLED: &str = "Gemini (Antigravity CLI) (`agy`) was not found on PATH or in the usual folders. To use it: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account.";
+
 /// `agy`'s own folder under the home folder, where its settings are.
 pub const GEMINI_CLI_DIR: &str = ".gemini/antigravity-cli";
 
@@ -301,11 +304,14 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
     let mut status =
         AgentStatus { agent, path: None, version: None, login: AgentLogin::Unknown, auth_method: None, subscription_type: None, problem: None };
     let Some(bin) = bin else {
-        status.problem = Some(format!(
-            "{} (`{}`) was not found on PATH or in the usual folders. Install it and sign in through your subscription.",
-            display_name(agent),
-            bin_name(agent)
-        ));
+        status.problem = Some(match agent {
+            AgentKind::Gemini => GEMINI_NOT_INSTALLED.to_owned(),
+            _ => format!(
+                "{} (`{}`) was not found on PATH or in the usual folders. Install it and sign in through your subscription.",
+                display_name(agent),
+                bin_name(agent)
+            ),
+        });
         return status;
     };
     status.path = Some(bin.display().to_string());

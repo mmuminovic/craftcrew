@@ -86,7 +86,7 @@ pub struct Concurrency {
 
 impl Default for Concurrency {
     fn default() -> Self {
-        Self { global: 3, per_app: 1, claude: 2, codex: 2, gemini: 2 }
+        Self { global: 3, per_app: 1, claude: 2, codex: 2, gemini: 1 }
     }
 }
 
@@ -345,7 +345,7 @@ app_dirs = ["/Applications", "~/Applications"]
 # Where new official releases are installed.
 install_dir = "/Applications"
 
-# Agent when a task does not say otherwise: claude | codex
+# Agent when a task does not say otherwise: claude | codex | gemini
 default_agent = "claude"
 # How tasks run: per_app (agent per app) | single (one agent for all apps)
 default_mode = "per_app"
@@ -370,6 +370,8 @@ per_app = 1
 claude = 2
 # Codex agents
 codex = 2
+# Gemini (Antigravity CLI) agents
+gemini = 1
 
 # Per-app settings: [apps.vectorcraft], [apps.photocraft], [apps.lightcraft],
 # [apps.designcraft], [apps.effectcraft], [apps.filmcraft], [apps.figcraft],
@@ -1019,6 +1021,8 @@ mod tests {
         let (_tmp, paths) = temp();
         set(&paths, "app_dirs", r#"["/A", "/B"]"#).unwrap();
         set(&paths, "install_dir", r#""/My Apps""#).unwrap();
+        set(&paths, "default_agent", "gemini").unwrap();
+        assert_eq!(load_config(&paths).unwrap().default_agent, AgentKind::Gemini);
         set(&paths, "default_agent", "'codex'").unwrap();
         let config = load_config(&paths).unwrap();
         assert_eq!(config.app_dirs, [PathBuf::from("/A"), PathBuf::from("/B")]);
@@ -1061,7 +1065,7 @@ mod tests {
         let before = file(&paths);
         let cases = [
             ("default_permission", "sometimes", "allowed values: read, standard, auto, dangerous"),
-            ("default_agent", "gpt", "allowed values: claude, codex"),
+            ("default_agent", "gpt", "allowed values: claude, codex, gemini"),
             ("default_mode", "both", "allowed values: per_app, single"),
             ("apps.lightcraft.default_permission", "all", "allowed values: read, standard, auto, dangerous"),
             ("confirm_dangerous", "yes", "allowed values: true, false"),
@@ -1164,6 +1168,7 @@ mod tests {
         let text = file(&paths);
         assert!(text.contains("(\"Dangerously skip permissions\")\ndefault_permission = \"dangerous\"\n"), "{text}");
         assert!(text.contains("# Codex agents\ncodex = 4\n"), "{text}");
+        assert!(text.contains("# Gemini (Antigravity CLI) agents\ngemini = 1\n"), "{text}");
         assert!(text.contains("[apps.vectorcraft]\ncontrol_port = 7981\n"), "{text}");
         assert_eq!(load_config(&paths).unwrap(), config);
 

@@ -101,14 +101,14 @@ fn gemini_uses_only_documented_flags() {
         }
         for (flag, value) in args.windows(2).filter_map(|w| Some((w.first()?, w.get(1)?))) {
             if flag == "--mode" {
-                assert!(value == "plan" || value == "accept-edits", "--mode {value}");
+                assert!(["plan", "accept-edits", "auto"].contains(&value.as_str()), "--mode {value}");
             }
         }
     }
     let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume: false };
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Read, &opts), ["--mode", "plan", "--sandbox"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Standard, &opts), ["--mode", "accept-edits", "--sandbox"]);
-    assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Auto, &opts), ["--mode", "accept-edits"]);
+    assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Auto, &opts), ["--mode", "auto"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Dangerous, &opts), ["--dangerously-skip-permissions"]);
     let Some(agy) = on_path("agy") else {
         eprintln!("agy is not on PATH: --help not checked");

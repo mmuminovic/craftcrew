@@ -134,7 +134,7 @@ fn every_setting_is_saved_through_the_daemon() {
         config: Arc::new(Mutex::new(json!({
             "default_agent": "claude", "default_mode": "per_app", "default_permission": "standard", "confirm_dangerous": true,
             "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true,
-            "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2},
+            "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2, "gemini": 5},
             "apps": {"photocraft": {"default_permission": "read"}},
             "updates": {"check_every_hours": 6, "keep_old_versions": 2},
             "sessions": {"fresh_after_tokens": 120_000},
@@ -157,6 +157,9 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("2.1.296 · /bin/claude");
     // Claude and Gemini (its row too, though this daemon does not report it).
     assert_eq!(h.query_all_by_label("Plan limit not reached").count(), 2);
+    // Gemini's own concurrency (`concurrency.gemini`).
+    assert!(h.query_all_by_label("Gemini").count() >= 2, "its row and the default agent's choice");
+    assert!(h.query_all_by_role(Role::SpinButton).any(|n| n.accesskit_node().numeric_value() == Some(5.0)), "concurrency.gemini");
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("Plan limit reached")).count() == 1, "Codex waits");
 
     // A checkbox is saved at once.
@@ -175,6 +178,9 @@ fn every_setting_is_saved_through_the_daemon() {
     // The agent.
     top(h.query_all_by_role_and_label(Role::Button, "Codex")).click();
     until(&mut h, "default_agent", |a| a.state.defaults.agent == AgentKind::Codex);
+    top(h.query_all_by_role_and_label(Role::Button, "Gemini")).click();
+    until(&mut h, "default_agent gemini", |a| a.state.defaults.agent == AgentKind::Gemini);
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "default_agent", "value": "gemini"}));
 
     // When a session's conversation is started afresh; the Sessions screen's hint follows it.
     h.get_by_label("Fresh start after (tokens)");

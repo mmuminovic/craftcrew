@@ -877,7 +877,7 @@ impl AgentStatus {
 /// `doctor`: everything CraftCrew needs, in one answer (`craftcrew doctor`, the desktop app).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoctorReport {
-    /// Claude Code and Codex.
+    /// Claude Code, Codex and Gemini.
     pub agents: Vec<AgentStatus>,
     /// All eight apps, as `apps.list`.
     pub apps: Vec<AppStatus>,
@@ -891,6 +891,10 @@ pub struct DoctorReport {
     /// The narrator; absent in answers of a daemon from before it.
     #[serde(default)]
     pub narration: NarrationHealth,
+    /// MCP servers in the user's own `agy` configuration (`~/.gemini/config/mcp_config.json`): a
+    /// Gemini task loads them besides the CraftCrew hub, since `agy` cannot leave them out.
+    #[serde(default)]
+    pub gemini_user_mcp_servers: Vec<String>,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.

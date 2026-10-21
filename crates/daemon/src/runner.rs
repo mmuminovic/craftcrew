@@ -9,12 +9,13 @@
 //! 3. makes `~/CraftCrew/tasks/<id>/` (with `screenshots/`), the instructions
 //!    (`~/.craftcrew/prompts/<id>.system.md`, from `prompts/agent.md`) and the MCP configuration
 //!    with the CraftCrew hub as the only server (`~/.craftcrew/prompts/<id>.mcp.json` for Claude,
-//!    `-c mcp_servers.craftcrew…` for Codex);
+//!    `-c mcp_servers.craftcrew…` for Codex, `<folder>/.agents/mcp_config.json` and
+//!    `.agents/settings.json` for Gemini);
 //! 4. runs the agent (`run_adapter`), storing and pushing every event; a dangerous run is written
 //!    to the audit log first (`record_dangerous_run`), every time it starts;
 //! 5. ends the task `Done`, `Failed`, `Cancelled` or `Limited` (a message of a session gets its
 //!    entry in the session's journal, `crew.md`, first). A `Limited` task goes on by itself
-//!    (resuming its session) once its agent's limit resets; the other agent works meanwhile.
+//!    (resuming its session) once its agent's limit resets; the other agents work meanwhile.
 //!
 //! At start, tasks found running (the daemon went down under them) become `Failed`
 //! ("interrupted"); `tasks.resume` puts one back in the queue, to resume its session.
@@ -489,7 +490,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
-    // The skills, in the folder: Claude Code finds them there; Codex is told where they are.
+    // The skills, in the folder: Claude Code finds them there, and Gemini in `.agents/skills`
+    // (both are told where they are, as Codex is).
     let skills = if coordinating { Vec::new() } else { selected_skills(d, task, &config) };
     // Who speaks its voice-overs (a coordinator has no tools).
     if !coordinating && let Some(narrator) = crate::narration::instructions_section(d, task, &skills) {
@@ -504,6 +506,16 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         // A task works without them.
         Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.display()),
     }
+    if agent == AgentKind::Gemini {
+        let agents_dir = craftcrew_core::skills::AGENTS_SKILLS_DIR;
+        match craftcrew_core::skills::install_in(&dir, agents_dir, &skills) {
+            Ok(copied) => {
+                let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
+                text.push_str(&craftcrew_core::skills::index_text_in(&dir, agents_dir, &given));
+            }
+            Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.join(agents_dir).display()),
+        }
+    }
     let system_file = prompts.join(format!("{}.system.md", task.id));
     if let Err(e) = std::fs::write(&system_file, &text) {
         return fail(format!("{}: {e}", system_file.display()));
@@ -513,6 +525,14 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Ok(p) => p,
         Err(e) => return fail(format!("MCP configuration: {e}")),
     };
+    // The material: read in place (a headless task has copies in its own folder).
+    let read_dirs = if task.headless { Vec::new() } else { task.folders.clone() };
+    // `agy` reads its MCP servers and settings from the folder it works in.
+    if agent == AgentKind::Gemini
+        && let Err(e) = craftcrew_agents::gemini::write_workspace_files(&dir, &craftcrew, &task.id, task.permission, &read_dirs)
+    {
+        return fail(format!("Gemini's MCP configuration: {e}"));
+    }
     // 4. The agent.
     // A task that ran before (limit, interrupted: it has events) is told to go on; a
     // continuation (`craftcrew continue`: a new task with its parent's session) brings its own prompt.
@@ -527,10 +547,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.append_system_prompt_file = Some(system_file);
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;
-    // The material: read in place (a headless task has copies in its own folder).
-    if !task.headless {
-        opts.read_dirs = task.folders.clone();
-    }
+    opts.read_dirs = read_dirs;
     // A dangerous run is in the audit log before the agent starts, or it does not start.
     if let Err(e) = d.db.with(|c| record_dangerous_run(c, task)) {
         return fail(format!("audit: {e}"));
