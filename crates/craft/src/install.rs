@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -52,7 +52,7 @@ pub struct Tools {
 impl Tools {
     pub fn system() -> Self {
         Self {
-            curl: "/usr/bin/curl".into(),
+            curl: craftcrew_proto::process::curl(),
             hdiutil: "/usr/bin/hdiutil".into(),
             ditto: "/usr/bin/ditto".into(),
             spctl: "/usr/sbin/spctl".into(),
@@ -200,7 +200,7 @@ impl InstallError {
 /// Run `tool args`; its stdout on success, its stderr (or how it ended) otherwise.
 fn run(tool: &Path, args: &[&std::ffi::OsStr]) -> Result<String, InstallError> {
     let name = tool.file_name().map_or_else(|| tool.display().to_string(), |n| n.to_string_lossy().into_owned());
-    let out = Command::new(tool)
+    let out = craftcrew_proto::process::command(tool)
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -250,7 +250,7 @@ fn download(tools: &Tools, report: &Reporter, asset: &ReleaseAsset, dir: &Path) 
     let failed = |message: String| InstallError::Download { name: asset.name.clone(), message };
     let step = format!("Downloading {}", asset.name);
     report.send(&step, Some(0), asset.size);
-    let mut child = Command::new(&tools.curl)
+    let mut child = craftcrew_proto::process::command(&tools.curl)
         .args(["-fL", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "20", "-H", "User-Agent: craftcrew", "-o"])
         .arg(&part)
         .arg(&asset.url)
@@ -397,7 +397,7 @@ fn stage_app(setup: &Setup, app: CraftApp, dmg: &Path, target: &Path, version: &
 
 /// Gatekeeper's verdict on a new `.app` (`spctl -a -vv`): a warning when it does not accept it.
 fn gatekeeper(tools: &Tools, app: CraftApp, path: &Path) -> Option<String> {
-    let out = Command::new(&tools.spctl).args(["-a", "-vv"]).arg(path).stdin(Stdio::null()).output();
+    let out = craftcrew_proto::process::command(&tools.spctl).args(["-a", "-vv"]).arg(path).stdin(Stdio::null()).output();
     let out = match out {
         Ok(out) if out.status.success() => return None,
         Ok(out) => String::from_utf8_lossy(&out.stderr).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("; "),
@@ -540,7 +540,8 @@ fn install_cli(setup: &Setup, app: CraftApp, zip: &Path, version: &str) -> Resul
 
 /// What `<cli> --version` says (first line), if it answers within 10 s.
 pub fn cli_reports(path: &Path) -> Option<String> {
-    let mut child = Command::new(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child =
+        craftcrew_proto::process::command(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match child.try_wait() {

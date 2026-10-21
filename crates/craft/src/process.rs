@@ -3,7 +3,6 @@
 //! `taskkill` to close or end one).
 
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Process {
@@ -15,7 +14,7 @@ pub struct Process {
 /// Every process of every user: `ps -axww -o pid=,command=` (`ww`: never cut the line).
 #[cfg(unix)]
 pub fn list() -> Result<Vec<Process>, String> {
-    let out = Command::new("ps").args(["-axww", "-o", "pid=,command="]).output().map_err(|e| format!("cannot run ps: {e}"))?;
+    let out = craftcrew_proto::process::command("ps").args(["-axww", "-o", "pid=,command="]).output().map_err(|e| format!("cannot run ps: {e}"))?;
     if !out.status.success() {
         return Err(format!("ps failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
@@ -39,7 +38,11 @@ pub fn list() -> Result<Vec<Process>, String> {
     }
     let command = cim_command(Path::new("powershell"));
     let (tool, args) = command.split_first().ok_or("no command")?;
-    let out = Command::new(tool).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("cannot run {tool}: {e}"))?;
+    let out = craftcrew_proto::process::command(tool)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run {tool}: {e}"))?;
     if !out.status.success() {
         return Err(format!("{tool} failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
@@ -103,7 +106,11 @@ pub fn taskkill_command(taskkill: &Path, pid: u32, force: bool) -> Vec<String> {
 /// Run a command built as words; its stdout, or why it failed.
 pub fn run_words(words: &[String]) -> Result<String, String> {
     let (tool, args) = words.split_first().ok_or("no command")?;
-    let out = Command::new(tool).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("cannot run {tool}: {e}"))?;
+    let out = craftcrew_proto::process::command(tool)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run {tool}: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -203,9 +210,10 @@ pub fn own_process_group(command: &mut std::process::Command) -> &mut std::proce
     }
     #[cfg(windows)]
     {
+        use craftcrew_proto::process::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
         use std::os::windows::process::CommandExt as _;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP)
+        // No console window either (`craftcrew_proto::process::command`).
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
     }
 }
 

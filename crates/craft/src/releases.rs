@@ -9,7 +9,6 @@
 
 use std::cmp::Ordering;
 use std::path::Path;
-use std::process::Command;
 
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{Arch, Os, Platform, Release, ReleaseAsset, UpdateState};
@@ -40,7 +39,7 @@ pub fn check(curl: &Path, app: CraftApp, url: &str) -> Result<Release, ReleaseEr
 
 /// `curl -fsSL --max-time 20 -H "User-Agent: craftcrew" <url>`, as JSON.
 pub fn fetch(curl: &Path, url: &str) -> Result<Value, ReleaseError> {
-    let out = Command::new(curl)
+    let out = craftcrew_proto::process::command(curl)
         .args(["-fsSL", "--max-time", &TIMEOUT_S.to_string(), "-H", "User-Agent: craftcrew", url])
         .output()
         .map_err(|e| ReleaseError::Curl(format!("cannot run {}: {e}", curl.display())))?;

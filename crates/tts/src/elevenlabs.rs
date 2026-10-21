@@ -10,7 +10,7 @@ use std::fmt;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
@@ -209,7 +209,7 @@ impl ElevenLabs {
         log::debug!("ElevenLabs: {method} {path}");
 
         let mut config = format!("header = \"xi-api-key: {}\"\n", config_escape(&self.key));
-        let mut command = Command::new(&self.curl);
+        let mut command = craftcrew_proto::process::command(&self.curl);
         command.args(["-sS", "--max-time", &timeout_s.to_string(), "-K", "-", "-w", "\\n%{http_code}"]);
         let body_file = match body {
             Some(body) => {

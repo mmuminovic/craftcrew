@@ -582,10 +582,15 @@ this is how to check it on a Windows 10/11 machine with CraftCrew unzipped there
 and one ArtCraft app installed through CraftCrew (`craftcrew install vectorcraft --yes`, the
 portable zip).
 
+Before 0, with the installer: run `CraftCrew-windows-x64-setup.exe`. It asks for no
+administrator rights, installs into `%LOCALAPPDATA%\Programs\CraftCrew`, and puts CraftCrew in the
+Start menu and on the desktop. A new Command Prompt answers `craftcrew --help`. Settings › Apps
+lists CraftCrew, and uninstalling removes the folder, the shortcuts and the PATH entry.
+
 0. Open `craftcrew-app.exe`: the window has the CraftCrew icon (also in Explorer and the
    taskbar), no console window opens with it or later (the daemon, git, PowerShell and taskkill
-   run in a hidden console), and the Apps screen fills in (the window found `craftcrew.exe` next
-   to it and started the daemon). "Open folder" on a task opens Explorer.
+   run without a window), and the Apps screen fills in (the window started its daemon,
+   `craftcrew-app.exe daemon`, and reached it on `%USERPROFILE%\.craftcrew\craftcrew.sock`). "Open folder" on a task opens Explorer.
 
 1. `craftcrew apps start vectorcraft`: VectorCraft opens; `craftcrew apps` shows it running, with
    its pid (PowerShell's process list found `…\.craftcrew\apps\vectorcraft\<v>\vectorcraft.exe`).

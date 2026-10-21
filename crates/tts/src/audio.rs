@@ -2,7 +2,7 @@
 //! the system `afconvert`.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::TtsError;
 
@@ -106,7 +106,7 @@ pub fn to_wav(tools: &AudioTools, mp3: &Path, wav: &Path) -> Result<(), TtsError
     if cfg!(windows) {
         return Err(TtsError::Io(format!("making {} a WAV needs macOS's afconvert: not supported on Windows (it stays MP3)", mp3.display())));
     }
-    let out = Command::new(&tools.afconvert)
+    let out = craftcrew_proto::process::command(&tools.afconvert)
         .args(["-f", "WAVE", "-d", "LEI16"])
         .arg(mp3)
         .arg(wav)

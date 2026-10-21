@@ -8,7 +8,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 
 use craftcrew_core::config::{self, Narration};
@@ -728,7 +728,7 @@ fn download_sample(url: &str, dir: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let file = dir.join("sample.mp3");
-    let out = Command::new(crate::updates::curl())
+    let out = craftcrew_proto::process::command(crate::updates::curl())
         .args(["-fsSL", "--max-time", "60", "-o"])
         .arg(&file)
         .arg(url)
@@ -747,7 +747,7 @@ fn play(d: &Daemon, file: &Path) -> Result<(), String> {
         return Err("voice previews play with macOS's afplay: not supported on this platform yet".into());
     }
     let tools = audio_tools();
-    let mut child = craftcrew_craft::process::own_process_group(Command::new(&tools.afplay).arg(file))
+    let mut child = craftcrew_craft::process::own_process_group(craftcrew_proto::process::command(&tools.afplay).arg(file))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

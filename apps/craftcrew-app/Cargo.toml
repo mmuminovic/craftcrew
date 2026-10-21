@@ -26,6 +26,9 @@ craftcrew-ipc = { workspace = true }
 craftcrew-proto = { workspace = true }
 # Where the daemon's socket is (CRAFTCREW_HOME); nothing else of the core is used here.
 craftcrew-core = { workspace = true }
+# The whole command line, the daemon among it: `craftcrew-app daemon`, `craftcrew-app mcp …` (one
+# program to ship; the window still reaches the daemon only through its socket).
+craftcrew = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wayland", "x11"] }
 egui = { workspace = true }
 serde_json = { workspace = true }

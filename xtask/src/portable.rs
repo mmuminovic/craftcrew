@@ -1,8 +1,10 @@
 //! `cargo xtask bundle --windows` / `--linux`: CraftCrew for 64-bit Windows and Linux, as a folder
 //! with both programs (`target/<os>/CraftCrew/`) and, with `--dist`, a package in `dist/`.
 //!
-//! - **Windows:** `craftcrew-app.exe` (with its icon, see `apps/craftcrew-app/build.rs`),
-//!   `craftcrew.exe` and a README → `dist/CraftCrew-windows-x64.zip`. From a Mac or Linux machine
+//! - **Windows:** `craftcrew-app.exe` (with its icon, see `apps/craftcrew-app/build.rs`; it carries
+//!   the CLI and starts its daemon itself), `craftcrew.exe` (the CLI for a Command Prompt) and a
+//!   README → `dist/CraftCrew-windows-x64.zip`, and with makensis the installer
+//!   `dist/CraftCrew-windows-x64-setup.exe` (`packaging/windows/installer.nsi`). From a Mac or Linux machine
 //!   it is cross-built with MinGW-w64 (`brew install mingw-w64`, `apt install mingw-w64`; `rustup
 //!   target add x86_64-pc-windows-gnu`); on Windows with the usual toolchain.
 //! - **Linux:** `craftcrew-app`, `craftcrew`, a menu entry with the icon, `install.sh` (into
@@ -29,16 +31,16 @@ const LINUX_GLIBC: &str = "2.31";
 /// What the zip holds next to the programs.
 const WINDOWS_README: &str = "CraftCrew for Windows (64-bit)
 
-1. Unzip this folder wherever you like, for example C:\\Users\\<you>\\CraftCrew. Keep
-   craftcrew-app.exe and craftcrew.exe side by side: the window starts the daemon through
-   craftcrew.exe.
-2. Open craftcrew-app.exe. The app is not signed, so Windows SmartScreen may say it protected
-   your PC: More info > Run anyway.
-3. craftcrew.exe is the command line (craftcrew --help). Add this folder to PATH to type
-   `craftcrew` anywhere.
+1. Open craftcrew-app.exe (from the Start menu after CraftCrew-windows-x64-setup.exe, or from
+   this folder). It starts its daemon by itself and stops it when you close the window. The app
+   is not signed, so Windows SmartScreen may say it protected your PC: More info > Run anyway.
+2. craftcrew.exe is the command line (craftcrew --help). The installer puts its folder on PATH,
+   so `craftcrew` works in a new Command Prompt; with the zip, add this folder to PATH yourself.
+3. Install Claude Code and/or Codex and sign in to each once (claude auth login, codex login),
+   then open CraftCrew again. Settings > Agents shows what it found.
 
-The ArtCraft apps are installed from the Apps screen or with `craftcrew install <app>` (into
-%USERPROFILE%\\.craftcrew\\apps). Claude Code and Codex are installed and signed in to on their own.
+The ArtCraft apps are installed from the Updates or Apps screen (into
+%USERPROFILE%\\.craftcrew\\apps).
 ";
 
 const LINUX_README: &str = "CraftCrew for Linux (64-bit, x86_64; Ubuntu 20.04 or newer)
@@ -127,6 +129,7 @@ pub fn windows(root: &Path, dist: bool) -> Result<(), String> {
     };
     cmd.current_dir(&parent);
     crate::run(cmd, &format!("zip {zip_s}"))?;
+    installer(root, &folder)?;
     finish(root, &zip)
 }
 
@@ -178,6 +181,25 @@ pub fn linux(root: &Path, dist: bool) -> Result<(), String> {
     cmd.env("COPYFILE_DISABLE", "1");
     crate::run(cmd, &format!("tar -czf {tarball_s}"))?;
     finish(root, &tarball)
+}
+
+/// `dist/CraftCrew-windows-x64-setup.exe` from `folder`, with makensis; without it, how to get it.
+fn installer(root: &Path, folder: &Path) -> Result<(), String> {
+    if std::process::Command::new("makensis").arg("-VERSION").output().is_err() {
+        println!("No installer: makensis was not found (`brew install makensis`, `sudo apt install nsis`).");
+        return Ok(());
+    }
+    let setup = package(root, "CraftCrew-windows-x64-setup.exe")?;
+    let mut cmd = std::process::Command::new("makensis");
+    cmd.arg("-V2")
+        .arg(format!("-DVERSION={}", env!("CARGO_PKG_VERSION")))
+        .arg(format!("-DSRC={}", folder.display()))
+        .arg(format!("-DICON={}", root.join("assets/CraftCrew.ico").display()))
+        .arg(format!("-DOUT={}", setup.display()))
+        .arg(root.join("packaging/windows/installer.nsi"));
+    crate::run(cmd, &format!("makensis {}", setup.display()))?;
+    println!("{}", setup.display());
+    Ok(())
 }
 
 /// The Rust target is installed.

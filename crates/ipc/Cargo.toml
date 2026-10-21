@@ -5,7 +5,7 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "CraftCrew local protocol: JSON lines over a local socket (Unix socket, Windows named pipe), client and server"
+description = "CraftCrew local protocol: JSON lines over a local socket (a Unix socket, AF_UNIX on Windows too), client and server"
 
 [lints]
 workspace = true
@@ -17,7 +17,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-interprocess = { workspace = true }
+uds_windows = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

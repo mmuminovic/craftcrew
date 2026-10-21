@@ -94,10 +94,15 @@ scripts/build-windows-linux.sh --linux     # only one of them (--windows / --lin
    `~/.local/bin`, CraftCrew in the app menu), or `./CraftCrew/craftcrew-app` from the folder.
    It needs glibc 2.31 or newer (Ubuntu 20.04+) and nothing else.
 
-   **Windows:** unzip it, keep `craftcrew-app.exe` and `craftcrew.exe` together and open
-   `craftcrew-app.exe` (SmartScreen: More info › Run anyway, the app is not signed). On Windows
-   itself, with Rust from https://rustup.rs: `cargo build --release -p craftcrew -p craftcrew-app`
-   puts both in `target\release`.
+   **Windows:** run `CraftCrew-windows-x64-setup.exe` (SmartScreen: More info › Run anyway, it
+   is not signed). It installs CraftCrew for you only, without administrator rights, into
+   `%LOCALAPPDATA%\Programs\CraftCrew`, adds it to the Start menu and the desktop, and puts the
+   folder on your PATH, so `craftcrew` works in a new Command Prompt. Settings › Apps uninstalls
+   it (your data in `%USERPROFILE%\.craftcrew` stays). Or unzip `CraftCrew-windows-x64.zip` and
+   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and stops it when it
+   closes. The installer is built with makensis (`brew install makensis`). On Windows itself, with
+   Rust from https://rustup.rs: `cargo build --release -p craftcrew -p craftcrew-app` puts both in
+   `target\release`.
 
 Check everything with:
 

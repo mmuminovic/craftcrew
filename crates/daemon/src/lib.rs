@@ -213,7 +213,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         std::fs::remove_file(&socket).map_err(|source| DaemonError::Io { path: socket.clone(), source })?;
     }
     let server = Server::bind(&socket)?;
-    // Windows: a named pipe, no file to watch or remove.
+    // Windows: no inode to watch.
     let inode = socket_id(&socket);
     if let Some(inode) = inode {
         spawn_watchdog(socket.clone(), inode, server.handle());
@@ -255,14 +255,15 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     started::quit_on_daemon_stop(&daemon);
     served?;
 
-    if inode.is_some() && socket_id(&socket) == inode {
+    // Windows can't tell a replaced file, but no other daemon got the lock we still hold.
+    if cfg!(windows) || (inode.is_some() && socket_id(&socket) == inode) {
         let _ = std::fs::remove_file(&socket);
     }
     log::info!("daemon stopped");
     Ok(())
 }
 
-/// The socket file's inode (`None`: no file, as on Windows, where the socket is a named pipe).
+/// The socket file's inode (`None` without a file, and on Windows).
 fn socket_id(socket: &Path) -> Option<u64> {
     #[cfg(unix)]
     {

@@ -1,10 +1,14 @@
 //! `craftcrew-app`: the desktop app. One window for the official ArtCraft apps, Claude Code and Codex;
 //! everything it shows and does goes through `craftcrew daemon` (`craftcrew-ui-egui`).
 //!
-//! Usage: `craftcrew-app [--control <port>] [--demo]`
+//! Usage: `craftcrew-app [--control <port>] [--demo]`, or `craftcrew-app <command> …`
 //!
+//! - The program carries the whole command line (`craftcrew_cli`): with a command first
+//!   (`craftcrew-app daemon`, `craftcrew-app mcp --task <id>`, `craftcrew-app doctor`) it is
+//!   `craftcrew` and opens no window. So this one program is all CraftCrew needs: it starts its own
+//!   daemon, and the agents reach the apps' tools through it.
 //! - The daemon is reached on its socket (`$CRAFTCREW_HOME/craftcrew.sock`); when nothing answers, the
-//!   app starts it with `craftcrew daemon` (the `craftcrew` next to this binary, else the one on `PATH`).
+//!   app starts it with `craftcrew-app daemon` (this very program).
 //!   A daemon already running when the app opens is stopped first, so the window always talks to the
 //!   daemon of its own build; closing the app stops the daemon too (tasks still running are interrupted
 //!   and can be resumed).
@@ -13,8 +17,9 @@
 //! - `--demo` shows a made-up state (the sketch's example) without a daemon, to look at the
 //!   screens; nothing is started or changed.
 //!
-//! On Windows it is a window program (no console opens with it), so `--help` and the log print
-//! nowhere there.
+//! On Windows it is a window program (no console opens with it), so `--help`, the log and the
+//! commands' output print nowhere there unless they are redirected (the agents' MCP connection is a
+//! pipe, so it works).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod control_server;
@@ -89,7 +94,17 @@ impl eframe::App for App {
     }
 }
 
+/// Whether `args` (after the program's name) are a command for the CLI rather than the window's
+/// options: anything that is not an option (`daemon`, `mcp`, `doctor`, …).
+fn is_cli(args: &[std::ffi::OsString]) -> bool {
+    args.first().is_some_and(|a| !a.to_string_lossy().starts_with('-'))
+}
+
 fn main() -> std::process::ExitCode {
+    let all: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if is_cli(all.get(1..).unwrap_or_default()) {
+        return craftcrew_cli::main_from(std::iter::once("craftcrew".into()).chain(all.into_iter().skip(1)));
+    }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(Some(args)) => args,
@@ -177,5 +192,15 @@ mod tests {
         assert!(parse(&["--control"]).unwrap_err().contains("needs a port"));
         assert!(parse(&["--control", "x"]).unwrap_err().contains("is not a port"));
         assert!(parse(&["--nesto"]).unwrap_err().contains("unknown argument"));
+    }
+
+    #[test]
+    fn a_command_goes_to_the_cli() {
+        let args = |a: &[&str]| a.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert!(is_cli(&args(&["daemon", "--foreground"])));
+        assert!(is_cli(&args(&["mcp", "--task", "abc"])));
+        assert!(!is_cli(&args(&["--control", "7990"])));
+        assert!(!is_cli(&args(&["--demo"])));
+        assert!(!is_cli(&[]));
     }
 }

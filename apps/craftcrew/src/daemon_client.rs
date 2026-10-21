@@ -69,8 +69,8 @@ fn start(paths: &Paths) -> Result<std::process::Child, String> {
         command.process_group(0);
     }
     // On Windows a console of its own that is never shown, not none (`DETACHED_PROCESS`): the
-    // console programs it runs (git, cargo, taskkill, PowerShell, claude, codex) share it instead of
-    // each opening a window.
+    // console programs it runs share it. Started from `craftcrew-app.exe` (a window program) it has
+    // none; each program it runs is then started without a window (`craftcrew_proto::process`).
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

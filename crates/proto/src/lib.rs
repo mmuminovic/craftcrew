@@ -10,6 +10,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub mod ipc;
+pub mod process;
 pub mod text;
 
 /// A value that is not one of an enum's names.

@@ -117,7 +117,7 @@ pub fn signal_process_group(pid: u32, signal: GroupSignal) -> std::io::Result<()
         if signal == GroupSignal::Kill {
             args.insert(0, "/F");
         }
-        let out = Command::new("taskkill").args(&args).stdin(Stdio::null()).output()?;
+        let out = craftcrew_proto::process::command("taskkill").args(&args).stdin(Stdio::null()).output()?;
         if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
     }
 }
@@ -144,9 +144,10 @@ fn own_process_group(command: &mut Command) -> &mut Command {
     }
     #[cfg(windows)]
     {
+        use craftcrew_proto::process::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
         use std::os::windows::process::CommandExt as _;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP)
+        // No console window either (`craftcrew_proto::process::command`).
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
     }
 }
 
@@ -163,7 +164,7 @@ fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec
     }
     let args = agent_args(bin, args);
 
-    let mut command = Command::new(bin);
+    let mut command = craftcrew_proto::process::command(bin);
     own_process_group(command.args(&args).env_clear().envs(env)).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.stdin(match options.stdin {
         AgentStdin::Null => Stdio::null(),

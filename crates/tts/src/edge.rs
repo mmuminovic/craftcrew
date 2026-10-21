@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -120,7 +120,7 @@ impl Edge {
             self.client_version
         );
         log::debug!("Edge TTS: GET {}", self.voices_url);
-        let out = Command::new(&self.curl)
+        let out = craftcrew_proto::process::command(&self.curl)
             .args(["-fsS", "--max-time", &TIMEOUT.as_secs().to_string()])
             .args(["-H", &format!("User-Agent: {}", self.user_agent()), "-H", "Accept: */*", "-H", "Accept-Language: en-US,en;q=0.9"])
             .args(["-H", &format!("Cookie: {}", muid_cookie())])

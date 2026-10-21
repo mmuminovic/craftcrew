@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anstream",
  "anstyle",
@@ -904,7 +904,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-agents"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-proto",
  "craftcrew-testkit",
@@ -919,8 +919,9 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-app"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
+ "craftcrew",
  "craftcrew-core",
  "craftcrew-ipc",
  "craftcrew-proto",
@@ -937,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-craft",
  "craftcrew-mcp",
@@ -954,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-craft"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-proto",
  "craftcrew-testkit",
@@ -969,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-daemon"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-agents",
  "craftcrew-core",
@@ -992,20 +993,21 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-ipc"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-proto",
- "interprocess",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "uds_windows",
 ]
 
 [[package]]
 name = "craftcrew-mcp"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
+ "craftcrew-proto",
  "log",
  "proptest",
  "serde_json",
@@ -1013,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-proto"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1022,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-recipes"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-proto",
  "schemars",
@@ -1036,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-testkit"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-proto",
  "escargot",
@@ -1051,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-tts"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "craftcrew-proto",
@@ -1068,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-ui-egui"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "craft-ui",
@@ -1211,12 +1213,6 @@ checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
  "libloading",
 ]
-
-[[package]]
-name = "doctest-file"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 
 [[package]]
 name = "document-features"
@@ -2047,19 +2043,6 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
-]
-
-[[package]]
-name = "interprocess"
-version = "2.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7529951166d4dd4d2a6b9f0bb97919b810623f75eeb76e81ee9e6644886cae37"
-dependencies = [
- "doctest-file",
- "libc",
- "recvmsg",
- "widestring",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3361,12 +3344,6 @@ dependencies = [
  "font-types",
  "once_cell",
 ]
-
-[[package]]
-name = "recvmsg"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
 
 [[package]]
 name = "redox_syscall"
@@ -4703,12 +4680,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "widestring"
-version = "1.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
-
-[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5141,7 +5112,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "craftcrew-agents",
  "craftcrew-proto",

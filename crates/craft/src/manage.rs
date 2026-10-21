@@ -6,7 +6,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use craftcrew_proto::CraftApp;
@@ -211,7 +211,7 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     let io = |source| ManageError::Io { path: log_path.clone(), source };
     let mut log = OpenOptions::new().create(true).append(true).open(&log_path).map_err(io)?;
     writeln!(log, "--- {} craftcrew: {} {}", unix_seconds(), installed.executable.display(), args.join(" ")).map_err(io)?;
-    let mut command = Command::new(&installed.executable);
+    let mut command = craftcrew_proto::process::command(&installed.executable);
     own_process_group(command.args(&args)).stdin(Stdio::null()).stdout(log.try_clone().map_err(io)?).stderr(log);
     // The flags decide; an inherited variable must not contradict them (PhotoCraft refuses a
     // token and a token file together).
@@ -382,7 +382,7 @@ pub fn close_commands(wmctrl: &Path, windows: &[(String, u32)], pid: u32) -> Vec
 /// Ask the window manager to close every window of `pid`, without waiting for the app's answer.
 fn quit_with_window_manager(cfg: &ManageConfig, app: CraftApp, pid: u32) -> Result<(), ManageError> {
     let failed = |message: String| ManageError::Quit { app, message };
-    let listed = match Command::new(&cfg.wmctrl).arg("-lp").stdin(Stdio::null()).output() {
+    let listed = match craftcrew_proto::process::command(&cfg.wmctrl).arg("-lp").stdin(Stdio::null()).output() {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
         Ok(out) => return Err(failed(format!("wmctrl -lp: {}; {}", String::from_utf8_lossy(&out.stderr).trim(), close_it_yourself(app)))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -400,7 +400,7 @@ fn quit_with_window_manager(cfg: &ManageConfig, app: CraftApp, pid: u32) -> Resu
     }
     for command in commands {
         let Some((tool, args)) = command.split_first() else { continue };
-        let out = Command::new(tool).args(args).stdin(Stdio::null()).output().map_err(|e| failed(format!("{tool}: {e}")))?;
+        let out = craftcrew_proto::process::command(tool).args(args).stdin(Stdio::null()).output().map_err(|e| failed(format!("{tool}: {e}")))?;
         if !out.status.success() {
             return Err(failed(format!("{}: {}", command.join(" "), String::from_utf8_lossy(&out.stderr).trim())));
         }
@@ -430,7 +430,7 @@ pub fn quit_script(bundle: &Path) -> Vec<String> {
 }
 
 fn quit_with_osascript(cfg: &ManageConfig, app: CraftApp, bundle: &Path) -> Result<(), ManageError> {
-    let mut command = Command::new(&cfg.osascript);
+    let mut command = craftcrew_proto::process::command(&cfg.osascript);
     for line in quit_script(bundle) {
         command.arg("-e").arg(line);
     }
@@ -501,7 +501,7 @@ pub fn always_on(cfg: &ManageConfig, app: CraftApp, on: bool) -> Result<AlwaysOn
 
 fn launchctl(cfg: &ManageConfig, args: &[&str]) -> Result<(), ManageError> {
     let err = |message: String| ManageError::Launchctl { args: args.join(" "), message };
-    let out = Command::new(&cfg.launchctl).args(args).output().map_err(|e| err(e.to_string()))?;
+    let out = craftcrew_proto::process::command(&cfg.launchctl).args(args).output().map_err(|e| err(e.to_string()))?;
     if out.status.success() { Ok(()) } else { Err(err(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
 }
 

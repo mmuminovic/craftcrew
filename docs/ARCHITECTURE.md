@@ -53,7 +53,7 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
 
 ```
 You → craftcrew (window) / craftcrew (terminal)
-       │ Unix socket ~/.craftcrew/craftcrew.sock (0600); Windows: named pipe \\.\pipe\craftcrew-<hash>
+       │ socket file ~/.craftcrew/craftcrew.sock (Unix socket, 0600; AF_UNIX on Windows too)
        ▼
    craftcrew daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
        │ runs: claude -p / codex exec / agy (stream-json) (subscription), cwd = ~/CraftCrew/tasks/<id>/
@@ -623,7 +623,7 @@ turns the music down under the voice.
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
   `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
   system `afconvert` (MP3 → WAV).
-- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: the named pipe `\\.\pipe\craftcrew-<FNV-1a of that socket path>` through the crate `interprocess` (no `unsafe` of ours), so every `CRAFTCREW_HOME` has its own pipe; its pipes have no timeouts and no `shutdown`, so the stream runs non-blocking and waits itself (a pause growing to 20 ms), a `shutdown` ends reads on every clone, and writes give up after the write timeout. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked on Windows only with `cargo check --target x86_64-pc-windows-msvc`. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
+- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked on Windows only with `cargo check --target x86_64-pc-windows-msvc`. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
   `egui_kittest`; the CraftCrew app's own control channel `--control 7990` with
@@ -642,7 +642,7 @@ notifications use zbus, so the programs need only glibc. What differs:
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Local socket (`craftcrew-ipc`) | Unix socket | Unix socket | named pipe `craftcrew-<hash>` (`interprocess`) |
+| Local socket (`craftcrew-ipc`) | Unix socket | Unix socket | AF_UNIX socket, the same file (`uds_windows`) |
 | Daemon lock | `std` file lock (`flock`) | same | `std` file lock (`LockFileEx`) |
 | Private files (tokens, keys, `mcp.json`) | 0600 in 0700 folders | same | plain files under `%USERPROFILE%`, which is the user's own (no ACL) |
 | Home (`~`) | `$HOME` | `$HOME` | `%USERPROFILE%` (`std::env::home_dir`) |
@@ -655,8 +655,8 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
 | Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
 | Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
-| The desktop app | `CraftCrew.app` (`cargo xtask bundle`) | `cargo run -p craftcrew-app` | `craftcrew-app.exe` without a console (`windows_subsystem`), icon from `assets/CraftCrew.ico` |
-| The daemon's console | the terminal's, until it detaches | same | a console that is never shown (`CREATE_NO_WINDOW`), shared by what it runs |
+| The desktop app | `CraftCrew.app` (`cargo xtask bundle`) | `cargo run -p craftcrew-app` | `craftcrew-app.exe` without a console (`windows_subsystem`), icon from `assets/CraftCrew.ico`; it carries the CLI and starts its daemon itself. `craftcrew.exe` beside it is the CLI for a Command Prompt. `CraftCrew-windows-x64-setup.exe` (NSIS, `packaging/windows/installer.nsi`) installs both for the user only into `%LOCALAPPDATA%\Programs\CraftCrew`, puts that folder on the user's PATH, adds Start menu and desktop shortcuts and an uninstaller |
+| The daemon's console | the terminal's, until it detaches | same | none when the app runs it (a window program); every program it starts gets a console that is never shown (`CREATE_NO_WINDOW`, `craftcrew_proto::process::command`) |
 | Opening files, folders, links | `open` (`-R` to select) | `xdg-open` (the folder) | `explorer` (`/select,`) |
 
 The platform code sits behind small helpers rather than `cfg` spread through the logic:
@@ -673,7 +673,7 @@ crates/
   proto/     craftcrew-proto    L0  types: AgentKind, PermissionMode, TaskState, AgentEvent, IPC messages
   craft/     craftcrew-craft    L1  ArtCraft: .app discovery, launching, ControlClient, capabilities, releases and install
   agents/    craftcrew-agents   L1  claude/codex/agy (Gemini) adapters, env, auth, limits, permissions → flags
-  ipc/       craftcrew-ipc      L1  local socket framing, client, server (Unix socket / Windows pipe)
+  ipc/       craftcrew-ipc      L1  local socket framing, client, server (Unix socket, AF_UNIX on Windows)
   mcp/       craftcrew-mcp      L1  MCP JSON-RPC: stdio server and client
   tts/       craftcrew-tts      L1  text to speech: ElevenLabs (curl) and Edge TTS (wss), WAV, SRT
   core/      craftcrew-core     L2  config, db, runner and queue, app permission policy, MCP hub, transfer, audit
@@ -682,8 +682,8 @@ crates/
   ui-egui/   craftcrew-ui-egui  L5  screens and controls; depends ONLY on proto + ipc
   testkit/   craftcrew-testkit      fake-agent, fake-craft, fixtures
 apps/
-  craftcrew/       CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`)
-  craftcrew-app/   desktop app `craftcrew-app` (eframe)
+  craftcrew/       CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`); the commands are its library `craftcrew_cli`
+  craftcrew-app/   desktop app `craftcrew-app` (eframe); carries `craftcrew_cli`: `craftcrew-app <command>` is `craftcrew <command>`
 xtask/       ci, layers, no-api, record-fixtures, smoke, bundle
 recipes/     built-in recipes (*.toml)
 ```
@@ -695,7 +695,11 @@ workspace when some task first needs them. The CLI has been a daemon client from
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
 The desktop app owns the daemon's life while its window is open: it stops a running daemon when it
 opens (one left from an older build would not know newer methods), starts its own, and stops it
-when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`).
+when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`). It does that
+through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
+`craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
+--task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
+the window's build. The window itself still reaches the daemon only through the socket.
 
 **Apps CraftCrew started.** The daemon records in the table `started_apps` (`app`, `pid`, `port`,
 `started_at`; migration 13) every app process it started itself (`apps.start` that did not just

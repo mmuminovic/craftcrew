@@ -21,9 +21,9 @@ use crate::Daemon;
 /// After a failed check, how long the cache is used before asking again (unless `refresh`).
 pub const RETRY_AFTER_ERROR_MS: i64 = 15 * 60 * 1000;
 
-/// The `curl` CraftCrew runs: `/usr/bin/curl`, or `CRAFTCREW_CURL` (tests).
+/// The `curl` CraftCrew runs: the system's (`craftcrew_proto::process::curl`), or `CRAFTCREW_CURL` (tests).
 pub(crate) fn curl() -> PathBuf {
-    std::env::var_os("CRAFTCREW_CURL").filter(|v| !v.is_empty()).map_or_else(|| "/usr/bin/curl".into(), Into::into)
+    std::env::var_os("CRAFTCREW_CURL").filter(|v| !v.is_empty()).map_or_else(craftcrew_proto::process::curl, Into::into)
 }
 
 /// Whether `app` must be asked again rather than answered from `cached`.

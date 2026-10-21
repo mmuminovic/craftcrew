@@ -7,6 +7,11 @@ rust-version.workspace = true
 publish = false
 description = "CraftCrew command line: drive the official ArtCraft apps with Claude Code and Codex"
 
+# The commands, so `craftcrew-app` can carry them too.
+[lib]
+name = "craftcrew_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "craftcrew"
 path = "src/main.rs"

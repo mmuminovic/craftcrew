@@ -27,7 +27,8 @@ commands:
            target/windows/CraftCrew/ (craftcrew-app.exe, craftcrew.exe, README.txt) for 64-bit
            Windows, cross-built with MinGW-w64; target/linux/CraftCrew/ (both programs, a menu
            entry, install.sh) for 64-bit Linux, cross-built with zig (cargo-zigbuild); --dist also
-           dist/CraftCrew-windows-x64.zip and dist/CraftCrew-linux-x64.tar.gz
+           dist/CraftCrew-windows-x64.zip (and with makensis the installer
+           dist/CraftCrew-windows-x64-setup.exe) and dist/CraftCrew-linux-x64.tar.gz
   check-windows
            cargo clippy -D warnings for x86_64-pc-windows-gnu (rustup target add …): the workspace
            builds for Windows; checked from macOS/Linux, not run (not part of ci)

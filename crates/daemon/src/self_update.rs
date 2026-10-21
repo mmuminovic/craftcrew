@@ -12,7 +12,6 @@
 //! updated from its source: `command` is the `install.sh --ref <tag>` line.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::PoisonError;
 
 use craftcrew_core::config::load_config;
@@ -299,7 +298,7 @@ pub(crate) fn bundle_version(app: &Path) -> Option<String> {
 
 /// `curl -fsSL -o <to> <url>`.
 fn download(curl: &Path, url: &str, to: &Path) -> Result<(), String> {
-    let out = Command::new(curl)
+    let out = craftcrew_proto::process::command(curl)
         .args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-H", "User-Agent: craftcrew", "-o"])
         .arg(to)
         .arg(url)
@@ -309,7 +308,7 @@ fn download(curl: &Path, url: &str, to: &Path) -> Result<(), String> {
 }
 
 fn run(tool: &Path, args: &[&str]) -> Result<(), String> {
-    let out = Command::new(tool).args(args).output().map_err(|e| format!("cannot run {}: {e}", tool.display()))?;
+    let out = craftcrew_proto::process::command(tool).args(args).output().map_err(|e| format!("cannot run {}: {e}", tool.display()))?;
     if out.status.success() { Ok(()) } else { Err(format!("{} failed: {}", tool.display(), String::from_utf8_lossy(&out.stderr).trim())) }
 }
 

@@ -43,7 +43,8 @@ pub fn cargo_args(app: CraftApp) -> Vec<String> {
 
 /// `git` and `cargo` answer `--version`, or what to install.
 fn check_tools(setup: &Setup) -> Result<(), InstallError> {
-    let answers = |tool: &Path| Command::new(tool).arg("--version").stdin(Stdio::null()).output().is_ok_and(|o| o.status.success());
+    let answers =
+        |tool: &Path| craftcrew_proto::process::command(tool).arg("--version").stdin(Stdio::null()).output().is_ok_and(|o| o.status.success());
     if !answers(&setup.tools.git) {
         return Err(InstallError::Tool { tool: "git".into(), message: "git was not found: install git, then try again".into() });
     }
@@ -154,7 +155,7 @@ fn logged(log: &Path, what: &str, mut command: Command) -> Result<(), InstallErr
 
 /// What a `git -C <src> …` printed.
 fn git_out(setup: &Setup, src: &Path, args: &[&str]) -> Result<String, InstallError> {
-    let out = Command::new(&setup.tools.git).arg("-C").arg(src).args(args).stdin(Stdio::null()).output();
+    let out = craftcrew_proto::process::command(&setup.tools.git).arg("-C").arg(src).args(args).stdin(Stdio::null()).output();
     match out {
         Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned()),
         Ok(o) => Err(InstallError::Tool { tool: "git".into(), message: String::from_utf8_lossy(&o.stderr).trim().to_owned() }),
@@ -178,12 +179,12 @@ pub fn execute_build(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone) 
     // 1. The clone.
     if src.join(".git").is_dir() {
         setup.report.step(&format!("Fetching the tags of {}", build.repo));
-        let mut fetch = Command::new(&setup.tools.git);
+        let mut fetch = craftcrew_proto::process::command(&setup.tools.git);
         fetch.arg("-C").arg(&src).args(["fetch", "--tags", "--force", "origin"]);
         logged(&log, "git fetch", fetch)?;
     } else {
         setup.report.step(&format!("Cloning {}", build.repo));
-        let mut clone = Command::new(&setup.tools.git);
+        let mut clone = craftcrew_proto::process::command(&setup.tools.git);
         clone.args(["clone", "--filter=blob:none", &build.repo]).arg(&src);
         logged(&log, "git clone", clone)?;
     }
@@ -198,7 +199,7 @@ pub fn execute_build(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone) 
     // 3. The build.
     setup.report.step(&format!("Building {} {version} (cargo build --release --locked; this takes minutes)", app.display_name()));
     let target_dir = src.join("target");
-    let mut cargo = Command::new(&setup.tools.cargo);
+    let mut cargo = craftcrew_proto::process::command(&setup.tools.cargo);
     cargo.args(cargo_args(app)).current_dir(&src).env("CARGO_TARGET_DIR", &target_dir);
     logged(&log, &format!("cargo {}", cargo_args(app).join(" ")), cargo)?;
     // 4. The programs into the portable layout, aside first.
