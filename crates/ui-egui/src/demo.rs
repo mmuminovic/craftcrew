@@ -74,12 +74,82 @@ fn agent(agent: AgentKind, method: &str) -> AgentStatus {
     AgentStatus {
         agent,
         path: Some(format!("/opt/homebrew/bin/{}", agent.as_str())),
-        version: Some(if agent == AgentKind::Claude { "2.1.296 (Claude Code)" } else { "codex-cli 0.162.1" }.into()),
+        version: Some(
+            match agent {
+                AgentKind::Claude => "2.1.305",
+                AgentKind::Codex => "0.163.0",
+                AgentKind::Gemini => "1.4.3",
+            }
+            .into(),
+        ),
         login: AgentLogin::Subscription,
         auth_method: Some(method.to_owned()),
         subscription_type: None,
         problem: None,
     }
+}
+
+/// What each CLI offers (as `craftcrew agents models` read it on a Mac in October 2026).
+pub fn catalogs() -> std::collections::BTreeMap<AgentKind, crate::state::Catalog> {
+    use craftcrew_proto::ipc::{AgentModel, AgentModels, CatalogSource};
+    let strings = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    let model = |id: &str, name: &str, efforts: &[&str], default: Option<&str>| AgentModel {
+        id: id.into(),
+        name: name.into(),
+        efforts: strings(efforts),
+        default_effort: default.map(str::to_owned),
+    };
+    let all = ["low", "medium", "high", "xhigh", "max"];
+    let with_ultra = ["low", "medium", "high", "xhigh", "max", "ultra"];
+    let catalog = |agent, models, efforts: &[&str], default: Option<&str>, version: &str| AgentModels {
+        agent,
+        models,
+        efforts: strings(efforts),
+        default_effort: default.map(str::to_owned),
+        source: CatalogSource::Cli,
+        cli_version: Some(version.into()),
+        error: None,
+    };
+    [
+        catalog(
+            AgentKind::Claude,
+            vec![
+                model("fable", "Fable", &all, None),
+                model("opus", "Opus", &all, None),
+                model("sonnet", "Sonnet", &all, None),
+                model("haiku", "Haiku", &all, None),
+            ],
+            &all,
+            None,
+            "2.1.305",
+        ),
+        catalog(
+            AgentKind::Codex,
+            vec![
+                model("gpt-6.1-sol", "GPT-6.1-Sol", &with_ultra, Some("low")),
+                model("gpt-6-sol", "GPT-6-Sol", &with_ultra, Some("medium")),
+                model("gpt-6-luna", "GPT-6-Luna", &all, Some("medium")),
+                model("gpt-5.6-luna", "GPT-5.6-Luna", &all, Some("medium")),
+            ],
+            &with_ultra,
+            Some("low"),
+            "0.163.0",
+        ),
+        catalog(
+            AgentKind::Gemini,
+            vec![
+                model("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)", &[], None),
+                model("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)", &[], None),
+                model("claude-sonnet-4-6", "Claude Sonnet 4.6 (Thinking)", &all, None),
+            ],
+            &all,
+            None,
+            "1.4.3",
+        ),
+    ]
+    .into_iter()
+    .map(|c| (c.agent, crate::state::Catalog::Loaded(c)))
+    .collect()
 }
 
 fn now() -> i64 {
@@ -136,7 +206,9 @@ pub fn state() -> UiState {
     if let Some(vc) = s.updates.first_mut() {
         vc.previous = Some("0.8.2".into());
     }
-    s.agents = vec![agent(AgentKind::Claude, "claude.ai"), agent(AgentKind::Codex, "ChatGPT")];
+    s.agents = vec![agent(AgentKind::Claude, "claude.ai"), agent(AgentKind::Codex, "ChatGPT"), agent(AgentKind::Gemini, "Google account")];
+    s.catalogs = catalogs();
+    s.agent_defaults.insert(AgentKind::Codex, crate::state::AgentChoice { model: "gpt-6-sol".into(), effort: String::new() });
     s.tasks = vec![
         task("dmo001", VectorCraft, AgentKind::Claude, PermissionMode::Standard, "Logo for Sarajevo Jazz"),
         task("dmo002", PhotoCraft, AgentKind::Codex, PermissionMode::Dangerous, "Contrast and stage lights"),
@@ -434,8 +506,8 @@ fn sessions(s: &mut UiState) {
             final_text: None,
             error: None,
             usage,
-            model: None,
-            effort: None,
+            model: Some("opus".into()),
+            effort: Some("high".into()),
             max_turns: None,
             parent: None,
             folders: Vec::new(),

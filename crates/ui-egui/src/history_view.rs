@@ -99,7 +99,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState) {
     ui.horizontal_wrapped(|ui| {
         let apps: Vec<(CraftApp, &str)> = CraftApp::ALL.iter().map(|a| (*a, a.display_name())).collect();
         changed |= choice(ui, "hist-app", "All apps", &mut h.app, &apps);
-        changed |= choice(ui, "hist-agent", "All agents", &mut h.agent, &[(AgentKind::Claude, "Claude"), (AgentKind::Codex, "Codex")]);
+        changed |= choice(
+            ui,
+            "hist-agent",
+            "All agents",
+            &mut h.agent,
+            &[(AgentKind::Claude, "Claude"), (AgentKind::Codex, "Codex"), (AgentKind::Gemini, "Gemini")],
+        );
         let states: Vec<(TaskState, &str)> = TaskState::ALL.iter().map(|s| (*s, s.label())).collect();
         changed |= choice(ui, "hist-state", "All states", &mut h.state, &states);
         let modes: Vec<(PermissionMode, &str)> = PermissionMode::ALL.iter().map(|m| (*m, m.label())).collect();

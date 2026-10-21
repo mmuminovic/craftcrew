@@ -279,7 +279,8 @@ fn detail_view(
                     .corner_radius(CornerRadius::same(4))
                     .inner_margin(Margin::symmetric(7, 1))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(agent_name(agent)).size(12.0).strong().color(agent_color(agent)));
+                        let label = crate::state::agent_label(agent, d.info.model.as_deref(), d.info.effort.as_deref());
+                        ui.label(RichText::new(label).size(12.0).strong().color(agent_color(agent)));
                     });
             }
             mode_badge(ui, task.permission);

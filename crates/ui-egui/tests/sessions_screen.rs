@@ -250,6 +250,7 @@ impl Handler for FailingDaemon {
                 failed["task"]["error"] = json!("claude exited with status 1");
                 failed["task"]["workdir"] = json!(self.folder);
                 failed["task"]["model"] = json!("opus");
+                failed["task"]["effort"] = json!("high");
                 let mut messages = vec![failed];
                 if *self.retried.lock().unwrap() {
                     let mut waiting = message("t2", "Draw a fox logo", "waiting_approval", None);
@@ -303,14 +304,16 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
 
     // A failed message says why and can be sent again, as it was; what is being typed stays.
     h.get_by_label("Error: claude exited with status 1");
+    // Who did it, with what model and effort.
+    h.get_by_label("Claude · opus · high");
     h.state_mut().state.prompt.text = "A draft".into();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "↻ Retry").click();
     until(&mut h, "retried", |_| !calls("sessions.send").is_empty());
     let sent = calls("sessions.send").remove(0);
     assert_eq!(
-        (&sent["id"], &sent["prompt"], &sent["agent"], &sent["permission"], &sent["model"]),
-        (&json!("s1"), &json!("Draw a fox logo"), &json!("claude"), &json!("standard"), &json!("opus"))
+        (&sent["id"], &sent["prompt"], &sent["agent"], &sent["permission"], &sent["model"], &sent["effort"]),
+        (&json!("s1"), &json!("Draw a fox logo"), &json!("claude"), &json!("standard"), &json!("opus"), &json!("high"))
     );
     assert_eq!(sent["apps"], json!(["vectorcraft", "photocraft"]));
     until(&mut h, "the new message", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.messages.len() == 2));

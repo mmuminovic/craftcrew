@@ -174,6 +174,7 @@ impl Handler for FakeDaemon {
                 _ => return Err("unknown key".into()),
             }})),
             "config.set" => Ok(json!({"value": params["value"]})),
+            "agents.models" => Ok(json!(catalogs(params["agent"].as_str()))),
             "sessions.list" => Ok(if sent.is_empty() { json!([]) } else { json!([summary("s1", sent.len())]) }),
             "sessions.get" => {
                 let messages: Vec<Value> = sent
@@ -190,7 +191,8 @@ impl Handler for FakeDaemon {
                             ("final_text", json!("Done.")),
                             ("error", json!(null)),
                             ("usage", json!(null)),
-                            ("model", json!(null)),
+                            ("model", p.get("model").cloned().unwrap_or(json!(null))),
+                            ("effort", p.get("effort").cloned().unwrap_or(json!(null))),
                             ("max_turns", json!(null)),
                         ] {
                             t[k] = v;
@@ -206,6 +208,26 @@ impl Handler for FakeDaemon {
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
+}
+
+/// `agents.models {agent}`: the demo's catalogs, but `agy` is not installed.
+fn catalogs(agent: Option<&str>) -> Vec<Value> {
+    craftcrew_ui_egui::demo::catalogs()
+        .into_values()
+        .filter_map(|c| match c {
+            craftcrew_ui_egui::state::Catalog::Loaded(mut c) => {
+                if c.agent == craftcrew_proto::AgentKind::Gemini {
+                    c.models.clear();
+                    c.source = craftcrew_proto::ipc::CatalogSource::Builtin;
+                    c.error = Some("agy is not installed".into());
+                }
+                Some(c)
+            }
+            _ => None,
+        })
+        .filter(|c| agent.is_none_or(|a| c.agent.as_str() == a))
+        .map(|c| serde_json::to_value(c).unwrap())
+        .collect()
 }
 
 fn last(daemon: &FakeDaemon, method: &str) -> Option<Value> {
@@ -242,7 +264,7 @@ fn sending_standard_then_dangerous_with_its_question() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 6);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 12);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
     // No session open: the first message starts one.
@@ -308,4 +330,89 @@ fn sending_standard_then_dangerous_with_its_question() {
     assert_eq!(last(&daemon, "sessions.send").unwrap()["agent"], "gemini");
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
+}
+
+/// Clicks the first widget labelled `label` (an item of an open list, a button).
+fn click(h: &mut Harness<'static, CraftCrewApp>, label: &str) {
+    h.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}")).click();
+    h.run_steps(3);
+}
+
+/// Opens the picker that shows `value` ("Default (CLI's)  ⏷").
+fn open(h: &mut Harness<'static, CraftCrewApp>, value: &str) {
+    click(h, &format!("{value}  ⏷"));
+}
+
+#[test]
+fn a_model_and_an_effort_from_what_the_cli_offers() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 12);
+    assert_eq!(count(&daemon, "agents.models"), 0, "nothing asked before a list is opened");
+
+    // Codex: its models once the list is opened (asked once).
+    click(&mut h, "Codex");
+    open(&mut h, "Default (CLI's)");
+    until(&mut h, "codex's models", |a| a.state.catalog(craftcrew_proto::AgentKind::Codex).is_some());
+    assert_eq!(last(&daemon, "agents.models").unwrap(), json!({"agent": "codex", "refresh": false}));
+    click(&mut h, "GPT-6.1-Sol");
+    assert_eq!(h.state().state.prompt.model.as_deref(), Some("gpt-6.1-sol"));
+    // Its efforts, its own default marked.
+    open(&mut h, "Effort: Default (low)");
+    h.get_by_label("low (default)");
+    click(&mut h, "ultra");
+    assert_eq!(h.state().state.prompt.effort.as_deref(), Some("ultra"));
+    // A model without that effort: back to Default.
+    open(&mut h, "GPT-6.1-Sol");
+    click(&mut h, "GPT-6-Luna");
+    assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (Some("gpt-6-luna"), None));
+    open(&mut h, "Effort: Default (medium)");
+    assert!(h.query_by_label("ultra").is_none(), "GPT-6-Luna has no ultra");
+    click(&mut h, "high");
+    assert_eq!(count(&daemon, "agents.models"), 1, "the catalog is asked for once");
+
+    // Sent with the message; another agent starts from Default again.
+    write(&mut h, "Draw a logo");
+    h.get_by_role_and_label(Role::Button, &send_label()).click();
+    until(&mut h, "sent", |a| session_ready(a, 1));
+    let sent = last(&daemon, "sessions.send").unwrap();
+    assert_eq!((sent["agent"].as_str(), sent["model"].as_str(), sent["effort"].as_str()), (Some("codex"), Some("gpt-6-luna"), Some("high")));
+    // The message shows who did it with what.
+    h.get_by_label("Codex · gpt-6-luna · high");
+
+    // Gemini is not installed: the list says so and offers only Default.
+    click(&mut h, "Gemini");
+    assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (None, None));
+    open(&mut h, "Default (CLI's)");
+    until(&mut h, "gemini's catalog", |a| a.state.catalog(craftcrew_proto::AgentKind::Gemini).is_some());
+    h.run_steps(2);
+    h.get_by_label("agy is not installed — `craftcrew doctor`");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+
+    // Claude: a full model name with "Other…"; Default sends no model.
+    click(&mut h, "Claude");
+    open(&mut h, "Default (CLI's)");
+    until(&mut h, "claude's models", |a| a.state.catalog(craftcrew_proto::AgentKind::Claude).is_some());
+    h.run_steps(2);
+    click(&mut h, "Other…");
+    let field = h.get_by_role(Role::TextInput);
+    field.focus();
+    h.run_steps(1);
+    h.get_by_role(Role::TextInput).type_text("claude-opus-4-6-20260101");
+    h.run_steps(2);
+    assert_eq!(h.state().state.prompt.model.as_deref(), Some("claude-opus-4-6-20260101"));
+    write(&mut h, "Make it red");
+    h.get_by_role_and_label(Role::Button, &send_label()).click();
+    until(&mut h, "second", |a| session_ready(a, 2));
+    let sent = last(&daemon, "sessions.send").unwrap();
+    assert_eq!((sent["model"].as_str(), sent.get("effort")), (Some("claude-opus-4-6-20260101"), None), "{sent}");
 }

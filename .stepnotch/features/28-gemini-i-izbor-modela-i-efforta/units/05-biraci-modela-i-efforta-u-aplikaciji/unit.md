@@ -4,19 +4,36 @@ id: 5c53757e-5baa-4176-a69c-6ce1fe914e7a
 slug: biraci-modela-i-efforta-u-aplikaciji
 title: Birači modela i effort-a u aplikaciji
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 27a7fab396950ccd36cbc91a19a2cc7039f94104
+git_base: 27a7fab396950ccd36cbc91a19a2cc7039f94104
 acceptance:
-  - 'Prompt bar pored izbora agenta (Claude / Codex / Gemini) ima birač modela i birač effort-a, sa listama iz `agents.models` za izabranog agenta; prva stavka je „Default (<vrijednost iz Podešavanja ili CLI-ja>)“'
-  - 'Birač effort-a nudi samo efforte izabranog modela; promjena modela vraća effort koji model ne podržava na „Default“; model bez efforta (Gemini slug sa effort-om u imenu) sakriva birač'
-  - 'Claude birač dozvoljava i upis punog imena modela (polje „Other…“)'
-  - '`sessions.send` šalje `model` i `effort` samo kad nisu „Default“; „Retry“ ih zadržava (`egui_kittest` test sa uhvaćenim IPC zahtjevom)'
-  - 'Podešavanja › Agents: za svakog od tri agenta podrazumijevani model i effort (`config.set agents.<agent>.model|effort`), status CLI-ja (verzija, prijava, „not installed“) i dugme „Refresh models“ (`agents.models {refresh:true}`)'
-  - 'Detalji zadatka i poruke u sesiji pokazuju agenta, model i effort (npr. „Codex · gpt-6-sol · high“)'
-  - 'Katalog se učitava kad se birač prvi put otvori, a greška (CLI nije instaliran) se prikazuje u biraču, ne ruši ekran'
-  - 'Screenshot preko `--control 7990` (`ui.screenshot`) pokazuje prompt bar sa biračima i Podešavanja › Agents; izgled prati postojeći stil (`craft-ui`)'
+  - >-
+    Prompt bar pored izbora agenta (Claude / Codex / Gemini) ima birač modela i
+    birač effort-a, sa listama iz `agents.models` za izabranog agenta; prva
+    stavka je „Default (<vrijednost iz Podešavanja ili CLI-ja>)“
+  - >-
+    Birač effort-a nudi samo efforte izabranog modela; promjena modela vraća
+    effort koji model ne podržava na „Default“; model bez efforta (Gemini slug
+    sa effort-om u imenu) sakriva birač
+  - Claude birač dozvoljava i upis punog imena modela (polje „Other…“)
+  - >-
+    `sessions.send` šalje `model` i `effort` samo kad nisu „Default“; „Retry“ ih
+    zadržava (`egui_kittest` test sa uhvaćenim IPC zahtjevom)
+  - >-
+    Podešavanja › Agents: za svakog od tri agenta podrazumijevani model i effort
+    (`config.set agents.<agent>.model|effort`), status CLI-ja (verzija, prijava,
+    „not installed“) i dugme „Refresh models“ (`agents.models {refresh:true}`)
+  - >-
+    Detalji zadatka i poruke u sesiji pokazuju agenta, model i effort (npr.
+    „Codex · gpt-6-sol · high“)
+  - >-
+    Katalog se učitava kad se birač prvi put otvori, a greška (CLI nije
+    instaliran) se prikazuje u biraču, ne ruši ekran
+  - >-
+    Screenshot preko `--control 7990` (`ui.screenshot`) pokazuje prompt bar sa
+    biračima i Podešavanja › Agents; izgled prati postojeći stil (`craft-ui`)
 priority: normal
 tags:
   - ui

@@ -108,6 +108,15 @@ impl Handler for FakeDaemon {
                 Ok(json!({"app": params["app"], "on": params["on"], "port": 7979, "port_changed": false, "vars": []}))
             }
             "apps.new_token" => Ok(json!({"app": "photocraft", "path": "/h/tokens/photocraft.token", "running": false})),
+            "agents.models" => Ok(json!(
+                craftcrew_ui_egui::demo::catalogs()
+                    .into_values()
+                    .filter_map(|c| match c {
+                        craftcrew_ui_egui::state::Catalog::Loaded(c) if params["agent"].as_str().is_none_or(|a| a == c.agent.as_str()) => Some(c),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            )),
             "skills.list" => Ok(json!([
                 {"name": "craftcrew-basics", "description": "How to work through CraftCrew.", "builtin": true, "enabled": true},
                 {"name": "poster-rules", "description": "Our poster rules.", "builtin": false, "enabled": true}
@@ -282,4 +291,55 @@ fn every_setting_is_saved_through_the_daemon() {
     until(&mut h, "skills", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "skills.disabled"));
     assert_eq!(daemon.last("config.set").unwrap()["value"], r#"["craftcrew-basics"]"#);
     handle.stop();
+}
+
+#[test]
+fn each_agent_s_default_model_and_effort() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let daemon = FakeDaemon { asked: Arc::default(), config: Arc::new(Mutex::new(json!({"default_agent": "claude", "agents": {}}))) };
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && !a.state.agents.is_empty());
+    h.state_mut().state.screen = Screen::Settings;
+    until(&mut h, "settings", |a| a.state.settings.config.is_some());
+    h.get_by_label("Agents");
+    assert!(daemon.last("agents.models").is_none(), "nothing asked before a list is opened");
+
+    // Codex's default model (the second agent's picker), from what its CLI offers.
+    h.get_all_by_label("Default (CLI default)  ⏷").nth(1).unwrap().click();
+    until(&mut h, "codex's models", |a| a.state.catalog(AgentKind::Codex).is_some());
+    h.run_steps(3);
+    h.get_by_label("GPT-6-Sol").click();
+    until(&mut h, "model saved", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "agents.codex.model"));
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "agents.codex.model", "value": "gpt-6-sol"}));
+    h.run_steps(2);
+    // Its efforts, its default marked; saved too.
+    h.get_all_by_label("Effort: Default (CLI default)  ⏷").nth(1).unwrap().click();
+    h.run_steps(3);
+    h.get_by_label("medium (default)");
+    h.get_by_label("ultra").click();
+    until(&mut h, "effort saved", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "agents.codex.effort"));
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "agents.codex.effort", "value": "ultra"}));
+    h.run_steps(2);
+    // Another model.
+    h.get_by_label("GPT-6-Sol  ⏷").click();
+    h.run_steps(3);
+    h.get_by_label("GPT-6-Luna").click();
+    until(&mut h, "luna", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "agents.codex.model"));
+    // GPT-6-Luna takes no ultra: the effort went back to the CLI's.
+    let asked = daemon.asked.lock().unwrap().clone();
+    assert!(asked.iter().any(|(m, p)| m == "config.set" && *p == json!({"key": "agents.codex.effort", "value": ""})), "{asked:?}");
+    assert_eq!(h.state().state.agent_defaults.get(&AgentKind::Codex).map(|d| (d.model.as_str(), d.effort.as_str())), Some(("gpt-6-luna", "")));
+
+    // Refresh models: asked again, from the CLI.
+    h.get_all_by_label("Refresh models").nth(2).unwrap().click();
+    until(&mut h, "refresh", |_| daemon.last("agents.models").is_some_and(|p| p["agent"] == "gemini"));
+    assert_eq!(daemon.last("agents.models").unwrap(), json!({"agent": "gemini", "refresh": true}));
+    until(&mut h, "gemini's models", |a| a.state.catalog(AgentKind::Gemini).is_some());
+    h.get_by_label("3 models from the CLI (1.4.3)");
 }

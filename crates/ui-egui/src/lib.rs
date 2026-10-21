@@ -14,6 +14,7 @@ pub mod danger_badge;
 pub mod demo;
 pub mod history_view;
 pub mod link;
+pub mod model_picker;
 pub mod notify;
 pub mod permission_select;
 pub mod prompt_bar;
@@ -423,6 +424,12 @@ impl CraftCrewApp {
                     None => self.state.apply(LinkEvent::TransferStarted(Err(self.offline()))),
                 },
                 Action::Recipes(call) => self.recipe_call(call),
+                Action::LoadModels { agent, refresh } => match &self.link {
+                    Some(link) => link.call("agents.models", json!({"agent": agent, "refresh": refresh}), move |r| {
+                        Some(LinkEvent::Models(agent, r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                    }),
+                    None => self.state.apply(LinkEvent::Models(agent, Err(self.offline()))),
+                },
                 Action::SendSession(params) => match &self.link {
                     Some(link) => link.call("sessions.send", params, |r| {
                         Some(LinkEvent::SessionSent(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))

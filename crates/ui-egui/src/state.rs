@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use craftcrew_proto::ipc::{
-    AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, HistoryPage, InstallPlan, InstallProgress,
-    Push, TaskStats, TaskSummary,
+    AgentModels, AgentStatus, AppStarted, AppStatus, AppUpdate, ApprovalInfo, AuditRecord, DoctorReport, HelloReply, HistoryPage, InstallPlan,
+    InstallProgress, Push, TaskStats, TaskSummary,
 };
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, InstallAction, PermissionMode};
 use serde_json::{Value, json};
@@ -227,6 +227,10 @@ pub enum LinkEvent {
     SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
     SessionChanged(Result<(), String>),
+    /// `agents.models {agent}` for `agent`: its catalog, or why the request failed.
+    Models(AgentKind, Result<Vec<AgentModels>, String>),
+    /// `[agents.<agent>] model` / `effort` (at connect).
+    AgentDefaults(BTreeMap<AgentKind, AgentChoice>),
 }
 
 /// What `config.toml` says the prompt bar starts with.
@@ -525,6 +529,45 @@ pub struct PromptState {
     /// "Fresh start": the next message starts a fresh agent conversation instead of resuming the
     /// last one (`fresh`); off again once it is sent.
     pub fresh: bool,
+    /// The model for the next message; `None`: "Default" (`[agents.<agent>] model`, else the CLI's).
+    pub model: Option<String>,
+    /// The effort for the next message; `None`: "Default".
+    pub effort: Option<String>,
+    /// "Other…" was picked: a field for a full model name (Claude) shows beside the list.
+    pub other_model: bool,
+}
+
+impl PromptState {
+    /// Another agent: its own model and effort start from "Default".
+    pub fn set_agent(&mut self, agent: AgentKind) {
+        self.agent = Some(agent);
+        self.model = None;
+        self.effort = None;
+        self.other_model = false;
+    }
+
+    /// Another model: an effort it does not take goes back to "Default".
+    pub fn set_model(&mut self, model: Option<String>, catalog: Option<&AgentModels>) {
+        let keep = match (&self.effort, catalog) {
+            (Some(effort), Some(catalog)) => crate::model_picker::efforts_for(catalog, model.as_deref()).is_some_and(|e| e.contains(effort)),
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
+        if !keep {
+            self.effort = None;
+        }
+        self.model = model;
+    }
+}
+
+/// An agent's list of models and efforts (`agents.models`), as the window knows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Catalog {
+    /// Asked for; no answer yet.
+    Loading,
+    Loaded(AgentModels),
+    /// The request itself failed (a CLI that is missing comes as `Loaded` with its `error`).
+    Failed(String),
 }
 
 /// Why a message of a session with an agent per app is not sent without an app.
@@ -722,6 +765,22 @@ pub struct UiState {
     pub recipes: crate::recipes_screen::RecipesState,
     /// The Sessions screen.
     pub sessions: crate::sessions_screen::SessionsState,
+    /// Each agent's models and efforts (`agents.models`), asked for once, when first needed.
+    pub catalogs: BTreeMap<AgentKind, Catalog>,
+    /// `[agents.<agent>] model` and `effort` of `config.toml` (empty: the CLI's own).
+    pub agent_defaults: BTreeMap<AgentKind, AgentChoice>,
+}
+
+/// A model and an effort; empty: none chosen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AgentChoice {
+    pub model: String,
+    pub effort: String,
+}
+
+/// "Codex · gpt-6-sol · high": the agent, and the model and effort when they are known.
+pub fn agent_label(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> String {
+    [Some(agent_name(agent)), model.filter(|m| !m.is_empty()), effort.filter(|e| !e.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 pub const fn agent_name(agent: AgentKind) -> &'static str {
@@ -863,6 +922,23 @@ impl UiState {
                 self.shots.entry(app).or_insert(path);
             }
             LinkEvent::Config(defaults) => self.defaults = defaults,
+            LinkEvent::AgentDefaults(defaults) => self.agent_defaults = defaults,
+            LinkEvent::Models(agent, answer) => match answer {
+                Ok(catalogs) => {
+                    for c in catalogs {
+                        self.catalogs.insert(c.agent, Catalog::Loaded(c));
+                    }
+                    // Asked for one agent and got none: nothing to show but why.
+                    self.catalogs.entry(agent).and_modify(|c| {
+                        if *c == Catalog::Loading {
+                            *c = Catalog::Failed("the daemon did not answer for this agent".into());
+                        }
+                    });
+                }
+                Err(e) => {
+                    self.catalogs.insert(agent, Catalog::Failed(e));
+                }
+            },
             LinkEvent::Notice(text) => self.notice = Some(text),
             LinkEvent::Audit(records) => self.audit = Some(records),
             LinkEvent::History(page) => self.history.result = Some(page),
@@ -1083,6 +1159,22 @@ impl UiState {
         self.prompt.agent.unwrap_or(self.defaults.agent)
     }
 
+    /// `agent`'s catalog, when it has come.
+    pub fn catalog(&self, agent: AgentKind) -> Option<&AgentModels> {
+        match self.catalogs.get(&agent) {
+            Some(Catalog::Loaded(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Ask for `agent`'s catalog once (the first time a picker needs it), or again with `refresh`.
+    pub fn want_models(&mut self, agent: AgentKind, refresh: bool, actions: &mut Vec<crate::shell::Action>) {
+        if refresh || !self.catalogs.contains_key(&agent) {
+            self.catalogs.insert(agent, Catalog::Loading);
+            actions.push(crate::shell::Action::LoadModels { agent, refresh });
+        }
+    }
+
     /// How the open session (or the new one) gives its messages to agents.
     pub fn session_mode(&self) -> craftcrew_proto::SessionMode {
         match &self.sessions.open {
@@ -1113,6 +1205,13 @@ impl UiState {
             return Err(NO_APP_PER_APP.into());
         }
         let mut params = json!({"prompt": text, "apps": apps, "agent": self.prompt_agent()});
+        // "Default" sends nothing: the daemon's `[agents.<agent>]`, or the CLI's own.
+        if let Some(model) = self.prompt.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+            params["model"] = json!(model);
+        }
+        if let Some(effort) = &self.prompt.effort {
+            params["effort"] = json!(effort);
+        }
         match &self.sessions.open {
             Some(id) => params["id"] = json!(id),
             // A new session's mode goes with its first message.
@@ -1302,6 +1401,33 @@ mod tests {
             assert_eq!(Screen::parse(s.label()), Some(s));
         }
         assert_eq!(Screen::parse("none"), None);
+    }
+
+    #[test]
+    fn who_did_it_and_with_what() {
+        assert_eq!(agent_label(AgentKind::Codex, Some("gpt-6-sol"), Some("high")), "Codex · gpt-6-sol · high");
+        assert_eq!(agent_label(AgentKind::Gemini, None, Some("low")), "Gemini · low");
+        assert_eq!(agent_label(AgentKind::Claude, Some(""), None), "Claude");
+    }
+
+    #[test]
+    fn another_agent_or_model_resets_what_does_not_fit() {
+        let catalogs = crate::demo::catalogs();
+        let codex = match catalogs.get(&AgentKind::Codex) {
+            Some(Catalog::Loaded(c)) => c.clone(),
+            other => panic!("{other:?}"),
+        };
+        let mut p = PromptState::default();
+        p.set_agent(AgentKind::Codex);
+        p.set_model(Some("gpt-6.1-sol".into()), Some(&codex));
+        p.effort = Some("ultra".into());
+        p.set_model(Some("gpt-6-sol".into()), Some(&codex));
+        assert_eq!(p.effort.as_deref(), Some("ultra"), "GPT-6-Sol takes ultra too");
+        p.set_model(Some("gpt-6-luna".into()), Some(&codex));
+        assert_eq!((p.model.as_deref(), p.effort), (Some("gpt-6-luna"), None), "GPT-6-Luna does not");
+        p.effort = Some("high".into());
+        p.set_agent(AgentKind::Claude);
+        assert_eq!((p.agent, p.model, p.effort), (Some(AgentKind::Claude), None, None));
     }
 
     #[test]

@@ -817,7 +817,8 @@ fn message(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if let Some(agent) = task.agent {
-                ui.label(RichText::new(agent_name(agent)).size(12.0).strong().color(agent_color(agent)));
+                let label = crate::state::agent_label(agent, m.task.model.as_deref(), m.task.effort.as_deref());
+                ui.label(RichText::new(label).size(12.0).strong().color(agent_color(agent)));
             }
             pill(ui, task.state.label(), state_color(task.state), false);
             if task.permission.is_dangerous() {
@@ -1038,7 +1039,8 @@ fn crew_message(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if let Some(agent) = task.agent {
-                ui.label(RichText::new(format!("{} · coordinator", agent_name(agent))).size(12.0).strong().color(agent_color(agent)));
+                let label = crate::state::agent_label(agent, first.task.model.as_deref(), first.task.effort.as_deref());
+                ui.label(RichText::new(format!("{label} · coordinator")).size(12.0).strong().color(agent_color(agent)));
             }
             pill(ui, shown_state.label(), state_color(shown_state), false);
             let apps: Vec<&str> = plan.iter().filter_map(|s| s.app).fold(Vec::new(), |mut v, a| {

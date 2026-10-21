@@ -4,7 +4,7 @@ id: 3061d1ab-f8c5-4327-9ac7-f6db89d1f5fc
 slug: gemini-i-izbor-modela-i-efforta
 title: Gemini kao treći agent i izbor modela i effort-a po agentu
 order: 28
-status: in_progress
+status: done
 plan: null
 ---
 

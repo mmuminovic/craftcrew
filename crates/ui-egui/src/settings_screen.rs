@@ -1,9 +1,10 @@
 //! The Settings screen: everything of `config.toml`, saved through the daemon (`config.set`,
 //! `config.unset`) as soon as a choice is made or a field is left.
 //!
-//! - **Subscriptions** (from `doctor`): Claude (claude.ai), Codex (ChatGPT) and Gemini (Google AI
-//!   Pro/Ultra, `agy`), their versions, the subscription limit of each and how many of its tasks
-//!   may run at once.
+//! - **Agents** (from `doctor`): Claude (claude.ai), Codex (ChatGPT) and Gemini (Google AI
+//!   Pro/Ultra, `agy`), their versions, the subscription limit of each, how many of its tasks may
+//!   run at once, and its default model and effort (`[agents.<agent>]`, from the models its CLI
+//!   offers, `agents.models`; "Refresh models" asks the CLI again).
 //! - **Global**: agent, way of working, permission mode (`PermissionSelect`, "Dangerously skip
 //!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
 //! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
@@ -18,6 +19,7 @@ use craftcrew_proto::ipc::AgentStatus;
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TtsCredits, TtsProvider};
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
+use crate::model_picker::{default_effort, effort_combo, efforts_for, listed, model_combo};
 use crate::permission_select::permission_select;
 use crate::prompt_bar::segmented;
 use crate::shell::{Action, TtsCall};
@@ -525,13 +527,112 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
 fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let agents = state.agents.clone();
-    section(ui, "Subscriptions", |ui| {
+    section(ui, "Agents", |ui| {
         ui.label(RichText::new(NO_API_KEYS).color(t.ok));
         ui.add_space(6.0);
         for kind in AgentKind::ALL {
             let status = agents.iter().find(|a| a.agent == *kind);
             agent_row(ui, &mut state.settings, *kind, status, actions);
-            ui.add_space(6.0);
+            agent_defaults(ui, state, *kind, actions);
+            ui.add_space(10.0);
+        }
+    });
+}
+
+/// An agent's default model and effort (`[agents.<agent>]`; "CLI default": empty) and "Refresh
+/// models" (`agents.models {refresh}`), with the catalog's state.
+fn agent_defaults(ui: &mut egui::Ui, state: &mut UiState, kind: AgentKind, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let current = state.agent_defaults.get(&kind).cloned().unwrap_or_default();
+    let (model_key, effort_key) = (format!("agents.{kind}.model"), format!("agents.{kind}.effort"));
+    let catalog = state.catalog(kind).cloned();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.label("Default model");
+        let model = Some(current.model.as_str()).filter(|m| !m.is_empty());
+        let picked = model_combo(ui, &format!("settings-model-{kind}"), kind, state.catalogs.get(&kind), model, "CLI default", 200.0);
+        if picked.opened {
+            state.want_models(kind, false, actions);
+        }
+        let mut chosen = picked.value;
+        if picked.other {
+            state.settings.drafts.insert(model_key.clone(), current.model.clone());
+        }
+        // A full model name (Claude), saved when the field is left.
+        if kind == AgentKind::Claude && (state.settings.drafts.contains_key(&model_key) || model.is_some_and(|m| !listed(catalog.as_ref(), m))) {
+            let draft = state.settings.drafts.entry(model_key.clone()).or_insert_with(|| current.model.clone());
+            let response = ui.add(egui::TextEdit::singleline(draft).hint_text("full model name").desired_width(200.0));
+            if response.lost_focus() {
+                let text = draft.trim().to_owned();
+                if text != current.model {
+                    chosen = Some(Some(text).filter(|t| !t.is_empty()));
+                }
+            }
+        }
+        if let Some(model) = chosen {
+            let value = model.unwrap_or_default();
+            let entry = state.agent_defaults.entry(kind).or_default();
+            entry.model.clone_from(&value);
+            // An effort the new model does not take goes back to the CLI's.
+            let keeps = catalog
+                .as_ref()
+                .and_then(|c| efforts_for(c, Some(value.as_str()).filter(|v| !v.is_empty())))
+                .is_some_and(|e| e.contains(&entry.effort));
+            if !entry.effort.is_empty() && !keeps {
+                entry.effort.clear();
+                actions.push(Action::SetConfig(effort_key.clone(), String::new()));
+            }
+            actions.push(Action::SetConfig(model_key.clone(), value));
+        }
+        result(ui, &state.settings, &model_key);
+    });
+    let current = state.agent_defaults.get(&kind).cloned().unwrap_or_default();
+    let model = Some(current.model.as_str()).filter(|m| !m.is_empty());
+    let efforts = match &catalog {
+        Some(c) => efforts_for(c, model),
+        None => Some(Vec::new()),
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        match efforts {
+            None => {
+                ui.label(RichText::new("The model has its effort in its name.").size(12.0).color(t.muted));
+            }
+            Some(efforts) => {
+                ui.label("Default effort");
+                let cli = catalog.as_ref().and_then(|c| default_effort(c, model));
+                let effort = Some(current.effort.as_str()).filter(|e| !e.is_empty());
+                let picked =
+                    effort_combo(ui, &format!("settings-effort-{kind}"), &efforts, cli.as_deref(), effort, "CLI default", 200.0, catalog.is_some());
+                if picked.opened {
+                    state.want_models(kind, false, actions);
+                }
+                if let Some(effort) = picked.value {
+                    let value = effort.unwrap_or_default();
+                    state.agent_defaults.entry(kind).or_default().effort.clone_from(&value);
+                    actions.push(Action::SetConfig(effort_key.clone(), value));
+                }
+                result(ui, &state.settings, &effort_key);
+            }
+        }
+        let loading = state.catalogs.get(&kind) == Some(&crate::state::Catalog::Loading);
+        let refresh = egui::Button::new(if loading { "Reading models…" } else { "Refresh models" });
+        if ui.add_enabled(!loading, refresh).on_hover_text("Ask the CLI again which models and efforts it offers").clicked() {
+            state.want_models(kind, true, actions);
+        }
+        match state.catalogs.get(&kind) {
+            Some(crate::state::Catalog::Loaded(c)) => {
+                let how = match (&c.error, c.cli_version.as_deref()) {
+                    (Some(e), _) => e.clone(),
+                    (None, Some(v)) => format!("{} models from the CLI ({v})", c.models.len()),
+                    (None, None) => format!("{} models", c.models.len()),
+                };
+                ui.label(RichText::new(how).size(11.5).color(if c.error.is_some() { t.warn } else { t.muted }));
+            }
+            Some(crate::state::Catalog::Failed(e)) => {
+                ui.label(RichText::new(e).size(11.5).color(t.danger));
+            }
+            _ => {}
         }
     });
 }

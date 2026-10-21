@@ -1,6 +1,7 @@
 //! `PromptBar`: the next message of the session open on the Sessions screen (or the first one of
 //! a new session), across the bottom of the window; the other screens have none. Apps (installed ones as
-//! chips; the others "install"), the agent, the permission mode (`PermissionSelect`), and "Send"
+//! chips; the others "install"), the agent with its model and effort (`model_picker`; "Default":
+//! Settings, else the CLI's), the permission mode (`PermissionSelect`), and "Send"
 //! (⌘ Enter) → `sessions.send`. A session is one agent who uses the apps it needs, so there is no
 //! "Agent per app" or "Both" here (`craftcrew run` and the recipes have them).
 //!
@@ -11,6 +12,7 @@ use craftcrew_proto::ipc::AppStatus;
 use craftcrew_proto::{AgentKind, CraftApp};
 use egui::{Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Stroke};
 
+use crate::model_picker::{COMPACT_WIDTH, effort_combo, model_combo};
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
 use crate::shell::Action;
 use crate::state::{Screen, UiState};
@@ -77,12 +79,17 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             for a in &apps {
                 chip(ui, state, a);
             }
-            ui.add_space(6.0);
+        });
+        // The agent and how it works, then "Send": a row of their own, so the pickers never push
+        // "Send" away (on a narrow window they wrap).
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             // A session is one conversation with one agent, who uses the apps it needs.
             let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None), (AgentKind::Gemini, "Gemini", None)];
             if let Some(a) = segmented(ui, &agents, state.prompt_agent()) {
-                state.prompt.agent = Some(a);
+                state.prompt.set_agent(a);
             }
+            model_and_effort(ui, state, actions);
             let mut permission = state.prompt_permission();
             if permission_select(ui, "prompt", &mut permission).changed() {
                 state.prompt.permission = Some(permission);
@@ -172,6 +179,58 @@ fn folders_row(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
     });
     if let Some(i) = remove {
         state.prompt.folders.remove(i);
+    }
+}
+
+/// The model and effort pickers of the chosen agent, beside it: "Default (…)", the models its CLI
+/// lists (Claude also "Other…", a full name typed in), and the efforts of that model — no effort
+/// picker for a model that takes none. On a narrow window they wrap to the next line.
+fn model_and_effort(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let agent = state.prompt_agent();
+    let defaults = state.agent_defaults.get(&agent).cloned().unwrap_or_default();
+    let model_default = if defaults.model.is_empty() { "CLI's".to_owned() } else { defaults.model.clone() };
+    let picked = model_combo(ui, "prompt-model", agent, state.catalogs.get(&agent), state.prompt.model.as_deref(), &model_default, COMPACT_WIDTH);
+    if picked.opened {
+        state.want_models(agent, false, actions);
+    }
+    let catalog = state.catalog(agent).cloned();
+    if let Some(model) = picked.value {
+        state.prompt.other_model = false;
+        state.prompt.set_model(model, catalog.as_ref());
+    }
+    if picked.other {
+        state.prompt.other_model = true;
+    }
+    // A full model name (Claude), typed in.
+    let custom = state.prompt.model.as_deref().is_some_and(|m| !crate::model_picker::listed(catalog.as_ref(), m));
+    if agent == AgentKind::Claude && (state.prompt.other_model || custom) {
+        let mut text = state.prompt.model.clone().unwrap_or_default();
+        let field = egui::TextEdit::singleline(&mut text).hint_text("full model name").desired_width(170.0).font(egui::TextStyle::Small);
+        if ui.add(field).on_hover_text("A Claude model's full name, e.g. claude-opus-4-6-20260101").changed() {
+            let text = text.trim().to_owned();
+            state.prompt.set_model(Some(text).filter(|t| !t.is_empty()), catalog.as_ref());
+        }
+    }
+    let model = state.prompt.model.clone();
+    let efforts = match &catalog {
+        Some(c) => crate::model_picker::efforts_for(c, model.as_deref()),
+        None => Some(Vec::new()),
+    };
+    // The effort is in the model's name: nothing to pick.
+    let Some(efforts) = efforts else {
+        state.prompt.effort = None;
+        return;
+    };
+    let cli_default = catalog.as_ref().and_then(|c| crate::model_picker::default_effort(c, model.as_deref()));
+    let effort_default =
+        if !defaults.effort.is_empty() { defaults.effort.clone() } else { cli_default.clone().unwrap_or_else(|| "CLI's".to_owned()) };
+    let ready = catalog.is_some();
+    let picked = effort_combo(ui, "prompt-effort", &efforts, cli_default.as_deref(), state.prompt.effort.as_deref(), &effort_default, 130.0, ready);
+    if picked.opened {
+        state.want_models(agent, false, actions);
+    }
+    if let Some(effort) = picked.value {
+        state.prompt.effort = effort;
     }
 }
 

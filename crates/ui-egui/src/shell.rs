@@ -72,6 +72,8 @@ pub enum Action {
     Tts(TtsCall),
     /// `sessions.set_narrator {id, narrator}` (`None`: the settings' narrator).
     SetSessionNarrator(String, Option<craftcrew_proto::Narrator>),
+    /// `agents.models {agent, refresh}`: the models and efforts its CLI offers.
+    LoadModels { agent: craftcrew_proto::AgentKind, refresh: bool },
 }
 
 /// What the Narrator section asks the daemon.

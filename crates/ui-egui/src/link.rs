@@ -348,6 +348,7 @@ fn first_state(config: &LinkConfig, client: &Client, tx: &Sender<LinkEvent>, ctx
         Err(e) => fail("apps.list", e),
     };
     send(tx, ctx, LinkEvent::Config(defaults(client)));
+    send(tx, ctx, LinkEvent::AgentDefaults(agent_defaults(client)));
     // CraftCrew's own newest release (it may ask GitHub): on its own connection.
     let (socket, name, update_tx, update_ctx) = (config.socket.clone(), config.client.clone(), tx.clone(), ctx.clone());
     std::thread::spawn(move || {
@@ -421,6 +422,22 @@ fn defaults(client: &Client) -> Defaults {
         fresh_after_tokens: get("sessions.fresh_after_tokens").and_then(|v| v.parse().ok()).unwrap_or(d.fresh_after_tokens),
         session_mode: get("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
     }
+}
+
+/// `[agents.<agent>] model` / `effort` of each agent (empty when unset, or from a daemon without
+/// them).
+fn agent_defaults(client: &Client) -> std::collections::BTreeMap<craftcrew_proto::AgentKind, crate::state::AgentChoice> {
+    let get = |key: String| -> String {
+        client
+            .request("config.get", json!({"key": key}))
+            .ok()
+            .and_then(|v| v.get("value").and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_default()
+    };
+    craftcrew_proto::AgentKind::ALL
+        .iter()
+        .map(|a| (*a, crate::state::AgentChoice { model: get(format!("agents.{a}.model")), effort: get(format!("agents.{a}.effort")) }))
+        .collect()
 }
 
 /// `config.all`, `agents.limits` and `skills.list` as [`LinkEvent::Settings`] (no skills from a
