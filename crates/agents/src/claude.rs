@@ -4,7 +4,7 @@
 //! claude -p --output-format stream-json --verbose [--resume <session>]
 //!        <mode flags> --mcp-config <task>.mcp.json --strict-mcp-config
 //!        [--append-system-prompt-file <file>] --add-dir ~/CraftCrew/exchange [--add-dir …]
-//!        [--max-turns <n>] [--model <model>]
+//!        [--max-turns <n>] [--model <model>] [--effort <effort>]
 //! ```
 //!
 //! - The only MCP server is the CraftCrew hub (`craftcrew mcp --task <id>`, [`write_mcp_config`]);
@@ -15,7 +15,8 @@
 //!   Claude Code 2.1.296 (the option table has `--max-turns <turns>` with `.hideHelp()`;
 //!   `claude -p --max-turns 2` with no prompt says "Input must be provided…", while
 //!   `--max-turnz` is an unknown option), so turns are limited by the CLI itself.
-//! - Without `model`, the CLI's own default.
+//! - Without `model` / `effort`, the CLI's own default (`claude --help`: `--effort <level>`, "low,
+//!   medium, high, xhigh, max").
 //!
 //! The parser turns `stream-json` into events: `system/init` → `SessionStarted`; `assistant`
 //! text → `Text`, `tool_use` → `ToolCall`; `user` `tool_result` → `ToolResult` (and
@@ -79,6 +80,9 @@ impl AgentAdapter for ClaudeAdapter {
         }
         if let Some(model) = &opts.model {
             push("--model", model.clone());
+        }
+        if let Some(effort) = &opts.effort {
+            push("--effort", effort.clone());
         }
         if opts.isolate_mcp {
             args.push("--strict-mcp-config".to_owned());

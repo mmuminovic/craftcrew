@@ -60,6 +60,9 @@ pub struct Brief {
     /// The message's own model; `None`: each lane's.
     #[serde(default)]
     pub model: Option<String>,
+    /// The message's own effort; `None`: each lane's.
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 /// One step of a plan, checked.
@@ -316,6 +319,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
                     permission,
                     source: source.as_str().to_owned(),
                     model: brief.model.clone(),
+                    effort: brief.effort.clone(),
                     max_turns: first.max_turns,
                     folders: first.folders.clone(),
                     crew: Some(CrewPart { role: STEP, batch: Some(batch_id), step: Some(&step.id), json: None }),
@@ -379,6 +383,7 @@ fn new_part(
             permission: PermissionMode::Read,
             source: PermissionSource::Explicit.as_str().to_owned(),
             model: plan_task.model.clone(),
+            effort: plan_task.effort.clone(),
             max_turns: plan_task.max_turns,
             folders: plan_task.folders.clone(),
             crew: Some(CrewPart { role, batch: Some(&batch_id), step, json: None }),

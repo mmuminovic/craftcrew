@@ -193,8 +193,25 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 - `craftcrew agents models [claude|codex|gemini] [--refresh] [--json]`: a header per agent (version
   and source, or the error) and a line per model with its efforts, the default marked `*` (Claude's
   aliases on one line, "or a full model name").
-- Sending the chosen model and effort to the agent, defaults per agent and the pickers in the app
-  come later (feature 28, units 04–05).
+- **Choosing** (`craftcrew_core::runner::agent_choice`, when the task starts): the task's own
+  model / effort (`tasks.model`, `tasks.effort` — migration 14; `TaskInfo.effort`) > `[agents.<agent>]
+  model` / `effort` in `config.toml` (empty: none) > nothing, and then no flag goes to the CLI, which
+  uses its own default. A task keeps only what was chosen for it, so a change of the config holds
+  for queued tasks too. The config is not checked when read.
+- **Flags:** Claude `--model <m> --effort <e>`; Codex `-m <m> -c model_reasoning_effort="<e>"` (the
+  config key of codex-cli 0.163.0, the same for `exec` and `exec resume`); Gemini `--model <m>
+  --effort <e>`, but no `--effort` for a slug that names its effort (`gemini-3.8-flash-high`).
+- **Checked before queueing** (`tasks.enqueue`, `sessions.send`, `tasks.continue`;
+  `craftcrew_agents::models::check` with the kept catalog — none kept: not checked, logged): an
+  effort the model does not take is refused, "gpt-6-luna does not support effort ultra; choose one
+  of: low, medium, high, xhigh, max" (no model: against the agent's efforts); a Codex or Gemini
+  model the list does not name is a warning (`Enqueued.warnings`, `SessionSent.warnings`; the CLI
+  knows hidden models too); any full Claude model name is fine.
+- `--model` / `--effort` on `craftcrew run` (repeatable as `<agent>=<value>`), `craftcrew session
+  send` and `craftcrew continue` (another from here on; default: the task's); IPC `model` / `effort`
+  in `tasks.enqueue` (a string, or `{"claude": …, "codex": …}`), `sessions.send`, `tasks.continue`;
+  MCP `run_task` (`model`, `effort`, `models`, `efforts`) and `continue_task`. The pickers in the app
+  come with unit 05.
 
 ## Working modes
 
@@ -205,7 +222,12 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 - **Recipe:** a saved sequence of steps (agent, app command, transfer) across several apps.
 - In one app with a window, one task runs at a time (`concurrency.per_app = 1`), because they
   share the same window and document.
-- **"Both"** (`craftcrew run --agent both [--input <file>]`, the `better-of-two` recipe): Claude and Codex work on the same task at the same time, each in its
+- **"Both"** (`craftcrew run --agent both [--input <file>]`, the `better-of-two` recipe): each agent
+  gets its own model and effort — `--model claude=opus --model codex=gpt-6-sol`, `--effort
+  codex=high` (`TaskSpec.model` / `effort`: an `AgentValue`, one value or one per agent), else its
+  `[agents.<agent>]`; one bare `--model` / `--effort` for both is refused ("with --agent both, give
+  each agent its own: …"), since no model is both Claude's and Codex's. Outside "Both" the
+  `<agent>=` form must name the task's agent. Claude and Codex work on the same task at the same time, each in its
   own **headless session** of the official `<app>-cli mcp` (VectorCraft `--headless`;
   VectorCraft, PhotoCraft and EffectCraft with automation roots on the task folder), without a
   window and separate from the user's open documents, on its own copy of the input file in the
@@ -317,6 +339,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
   `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
   the session folder.
+- A message without its own model or effort keeps those of the conversation it goes on with — the
+  last message to the **same agent** (and lane) — else `[agents.<agent>]`; a message to another
+  agent takes nothing from the one before (`sessions::insert_message`).
 - **An agent per app** (`sessions.mode`, migration 10: `single` | `per_app`; `SessionMode`). A new
   session starts in `sessions.default_mode` (`per_app` by default) unless its first message says
   otherwise; sessions made before keep their own mode.
@@ -336,8 +361,8 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `merge`, `tasks.crew_step`, `tasks.crew_json`): a message for several apps (or none named: every
   installed one) in a `per_app` session. Its tasks share `batch_id` = the coordinator's task id
   (`TaskSummary.crew_role` / `.crew_step`).
-  1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, empty: the
-     message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
+  1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, effort
+     `sessions.coordinator_effort`, each empty: the message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
      `workspace_info` (`hub::tool_definitions(&[])`; no `narrate` either), and the scheduler counts no app window for
      it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, the exact
      answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
@@ -703,6 +728,11 @@ pub enum Arch { X86_64, Aarch64, X86, Riscv64 }          // as std::env::consts:
 pub struct Platform { pub os: Os, pub arch: Arch }       // Platform::current(): None elsewhere; Display "linux-x86_64"
 // Release { …, dmg, cli_zip (macOS), portable (Linux tar.gz / Windows portable zip), platform }
 // Release::package() and Release::missing_package(app): "no package for linux-riscv64 in VectorCraft v0.9.0"
+
+// ipc.rs: tasks
+// TaskSummary { id, kind, state, apps, agent, permission, title, … }; TaskInfo { summary, …, model, effort, max_turns, … }
+pub enum AgentValue { One(String), PerAgent(BTreeMap<AgentKind, String>) }   // a task's model / effort: "opus" or {"claude": "opus", "codex": "gpt-6-sol"}
+// AgentModels { agent, models: [AgentModel { id, name, efforts, default_effort }], efforts, default_effort, source: Cli | Builtin, cli_version, error }
 
 pub enum AgentEvent {
     SessionStarted { session_id: String },

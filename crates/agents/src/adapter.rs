@@ -26,6 +26,8 @@ pub struct AgentRunOptions {
     pub resume_session_id: Option<String>,
     pub max_turns: Option<u32>,
     pub model: Option<String>,
+    /// The reasoning effort (`low`, `high`, …); `None`: the CLI's own default.
+    pub effort: Option<String>,
     /// The MCP configuration with the CraftCrew hub as the only server (Claude: a file).
     pub mcp_config_path: Option<PathBuf>,
     /// The CraftCrew hub as an MCP server (Codex: `-c mcp_servers.craftcrew…`).
@@ -57,6 +59,7 @@ impl AgentRunOptions {
             resume_session_id: None,
             max_turns: None,
             model: None,
+            effort: None,
             mcp_config_path: None,
             mcp_hub: None,
             instructions: None,
@@ -155,6 +158,42 @@ mod tests {
         for kind in AgentKind::ALL {
             assert_eq!(get_adapter(*kind).kind(), *kind);
         }
+    }
+
+    /// The arguments right after `flag` (its value), each time it appears.
+    fn values(args: &[String], flag: &str) -> Vec<String> {
+        args.windows(2).filter(|w| w[0] == flag).map(|w| w[1].clone()).collect()
+    }
+
+    #[test]
+    fn the_effort_as_each_cli_takes_it() {
+        let mut opts = AgentRunOptions::new("/tmp/task", "/Users/ana/CraftCrew", "Draw", PermissionMode::Standard);
+        // No effort: no flag at all.
+        for kind in AgentKind::ALL {
+            let args = get_adapter(*kind).build_command(&opts).args;
+            assert!(!args.iter().any(|a| a.contains("effort")), "{kind}: {args:?}");
+        }
+        opts.effort = Some("high".into());
+        opts.model = Some("opus".into());
+        let claude = get_adapter(AgentKind::Claude).build_command(&opts).args;
+        assert_eq!((values(&claude, "--model"), values(&claude, "--effort")), (vec!["opus".to_owned()], vec!["high".to_owned()]));
+        opts.model = Some("gpt-6-sol".into());
+        let codex = get_adapter(AgentKind::Codex).build_command(&opts).args;
+        assert_eq!(values(&codex, "-m"), ["gpt-6-sol"]);
+        assert!(values(&codex, "-c").contains(&"model_reasoning_effort=\"high\"".to_owned()), "{codex:?}");
+        opts.resume_session_id = Some("0199d1a2".into());
+        let resumed = get_adapter(AgentKind::Codex).build_command(&opts).args;
+        assert!(
+            resumed.iter().any(|a| a == "resume") && values(&resumed, "-c").contains(&"model_reasoning_effort=\"high\"".to_owned()),
+            "{resumed:?}"
+        );
+        opts.resume_session_id = None;
+        opts.model = Some("claude-sonnet-4-6".into());
+        assert_eq!(values(&get_adapter(AgentKind::Gemini).build_command(&opts).args, "--effort"), ["high"]);
+        // A Gemini model with its effort in its slug gets none.
+        opts.model = Some("gemini-3.8-flash-low".into());
+        let gemini = get_adapter(AgentKind::Gemini).build_command(&opts).args;
+        assert!(values(&gemini, "--effort").is_empty() && values(&gemini, "--model") == ["gemini-3.8-flash-low"], "{gemini:?}");
     }
 
     #[test]

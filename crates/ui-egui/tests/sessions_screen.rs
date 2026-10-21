@@ -420,7 +420,7 @@ fn a_fresh_start_is_shown_and_can_be_asked_for() {
     assert_eq!((request["id"].clone(), request["fresh"].clone()), (json!("s1"), json!(true)));
     let info = h.state().state.sessions.view.as_ref().unwrap().info.clone();
     let task = info.messages[0].task.summary.clone();
-    h.state_mut().state.apply(LinkEvent::SessionSent(Ok(SessionSent { session: info.summary, task })));
+    h.state_mut().state.apply(LinkEvent::SessionSent(Ok(SessionSent { session: info.summary, task, warnings: vec![] })));
     assert!(!h.state().state.prompt.fresh);
     h.state_mut().state.prompt.text = "And then?".into();
     assert!(h.state().state.session_request().unwrap().get("fresh").is_none());

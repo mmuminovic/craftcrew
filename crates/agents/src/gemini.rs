@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! agy --input-format stream-json --output-format stream-json --print-timeout 24h
-//!     [--conversation <conversation_id>] [--model <model>]
+//!     [--conversation <conversation_id>] [--model <model>] [--effort <effort>]
 //!     --add-dir ~/CraftCrew/exchange [--add-dir …] <mode flags>
 //! stdin: {"event":"user","message":{"content":"<prompt>"}}
 //! ```
@@ -18,6 +18,8 @@
 //! - `--print-timeout` is how long a run may wait for its answer, `5m` by default, which would end
 //!   long tasks; CraftCrew stops a run itself (cancel, `max_turns`), so it is a day.
 //! - `--conversation <id>` continues the conversation `init` named (`conversation_id`).
+//! - `--effort` is left out for a model whose slug already names one (`gemini-3.8-flash-high`,
+//!   [`crate::models::effort_in_name`]): `agy models` lists each effort of such a model apart.
 //! - Material folders get `--add-dir` too (as for Claude); what the agent may change there is up to
 //!   the mode.
 //! - `agy` has no system prompt file: CraftCrew's instructions go at the start of the prompt of a
@@ -95,6 +97,11 @@ impl AgentAdapter for GeminiAdapter {
         }
         if let Some(model) = &opts.model {
             args.extend(["--model".to_owned(), model.clone()]);
+        }
+        if let Some(effort) = &opts.effort
+            && !opts.model.as_deref().is_some_and(crate::models::effort_in_name)
+        {
+            args.extend(["--effort".to_owned(), effort.clone()]);
         }
         for dir in std::iter::once(opts.workspace_dir.join(EXCHANGE_DIR)).chain(opts.extra_dirs.iter().cloned()).chain(opts.read_dirs.iter().cloned())
         {

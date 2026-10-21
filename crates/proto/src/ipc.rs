@@ -218,6 +218,38 @@ pub struct SessionMessage {
 pub struct SessionSent {
     pub session: SessionSummary,
     pub task: TaskSummary,
+    /// What may not be what was meant, e.g. a model the CLI does not list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+/// `tasks.enqueue`: the tasks made, and what may not be what was meant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Enqueued {
+    pub tasks: Vec<TaskSummary>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// A model or an effort for a task (`tasks.enqueue`): one for whichever agent runs it (`"opus"`),
+/// or one per agent (`{"claude": "opus", "codex": "gpt-6-sol"}`, for `--agent both`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AgentValue {
+    One(String),
+    PerAgent(std::collections::BTreeMap<AgentKind, String>),
+}
+
+impl AgentValue {
+    /// The value for `agent`: the one value, or its own.
+    pub fn for_agent(&self, agent: AgentKind) -> Option<&str> {
+        match self {
+            Self::One(v) => Some(v.as_str()),
+            Self::PerAgent(map) => map.get(&agent).map(String::as_str),
+        }
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    }
 }
 
 /// A session in full (`sessions.get`): its messages, oldest first.
@@ -319,6 +351,9 @@ pub struct TaskInfo {
     pub error: Option<String>,
     pub usage: Option<Value>,
     pub model: Option<String>,
+    /// The effort asked for; `None`: `[agents.<agent>] effort`, then the CLI's own.
+    #[serde(default)]
+    pub effort: Option<String>,
     pub max_turns: Option<u32>,
     /// The task this one continues (`craftcrew continue`).
     #[serde(default)]

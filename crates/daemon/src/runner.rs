@@ -148,6 +148,7 @@ pub fn info(d: &Daemon, t: &Task) -> TaskInfo {
         error: t.error.clone(),
         usage: t.usage.clone(),
         model: t.model.clone(),
+        effort: t.effort.clone(),
         max_turns: t.max_turns,
         parent: t.parent_task_id.clone(),
         folders: t.folders.iter().map(|f| f.display().to_string()).collect(),
@@ -541,7 +542,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let mut opts = AgentRunOptions::new(&dir, &workspace, prompt, task.permission);
     opts.resume_session_id = task.session_id.clone();
     opts.max_turns = Some(max_turns);
-    opts.model = task.model.clone();
+    // The task's own choice, else `[agents.<agent>]` as it is now; nothing: no flag.
+    let (model, effort) = craftcrew_core::runner::agent_choice(task, &config);
+    opts.model = model;
+    opts.effort = effort;
     opts.mcp_config_path = Some(mcp_config);
     opts.mcp_hub = Some(McpHub { craftcrew, task_id: task.id.clone() });
     opts.append_system_prompt_file = Some(system_file);
@@ -638,8 +642,9 @@ pub fn resolve(d: &Daemon, id: &str) -> Result<String, String> {
 }
 
 /// `tasks.continue`: the same agent session goes on with `prompt`, in the same task folder, as a
-/// new task (its parent is the task continued).
-pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, String> {
+/// new task (its parent is the task continued), with the parent's model and effort unless
+/// `model` / `effort` choose others.
+pub fn continue_task(d: &Daemon, id: &str, prompt: &str, model: Option<&str>, effort: Option<&str>) -> Result<TaskSummary, String> {
     if prompt.trim().is_empty() {
         return Err("the prompt is empty".into());
     }
@@ -649,6 +654,14 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, 
     }
     let session =
         parent.session_id.clone().ok_or_else(|| format!("task {id} has no agent session (the agent never started), so it cannot be continued"))?;
+    let model = model.map(str::to_owned).or_else(|| parent.model.clone());
+    let effort = effort.map(str::to_owned).or_else(|| parent.effort.clone());
+    if let Some(agent) = parent.agent {
+        let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+        for w in crate::agent_models::check_choice(d, &config, agent, model.as_deref(), effort.as_deref())? {
+            log::warn!("task {id}: {w}");
+        }
+    }
     let workdir = task_dir(&parent, d.paths.workspace());
     let child =
         d.db.transaction(|tx| {
@@ -666,7 +679,7 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str) -> Result<TaskSummary, 
             };
             let child = insert_task(tx, &new)?;
             set_task_session(tx, &child.id, &session)?;
-            set_task_options(tx, &child.id, parent.model.as_deref(), parent.max_turns)?;
+            set_task_options(tx, &child.id, model.as_deref(), effort.as_deref(), parent.max_turns)?;
             if !parent.folders.is_empty() {
                 set_task_folders(tx, &child.id, &parent.folders)?;
             }

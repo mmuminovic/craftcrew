@@ -569,6 +569,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | Key | Default | Meaning |
 |---|---|---|
 | `default_agent` | `claude` | agent when a task does not say: `claude`, `codex` or `gemini` |
+| `agents.<agent>.model` / `agents.<agent>.effort` | empty | the model and effort an agent uses when a task does not choose (empty: the CLI's own); `craftcrew agents models` lists what each offers |
 | `default_mode` | `per_app` | `per_app` or `single` |
 | `default_permission` | `standard` | `read`, `standard`, `auto`, `dangerous` |
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
@@ -588,6 +589,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
+| `sessions.coordinator_effort` | `""` | the coordinator's effort; empty: the message's own |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
 | `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |

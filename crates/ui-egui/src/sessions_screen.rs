@@ -127,7 +127,7 @@ pub fn failed(state: TaskState) -> bool {
 }
 
 /// `sessions.send` for "Retry": the message again, as the next message of `session`, with what it
-/// was sent with (apps, agent, permission, model, turns, material).
+/// was sent with (apps, agent, permission, model, effort, turns, material).
 pub fn retry_request(session: &str, m: &SessionMessage) -> Value {
     let task = &m.task.summary;
     let mut params = json!({"id": session, "prompt": m.task.prompt, "apps": task.apps, "permission": task.permission});
@@ -136,6 +136,9 @@ pub fn retry_request(session: &str, m: &SessionMessage) -> Value {
     }
     if let Some(model) = &m.task.model {
         params["model"] = json!(model);
+    }
+    if let Some(effort) = &m.task.effort {
+        params["effort"] = json!(effort);
     }
     if let Some(turns) = m.task.max_turns {
         params["max_turns"] = json!(turns);

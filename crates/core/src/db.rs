@@ -32,6 +32,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (11, include_str!("migrations/011_crew_roles.sql")),
     (12, include_str!("migrations/012_session_narrator.sql")),
     (13, include_str!("migrations/013_started_apps.sql")),
+    (14, include_str!("migrations/014_task_effort.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -230,7 +231,7 @@ mod tests {
         }
         assert_eq!(
             columns.get(columns.len().saturating_sub(4)..),
-            Some(&["fresh_reason", "crew_role", "crew_step", "crew_json"].map(String::from)[..]),
+            Some(&["crew_role", "crew_step", "crew_json", "effort"].map(String::from)[..]),
             "{columns:?}"
         );
     }
@@ -251,7 +252,7 @@ mod tests {
                 .unwrap();
         }
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 13, "every migration since 11 applied");
+        assert_eq!(db.schema_version().unwrap(), latest_version(), "every migration since 11 applied");
         let old = db.with(|c| crate::repo::get_session(c, "old1")).unwrap().unwrap();
         assert_eq!((old.title.as_str(), old.narrator), ("Old", None));
     }

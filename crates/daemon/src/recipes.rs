@@ -805,6 +805,7 @@ fn agent(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
         permission: w.explicit,
         max_turns: None,
         model: None,
+        effort: None,
         batch_id: Some(w.run_id.to_owned()),
         parent: None,
         step_permission: w.step_permission,

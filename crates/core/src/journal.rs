@@ -247,6 +247,7 @@ mod tests {
             error: None,
             usage: None,
             model: None,
+            effort: None,
             max_turns: None,
             headless: false,
             folders: Vec::new(),

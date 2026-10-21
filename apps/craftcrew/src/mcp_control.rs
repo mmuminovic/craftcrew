@@ -66,7 +66,10 @@ pub fn definitions() -> Vec<Value> {
                 "agent": {"type": "string", "enum": ["claude", "codex", "gemini", "both"], "description": "Default: the user's settings. gemini: Google's Antigravity CLI (agy). both: Claude and Codex each do it, in headless sessions."},
                 "permission": permission,
                 "max_turns": {"type": "integer", "minimum": 1},
-                "model": {"type": "string"},
+                "model": {"type": "string", "description": "Default: the user's [agents.<agent>] model, then the CLI's. With agent both, use models instead."},
+                "effort": {"type": "string", "description": "Reasoning effort the model offers (low, medium, high, …). Default: the user's settings, then the CLI's. With agent both, use efforts instead."},
+                "models": {"type": "object", "additionalProperties": {"type": "string"}, "description": "One model per agent, e.g. {\"claude\": \"opus\", \"codex\": \"gpt-6-sol\"}."},
+                "efforts": {"type": "object", "additionalProperties": {"type": "string"}, "description": "One effort per agent, e.g. {\"codex\": \"high\"}."},
                 "wait_seconds": wait_prop(),
             }), &["prompt"])}),
         json!({"name": "task_status", "description": "A task's state, final text or error, its files and screenshots, and the approvals it waits for.",
@@ -74,7 +77,10 @@ pub fn definitions() -> Vec<Value> {
         json!({"name": "task_result", "description": "Like task_status, plus the task's last screenshot as an image.",
             "inputSchema": object(json!({"id": {"type": "string"}}), &["id"]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "continue_task", "description": "Go on with an ended task: the same agent session in the same folder, with a new prompt.",
-            "inputSchema": object(json!({"id": {"type": "string"}, "prompt": {"type": "string"}, "wait_seconds": wait_prop()}), &["id", "prompt"])}),
+            "inputSchema": object(json!({"id": {"type": "string"}, "prompt": {"type": "string"},
+                "model": {"type": "string", "description": "Another model from here on; default: the task's."},
+                "effort": {"type": "string", "description": "Another effort from here on; default: the task's."},
+                "wait_seconds": wait_prop()}), &["id", "prompt"])}),
         json!({"name": "cancel_task", "description": "Cancel a queued or running task.",
             "inputSchema": object(json!({"id": {"type": "string"}}), &["id"])}),
         json!({"name": "list_tasks", "description": "The latest tasks, newest first.",
@@ -238,16 +244,28 @@ impl Control {
             Some(agent) => spec["agent"] = json!(agent),
             None => {}
         }
-        for key in ["mode", "permission", "model"] {
+        for key in ["mode", "permission", "model", "effort"] {
             if let Some(v) = str_arg(args, key) {
                 spec[key] = json!(v);
+            }
+        }
+        // One per agent (agent both): the daemon takes `model` / `effort` as an object too.
+        for (key, into) in [("models", "model"), ("efforts", "effort")] {
+            if let Some(map) = args.get(key).filter(|v| v.is_object()) {
+                spec[into] = map.clone();
             }
         }
         if let Some(n) = args.get("max_turns").and_then(Value::as_u64) {
             spec["max_turns"] = json!(n);
         }
         match self.ask("tasks.enqueue", spec) {
-            Ok(tasks) => self.tasks_answer(&tasks, wait_of(args)),
+            Ok(enqueued) => {
+                let mut answer = self.tasks_answer(&enqueued["tasks"], wait_of(args))?;
+                if let Some(warnings) = enqueued["warnings"].as_array().filter(|w| !w.is_empty()) {
+                    answer.content.push(json!({"type": "text", "text": format!("warnings: {}", Value::Array(warnings.clone()))}));
+                }
+                Ok(answer)
+            }
             Err(e) => Ok(ToolResult::error(e)),
         }
     }
@@ -387,7 +405,10 @@ impl Tools for Control {
             "task_status" => need(&args, "id").and_then(|id| self.wait_task(id, wait_of(&args))).map(|(s, _)| text(&s)),
             "task_result" => self.task_result(&args),
             "continue_task" => (|| {
-                let task = self.ask("tasks.continue", json!({"id": need(&args, "id")?, "prompt": need(&args, "prompt")?}))?;
+                let task = self.ask(
+                    "tasks.continue",
+                    json!({"id": need(&args, "id")?, "prompt": need(&args, "prompt")?, "model": str_arg(&args, "model"), "effort": str_arg(&args, "effort")}),
+                )?;
                 self.tasks_answer(&json!([task]), wait_of(&args))
             })(),
             "cancel_task" => need(&args, "id").and_then(|id| self.ask("tasks.cancel", json!({"id": id}))).map(|t| text(&json!({"id": t["id"], "state": t["state"]}))),

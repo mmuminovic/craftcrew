@@ -1,11 +1,11 @@
 //! `craftcrew`: CraftCrew from the terminal.
 //!
 //! ```text
-//! craftcrew run "<prompt>" [--apps a,b | --all] [--mode per_app|single] [--agent claude|codex|both] [--input <file>] [--permissions … | --read-only | --dangerously-skip-permissions] [--max-turns n] [--model m] [--detach] [-f prompt.md]
+//! craftcrew run "<prompt>" [--apps a,b | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <file>] [--permissions … | --read-only | --dangerously-skip-permissions] [--max-turns n] [--model [agent=]m]… [--effort [agent=]e]… [--detach] [-f prompt.md]
 //! craftcrew tasks [--state <STATE>] [--app <APP>] [--limit <N>] [--json]
 //! craftcrew show <ID> [--json]
 //! craftcrew attach <ID|BATCH>
-//! craftcrew continue <ID> "<prompt>" [-f <FILE>] [--detach]
+//! craftcrew continue <ID> "<prompt>" [--model <M>] [--effort <E>] [-f <FILE>] [--detach]
 //! craftcrew cancel <ID> | --all
 //! craftcrew open <ID>
 //! craftcrew transfer <FROM> <TO> --format <FORMAT> --as place|open [--name <NAME>] [--with-agent] [--agent claude|codex|gemini] [PERMISSION MODE] [--detach]
@@ -132,7 +132,7 @@ enum Command {
     /// Run an agent: one prompt in one or more apps
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model <M>] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model [AGENT=]<M>]... [--effort [AGENT=]<E>]... [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = RUN_HELP
@@ -167,9 +167,12 @@ enum Command {
         /// Maximum agent turns
         #[arg(long, value_name = "N")]
         max_turns: Option<u32>,
-        /// Model (Claude `--model`, Codex `-m`); default: the CLI's model
+        /// Model (see `craftcrew agents models`); with --agent both one per agent: claude=opus codex=gpt-6-sol (repeatable). Default: [agents.<agent>] model, then the CLI's
         #[arg(long, value_name = "MODEL")]
-        model: Option<String>,
+        model: Vec<String>,
+        /// Effort (low, medium, high, … as the model offers; see `craftcrew agents models`); with --agent both one per agent: codex=high (repeatable). Default: [agents.<agent>] effort, then the CLI's
+        #[arg(long, value_name = "EFFORT")]
+        effort: Vec<String>,
         /// Just start and print the batch ID
         #[arg(long)]
         detach: bool,
@@ -301,7 +304,7 @@ enum Command {
     /// Continue the conversation with the same agent: same session, same task folder
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew continue <ID> \"<PROMPT>\" [-f <FILE>] [--detach]",
+        override_usage = "craftcrew continue <ID> \"<PROMPT>\" [--model <M>] [--effort <E>] [-f <FILE>] [--detach]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "Claude continues with --resume <session>, Codex with exec resume <session>, Gemini with --conversation <id>.\n\
@@ -318,6 +321,12 @@ enum Command {
         /// Prompt from a file
         #[arg(short = 'f', long = "file", value_name = "FILE")]
         file: Option<std::path::PathBuf>,
+        /// Another model from here on (see `craftcrew agents models`); default: the task's
+        #[arg(long, value_name = "MODEL")]
+        model: Option<String>,
+        /// Another effort from here on (see `craftcrew agents models`); default: the task's
+        #[arg(long, value_name = "EFFORT")]
+        effort: Option<String>,
         /// Just start and print the ID
         #[arg(long)]
         detach: bool,
@@ -950,7 +959,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -971,6 +980,12 @@ enum SessionCommand {
         /// claude, codex or gemini (default: default_agent)
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
+        /// Model (see `craftcrew agents models`); default: the last message's to the same agent, then [agents.<agent>] model
+        #[arg(long, value_name = "MODEL")]
+        model: Option<String>,
+        /// Effort (see `craftcrew agents models`); default: the last message's to the same agent, then [agents.<agent>] effort
+        #[arg(long, value_name = "EFFORT")]
+        effort: Option<String>,
         /// A folder with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
@@ -1399,8 +1414,8 @@ enum ConfigCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, permission, max_turns, model, detach, .. }) => {
-            cmd_run(prompt, file, apps, all, mode, agent, input, folders, &permission, max_turns, model, detach)
+        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, permission, max_turns, model, effort, detach, .. }) => {
+            cmd_run(prompt, file, apps, all, mode, agent, input, folders, &permission, max_turns, &model, &effort, detach)
         }
         Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
             cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
@@ -1424,8 +1439,9 @@ fn main() -> ExitCode {
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
         Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),
-        Some(Command::Continue { id, prompt, file, detach, .. }) => run::read_prompt(prompt, file.as_deref())
-            .and_then(|prompt| daemon().and_then(|c| tasks_cmd::continue_task(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, &prompt, detach))),
+        Some(Command::Continue { id, prompt, file, model, effort, detach, .. }) => run::read_prompt(prompt, file.as_deref()).and_then(|prompt| {
+            daemon().and_then(|c| tasks_cmd::continue_task(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, &prompt, model, effort, detach))
+        }),
         Some(Command::Cancel { id, .. }) => daemon().and_then(|c| tasks_cmd::cancel(&c, id.as_deref())),
         Some(Command::Open { id, .. }) => daemon().and_then(|c| tasks_cmd::open(&c, &id)),
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
@@ -2196,9 +2212,12 @@ fn cmd_run(
     folders: Vec<std::path::PathBuf>,
     permission: &permission_args::PermissionArgs,
     max_turns: Option<u32>,
-    model: Option<String>,
+    model: &[String],
+    effort: &[String],
     detach: bool,
 ) -> Result<(), String> {
+    let model = run::parse_choice("model", model)?;
+    let effort = run::parse_choice("effort", effort)?;
     let (agent, both) = match agent.as_deref().map(run::parse_agent).transpose()? {
         Some(run::AgentChoice::One(a)) => (Some(a), false),
         Some(run::AgentChoice::Both) => (None, true),
@@ -2214,7 +2233,8 @@ fn cmd_run(
         mode.map(|m| m.trim().to_ascii_lowercase().replace('-', "_").parse::<craftcrew_proto::RunMode>().map_err(|e| e.to_string())).transpose()?;
     let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
     let prompt = run::read_prompt(prompt, file.as_deref())?;
-    let req = run::RunRequest { prompt, apps, all, mode, agent, both, input, folders, permission: permission.explicit(), max_turns, model, detach };
+    let req =
+        run::RunRequest { prompt, apps, all, mode, agent, both, input, folders, permission: permission.explicit(), max_turns, model, effort, detach };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
 }
 
@@ -2230,6 +2250,8 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             file,
             apps,
             agent,
+            model,
+            effort,
             folders,
             skills,
             permission,
@@ -2253,7 +2275,8 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
                 .collect::<Result<Vec<_>, _>>()?;
             let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
             let prompt = run::read_prompt(prompt, file.as_deref())?;
-            let mut params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "permission": permission.explicit(), "folders": folders, "fresh": fresh});
+            let mut params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "model": model, "effort": effort,
+                "permission": permission.explicit(), "folders": folders, "fresh": fresh});
             if let Some(skills) = skills {
                 let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
                 params["skills"] = serde_json::json!(skills);

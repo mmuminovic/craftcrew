@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use craftcrew_agents::models;
+use craftcrew_core::config::Config;
 use craftcrew_core::db::now_ms;
 use craftcrew_core::paths::Dir;
 use craftcrew_proto::AgentKind;
@@ -64,6 +65,29 @@ fn one(file: &Path, agent: AgentKind, refresh: bool) -> AgentModels {
         log::info!("{agent}: model catalog: {}", catalog.error.as_deref().unwrap_or_default());
     }
     catalog
+}
+
+/// `agent`'s kept catalog, however old: for checking a task's choice without asking the CLI.
+fn kept(d: &Daemon, agent: AgentKind) -> Option<AgentModels> {
+    let kept: Kept = serde_json::from_slice(&std::fs::read(file(d, agent)).ok()?).ok()?;
+    Some(kept.catalog)
+}
+
+/// Before a task of `agent` is queued: are the model and effort it will start with (its own, else
+/// `[agents.<agent>]`) something the CLI offers? `Err`: an effort the model does not take; `Ok`:
+/// warnings (`craftcrew_agents::models::check`). Without a kept catalog nothing is checked.
+pub fn check_choice(d: &Daemon, config: &Config, agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> Result<Vec<String>, String> {
+    let defaults = config.agents.of(agent);
+    let model = model.map(str::to_owned).or_else(|| defaults.model());
+    let effort = effort.map(str::to_owned).or_else(|| defaults.effort());
+    if model.is_none() && effort.is_none() {
+        return Ok(Vec::new());
+    }
+    let Some(catalog) = kept(d, agent) else {
+        log::info!("{agent}: no model catalog kept yet (`craftcrew agents models` reads it); the model and effort are not checked");
+        return Ok(Vec::new());
+    };
+    models::check(&catalog, model.as_deref(), effort.as_deref())
 }
 
 fn write(file: &Path, kept: &Kept) -> Result<(), String> {

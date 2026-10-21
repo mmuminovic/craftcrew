@@ -2,22 +2,46 @@
 schema_version: 1
 id: 44fd9d30-bc79-4c54-b771-cab1b49b78fd
 slug: model-i-effort-po-agentu-kroz-cli
-title: Model i effort po agentu — config, CLI, zadaci i popravka `--agent both`
+title: 'Model i effort po agentu — config, CLI, zadaci i popravka `--agent both`'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: ab3cb307c0e7ff8fb96356819ae4d61d923f445b
+git_base: ab3cb307c0e7ff8fb96356819ae4d61d923f445b
 acceptance:
-  - '`AgentRunOptions.effort` postoji; Claude dobija `--effort <e>`, Codex `-c model_reasoning_effort="<e>"` (i u `exec resume`), Gemini `--effort <e>`; bez effort-a nema zastavice (testovi komandi)'
-  - 'Migracija 014 dodaje `tasks.effort`; `TaskSummary`/detalji zadatka imaju `effort`, a nastavak (`continue`) i sljedeća poruka sesije istom agentu ga nasljeđuju kao model'
-  - '`config.toml` ima `[agents.claude]`, `[agents.codex]`, `[agents.gemini]` sa `model = ""` i `effort = ""` (komentari); `craftcrew config set agents.codex.effort high` radi'
-  - 'Redoslijed: izbor zadatka > `[agents.<agent>]` > podrazumijevani CLI-ja; zadatak bez izbora ne šalje zastavicu (test)'
-  - '`craftcrew run`, `craftcrew session send` i `craftcrew continue` primaju `--effort <e>` pored `--model <m>`; IPC (`tasks.enqueue`, `sessions.send`, MCP `run_task`) prima `effort`'
-  - 'Effort koji izabrani model ne podržava (po katalogu iz `agents.models`) odbija se prije pokretanja porukom sa dozvoljenim vrijednostima; nepoznat model kod Codex-a/Gemini-ja daje upozorenje, kod Claude-a je dozvoljeno puno ime'
-  - '`--agent both`: goli `--model`/`--effort` se odbija sa objašnjenjem; `--model claude=opus --model codex=gpt-6-sol` (i isto za `--effort`) daje svakom agentu svoj, a bez izbora svaki uzima svoj `[agents.<agent>]` (test u `apps/craftcrew/tests/both.rs` sa `FAKE_AGENT_LOG`)'
+  - >-
+    `AgentRunOptions.effort` postoji; Claude dobija `--effort <e>`, Codex `-c
+    model_reasoning_effort="<e>"` (i u `exec resume`), Gemini `--effort <e>`;
+    bez effort-a nema zastavice (testovi komandi)
+  - >-
+    Migracija 014 dodaje `tasks.effort`; `TaskSummary`/detalji zadatka imaju
+    `effort`, a nastavak (`continue`) i sljedeća poruka sesije istom agentu ga
+    nasljeđuju kao model
+  - >-
+    `config.toml` ima `[agents.claude]`, `[agents.codex]`, `[agents.gemini]` sa
+    `model = ""` i `effort = ""` (komentari); `craftcrew config set
+    agents.codex.effort high` radi
+  - >-
+    Redoslijed: izbor zadatka > `[agents.<agent>]` > podrazumijevani CLI-ja;
+    zadatak bez izbora ne šalje zastavicu (test)
+  - >-
+    `craftcrew run`, `craftcrew session send` i `craftcrew continue` primaju
+    `--effort <e>` pored `--model <m>`; IPC (`tasks.enqueue`, `sessions.send`,
+    MCP `run_task`) prima `effort`
+  - >-
+    Effort koji izabrani model ne podržava (po katalogu iz `agents.models`)
+    odbija se prije pokretanja porukom sa dozvoljenim vrijednostima; nepoznat
+    model kod Codex-a/Gemini-ja daje upozorenje, kod Claude-a je dozvoljeno puno
+    ime
+  - >-
+    `--agent both`: goli `--model`/`--effort` se odbija sa objašnjenjem;
+    `--model claude=opus --model codex=gpt-6-sol` (i isto za `--effort`) daje
+    svakom agentu svoj, a bez izbora svaki uzima svoj `[agents.<agent>]` (test u
+    `apps/craftcrew/tests/both.rs` sa `FAKE_AGENT_LOG`)
   - '`sessions.coordinator_model` ima par `sessions.coordinator_effort`'
-  - '`docs/ARCHITECTURE.md` (Models and effort, Working modes › Both, Sessions) opisuje pravila'
+  - >-
+    `docs/ARCHITECTURE.md` (Models and effort, Working modes › Both, Sessions)
+    opisuje pravila
 priority: normal
 tags:
   - agents

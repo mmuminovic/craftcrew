@@ -65,7 +65,12 @@ pub struct SendParams {
     pub apps: Vec<CraftApp>,
     pub agent: Option<AgentKind>,
     pub permission: Option<PermissionMode>,
+    /// `None`: the model of the conversation it goes on with (the same agent's), else
+    /// `[agents.<agent>] model`.
     pub model: Option<String>,
+    /// As `model`.
+    #[serde(default)]
+    pub effort: Option<String>,
     pub max_turns: Option<u32>,
     #[serde(default)]
     pub folders: Vec<PathBuf>,
@@ -306,6 +311,8 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         log::info!("session {}: {} from this message on", s.id, mode_label(mode));
     }
     let agent = p.agent.unwrap_or(config.default_agent);
+    // What the CLI does not offer is refused before anything is stored.
+    let warnings = crate::agent_models::check_choice(d, &config, agent, p.model.as_deref(), p.effort.as_deref())?;
     let apps = if p.apps.is_empty() { installed(d)? } else { p.apps.clone() };
     if apps.is_empty() {
         return Err("no ArtCraft app is installed (`craftcrew install <app>`)".into());
@@ -318,7 +325,8 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         prompt: p.prompt.clone(),
         permission: p.permission,
         max_turns: p.max_turns,
-        model: p.model.clone(),
+        model: p.model.clone().map(craftcrew_proto::ipc::AgentValue::One),
+        effort: p.effort.clone().map(craftcrew_proto::ipc::AgentValue::One),
         batch_id: None,
         parent: None,
         step_permission: None,
@@ -348,6 +356,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     permission,
                     source: source.as_str().to_owned(),
                     model: p.model.clone(),
+                    effort: p.effort.clone(),
                     max_turns: p.max_turns,
                     folders,
                     crew: None,
@@ -357,9 +366,10 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         }
         // An agent per app, several apps (or any): the coordinator plans it, with no app's tools.
         (SessionMode::PerApp, _) => {
-            let brief = crate::crew::Brief { apps: apps.clone(), permission: p.permission, model: p.model.clone() };
+            let brief = crate::crew::Brief { apps: apps.clone(), permission: p.permission, model: p.model.clone(), effort: p.effort.clone() };
             let json = serde_json::to_string(&brief).map_err(|e| e.to_string())?;
             let model = Some(config.sessions.coordinator_model.trim().to_owned()).filter(|m| !m.is_empty()).or_else(|| p.model.clone());
+            let effort = Some(config.sessions.coordinator_effort.trim().to_owned()).filter(|e| !e.is_empty()).or_else(|| p.effort.clone());
             insert_message(
                 d,
                 &config,
@@ -374,6 +384,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     permission: PermissionMode::Read,
                     source: PermissionSource::Explicit.as_str().to_owned(),
                     model,
+                    effort,
                     max_turns: p.max_turns,
                     folders,
                     crew: Some(CrewPart { role: crate::crew::COORDINATOR, batch: None, step: None, json: Some(json) }),
@@ -398,6 +409,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     permission,
                     source: source.as_str().to_owned(),
                     model: p.model.clone(),
+                    effort: p.effort.clone(),
                     max_turns: p.max_turns,
                     folders,
                     crew: None,
@@ -407,7 +419,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         }
     };
     let session = summary(d, &session(d, &s.id)?)?;
-    Ok(SessionSent { session, task: crate::runner::summary(&task) })
+    Ok(SessionSent { session, task: crate::runner::summary(&task), warnings })
 }
 
 /// Which agent conversation a new task of a session goes on with.
@@ -446,6 +458,8 @@ pub(crate) struct NewMessage<'a> {
     pub source: String,
     /// `None`: the model of the conversation it goes on with.
     pub model: Option<String>,
+    /// `None`: the effort of the conversation it goes on with.
+    pub effort: Option<String>,
     pub max_turns: Option<u32>,
     pub folders: Vec<PathBuf>,
     pub crew: Option<CrewPart<'a>>,
@@ -481,8 +495,11 @@ pub(crate) fn insert_message(d: &Daemon, config: &Config, m: NewMessage<'_>) -> 
         _ if fresh.is_some() => None,
         _ => previous.and_then(|t| t.session_id.clone()),
     };
-    // A message keeps the model of the conversation it goes on with unless it names its own.
+    // A message keeps the model and effort of the conversation it goes on with — the same agent's
+    // (`previous` is that agent's last one) — unless it names its own; a message to another agent
+    // takes nothing from this one's.
     let model = m.model.clone().or_else(|| previous.and_then(|t| t.model.clone()));
+    let effort = m.effort.clone().or_else(|| previous.and_then(|t| t.effort.clone()));
     let s = m.s;
     let task =
         d.db.transaction(|tx| {
@@ -506,7 +523,7 @@ pub(crate) fn insert_message(d: &Daemon, config: &Config, m: NewMessage<'_>) -> 
             if let Some(reason) = fresh {
                 set_task_fresh_reason(tx, &task.id, reason)?;
             }
-            set_task_options(tx, &task.id, model.as_deref(), m.max_turns)?;
+            set_task_options(tx, &task.id, model.as_deref(), effort.as_deref(), m.max_turns)?;
             if !m.folders.is_empty() {
                 set_task_folders(tx, &task.id, &m.folders)?;
             }

@@ -150,6 +150,9 @@ pub fn send(client: &Client, params: &Value, detach: bool) -> Result<(), String>
     let pushes = if detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
     let sent: SessionSent = client.call("sessions.send", params).map_err(|e| e.to_string())?;
     println!("session {} \"{}\" · message {} · folder {}", sent.session.id, sent.session.title, sent.session.message_count, sent.session.workdir);
+    for w in &sent.warnings {
+        eprintln!("⚠ {w}");
+    }
     match pushes {
         None => {
             println!("{} task {}", prefix(&sent.task), sent.task.id);

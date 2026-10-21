@@ -58,8 +58,10 @@ pub struct Task {
     pub final_text: Option<String>,
     pub error: Option<String>,
     pub usage: Option<Value>,
-    /// The model asked for; `None`: the CLI's own.
+    /// The model asked for; `None`: `[agents.<agent>] model`, then the CLI's own.
     pub model: Option<String>,
+    /// The effort asked for; `None`: `[agents.<agent>] effort`, then the CLI's own.
+    pub effort: Option<String>,
     /// Most turns; `None`: the config's `max_turns`.
     pub max_turns: Option<u32>,
     /// It works in headless sessions (`<app>-cli mcp`), not in the apps' windows.
@@ -100,7 +102,7 @@ pub struct TaskFilter {
 }
 
 pub const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
-                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, max_turns, headless, folders_json, crew_session_id, \
+                       parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, effort, max_turns, headless, folders_json, crew_session_id, \
                        fresh_reason, crew_role, crew_step, crew_json";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
@@ -125,6 +127,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         error: row.get("error")?,
         usage: json_opt(row, "usage_json")?,
         model: row.get("model")?,
+        effort: row.get("effort")?,
         max_turns: row.get("max_turns")?,
         headless: row.get::<_, i64>("headless")? != 0,
         folders: json(row, "folders_json")?,
@@ -228,9 +231,11 @@ pub fn set_task_state(conn: &Connection, id: &str, state: TaskState) -> Result<(
     found(changed, id)
 }
 
-/// The model and the most turns an agent task asked for.
-pub fn set_task_options(conn: &Connection, id: &str, model: Option<&str>, max_turns: Option<u32>) -> Result<(), DbError> {
-    let changed = conn.prepare_cached("UPDATE tasks SET model = ?2, max_turns = ?3 WHERE id = ?1")?.execute(params![id, model, max_turns])?;
+/// The model, effort and most turns an agent task asked for.
+pub fn set_task_options(conn: &Connection, id: &str, model: Option<&str>, effort: Option<&str>, max_turns: Option<u32>) -> Result<(), DbError> {
+    let changed = conn
+        .prepare_cached("UPDATE tasks SET model = ?2, effort = ?3, max_turns = ?4 WHERE id = ?1")?
+        .execute(params![id, model, effort, max_turns])?;
     found(changed, id)
 }
 

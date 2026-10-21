@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use anstyle::{AnsiColor, Style};
 use craftcrew_core::db::now_ms;
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{AppStatus, Push, TaskInfo, TaskSummary};
+use craftcrew_proto::ipc::{AgentValue, AppStatus, Enqueued, Push, TaskInfo, TaskSummary};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, RunMode, TaskState};
 use serde_json::json;
 
@@ -41,8 +41,37 @@ pub struct RunRequest {
     pub folders: Vec<PathBuf>,
     pub permission: Option<PermissionMode>,
     pub max_turns: Option<u32>,
-    pub model: Option<String>,
+    /// `--model`: one, or one per agent (`claude=opus`).
+    pub model: Option<AgentValue>,
+    /// `--effort`, as `model`.
+    pub effort: Option<AgentValue>,
     pub detach: bool,
+}
+
+/// `--model` / `--effort` (`what`), repeatable: one value, or `<agent>=<value>` for each agent.
+pub fn parse_choice(what: &str, values: &[String]) -> Result<Option<AgentValue>, String> {
+    let values: Vec<&str> = values.iter().map(|v| v.trim()).filter(|v| !v.is_empty()).collect();
+    let (per_agent, plain): (Vec<&str>, Vec<&str>) = values.iter().partition(|v| v.contains('='));
+    match (plain.as_slice(), per_agent.is_empty()) {
+        ([], true) => Ok(None),
+        ([one], true) => Ok(Some(AgentValue::One((*one).to_owned()))),
+        (_, true) => Err(format!("--{what} was given {} times; give it once, or as <agent>=… for each agent", plain.len())),
+        ([], false) => {
+            let mut map = std::collections::BTreeMap::new();
+            for pair in per_agent {
+                let (agent, value) = pair.split_once('=').unwrap_or((pair, ""));
+                let agent: AgentKind = agent.trim().parse().map_err(|e| format!("--{what} {pair}: {e}"))?;
+                if value.trim().is_empty() {
+                    return Err(format!("--{what} {pair}: no {what} after ="));
+                }
+                if map.insert(agent, value.trim().to_owned()).is_some() {
+                    return Err(format!("--{what} names {agent} twice"));
+                }
+            }
+            Ok(Some(AgentValue::PerAgent(map)))
+        }
+        _ => Err(format!("give --{what} either once, or as <agent>=… for each agent, not both")),
+    }
 }
 
 /// `--agent`: one agent, or both.
@@ -140,10 +169,13 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
     let batch = format!("r{:x}", now_ms());
     let spec = json!({
         "mode": req.mode, "apps": apps, "agent": req.agent, "prompt": req.prompt, "permission": req.permission,
-        "max_turns": req.max_turns, "model": req.model, "batch_id": batch, "both": req.both, "input": req.input,
+        "max_turns": req.max_turns, "model": req.model, "effort": req.effort, "batch_id": batch, "both": req.both, "input": req.input,
         "folders": req.folders,
     });
-    let tasks: Vec<TaskSummary> = client.call("tasks.enqueue", &spec).map_err(|e| e.to_string())?;
+    let Enqueued { tasks, warnings } = client.call("tasks.enqueue", &spec).map_err(|e| e.to_string())?;
+    for w in &warnings {
+        out(YELLOW, &format!("⚠ {w}"));
+    }
     let dangerous = tasks.iter().filter(|t| t.permission.is_dangerous()).count();
     if let Some(line) = craftcrew_core::permissions::danger_line(dangerous) {
         out(RED, &line);
@@ -358,6 +390,22 @@ mod tests {
         assert_eq!(parse_agent("claude"), Ok(AgentChoice::One(AgentKind::Claude)));
         assert_eq!(parse_agent("Codex"), Ok(AgentChoice::One(AgentKind::Codex)));
         assert_eq!((parse_agent("both"), parse_agent("Both")), (Ok(AgentChoice::Both), Ok(AgentChoice::Both)));
+    }
+
+    #[test]
+    fn a_model_or_effort_once_or_per_agent() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        assert_eq!(parse_choice("model", &[]), Ok(None));
+        assert_eq!(parse_choice("model", &s(&["opus"])), Ok(Some(AgentValue::One("opus".into()))));
+        let both = parse_choice("model", &s(&["claude=opus", "codex = gpt-6-sol"])).unwrap().unwrap();
+        assert_eq!(
+            (both.for_agent(AgentKind::Claude), both.for_agent(AgentKind::Codex), both.for_agent(AgentKind::Gemini)),
+            (Some("opus"), Some("gpt-6-sol"), None)
+        );
+        assert!(parse_choice("model", &s(&["opus", "sonnet"])).unwrap_err().contains("given 2 times"));
+        assert!(parse_choice("effort", &s(&["high", "codex=low"])).unwrap_err().contains("not both"));
+        assert!(parse_choice("effort", &s(&["gpt=low"])).is_err());
+        assert!(parse_choice("effort", &s(&["codex=low", "codex=high"])).unwrap_err().contains("twice"));
         assert!(parse_agent("gpt").is_err());
     }
 

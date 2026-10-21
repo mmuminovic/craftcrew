@@ -5,9 +5,10 @@
 //!       --add-dir ~/CraftCrew/exchange [--add-dir …] <mode flags>
 //!       -c mcp_servers.craftcrew.command="<craftcrew>" -c mcp_servers.craftcrew.args=["mcp","--task","<id>"]
 //!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
-//!       [-m <model>] [--output-schema <file>] -
+//!       [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
-//!       <-c sandbox_mode=… | dangerous flag> <the same -c mcp_servers…> [-m <model>] [--output-schema <file>] -
+//!       <-c sandbox_mode=… | dangerous flag> <the same -c mcp_servers…> [-m <model>]
+//!       [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! ```
 //!
 //! - The MCP hub is given with `-c`, so the user's `~/.codex/config.toml` stays untouched. Checked
@@ -30,6 +31,9 @@
 //!   in one that is not without it.
 //! - CraftCrew's instructions go at the start of the prompt of a new session (Codex has no system
 //!   prompt file); a resumed session already has them.
+//! - The effort is the config key `model_reasoning_effort` (in codex-cli 0.163.0; it has no flag
+//!   for it), set with `-c` for a new and a resumed session alike; its values are a model's
+//!   `supported_reasoning_levels` (`codex debug models`).
 //! - Codex has no `--max-turns`: the parser counts the finished items (all but reasoning) and asks
 //!   the runner to stop the process when there are more than `max_turns`.
 //!
@@ -85,6 +89,9 @@ impl AgentAdapter for CodexAdapter {
         }
         if let Some(model) = &opts.model {
             args.extend(["-m".to_owned(), model.clone()]);
+        }
+        if let Some(effort) = &opts.effort {
+            args.extend(["-c".to_owned(), format!("model_reasoning_effort={}", toml_string(effort))]);
         }
         if let Some(schema) = &opts.output_schema {
             args.extend(["--output-schema".to_owned(), schema.display().to_string()]);

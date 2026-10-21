@@ -127,6 +127,7 @@ fn to_agent(
         permission: t.permission,
         max_turns: None,
         model: None,
+        effort: None,
         batch_id: origin.batch_id.clone(),
         parent,
         step_permission: origin.step_permission,

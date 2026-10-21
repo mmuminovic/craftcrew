@@ -37,6 +37,8 @@ pub struct Config {
     /// (`claude --strict-mcp-config`).
     pub isolate_mcp: bool,
     pub concurrency: Concurrency,
+    /// `[agents.<agent>]`: the model and effort each agent uses when a task does not choose.
+    pub agents: Agents,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub apps: BTreeMap<CraftApp, AppConfig>,
     pub updates: Updates,
@@ -61,6 +63,7 @@ impl Default for Config {
             approval_timeout_s: 300,
             isolate_mcp: true,
             concurrency: Concurrency::default(),
+            agents: Agents::default(),
             apps: BTreeMap::new(),
             updates: Updates::default(),
             apps_lifecycle: AppsLifecycle::default(),
@@ -68,6 +71,45 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+        }
+    }
+}
+
+/// `[agents.<agent>]`: what an agent uses when a task does not choose; empty: the CLI's own
+/// default. Not checked when read: a model or effort the CLI does not offer is refused when a task
+/// is sent (`craftcrew agents models` lists what each offers).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentDefaults {
+    pub model: String,
+    pub effort: String,
+}
+
+impl AgentDefaults {
+    pub fn model(&self) -> Option<String> {
+        Some(self.model.trim().to_owned()).filter(|m| !m.is_empty())
+    }
+
+    pub fn effort(&self) -> Option<String> {
+        Some(self.effort.trim().to_owned()).filter(|e| !e.is_empty())
+    }
+}
+
+/// `[agents]`: one table per agent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Agents {
+    pub claude: AgentDefaults,
+    pub codex: AgentDefaults,
+    pub gemini: AgentDefaults,
+}
+
+impl Agents {
+    pub fn of(&self, agent: AgentKind) -> &AgentDefaults {
+        match agent {
+            AgentKind::Claude => &self.claude,
+            AgentKind::Codex => &self.codex,
+            AgentKind::Gemini => &self.gemini,
         }
     }
 }
@@ -219,11 +261,13 @@ pub struct Sessions {
     /// The model of the coordinator, which plans a message for several apps in a session with an
     /// agent per app and writes its answer (a cheaper one will do); empty: the message's own.
     pub coordinator_model: String,
+    /// The coordinator's effort; empty: the message's own.
+    pub coordinator_effort: String,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
-        Self { default_mode: SessionMode::PerApp, fresh_after_tokens: 150_000, coordinator_model: String::new() }
+        Self { default_mode: SessionMode::PerApp, fresh_after_tokens: 150_000, coordinator_model: String::new(), coordinator_effort: String::new() }
     }
 }
 
@@ -373,6 +417,18 @@ codex = 2
 # Gemini (Antigravity CLI) agents
 gemini = 1
 
+# Model and effort each agent uses when a task does not choose: empty is the CLI's own default.
+# `craftcrew agents models` lists what each CLI offers.
+[agents.claude]
+model = ""
+effort = ""
+[agents.codex]
+model = ""
+effort = ""
+[agents.gemini]
+model = ""
+effort = ""
+
 # Per-app settings: [apps.vectorcraft], [apps.photocraft], [apps.lightcraft],
 # [apps.designcraft], [apps.effectcraft], [apps.filmcraft], [apps.figcraft],
 # [apps.soundcraft]. Everything is optional, for example:
@@ -440,6 +496,8 @@ fresh_after_tokens = 150000
 # also writes the answer; it reads no app and works with few tokens, so a cheaper model will do,
 # e.g. "claude-haiku-5-5". Empty: the message's own model.
 coordinator_model = ""
+# The coordinator's effort, e.g. "low". Empty: the message's own effort.
+coordinator_effort = ""
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -535,6 +593,12 @@ const KEYS: &[(&str, Kind)] = &[
     ("concurrency.claude", COUNT),
     ("concurrency.codex", COUNT),
     ("concurrency.gemini", COUNT),
+    ("agents.claude.model", Kind::Text),
+    ("agents.claude.effort", Kind::Text),
+    ("agents.codex.model", Kind::Text),
+    ("agents.codex.effort", Kind::Text),
+    ("agents.gemini.model", Kind::Text),
+    ("agents.gemini.effort", Kind::Text),
     ("apps.*.path", Kind::Text),
     ("apps.*.control_port", PORT),
     ("apps.*.token_file", Kind::Text),
@@ -559,6 +623,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),
+    ("sessions.coordinator_effort", Kind::Text),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),
@@ -1155,6 +1220,28 @@ mod tests {
         assert_eq!(load_config(&paths).unwrap(), Config::default());
         set(&paths, "max_turns", "9").unwrap();
         assert!(file(&paths).contains("future_setting = 1"));
+    }
+
+    #[test]
+    fn each_agent_has_its_model_and_effort() {
+        let (_tmp, paths) = temp();
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.agents, Agents::default());
+        assert_eq!((config.agents.of(AgentKind::Codex).model(), config.agents.of(AgentKind::Codex).effort()), (None, None));
+        let text = file(&paths);
+        assert!(text.contains("# `craftcrew agents models` lists what each CLI offers.\n[agents.claude]\nmodel = \"\"\neffort = \"\"\n"), "{text}");
+        assert!(text.contains("[agents.gemini]\nmodel = \"\"\neffort = \"\"\n"), "{text}");
+        set(&paths, "agents.codex.effort", "high").unwrap();
+        set(&paths, "agents.claude.model", "opus").unwrap();
+        set(&paths, "sessions.coordinator_effort", "low").unwrap();
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.agents.of(AgentKind::Codex).effort().as_deref(), Some("high"));
+        assert_eq!(config.agents.of(AgentKind::Claude).model().as_deref(), Some("opus"));
+        assert_eq!(config.sessions.coordinator_effort, "low");
+        assert_eq!(get(&paths, "agents.codex.effort").unwrap().as_deref(), Some("high"));
+        // An effort no CLI knows still reads: it is refused when a task is sent.
+        set(&paths, "agents.gemini.effort", "enormous").unwrap();
+        assert_eq!(load_config(&paths).unwrap().agents.gemini.effort, "enormous");
     }
 
     #[test]

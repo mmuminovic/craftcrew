@@ -199,3 +199,90 @@ fn headless_tasks_get_copies_of_the_material() {
     }
     assert!(material.join("brief.txt").is_file(), "the original stays");
 }
+
+/// The arguments of each agent run the fake agents logged, by agent, newest last.
+fn runs_of(s: &Sandbox, agent: &str) -> Vec<Vec<String>> {
+    s.agent_calls()
+        .iter()
+        .filter(|c| c["agent"] == agent)
+        .map(|c| c["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect::<Vec<_>>())
+        .filter(|args| args.iter().any(|a| a == "-p" || a == "exec"))
+        .collect()
+}
+
+fn value_after(args: &[String], flag: &str) -> Vec<String> {
+    args.windows(2).filter(|w| w[0] == flag).map(|w| w[1].clone()).collect()
+}
+
+#[test]
+fn both_agents_each_get_their_own_model_and_effort() {
+    let (s, _c, logo) = setup(true);
+    let input = logo.to_str().unwrap();
+    // One model for both is refused, with what to do.
+    let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--agent", "both", "--model", "opus", "--input", input]);
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("with --agent both, give each agent its own: --model claude=… --model codex=…"), "{said}");
+    let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--agent", "both", "--effort", "high", "--input", input]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--effort claude=…"), "{out:?}");
+    assert!(tasks(&s).is_empty(), "nothing queued");
+
+    // Each its own.
+    s.ok(&["agents", "models"]);
+    s.ok(&[
+        "run",
+        "Simplify the logo.",
+        "--apps",
+        "vectorcraft",
+        "--agent",
+        "both",
+        "--input",
+        input,
+        "--model",
+        "claude=opus",
+        "--model",
+        "codex=gpt-6-sol",
+        "--effort",
+        "codex=high",
+    ]);
+    let claude = runs_of(&s, "claude");
+    let codex = runs_of(&s, "codex");
+    assert_eq!((value_after(&claude[0], "--model"), value_after(&claude[0], "--effort")), (vec!["opus".to_owned()], vec![]));
+    assert_eq!(value_after(&codex[0], "-m"), ["gpt-6-sol"]);
+    assert!(value_after(&codex[0], "-c").contains(&"model_reasoning_effort=\"high\"".to_owned()), "{:?}", codex[0]);
+    let all = tasks(&s);
+    assert_eq!(
+        all.iter().map(|t| (t.model.as_deref(), t.effort.as_deref())).collect::<Vec<_>>(),
+        [(Some("opus"), None), (Some("gpt-6-sol"), Some("high"))]
+    );
+
+    // Nothing chosen: each agent its own [agents.<agent>].
+    s.ok(&["config", "set", "agents.claude.model", "sonnet"]);
+    s.ok(&["config", "set", "agents.codex.effort", "xhigh"]);
+    s.ok(&["run", "Again.", "--apps", "vectorcraft", "--agent", "both", "--input", input]);
+    let (claude, codex) = (runs_of(&s, "claude"), runs_of(&s, "codex"));
+    let (claude, codex) = (claude.last().unwrap(), codex.last().unwrap());
+    assert_eq!((value_after(claude, "--model"), value_after(claude, "--effort")), (vec!["sonnet".to_owned()], vec![]));
+    assert!(value_after(codex, "-m").is_empty() && value_after(codex, "-c").contains(&"model_reasoning_effort=\"xhigh\"".to_owned()), "{codex:?}");
+
+    // An effort the model does not take is refused before anything starts, with the ones it does.
+    let before = tasks(&s).len();
+    let out = s.craftcrew(&[
+        "run",
+        "x",
+        "--apps",
+        "vectorcraft",
+        "--agent",
+        "both",
+        "--input",
+        input,
+        "--model",
+        "codex=gpt-5.6-luna",
+        "--effort",
+        "codex=ultra",
+    ]);
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("gpt-5.6-luna does not support effort ultra; choose one of: low, medium, high, xhigh, max"), "{said}");
+    assert_eq!(tasks(&s).len(), before);
+}

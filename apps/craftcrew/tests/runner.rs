@@ -26,7 +26,7 @@ fn restart_daemon(s: &Sandbox, env: &[(&str, String)]) -> Client {
 }
 
 fn enqueue(c: &Client, spec: Value) -> Vec<TaskSummary> {
-    c.call("tasks.enqueue", &spec).unwrap()
+    c.call::<_, craftcrew_proto::ipc::Enqueued>("tasks.enqueue", &spec).unwrap().tasks
 }
 
 fn get(c: &Client, id: &str) -> TaskInfo {

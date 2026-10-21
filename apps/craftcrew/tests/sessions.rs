@@ -368,3 +368,58 @@ fn an_agent_per_app_has_its_own_conversation() {
 fn runs_of(s: &Sandbox, stdin: &str) -> Value {
     runs(s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}"))
 }
+
+#[test]
+fn a_message_keeps_the_model_and_effort_of_the_same_agent_only() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let args = ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string());
+    let c = daemon(&s, &[args]);
+    s.ok(&["agents", "models"]);
+
+    let first = send(&c, json!({"prompt": "A logo", "agent": "codex", "mode": "single", "model": "gpt-6-sol", "effort": "high"}));
+    assert!(first.warnings.is_empty(), "{:?}", first.warnings);
+    let t1 = done(&c, &first.task.id);
+    assert_eq!((t1.model.as_deref(), t1.effort.as_deref()), (Some("gpt-6-sol"), Some("high")));
+    // The next message to the same agent goes on with them.
+    let second = send(&c, json!({"id": first.session.id, "prompt": "Red", "agent": "codex"}));
+    let t2 = done(&c, &second.task.id);
+    assert_eq!((t2.model.as_deref(), t2.effort.as_deref()), (Some("gpt-6-sol"), Some("high")));
+    // Another agent takes nothing from Codex's conversation.
+    let third = send(&c, json!({"id": first.session.id, "prompt": "A PNG", "agent": "claude"}));
+    let t3 = done(&c, &third.task.id);
+    assert_eq!((t3.model.as_deref(), t3.effort.as_deref()), (None, None));
+    let so_far = runs(&s);
+    assert_eq!(after(&so_far[1]["argv"], "-m").as_deref(), Some("gpt-6-sol"));
+    let codex_c: Vec<String> = so_far[1]["argv"].as_array().unwrap().iter().filter_map(Value::as_str).map(str::to_owned).collect();
+    assert!(codex_c.contains(&"model_reasoning_effort=\"high\"".to_owned()), "{codex_c:?}");
+    assert_eq!(after(&so_far[2]["argv"], "--model"), None);
+    assert_eq!(after(&so_far[2]["argv"], "--effort"), None);
+
+    // An effort the model does not take: refused, with the ones it does.
+    let refused = c
+        .call::<_, SessionSent>(
+            "sessions.send",
+            &json!({"id": first.session.id, "prompt": "x", "agent": "codex", "model": "gpt-5.6-luna", "effort": "ultra"}),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("gpt-5.6-luna does not support effort ultra; choose one of: low, medium, high, xhigh, max"), "{refused}");
+    // A Codex model the CLI does not list: a warning; any full Claude name is fine.
+    let hidden = send(&c, json!({"id": first.session.id, "prompt": "y", "agent": "codex", "model": "gpt-reserve"}));
+    assert_eq!(hidden.warnings, ["codex does not list the model gpt-reserve (`craftcrew agents models codex`); it is sent as given"]);
+    done(&c, &hidden.task.id);
+    let full = send(&c, json!({"id": first.session.id, "prompt": "z", "agent": "claude", "model": "claude-opus-4-6-20260101", "effort": "max"}));
+    assert!(full.warnings.is_empty(), "{:?}", full.warnings);
+    let t = done(&c, &full.task.id);
+
+    // `craftcrew continue` keeps the task's model and effort, or takes others.
+    s.ok(&["continue", &t.summary.id, "Go on"]);
+    s.ok(&["continue", &t.summary.id, "Faster", "--effort", "low"]);
+    let runs = runs(&s);
+    let n = runs.len();
+    assert_eq!(
+        (after(&runs[n - 2]["argv"], "--model").as_deref(), after(&runs[n - 2]["argv"], "--effort").as_deref()),
+        (Some("claude-opus-4-6-20260101"), Some("max"))
+    );
+    assert_eq!(after(&runs[n - 1]["argv"], "--effort").as_deref(), Some("low"));
+}

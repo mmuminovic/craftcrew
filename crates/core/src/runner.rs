@@ -9,10 +9,14 @@
 //!   shared): a task whose app is busy waits.
 //! - An agent that hit its usage limit starts nothing until the limit resets; its `Limited` tasks
 //!   then go on by themselves, the other agent's tasks meanwhile run as usual.
+//! - A task keeps the model and effort it was given (one value, or one per agent for "Both"); when
+//!   it starts, [`agent_choice`] fills in `[agents.<agent>]` for what it did not choose, so a
+//!   change of the config holds for tasks already queued.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use craftcrew_proto::ipc::AgentValue;
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TaskKind, TaskState};
 use rusqlite::Connection;
 
@@ -41,7 +45,11 @@ pub struct TaskSpec {
     /// Chosen for this run (`--permissions`, …); `None`: each app's default, then the global one.
     pub permission: Option<PermissionMode>,
     pub max_turns: Option<u32>,
-    pub model: Option<String>,
+    /// The model chosen for this run: one, or one per agent (`--model claude=opus`); `None`:
+    /// `[agents.<agent>] model`, then the CLI's own.
+    pub model: Option<AgentValue>,
+    /// The effort chosen, as `model`.
+    pub effort: Option<AgentValue>,
     pub batch_id: Option<String>,
     pub parent: Option<String>,
     /// The mode of the recipe step it runs for (after an explicit choice, before the apps'
@@ -73,6 +81,9 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
     // Tasks started together share a batch.
     let batch_id = spec.batch_id.clone().or_else(|| (groups.len() > 1).then(|| format!("b{:x}", now_ms())));
     let agents = if spec.both { vec![AgentKind::Claude, AgentKind::Codex] } else { vec![spec.agent] };
+    for (what, value) in [("model", &spec.model), ("effort", &spec.effort)] {
+        check_choice(what, value.as_ref(), &agents, spec.both)?;
+    }
     // Two agents for one prompt share a batch too.
     let batch_id = batch_id.or_else(|| (agents.len() > 1).then(|| format!("b{:x}", now_ms())));
     let mut tasks = Vec::new();
@@ -91,7 +102,9 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
             parent_task_id: spec.parent.clone(),
         };
         let task = insert_task(conn, &new).map_err(|e| e.to_string())?;
-        set_task_options(conn, &task.id, spec.model.as_deref(), spec.max_turns).map_err(|e: DbError| e.to_string())?;
+        let model = spec.model.as_ref().and_then(|m| m.for_agent(agent));
+        let effort = spec.effort.as_ref().and_then(|e| e.for_agent(agent));
+        set_task_options(conn, &task.id, model, effort, spec.max_turns).map_err(|e: DbError| e.to_string())?;
         if spec.headless || spec.both {
             crate::repo::set_task_headless(conn, &task.id, true).map_err(|e: DbError| e.to_string())?;
         }
@@ -101,6 +114,35 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
         tasks.push(crate::repo::get_task(conn, &task.id).map_err(|e| e.to_string())?.unwrap_or(task));
     }
     Ok(tasks)
+}
+
+/// `--model` / `--effort` (`what`) for a run of `agents`: with "Both" each agent its own
+/// (`claude=…`), never one for both; otherwise one, or `<agent>=…` for that very agent.
+fn check_choice(what: &str, value: Option<&AgentValue>, agents: &[AgentKind], both: bool) -> Result<(), String> {
+    match value {
+        None => Ok(()),
+        Some(AgentValue::One(v)) if both && !v.trim().is_empty() => Err(format!(
+            "with --agent both, give each agent its own: --{what} claude=… --{what} codex=… (e.g. --model claude=opus --model codex=gpt-6-sol), \
+             or set [agents.<agent>] {what}"
+        )),
+        Some(AgentValue::One(_)) => Ok(()),
+        Some(AgentValue::PerAgent(map)) => match map.keys().find(|a| !agents.contains(a)) {
+            Some(other) => {
+                let names: Vec<&str> = agents.iter().map(|a| a.as_str()).collect();
+                Err(format!("--{what} {other}=… names {other}, but the task's agent is {}", names.join(" and ")))
+            }
+            None => Ok(()),
+        },
+    }
+}
+
+/// The model and effort `task`'s agent is started with: the task's own choice, then
+/// `[agents.<agent>]`; `None`: no flag, the CLI's own default.
+pub fn agent_choice(task: &Task, config: &Config) -> (Option<String>, Option<String>) {
+    let defaults = task.agent.map(|a| config.agents.of(a));
+    let model = task.model.clone().filter(|m| !m.trim().is_empty()).or_else(|| defaults.and_then(|d| d.model()));
+    let effort = task.effort.clone().filter(|e| !e.trim().is_empty()).or_else(|| defaults.and_then(|d| d.effort()));
+    (model, effort)
 }
 
 /// The concurrency limits.
@@ -429,7 +471,8 @@ mod tests {
             prompt: "Draw a logo".into(),
             permission: None,
             max_turns: Some(12),
-            model: Some("sonnet".into()),
+            model: Some(AgentValue::One("sonnet".into())),
+            effort: None,
             batch_id: None,
             parent: None,
             step_permission: None,
@@ -489,6 +532,57 @@ mod tests {
         .unwrap();
     }
 
+    fn per_agent(pairs: &[(AgentKind, &str)]) -> Option<AgentValue> {
+        Some(AgentValue::PerAgent(pairs.iter().map(|(a, v)| (*a, (*v).to_owned())).collect()))
+    }
+
+    #[test]
+    fn both_agents_each_get_their_own_model_and_effort() {
+        let (_tmp, db) = temp_db();
+        let config = Config::default();
+        db.with(|c| {
+            let both = TaskSpec {
+                both: true,
+                model: per_agent(&[(AgentKind::Claude, "opus"), (AgentKind::Codex, "gpt-6-sol")]),
+                effort: per_agent(&[(AgentKind::Codex, "high")]),
+                ..spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Claude)
+            };
+            let tasks = enqueue(c, &both, &config).unwrap();
+            let got: Vec<_> = tasks.iter().map(|t| (t.agent, t.model.as_deref(), t.effort.as_deref())).collect();
+            assert_eq!(got, [(Some(AgentKind::Claude), Some("opus"), None), (Some(AgentKind::Codex), Some("gpt-6-sol"), Some("high"))]);
+            // One model for both is refused, with what to do.
+            let bare = TaskSpec { model: Some(AgentValue::One("opus".into())), ..both.clone() };
+            let e = enqueue(c, &bare, &config).unwrap_err();
+            assert!(e.starts_with("with --agent both, give each agent its own: --model claude=… --model codex=…"), "{e}");
+            let bare = TaskSpec { model: None, effort: Some(AgentValue::One("high".into())), ..both.clone() };
+            assert!(enqueue(c, &bare, &config).unwrap_err().contains("--effort claude=…"));
+            // `<agent>=…` must name the task's agent.
+            let wrong = TaskSpec {
+                model: per_agent(&[(AgentKind::Codex, "gpt-6-sol")]),
+                ..spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Claude)
+            };
+            assert_eq!(enqueue(c, &wrong, &config).unwrap_err(), "--model codex=… names codex, but the task's agent is claude");
+            let right = TaskSpec { model: per_agent(&[(AgentKind::Claude, "opus")]), ..wrong };
+            assert_eq!(enqueue(c, &right, &config).unwrap()[0].model.as_deref(), Some("opus"));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn the_task_s_choice_then_the_agent_s_defaults_then_nothing() {
+        let mut config = Config::default();
+        let mut t = task("a", AgentKind::Codex, &[CraftApp::VectorCraft], 0);
+        assert_eq!(agent_choice(&t, &config), (None, None), "no flag: the CLI's own");
+        config.agents.codex = crate::config::AgentDefaults { model: "gpt-6-sol".into(), effort: " high ".into() };
+        config.agents.claude.effort = "max".into();
+        assert_eq!(agent_choice(&t, &config), (Some("gpt-6-sol".into()), Some("high".into())));
+        t.effort = Some("low".into());
+        assert_eq!(agent_choice(&t, &config), (Some("gpt-6-sol".into()), Some("low".into())), "the task's own first");
+        t.model = Some("gpt-5.6-luna".into());
+        assert_eq!(agent_choice(&t, &config).0.as_deref(), Some("gpt-5.6-luna"));
+    }
+
     fn task(id: &str, agent: AgentKind, apps: &[CraftApp], created_at: i64) -> Task {
         Task {
             id: id.into(),
@@ -511,6 +605,7 @@ mod tests {
             error: None,
             usage: None,
             model: None,
+            effort: None,
             max_turns: None,
             headless: false,
             folders: Vec::new(),
@@ -558,7 +653,7 @@ mod tests {
     fn both_agents_headless() {
         let (_tmp, db) = temp_db();
         db.with(|c| {
-            let two = TaskSpec { both: true, ..spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Codex) };
+            let two = TaskSpec { both: true, model: None, ..spec(RunMode::Single, &[CraftApp::VectorCraft], AgentKind::Codex) };
             let tasks = enqueue(c, &two, &Config::default()).unwrap();
             assert_eq!(tasks.iter().map(|t| t.agent).collect::<Vec<_>>(), [Some(AgentKind::Claude), Some(AgentKind::Codex)]);
             assert!(tasks.iter().all(|t| t.headless && t.apps == [CraftApp::VectorCraft]));

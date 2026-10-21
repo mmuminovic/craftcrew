@@ -40,6 +40,47 @@ pub const GEMINI_EFFORTS: &[&str] = &["low", "medium", "high"];
 /// A slug ending in one of these has its effort in its name (`gemini-3.8-flash-high`).
 const EFFORT_SUFFIXES: &[&str] = &["-low", "-medium", "-high"];
 
+/// Whether `agy`'s model `slug` names its effort (`gemini-3.8-flash-high`): it takes no `--effort`.
+pub fn effort_in_name(slug: &str) -> bool {
+    EFFORT_SUFFIXES.iter().any(|s| slug.ends_with(s))
+}
+
+/// Whether `model` and `effort` (as a task will start with them) are something `catalog`'s CLI
+/// offers. `Err`: an effort the model does not take, with the ones it does. `Ok`: what may still
+/// not be what was meant — a Codex or Gemini model the list does not name (the CLI knows hidden
+/// ones too), an effort a model with its effort in its name will not get. Any full Claude model
+/// name is fine.
+pub fn check(catalog: &AgentModels, model: Option<&str>, effort: Option<&str>) -> Result<Vec<String>, String> {
+    let mut warnings = Vec::new();
+    let known = model.and_then(|m| catalog.models.iter().find(|x| x.id == m));
+    if let (Some(m), None) = (model, known)
+        && catalog.agent != AgentKind::Claude
+        && !catalog.models.is_empty()
+    {
+        warnings.push(format!(
+            "{} does not list the model {m} (`craftcrew agents models {}`); it is sent as given",
+            bin_name(catalog.agent),
+            catalog.agent
+        ));
+    }
+    let Some(effort) = effort else { return Ok(warnings) };
+    match known {
+        Some(m) if m.efforts.is_empty() => {
+            warnings.push(format!("{} has its effort in its name, so effort {effort} is not sent", m.id));
+            Ok(warnings)
+        }
+        Some(m) if !m.efforts.iter().any(|e| e == effort) => {
+            Err(format!("{} does not support effort {effort}; choose one of: {}", m.id, m.efforts.join(", ")))
+        }
+        Some(_) => Ok(warnings),
+        None if !catalog.efforts.is_empty() && !catalog.efforts.iter().any(|e| e == effort) => {
+            let who = model.map_or_else(|| bin_name(catalog.agent).to_owned(), str::to_owned);
+            Err(format!("{who} does not support effort {effort}; choose one of: {}", catalog.efforts.join(", ")))
+        }
+        None => Ok(warnings),
+    }
+}
+
 fn strings(s: &[&str]) -> Vec<String> {
     s.iter().map(|x| (*x).to_owned()).collect()
 }
@@ -227,7 +268,7 @@ pub fn gemini_catalog(models: &str, help: Option<&str>) -> AgentModels {
     let models: Vec<AgentModel> = agy_model_list(models)
         .into_iter()
         .map(|(id, name)| {
-            let efforts = if EFFORT_SUFFIXES.iter().any(|s| id.ends_with(s)) { Vec::new() } else { efforts.clone() };
+            let efforts = if effort_in_name(&id) { Vec::new() } else { efforts.clone() };
             AgentModel { id, name, efforts, default_effort: None }
         })
         .collect();
@@ -373,6 +414,34 @@ mod tests {
         );
         assert_eq!(agy_model_list(r#"[{"id": "gemini-a", "display_name": "A"}, "gemini-b"]"#).len(), 2);
         assert_eq!(gemini_catalog("", None).source, CatalogSource::Builtin);
+    }
+
+    #[test]
+    fn choices_are_checked_against_the_catalog() {
+        let codex = codex_catalog(&fixture("codex-debug-models.json")).unwrap();
+        assert_eq!(check(&codex, Some("gpt-6.1-sol"), Some("ultra")), Ok(vec![]));
+        assert_eq!(
+            check(&codex, Some("gpt-5.6-luna"), Some("ultra")),
+            Err("gpt-5.6-luna does not support effort ultra; choose one of: low, medium, high, xhigh, max".into())
+        );
+        // No model: the efforts of any model.
+        assert_eq!(check(&codex, None, Some("max")), Ok(vec![]));
+        assert!(check(&codex, None, Some("enormous")).unwrap_err().starts_with("codex does not support effort enormous; choose one of: low"));
+        // A model the list does not name: a warning, not an error (hidden ones work too).
+        let w = check(&codex, Some("gpt-reserve"), Some("high")).unwrap();
+        assert_eq!(w, ["codex does not list the model gpt-reserve (`craftcrew agents models codex`); it is sent as given"]);
+        // Claude: any full name is fine, its effort checked against Claude's efforts.
+        let claude = claude_catalog(&fixture("claude-help.txt"));
+        assert_eq!(check(&claude, Some("claude-opus-4-6-20260101"), Some("xhigh")), Ok(vec![]));
+        assert!(check(&claude, Some("opus"), Some("ultra")).unwrap_err().contains("choose one of: low, medium, high, xhigh, max"));
+        // Gemini: the effort in the slug.
+        let gemini = gemini_catalog(&fixture("agy-models.txt"), Some(&fixture("agy-help.txt")));
+        assert_eq!(
+            check(&gemini, Some("gemini-3.8-flash-high"), Some("low")).unwrap(),
+            ["gemini-3.8-flash-high has its effort in its name, so effort low is not sent"]
+        );
+        assert_eq!(check(&gemini, Some("claude-sonnet-4-6"), Some("max")), Ok(vec![]));
+        assert!(effort_in_name("gpt-oss-120b-medium") && !effort_in_name("claude-sonnet-4-6"));
     }
 
     #[test]

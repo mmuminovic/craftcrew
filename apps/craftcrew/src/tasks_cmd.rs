@@ -62,7 +62,8 @@ pub fn show(client: &Client, id: &str, json: bool) -> Result<(), String> {
         println!("  {:<14}{more}", "");
     }
     line("apps", &t.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", "));
-    let model = info.model.as_deref().map(|m| format!(", model {m}")).unwrap_or_default();
+    let model = info.model.as_deref().map(|m| format!(", model {m}")).unwrap_or_default()
+        + &info.effort.as_deref().map(|e| format!(", effort {e}")).unwrap_or_default();
     line("agent", &format!("{}{model}", t.agent.map_or("—", |a| a.as_str())));
     let source =
         info.permission_source.as_deref().and_then(|s| s.parse::<craftcrew_proto::PermissionSource>().ok()).map(|s| format!(" — {}", s.label()));
@@ -136,9 +137,10 @@ pub fn attach(client: &Client, what: &str) -> Result<(), String> {
 
 /// `craftcrew continue <id> "<prompt>"`: the same agent session goes on (Claude `--resume`, Codex
 /// `exec resume`) in the same task folder; shown live unless `detach`.
-pub fn continue_task(client: &Client, id: &str, prompt: &str, detach: bool) -> Result<(), String> {
+pub fn continue_task(client: &Client, id: &str, prompt: &str, model: Option<String>, effort: Option<String>, detach: bool) -> Result<(), String> {
     let pushes = if detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
-    let child: TaskSummary = client.call("tasks.continue", &json!({"id": id, "prompt": prompt})).map_err(|e| e.to_string())?;
+    let child: TaskSummary =
+        client.call("tasks.continue", &json!({"id": id, "prompt": prompt, "model": model, "effort": effort})).map_err(|e| e.to_string())?;
     match pushes {
         None => {
             println!("{} continued: task {}", prefix(&child), child.id);

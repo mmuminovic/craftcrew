@@ -17,6 +17,24 @@ use serde_json::{Value, json};
 
 use crate::{Daemon, Registry, VERSION};
 
+/// Each agent's model and effort of `spec` against its CLI's catalog (`agents.models`). One value
+/// for "Both" is left to `enqueue`, which refuses it with what to do.
+fn check_choices(d: &Daemon, config: &Config, spec: &craftcrew_core::runner::TaskSpec) -> Result<Vec<String>, String> {
+    use craftcrew_proto::ipc::AgentValue;
+    let one_for_both = |v: &Option<AgentValue>| spec.both && matches!(v, Some(AgentValue::One(_)));
+    if one_for_both(&spec.model) || one_for_both(&spec.effort) {
+        return Ok(Vec::new());
+    }
+    let agents = if spec.both { vec![craftcrew_proto::AgentKind::Claude, craftcrew_proto::AgentKind::Codex] } else { vec![spec.agent] };
+    let mut warnings = Vec::new();
+    for agent in agents {
+        let model = spec.model.as_ref().and_then(|m| m.for_agent(agent));
+        let effort = spec.effort.as_ref().and_then(|e| e.for_agent(agent));
+        warnings.extend(crate::agent_models::check_choice(d, config, agent, model, effort)?);
+    }
+    Ok(warnings)
+}
+
 /// Typed params; `null` counts as `{}`.
 fn params<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, String> {
     let params = if params.is_null() { json!({}) } else { params };
@@ -112,7 +130,10 @@ struct EnqueueParams {
     prompt: String,
     permission: Option<PermissionMode>,
     max_turns: Option<u32>,
-    model: Option<String>,
+    /// One model, or one per agent (`{"claude": "opus", "codex": "gpt-6-sol"}`).
+    model: Option<craftcrew_proto::ipc::AgentValue>,
+    /// As `model`.
+    effort: Option<craftcrew_proto::ipc::AgentValue>,
     batch_id: Option<String>,
     parent: Option<String>,
     /// "Both": Claude and Codex, each in headless sessions.
@@ -264,6 +285,9 @@ struct EventsParams {
 struct ContinueParams {
     id: String,
     prompt: String,
+    /// Another model / effort from here on; `None`: the parent's.
+    model: Option<String>,
+    effort: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -508,7 +532,7 @@ pub fn builtin() -> Registry {
         to_value(restart(d, app, confirmed, force)?)
     });
     r.add("tasks.enqueue", |d, _, p| {
-        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, batch_id, parent, both, headless, input, folders } =
+        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, effort, batch_id, parent, both, headless, input, folders } =
             params("tasks.enqueue", p)?;
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let spec = craftcrew_core::runner::TaskSpec {
@@ -519,6 +543,7 @@ pub fn builtin() -> Registry {
             permission,
             max_turns,
             model,
+            effort,
             batch_id,
             parent,
             step_permission: None,
@@ -527,7 +552,8 @@ pub fn builtin() -> Registry {
             input,
             folders,
         };
-        to_value(crate::runner::submit(d, &spec)?)
+        let warnings = check_choices(d, &config, &spec)?;
+        to_value(craftcrew_proto::ipc::Enqueued { tasks: crate::runner::submit(d, &spec)?, warnings })
     });
     r.add("transfer", |d, _, p| to_value(crate::transfer::start(d, params("transfer", p)?)?));
     r.add("recipes.run", |d, _, p| to_value(crate::recipes::start(d, params("recipes.run", p)?)?));
@@ -685,8 +711,8 @@ pub fn builtin() -> Registry {
         to_value(crate::runner::resume(d, &crate::runner::resolve(d, &id)?)?)
     });
     r.add("tasks.continue", |d, _, p| {
-        let ContinueParams { id, prompt } = params("tasks.continue", p)?;
-        to_value(crate::runner::continue_task(d, &crate::runner::resolve(d, &id)?, &prompt)?)
+        let ContinueParams { id, prompt, model, effort } = params("tasks.continue", p)?;
+        to_value(crate::runner::continue_task(d, &crate::runner::resolve(d, &id)?, &prompt, model.as_deref(), effort.as_deref())?)
     });
     r.add("approvals.list", |d, _, p| {
         let ApprovalsParams { all, task_id, .. } = if p.is_null() { ApprovalsParams::default() } else { params("approvals.list", p)? };
