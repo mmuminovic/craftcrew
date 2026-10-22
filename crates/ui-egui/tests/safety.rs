@@ -123,7 +123,7 @@ fn dangerous_runs_are_in_sight_and_stop_all_asks_first() {
     h.get_by_label("Skip permissions");
 
     // "Stop all": the question first, then `tasks.cancel_all`.
-    h.get_by_label("Stop all · 2").click();
+    h.get_by_role_and_label(Role::Button, "Stop all").click();
     h.run_steps(2);
     assert_eq!(h.state().state.dialog, Some(Dialog::StopAll));
     h.get_by_label("Stop all tasks (2)?");

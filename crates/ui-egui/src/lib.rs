@@ -290,10 +290,6 @@ impl CraftCrewApp {
         if !self.themed {
             theme::apply(&ctx);
             self.themed = true;
-            // The fonts (Inter's weights) are there from the next frame on: drawing with them now
-            // would find their families unbound.
-            ctx.request_repaint();
-            return;
         }
         // Inter's weights are font families of their own: until the fonts set above are in use
         // (from the next pass on), nothing is drawn.
