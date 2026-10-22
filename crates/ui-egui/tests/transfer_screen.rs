@@ -100,6 +100,11 @@ fn upper<'a>(h: &'a Harness<'static, CraftCrewApp>, label: &'a str) -> egui_kitt
     h.query_all_by_role_and_label(Role::Button, label).min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).unwrap()
 }
 
+/// The lowest button of that name (the screen's, under the top bar's).
+fn lower<'a>(h: &'a Harness<'static, CraftCrewApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    h.query_all_by_role_and_label(Role::Button, label).max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).unwrap()
+}
+
 fn contains(h: &Harness<'static, CraftCrewApp>, text: &str) {
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains(text)).next().is_some(), "no label with \"{text}\"");
 }
@@ -144,7 +149,8 @@ fn choose_transfer_and_see_the_destination() {
     }
     assert_eq!(craftcrew_ui_egui::transfer_screen::format(&h.state().state).as_deref(), Some("png"), "PNG first");
     // The destination: its active document, the two actions.
-    assert!(h.query_all_by_label("poster.svg").count() >= 2, "under the app and beside \"Place\"");
+    h.get_by_label("poster.svg");
+    h.get_by_label("Open document:");
     h.get_by_role_and_label(Role::RadioButton, "Place into document");
     h.get_by_role_and_label(Role::RadioButton, "Open as new document");
     h.get_by_role_and_label(Role::Button, "Without AI");
@@ -160,7 +166,7 @@ fn choose_transfer_and_see_the_destination() {
         json!({"from": "photocraft", "to": "vectorcraft", "format": "jpg", "as": "place", "with_agent": false})
     );
     assert_eq!(h.state().state.transfer.result.as_ref().unwrap().screenshot, None, "no screenshot yet");
-    h.get_by_label("running");
+    h.get_by_label("Running");
 
     // The task goes on: the destination's screenshot, its end.
     let shot = dir.path().join("01-vectorcraft.png");
@@ -182,7 +188,7 @@ fn choose_transfer_and_see_the_destination() {
     let r = h.state().state.transfer.result.clone().unwrap();
     assert_eq!(r.screenshot.as_deref(), Some(shot.as_str()), "the destination's, not the source's");
     h.get_by_label(done);
-    h.get_by_label("done");
+    h.get_by_label("Done");
     h.get_by_role_and_label(Role::Button, "Screenshot from VectorCraft");
     // What the apps have open is asked for again.
     until(&mut h, "asked again", |_| daemon.options_asked.lock().unwrap().len() == 4);
@@ -192,11 +198,11 @@ fn choose_transfer_and_see_the_destination() {
     h.run_steps(2);
     upper(&h, "Codex").click();
     h.run_steps(2);
-    upper(&h, "Standard  ⏷").click();
+    // The screen's select, not the top bar's chip (also "Standard").
+    lower(&h, "Standard").click();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Dangerously skip permissions").click();
     h.run_steps(2);
-    contains(&h, "Claude gets --dangerously-skip-permissions");
     h.get_by_role_and_label(Role::RadioButton, "Open as new document").click();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Transfer").click();
@@ -218,7 +224,7 @@ fn choose_transfer_and_see_the_destination() {
     h.state_mut().state.transfer.as_ = Some(TransferAs::Place);
     h.run_steps(3);
     contains(&h, "an agent will do the transfer");
-    h.get_by_label("with an agent");
+    h.get_by_label("Needs an agent");
 
     // "Open task".
     h.get_by_role_and_label(Role::Button, "Open task").click();

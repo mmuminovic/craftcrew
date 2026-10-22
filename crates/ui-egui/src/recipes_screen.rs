@@ -1,7 +1,9 @@
-//! The Recipes screen (the sketch's "Recipes"): the built-in recipes and the user's, each with
-//! what it needs; for the chosen one its variables, a mode for the whole recipe and one per step
-//! ("Dangerously skip permissions" included), "Dry run" and
-//! "Run"; and an editor for the user's recipes (`~/.craftcrew/recipes/`) that shows the
+//! The Recipes screen (the redesign's `05-recipes`): the built-in recipes and the user's as cards
+//! with an icon, each with what it needs; for the chosen one a header card (Built-in, the
+//! description, the apps, "Make your own copy") and three numbered sections: **Variables**,
+//! **Steps and permissions** (the steps as a flow, those that run together side by side, each with
+//! its mode, and one for the whole recipe; "Dangerously skip permissions" included) and **Run**
+//! ("Dry run", "Run"); and an editor for the user's recipes (`~/.craftcrew/recipes/`) that shows the
 //! daemon's errors with line and column. Everything goes through the daemon: `recipes.list`,
 //! `recipes.preview`, `recipes.run`, `recipes.validate`, `recipes.save`.
 
@@ -9,17 +11,19 @@ use std::collections::BTreeMap;
 
 use craftcrew_proto::PermissionMode;
 use craftcrew_proto::ipc::{RecipeCheck, RecipeEntry, RecipePreview, RecipeRunSummary};
-use egui::{Align, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use egui::{Align, Color32, CornerRadius, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{Value, json};
 
-use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, Chip, Mark, Tone};
+use crate::permission_select::{permission_select, permission_select_sized};
 use crate::prompt_bar::DANGER_NOTE;
 use crate::recipe_run::RunView;
 use crate::shell::Action;
 use crate::state::UiState;
-use crate::theme::{RADIUS, TOKENS};
+use crate::theme::{TOKENS, font, mix};
 
-const LIST_WIDTH: f32 = 250.0;
+const LIST_WIDTH: f32 = 300.0;
 
 /// A request of this screen to the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,21 +206,17 @@ fn run(state: &mut UiState, actions: &mut Vec<Action>) {
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Recipes").heading().strong());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("New recipe").on_hover_text("Your recipe in ~/.craftcrew/recipes/").clicked() {
-                state.recipes.editor = Some(Editor { key: "my-recipe".into(), source: NEW_RECIPE.into(), ..Editor::default() });
-            }
-            if ui.small_button("Refresh").clicked() {
-                state.recipes.dirty = true;
-            }
-            ui.label(RichText::new("Combinations across several apps, step by step").size(12.0).color(t.muted));
-        });
+    kit::page_header(ui, "Recipes", Some("Combinations across several apps, step by step."), |ui| {
+        if ui.add(Button::primary("New recipe").icon(Icon::Plus)).on_hover_text("Your recipe in ~/.craftcrew/recipes/").clicked() {
+            state.recipes.editor = Some(Editor { key: "my-recipe".into(), source: NEW_RECIPE.into(), ..Editor::default() });
+            state.recipes.run = None;
+        }
+        if ui.add(Button::ghost("Refresh").icon(Icon::Refresh)).on_hover_text("Reads the recipes again.").clicked() {
+            state.recipes.dirty = true;
+        }
     });
-    ui.add_space(10.0);
     let Some(list) = state.recipes.list.clone() else {
-        ui.label(RichText::new("Loading recipes…").color(t.muted));
+        ui.label(kit::text("Loading recipes…", font::body(), t.muted));
         return;
     };
     if state.recipes.run.is_some() {
@@ -224,8 +224,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         egui::ScrollArea::vertical().id_salt("recipe-run").auto_shrink([false, false]).show(ui, |ui| crate::recipe_run::show(ui, state, actions));
     } else {
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.allocate_ui_with_layout(Vec2::new(LIST_WIDTH, 0.0), Layout::top_down(Align::Min), |ui| recipe_list(ui, state, &list, actions));
+            ui.spacing_mut().item_spacing.x = 24.0;
+            ui.allocate_ui_with_layout(Vec2::new(LIST_WIDTH, ui.available_height()), Layout::top_down(Align::Min), |ui| {
+                egui::ScrollArea::vertical().id_salt("recipe-list").auto_shrink([false, false]).show(ui, |ui| recipe_list(ui, state, &list, actions));
+            });
             let size = Vec2::new(ui.available_width(), ui.available_height());
             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                 egui::ScrollArea::vertical().id_salt("recipe-detail").auto_shrink([false, false]).show(ui, |ui| {
@@ -257,36 +259,64 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     }
 }
 
-/// A row: chosen ones framed in the accent.
-fn row(ui: &mut egui::Ui, on: bool, id: &str, label: &str, add: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+/// Each built-in recipe's icon (the redesign's list); a user's recipe is a book.
+fn recipe_icon(key: &str) -> Icon {
+    match key {
+        k if k.contains("better") || k.contains("judge") => Icon::Scale,
+        k if k.contains("audit") => Icon::Eye,
+        k if k.contains("logo") || k.contains("format") => Icon::Layers,
+        k if k.contains("pdf") || k.contains("raw") => Icon::File,
+        k if k.contains("resize") || k.contains("platform") => Icon::Resize,
+        k if k.contains("same") || k.contains("everywhere") => Icon::Repeat,
+        _ => Icon::Book,
+    }
+}
+
+/// A card of the list: an icon tile, the name, a line under it; framed in violet when chosen.
+fn row(ui: &mut egui::Ui, on: bool, id: &str, label: &str, icon: Option<Icon>, add: impl FnOnce(&mut egui::Ui)) -> egui::Response {
     let t = TOKENS;
-    let inner = Frame::NONE
-        .fill(if on { t.accent.gamma_multiply(0.10) } else { Color32::TRANSPARENT })
-        .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
-        .corner_radius(CornerRadius::same(RADIUS))
-        .inner_margin(Margin::symmetric(8, 6))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 2.0;
-            add(ui);
+    let frame = if on { kit::card_selected() } else { kit::card() };
+    let inner = frame.corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            if let Some(icon) = icon {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                ui.painter().rect_filled(rect, CornerRadius::same(8), if on { mix(t.accent, t.panel, 0.25) } else { t.raised });
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+                    icon,
+                    if on { t.accent_hover } else { t.muted },
+                    1.6,
+                );
+                ui.add_space(4.0);
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                add(ui);
+            });
         });
+    });
     let response = ui.interact(inner.response.rect, ui.id().with(("recipe", id)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, label));
-    response
+    if response.hovered() && !on {
+        ui.painter().rect_stroke(inner.response.rect, CornerRadius::same(10), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry], actions: &mut Vec<Action>) {
     let t = TOKENS;
     ui.set_width(LIST_WIDTH);
-    ui.spacing_mut().item_spacing.y = 6.0;
+    ui.spacing_mut().item_spacing.y = 8.0;
     if list.is_empty() {
-        ui.label(RichText::new("No recipes.").color(t.muted));
+        kit::empty_state(ui, Icon::Book, "No recipes", "\"New recipe\" writes your first one.");
     }
-    let chosen = state.recipes.entry().map(|e| e.key.clone());
+    let chosen = if state.recipes.editor.is_some() || state.recipes.run.is_some() { None } else { state.recipes.entry().map(|e| e.key.clone()) };
     for e in list {
         let on = chosen.as_deref() == Some(e.key.as_str());
-        let response = row(ui, on, &e.key, &e.name, |ui| {
-            ui.label(RichText::new(&e.name).strong().color(if e.errors.is_empty() { t.text } else { t.danger }));
+        let response = row(ui, on, &e.key, &e.name, Some(recipe_icon(&e.key)), |ui| {
+            ui.label(kit::text(&e.name, font::body_strong(), if e.errors.is_empty() { t.text } else { t.danger }));
             let n = e.apps.len();
             let mut sub = match n {
                 0 => String::new(),
@@ -294,12 +324,12 @@ fn recipe_list(ui: &mut egui::Ui, state: &mut UiState, list: &[RecipeEntry], act
                 _ => format!("{n} apps · "),
             };
             sub.push_str(if e.builtin { "built-in" } else { "yours" });
-            ui.label(RichText::new(sub).size(11.5).color(t.muted));
+            ui.label(kit::text(sub, font::small(), t.muted));
             if !e.errors.is_empty() {
-                ui.label(RichText::new("not valid").size(11.5).color(t.danger));
+                ui.label(kit::text("not valid", font::small(), t.danger));
             } else if !e.missing.is_empty() {
                 let names: Vec<&str> = e.missing.iter().map(|a| a.display_name()).collect();
-                ui.label(RichText::new(format!("not installed: {}", names.join(", "))).size(11.5).color(t.warn));
+                ui.label(kit::text(format!("not installed: {}", names.join(", ")), font::small(), t.warn));
             }
         });
         if response.clicked() {
@@ -316,18 +346,18 @@ fn run_list(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let Some(runs) = state.recipes.runs.clone().filter(|r| !r.is_empty()) else { return };
     ui.add_space(8.0);
-    caption(ui, "Runs");
+    kit::caption(ui, "Runs");
     let watched = state.recipes.run.as_ref().map(|v| v.id().to_owned());
     for r in runs.iter().take(8) {
         let on = watched.as_deref() == Some(r.id.as_str());
-        let response = row(ui, on, &format!("run-{}", r.id), &format!("Run {}", r.id), |ui| {
+        let response = row(ui, on, &format!("run-{}", r.id), &format!("Run {}", r.id), None, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&r.name).size(12.5));
+                ui.label(kit::text(&r.name, font::body_strong(), t.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(r.state.label()).size(11.5).color(crate::recipe_run::run_color(r.state)));
+                    run_badge(ui, r.state);
                 });
             });
-            ui.label(RichText::new(&r.id).font(FontId::monospace(10.5)).color(t.muted));
+            ui.label(kit::text(&r.id, font::mono(), t.faint));
         });
         if response.clicked() {
             actions.push(Action::Recipes(RecipeCall::Open(r.id.clone())));
@@ -335,160 +365,311 @@ fn run_list(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     }
 }
 
-fn caption(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).size(11.0).color(TOKENS.muted));
+/// A run's state as a badge, its label as the daemon names it.
+fn run_badge(ui: &mut egui::Ui, state: craftcrew_proto::TaskState) {
+    let (tone, mark, _, _) = kit::task_state(state);
+    kit::badge(ui, tone, mark, state.label());
 }
 
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+/// A section of the chosen recipe: its number (a green check once done) and title, a quiet line,
+/// `right` at the end; the body under it, beside a line down from the number.
+fn section(ui: &mut egui::Ui, n: u8, done: bool, title: &str, sub: &str, right: impl FnOnce(&mut egui::Ui), body: impl FnOnce(&mut egui::Ui)) {
     let t = TOKENS;
-    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(12)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 8.0;
-        add(ui);
+    let top = ui.cursor().min;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+        if done {
+            ui.painter().circle_filled(rect.center(), 13.0, t.ok);
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+                Icon::Check,
+                Color32::from_rgb(0x0c, 0x0d, 0x11),
+                2.4,
+            );
+        } else {
+            ui.painter().circle_filled(rect.center(), 13.0, t.accent);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                n.to_string(),
+                egui::FontId::new(12.0, crate::theme::weight::semibold()),
+                Color32::WHITE,
+            );
+        }
+        ui.add_space(4.0);
+        ui.label(kit::text(title, font::subheading(), t.text));
+        if !sub.is_empty() {
+            ui.label(kit::text(sub, font::small(), t.muted));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
+    ui.add_space(6.0);
+    let body_top = ui.cursor().min.y;
+    ui.horizontal_top(|ui| {
+        ui.add_space(40.0);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            body(ui);
+        });
+    });
+    let bottom = ui.cursor().min.y;
+    if bottom > body_top + 8.0 {
+        ui.painter()
+            .line_segment([egui::pos2(top.x + 13.0, body_top - 2.0), egui::pos2(top.x + 13.0, bottom - 6.0)], Stroke::new(2.0, t.line_strong));
+    }
+    ui.add_space(16.0);
 }
 
 fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let Some(e) = state.recipes.entry().cloned() else { return };
-    card(ui, |ui| {
+    kit::card().inner_margin(Margin::same(20)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&e.name).size(16.0).strong());
-            ui.label(RichText::new(if e.builtin { "built-in" } else { "yours" }).size(11.5).color(t.muted)).on_hover_text(&e.origin);
+            ui.label(kit::text(&e.name, font::title(), t.text));
+            kit::badge(ui, Tone::Neutral, Mark::Dot, if e.builtin { "Built-in" } else { "Yours" }).on_hover_text(&e.origin);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (label, hint) = if e.builtin {
-                    ("Make your own copy", "A copy in ~/.craftcrew/recipes/ with the same name replaces the built-in recipe.")
+                let (label, icon, hint) = if e.builtin {
+                    ("Make your own copy", Icon::Copy, "A copy in ~/.craftcrew/recipes/ with the same name replaces the built-in recipe.")
                 } else {
-                    ("Edit", "Change this recipe.")
+                    ("Edit", Icon::Pencil, "Change this recipe.")
                 };
-                if ui.button(label).on_hover_text(hint).clicked() {
+                if ui.add(Button::secondary(label).icon(icon)).on_hover_text(hint).clicked() {
                     state.recipes.editor = Some(Editor { key: e.key.clone(), source: e.source.clone(), ..Editor::default() });
                 }
             });
         });
         if !e.description.is_empty() {
-            ui.label(&e.description);
+            ui.add(egui::Label::new(kit::text(&e.description, font::body(), t.muted)).wrap());
         }
         // The apps it needs; the ones not installed stand out.
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+            ui.label(kit::text("Apps", font::small(), t.faint));
             for app in &e.apps {
-                let missing = e.missing.contains(app);
-                let (text, color) =
-                    if missing { (format!("{} · not installed", app.display_name()), t.warn) } else { (app.display_name().to_owned(), t.text) };
-                Frame::NONE
-                    .stroke(Stroke::new(1.0, if missing { t.warn.gamma_multiply(0.6) } else { t.line }))
-                    .corner_radius(CornerRadius::same(255))
-                    .inner_margin(Margin::symmetric(9, 3))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(text).size(12.0).color(color));
-                    });
+                if e.missing.contains(app) {
+                    ui.add(Chip::new(format!("{} · not installed", app.display_name())).icon_colored(Icon::Alert, t.warn))
+                        .on_hover_text("Install it on the Apps screen.");
+                } else {
+                    ui.add(Chip::new(app.display_name()).app(*app));
+                }
             }
         });
         for p in &e.errors {
-            ui.label(RichText::new(p.to_string()).size(12.0).color(t.danger));
+            ui.label(kit::text(p.to_string(), font::small(), t.danger));
         }
     });
     if !e.errors.is_empty() {
         return;
     }
-    ui.add_space(8.0);
+    ui.add_space(20.0);
     if !e.vars.is_empty() {
-        card(ui, |ui| {
-            caption(ui, "Variables");
-            egui::Grid::new("recipe-vars").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                for v in &e.vars {
-                    let required = v.default.is_none();
-                    let label = ui.label(RichText::new(if required { format!("{} *", v.name) } else { v.name.clone() }).strong());
-                    if let Some(d) = &v.description {
-                        label.on_hover_text(d);
+        let filled = e.vars.iter().all(|v| v.default.is_some() || state.recipes.vars.get(&v.name).is_some_and(|x| !x.trim().is_empty()));
+        section(
+            ui,
+            1,
+            filled,
+            "Variables",
+            "What the recipe works on",
+            |_| {},
+            |ui| {
+                kit::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for v in &e.vars {
+                        let required = v.default.is_none();
+                        let label =
+                            ui.label(kit::text(if required { format!("{} *", v.name) } else { v.name.clone() }, font::small_strong(), t.muted));
+                        if let Some(d) = &v.description {
+                            label.on_hover_text(d);
+                        }
+                        let value = state.recipes.vars.entry(v.name.clone()).or_default();
+                        let hint = v.default.clone().or_else(|| v.description.clone()).unwrap_or_default();
+                        ui.add(
+                            egui::TextEdit::singleline(value)
+                                .hint_text(kit::text(hint, font::body(), t.faint))
+                                .desired_width(f32::INFINITY)
+                                .margin(Margin::symmetric(12, 8))
+                                .font(font::body()),
+                        );
+                        ui.add_space(4.0);
                     }
-                    let value = state.recipes.vars.entry(v.name.clone()).or_default();
-                    let hint = v.default.clone().or_else(|| v.description.clone()).unwrap_or_default();
-                    ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(420.0));
-                    ui.end_row();
+                });
+            },
+        );
+    }
+    let steps_n = if e.vars.is_empty() { 1 } else { 2 };
+    let mut whole = whole_mode(state, &e);
+    let mut whole_changed = false;
+    section(
+        ui,
+        steps_n,
+        false,
+        "Steps and permissions",
+        "",
+        |ui| {
+            whole_changed = permission_select_sized(ui, "recipe-whole", &mut whole, Some(220.0)).changed();
+            ui.label(kit::text("Whole recipe", font::small(), t.muted));
+        },
+        |ui| {
+            kit::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                steps_flow(ui, state, &e);
+                if any_dangerous(state) {
+                    ui.add_space(4.0);
+                    kit::banner(ui, Tone::Danger, Icon::Alert, DANGER_NOTE, None);
                 }
             });
-        });
-        ui.add_space(8.0);
+        },
+    );
+    if whole_changed {
+        state.recipes.whole = Some(whole);
     }
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            caption(ui, "Permissions");
-            ui.add_space(8.0);
-            ui.label("Whole recipe:");
-            let mut whole = whole_mode(state, &e);
-            if permission_select(ui, "recipe-whole", &mut whole).changed() {
-                state.recipes.whole = Some(whole);
+    let mut dry = false;
+    let mut go = false;
+    let dangerous = any_dangerous(state);
+    let busy = state.recipes.busy;
+    let online = state.connection.shows_content();
+    section(
+        ui,
+        steps_n + 1,
+        false,
+        "Run",
+        "",
+        |ui| {
+            let kind = if dangerous { kit::Kind::Danger } else { kit::Kind::Primary };
+            let start = Button::new(kind, if busy { "Sending…" } else { "Run" }).icon(Icon::Play).large();
+            go = ui.add_enabled(!busy && online, start).on_hover_text("Runs the recipe with the modes above.").clicked();
+            dry = ui
+                .add_enabled(!busy && online, Button::secondary("Dry run").icon(Icon::Eye).large())
+                .on_hover_text("Shows the steps, apps, prompts and modes; runs nothing.")
+                .clicked();
+        },
+        |ui| {
+            ui.label(kit::text("A dry run shows the plan without touching any app.", font::small(), t.muted));
+            if let Some(error) = &state.recipes.error {
+                ui.label(kit::text(error, font::small(), t.danger));
+            }
+            if let Some(run) = &state.recipes.started {
+                ui.horizontal(|ui| {
+                    ui.label(kit::text(format!("Started \"{}\" ({}):", run.name, run.id), font::small(), t.muted));
+                    run_badge(ui, run.state);
+                });
+                if let Some(err) = &run.error {
+                    ui.label(kit::text(err, font::small(), t.danger));
+                }
+            }
+        },
+    );
+    if dry {
+        match request(state) {
+            Ok(params) => {
+                state.recipes.error = None;
+                state.recipes.busy = true;
+                actions.push(Action::Recipes(RecipeCall::Preview(params)));
+            }
+            Err(e) => state.recipes.error = Some(e),
+        }
+    }
+    if go {
+        run(state, actions);
+    }
+    if let Some(preview) = state.recipes.preview.clone() {
+        kit::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            preview_view(ui, &preview);
+        });
+    }
+}
+
+/// The steps as a flow: those that can run together side by side in a row, each row after the
+/// one it waits for; each step with its own permission mode.
+fn steps_flow(ui: &mut egui::Ui, state: &mut UiState, e: &RecipeEntry) {
+    let t = TOKENS;
+    // A step's level: one more than the deepest step it needs.
+    let mut level: BTreeMap<String, usize> = BTreeMap::new();
+    for _ in 0..e.steps.len() {
+        for s in &e.steps {
+            let l = s.needs.iter().filter_map(|n| level.get(n)).map(|l| l + 1).max().unwrap_or(0);
+            level.insert(s.id.clone(), l);
+        }
+    }
+    let depth = level.values().copied().max().unwrap_or(0);
+    let letters: BTreeMap<&str, char> = e.steps.iter().enumerate().map(|(i, s)| (s.id.as_str(), char::from(b'a' + (i % 26) as u8))).collect();
+    for l in 0..=depth {
+        let row: Vec<_> = e.steps.iter().filter(|s| level.get(&s.id) == Some(&l)).collect();
+        if row.is_empty() {
+            continue;
+        }
+        if l > 0 {
+            ui.vertical_centered(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 18.0), Sense::hover());
+                ui.painter().line_segment([rect.center_top(), rect.center_bottom() - egui::vec2(0.0, 4.0)], Stroke::new(1.5, t.line_strong));
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(rect.center_bottom() - egui::vec2(0.0, 4.0), Vec2::splat(12.0)),
+                    Icon::ChevronDown,
+                    t.faint,
+                    1.8,
+                );
+            });
+        }
+        let gap = 12.0;
+        let width = ((ui.available_width() - gap * (row.len() as f32 - 1.0)) / row.len() as f32).max(200.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(gap, gap);
+            for s in row {
+                ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                    step_box(ui, state, e, s, letters.get(s.id.as_str()).copied().unwrap_or('?'));
+                });
             }
         });
-        egui::Grid::new("recipe-steps").num_columns(5).striped(true).spacing([14.0, 6.0]).show(ui, |ui| {
-            for title in ["Step", "Kind", "Apps", "After", "Mode"] {
-                ui.label(RichText::new(title).size(12.0).color(t.muted));
+    }
+}
+
+/// One step: its letter, its id and kind, its apps, what it waits for, its mode.
+fn step_box(ui: &mut egui::Ui, state: &mut UiState, e: &RecipeEntry, s: &craftcrew_proto::ipc::RecipeStepEntry, letter: char) {
+    let t = TOKENS;
+    kit::inset().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+            let judge = s.id.contains("judge");
+            let color = if judge { t.warn } else { t.accent_hover };
+            ui.painter().rect_filled(rect, CornerRadius::same(6), mix(color, t.raised, 0.22));
+            if judge {
+                icons::paint(ui.painter(), rect.shrink(5.0), Icon::Scale, color, 1.6);
+            } else {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    letter.to_string(),
+                    egui::FontId::new(12.0, crate::theme::weight::semibold()),
+                    color,
+                );
             }
-            ui.end_row();
-            for s in &e.steps {
-                ui.label(RichText::new(&s.id).font(FontId::monospace(12.5)));
-                ui.label(kind_label(&s.kind));
-                ui.label(if s.apps.is_empty() { "—".to_owned() } else { s.apps.join(", ") });
-                ui.label(if s.needs.is_empty() { "—".to_owned() } else { s.needs.join(", ") });
-                let mut mode = step_mode(state, &e, &s.id);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.horizontal(|ui| {
+                    ui.label(kit::text(&s.id, font::mono(), t.text));
+                    ui.label(kit::text(kind_label(&s.kind), font::small(), t.faint));
+                });
+                let apps = if s.apps.is_empty() { "—".to_owned() } else { s.apps.join(", ") };
+                ui.label(kit::text(apps, font::small(), t.muted));
+                if !s.needs.is_empty() {
+                    ui.label(kit::text(format!("after {}", s.needs.join(", ")), font::caption_regular(), t.faint));
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let mut mode = step_mode(state, e, &s.id);
                 if permission_select(ui, &format!("recipe-step-{}", s.id), &mut mode).changed() {
                     state.recipes.steps.insert(s.id.clone(), mode);
                 }
-                ui.end_row();
-            }
-        });
-        let dangerous = any_dangerous(state);
-        if dangerous {
-            ui.label(RichText::new(DANGER_NOTE).size(11.5).color(t.danger)).on_hover_text(DANGEROUS_TOOLTIP);
-        }
-        ui.horizontal(|ui| {
-            let busy = state.recipes.busy;
-            let online = state.connection.shows_content();
-            if ui
-                .add_enabled(!busy && online, egui::Button::new("Dry run"))
-                .on_hover_text("Shows the steps, apps, prompts and modes; runs nothing.")
-                .clicked()
-            {
-                match request(state) {
-                    Ok(params) => {
-                        state.recipes.error = None;
-                        state.recipes.busy = true;
-                        actions.push(Action::Recipes(RecipeCall::Preview(params)));
-                    }
-                    Err(e) => state.recipes.error = Some(e),
-                }
-            }
-            let start = egui::Button::new(RichText::new(if busy { "Sending…" } else { "Run" }).strong().color(t.on_accent))
-                .fill(if dangerous { t.danger } else { t.accent })
-                .corner_radius(CornerRadius::same(7));
-            if ui.add_enabled(!busy && online, start).clicked() {
-                run(state, actions);
-            }
-        });
-        if let Some(error) = &state.recipes.error {
-            ui.label(RichText::new(error).size(12.0).color(t.danger));
-        }
-        if let Some(run) = &state.recipes.started {
-            let color = match run.state {
-                craftcrew_proto::TaskState::Done => t.ok,
-                craftcrew_proto::TaskState::Failed | craftcrew_proto::TaskState::Cancelled => t.danger,
-                _ => t.muted,
-            };
-            ui.horizontal(|ui| {
-                ui.label(format!("Started \"{}\" ({}):", run.name, run.id));
-                ui.label(RichText::new(run.state.label()).color(color));
             });
-            if let Some(err) = &run.error {
-                ui.label(RichText::new(err).size(12.0).color(t.danger));
-            }
-        }
+        });
     });
-    if let Some(preview) = state.recipes.preview.clone() {
-        ui.add_space(8.0);
-        card(ui, |ui| preview_view(ui, &preview));
-    }
 }
 
 fn kind_label(kind: &str) -> &'static str {
@@ -503,37 +684,46 @@ fn kind_label(kind: &str) -> &'static str {
 
 fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
     let t = TOKENS;
-    caption(ui, "Dry run (nothing runs)");
+    kit::caption(ui, "Dry run (nothing runs)");
+    ui.add_space(4.0);
     let p = match preview {
         Ok(p) => p,
         Err(e) => {
-            ui.label(RichText::new(e).color(t.danger));
+            ui.label(kit::text(e, font::body(), t.danger));
             return;
         }
     };
     for w in &p.warnings {
-        ui.label(RichText::new(w).size(12.0).color(t.warn));
+        ui.label(kit::text(w, font::small(), t.warn));
     }
     for (n, s) in p.steps.iter().enumerate() {
         let after = if s.needs.is_empty() { String::new() } else { format!(" (after: {})", s.needs.join(", ")) };
-        ui.label(RichText::new(format!("{}. {} · {}{after}", n + 1, s.id, kind_label(&s.kind))).strong());
+        ui.label(kit::text(format!("{}. {} · {}{after}", n + 1, s.id, kind_label(&s.kind)), font::body_strong(), t.text));
         if let Some(why) = &s.skipped {
-            ui.label(RichText::new(format!("skipped: {why}")).size(12.0).color(t.warn));
+            ui.label(kit::text(format!("skipped: {why}"), font::small(), t.warn));
         }
         if let Some(e) = &s.error {
-            ui.label(RichText::new(format!("cannot: {e}")).size(12.0).color(t.danger));
+            ui.label(kit::text(format!("cannot: {e}"), font::small(), t.danger));
         }
         for i in &s.instances {
             let apps: Vec<&str> = i.apps.iter().map(|a| a.display_name()).collect();
             let each = i.item.as_ref().map(|v| format!("[{v}] ")).unwrap_or_default();
             let agent = i.agent.map(|a| format!(" · {}", crate::state::agent_name(a))).unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{each}{}{agent}", if apps.is_empty() { "—".to_owned() } else { apps.join(", ") })).size(12.0));
-                let mode = RichText::new(format!("{} ({})", i.permission.label(), i.permission_source)).size(12.0);
-                ui.label(if i.permission.is_dangerous() { mode.color(t.danger).strong() } else { mode.color(t.muted) });
+                ui.label(kit::text(
+                    format!("{each}{}{agent}", if apps.is_empty() { "—".to_owned() } else { apps.join(", ") }),
+                    font::small(),
+                    t.text,
+                ));
+                let mode = format!("{} ({})", i.permission.label(), i.permission_source);
+                ui.label(kit::text(mode, font::small(), if i.permission.is_dangerous() { t.danger } else { t.muted }));
             });
-            ui.label(RichText::new(&i.text).font(FontId::monospace(11.5)).color(t.muted));
+            kit::inset().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(kit::text(&i.text, font::mono(), t.muted));
+            });
         }
+        ui.add_space(6.0);
     }
 }
 
@@ -556,43 +746,47 @@ fn editor(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let Some(ed) = state.recipes.editor.as_mut() else { return };
     let mut close = false;
-    card(ui, |ui| {
+    kit::card().inner_margin(Margin::same(20)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 10.0;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("My recipe").size(16.0).strong());
-            ui.label("file:");
-            ui.add(egui::TextEdit::singleline(&mut ed.key).desired_width(180.0).font(FontId::monospace(12.5)));
-            ui.label(RichText::new(".toml in ~/.craftcrew/recipes/").size(12.0).color(t.muted));
+            ui.label(kit::text("My recipe", font::title(), t.text));
+            ui.add_space(8.0);
+            ui.label(kit::text("file", font::small(), t.muted));
+            ui.add(egui::TextEdit::singleline(&mut ed.key).desired_width(180.0).font(font::mono()).margin(Margin::symmetric(8, 6)));
+            ui.label(kit::text(".toml in ~/.craftcrew/recipes/", font::small(), t.faint));
         });
         let edited = ui.add(
             egui::TextEdit::multiline(&mut ed.source)
                 .id_salt("recipe-source")
                 .code_editor()
-                .font(FontId::monospace(12.5))
+                .font(egui::FontId::monospace(12.5))
                 .desired_rows(22)
-                .desired_width(f32::INFINITY),
+                .desired_width(f32::INFINITY)
+                .margin(Margin::same(12)),
         );
         if edited.changed() {
             ed.check = None;
         }
         ui.horizontal(|ui| {
             let online = state.connection.shows_content();
-            if ui.add_enabled(!ed.busy && online, egui::Button::new("Check")).clicked() {
-                ed.busy = true;
-                ed.error = None;
-                actions.push(Action::Recipes(RecipeCall::Validate(ed.source.clone())));
-            }
-            let save = egui::Button::new(RichText::new("Save").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
-            if ui.add_enabled(!ed.busy && online, save).on_hover_text("The daemon checks it first; it is not saved with errors.").clicked() {
+            let save = ui.add_enabled(!ed.busy && online, Button::primary("Save").icon(Icon::Check));
+            if save.on_hover_text("The daemon checks it first; it is not saved with errors.").clicked() {
                 ed.busy = true;
                 ed.error = None;
                 actions.push(Action::Recipes(RecipeCall::Save { key: ed.key.clone(), source: ed.source.clone() }));
             }
-            if ui.button("Close").clicked() {
+            if ui.add_enabled(!ed.busy && online, Button::secondary("Check").icon(Icon::Eye)).clicked() {
+                ed.busy = true;
+                ed.error = None;
+                actions.push(Action::Recipes(RecipeCall::Validate(ed.source.clone())));
+            }
+            if ui.add(Button::ghost("Close")).clicked() {
                 close = true;
             }
         });
         if let Some(e) = &ed.error {
-            ui.label(RichText::new(e).size(12.0).color(t.danger));
+            ui.label(kit::text(e, font::small(), t.danger));
         }
         if let Some(check) = &ed.check {
             if check.errors.is_empty() {
@@ -600,13 +794,13 @@ fn editor(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     Some(path) => format!("Saved: {path}"),
                     None => "The recipe is valid.".to_owned(),
                 };
-                ui.label(RichText::new(text).size(12.0).color(t.ok));
+                ui.label(kit::text(text, font::small(), t.ok));
             }
             for p in &check.errors {
-                ui.label(RichText::new(p.to_string()).font(FontId::monospace(12.0)).color(t.danger));
+                ui.label(kit::text(p.to_string(), font::mono(), t.danger));
             }
             for p in &check.warnings {
-                ui.label(RichText::new(p.to_string()).font(FontId::monospace(12.0)).color(t.warn));
+                ui.label(kit::text(p.to_string(), font::mono(), t.warn));
             }
         }
     });

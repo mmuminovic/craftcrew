@@ -1,5 +1,7 @@
-//! The Settings screen: everything of `config.toml`, saved through the daemon (`config.set`,
-//! `config.unset`) as soon as a choice is made or a field is left.
+//! The Settings screen (the redesign's `07-settings`): everything of `config.toml` in grouped cards,
+//! two columns (Subscriptions and Permissions; Agents, Limits and Notifications), then the apps,
+//! the skills and the narrator; each setting's help under its label. Saved through the daemon
+//! (`config.set`, `config.unset`) as soon as a choice is made or a field is left.
 //!
 //! - **Agents** (from `doctor`): Claude (claude.ai), Codex (ChatGPT) and Gemini (Google AI
 //!   Pro/Ultra, `agy`), their versions, the subscription limit of each, how many of its tasks may
@@ -17,14 +19,15 @@
 
 use craftcrew_proto::ipc::AgentStatus;
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, RunMode, TtsCredits, TtsProvider};
-use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
+use egui::{Align, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, Vec2};
 
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, Mark, Tone};
 use crate::model_picker::{default_effort, effort_combo, efforts_for, listed, model_combo};
-use crate::permission_select::permission_select;
-use crate::prompt_bar::segmented;
+use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select, permission_select_sized};
 use crate::shell::{Action, TtsCall};
 use crate::state::{NarratorState, SettingsState, UiState, agent_name};
-use crate::theme::TOKENS;
+use crate::theme::{TOKENS, font, mix};
 use crate::voice_picker::{Item, pick};
 
 /// The note the subscriptions panel always shows.
@@ -40,14 +43,78 @@ pub fn remaining(until: i64, now: i64) -> String {
     if min >= 60 { format!("{} h {:02} min left", min / 60, min % 60) } else { format!("{min} min left") }
 }
 
-fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+/// A group of settings as a card: an icon tile, its title and a line under it, a separator, then
+/// its rows.
+fn group(ui: &mut egui::Ui, icon: Icon, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui)) {
     let t = TOKENS;
-    ui.label(RichText::new(title).size(14.0).strong());
-    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(14)).show(ui, |ui| {
+    kit::card().inner_margin(Margin::ZERO).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        add(ui);
+        egui::Frame::NONE.inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                ui.painter().rect_filled(rect, CornerRadius::same(8), mix(t.accent, t.panel, 0.2));
+                icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, t.accent_hover, 1.6);
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(kit::text(title, font::subheading(), t.text));
+                    if !sub.is_empty() {
+                        ui.add(egui::Label::new(kit::text(sub, font::small(), t.muted)).wrap());
+                    }
+                });
+            });
+        });
+        let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().rect_filled(line, CornerRadius::ZERO, t.line);
+        egui::Frame::NONE.inner_margin(Margin { left: 20, right: 20, top: 12, bottom: 16 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            add(ui);
+        });
     });
-    ui.add_space(14.0);
+    ui.add_space(16.0);
+}
+
+/// One setting: its label with its help under it on the left, `control` on the right; a thin line
+/// under it unless `last`.
+fn setting(ui: &mut egui::Ui, label: &str, help: Option<&str>, last: bool, control: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+    let t = TOKENS;
+    let response = ui
+        .horizontal(|ui| {
+            ui.set_min_height(36.0);
+            // The label and its help wrap within their part, so the control keeps its room.
+            let width = (ui.available_width() * 0.5).max(160.0);
+            let label = ui
+                .allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_max_width(width);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    let l = ui.label(kit::text(label, font::body(), t.text));
+                    if let Some(help) = help {
+                        ui.add(egui::Label::new(kit::text(help, font::caption_regular(), t.faint)).wrap());
+                    }
+                    l
+                })
+                .inner;
+            ui.with_layout(Layout::right_to_left(Align::Center), control);
+            label
+        })
+        .inner;
+    if !last {
+        let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().rect_filled(line, CornerRadius::ZERO, t.line);
+    }
+    response
+}
+
+/// The style guide's segmented control over `options` (value, label); the one picked.
+fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, options: &[(T, &str)], selected: T) -> Option<T> {
+    let labels: Vec<&str> = options.iter().map(|(_, l)| *l).collect();
+    let current = options.iter().position(|(v, _)| *v == selected).unwrap_or(usize::MAX);
+    // Two settings may offer the same words ("Agent per app"): each its own id.
+    let id = ui.next_auto_id();
+    let picked = ui.push_id(id, |ui| kit::segmented(ui, &labels, current)).inner?;
+    options.get(picked).map(|(v, _)| *v).filter(|v| *v != selected)
 }
 
 /// How saving `key` went, beside its field.
@@ -95,22 +162,57 @@ fn folders(ui: &mut egui::Ui, s: &mut SettingsState, key: &str, hint: &str, acti
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    ui.label(RichText::new("Settings").heading().strong());
-    if let Some(path) = &state.settings.path {
-        ui.label(RichText::new(format!("Saved in {path}")).size(12.0).color(t.muted));
+    ui.label(kit::text("Settings", font::title(), t.text));
+    if let Some(path) = state.settings.path.clone() {
+        ui.horizontal(|ui| {
+            ui.label(kit::text("Saved in", font::body(), t.muted));
+            if kit::path_chip(ui, kit::short_name(&path), &path).is_some() {
+                actions.push(Action::Reveal(path.clone()));
+            }
+        });
     }
-    ui.add_space(10.0);
+    ui.add_space(16.0);
     if state.settings.config.is_none() {
-        ui.label(RichText::new("Loading settings…").color(t.muted));
+        ui.label(kit::text("Loading settings…", font::body(), t.muted));
         return;
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.set_max_width(900.0);
-        subscriptions(ui, state, actions);
-        global(ui, state, actions);
+        let width = ui.available_width();
+        if width >= 900.0 {
+            // Two columns of exactly half the width each.
+            let column = (width - 16.0) / 2.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                ui.allocate_ui_with_layout(egui::vec2(column, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(column);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    subscriptions(ui, state, actions);
+                    permissions(ui, state, actions);
+                });
+                ui.allocate_ui_with_layout(egui::vec2(column, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(column);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    agents_group(ui, state, actions);
+                    limits(ui, state, actions);
+                    notifications(ui, state, actions);
+                });
+            });
+        } else {
+            subscriptions(ui, state, actions);
+            permissions(ui, state, actions);
+            agents_group(ui, state, actions);
+            limits(ui, state, actions);
+            notifications(ui, state, actions);
+        }
         per_app(ui, state, actions);
         skills(ui, state, actions);
         narrator(ui, state, actions);
+        ui.label(kit::text(
+            "Changes are saved to config.toml right away: a choice as soon as you make it, fields when you leave them.",
+            font::small(),
+            t.faint,
+        ));
+        ui.add_space(16.0);
     });
 }
 
@@ -118,37 +220,38 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
 fn skills(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let s = &mut state.settings;
-    section(ui, "Skills", |ui| {
-        ui.label(
-            RichText::new("How-tos agents get in their working folder (.claude/skills). Add your own in ~/.craftcrew/skills/<name>/SKILL.md.")
-                .size(12.0)
-                .color(t.muted),
-        );
-        if s.skills.is_empty() {
-            ui.label(RichText::new("No skills.").size(12.0).color(t.muted));
-        }
-        let disabled = s.list("skills.disabled");
-        let mut changed = None;
-        for skill in &s.skills {
-            ui.horizontal(|ui| {
-                let mut on = !disabled.contains(&skill.name);
-                let label = if skill.builtin { skill.name.clone() } else { format!("{} (yours)", skill.name) };
-                if ui.checkbox(&mut on, label).on_hover_text(&skill.description).changed() {
-                    let mut list: Vec<String> = disabled.iter().filter(|n| **n != skill.name).cloned().collect();
-                    if !on {
-                        list.push(skill.name.clone());
+    group(
+        ui,
+        Icon::Book,
+        "Skills",
+        "How-tos agents get in their working folder (.claude/skills); add your own in ~/.craftcrew/skills/<name>/SKILL.md",
+        |ui| {
+            if s.skills.is_empty() {
+                ui.label(RichText::new("No skills.").size(12.0).color(t.muted));
+            }
+            let disabled = s.list("skills.disabled");
+            let mut changed = None;
+            for skill in &s.skills {
+                ui.horizontal(|ui| {
+                    let mut on = !disabled.contains(&skill.name);
+                    let label = if skill.builtin { skill.name.clone() } else { format!("{} (yours)", skill.name) };
+                    if kit::checkbox(ui, &mut on, &label).on_hover_text(&skill.description).changed() {
+                        let mut list: Vec<String> = disabled.iter().filter(|n| **n != skill.name).cloned().collect();
+                        if !on {
+                            list.push(skill.name.clone());
+                        }
+                        changed = Some(list);
                     }
-                    changed = Some(list);
-                }
-                ui.add(egui::Label::new(RichText::new(&skill.description).size(11.5).color(t.muted)).truncate());
-            });
-        }
-        if let Some(list) = changed {
-            let value = format!("[{}]", list.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
-            actions.push(Action::SetConfig("skills.disabled".into(), value));
-        }
-        result(ui, s, "skills.disabled");
-    });
+                    ui.add(egui::Label::new(RichText::new(&skill.description).size(11.5).color(t.muted)).truncate());
+                });
+            }
+            if let Some(list) = changed {
+                let value = format!("[{}]", list.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
+                actions.push(Action::SetConfig("skills.disabled".into(), value));
+            }
+            result(ui, s, "skills.disabled");
+        },
+    );
 }
 
 /// Where an ElevenLabs key is made.
@@ -221,8 +324,8 @@ fn message(ui: &mut egui::Ui, n: &NarratorState, part: &str) {
 }
 
 fn subheading(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(text).size(13.0).strong());
+    ui.add_space(12.0);
+    ui.label(kit::text(text, font::subheading(), TOKENS.text));
 }
 
 /// Preview and Stop, and how the preview went.
@@ -237,12 +340,14 @@ fn preview_row(
 ) {
     ui.horizontal(|ui| {
         let text = n.samples.get(&provider).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
-        let preview =
-            ui.add_enabled(!voice.is_empty(), egui::Button::new("▶ Preview")).on_hover_text(hover).on_disabled_hover_text("Choose a voice first.");
+        let preview = ui
+            .add_enabled(!voice.is_empty(), Button::secondary("Preview").icon(Icon::Play).small())
+            .on_hover_text(hover)
+            .on_disabled_hover_text("Choose a voice first.");
         if preview.clicked() {
             actions.push(Action::Tts(TtsCall::Preview { provider, voice: voice.to_owned(), language, text }));
         }
-        if ui.button("■ Stop").clicked() {
+        if ui.add(Button::ghost("Stop").icon(Icon::Stop).small()).clicked() {
             actions.push(Action::Tts(TtsCall::StopPreview));
         }
         if n.preview_provider.is_none_or(|p| p == provider) {
@@ -253,36 +358,37 @@ fn preview_row(
 
 /// The Narrator section: the default provider, then Edge TTS and ElevenLabs.
 fn narrator(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    let t = TOKENS;
     let s = &mut state.settings;
-    section(ui, "Narrator", |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("CraftCrew speaks the voice-overs agents write (narrate) and saves them as WAV with subtitles in the task's folder.")
-                    .size(12.0)
-                    .color(t.muted),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Refresh voices").on_hover_text("Ask both services for their voices again (they are kept a day).").clicked() {
-                    s.narrator.dirty = Some(true);
-                }
+    group(
+        ui,
+        Icon::Bell,
+        "Narrator",
+        "CraftCrew speaks the voice-overs agents write (narrate) and saves them as WAV with subtitles in the task's folder",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let refresh = ui.add(Button::ghost("Refresh voices").icon(Icon::Refresh).small());
+                    if refresh.on_hover_text("Ask both services for their voices again (they are kept a day).").clicked() {
+                        s.narrator.dirty = Some(true);
+                    }
+                });
             });
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label("Default narrator");
-            ui.add_space(12.0);
-            let provider: TtsProvider = s.text("narration.provider").and_then(|v| v.parse().ok()).unwrap_or_default();
-            let options = [(TtsProvider::Edge, "Edge TTS (free)", None), (TtsProvider::ElevenLabs, "ElevenLabs", None)];
-            if let Some(p) = segmented(ui, &options, provider) {
-                actions.push(Action::SetConfig("narration.provider".into(), p.as_str().into()));
-            }
-            result(ui, s, "narration.provider");
-        });
-        message(ui, &s.narrator, "status");
-        edge(ui, s, actions);
-        elevenlabs(ui, s, actions);
-    });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Default narrator");
+                ui.add_space(12.0);
+                let provider: TtsProvider = s.text("narration.provider").and_then(|v| v.parse().ok()).unwrap_or_default();
+                let options = [(TtsProvider::Edge, "Edge TTS (free)"), (TtsProvider::ElevenLabs, "ElevenLabs")];
+                if let Some(p) = segmented(ui, &options, provider) {
+                    actions.push(Action::SetConfig("narration.provider".into(), p.as_str().into()));
+                }
+                result(ui, s, "narration.provider");
+            });
+            message(ui, &s.narrator, "status");
+            edge(ui, s, actions);
+            elevenlabs(ui, s, actions);
+        },
+    );
 }
 
 fn edge(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action>) {
@@ -369,7 +475,7 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
     let t = TOKENS;
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("ElevenLabs").size(13.0).strong());
+        ui.label(kit::text("ElevenLabs", font::subheading(), t.text));
         ui.add_space(8.0);
         if ui.link("Get a key").on_hover_text(ELEVENLABS_KEYS).clicked() {
             actions.push(Action::OpenLink(ELEVENLABS_KEYS.into()));
@@ -391,7 +497,7 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
                 let field = ui.add(egui::TextEdit::singleline(&mut n.key_input).password(true).hint_text("sk_…").desired_width(320.0));
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let save = ui
-                    .add_enabled(!n.key_input.trim().is_empty(), egui::Button::new("Save key"))
+                    .add_enabled(!n.key_input.trim().is_empty(), Button::primary("Save key").small())
                     .on_hover_text("ElevenLabs is asked first: a key it refuses is not saved.");
                 if (save.clicked() || enter) && !n.key_input.trim().is_empty() {
                     // The key leaves memory as soon as it is sent.
@@ -408,14 +514,14 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
                 let n = &mut s.narrator;
                 if n.confirm_remove {
                     ui.label(RichText::new("Remove the key from this Mac?").color(t.warn));
-                    if ui.button("Remove key").clicked() {
+                    if ui.add(Button::danger("Remove key").icon(Icon::Trash).small()).clicked() {
                         n.confirm_remove = false;
                         actions.push(Action::Tts(TtsCall::ClearKey));
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.add(Button::ghost("Cancel").small()).clicked() {
                         n.confirm_remove = false;
                     }
-                } else if ui.button("Remove").clicked() {
+                } else if ui.add(Button::secondary("Remove").small()).clicked() {
                     n.confirm_remove = true;
                 }
             });
@@ -525,16 +631,17 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
 }
 
 fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    let t = TOKENS;
     let agents = state.agents.clone();
-    section(ui, "Agents", |ui| {
-        ui.label(RichText::new(NO_API_KEYS).color(t.ok));
-        ui.add_space(6.0);
+    group(ui, Icon::Lock, "Subscriptions", NO_API_KEYS, |ui| {
+        ui.spacing_mut().item_spacing.y = 10.0;
         for kind in AgentKind::ALL {
             let status = agents.iter().find(|a| a.agent == *kind);
-            agent_row(ui, &mut state.settings, *kind, status, actions);
-            agent_defaults(ui, state, *kind, actions);
-            ui.add_space(10.0);
+            kit::inset().inner_margin(Margin::same(14)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                agent_row(ui, &mut state.settings, *kind, status, actions);
+                agent_defaults(ui, state, *kind, actions);
+            });
         }
     });
 }
@@ -548,7 +655,7 @@ fn agent_defaults(ui: &mut egui::Ui, state: &mut UiState, kind: AgentKind, actio
     let catalog = state.catalog(kind).cloned();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.label("Default model");
+        ui.label(kit::text("Default model", font::small(), TOKENS.muted));
         let model = Some(current.model.as_str()).filter(|m| !m.is_empty());
         let picked = model_combo(ui, &format!("settings-model-{kind}"), kind, state.catalogs.get(&kind), model, "CLI default", 200.0);
         if picked.opened {
@@ -599,7 +706,7 @@ fn agent_defaults(ui: &mut egui::Ui, state: &mut UiState, kind: AgentKind, actio
                 ui.label(RichText::new("The model has its effort in its name.").size(12.0).color(t.muted));
             }
             Some(efforts) => {
-                ui.label("Default effort");
+                ui.label(kit::text("Default effort", font::small(), t.muted));
                 let cli = catalog.as_ref().and_then(|c| default_effort(c, model));
                 let effort = Some(current.effort.as_str()).filter(|e| !e.is_empty());
                 let picked =
@@ -616,7 +723,7 @@ fn agent_defaults(ui: &mut egui::Ui, state: &mut UiState, kind: AgentKind, actio
             }
         }
         let loading = state.catalogs.get(&kind) == Some(&crate::state::Catalog::Loading);
-        let refresh = egui::Button::new(if loading { "Reading models…" } else { "Refresh models" });
+        let refresh = Button::ghost(if loading { "Reading models…" } else { "Refresh models" }).icon(Icon::Refresh).small();
         if ui.add_enabled(!loading, refresh).on_hover_text("Ask the CLI again which models and efforts it offers").clicked() {
             state.want_models(kind, true, actions);
         }
@@ -627,7 +734,9 @@ fn agent_defaults(ui: &mut egui::Ui, state: &mut UiState, kind: AgentKind, actio
                     (None, Some(v)) => format!("{} models from the CLI ({v})", c.models.len()),
                     (None, None) => format!("{} models", c.models.len()),
                 };
-                ui.label(RichText::new(how).size(11.5).color(if c.error.is_some() { t.warn } else { t.muted }));
+                // Whole, on the next line when it does not fit after the button.
+                let color = if c.error.is_some() { t.warn } else { t.muted };
+                ui.add(egui::Label::new(kit::text(how, font::small(), color)).wrap_mode(egui::TextWrapMode::Extend));
             }
             Some(crate::state::Catalog::Failed(e)) => {
                 ui.label(RichText::new(e).size(11.5).color(t.danger));
@@ -635,6 +744,15 @@ fn agent_defaults(ui: &mut egui::Ui, state: &mut UiState, kind: AgentKind, actio
             _ => {}
         }
     });
+}
+
+/// An agent's icon in its subscription box.
+fn agent_icon(kind: AgentKind) -> Icon {
+    match kind {
+        AgentKind::Claude => Icon::Spark,
+        AgentKind::Codex => Icon::Terminal,
+        AgentKind::Gemini => Icon::Wand,
+    }
 }
 
 fn agent_row(ui: &mut egui::Ui, s: &mut SettingsState, kind: AgentKind, status: Option<&AgentStatus>, actions: &mut Vec<Action>) {
@@ -645,173 +763,222 @@ fn agent_row(ui: &mut egui::Ui, s: &mut SettingsState, kind: AgentKind, status: 
         AgentKind::Codex => "ChatGPT",
         AgentKind::Gemini => "Google AI Pro/Ultra",
     };
+    let limited = s.limits.iter().find(|(a, _)| *a == kind).and_then(|(_, until)| *until).filter(|u| *u > now_ms());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(name).strong());
+        let color = match kind {
+            AgentKind::Claude => t.claude,
+            AgentKind::Codex => t.codex,
+            AgentKind::Gemini => t.gemini,
+        };
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(7), mix(color, t.raised, 0.18));
+        icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), agent_icon(kind), color, 1.6);
+        ui.label(kit::text(name, font::subheading(), t.text));
         match status {
             None => {
-                ui.label(RichText::new("checking…").color(t.muted));
+                kit::badge(ui, Tone::Neutral, Mark::Dot, "Checking…");
             }
             Some(a) if a.ok() => {
-                let plan = a.subscription_type.as_deref().map(|p| format!(" ({p})")).unwrap_or_default();
-                ui.label(RichText::new(format!("subscription through {}{plan}", a.auth_method.as_deref().unwrap_or(login))).color(t.ok));
+                kit::badge_on(ui, Tone::Success, Mark::Dot, "Connected", t.raised);
             }
-            // An optional agent that is not installed: nothing is wrong (how to add it is below).
             Some(a) if a.absent_extra() => {
-                ui.label(RichText::new("not installed (optional)").color(t.muted));
+                kit::badge_on(ui, Tone::Neutral, Mark::Dot, "Not installed", t.raised);
             }
-            Some(a) => {
-                ui.add(
-                    egui::Label::new(RichText::new(a.problem.clone().unwrap_or_else(|| format!("not logged in through {login}"))).color(t.danger))
-                        .wrap(),
-                );
+            Some(_) => {
+                kit::badge_on(ui, Tone::Danger, Mark::Dot, "Not signed in", t.raised);
             }
         }
     });
-    if let Some(a) = status.filter(|a| a.absent_extra()) {
-        ui.add(egui::Label::new(RichText::new(a.problem.clone().unwrap_or_default()).size(12.0).color(t.muted)).wrap());
+    // The plan's limit on a line of its own: its message can be long.
+    match limited {
+        Some(until) => {
+            ui.add(
+                egui::Label::new(kit::text(
+                    format!("Plan limit reached: tasks are waiting ({})", remaining(until, now_ms())),
+                    font::small_strong(),
+                    t.warn,
+                ))
+                .wrap(),
+            );
+        }
+        None => {
+            ui.label(kit::text("Plan limit not reached", font::small_strong(), t.ok));
+        }
     }
-    if let Some(a) = status {
-        let version = [a.version.as_deref(), a.path.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        ui.label(RichText::new(if version.is_empty() { "CLI not found".to_owned() } else { version }).size(12.0).color(t.muted));
+    match status {
+        None => {}
+        Some(a) if a.ok() => {
+            let plan = a.subscription_type.as_deref().map(|p| format!(" ({p})")).unwrap_or_default();
+            ui.label(kit::text(format!("subscription through {}{plan}", a.auth_method.as_deref().unwrap_or(login)), font::small(), t.muted));
+        }
+        // An optional agent that is not installed: nothing is wrong (how to add it is below).
+        Some(a) if a.absent_extra() => {
+            ui.label(kit::text("not installed (optional)", font::small(), t.muted));
+            ui.add(egui::Label::new(kit::text(a.problem.clone().unwrap_or_default(), font::small(), t.faint)).wrap());
+        }
+        Some(a) => {
+            ui.add(
+                egui::Label::new(kit::text(a.problem.clone().unwrap_or_else(|| format!("not logged in through {login}")), font::small(), t.danger))
+                    .wrap(),
+            );
+        }
     }
     ui.horizontal(|ui| {
-        let limited = s.limits.iter().find(|(a, _)| *a == kind).and_then(|(_, until)| *until).filter(|u| *u > now_ms());
-        match limited {
-            Some(until) => ui.label(RichText::new(format!("Plan limit reached: tasks are waiting ({})", remaining(until, now_ms()))).color(t.warn)),
-            None => ui.label(RichText::new("Plan limit not reached").color(t.muted)),
-        };
-        ui.add_space(16.0);
-        ui.label("Most tasks at once:");
-        number(ui, s, &format!("concurrency.{}", kind.as_str()), 1..=16, "", actions);
+        if let Some(a) = status {
+            let version = [a.version.as_deref(), a.path.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+            let text = if version.is_empty() { "CLI not found".to_owned() } else { version };
+            egui::Frame::NONE
+                .fill(t.panel)
+                .stroke(Stroke::new(1.0, t.line))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(8, 3))
+                .show(ui, |ui| {
+                    ui.label(kit::text(text, font::mono(), t.muted));
+                });
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            number(ui, s, &format!("concurrency.{}", kind.as_str()), 1..=16, "", actions);
+            ui.label(kit::text("Most tasks at once", font::small(), t.muted));
+        });
     });
 }
 
-fn global(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+/// The permission mode, what dangerous mode hands the agents (its one full explanation), the
+/// question before a dangerous run, the approval timeout.
+fn permissions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
     let s = &mut state.settings;
-    section(ui, "Global", |ui| {
-        egui::Grid::new("settings-global").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
-            ui.label("Default agent");
-            ui.horizontal(|ui| {
-                let agent: AgentKind = s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(AgentKind::Claude);
-                let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None), (AgentKind::Gemini, "Gemini", None)];
-                if let Some(a) = segmented(ui, &agents, agent) {
-                    actions.push(Action::SetConfig("default_agent".into(), a.as_str().into()));
-                }
-                result(ui, s, "default_agent");
-            });
-            ui.end_row();
+    group(ui, Icon::Shield, "Permissions", "What agents may do without asking", |ui| {
+        let mut mode: PermissionMode = s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(PermissionMode::Standard);
+        setting(ui, "Permission mode", Some("New work runs in it; each app can have its own below"), mode.is_dangerous(), |ui| {
+            result(ui, s, "default_permission");
+            if permission_select_sized(ui, "settings-global", &mut mode, Some(290.0)).changed() {
+                actions.push(Action::SetConfig("default_permission".into(), mode.as_str().into()));
+            }
+        });
+        if mode.is_dangerous() {
+            egui::Frame::NONE
+                .fill(mix(t.danger, t.panel, 0.1))
+                .stroke(Stroke::new(1.0, mix(t.danger, t.bg, 0.45)))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_top(|ui| {
+                        icons::show(ui, Icon::Alert, 18.0, t.danger);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.label(kit::text("Agents do everything without asking", font::body_strong(), mix(t.danger, egui::Color32::WHITE, 0.45)));
+                            ui.add(
+                                egui::Label::new(kit::text(
+                                    "Claude runs with --dangerously-skip-permissions, Codex with --dangerously-bypass-approvals-and-sandbox. Every task is logged in Audit.",
+                                    font::small(),
+                                    t.muted,
+                                ))
+                                .wrap(),
+                            )
+                            .on_hover_text(DANGEROUS_TOOLTIP);
+                        });
+                    });
+                });
+            ui.add_space(4.0);
+        }
+        setting(ui, "Confirm dangerous runs", Some("Ask before sending in Skip permissions mode"), false, |ui| {
+            let mut on = s.flag("confirm_dangerous").unwrap_or(true);
+            if kit::toggle(ui, &mut on, "Ask before sending in \"Dangerously skip permissions\" mode").changed() {
+                actions.push(Action::SetConfig("confirm_dangerous".into(), on.to_string()));
+            }
+            result(ui, s, "confirm_dangerous");
+        });
+        setting(ui, "Approval timeout", Some("After that, the risky action is denied"), true, |ui| {
+            number(ui, s, "approval_timeout_s", 10..=86_400, " s", actions);
+        });
+    });
+}
 
-            ui.label("Way of working (CLI)").on_hover_text(
-                "How `craftcrew run` works without --mode. A session in this window is always one agent who uses the apps it needs.",
-            );
-            ui.horizontal(|ui| {
-                let mode: RunMode = s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(RunMode::PerApp);
-                let options = [(RunMode::PerApp, "Agent per app", None), (RunMode::Single, "One agent for all", None)];
-                if let Some(m) = segmented(ui, &options, mode) {
-                    actions.push(Action::SetConfig("default_mode".into(), m.as_str().into()));
-                }
-                result(ui, s, "default_mode");
-            });
-            ui.end_row();
-
-            ui.label("Permission mode");
-            ui.horizontal(|ui| {
-                let mut mode: PermissionMode = s.text("default_permission").and_then(|v| v.parse().ok()).unwrap_or(PermissionMode::Standard);
-                if permission_select(ui, "settings-global", &mut mode).changed() {
-                    actions.push(Action::SetConfig("default_permission".into(), mode.as_str().into()));
-                }
-                result(ui, s, "default_permission");
-            });
-            ui.end_row();
-
-            ui.label("Confirm dangerous");
-            ui.horizontal(|ui| {
-                let mut on = s.flag("confirm_dangerous").unwrap_or(true);
-                if ui.checkbox(&mut on, "Ask before sending in \"Dangerously skip permissions\" mode").changed() {
-                    actions.push(Action::SetConfig("confirm_dangerous".into(), on.to_string()));
-                }
-                result(ui, s, "confirm_dangerous");
-            });
-            ui.end_row();
-
-            ui.label("Concurrency");
-            ui.horizontal(|ui| {
-                ui.label("total");
-                number(ui, s, "concurrency.global", 1..=32, "", actions);
-                ui.label("per app");
-                number(ui, s, "concurrency.per_app", 1..=8, "", actions);
-            });
-            ui.end_row();
-
-            ui.label("Max agent turns");
-            ui.horizontal(|ui| number(ui, s, "max_turns", 1..=500, "", actions));
-            ui.end_row();
-
-            ui.label("New sessions");
-            ui.horizontal(|ui| {
-                use craftcrew_proto::SessionMode;
-                let mode: SessionMode = s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(SessionMode::PerApp);
-                let options = [(SessionMode::PerApp, "Agent per app", None), (SessionMode::Single, "One agent", None)];
-                if let Some(m) = segmented(ui, &options, mode) {
-                    actions.push(Action::SetConfig("sessions.default_mode".into(), m.as_str().into()));
-                }
-                ui.label(
-                    RichText::new("each app its own agent (several apps through a coordinator), or one agent for every app")
-                        .size(12.0)
-                        .color(TOKENS.muted),
-                );
-                result(ui, s, "sessions.default_mode");
-            });
-            ui.end_row();
-
-            ui.label("Fresh start after (tokens)");
-            ui.horizontal(|ui| {
+/// How agents work by default.
+fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let s = &mut state.settings;
+    group(ui, Icon::Agent, "Agents", "", |ui| {
+        setting(ui, "Default agent", None, false, |ui| {
+            result(ui, s, "default_agent");
+            let agent: AgentKind = s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(AgentKind::Claude);
+            let agents = [(AgentKind::Claude, "Claude"), (AgentKind::Codex, "Codex"), (AgentKind::Gemini, "Gemini")];
+            if let Some(a) = segmented(ui, &agents, agent) {
+                actions.push(Action::SetConfig("default_agent".into(), a.as_str().into()));
+            }
+        });
+        setting(ui, "Way of working (CLI)", Some("How `craftcrew run` works without --mode"), false, |ui| {
+            result(ui, s, "default_mode");
+            let mode: RunMode = s.text("default_mode").and_then(|v| v.parse().ok()).unwrap_or(RunMode::PerApp);
+            let options = [(RunMode::PerApp, "Agent per app"), (RunMode::Single, "One agent for all")];
+            if let Some(m) = segmented(ui, &options, mode) {
+                actions.push(Action::SetConfig("default_mode".into(), m.as_str().into()));
+            }
+        })
+        .on_hover_text("A session in this window is always one agent who uses the apps it needs.");
+        setting(ui, "New sessions", Some("Agent per app: a coordinator splits the work between the apps' agents"), false, |ui| {
+            use craftcrew_proto::SessionMode;
+            result(ui, s, "sessions.default_mode");
+            let mode: SessionMode = s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(SessionMode::PerApp);
+            let options = [(SessionMode::PerApp, "Agent per app"), (SessionMode::Single, "One agent")];
+            if let Some(m) = segmented(ui, &options, mode) {
+                actions.push(Action::SetConfig("sessions.default_mode".into(), m.as_str().into()));
+            }
+        });
+        setting(
+            ui,
+            "Fresh start after (tokens)",
+            Some("Tokens read before a session's next message starts a new conversation · 0 = never"),
+            false,
+            |ui| {
                 number(ui, s, "sessions.fresh_after_tokens", 0..=2_000_000, "", actions);
-                ui.label(
-                    RichText::new("a session's next message starts a fresh agent conversation when the last one read more; 0: never")
-                        .size(12.0)
-                        .color(TOKENS.muted),
-                );
-            });
-            ui.end_row();
+            },
+        );
+        setting(ui, "Agent MCP servers", None, true, |ui| {
+            result(ui, s, "isolate_mcp");
+            let mut on = s.flag("isolate_mcp").unwrap_or(true);
+            if kit::checkbox(ui, &mut on, "Only CraftCrew's hub (without your MCP servers)").changed() {
+                actions.push(Action::SetConfig("isolate_mcp".into(), on.to_string()));
+            }
+        });
+    });
+}
 
-            ui.label("Approval timeout");
-            ui.horizontal(|ui| {
-                number(ui, s, "approval_timeout_s", 10..=86_400, " s", actions);
-                ui.label(RichText::new("after that the risky action is denied").size(12.0).color(TOKENS.muted));
-            });
-            ui.end_row();
+/// How much runs at once, how long, how often releases are checked.
+fn limits(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let s = &mut state.settings;
+    group(ui, Icon::Gauge, "Limits", "", |ui| {
+        setting(ui, "Concurrency", None, false, |ui| {
+            number(ui, s, "concurrency.per_app", 1..=8, "", actions);
+            ui.label(kit::text("per app", font::small(), t.muted));
+            number(ui, s, "concurrency.global", 1..=32, "", actions);
+            ui.label(kit::text("total", font::small(), t.muted));
+        });
+        setting(ui, "Max agent turns", None, false, |ui| {
+            number(ui, s, "max_turns", 1..=500, "", actions);
+        });
+        setting(ui, "Release checks", None, true, |ui| {
+            number(ui, s, "updates.keep_old_versions", 0..=20, "", actions);
+            ui.label(kit::text("old versions to keep", font::small(), t.muted));
+            number(ui, s, "updates.check_every_hours", 1..=720, " h", actions);
+            ui.label(kit::text("every", font::small(), t.muted));
+        });
+    });
+}
 
-            ui.label("Release checks");
-            ui.horizontal(|ui| {
-                ui.label("every");
-                number(ui, s, "updates.check_every_hours", 1..=720, " h", actions);
-                ui.label("old versions to keep");
-                number(ui, s, "updates.keep_old_versions", 0..=20, "", actions);
-            });
-            ui.end_row();
-
-            ui.label("Notifications");
-            ui.horizontal(|ui| {
-                let mut on = s.flag("ui.notifications").unwrap_or(false);
-                let check = ui.checkbox(&mut on, "macOS notifications");
-                let hint = "Task done or failed, waiting for approval, plan limit, new official release. Only the app and task names, never document contents.";
-                if check.on_hover_text(hint).changed() {
-                    actions.push(Action::SetConfig("ui.notifications".into(), on.to_string()));
-                }
-                result(ui, s, "ui.notifications");
-            });
-            ui.end_row();
-
-            ui.label("Agent MCP servers");
-            ui.horizontal(|ui| {
-                let mut on = s.flag("isolate_mcp").unwrap_or(true);
-                if ui.checkbox(&mut on, "Only CraftCrew's hub (without your MCP servers)").changed() {
-                    actions.push(Action::SetConfig("isolate_mcp".into(), on.to_string()));
-                }
-                result(ui, s, "isolate_mcp");
-            });
-            ui.end_row();
+fn notifications(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let s = &mut state.settings;
+    group(ui, Icon::Bell, "Notifications", "", |ui| {
+        let hint =
+            "Task done or failed, waiting for approval, plan limit, new official release. Only the app and task names, never document contents.";
+        setting(ui, "macOS notifications", Some("When a task ends or needs your approval"), true, |ui| {
+            let mut on = s.flag("ui.notifications").unwrap_or(false);
+            if kit::toggle(ui, &mut on, "macOS notifications").on_hover_text(hint).changed() {
+                actions.push(Action::SetConfig("ui.notifications".into(), on.to_string()));
+            }
+            result(ui, s, "ui.notifications");
         });
     });
 }
@@ -820,42 +987,41 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let statuses: Vec<_> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
     let s = &mut state.settings;
-    section(ui, "Per app", |ui| {
+    group(ui, Icon::Grid, "Apps", "Each ArtCraft app's channel, mode and folders", |ui| {
         // The apps CraftCrew started itself (`[apps_lifecycle]`); the ones you opened stay open.
-        egui::Grid::new("settings-apps-lifecycle").num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
-            ui.label("Apps CraftCrew started")
-                .on_hover_text("Quit the regular way: an app with unsaved changes asks you and stays open. Apps you opened yourself are never quit.");
-            ui.horizontal(|ui| {
+        setting(
+            ui,
+            "Apps CraftCrew started",
+            Some("Quit the regular way: an app with unsaved changes asks you; apps you opened stay open"),
+            false,
+            |ui| {
                 let key = "apps_lifecycle.quit_on_daemon_stop";
+                result(ui, s, key);
                 let mut on = s.flag(key).unwrap_or(true);
-                if ui.checkbox(&mut on, "Quit them when CraftCrew stops").changed() {
+                if kit::checkbox(ui, &mut on, "Quit them when CraftCrew stops").changed() {
                     actions.push(Action::SetConfig(key.into(), on.to_string()));
                 }
-                result(ui, s, key);
-            });
-            ui.end_row();
-            ui.label("Quit when idle");
-            ui.horizontal(|ui| {
-                number(ui, s, "apps_lifecycle.idle_quit_minutes", 0..=1440, " min", actions);
-                ui.label(RichText::new("after this long with no task running; 0: never").size(12.0).color(t.muted));
-            });
-            ui.end_row();
+            },
+        );
+        setting(ui, "Quit when idle", Some("After this long with no task running; 0: never"), false, |ui| {
+            number(ui, s, "apps_lifecycle.idle_quit_minutes", 0..=1440, " min", actions);
         });
-        ui.add_space(8.0);
+        ui.add_space(4.0);
         for status in &statuses {
             let app = status.app;
             let id = app.as_str();
             let title = if status.installed { app.display_name().to_owned() } else { format!("{} (not installed)", app.display_name()) };
-            egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(("settings-app", id)).default_open(status.installed).show(ui, |ui| {
+            let header = RichText::new(title).font(font::body_strong()).color(if status.installed { t.text } else { t.muted });
+            egui::CollapsingHeader::new(header).id_salt(("settings-app", id)).default_open(status.installed).show(ui, |ui| {
                 egui::Grid::new(("settings-app-grid", id)).num_columns(2).spacing([24.0, 10.0]).show(ui, |ui| {
-                    ui.label("Source").on_hover_text(
+                    ui.label(kit::text("Source", font::body(), t.muted)).on_hover_text(
                         "The official package of a release, or built from its git repository at the release's tag (git and Rust needed; craftcrew build).",
                     );
                     ui.horizontal(|ui| {
                         use craftcrew_proto::AppSource;
                         let key = format!("apps.{id}.source");
                         let source: AppSource = s.text(&key).and_then(|v| v.parse().ok()).unwrap_or_default();
-                        let options = [(AppSource::Release, "Official package", None), (AppSource::Git, "Build from source", None)];
+                        let options = [(AppSource::Release, "Official package"), (AppSource::Git, "Build from source")];
                         if let Some(chosen) = segmented(ui, &options, source) {
                             actions.push(Action::SetConfig(key.clone(), chosen.as_str().into()));
                         }
@@ -863,7 +1029,7 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     });
                     ui.end_row();
 
-                    ui.label("Channel port");
+                    ui.label(kit::text("Channel port", font::body(), t.muted));
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.control_port");
                         if s.number(&key).is_none() && !s.drafts.contains_key(&key) {
@@ -873,18 +1039,18 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                             }
                         }
                         number(ui, s, &key, 1024..=65_535, "", actions);
-                        if s.number(&key).is_some() && ui.small_button("Default").on_hover_text("Removes the port from config.toml.").clicked() {
+                        if s.number(&key).is_some() && ui.add(Button::ghost("Default").small()).on_hover_text("Removes the port from config.toml.").clicked() {
                             actions.push(Action::UnsetConfig(key.clone()));
                         }
                     });
                     ui.end_row();
 
-                    ui.label("Permission mode");
+                    ui.label(kit::text("Permission mode", font::body(), t.muted));
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.default_permission");
                         let own: Option<PermissionMode> = s.text(&key).and_then(|v| v.parse().ok());
                         let mut separate = own.is_some();
-                        if ui.checkbox(&mut separate, "separate for this app").changed() {
+                        if kit::checkbox(ui, &mut separate, "separate for this app").changed() {
                             if separate {
                                 let global = s.text("default_permission").unwrap_or("standard").to_owned();
                                 actions.push(Action::SetConfig(key.clone(), global));
@@ -901,19 +1067,19 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     });
                     ui.end_row();
 
-                    ui.label("Automation roots (read)");
+                    ui.label(kit::text("Automation roots (read)", font::body(), t.muted));
                     folders(ui, s, &format!("apps.{id}.automation_read_roots"), "default: your home; one folder per line", actions);
                     ui.end_row();
-                    ui.label("Automation roots (write)");
+                    ui.label(kit::text("Automation roots (write)", font::body(), t.muted));
                     folders(ui, s, &format!("apps.{id}.automation_write_roots"), "default: ~/CraftCrew; one folder per line", actions);
                     ui.end_row();
 
-                    ui.label("Channel always on");
+                    ui.label(kit::text("Channel always on", font::body(), t.muted));
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.always_on");
                         let mut on = s.flag(&key).unwrap_or(false);
                         let hint = "Also when you open the app from the Dock or Finder (launchctl setenv; lasts until logout, the daemon applies it again).";
-                        let check = ui.add_enabled(status.installed, egui::Checkbox::new(&mut on, "also from the Dock and Finder"));
+                        let check = ui.add_enabled_ui(status.installed, |ui| kit::checkbox(ui, &mut on, "also from the Dock and Finder")).inner;
                         if check.on_hover_text(hint).on_disabled_hover_text("The app is not installed.").changed() {
                             actions.push(Action::AlwaysOn(app, on));
                         }
@@ -922,9 +1088,9 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     ui.end_row();
 
                     if app == CraftApp::PhotoCraft {
-                        ui.label("Channel token");
+                        ui.label(kit::text("Channel token", font::body(), t.muted));
                         ui.horizontal(|ui| {
-                            let b = ui.button("New token").on_hover_text(
+                            let b = ui.add(Button::secondary("New token").icon(Icon::Lock).small()).on_hover_text(
                                 "PhotoCraft asks for a token on the control channel. A new token replaces the old one; the app uses it from its next start.",
                             );
                             if b.clicked() {
@@ -937,12 +1103,6 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 });
             });
         }
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new("Changes are saved to config.toml right away: a choice as soon as you make it, fields when you leave them.")
-                .size(12.0)
-                .color(t.muted),
-        );
     });
 }
 

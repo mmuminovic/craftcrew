@@ -20,7 +20,7 @@ use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
-    Harness::builder().with_size(egui::vec2(1280.0, 1000.0)).build_ui_state(
+    Harness::builder().with_size(egui::vec2(1280.0, 1600.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
@@ -101,16 +101,17 @@ impl Handler for FakeDaemon {
 }
 
 /// The permission buttons showing `label`, top to bottom (the whole recipe's first, then the
-/// steps', the prompt bar's last).
+/// steps', the prompt bar's last); not the top bar's permission chip.
 fn selects(h: &Harness<'static, CraftCrewApp>, label: &str) -> Vec<egui::Rect> {
-    let mut rects: Vec<egui::Rect> = h.query_all_by_role_and_label(Role::Button, &format!("{label}  ⏷")).map(|n| n.rect()).collect();
+    let top_bar = craftcrew_ui_egui::shell::TOP_BAR_HEIGHT;
+    let mut rects: Vec<egui::Rect> = h.query_all_by_role_and_label(Role::Button, label).map(|n| n.rect()).filter(|r| r.min.y > top_bar).collect();
     rects.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
     rects
 }
 
 fn click_select(h: &mut Harness<'static, CraftCrewApp>, label: &str, index: usize, choose: &str) {
     let rect = selects(h, label)[index];
-    let text = format!("{label}  ⏷");
+    let text = label.to_owned();
     h.query_all_by_role_and_label(Role::Button, &text).find(|n| n.rect() == rect).unwrap().click();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, choose).click();

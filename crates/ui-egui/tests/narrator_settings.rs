@@ -269,7 +269,7 @@ fn the_section_draws_and_a_language_filters_the_voices() {
     click(h, edge_sample);
     edge_sample(h).type_text("Dobar dan");
     h.run_steps(2);
-    let previews: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::Button, "▶ Preview").collect();
+    let previews: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::Button, "Preview").collect();
     let top = previews.into_iter().min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap();
     top.click();
     until(h, "preview", |_| daemon.last("tts.preview").is_some());
@@ -329,7 +329,7 @@ fn the_elevenlabs_key_is_checked_masked_and_removed() {
 
     // Preview without a text: the voice's sample (no characters).
     until(h, "voice shown", |a| a.state.settings.text("narration.elevenlabs.voice") == Some("21m00Tcm4TlvDq8ikWAM"));
-    let previews: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::Button, "▶ Preview").collect();
+    let previews: Vec<Node<'_>> = h.query_all_by_role_and_label(Role::Button, "Preview").collect();
     let lowest = previews.into_iter().max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap();
     lowest.click();
     until(h, "preview", |_| daemon.last("tts.preview").is_some());

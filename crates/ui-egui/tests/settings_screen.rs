@@ -48,6 +48,11 @@ fn top<'a>(nodes: impl Iterator<Item = Node<'a>>) -> Node<'a> {
     nodes.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
 }
 
+/// The topmost of `nodes` under the top bar (whose permission chip has the mode's name too).
+fn below_top_bar<'a>(nodes: impl Iterator<Item = Node<'a>>) -> Node<'a> {
+    top(nodes.filter(|n| n.rect().top() > craftcrew_ui_egui::shell::TOP_BAR_HEIGHT))
+}
+
 #[derive(Clone)]
 struct FakeDaemon {
     asked: Arc<Mutex<Vec<(String, Value)>>>,
@@ -178,7 +183,7 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("Saved: false");
 
     // The global mode, dangerous too, with `PermissionSelect`; the prompt bar follows.
-    top(h.query_all_by_role_and_label(Role::Button, "Standard  ⏷")).click();
+    below_top_bar(h.query_all_by_role_and_label(Role::Button, "Standard")).click();
     h.run_steps(2);
     top(h.query_all_by_role_and_label(Role::Button, "Dangerously skip permissions")).click();
     until(&mut h, "default_permission", |a| a.state.defaults.permission == PermissionMode::Dangerous);
