@@ -1,35 +1,45 @@
-//! The Apps screen (the sketch's main screen): a card for each of the eight official apps, with
-//! its version and path, its state, the task working in it (agent, mode, the last lines of its
-//! stream), a thumbnail of its last screenshot, and the buttons its state allows.
+//! The Apps screen, after the redesign (`craftcrew-redesign.fig` › `02-apps`): a grid of compact
+//! cards, one per official app: its tile, name, version and what works in it, its state as a badge,
+//! a preview of its last screenshot (or a small empty state), the task working in it (agent, mode,
+//! the last lines of its stream), and a footer with its update state, the button its state allows
+//! and a More menu. Above: how many are installed and running, a filter, and "Quit apps CraftCrew
+//! started". Also the window's dialogs (stop all, restart, an install's plan, CraftCrew's own
+//! update).
 
-use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState};
+use craftcrew_proto::ipc::{AppState, AppStatus, AppUpdate, ChannelState, UpdateState};
 use craftcrew_proto::{AgentKind, CraftApp, InstallAction, PermissionMode};
-use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Shape, Stroke, Vec2};
+use egui::{Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Vec2, vec2};
 
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, IconButton, Kind, Mark, Tone};
 use crate::shell::Action;
 use crate::state::{AppOp, Dialog, StreamLine, UiState, agent_name};
-use crate::theme::{RADIUS, TOKENS};
+use crate::theme::{RADIUS, TOKENS, font, mix};
 use crate::thumbs::Thumbnails;
 
 /// Gap between the cards.
-const GAP: f32 = 12.0;
+const GAP: f32 = 16.0;
 /// Height of the screenshot area of a card.
-const PREVIEW_HEIGHT: f32 = 118.0;
+const PREVIEW_HEIGHT: f32 = 124.0;
+/// The inner width from which a card's state badge fits beside its name.
+const WIDE_CARD: f32 = 290.0;
 /// Stream lines a card shows.
 const CARD_LINES: usize = 4;
 
-/// Columns for a screen `width` wide: 3 on a wide window.
+/// Columns for a screen `width` wide: 4 on a wide window, fewer when narrow.
 pub fn columns(width: f32) -> usize {
-    if width >= 860.0 {
+    if width >= 1080.0 {
+        4
+    } else if width >= 780.0 {
         3
-    } else if width >= 540.0 {
+    } else if width >= 500.0 {
         2
     } else {
         1
     }
 }
 
-/// The two letters on a card (as in the sketch).
+/// The two letters of an app's tile.
 pub const fn mark(app: CraftApp) -> &'static str {
     match app {
         CraftApp::VectorCraft => "Vc",
@@ -43,69 +53,133 @@ pub const fn mark(app: CraftApp) -> &'static str {
     }
 }
 
-/// The state pill: its text and color.
-pub fn state_pill(a: &AppStatus) -> (String, Color32) {
-    let t = TOKENS;
+/// The state badge of a card: its tone, text, and what it means on hover.
+pub fn state_badge(a: &AppStatus) -> (Tone, String, String) {
+    let name = a.app.display_name();
     let port = a.control_port.map(|p| format!(" · :{p}")).unwrap_or_default();
+    let on_port = a.control_port.map(|p| format!(" on port {p}")).unwrap_or_default();
     match a.state {
         AppState::RunningWithChannel => match a.channel {
-            ChannelState::TokenMissing => (format!("Channel without token{port}"), t.warn),
-            ChannelState::TokenRejected => (format!("Token rejected{port}"), t.danger),
-            _ => (format!("Running with channel{port}"), t.ok),
+            ChannelState::TokenMissing => {
+                (Tone::Warning, format!("No token{port}"), format!("{name}'s channel answers{on_port}, but CraftCrew has no token for it."))
+            }
+            ChannelState::TokenRejected => {
+                (Tone::Danger, format!("Token rejected{port}"), format!("{name}'s channel{on_port} rejected CraftCrew's token."))
+            }
+            _ => (Tone::Success, format!("Running{port}"), format!("{name} runs with CraftCrew's channel{on_port}.")),
         },
-        AppState::RunningWithoutChannel => ("Open without channel".into(), t.warn),
-        AppState::NotRunning => ("Not running".into(), t.muted),
-        AppState::NotInstalled => ("Not installed".into(), t.muted),
+        AppState::RunningWithoutChannel => (
+            Tone::Warning,
+            "No channel".into(),
+            format!("{name} is open without CraftCrew's channel (from the Dock or Finder): \"Restart with channel\" connects it."),
+        ),
+        AppState::NotRunning => {
+            (Tone::Neutral, "Not running".into(), format!("{name} is installed and not running; agents start it when they need it."))
+        }
+        AppState::NotInstalled => (Tone::Neutral, "Not installed".into(), format!("{name} is not installed.")),
     }
 }
 
-/// "0.9.0 · /Applications": the version and the folder the app is in.
-fn where_line(a: &AppStatus) -> String {
-    if !a.installed {
-        return a.control_port.map_or_else(|| "not installed".into(), |p| format!("not installed · port :{p}"));
-    }
-    let folder = a.path.as_deref().map(|p| std::path::Path::new(p).parent().map_or_else(|| p.to_owned(), |d| d.display().to_string()));
-    [a.version.clone(), folder].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+/// The folder the app is in (`/Applications`).
+fn folder(a: &AppStatus) -> Option<String> {
+    a.path.as_deref().map(|p| std::path::Path::new(p).parent().map_or_else(|| p.to_owned(), |d| d.display().to_string()))
+}
+
+/// The app's line in the update list (an empty one when the daemon has not said).
+pub(crate) fn update_of(state: &UiState, app: CraftApp) -> AppUpdate {
+    let status = state.app(app);
+    state.updates.iter().find(|u| u.app == app).cloned().unwrap_or(AppUpdate {
+        app,
+        installed: status.version.clone(),
+        latest: None,
+        state: UpdateState::Unknown,
+        checked_at: None,
+        error: None,
+        cached: true,
+        previous: None,
+        source: status.source,
+        commit: status.commit.clone(),
+        build_log: None,
+    })
+}
+
+/// Which cards the filter shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Filter {
+    #[default]
+    All,
+    Running,
+    Updated,
+}
+
+/// The app is installed and its official release is the installed one.
+fn up_to_date(state: &UiState, a: &AppStatus) -> bool {
+    a.installed && state.updates.iter().any(|u| u.app == a.app && u.state == UpdateState::UpToDate)
 }
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let all: Vec<AppStatus> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
-    let connected = all.iter().filter(|a| a.state == AppState::RunningWithChannel).count();
-    let missing = all.iter().filter(|a| !a.installed).count();
+    let installed = all.iter().filter(|a| a.installed).count();
+    let running = all.iter().filter(|a| a.running).count();
+    let updated = all.iter().filter(|a| up_to_date(state, a)).count();
     let started = all.iter().filter(|a| a.started_by_craftcrew).count();
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Apps").heading().strong());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let enabled = started > 0 && state.connection.shows_content();
-            let hint = if started > 0 {
-                format!("Quits the {started} app(s) CraftCrew started, the regular way: each asks about unsaved changes. Apps you opened stay open.")
-            } else {
-                "No app CraftCrew started is running.".to_owned()
-            };
-            if ui
-                .add_enabled(enabled, button("Quit apps CraftCrew started", false))
-                .on_hover_text(hint)
-                .on_disabled_hover_text("No app CraftCrew started is running.")
-                .clicked()
-            {
-                actions.push(Action::StopStarted);
-            }
-            ui.label(
-                RichText::new(format!("connected: {connected} · not installed: {missing} · official versions from /Applications"))
-                    .size(12.0)
-                    .color(t.muted),
-            );
-        });
+    let filter_id = egui::Id::new("craftcrew-apps-filter");
+    let mut filter: Filter = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
+    let subtitle = format!("{installed} installed · {running} running · official builds from /Applications");
+    kit::page_header(ui, "Apps", Some(&subtitle), |ui| {
+        let enabled = started > 0 && state.connection.shows_content();
+        let hint = if started > 0 {
+            format!("Quits the {started} app(s) CraftCrew started, the regular way: each asks about unsaved changes. Apps you opened stay open.")
+        } else {
+            "No app CraftCrew started is running.".to_owned()
+        };
+        if ui
+            .add_enabled(enabled, Button::secondary("Quit apps CraftCrew started").icon(Icon::Stop))
+            .on_hover_text(hint)
+            .on_disabled_hover_text("No app CraftCrew started is running.")
+            .clicked()
+        {
+            actions.push(Action::StopStarted);
+        }
+        ui.add_space(4.0);
+        let options = [format!("All {}", all.len()), format!("Running {running}"), format!("Updated {updated}")];
+        let labels: Vec<&str> = options.iter().map(String::as_str).collect();
+        let selected = match filter {
+            Filter::All => 0,
+            Filter::Running => 1,
+            Filter::Updated => 2,
+        };
+        if let Some(i) = kit::segmented_sized(ui, &labels, selected, 32.0) {
+            filter = [Filter::All, Filter::Running, Filter::Updated].get(i).copied().unwrap_or_default();
+        }
     });
-    ui.add_space(10.0);
+    ui.data_mut(|d| d.insert_temp(filter_id, filter));
+    let shown: Vec<AppStatus> = all
+        .into_iter()
+        .filter(|a| match filter {
+            Filter::All => true,
+            Filter::Running => a.running,
+            Filter::Updated => up_to_date(state, a),
+        })
+        .collect();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        if shown.is_empty() {
+            kit::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let (title, help) = match filter {
+                    Filter::Running => ("No app is running", "Agents start the apps they need; Start opens one with CraftCrew's channel."),
+                    _ => ("No app is up to date yet", "The Updates screen checks the official releases."),
+                };
+                kit::empty_state(ui, Icon::Grid, title, help);
+            });
+        }
         let width = ui.available_width();
         let cols = columns(width);
         let card_width = ((width - GAP * (cols as f32 - 1.0)) / cols as f32).floor();
-        for (row_index, row) in all.chunks(cols).enumerate() {
+        for (row_index, row) in shown.chunks(cols).enumerate() {
             // Cards of a row are as tall as the tallest of them was last frame.
-            let id = ui.id().with(("apps-row", cols, row_index));
+            let id = ui.id().with(("apps-row", cols, row_index, filter as u8));
             let row_height: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
             let mut tallest: f32 = 0.0;
             ui.horizontal_top(|ui| {
@@ -119,6 +193,25 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
             ui.data_mut(|d| d.insert_temp(id, tallest));
             ui.add_space(GAP);
         }
+        ui.add_space(8.0);
+        tip(
+            ui,
+            "Apps start on their own the first time an agent uses them. \u{201c}Stop all\u{201d} in the top bar quits every app CraftCrew started.",
+        );
+        let _ = t;
+    });
+}
+
+/// A quiet line of help in a card, with an info icon.
+fn tip(ui: &mut egui::Ui, text: &str) {
+    let t = TOKENS;
+    kit::card().inner_margin(Margin::symmetric(16, 14)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            icons::show(ui, Icon::Info, 16.0, t.info);
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
+        });
     });
 }
 
@@ -133,83 +226,117 @@ fn card(
     actions: &mut Vec<Action>,
 ) -> f32 {
     let t = TOKENS;
-    let installed = a.installed;
-    let frame = if installed {
-        Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line))
-    } else {
-        // Dashed: painted below, around the frame.
-        Frame::NONE
-    };
+    let margin = 16.0;
     let mut natural = 0.0;
-    let response = frame.corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(12)).show(ui, |ui| {
-        ui.set_width((width - 24.0).max(0.0));
-        ui.spacing_mut().item_spacing.y = 10.0;
-        head(ui, a);
+    kit::card().show(ui, |ui| {
+        ui.set_width((width - margin * 2.0 - 2.0).max(0.0));
+        ui.spacing_mut().item_spacing.y = 12.0;
+        head(ui, state, a);
         if let Some(problem) = &a.problem {
-            ui.label(RichText::new(problem).size(12.0).color(t.warn));
+            ui.add(egui::Label::new(kit::text(problem, font::small(), t.warn)).wrap());
         }
-        if installed {
+        if a.installed {
             preview(ui, state, thumbs, a.app);
             task(ui, state, a.app);
         } else {
-            ui.label(RichText::new(format!("Official release: the DMG and {}-cli from the same release.", a.app.as_str())).size(12.0).color(t.muted));
+            uninstalled(ui, state, a.app);
         }
         outcome(ui, state, a.app);
-        buttons(ui, state, a, actions);
         natural = ui.min_rect().height();
-        // Down to the row's height (space after the content, so the buttons stay where they are).
-        let missing = min_height - 24.0 - natural - ui.spacing().item_spacing.y;
+        // Down to the row's height (space before the footer, so the footers line up).
+        let footer = 32.0;
+        let missing = min_height - margin * 2.0 - natural - footer - ui.spacing().item_spacing.y;
         if missing > 0.5 {
             ui.add_space(missing);
         }
+        footer_row(ui, state, a, actions);
+        natural += footer + ui.spacing().item_spacing.y;
     });
-    if !installed {
-        dashed_rect(ui.painter(), response.response.rect.shrink(0.5), Stroke::new(1.0, t.line));
-    }
-    natural + 24.0
+    natural + margin * 2.0 + 2.0
 }
 
-fn dashed_rect(painter: &egui::Painter, r: egui::Rect, stroke: Stroke) {
-    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-    painter.extend(Shape::dashed_line(&corners, stroke, 5.0, 4.0));
-}
-
-fn head(ui: &mut egui::Ui, a: &AppStatus) {
+/// The tile, the name, the version and what works in the app, the state badge on the right.
+fn head(ui: &mut egui::Ui, state: &UiState, a: &AppStatus) {
     let t = TOKENS;
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(7), t.raised);
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, mark(a.app), FontId::monospace(12.0), t.text);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(RichText::new(a.app.display_name()).strong().size(13.5).color(t.text));
-            ui.label(RichText::new(where_line(a)).size(11.5).color(t.muted));
-            if a.started_by_craftcrew {
-                ui.label(RichText::new("started by CraftCrew").size(11.0).color(t.accent))
-                    .on_hover_text("CraftCrew opened this app; \"Quit apps CraftCrew started\" quits it.");
+    let (tone, text, hint) = state_badge(a);
+    // The badge beside the name on a wide card, else under it (the same for every card, so the
+    // previews of a row line up).
+    let beside = ui.available_width() >= WIDE_CARD;
+    ui.horizontal_top(|ui| {
+        kit::app_tile(ui, a.app, 44.0);
+        ui.add_space(4.0);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            if beside {
+                kit::badge(ui, tone, Mark::Dot, text.clone()).on_hover_text(hint.clone());
             }
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let (text, color) = state_pill(a);
-            pill(ui, &text, color);
+            let rest = ui.available_width();
+            ui.allocate_ui_with_layout(vec2(rest, 44.0), Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add_space(3.0);
+                ui.add(egui::Label::new(kit::text(a.app.display_name(), font::subheading(), t.text)).truncate());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if a.installed {
+                        if let Some(version) = &a.version {
+                            let response = ui.label(kit::text(version, font::mono(), t.muted));
+                            if let Some(folder) = folder(a) {
+                                response.on_hover_text(format!("{version} · {folder}"));
+                            }
+                        }
+                        let doing = match state.running_task(a.app) {
+                            Some(task) => format!(" · {} working", task.agent.map_or("An agent", agent_name)),
+                            None => " · No task running".to_owned(),
+                        };
+                        ui.add(egui::Label::new(kit::text(doing, font::small(), t.faint)).truncate());
+                    } else {
+                        let line = a.control_port.map_or_else(|| "not installed".into(), |p| format!("not installed · port :{p}"));
+                        ui.label(kit::text(line, font::small(), t.faint));
+                    }
+                });
+                if a.started_by_craftcrew {
+                    ui.label(kit::text("started by CraftCrew", font::caption_regular(), t.accent_hover))
+                        .on_hover_text("CraftCrew opened this app; \"Quit apps CraftCrew started\" quits it.");
+                }
+                if !beside {
+                    ui.add_space(4.0);
+                    kit::badge(ui, tone, Mark::Dot, text.clone()).on_hover_text(hint.clone());
+                }
+            });
         });
     });
 }
 
-fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
-    let border = if color == TOKENS.muted { TOKENS.line } else { color.gamma_multiply(0.45) };
-    Frame::NONE.stroke(Stroke::new(1.0, border)).corner_radius(CornerRadius::same(255)).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
-        ui.label(RichText::new(text).size(11.0).color(color));
-    });
+/// A not-installed app: what installing it takes.
+fn uninstalled(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
+    let t = TOKENS;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), PREVIEW_HEIGHT), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), t.bg);
+    painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    icons::paint(painter, Rect::from_center_size(rect.center() - vec2(0.0, 22.0), Vec2::splat(20.0)), Icon::Download, t.faint, 1.6);
+    painter.text(rect.center() + vec2(0.0, 4.0), Align2::CENTER_CENTER, "Ready to install", font::body(), t.muted);
+    let line = match state.latest(app) {
+        Some(v) => format!("Official release {v}, with {}-cli", app.as_str()),
+        None => format!("The official release, with {}-cli", app.as_str()),
+    };
+    painter.text(rect.center() + vec2(0.0, 24.0), Align2::CENTER_CENTER, line, font::small(), t.faint);
 }
 
-/// The last screenshot, fitted into the preview area.
+/// The last screenshot, fitted into the preview area; a small empty state without one.
 fn preview(ui: &mut egui::Ui, state: &UiState, thumbs: &mut Thumbnails, app: CraftApp) {
     let t = TOKENS;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), PREVIEW_HEIGHT), Sense::hover());
-    ui.painter().rect(rect, CornerRadius::same(RADIUS), t.bg, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), t.raised);
     let shot = state.shots.get(&app).cloned();
     let texture = shot.as_deref().and_then(|p| thumbs.get(ui.ctx(), p)).cloned();
+    let empty = |ui: &egui::Ui, title: &str, help: &str| {
+        let painter = ui.painter();
+        icons::paint(painter, Rect::from_center_size(rect.center() - vec2(0.0, 20.0), Vec2::splat(20.0)), Icon::Image, t.faint, 1.6);
+        painter.text(rect.center() + vec2(0.0, 6.0), Align2::CENTER_CENTER, title, font::body(), t.muted);
+        if !help.is_empty() {
+            painter.text(rect.center() + vec2(0.0, 25.0), Align2::CENTER_CENTER, help, font::small(), t.faint);
+        }
+    };
     match (shot, texture) {
         (Some(path), Some(texture)) => {
             // Fills the area, cut from the middle.
@@ -220,12 +347,11 @@ fn preview(ui: &mut egui::Ui, state: &UiState, thumbs: &mut Thumbnails, app: Cra
         }
         (Some(path), None) => {
             let text = if thumbs.failed(&path) { "Could not read the screenshot" } else { "Loading screenshot…" };
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), t.muted);
+            empty(ui, text, "");
         }
-        (None, _) => {
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "No screenshot yet", FontId::proportional(12.0), t.muted);
-        }
+        (None, _) => empty(ui, "No screenshot yet", "Appears after the first run"),
     }
+    ui.painter().rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
 /// The part of an image `size` big that fills an area `area` big, cut from the middle.
@@ -238,105 +364,214 @@ pub fn cover_uv(size: Vec2, area: Vec2) -> egui::Rect {
     egui::Rect::from_center_size(egui::pos2(0.5, 0.5), Vec2::new(w, h))
 }
 
+/// An agent's name in its own colour, as a small pill.
+fn agent_pill(ui: &mut egui::Ui, agent: AgentKind) {
+    let t = TOKENS;
+    let color = match agent {
+        AgentKind::Claude => t.claude,
+        AgentKind::Codex => t.codex,
+        AgentKind::Gemini => t.gemini,
+    };
+    let name = agent_name(agent);
+    let galley = ui.painter().layout_no_wrap(name.to_owned(), font::small_strong(), Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 18.0, 22.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, name));
+    ui.painter().rect_filled(rect, CornerRadius::same(11), mix(color, t.panel, 0.17));
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, mix(color, Color32::WHITE, 0.75));
+}
+
 /// The task working in the app: agent, mode, state, the last lines of its stream.
 fn task(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
     let t = TOKENS;
-    let Some(task) = state.running_task(app) else {
-        ui.label(RichText::new("No task is running in this app.").size(12.0).color(t.muted));
-        return;
-    };
+    let Some(task) = state.running_task(app) else { return };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         if let Some(agent) = task.agent {
-            let color = match agent {
-                AgentKind::Claude => t.claude,
-                AgentKind::Codex => t.codex,
-                AgentKind::Gemini => t.gemini,
-            };
-            Frame::NONE.fill(color.gamma_multiply(0.15)).corner_radius(CornerRadius::same(4)).inner_margin(Margin::symmetric(7, 1)).show(ui, |ui| {
-                ui.label(RichText::new(agent_name(agent)).size(11.5).strong().color(color));
-            });
+            agent_pill(ui, agent);
         }
-        let dangerous = task.permission == PermissionMode::Dangerous;
-        if dangerous {
+        if task.permission == PermissionMode::Dangerous {
             crate::danger_badge::danger_badge(ui, None);
         } else {
-            ui.label(RichText::new(task.permission.label()).size(11.5).color(t.muted));
+            ui.label(kit::text(task.permission.label(), font::small(), t.muted));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(task.state.label()).size(11.5).color(t.muted));
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-            ui.painter().circle_filled(rect.center(), 3.5, t.ok);
+            ui.label(kit::text(task.state.label(), font::small(), t.muted));
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+            ui.painter().circle_filled(rect.center(), 4.0, t.ok);
         });
     });
     let lines = state.stream_tail(&task.id, CARD_LINES);
-    Frame::NONE.fill(t.bg).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 2.0;
-        if lines.is_empty() {
-            ui.label(RichText::new("Waiting for the agent's first steps…").size(11.5).color(t.muted));
-        }
-        let own = format!("→ {} ", app.as_str());
-        for line in lines {
-            let text = match line {
-                StreamLine::Say(s) => RichText::new(s).size(12.0).color(t.text),
-                StreamLine::Tool(s) => RichText::new(s.replacen(&own, "→ ", 1)).font(FontId::monospace(11.5)).color(t.muted),
-                StreamLine::Error(s) => RichText::new(s).size(11.5).color(t.danger),
-            };
-            ui.add(egui::Label::new(text).wrap());
-        }
-    });
+    Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(10, 8)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 3.0;
+            if lines.is_empty() {
+                ui.label(kit::text("Waiting for the agent's first steps…", font::small(), t.faint));
+            }
+            let own = format!("→ {} ", app.as_str());
+            for line in lines {
+                let text = match line {
+                    StreamLine::Say(s) => kit::text(s, font::small(), t.text),
+                    StreamLine::Tool(s) => kit::text(s.replacen(&own, "→ ", 1), egui::FontId::monospace(11.5), t.muted),
+                    StreamLine::Error(s) => kit::text(s, font::small(), t.danger),
+                };
+                ui.add(egui::Label::new(text).wrap());
+            }
+        },
+    );
 }
 
 /// What the daemon is doing for the app, or how the last thing ended.
 fn outcome(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
-    let t = TOKENS;
     if state.busy.contains_key(&app) {
         crate::updates_screen::progress(ui, state, app);
-    } else if let Some((ok, text)) = state.app_results.get(&app) {
-        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger })).wrap());
-        for warning in state.app_warnings.get(&app).into_iter().flatten() {
-            ui.add(egui::Label::new(RichText::new(format!("Warning: {warning}")).size(12.0).color(t.warn)).wrap());
-        }
+    } else {
+        crate::updates_screen::result(ui, state, app);
     }
 }
 
-fn button(text: &str, primary: bool) -> egui::Button<'static> {
+/// The footer: the update state on the left; the button the app's state allows and More on the right.
+fn footer_row(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    let label = RichText::new(text.to_owned()).color(if primary { t.on_accent } else { t.text });
-    let b = egui::Button::new(if primary { label.strong() } else { label }).corner_radius(CornerRadius::same(7));
-    if primary { b.fill(t.accent).stroke(Stroke::new(1.0, t.accent)) } else { b.fill(t.raised).stroke(Stroke::new(1.0, t.line)) }
-}
-
-/// The buttons the app's state allows.
-fn buttons(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &mut Vec<Action>) {
     let enabled = state.connection.shows_content() && !state.busy.contains_key(&a.app);
-    let clicked =
-        |ui: &mut egui::Ui, text: &str, primary: bool, hint: &str| ui.add_enabled(enabled, button(text, primary)).on_hover_text(hint).clicked();
     let name = a.app.display_name();
-    ui.horizontal_wrapped(|ui| match a.state {
-        AppState::NotInstalled => {
+    let update = update_of(state, a.app);
+    ui.horizontal(|ui| {
+        ui.set_height(32.0);
+        if !a.installed {
             let text = state.latest(a.app).map_or_else(|| "Install".to_owned(), |v| format!("Install {v}"));
-            if clicked(ui, &text, true, "Downloads the official release and checks its SHA256; installs only after you confirm.") {
+            if ui
+                .add_enabled(enabled, Button::primary(text).icon(Icon::Download))
+                .on_hover_text("Downloads the official release and checks its SHA256; installs only after you confirm.")
+                .clicked()
+            {
                 actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::Install)));
             }
+            return;
         }
-        AppState::NotRunning => {
-            if clicked(ui, "Start", true, &format!("Opens {name} from /Applications with CraftCrew's channel.")) {
-                actions.push(Action::App(a.app, AppOp::Start));
+        let latest = update.latest.as_ref().map(|r| r.version.clone()).unwrap_or_default();
+        match update.state {
+            UpdateState::UpToDate => {
+                kit::badge(ui, Tone::Success, Mark::Icon(Icon::Check), "Updated").on_hover_text(format!("{name} is the latest official release."));
+            }
+            UpdateState::UpdateAvailable => {
+                let from_source = update.source == craftcrew_proto::AppSource::Git;
+                let label = if from_source { format!("Build v{latest}") } else { format!("Update to {latest}") };
+                if ui.add_enabled(enabled, Button::new(Kind::Ghost, label).icon(Icon::Download).small()).clicked() {
+                    actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::Update)));
+                }
+            }
+            UpdateState::NewerInstalled => {
+                kit::badge(ui, Tone::Neutral, Mark::Dot, "Newer than official");
+            }
+            UpdateState::Available | UpdateState::Unknown => {}
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            more_menu(ui, state, a, &update, enabled, actions);
+            let (label, icon, hint) = match a.state {
+                AppState::RunningWithChannel => ("Stop", Icon::Stop, format!("Closes {name} like Quit; the app itself asks about unsaved changes.")),
+                AppState::RunningWithoutChannel => {
+                    ("Restart with channel", Icon::Refresh, format!("Closes {name} and opens it with the channel; asks first."))
+                }
+                AppState::NotRunning | AppState::NotInstalled => {
+                    ("Start", Icon::Play, format!("Opens {name} from /Applications with CraftCrew's channel."))
+                }
+            };
+            if ui.add_enabled(enabled, Button::secondary(label).icon(icon)).on_hover_text(hint).clicked() {
+                match a.state {
+                    AppState::RunningWithChannel => actions.push(Action::App(a.app, AppOp::Stop)),
+                    AppState::RunningWithoutChannel => state.dialog = Some(Dialog::Restart(a.app)),
+                    AppState::NotRunning | AppState::NotInstalled => actions.push(Action::App(a.app, AppOp::Start)),
+                }
+            }
+        });
+    });
+    let _ = t;
+}
+
+/// The card's More menu: roll back, the CLI, Finder and the path.
+fn more_menu(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, update: &AppUpdate, enabled: bool, actions: &mut Vec<Action>) {
+    let name = a.app.display_name();
+    let response = ui.add(IconButton::new(Icon::More, format!("More actions for {name}")));
+    egui::Popup::menu(&response).id(ui.id().with(("app-more", a.app.as_str()))).show(|ui| {
+        ui.set_max_width(240.0);
+        let mut any = false;
+        if let Some(previous) = &update.previous {
+            any = true;
+            let item = crate::updates_screen::menu_item(ui, Icon::Undo, &format!("Roll back to {previous}"), enabled);
+            if item.on_hover_text(format!("Restores {name} {previous} from ~/.craftcrew/old-versions.")).clicked() {
+                actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::Rollback)));
+                ui.close();
             }
         }
-        AppState::RunningWithoutChannel => {
-            if clicked(ui, "Restart with channel", true, &format!("Closes {name} and opens it with the channel; asks first.")) {
-                state.dialog = Some(Dialog::Restart(a.app));
+        if a.cli_version.is_none() {
+            any = true;
+            if crate::updates_screen::menu_item(ui, Icon::Terminal, &format!("Install {}-cli", a.app.as_str()), enabled).clicked() {
+                actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::InstallCli)));
+                ui.close();
             }
         }
-        AppState::RunningWithChannel => {
-            if clicked(ui, "Stop", false, &format!("Closes {name} like Quit; the app itself asks about unsaved changes.")) {
-                actions.push(Action::App(a.app, AppOp::Stop));
+        if let Some(path) = a.path.clone() {
+            any = true;
+            if crate::updates_screen::menu_item(ui, Icon::Folder, "Reveal in Finder", true).on_hover_text(&path).clicked() {
+                actions.push(Action::Reveal(path.clone()));
+                ui.close();
             }
+            if crate::updates_screen::menu_item(ui, Icon::Copy, "Copy path", true).on_hover_text(&path).clicked() {
+                ui.ctx().copy_text(path);
+                ui.close();
+            }
+        }
+        if state.connection.shows_content() && crate::updates_screen::menu_item(ui, Icon::Download, "Updates", true).clicked() {
+            state.screen = crate::state::Screen::Updates;
+            ui.close();
+        }
+        if !any {
+            ui.label(kit::text("Nothing else to do here yet.", font::small(), TOKENS.faint));
         }
     });
+}
+
+/// A boxed note in a dialog: an icon in the tone's colour and the text.
+fn note(ui: &mut egui::Ui, tone: Tone, text: &str) {
+    let t = TOKENS;
+    let icon = match tone {
+        Tone::Danger | Tone::Warning => Icon::Alert,
+        Tone::Success => Icon::CheckCircle,
+        _ => Icon::Info,
+    };
+    Frame::NONE
+        .fill(mix(tone.color(), t.panel, 0.1))
+        .stroke(Stroke::new(1.0, mix(tone.color(), t.panel, 0.35)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                icons::show(ui, icon, 16.0, tone.color());
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(kit::text(text, font::body(), mix(tone.color(), Color32::WHITE, 0.6))).wrap());
+            });
+        });
+}
+
+/// A dialog's title, with an icon in a soft tile before it.
+fn dialog_title(ui: &mut egui::Ui, icon: Icon, tone: Tone, title: &str) {
+    let t = TOKENS;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(10), tone.soft(t.panel));
+        icons::paint(ui.painter(), rect.shrink(9.0), icon, tone.color(), 1.6);
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(kit::text(title, font::heading(), t.text)).wrap());
+    });
+}
+
+/// The dialog's buttons, on the right: the confirming one last (rightmost).
+fn dialog_buttons(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(6.0);
+    ui.with_layout(Layout::right_to_left(Align::Center), add);
 }
 
 /// CraftCrew's own update: what is new, and "Update and restart" (or, for a release without a
@@ -346,47 +581,57 @@ fn self_update_dialog(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<
     let t = TOKENS;
     let Some(update) = state.self_update.clone() else { return true };
     let latest = update.latest.clone().unwrap_or_default();
-    ui.label(RichText::new(format!("CraftCrew {latest} is out")).heading().strong());
-    ui.label(RichText::new(format!("You have {}.", update.current)).color(t.muted));
+    dialog_title(ui, Icon::Spark, Tone::Accent, &format!("CraftCrew {latest} is out"));
+    ui.label(kit::text(format!("You have {}.", update.current), font::body(), t.muted));
     if let Some(notes) = update.notes.as_deref().filter(|n| !n.trim().is_empty()) {
-        egui::ScrollArea::vertical().id_salt("self-update-notes").max_height(180.0).show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(notes.trim()).size(12.5)).wrap());
+        kit::inset().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            kit::caption(ui, "What's new");
+            egui::ScrollArea::vertical().id_salt("self-update-notes").max_height(180.0).show(ui, |ui| {
+                ui.add(egui::Label::new(kit::text(notes.trim(), font::body(), t.text)).wrap());
+            });
         });
     }
     if let Some(page) = update.page.clone()
-        && ui.link("The release on GitHub").clicked()
+        && ui.add(Button::ghost("The release on GitHub").icon(Icon::Reveal).small()).on_hover_text(&page).clicked()
     {
         actions.push(Action::OpenLink(page));
     }
-    ui.add_space(4.0);
     let mut close = false;
     match (update.state, update.asset.as_deref()) {
         (SelfUpdateState::Updating, _) => {
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(14.0));
-                ui.label(update.progress.as_deref().unwrap_or("Updating…"));
+                ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                ui.label(kit::text(update.progress.as_deref().unwrap_or("Updating…"), font::body(), t.text));
             });
-            ui.label(RichText::new("CraftCrew opens again by itself when the new version is in place.").size(12.0).color(t.muted));
+            ui.label(kit::text("CraftCrew opens again by itself when the new version is in place.", font::small(), t.faint));
         }
         (SelfUpdateState::Ready, _) => {
-            ui.label(RichText::new(format!("CraftCrew {latest} is in place; it opens now.")).color(t.ok));
+            note(ui, Tone::Success, &format!("CraftCrew {latest} is in place; it opens now."));
         }
         (_, Some(asset)) => {
             if update.state == SelfUpdateState::Failed
                 && let Some(error) = &update.error
             {
-                ui.add(egui::Label::new(RichText::new(format!("The update did not work: {error}")).size(12.0).color(t.danger)).wrap());
+                note(ui, Tone::Danger, &format!("The update did not work: {error}"));
             }
-            ui.label(format!(
-                "Update downloads {asset}, checks it, puts it in place of this CraftCrew and opens the new version. Your sessions, tasks and settings stay."
-            ));
+            ui.add(
+                egui::Label::new(kit::text(
+                    format!(
+                        "Update downloads {asset}, checks it, puts it in place of this CraftCrew and opens the new version. Your sessions, tasks and settings stay."
+                    ),
+                    font::body(),
+                    t.muted,
+                ))
+                .wrap(),
+            );
             let active = state.active_tasks();
             if active > 0 {
-                ui.label(RichText::new(format!("{active} tasks are working: they stop when CraftCrew opens again.")).color(t.warn));
+                note(ui, Tone::Warning, &format!("{active} tasks are working: they stop when CraftCrew opens again."));
             }
-            ui.horizontal(|ui| {
+            dialog_buttons(ui, |ui| {
                 let label = if update.state == SelfUpdateState::Failed { "Try again" } else { "Update and restart" };
-                if ui.add(button(label, true)).clicked() {
+                if ui.add(Button::primary(label).icon(Icon::Download)).clicked() {
                     state.self_update_asked = true;
                     if let Some(u) = state.self_update.as_mut() {
                         u.state = SelfUpdateState::Updating;
@@ -395,26 +640,35 @@ fn self_update_dialog(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<
                     }
                     actions.push(Action::SelfUpdate);
                 }
-                if ui.add(button("Later", false)).clicked() {
+                if ui.add(Button::secondary("Later")).clicked() {
                     close = true;
                 }
             });
         }
         (_, None) => {
             let Some(command) = update.command.clone() else {
-                ui.label("This release has no built CraftCrew for this computer: download it from the release page.");
-                if ui.add(button("Later", false)).clicked() {
-                    close = true;
-                }
+                ui.label(kit::text(
+                    "This release has no built CraftCrew for this computer: download it from the release page.",
+                    font::body(),
+                    t.muted,
+                ));
+                dialog_buttons(ui, |ui| {
+                    if ui.add(Button::secondary("Later")).clicked() {
+                        close = true;
+                    }
+                });
                 return close;
             };
-            ui.label("This release has no built app for this computer. Update from its source in a terminal:");
-            ui.add(egui::Label::new(RichText::new(&command).font(egui::FontId::monospace(11.5))).wrap().selectable(true));
-            ui.horizontal(|ui| {
-                if ui.add(button("Copy the command", true)).clicked() {
+            ui.label(kit::text("This release has no built app for this computer. Update from its source in a terminal:", font::body(), t.muted));
+            kit::inset().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(kit::text(&command, font::mono(), t.text)).wrap().selectable(true));
+            });
+            dialog_buttons(ui, |ui| {
+                if ui.add(Button::primary("Copy the command").icon(Icon::Copy)).clicked() {
                     ui.ctx().copy_text(command.clone());
                 }
-                if ui.add(button("Later", false)).clicked() {
+                if ui.add(Button::secondary("Later")).clicked() {
                     close = true;
                 }
             });
@@ -428,112 +682,154 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
     let t = TOKENS;
     let Some(dialog) = state.dialog.clone() else { return };
     let mut close = false;
-    let modal = egui::Modal::new(egui::Id::new("craftcrew-dialog"))
-        .frame(Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(18)));
+    let modal = egui::Modal::new(egui::Id::new("craftcrew-dialog")).frame(
+        Frame::NONE
+            .fill(t.panel)
+            .stroke(Stroke::new(1.0, t.line_strong))
+            .corner_radius(CornerRadius::same(14))
+            .inner_margin(Margin::same(24))
+            .shadow(egui::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(140) }),
+    );
     let response = modal.show(ctx, |ui| {
-        ui.set_max_width(460.0);
-        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.set_max_width(480.0);
+        ui.spacing_mut().item_spacing.y = 12.0;
         match &dialog {
             Dialog::SelfUpdate => close = self_update_dialog(ui, state, actions),
             Dialog::StopAll => {
                 let active: Vec<_> = state.tasks.iter().filter(|t| !t.state.is_terminal()).cloned().collect();
-                ui.label(RichText::new(format!("Stop all tasks ({})?", active.len())).heading().strong());
-                ui.label("Each agent gets Ctrl+C, then SIGTERM if it does not stop; waiting tasks are cancelled. Changes they already made stay.");
-                for task in active.iter().take(8) {
-                    ui.horizontal(|ui| {
-                        let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
-                        let title: String = task.title.lines().next().unwrap_or_default().chars().take(48).collect();
-                        ui.label(RichText::new(format!("{title} · {} · {}", apps.join(" + "), task.state.label())).size(12.0));
-                        if task.permission.is_dangerous() {
-                            crate::danger_badge::danger_badge(ui, None);
-                        }
-                    });
-                }
-                if active.len() > 8 {
-                    ui.label(RichText::new(format!("… and {} more", active.len() - 8)).size(12.0).color(t.muted));
-                }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let stop = egui::Button::new(RichText::new(format!("Stop all ({})", active.len())).strong().color(t.on_accent))
-                        .fill(t.danger)
-                        .corner_radius(CornerRadius::same(7));
-                    if ui.add(stop).clicked() {
+                dialog_title(ui, Icon::Stop, Tone::Danger, &format!("Stop all tasks ({})?", active.len()));
+                ui.add(
+                    egui::Label::new(kit::text(
+                        "Each agent gets Ctrl+C, then SIGTERM if it does not stop; waiting tasks are cancelled. Changes they already made stay.",
+                        font::body(),
+                        t.muted,
+                    ))
+                    .wrap(),
+                );
+                kit::inset().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for task in active.iter().take(8) {
+                        ui.horizontal(|ui| {
+                            let (_, _, _, icon) = kit::task_state(task.state);
+                            icons::show(ui, icon, 14.0, kit::task_state(task.state).0.color());
+                            let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
+                            let title: String = task.title.lines().next().unwrap_or_default().chars().take(48).collect();
+                            ui.label(kit::text(format!("{title} · {} · {}", apps.join(" + "), task.state.label()), font::small(), t.text));
+                            if task.permission.is_dangerous() {
+                                crate::danger_badge::danger_badge(ui, None);
+                            }
+                        });
+                    }
+                    if active.len() > 8 {
+                        ui.label(kit::text(format!("… and {} more", active.len() - 8), font::small(), t.faint));
+                    }
+                });
+                dialog_buttons(ui, |ui| {
+                    if ui.add(Button::new(Kind::Danger, format!("Stop all ({})", active.len())).icon(Icon::Stop)).clicked() {
                         actions.push(Action::StopAll);
                         close = true;
                     }
-                    if ui.add(button("Cancel", false)).clicked() {
+                    if ui.add(Button::secondary("Cancel")).clicked() {
                         close = true;
                     }
                 });
             }
             Dialog::Restart(app) => {
                 let name = app.display_name();
-                ui.label(RichText::new(format!("Restart {name} with the channel?")).heading().strong());
-                ui.label(format!(
-                    "{name} is open without CraftCrew's channel (from the Dock or Finder). CraftCrew closes it as if you chose Quit, \
-                     then opens it with the channel."
-                ));
-                ui.label(
-                    RichText::new("If you have unsaved changes, the app will ask you to save them; nothing is lost without asking.").color(t.warn),
+                dialog_title(ui, Icon::Refresh, Tone::Accent, &format!("Restart {name} with the channel?"));
+                ui.add(
+                    egui::Label::new(kit::text(
+                        format!(
+                            "{name} is open without CraftCrew's channel (from the Dock or Finder). CraftCrew closes it as if you chose Quit, \
+                             then opens it with the channel."
+                        ),
+                        font::body(),
+                        t.muted,
+                    ))
+                    .wrap(),
                 );
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.add(button("Restart", true)).clicked() {
+                note(ui, Tone::Warning, "If you have unsaved changes, the app will ask you to save them; nothing is lost without asking.");
+                dialog_buttons(ui, |ui| {
+                    if ui.add(Button::primary("Restart").icon(Icon::Refresh)).clicked() {
                         actions.push(Action::App(*app, AppOp::Restart));
                         close = true;
                     }
-                    if ui.add(button("Cancel", false)).clicked() {
+                    if ui.add(Button::secondary("Cancel")).clicked() {
                         close = true;
                     }
                 });
             }
             Dialog::Install(plan) => {
-                ui.set_max_width(560.0);
-                ui.label(RichText::new(crate::updates_screen::title(plan)).heading().strong());
+                ui.set_max_width(580.0);
+                let icon = match plan.action {
+                    InstallAction::Rollback => Icon::Undo,
+                    InstallAction::Build => Icon::Terminal,
+                    _ => Icon::Download,
+                };
+                dialog_title(ui, icon, Tone::Accent, &crate::updates_screen::title(plan));
                 // Downloaded and checked already: nothing is changed before the answer.
                 if !plan.files.is_empty() {
-                    ui.label(RichText::new("Downloaded and checked (SHA256 from SHA256SUMS.txt):").color(t.muted));
+                    ui.label(kit::text("Downloaded and checked against the release's SHA256SUMS.txt:", font::small(), t.muted));
                     for f in &plan.files {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} · {} · SHA256 {}",
-                                f.name,
-                                crate::task_detail::size_text(f.size),
-                                crate::updates_screen::short_hash(&f.sha256)
-                            ))
-                            .font(FontId::monospace(11.5))
-                            .color(t.ok),
-                        )
-                        .on_hover_text(format!("{}\nSHA256 {}", f.path, f.sha256));
+                        kit::inset().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                kit::file_tile(ui, &f.name, false, 30.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.label(kit::text(&f.name, font::mono(), t.text)).on_hover_text(&f.path);
+                                    ui.label(kit::text(
+                                        format!(
+                                            "{} · SHA256 {}",
+                                            crate::task_detail::size_text(f.size),
+                                            crate::updates_screen::short_hash(&f.sha256)
+                                        ),
+                                        font::caption_regular(),
+                                        t.faint,
+                                    ))
+                                    .on_hover_text(format!("SHA256 {}", f.sha256));
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    kit::badge_on(ui, Tone::Success, Mark::Icon(Icon::Check), "Checked", t.raised);
+                                });
+                            });
+                        });
                     }
                 }
-                ui.label(RichText::new("Steps:").color(t.muted));
+                kit::caption(ui, "Steps");
+                ui.spacing_mut().item_spacing.y = 8.0;
                 for (i, step) in plan.steps.iter().enumerate() {
-                    ui.label(format!("{}. {step}", i + 1));
+                    ui.horizontal_top(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                        ui.painter().circle_filled(rect.center(), 10.0, mix(t.accent, t.panel, 0.22));
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, (i + 1).to_string(), font::caption(), t.accent_hover);
+                        ui.add(egui::Label::new(kit::text(step, font::body(), t.text)).wrap());
+                    });
                 }
                 let running = state.app(plan.app).running;
                 if running && plan.action != InstallAction::InstallCli {
-                    ui.label(
-                        RichText::new(format!(
+                    note(
+                        ui,
+                        Tone::Warning,
+                        &format!(
                             "{} is open: CraftCrew closes it normally (it will ask you about unsaved changes), then starts it again.",
                             plan.app.display_name()
-                        ))
-                        .color(t.warn),
+                        ),
                     );
                 }
                 for warning in &plan.warnings {
-                    ui.label(RichText::new(warning).color(t.warn));
+                    note(ui, Tone::Warning, warning);
                 }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.add(button(crate::updates_screen::confirm_label(plan.action), true)).clicked() {
+                dialog_buttons(ui, |ui| {
+                    if ui.add(Button::primary(crate::updates_screen::confirm_label(plan.action))).clicked() {
                         actions.push(Action::App(
                             plan.app,
                             AppOp::Apply { action: plan.action, from: plan.from_version.clone(), to: plan.to_version.clone() },
                         ));
                         close = true;
                     }
-                    if ui.add(button("Cancel", false)).clicked() {
+                    if ui.add(Button::secondary("Cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -542,5 +838,37 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
     });
     if close || response.should_close() {
         state.dialog = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_and_badges() {
+        assert_eq!((columns(1152.0), columns(900.0), columns(600.0), columns(400.0)), (4, 3, 2, 1));
+        let mut a = AppStatus {
+            app: CraftApp::VectorCraft,
+            state: AppState::RunningWithChannel,
+            installed: true,
+            path: Some("/Applications/VectorCraft.app".into()),
+            version: Some("0.9.0".into()),
+            running: true,
+            pid: None,
+            control_port: Some(7979),
+            channel: ChannelState::Responds,
+            cli_version: None,
+            problem: None,
+            started_by_craftcrew: false,
+            source: craftcrew_proto::AppSource::Release,
+            commit: None,
+        };
+        assert_eq!(state_badge(&a).1, "Running · :7979");
+        assert_eq!(folder(&a).as_deref(), Some("/Applications"));
+        a.channel = ChannelState::TokenRejected;
+        assert_eq!(state_badge(&a).0, Tone::Danger);
+        a.state = AppState::RunningWithoutChannel;
+        assert_eq!(state_badge(&a).1, "No channel");
     }
 }

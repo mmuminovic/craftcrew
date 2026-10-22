@@ -20,7 +20,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
-    Harness::builder().with_size(egui::vec2(1280.0, 860.0)).build_ui_state(
+    Harness::builder().with_size(egui::vec2(1440.0, 1400.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
@@ -50,17 +50,17 @@ fn the_demo_shows_every_app_like_the_sketch() {
     for app in CraftApp::ALL {
         h.get_by_role_and_label(Role::Label, app.display_name());
     }
-    // Version and folder, the state with the port.
-    h.get_by_label("0.9.0 · /Applications");
-    h.get_by_label("Running with channel · :7979");
-    h.get_by_label("Running with channel · :7878");
+    // The version, the state with the port.
+    h.get_by_label("0.9.0");
+    h.get_by_label("Running · :7979");
+    h.get_by_label("Running · :7878");
     assert_eq!(h.query_all_by_label("Not installed").count(), 6);
     h.get_by_label("not installed · port :7980");
     // The task in each running app: agent, mode, the last lines of its stream.
     h.get_by_role_and_label(Role::Label, "Claude");
     h.get_by_role_and_label(Role::Label, "Standard");
     h.get_by_role_and_label(Role::Label, "Codex");
-    h.get_by_label("SKIP PERMISSIONS");
+    h.get_by_label("Skip permissions");
     h.get_by_label("→ engine.execute shape.rectangle");
     h.get_by_label("The logo is ready, now tuning the typography.");
     // The buttons the states allow.
@@ -213,8 +213,8 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     until(&mut h, "thumbnail", |a| a.thumbs.loaded(&shot));
 
     // A state for every card.
-    h.get_by_label("Running with channel · :7979");
-    h.get_by_label("Open without channel");
+    h.get_by_label("Running · :7979");
+    h.get_by_label("No channel");
     h.get_by_label("Not running");
     h.get_by_role_and_label(Role::Button, "Install 0.6.0");
     assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install").count(), 4, "no version known for four of them");
@@ -275,7 +275,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     h.get_by_role_and_label(Role::Button, "Install 0.6.0").click();
     until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     h.get_by_label("Install LightCraft 0.6.0?");
-    h.get_by_label("1. Downloaded and checked: lightcraft-0.6.0.dmg");
+    h.get_by_label("Downloaded and checked: lightcraft-0.6.0.dmg");
     h.get_by_label("The photo library stays yours.");
     assert!(asked(&daemon, "updates.apply").is_none());
     h.get_by_role_and_label(Role::Button, "Confirm install").click();
@@ -299,8 +299,8 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     until(&mut h, "stream", |a| a.state.stream_tail("t2", 4).len() == 2 && a.state.shots.contains_key(&CraftApp::PhotoCraft));
     h.get_by_label("→ document.inspect");
     h.get_by_label("Raising the contrast.");
-    h.get_by_label("SKIP PERMISSIONS");
-    assert!(!h.get_by_role_and_label(Role::Button, "Stop all").accesskit_node().is_disabled());
+    h.get_by_label("Skip permissions");
+    assert!(!h.get_by_role_and_label(Role::Button, "Stop all · 1").accesskit_node().is_disabled());
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
 }

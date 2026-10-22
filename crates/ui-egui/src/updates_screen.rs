@@ -1,16 +1,20 @@
-//! The Updates screen: for each official app the installed version, the latest official one, its
-//! `<app>-cli` and what can be done (Latest / Install / Update / Roll back). Every
-//! action first downloads and checks (`updates.prepare`) and shows the plan; nothing is installed
-//! until the user agrees. Progress comes live (`Push::Progress`).
+//! The Updates screen, after the redesign (`craftcrew-redesign.fig` › `06-updates`): a banner with
+//! the overall state, then one table of the official apps: the installed version, the latest
+//! official one, its `<app>-cli`, the state (Up to date / Update / Install) and the kept previous
+//! version; each row's More menu rolls back, reveals and copies the path. Every action first
+//! downloads and checks (`updates.prepare`) and shows the plan; nothing is installed until the
+//! user agrees. Progress comes live (`Push::Progress`).
 
 use craftcrew_proto::ipc::{AppUpdate, UpdateState};
 use craftcrew_proto::{CraftApp, InstallAction};
-use egui::{Align, CornerRadius, FontId, Layout, RichText, Stroke};
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Shape, Stroke, Ui, Vec2, vec2};
 
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, IconButton, Mark, Tone};
 use crate::shell::Action;
 use crate::state::{AppOp, UiState};
 use crate::task_detail::size_text;
-use crate::theme::TOKENS;
+use crate::theme::{RADIUS, TOKENS, font, mix};
 
 /// Updates and installs waiting: the number on the menu.
 pub fn available(state: &UiState) -> usize {
@@ -32,176 +36,375 @@ pub fn ago(ms: i64, now: i64) -> String {
     }
 }
 
-fn button(text: &str, primary: bool) -> egui::Button<'static> {
+/// One item of a More menu: an icon and its text.
+pub(crate) fn menu_item(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> egui::Response {
     let t = TOKENS;
-    let label = RichText::new(text.to_owned()).color(if primary { t.on_accent } else { t.text });
-    let b = egui::Button::new(if primary { label.strong() } else { label }).corner_radius(CornerRadius::same(7));
-    if primary { b.fill(t.accent).stroke(Stroke::new(1.0, t.accent)) } else { b.fill(t.raised).stroke(Stroke::new(1.0, t.line)) }
+    let width = 240.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), if enabled { Sense::click() } else { Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let painter = ui.painter();
+    if enabled && response.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(RADIUS), mix(t.accent, t.raised, 0.22));
+    }
+    let color = if enabled { t.text } else { t.faint };
+    icons::paint(
+        painter,
+        Rect::from_min_size(rect.left_center() + vec2(10.0, -8.0), Vec2::splat(16.0)),
+        icon,
+        if enabled { t.muted } else { t.faint },
+        1.6,
+    );
+    painter.text(rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, label, font::body(), color);
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
 /// What an install of `app` is doing now: the step, and a bar for a download.
-pub fn progress(ui: &mut egui::Ui, state: &UiState, app: CraftApp) {
+pub fn progress(ui: &mut Ui, state: &UiState, app: CraftApp) {
     let t = TOKENS;
     if let Some(busy) = state.busy.get(&app) {
         ui.horizontal(|ui| {
-            ui.add(egui::Spinner::new().size(12.0).color(t.muted));
+            ui.add(egui::Spinner::new().size(12.0).color(t.accent_hover));
             let step = state.progress.get(&app).map_or(busy.as_str(), |p| p.step.as_str());
-            ui.label(RichText::new(step).size(12.0).color(t.muted));
+            ui.add(egui::Label::new(kit::text(step, font::small(), t.muted)).wrap());
         });
         if let Some(p) = state.progress.get(&app)
             && let (Some(done), Some(total)) = (p.done, p.total)
             && total > 0
         {
             let fraction = (done as f32 / total as f32).clamp(0.0, 1.0);
-            ui.add(egui::ProgressBar::new(fraction).desired_height(6.0).text(format!("{} / {}", size_text(done), size_text(total))));
+            ui.horizontal(|ui| {
+                let width = (ui.available_width() - 120.0).max(80.0);
+                ui.add(egui::ProgressBar::new(fraction).desired_width(width).desired_height(6.0).fill(t.accent).corner_radius(CornerRadius::same(3)));
+                ui.label(kit::text(format!("{} / {}", size_text(done), size_text(total)), font::caption_regular(), t.faint));
+            });
         }
     }
 }
 
-pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+/// How the last install, update or rollback of `app` ended, and its warnings.
+pub fn result(ui: &mut Ui, state: &UiState, app: CraftApp) {
     let t = TOKENS;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Updates").heading().strong());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let checking = state.checking_updates;
-            let b = ui.add_enabled(!checking && state.connection.is_connected(), button(if checking { "Checking…" } else { "Check now" }, false));
-            if b.on_hover_text("Asks GitHub for the latest official releases.").clicked() {
-                state.checking_updates = true;
-                actions.push(Action::CheckUpdates);
-            }
-            if let Some(at) = state.updates.iter().filter_map(|u| u.checked_at).max() {
-                ui.label(RichText::new(format!("Official releases, checked {}", ago(at, now_ms()))).size(12.0).color(t.muted));
-            }
+    if let Some((ok, text)) = state.app_results.get(&app) {
+        ui.horizontal_top(|ui| {
+            icons::show(ui, if *ok { Icon::CheckCircle } else { Icon::XCircle }, 14.0, if *ok { t.ok } else { t.danger });
+            ui.add(egui::Label::new(kit::text(text, font::small(), if *ok { mix(t.ok, Color32::WHITE, 0.7) } else { t.danger })).wrap());
         });
-    });
-    ui.add_space(10.0);
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new("craftcrew-updates").num_columns(5).spacing([28.0, 12.0]).min_col_width(80.0).show(ui, |ui| {
-            for head in ["App", "Installed", "Latest official", "MCP CLI", ""] {
-                ui.label(RichText::new(head).size(12.0).color(t.muted));
-            }
-            ui.end_row();
-            for app in CraftApp::ALL {
-                row(ui, state, *app, actions);
-                ui.end_row();
-            }
+    }
+    for warning in state.app_warnings.get(&app).into_iter().flatten() {
+        ui.horizontal_top(|ui| {
+            icons::show(ui, Icon::Alert, 14.0, t.warn);
+            ui.add(egui::Label::new(kit::text(format!("Warning: {warning}"), font::small(), t.warn)).wrap());
         });
-        ui.add_space(14.0);
-        ui.label(
-            RichText::new(
-                "Source: github.com/storytold/<app>/releases. CraftCrew downloads the DMG and <app>-cli from the same release, checks \
-                 SHA256SUMS.txt and installs only after you confirm. The old version goes to ~/.craftcrew/old-versions.",
-            )
-            .size(12.0)
-            .color(t.muted),
+    }
+}
+
+/// A banner with a strong first part and a quiet rest.
+fn banner(ui: &mut Ui, tone: Tone, icon: Icon, strong: &str, rest: &str) {
+    let t = TOKENS;
+    Frame::NONE
+        .fill(mix(tone.color(), t.bg, 0.08))
+        .stroke(Stroke::new(1.0, mix(tone.color(), t.bg, 0.3)))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(20, 16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                icons::show(ui, icon, 18.0, tone.color());
+                ui.add_space(6.0);
+                ui.label(kit::text(strong, font::body_strong(), t.text));
+                ui.add_space(10.0);
+                ui.add(egui::Label::new(kit::text(rest, font::body(), t.muted)).wrap());
+            });
+        });
+}
+
+/// The columns' share of the table's width: App, Installed, Latest official, MCP CLI, Status,
+/// Previous (the rest holds the More button).
+const COLUMNS: [f32; 6] = [0.2, 0.105, 0.13, 0.2, 0.14, 0.17];
+const HEADS: [&str; 6] = ["App", "Installed", "Latest official", "MCP CLI", "Status", "Previous"];
+const ROW_HEIGHT: f32 = 52.0;
+
+/// A cell of `width` and `height`, its content left to right, centred.
+fn cell<R>(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(vec2(width, height));
+        ui.set_max_width(width);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        add(ui)
+    })
+    .inner
+}
+
+pub fn show(ui: &mut Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let checked = state.updates.iter().filter_map(|u| u.checked_at).max();
+    let subtitle = match checked {
+        Some(at) => format!("Official releases · checked {}", ago(at, now_ms())),
+        None => "Official releases · not checked yet".to_owned(),
+    };
+    kit::page_header(ui, "Updates", Some(&subtitle), |ui| {
+        let checking = state.checking_updates;
+        let b = ui.add_enabled(
+            !checking && state.connection.is_connected(),
+            Button::secondary(if checking { "Checking…" } else { "Check now" }).icon(Icon::Refresh),
         );
+        if b.on_hover_text("Asks GitHub for the latest official releases.").clicked() {
+            state.checking_updates = true;
+            actions.push(Action::CheckUpdates);
+        }
+    });
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        summary(ui, state);
+        ui.add_space(16.0);
+        kit::card().inner_margin(Margin { left: 8, right: 8, top: 4, bottom: 6 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            let width = ui.available_width() - 16.0;
+            let widths: Vec<f32> = COLUMNS.iter().map(|c| (c * width).floor()).collect();
+            let more = (width - widths.iter().sum::<f32>()).max(36.0);
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                for (head, w) in HEADS.iter().zip(&widths) {
+                    cell(ui, *w, 40.0, |ui| {
+                        ui.label(kit::caption_text(head, t.faint));
+                    });
+                }
+            });
+            for (i, app) in CraftApp::ALL.iter().enumerate() {
+                row(ui, state, *app, &widths, more, i + 1 == CraftApp::ALL.len(), actions);
+            }
+        });
+        ui.add_space(16.0);
+        ui.horizontal_top(|ui| {
+            icons::show(ui, Icon::Info, 14.0, t.faint);
+            ui.add(
+                egui::Label::new(kit::text(
+                    "Source: github.com/storytold/<app>/releases. CraftCrew downloads the DMG and <app>-cli from the same release, checks \
+                     SHA256SUMS.txt and installs only after you confirm. The old version goes to ~/.craftcrew/old-versions.",
+                    font::small(),
+                    t.faint,
+                ))
+                .wrap(),
+            );
+        });
     });
 }
 
-fn row(ui: &mut egui::Ui, state: &UiState, app: CraftApp, actions: &mut Vec<Action>) {
+/// The banner over the table: all up to date, updates waiting, or checks that failed.
+fn summary(ui: &mut Ui, state: &UiState) {
+    let installed: Vec<CraftApp> = CraftApp::ALL.iter().copied().filter(|a| state.app(*a).installed).collect();
+    let updates = state.updates.iter().filter(|u| u.state == UpdateState::UpdateAvailable).count();
+    let installs = state.updates.iter().filter(|u| u.state == UpdateState::Available).count();
+    let failed: Vec<&str> = state.updates.iter().filter(|u| u.error.is_some()).map(|u| u.app.display_name()).collect();
+    let current = installed.iter().filter(|a| state.updates.iter().any(|u| u.app == **a && u.state == UpdateState::UpToDate)).count();
+    if updates > 0 {
+        let strong = if updates == 1 { "1 update is available".to_owned() } else { format!("{updates} updates are available") };
+        banner(ui, Tone::Info, Icon::Download, &strong, "Each one is downloaded and checked first; nothing is installed until you confirm.");
+    } else if !failed.is_empty() {
+        banner(
+            ui,
+            Tone::Warning,
+            Icon::Alert,
+            &format!("Checking releases failed: {}", failed.join(", ")),
+            "Check now tries again; the last known release is shown.",
+        );
+    } else if !installed.is_empty() && current == installed.len() {
+        let strong = if current == 1 { "The installed app is up to date".to_owned() } else { format!("All {current} apps are up to date") };
+        let rest = match installs {
+            0 => "Previous versions are kept, so you can roll back from the row menu.".to_owned(),
+            n => format!("{n} more can be installed. Previous versions are kept, so you can roll back from the row menu."),
+        };
+        banner(ui, Tone::Success, Icon::CheckCircle, &strong, &rest);
+    } else if state.updates.is_empty() {
+        banner(ui, Tone::Neutral, Icon::Clock, "Not checked yet", "Check now asks GitHub for the latest official releases.");
+    } else if installed.is_empty() {
+        banner(
+            ui,
+            Tone::Info,
+            Icon::Grid,
+            "No app is installed yet",
+            "Install one from its row: the official release, checked before anything changes.",
+        );
+    }
+}
+
+/// A small warning icon with its reason on hover.
+fn warning_mark(ui: &mut Ui, label: &str, hint: &str) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, label));
+    icons::paint(ui.painter(), rect, Icon::Alert, TOKENS.warn, 1.6);
+    response.on_hover_text(hint);
+}
+
+fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, last: bool, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let status = state.app(app);
-    let update = state.updates.iter().find(|u| u.app == app).cloned().unwrap_or(AppUpdate {
-        app,
-        installed: status.version.clone(),
-        latest: None,
-        state: UpdateState::Unknown,
-        checked_at: None,
-        error: None,
-        cached: true,
-        previous: None,
-        source: status.source,
-        commit: status.commit.clone(),
-        build_log: None,
-    });
-    let dim = |text: &str| RichText::new(text).color(t.muted);
+    let update = crate::apps_screen::update_of(state, app);
     let enabled = state.connection.shows_content() && !state.busy.contains_key(&app);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(app.display_name()).strong());
-        if let Some(e) = &update.error {
-            ui.label(RichText::new("⚠").color(t.warn)).on_hover_text(format!("Checking releases failed: {e}"));
-        }
-    });
     let from_source = update.source == craftcrew_proto::AppSource::Git;
+    let w = |i: usize| widths.get(i).copied().unwrap_or(80.0);
+    // The row's background, painted once its height is known.
+    let background = ui.painter().add(Shape::Noop);
+    let top = ui.cursor().top();
     ui.horizontal(|ui| {
-        ui.label(update.installed.as_deref().map_or_else(|| dim("—"), RichText::new));
-        if from_source {
-            let label = ui.label(RichText::new("from source").size(11.0).color(t.accent));
-            if let Some(commit) = &update.commit {
-                label.on_hover_text(format!("Built from its git repository, commit {commit}."));
+        ui.add_space(12.0);
+        // App.
+        cell(ui, w(0), ROW_HEIGHT, |ui| {
+            kit::app_tile(ui, app, 28.0);
+            ui.add(egui::Label::new(kit::text(app.display_name(), font::body_strong(), t.text)).truncate());
+            if let Some(e) = &update.error {
+                warning_mark(ui, "Check failed", &format!("Checking releases failed: {e}"));
             }
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label(update.latest.as_ref().map_or_else(|| dim("unknown"), |r| RichText::new(&r.version)));
-        if let Some(missing) = update.latest.as_ref().and_then(|r| r.missing_package(app)) {
-            ui.label(RichText::new("⚠").color(t.warn)).on_hover_text(missing);
-        }
-    });
-    // The CLI.
-    ui.horizontal(|ui| match (&status.cli_version, status.installed) {
-        (Some(v), _) => {
-            ui.label(RichText::new(format!("{}-cli {v}", app.as_str())).font(FontId::monospace(12.0)));
-        }
-        (None, true) => {
-            ui.label(dim("not installed"));
-            if ui
-                .add_enabled(enabled, egui::Button::new("Install").small())
-                .on_hover_text(format!("{}-cli from the release of the installed version", app.as_str()))
-                .clicked()
-            {
-                actions.push(Action::App(app, AppOp::Prepare(InstallAction::InstallCli)));
+        });
+        // Installed.
+        cell(ui, w(1), ROW_HEIGHT, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            match &update.installed {
+                Some(v) => ui.label(kit::text(v, font::mono(), t.text)),
+                None => ui.label(kit::text("—", font::mono(), t.faint)),
+            };
+            if from_source {
+                let label = ui.label(kit::text("from source", font::caption_regular(), t.accent_hover));
+                if let Some(commit) = &update.commit {
+                    label.on_hover_text(format!("Built from its git repository, commit {commit}."));
+                }
             }
-        }
-        (None, false) => {
-            ui.label(dim("—"));
-        }
-    });
-    // What can be done.
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
+        });
+        // Latest official.
+        cell(ui, w(2), ROW_HEIGHT, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            match &update.latest {
+                Some(r) => ui.label(kit::text(&r.version, font::mono(), t.text)),
+                None => ui.label(kit::text("unknown", font::small(), t.faint)),
+            };
+            if let Some(missing) = update.latest.as_ref().and_then(|r| r.missing_package(app)) {
+                warning_mark(ui, "No package", &missing);
+            }
+        });
+        // The CLI.
+        cell(ui, w(3), ROW_HEIGHT, |ui| match (&status.cli_version, status.installed) {
+            (Some(v), _) => {
+                ui.add(egui::Label::new(kit::text(format!("{}-cli {v}", app.as_str()), font::mono(), t.muted)).truncate());
+            }
+            (None, true) => {
+                ui.label(kit::text("not installed", font::small(), t.faint));
+                if ui
+                    .add_enabled(enabled, Button::secondary("Install").small())
+                    .on_hover_text(format!("{}-cli from the release of the installed version", app.as_str()))
+                    .clicked()
+                {
+                    actions.push(Action::App(app, AppOp::Prepare(InstallAction::InstallCli)));
+                }
+            }
+            (None, false) => {
+                ui.label(kit::text("—", font::mono(), t.faint));
+            }
+        });
+        // Status: what can be done.
+        cell(ui, w(4), ROW_HEIGHT, |ui| {
             let latest = update.latest.as_ref().map(|r| r.version.as_str()).unwrap_or_default();
             match update.state {
                 UpdateState::Available => {
-                    if ui.add_enabled(enabled, button(&format!("Install {latest}"), true)).clicked() {
+                    if ui.add_enabled(enabled, Button::secondary(format!("Install {latest}")).icon(Icon::Download).small()).clicked() {
                         actions.push(Action::App(app, AppOp::Prepare(InstallAction::Install)));
                     }
                 }
                 UpdateState::UpdateAvailable => {
                     // Built from source: the update builds the new release's tag.
                     let label = if from_source { format!("Build v{latest}") } else { format!("Update to {latest}") };
-                    if ui.add_enabled(enabled, button(&label, true)).clicked() {
+                    if ui.add_enabled(enabled, Button::primary(label).small()).clicked() {
                         actions.push(Action::App(app, AppOp::Prepare(InstallAction::Update)));
                     }
                 }
                 UpdateState::UpToDate => {
-                    ui.label(RichText::new("Latest").color(t.ok));
+                    kit::badge(ui, Tone::Success, Mark::Icon(Icon::Check), "Up to date");
                 }
                 UpdateState::NewerInstalled => {
-                    ui.label(dim("Newer than official"));
+                    kit::badge(ui, Tone::Neutral, Mark::Dot, "Newer than official");
                 }
                 UpdateState::Unknown => {
-                    ui.label(dim("—"));
-                }
-            }
-            if let (Some(previous), true) = (&update.previous, status.installed) {
-                let b = ui.add_enabled(enabled, button(&format!("Roll back ({previous})"), false));
-                if b.on_hover_text(format!("Restores {} {previous} from ~/.craftcrew/old-versions.", app.display_name())).clicked() {
-                    actions.push(Action::App(app, AppOp::Prepare(InstallAction::Rollback)));
+                    ui.label(kit::text("—", font::mono(), t.faint));
                 }
             }
         });
-        progress(ui, state, app);
-        if let (true, Some(log)) = (from_source, &update.build_log)
-            && ui.link(RichText::new("Open build log").size(12.0)).on_hover_text(log.as_str()).clicked()
-        {
-            actions.push(Action::OpenFolder(log.clone()));
+        // Previous.
+        cell(ui, w(5), ROW_HEIGHT, |ui| match (&update.previous, status.installed) {
+            (Some(previous), true) => {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(kit::text(previous, font::mono(), t.muted))
+                    .on_hover_text(format!("{} {previous} is kept in ~/.craftcrew/old-versions.", app.display_name()));
+                ui.label(kit::text("kept", font::small(), t.faint));
+            }
+            _ => {
+                ui.label(kit::text("—", font::mono(), t.faint));
+            }
+        });
+        // More.
+        cell(ui, more, ROW_HEIGHT, |ui| {
+            if status.installed {
+                more_menu(ui, state, app, &update, enabled, actions);
+            }
+        });
+    });
+    // What is going on with the app, under its row.
+    let extra = state.busy.contains_key(&app)
+        || state.app_results.contains_key(&app)
+        || state.app_warnings.contains_key(&app)
+        || (from_source && update.build_log.is_some());
+    if extra {
+        ui.horizontal(|ui| {
+            ui.add_space(12.0 + 36.0);
+            ui.vertical(|ui| {
+                ui.set_max_width((ui.available_width() - 24.0).max(200.0));
+                ui.spacing_mut().item_spacing.y = 6.0;
+                progress(ui, state, app);
+                if let (true, Some(log)) = (from_source, &update.build_log)
+                    && ui.link(kit::text("Open build log", font::small(), t.accent_hover)).on_hover_text(log.as_str()).clicked()
+                {
+                    actions.push(Action::OpenFolder(log.clone()));
+                }
+                result(ui, state, app);
+                ui.add_space(8.0);
+            });
+        });
+    }
+    let rect = Rect::from_min_max(egui::pos2(ui.min_rect().left(), top), egui::pos2(ui.min_rect().right(), ui.cursor().top()));
+    if ui.rect_contains_pointer(rect) {
+        ui.painter().set(background, Shape::rect_filled(rect, CornerRadius::same(RADIUS), t.raised));
+    }
+    if !last {
+        ui.painter().hline(rect.x_range().shrink(12.0), rect.bottom(), Stroke::new(1.0, t.line));
+    }
+}
+
+/// A row's More menu: roll back, reveal the app in Finder, copy its path.
+fn more_menu(ui: &mut Ui, state: &UiState, app: CraftApp, update: &AppUpdate, enabled: bool, actions: &mut Vec<Action>) {
+    let name = app.display_name();
+    let status = state.app(app);
+    let response = ui.add(IconButton::new(Icon::More, format!("More actions for {name}")).size(28.0));
+    egui::Popup::menu(&response).id(ui.id().with(("update-more", app.as_str()))).align(egui::RectAlign::BOTTOM_END).show(|ui| {
+        ui.set_max_width(240.0);
+        match &update.previous {
+            Some(previous) => {
+                let item = menu_item(ui, Icon::Undo, &format!("Roll back to {previous}"), enabled);
+                if item.on_hover_text(format!("Restores {name} {previous} from ~/.craftcrew/old-versions.")).clicked() {
+                    actions.push(Action::App(app, AppOp::Prepare(InstallAction::Rollback)));
+                    ui.close();
+                }
+            }
+            None => {
+                menu_item(ui, Icon::Undo, "No previous version kept", false);
+            }
         }
-        if let Some((ok, text)) = state.app_results.get(&app) {
-            ui.add(egui::Label::new(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger })).wrap());
-        }
-        for warning in state.app_warnings.get(&app).into_iter().flatten() {
-            ui.add(egui::Label::new(RichText::new(format!("Warning: {warning}")).size(12.0).color(t.warn)).wrap());
+        if let Some(path) = status.path.clone() {
+            if menu_item(ui, Icon::Folder, "Reveal in Finder", true).on_hover_text(&path).clicked() {
+                actions.push(Action::Reveal(path.clone()));
+                ui.close();
+            }
+            if menu_item(ui, Icon::Copy, "Copy path", true).on_hover_text(&path).clicked() {
+                ui.ctx().copy_text(path);
+                ui.close();
+            }
         }
     });
 }

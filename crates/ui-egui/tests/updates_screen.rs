@@ -173,23 +173,24 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     assert_eq!(available(&h.state().state), 3);
 
     // The table.
-    for head in ["App", "Installed", "Latest official", "MCP CLI"] {
+    for head in ["APP", "INSTALLED", "LATEST OFFICIAL", "MCP CLI", "STATUS", "PREVIOUS"] {
         h.get_by_label(head);
     }
     h.get_by_label("photocraft-cli 0.7.0");
-    h.get_by_label("Latest");
+    h.get_by_label("Up to date");
+    h.get_by_label("kept");
     h.get_by_role_and_label(Role::Button, "Install 0.6.0");
-    h.get_by_role_and_label(Role::Button, "Roll back (0.8.0)");
     // A release with no package for this platform is marked (the reason is in the hover text).
-    h.get_by_label("⚠");
+    h.get_by_label("No package");
 
     // Update: downloaded and checked first, the plan shown, nothing done before the answer.
     h.get_by_role_and_label(Role::Button, "Update to 0.10.0").click();
     until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     assert_eq!(daemon.last("updates.prepare").unwrap(), json!({"app": "vectorcraft", "action": "update"}));
     h.get_by_label("Update VectorCraft from 0.9.0 to 0.10.0?");
-    h.get_by_label("vectorcraft-0.10.0-macos-universal.dmg · 265 kB · SHA256 4082ea61446676b8…");
-    h.get_by_label("2. I will copy VectorCraft 0.10.0 from the DMG into its place.");
+    h.get_by_label("vectorcraft-0.10.0-macos-universal.dmg");
+    h.get_by_label("265 kB · SHA256 4082ea61446676b8…");
+    h.get_by_label("I will copy VectorCraft 0.10.0 from the DMG into its place.");
     h.get_by_label("VectorCraft is open: CraftCrew closes it normally (it will ask you about unsaved changes), then starts it again.");
     h.run_steps(20);
     assert_eq!(daemon.count("updates.apply"), 0, "nothing without the confirmation");
@@ -218,8 +219,11 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     h.get_by_label("Warning: Gatekeeper (spctl) does not accept VectorCraft");
     assert!(h.state().state.progress.is_empty());
 
-    // Rollback: its own question; cancelled, nothing happens.
-    h.get_by_role_and_label(Role::Button, "Roll back (0.8.0)").click();
+    // Rollback, from the row's More menu: its own question; cancelled, nothing happens.
+    h.get_by_role_and_label(Role::Button, "More actions for VectorCraft").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Reveal in Finder");
+    h.get_by_role_and_label(Role::Button, "Roll back to 0.8.0").click();
     until(&mut h, "rollback plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     h.get_by_label("Roll back VectorCraft from 0.9.0 to 0.8.0?");
     h.get_by_role_and_label(Role::Button, "Cancel").click();
