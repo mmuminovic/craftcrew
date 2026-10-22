@@ -199,6 +199,21 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   `<cli> --version` gives the same version; `refresh` reads the CLI again. A catalog with an `error`
   is answered but not kept. The agents are read at the same time, on the asking connection's
   thread, with no lock held.
+- **Installing a CLI** (`craftcrew_agents::install`, daemon `agent_install`, IPC `agents.install
+  {agent}` → `AgentInstall`, `agents.sign_in {agent}` → `AgentSignIn`; Settings › Subscriptions,
+  `craftcrew agents install|sign-in`): a CLI `auth::locate` finds is not installed again. Else the
+  maker's installer runs (`curl -fsSL <url> | bash|sh`; Windows `powershell -ExecutionPolicy Bypass
+  -Command "irm <url> | iex"`; claude.ai/install, chatgpt.com/codex/install,
+  antigravity.google/cli/install), with `SHELL` and `HOME` set, its output in
+  `~/.craftcrew/logs/agents/<cli>-install.log`, 15 min at most, an `agent_install` audit row. Then
+  the CLI's folder (of the link, `~/.local/bin`) is checked against the `PATH` of a new terminal
+  (`$SHELL -ilc`, between markers) and, only when missing, added in CraftCrew's marked block of the
+  shell's profile (`# >>> CraftCrew: agent CLIs on PATH >>>`; zsh `~/.zshrc`, bash `~/.bash_profile`
+  on macOS / `~/.bashrc`, fish `fish_add_path`, else `~/.profile`); on Windows to the user's `Path`
+  (`[Environment]::SetEnvironmentVariable(…, 'User')`). The answer carries `auth::check`. Signing in
+  stays the user's: `agents.sign_in` opens Terminal.app (`osascript … do script`), a `cmd /k`
+  window on Windows, or a Linux terminal, with `claude auth login`, `codex login` or `agy`; the
+  command comes back for when none opens.
 - `craftcrew agents models [claude|codex|gemini] [--refresh] [--json]`: a header per agent (version
   and source, or the error) and a line per model with its efforts, the default marked `*` (Claude's
   aliases on one line, "or a full model name").

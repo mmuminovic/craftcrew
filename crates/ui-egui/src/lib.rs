@@ -438,6 +438,30 @@ impl CraftCrewApp {
                     None => self.state.apply(LinkEvent::TransferStarted(Err(self.offline()))),
                 },
                 Action::Recipes(call) => self.recipe_call(call),
+                Action::InstallAgents(agents) => {
+                    for agent in &agents {
+                        self.state.agent_jobs.insert(*agent, state::AgentJob::Installing);
+                    }
+                    match &self.link {
+                        Some(link) => link.install_agents(agents),
+                        None => {
+                            for agent in agents {
+                                self.state.apply(LinkEvent::AgentInstalled(agent, Err(self.offline())));
+                            }
+                        }
+                    }
+                }
+                Action::SignInAgent(agent) => match &self.link {
+                    Some(link) => link.call("agents.sign_in", json!({"agent": agent}), move |r| {
+                        Some(LinkEvent::AgentSignIn(agent, r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
+                    }),
+                    None => self.state.apply(LinkEvent::AgentSignIn(agent, Err(self.offline()))),
+                },
+                Action::RecheckAgents => {
+                    if let Some(link) = &self.link {
+                        link.doctor();
+                    }
+                }
                 Action::LoadModels { agent, refresh } => match &self.link {
                     Some(link) => link.call("agents.models", json!({"agent": agent, "refresh": refresh}), move |r| {
                         Some(LinkEvent::Models(agent, r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))

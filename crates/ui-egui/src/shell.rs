@@ -97,6 +97,13 @@ pub enum Action {
     Tts(TtsCall),
     /// `sessions.set_narrator {id, narrator}` (`None`: the settings' narrator).
     SetSessionNarrator(String, Option<craftcrew_proto::Narrator>),
+    /// `agents.install {agent}` for each, one after the other: install the CLI with its maker's
+    /// installer, put it on PATH.
+    InstallAgents(Vec<craftcrew_proto::AgentKind>),
+    /// `agents.sign_in {agent}`: a terminal with the CLI's sign-in.
+    SignInAgent(craftcrew_proto::AgentKind),
+    /// `doctor` again: how each agent CLI is signed in now.
+    RecheckAgents,
     /// `agents.models {agent, refresh}`: the models and efforts its CLI offers.
     LoadModels { agent: craftcrew_proto::AgentKind, refresh: bool },
 }

@@ -92,7 +92,7 @@ const NODE_MANAGER_DIRS: &[&str] = &[
 /// install folders — a window opened from the Dock or Finder has none of the shell's `PATH`.
 pub fn locate(agent: AgentKind) -> Option<PathBuf> {
     let mut path: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
-    // `agy`'s installer on Windows: `%LOCALAPPDATA%\agy\bin` (`~/.local/bin/agy` elsewhere).
+    // The Windows installers' folders under `%LOCALAPPDATA%` (`~/.local/bin` elsewhere).
     if cfg!(windows) {
         path.extend(windows_install_dirs(agent, std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).as_deref()));
     }
@@ -102,10 +102,12 @@ pub fn locate(agent: AgentKind) -> Option<PathBuf> {
     locate_in(agent, &path, home.as_deref(), nvm.as_deref())
 }
 
-/// Where `agent`'s Windows installer puts it, under `%LOCALAPPDATA%`: `agy\bin` for Gemini.
+/// Where `agent`'s Windows installer puts it, under `%LOCALAPPDATA%`: `agy\bin` for Gemini,
+/// `Programs\OpenAI\Codex\bin` for Codex (Claude's `%USERPROFILE%\.local\bin` is a home folder).
 pub fn windows_install_dirs(agent: AgentKind, local_app_data: Option<&Path>) -> Vec<PathBuf> {
     match (agent, local_app_data) {
         (AgentKind::Gemini, Some(dir)) => vec![dir.join("agy").join("bin")],
+        (AgentKind::Codex, Some(dir)) => vec![dir.join("Programs").join("OpenAI").join("Codex").join("bin")],
         _ => Vec::new(),
     }
 }
@@ -475,6 +477,7 @@ mod tests {
         let local = Path::new("/c/Users/ana/AppData/Local");
         assert_eq!(windows_install_dirs(AgentKind::Gemini, Some(local)), [local.join("agy").join("bin")]);
         assert!(windows_install_dirs(AgentKind::Claude, Some(local)).is_empty());
+        assert_eq!(windows_install_dirs(AgentKind::Codex, Some(local)), [local.join("Programs").join("OpenAI").join("Codex").join("bin")]);
         assert!(windows_install_dirs(AgentKind::Gemini, None).is_empty());
         let appdata = tempfile::tempdir().unwrap();
         executable(&appdata.path().join("agy/bin/agy"));

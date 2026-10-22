@@ -26,7 +26,7 @@ use crate::kit::{self, Button, Mark, Tone};
 use crate::model_picker::{default_effort, effort_combo, efforts_for, listed, model_combo};
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select, permission_select_sized};
 use crate::shell::{Action, TtsCall};
-use crate::state::{NarratorState, SettingsState, UiState, agent_name};
+use crate::state::{AgentJob, NarratorState, SettingsState, UiState, agent_name};
 use crate::theme::{TOKENS, font, mix};
 use crate::voice_picker::{Item, pick};
 
@@ -632,18 +632,120 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
 
 fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let agents = state.agents.clone();
+    // The CLIs doctor did not find, and that are not being installed now.
+    let missing: Vec<AgentKind> = AgentKind::ALL
+        .iter()
+        .copied()
+        .filter(|k| agents.iter().any(|a| a.agent == *k && a.path.is_none()))
+        .filter(|k| state.agent_jobs.get(k) != Some(&AgentJob::Installing))
+        .collect();
     group(ui, Icon::Lock, "Subscriptions", NO_API_KEYS, |ui| {
         ui.spacing_mut().item_spacing.y = 10.0;
+        if missing.len() > 1 {
+            ui.horizontal(|ui| {
+                let names: Vec<&str> = missing.iter().map(|k| agent_name(*k)).collect();
+                let all = Button::primary(format!("Install all missing ({})", missing.len())).icon(Icon::Download);
+                if ui
+                    .add(all)
+                    .on_hover_text(format!("{}: each with its maker's installer, one after the other, then on PATH", names.join(", ")))
+                    .clicked()
+                {
+                    actions.push(Action::InstallAgents(missing.clone()));
+                }
+            });
+        }
         for kind in AgentKind::ALL {
             let status = agents.iter().find(|a| a.agent == *kind);
             kit::inset().inner_margin(Margin::same(14)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
                 agent_row(ui, &mut state.settings, *kind, status, actions);
-                agent_defaults(ui, state, *kind, actions);
+                agent_setup(ui, state.agent_jobs.get(kind), *kind, status, actions);
+                // A CLI known to be missing has no models to choose from yet.
+                if !status.is_some_and(|a| a.path.is_none()) {
+                    agent_defaults(ui, state, *kind, actions);
+                }
             });
         }
     });
+}
+
+/// Where each agent's installer comes from, for the button's hover.
+fn installer_hint(kind: AgentKind) -> String {
+    let (script, cli) = match kind {
+        AgentKind::Claude => (if cfg!(windows) { "claude.ai/install.ps1" } else { "claude.ai/install.sh" }, "claude"),
+        AgentKind::Codex => (if cfg!(windows) { "chatgpt.com/codex/install.ps1" } else { "chatgpt.com/codex/install.sh" }, "codex"),
+        AgentKind::Gemini => (if cfg!(windows) { "antigravity.google/cli/install.ps1" } else { "antigravity.google/cli/install.sh" }, "agy"),
+    };
+    let path = if cfg!(windows) { "your user Path" } else { "your shell profile" };
+    format!("Runs the official installer ({script}), then adds its folder to {path} when needed, so `{cli}` works in a new terminal.")
+}
+
+/// Install the CLI, sign it in, check again; what the last of these did.
+fn agent_setup(ui: &mut egui::Ui, job: Option<&AgentJob>, kind: AgentKind, status: Option<&AgentStatus>, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let name = agent_name(kind);
+    let Some(status) = status else { return };
+    let installing = job == Some(&AgentJob::Installing);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if installing {
+            ui.add(egui::Spinner::new().size(14.0));
+            ui.label(kit::text(format!("Installing {name}… the official installer is downloading it"), font::small(), t.muted));
+        } else if status.path.is_none() {
+            let install = Button::primary(format!("Install {name}")).icon(Icon::Download).small();
+            if ui.add(install).on_hover_text(installer_hint(kind)).clicked() {
+                actions.push(Action::InstallAgents(vec![kind]));
+            }
+        } else if !status.ok() {
+            let sign_in = Button::primary("Sign in").icon(Icon::Reveal).small();
+            let how = match kind {
+                AgentKind::Claude => "Opens a terminal with `claude auth login`: choose your Claude.ai account (Pro/Max).",
+                AgentKind::Codex => "Opens a terminal with `codex login`: choose Sign in with ChatGPT.",
+                AgentKind::Gemini => "Opens a terminal with `agy`: sign in with your Google AI Pro/Ultra account.",
+            };
+            if ui.add(sign_in).on_hover_text(how).clicked() {
+                actions.push(Action::SignInAgent(kind));
+            }
+        }
+        if !installing && status.path.is_some() {
+            let again = Button::ghost("Check again").icon(Icon::Refresh).small();
+            if ui.add(again).on_hover_text("Ask each CLI again how it is signed in").clicked() {
+                actions.push(Action::RecheckAgents);
+            }
+        }
+    });
+    match job {
+        Some(AgentJob::Installed(done)) => {
+            let version = done.status.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
+            let what = if done.installed { format!("{name}{version} is installed.") } else { format!("{name}{version} was installed already.") };
+            let path = match &done.path_change {
+                Some(change) => format!(" {}: open a new terminal to use it.", capitalized(change)),
+                None => " A new terminal finds it.".to_owned(),
+            };
+            ui.add(egui::Label::new(kit::text(format!("{what}{path}"), font::small(), t.ok)).wrap());
+        }
+        Some(AgentJob::SigningIn(si)) if si.opened => {
+            ui.add(
+                egui::Label::new(kit::text("A terminal is open: sign in there with your subscription, then Check again.", font::small(), t.muted))
+                    .wrap(),
+            );
+        }
+        Some(AgentJob::SigningIn(si)) => {
+            ui.label(kit::text("No terminal could be opened. Run this in one, then Check again:", font::small(), t.warn));
+            ui.add(egui::Label::new(kit::text(&si.command, font::mono(), t.text)).selectable(true).wrap());
+        }
+        Some(AgentJob::Failed(e)) => {
+            ui.add(egui::Label::new(kit::text(e, font::small(), t.danger)).selectable(true).wrap());
+        }
+        Some(AgentJob::Installing) | None => {}
+    }
+}
+
+/// `text` with its first letter in capitals.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// An agent's default model and effort (`[agents.<agent>]`; "CLI default": empty) and "Refresh

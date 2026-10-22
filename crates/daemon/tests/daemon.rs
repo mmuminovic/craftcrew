@@ -71,8 +71,10 @@ fn hello_status_and_permissions() {
     assert_eq!(
         status.methods,
         [
+            "agents.install",
             "agents.limits",
             "agents.models",
+            "agents.sign_in",
             "app.call",
             "app.commands",
             "app.diff",

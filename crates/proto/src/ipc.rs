@@ -953,6 +953,32 @@ impl AgentStatus {
     }
 }
 
+/// `agents.install {agent}`: the CLI installed (or found already), put on the user's `PATH`, and
+/// how it is signed in now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInstall {
+    pub agent: AgentKind,
+    /// The installer ran (`false`: the CLI was there already).
+    pub installed: bool,
+    /// What was done for a new terminal to find it (a profile or the user's `Path` changed);
+    /// `None`: it was on `PATH` already.
+    pub path_change: Option<String>,
+    /// The installer's output (`~/.craftcrew/logs/agents/<cli>-install.log`).
+    pub log: Option<String>,
+    /// The sign-in, as `doctor` reports it.
+    pub status: AgentStatus,
+}
+
+/// `agents.sign_in {agent}`: a terminal was opened with the sign-in command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSignIn {
+    pub agent: AgentKind,
+    /// The command, to run by hand when no terminal could be opened.
+    pub command: String,
+    /// A terminal window was opened with it.
+    pub opened: bool,
+}
+
 /// `doctor`: everything CraftCrew needs, in one answer (`craftcrew doctor`, the desktop app).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoctorReport {

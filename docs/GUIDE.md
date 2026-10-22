@@ -57,7 +57,13 @@ You need:
    `~/Applications`. CraftCrew can install and update them for you (Updates screen or
    `craftcrew install <app>`).
 2. **Claude Code** (`claude`) and/or **Codex** (`codex`) installed and signed in with your
-   subscription:
+   subscription. CraftCrew installs them for you: **Settings › Subscriptions › Install Claude Code**
+   (or **Install all missing**), or `craftcrew agents install claude|codex|gemini|all`. That runs the
+   maker's own installer (claude.ai, chatgpt.com/codex, antigravity.google; `install.ps1` on
+   Windows) and, when a new terminal would not find the CLI, adds its folder to PATH: a marked
+   block in `~/.zshrc` (`~/.bash_profile`/`~/.bashrc` for bash, fish's `config.fish`), on Windows
+   your user Path. Open a new terminal and `claude` runs. A CLI that is there already is only
+   checked. Then sign in (**Sign in** opens a terminal with it, or `craftcrew agents sign-in <agent>`):
    - `claude auth login` → choose your Claude.ai account (Pro/Max);
    - `codex login` → choose ChatGPT.
 

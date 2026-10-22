@@ -1,11 +1,12 @@
 //! `craftcrew agents models [AGENT] [--refresh] [--json]`: what models and efforts each agent CLI
-//! offers, as the daemon read them (`agents.models`).
+//! offers, as the daemon read them (`agents.models`); `craftcrew agents install <AGENT|all>`
+//! (`agents.install`) and `craftcrew agents sign-in <AGENT>` (`agents.sign_in`).
 
 use std::time::Duration;
 
 use craftcrew_ipc::Client;
 use craftcrew_proto::AgentKind;
-use craftcrew_proto::ipc::{AgentModels, CatalogSource};
+use craftcrew_proto::ipc::{AgentInstall, AgentLogin, AgentModels, AgentSignIn, CatalogSource};
 use serde_json::json;
 
 /// Reading the CLIs (up to 20 s each, at the same time) when nothing is kept yet.
@@ -20,6 +21,83 @@ pub fn models(client: Client, agent: Option<AgentKind>, refresh: bool, json: boo
     }
     let text: Vec<String> = catalogs.iter().map(describe).collect();
     out!("{}", text.join("\n"));
+    Ok(())
+}
+
+/// An installer may take a while (downloads, then its own setup).
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(16 * 60);
+
+/// `claude`, `codex`, `gemini`, or `all`.
+pub fn install_targets(text: &str) -> Result<Vec<AgentKind>, String> {
+    if text.trim().eq_ignore_ascii_case("all") {
+        return Ok(AgentKind::ALL.to_vec());
+    }
+    text.parse::<AgentKind>().map(|a| vec![a]).map_err(|e| format!("{e}, or all"))
+}
+
+pub fn install(client: Client, agents: &[AgentKind], json: bool) -> Result<(), String> {
+    let client = client.with_timeout(INSTALL_TIMEOUT);
+    let mut done = Vec::new();
+    let mut failed = Vec::new();
+    for agent in agents {
+        if !json {
+            outln!("{}: checking…", display_name(*agent));
+        }
+        match client.call::<_, AgentInstall>("agents.install", &json!({"agent": agent})) {
+            Ok(result) => {
+                if !json {
+                    out!("{}", describe_install(&result));
+                }
+                done.push(result);
+            }
+            Err(e) => {
+                if !json {
+                    outln!("{}: {e}", display_name(*agent));
+                }
+                failed.push(format!("{}: {e}", display_name(*agent)));
+            }
+        }
+    }
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&done).map_err(|e| e.to_string())?);
+    }
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
+}
+
+/// What an install did, for people.
+pub fn describe_install(r: &AgentInstall) -> String {
+    let name = display_name(r.agent);
+    let mut text = String::new();
+    let place = r.status.path.as_deref().unwrap_or("?");
+    let version = r.status.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
+    text.push_str(&if r.installed {
+        format!("{name}{version}: installed ({place})\n")
+    } else {
+        format!("{name}{version}: already installed ({place})\n")
+    });
+    if let Some(change) = &r.path_change {
+        text.push_str(&format!("  {change}: open a new terminal to use it\n"));
+    }
+    text.push_str(&match r.status.login {
+        AgentLogin::Subscription => {
+            format!("  signed in through the subscription{}\n", r.status.auth_method.as_deref().map(|m| format!(" ({m})")).unwrap_or_default())
+        }
+        _ => format!(
+            "  not signed in through a subscription: {}\n  `craftcrew agents sign-in {}` opens a terminal to sign in\n",
+            r.status.problem.as_deref().unwrap_or("sign in"),
+            r.agent
+        ),
+    });
+    text
+}
+
+pub fn sign_in(client: Client, agent: AgentKind) -> Result<(), String> {
+    let r: AgentSignIn = client.call("agents.sign_in", &json!({"agent": agent})).map_err(|e| e.to_string())?;
+    if r.opened {
+        outln!("A terminal is open with `{}`: sign in there with your subscription, then run `craftcrew doctor`.", r.command);
+    } else {
+        outln!("No terminal could be opened. Run this yourself, then `craftcrew doctor`:\n  {}", r.command);
+    }
     Ok(())
 }
 

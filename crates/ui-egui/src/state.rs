@@ -231,6 +231,21 @@ pub enum LinkEvent {
     Models(AgentKind, Result<Vec<AgentModels>, String>),
     /// `[agents.<agent>] model` / `effort` (at connect).
     AgentDefaults(BTreeMap<AgentKind, AgentChoice>),
+    /// The answer to `agents.install`.
+    AgentInstalled(AgentKind, Result<craftcrew_proto::ipc::AgentInstall, String>),
+    /// The answer to `agents.sign_in`.
+    AgentSignIn(AgentKind, Result<craftcrew_proto::ipc::AgentSignIn, String>),
+}
+
+/// Settings' work on one agent CLI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AgentJob {
+    /// `agents.install` runs (it may take minutes).
+    Installing,
+    Installed(craftcrew_proto::ipc::AgentInstall),
+    /// A terminal was opened (or not) for the sign-in.
+    SigningIn(craftcrew_proto::ipc::AgentSignIn),
+    Failed(String),
 }
 
 /// The top bar's search.
@@ -788,6 +803,8 @@ pub struct UiState {
     pub catalogs: BTreeMap<AgentKind, Catalog>,
     /// `[agents.<agent>] model` and `effort` of `config.toml` (empty: the CLI's own).
     pub agent_defaults: BTreeMap<AgentKind, AgentChoice>,
+    /// What Settings › Subscriptions was asked to do with each agent CLI (install, sign in).
+    pub agent_jobs: BTreeMap<AgentKind, AgentJob>,
 }
 
 /// A model and an effort; empty: none chosen.
@@ -942,6 +959,26 @@ impl UiState {
             }
             LinkEvent::Config(defaults) => self.defaults = defaults,
             LinkEvent::AgentDefaults(defaults) => self.agent_defaults = defaults,
+            LinkEvent::AgentInstalled(agent, result) => {
+                let job = match result {
+                    Ok(done) => {
+                        match self.agents.iter_mut().find(|a| a.agent == agent) {
+                            Some(status) => *status = done.status.clone(),
+                            None => self.agents.push(done.status.clone()),
+                        }
+                        AgentJob::Installed(done)
+                    }
+                    Err(e) => AgentJob::Failed(e),
+                };
+                self.agent_jobs.insert(agent, job);
+            }
+            LinkEvent::AgentSignIn(agent, result) => {
+                let job = match result {
+                    Ok(signin) => AgentJob::SigningIn(signin),
+                    Err(e) => AgentJob::Failed(e),
+                };
+                self.agent_jobs.insert(agent, job);
+            }
             LinkEvent::Models(agent, answer) => match answer {
                 Ok(catalogs) => {
                     for c in catalogs {

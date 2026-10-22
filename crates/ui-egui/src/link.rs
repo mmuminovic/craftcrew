@@ -194,6 +194,33 @@ impl DaemonLink {
         });
     }
 
+    /// `agents.install {agent}` for each of `agents`, one after the other (installers may take
+    /// minutes and edit the same shell profile), on a connection of their own:
+    /// [`LinkEvent::AgentInstalled`] for each.
+    pub fn install_agents(&self, agents: Vec<craftcrew_proto::AgentKind>) {
+        let (socket, name, tx, ctx) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            for agent in agents {
+                let answer =
+                    open(&socket, &name, APP_OP_TIMEOUT).and_then(|c| c.call("agents.install", &json!({"agent": agent}))).map_err(|e| e.to_string());
+                send(&tx, &ctx, LinkEvent::AgentInstalled(agent, answer));
+            }
+        });
+    }
+
+    /// `doctor` on a connection of its own: [`LinkEvent::Doctor`].
+    pub fn doctor(&self) {
+        let (socket, name, tx, ctx) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let report = open(&socket, &name, DOCTOR_TIMEOUT).and_then(|c| Ok(serde_json::from_value(c.request("doctor", Value::Null)?)?));
+            let event = match report {
+                Ok(report) => LinkEvent::Doctor(report),
+                Err(e) => LinkEvent::Failed { method: "doctor".into(), error: e.to_string() },
+            };
+            send(&tx, &ctx, event);
+        });
+    }
+
     pub fn updates(&self, refresh: bool) {
         let (socket, name, tx, ctx) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone());
         std::thread::spawn(move || {

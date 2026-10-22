@@ -148,6 +148,12 @@ struct EnqueueParams {
     folders: Vec<std::path::PathBuf>,
 }
 
+/// `agents.install` / `agents.sign_in`: one agent.
+#[derive(Deserialize)]
+struct AgentParams {
+    agent: craftcrew_proto::AgentKind,
+}
+
 /// `agents.models`: one agent (or all), read anew with `refresh`.
 #[derive(Deserialize, Default)]
 struct ModelsParams {
@@ -415,6 +421,14 @@ pub fn builtin() -> Registry {
     r.add("agents.models", |d, _, p| {
         let ModelsParams { agent, refresh } = params("agents.models", p)?;
         to_value(crate::agent_models::models(d, agent, refresh))
+    });
+    r.add("agents.install", |d, _, p| {
+        let AgentParams { agent } = params("agents.install", p)?;
+        to_value(crate::agent_install::install(d, agent)?)
+    });
+    r.add("agents.sign_in", |_, _, p| {
+        let AgentParams { agent } = params("agents.sign_in", p)?;
+        to_value(crate::agent_install::sign_in(agent)?)
     });
     r.add("config.set", |d, _, p| {
         let KeyValue { key, value } = params("config.set", p)?;

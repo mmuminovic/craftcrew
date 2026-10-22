@@ -907,6 +907,47 @@ enum TtsKeyCommand {
 
 #[derive(Debug, Subcommand)]
 enum AgentsCommand {
+    /// Install an agent CLI with its maker's installer, put it on PATH, and say how it is signed in
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew agents install <claude|codex|gemini|all> [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Claude Code: claude.ai/install.sh (install.ps1 on Windows); Codex: chatgpt.com/codex/install.sh;\n\
+                      Gemini: the Antigravity CLI, antigravity.google/cli/install.sh. A CLI that is there already is not\n\
+                      installed again. Its folder is added to PATH when a new terminal would not find it (~/.zshrc,\n\
+                      ~/.bash_profile or ~/.bashrc, fish's config.fish; on Windows the user's Path), then the sign-in\n\
+                      is checked: `craftcrew agents sign-in <agent>` opens a terminal to sign in with your subscription."
+    )]
+    Install {
+        /// claude, codex, gemini, or all three
+        #[arg(value_name = "AGENT", help_heading = "Arguments")]
+        agent: String,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Open a terminal that signs an agent CLI in with your subscription
+    #[command(
+        name = "sign-in",
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew agents sign-in <claude|codex|gemini>",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Claude Code: `claude auth login` (choose your Claude.ai account), Codex: `codex login` (choose ChatGPT),\n\
+                      Gemini: `agy` (sign in with your Google account). CraftCrew never signs in for you."
+    )]
+    SignIn {
+        /// claude, codex or gemini
+        #[arg(value_name = "AGENT", help_heading = "Arguments")]
+        agent: String,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// The models and efforts each agent CLI offers, read from the CLI itself (kept a day)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -1463,6 +1504,13 @@ where
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Agents { action: AgentsCommand::Install { agent, json, .. }, .. }) => {
+            agents_cmd::install_targets(&agent).and_then(|agents| daemon().and_then(|c| agents_cmd::install(c, &agents, json)))
+        }
+        Some(Command::Agents { action: AgentsCommand::SignIn { agent, .. }, .. }) => agent
+            .parse::<craftcrew_proto::AgentKind>()
+            .map_err(|e| e.to_string())
+            .and_then(|agent| daemon().and_then(|c| agents_cmd::sign_in(c, agent))),
         Some(Command::Agents { action: AgentsCommand::Models { agent, refresh, json, .. }, .. }) => agent
             .as_deref()
             .map(|a| a.parse::<craftcrew_proto::AgentKind>().map_err(|e| e.to_string()))
