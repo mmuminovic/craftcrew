@@ -300,7 +300,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     h.get_by_label("→ document.inspect");
     h.get_by_label("Raising the contrast.");
     h.get_by_label("Skip permissions");
-    assert!(!h.get_by_role_and_label(Role::Button, "Stop all · 1").accesskit_node().is_disabled());
+    assert!(!h.get_by_role_and_label(Role::Button, "Stop all").accesskit_node().is_disabled());
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
     handle.stop();
 }
