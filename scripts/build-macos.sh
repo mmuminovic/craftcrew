@@ -10,7 +10,7 @@
 # Signing: the "Developer ID Application" certificate in your keychain is found by itself
 # (or give it with --sign "<identity>" / CRAFTCREW_SIGN_IDENTITY); --no-sign skips it.
 # Notarizing: with a Developer ID, the app and the disk image are notarized by Apple by default,
-# with the keychain profile `craftcrew-notary` (or --notarize <profile> /
+# with the keychain profile `craftcrew-notary` (or --notarize [<profile>] /
 # CRAFTCREW_NOTARY_PROFILE), made once with
 #   xcrun notarytool store-credentials craftcrew-notary --apple-id <you@…> --team-id <TEAMID>
 # A signed app that is not notarized is still blocked by macOS ("Apple could not verify…").
@@ -40,7 +40,16 @@ while [ $# -gt 0 ]; do
 	--native) UNIVERSAL=0; shift ;;
 	--sign) SIGN="${2:?--sign needs an identity}"; shift 2 ;;
 	--no-sign) SIGN=""; shift ;;
-	--notarize) NOTARIZE="${2:?--notarize needs a notarytool profile}"; shift 2 ;;
+	--notarize)
+		# The profile is optional: `craftcrew-notary` without one.
+		if [ $# -ge 2 ] && [ "${2#-}" = "$2" ]; then
+			NOTARIZE="$2"
+			shift 2
+		else
+			NOTARIZE=craftcrew-notary
+			shift
+		fi
+		;;
 	--no-notarize) NOTARIZE=""; shift ;;
 	-h | --help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
 	*) die "unknown option: $1 (see --help)" ;;
