@@ -16,7 +16,10 @@
 #   CraftCrew-linux-x64.tar.gz     craftcrew-app, craftcrew, install.sh, menu entry, README.txt
 #                                  (glibc 2.31: Ubuntu 20.04 and newer)
 #   SHA256SUMS.txt                 for every package in dist/, the Mac ones too
-# Neither is signed: Windows SmartScreen asks once (More info > Run anyway).
+# Signing for Windows (Authenticode, osslsigncode: brew install osslsigncode), with a code
+# signing certificate: CRAFTCREW_WINDOWS_CERT=<.pfx> CRAFTCREW_WINDOWS_CERT_PASSWORD=<password>
+# signs both programs, the installer and its uninstaller. Unsigned, Windows says "Unknown
+# publisher" and SmartScreen asks (More info > Run anyway).
 
 set -eu
 

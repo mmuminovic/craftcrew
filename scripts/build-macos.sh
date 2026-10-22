@@ -4,13 +4,16 @@
 #
 #   scripts/build-macos.sh              # one app for Apple silicon and Intel → dist/
 #   scripts/build-macos.sh --native     # only this Mac's architecture (faster, no extra target)
-#   scripts/build-macos.sh --notarize craftcrew-notary
-#                                       # signed with your Developer ID and notarized by Apple
+#   scripts/build-macos.sh --no-notarize
+#                                       # signed, but not sent to Apple (macOS will block it)
 #
 # Signing: the "Developer ID Application" certificate in your keychain is found by itself
 # (or give it with --sign "<identity>" / CRAFTCREW_SIGN_IDENTITY); --no-sign skips it.
-# Notarizing: --notarize <profile> / CRAFTCREW_NOTARY_PROFILE, a profile made once with
+# Notarizing: with a Developer ID, the app and the disk image are notarized by Apple by default,
+# with the keychain profile `craftcrew-notary` (or --notarize <profile> /
+# CRAFTCREW_NOTARY_PROFILE), made once with
 #   xcrun notarytool store-credentials craftcrew-notary --apple-id <you@…> --team-id <TEAMID>
+# A signed app that is not notarized is still blocked by macOS ("Apple could not verify…").
 #
 # Output in dist/:
 #   CraftCrew-macos-universal.zip   (or -arm64 / -x86_64 with --native)
@@ -31,13 +34,14 @@ die() {
 
 UNIVERSAL=1
 SIGN="${CRAFTCREW_SIGN_IDENTITY:-auto}"
-NOTARIZE="${CRAFTCREW_NOTARY_PROFILE:-}"
+NOTARIZE="${CRAFTCREW_NOTARY_PROFILE:-auto}"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--native) UNIVERSAL=0; shift ;;
 	--sign) SIGN="${2:?--sign needs an identity}"; shift 2 ;;
 	--no-sign) SIGN=""; shift ;;
 	--notarize) NOTARIZE="${2:?--notarize needs a notarytool profile}"; shift 2 ;;
+	--no-notarize) NOTARIZE=""; shift ;;
 	-h | --help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
 	*) die "unknown option: $1 (see --help)" ;;
 	esac
@@ -60,6 +64,20 @@ if [ "$SIGN" = "auto" ]; then
 		say "signing with: $(printf '%s' "$FOUND" | sed 's/.*"\(.*\)".*/\1/')"
 	else
 		say "no Developer ID certificate found: the app is not signed"
+	fi
+fi
+# Notarized whenever it is signed: Gatekeeper rejects a Developer ID app Apple has not seen.
+if [ "$NOTARIZE" = "auto" ]; then
+	NOTARIZE=""
+	if [ -n "$SIGN" ]; then
+		if xcrun notarytool history --keychain-profile craftcrew-notary >/dev/null 2>&1; then
+			NOTARIZE=craftcrew-notary
+			say "notarizing with the keychain profile craftcrew-notary"
+		else
+			die "signed but not notarized, macOS would block the app: make the profile once with
+  xcrun notarytool store-credentials craftcrew-notary --apple-id <you@…> --team-id <TEAMID>
+or build with --no-notarize (see --help)"
+		fi
 	fi
 fi
 [ -z "$NOTARIZE" ] || [ -n "$SIGN" ] || die "--notarize needs a Developer ID certificate (see --help)"

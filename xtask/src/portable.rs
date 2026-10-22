@@ -7,6 +7,9 @@
 //!   `dist/CraftCrew-windows-x64-setup.exe` (`packaging/windows/installer.nsi`). From a Mac or Linux machine
 //!   it is cross-built with MinGW-w64 (`brew install mingw-w64`, `apt install mingw-w64`; `rustup
 //!   target add x86_64-pc-windows-gnu`); on Windows with the usual toolchain.
+//!   With `CRAFTCREW_WINDOWS_CERT` (a code signing certificate, `.pfx`) the programs, the
+//!   installer and its uninstaller are signed (Authenticode, `osslsigncode`), so Windows names the
+//!   publisher instead of "Unknown publisher" (see [`Signer`]).
 //! - **Linux:** `craftcrew-app`, `craftcrew`, a menu entry with the icon, `install.sh` (into
 //!   `~/.local`) and a README → `dist/CraftCrew-linux-x64.tar.gz`. From a Mac (or Linux on ARM) it
 //!   is cross-built with zig (`brew install zig`, `cargo install cargo-zigbuild`; `rustup target
@@ -32,15 +35,16 @@ const LINUX_GLIBC: &str = "2.31";
 const WINDOWS_README: &str = "CraftCrew for Windows (64-bit)
 
 1. Open craftcrew-app.exe (from the Start menu after CraftCrew-windows-x64-setup.exe, or from
-   this folder). It starts its daemon by itself and stops it when you close the window. The app
-   is not signed, so Windows SmartScreen may say it protected your PC: More info > Run anyway.
+   this folder). It starts its daemon by itself and stops it when you close the window. Until the
+   app is signed and known to Windows, SmartScreen may say it protected your PC: More info > Run
+   anyway.
 2. craftcrew.exe is the command line (craftcrew --help). The installer puts its folder on PATH,
    so `craftcrew` works in a new Command Prompt; with the zip, add this folder to PATH yourself.
 3. Install Claude Code and/or Codex and sign in to each once (claude auth login, codex login),
    then open CraftCrew again. Settings > Agents shows what it found.
 
-The ArtCraft apps are installed from the Updates or Apps screen (into
-%USERPROFILE%\\.craftcrew\\apps).
+The ArtCraft apps are installed from the Updates or Apps screen with their official
+installers, as from getartcraft.com: Program Files, the Start menu and Settings > Apps.
 ";
 
 const LINUX_README: &str = "CraftCrew for Linux (64-bit, x86_64; Ubuntu 20.04 or newer)
@@ -105,8 +109,16 @@ pub fn windows(root: &Path, dist: bool) -> Result<(), String> {
         root.join("target").join(WINDOWS_TARGET).join("release")
     };
     let folder = fresh(&root.join("target/windows/CraftCrew"))?;
+    let signer = Signer::from_env(&root.join("target/windows"))?;
     for bin in BINARIES {
-        copy(&bins.join(format!("{bin}.exe")), &folder.join(format!("{bin}.exe")))?;
+        let exe = folder.join(format!("{bin}.exe"));
+        copy(&bins.join(format!("{bin}.exe")), &exe)?;
+        if let Some(signer) = &signer {
+            signer.sign(&exe)?;
+        }
+    }
+    if signer.is_none() {
+        println!("Not signed (no CRAFTCREW_WINDOWS_CERT): Windows will say \"Unknown publisher\".");
     }
     // Windows line ends, for Notepad.
     write(&folder.join("README.txt"), &WINDOWS_README.replace('\n', "\r\n"))?;
@@ -129,8 +141,90 @@ pub fn windows(root: &Path, dist: bool) -> Result<(), String> {
     };
     cmd.current_dir(&parent);
     crate::run(cmd, &format!("zip {zip_s}"))?;
-    installer(root, &folder)?;
+    installer(root, &folder, signer.as_ref())?;
     finish(root, &zip)
+}
+
+/// Authenticode signing with `osslsigncode` (`brew install osslsigncode`, `apt install
+/// osslsigncode`), SHA-256 with an RFC 3161 timestamp, from a Mac or Linux machine:
+/// - `CRAFTCREW_WINDOWS_CERT`: the code signing certificate with its key, a `.pfx` / `.p12`;
+/// - `CRAFTCREW_WINDOWS_CERT_PASSWORD`: its password (given to `osslsigncode` in a file, not on
+///   its command line);
+/// - `CRAFTCREW_WINDOWS_TIMESTAMP`: the timestamp server (`http://timestamp.digicert.com`; empty
+///   for none, which makes the signature end with the certificate).
+///
+/// One script, `target/windows/sign.sh <file>`, signs in place: the programs, the installer, and
+/// (through makensis' `!uninstfinalize`) the uninstaller inside it.
+pub struct Signer {
+    script: PathBuf,
+    /// The password's file; both are removed when the bundle is done.
+    pass: PathBuf,
+}
+
+impl Drop for Signer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.pass);
+        let _ = std::fs::remove_file(&self.script);
+    }
+}
+
+impl Signer {
+    fn from_env(work: &Path) -> Result<Option<Self>, String> {
+        let Some(cert) = std::env::var_os("CRAFTCREW_WINDOWS_CERT").filter(|v| !v.is_empty()).map(PathBuf::from) else { return Ok(None) };
+        if cfg!(windows) {
+            return Err("CRAFTCREW_WINDOWS_CERT: sign on a Mac or Linux machine (osslsigncode), or with signtool on Windows".into());
+        }
+        if !cert.is_file() {
+            return Err(format!("CRAFTCREW_WINDOWS_CERT: {} is not there", cert.display()));
+        }
+        if std::process::Command::new("osslsigncode").arg("--version").output().is_err() {
+            return Err("osslsigncode was not found: `brew install osslsigncode` (Ubuntu: `sudo apt install osslsigncode`)".into());
+        }
+        std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
+        let pass = work.join("sign.pass");
+        write(&pass, &std::env::var("CRAFTCREW_WINDOWS_CERT_PASSWORD").unwrap_or_default())?;
+        private(&pass)?;
+        let timestamp = std::env::var("CRAFTCREW_WINDOWS_TIMESTAMP").unwrap_or_else(|_| "http://timestamp.digicert.com".into());
+        let stamp = if timestamp.is_empty() { String::new() } else { format!(" -ts {}", quote(&timestamp)) };
+        let script = work.join("sign.sh");
+        write(
+            &script,
+            &format!(
+                "#!/bin/sh
+# Signs $1 in place (written by `cargo xtask bundle --windows`).
+set -eu
+osslsigncode sign -pkcs12 {cert} -readpass {pass} -h sha256 -n CraftCrew -i https://github.com/mmuminovic/craftcrew{stamp} -in \"$1\" -out \"$1.signed\" >/dev/null
+mv -f \"$1.signed\" \"$1\"
+",
+                cert = quote(&cert.display().to_string()),
+                pass = quote(&pass.display().to_string()),
+            ),
+        )?;
+        executable(&script)?;
+        Ok(Some(Self { script, pass }))
+    }
+
+    fn sign(&self, file: &Path) -> Result<(), String> {
+        let mut cmd = std::process::Command::new(&self.script);
+        cmd.arg(file);
+        crate::run(cmd, &format!("osslsigncode sign {}", file.display()))
+    }
+}
+
+/// `text` in single quotes for `sh`.
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[cfg(unix)]
+fn private(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(not(unix))]
+fn private(_path: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// `target/linux/CraftCrew/` (and with `dist`, `dist/CraftCrew-linux-x64.tar.gz`).
@@ -183,8 +277,9 @@ pub fn linux(root: &Path, dist: bool) -> Result<(), String> {
     finish(root, &tarball)
 }
 
-/// `dist/CraftCrew-windows-x64-setup.exe` from `folder`, with makensis; without it, how to get it.
-fn installer(root: &Path, folder: &Path) -> Result<(), String> {
+/// `dist/CraftCrew-windows-x64-setup.exe` from `folder`, with makensis (signed with `signer`, its
+/// uninstaller too); without makensis, how to get it.
+fn installer(root: &Path, folder: &Path, signer: Option<&Signer>) -> Result<(), String> {
     if std::process::Command::new("makensis").arg("-VERSION").output().is_err() {
         println!("No installer: makensis was not found (`brew install makensis`, `sudo apt install nsis`).");
         return Ok(());
@@ -195,9 +290,15 @@ fn installer(root: &Path, folder: &Path) -> Result<(), String> {
         .arg(format!("-DVERSION={}", env!("CARGO_PKG_VERSION")))
         .arg(format!("-DSRC={}", folder.display()))
         .arg(format!("-DICON={}", root.join("assets/CraftCrew.ico").display()))
-        .arg(format!("-DOUT={}", setup.display()))
-        .arg(root.join("packaging/windows/installer.nsi"));
+        .arg(format!("-DOUT={}", setup.display()));
+    if let Some(signer) = signer {
+        cmd.arg(format!("-DSIGN={}", signer.script.display()));
+    }
+    cmd.arg(root.join("packaging/windows/installer.nsi"));
     crate::run(cmd, &format!("makensis {}", setup.display()))?;
+    if let Some(signer) = signer {
+        signer.sign(&setup)?;
+    }
     println!("{}", setup.display());
     Ok(())
 }

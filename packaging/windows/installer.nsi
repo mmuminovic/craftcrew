@@ -7,6 +7,7 @@
 ; and leaves the user's data (%USERPROFILE%\.craftcrew, %USERPROFILE%\CraftCrew) alone.
 ;
 ; makensis /DVERSION=<x.y.z> /DSRC=<folder with the programs> /DICON=<.ico> /DOUT=<setup.exe>
+;          [/DSIGN=<script that signs the file it is given in place>]
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -21,6 +22,10 @@ ${UnStrRep}
 !define PATH_MAX 1000
 
 Name "CraftCrew ${VERSION}"
+; The uninstaller is written while the installer is built: signed then, like the programs.
+!ifdef SIGN
+  !uninstfinalize '"${SIGN}" "%1"' = 0
+!endif
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\CraftCrew"
 RequestExecutionLevel user
