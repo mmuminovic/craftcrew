@@ -13,6 +13,8 @@ pub mod control;
 pub mod danger_badge;
 pub mod demo;
 pub mod history_view;
+pub mod icons;
+pub mod kit;
 pub mod link;
 pub mod model_picker;
 pub mod notify;

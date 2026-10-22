@@ -140,7 +140,7 @@ fn main() -> std::process::ExitCode {
     if cfg!(windows) {
         remove_replaced();
     }
-    let mut viewport = egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]);
+    let mut viewport = egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1440.0, 900.0]).with_min_inner_size([1024.0, 640.0]);
     // The icon (drawn in VectorCraft: assets/icon.svg), for the window and the Dock.
     match eframe::icon_data::from_png_bytes(ICON) {
         Ok(icon) => viewport = viewport.with_icon(icon),

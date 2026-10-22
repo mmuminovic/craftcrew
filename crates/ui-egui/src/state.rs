@@ -233,6 +233,23 @@ pub enum LinkEvent {
     AgentDefaults(BTreeMap<AgentKind, AgentChoice>),
 }
 
+/// The top bar's search.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchState {
+    pub query: String,
+    /// Its results are shown (the field has focus, or was just typed in).
+    pub open: bool,
+    /// ⌘K asked for the field's focus.
+    pub focus: bool,
+}
+
+/// One result of the top bar's search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SearchHit {
+    Session { id: String, title: String, messages: u32 },
+    Task { id: String, title: String, state: craftcrew_proto::TaskState },
+}
+
 /// What `config.toml` says the prompt bar starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Defaults {
@@ -748,6 +765,8 @@ pub struct UiState {
     pub defaults: Defaults,
     pub settings: SettingsState,
     pub prompt: PromptState,
+    /// The top bar's search (⌘K): what is typed, and whether its results are open.
+    pub search: SearchState,
     /// The task the window was asked to show (after sending a prompt).
     pub open_task: Option<String>,
     /// The open task, once loaded.
@@ -1290,6 +1309,53 @@ impl UiState {
     /// The last `n` lines of a task's stream.
     pub fn stream_tail(&self, task_id: &str, n: usize) -> Vec<&StreamLine> {
         self.streams.get(task_id).map(|s| s.iter().skip(s.len().saturating_sub(n)).collect()).unwrap_or_default()
+    }
+
+    /// "New session": the Sessions screen with no session open; the next message starts one.
+    pub fn new_session(&mut self) {
+        self.screen = Screen::Sessions;
+        self.sessions.open = None;
+        self.sessions.lane = None;
+        self.sessions.view = None;
+        self.sessions.renaming = None;
+        self.sessions.message = None;
+    }
+
+    /// Open session `id` on the Sessions screen.
+    pub fn open_session(&mut self, id: &str) {
+        self.screen = Screen::Sessions;
+        if self.sessions.open.as_deref() != Some(id) {
+            self.sessions.open = Some(id.to_owned());
+            self.sessions.lane = None;
+            self.sessions.view = None;
+            self.sessions.renaming = None;
+            self.sessions.message = None;
+            self.sessions.reload = true;
+        }
+    }
+
+    /// What the top bar's search finds for `query`: sessions by title, tasks by title (at most
+    /// `limit` of each), newest first.
+    pub fn search_results(&self, query: &str, limit: usize) -> Vec<SearchHit> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut hits: Vec<SearchHit> = self
+            .sessions
+            .list
+            .iter()
+            .flatten()
+            .filter(|s| s.title.to_lowercase().contains(&q))
+            .take(limit)
+            .map(|s| SearchHit::Session { id: s.id.clone(), title: s.title.clone(), messages: s.message_count })
+            .collect();
+        hits.extend(self.tasks.iter().filter(|t| t.title.to_lowercase().contains(&q) || t.id.starts_with(&q)).take(limit).map(|t| SearchHit::Task {
+            id: t.id.clone(),
+            title: t.title.clone(),
+            state: t.state,
+        }));
+        hits
     }
 
     /// Tasks that still run or wait (what "Stop all" stops).
