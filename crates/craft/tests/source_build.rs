@@ -41,6 +41,7 @@ impl Lab {
             platform: Some(MAC_PLATFORM),
             tokens_dir: tmp.path().join("craftcrew/tokens"),
             probe_timeout: Some(Duration::from_secs(1)),
+            reg: None,
         };
         let manage = ManageConfig {
             scan,

@@ -45,6 +45,9 @@ pub struct ScanConfig {
     pub tokens_dir: PathBuf,
     /// How long each channel probe may take; `None` = [`PROBE_TIMEOUT`].
     pub probe_timeout: Option<Duration>,
+    /// Windows' `reg.exe`, which finds the official installs; `None` =
+    /// [`crate::windows::reg_tool`].
+    pub reg: Option<PathBuf>,
 }
 
 impl ScanConfig {
@@ -79,21 +82,28 @@ impl ScanConfig {
         if settings.source == craftcrew_proto::AppSource::Git && settings.path.is_none() {
             return crate::discover::find_portable(app, &self.apps_dir, platform.os);
         }
-        let places = Places { platform, app_dirs: &self.app_dirs, apps_dir: &self.apps_dir };
+        let reg = self.reg();
+        let places = Places { platform, app_dirs: &self.app_dirs, apps_dir: &self.apps_dir, reg: &reg };
         locate(app, places, settings.path.as_deref())
     }
 
-    /// The `<app>-cli` to use, as `(version, path)`: `apps.<app>.cli_path`; for a portable install
-    /// the one in its package; else the newest CraftCrew installed in `bin_dir`.
+    /// The `<app>-cli` to use, as `(version, path)`: `apps.<app>.cli_path`; for a portable or a
+    /// Windows installer's install the one beside the app; else the newest CraftCrew installed in
+    /// `bin_dir`.
     pub fn cli(&self, app: CraftApp, installed: Option<&Installed>) -> Option<(String, PathBuf)> {
         if let Some(path) = self.settings(app).cli_path {
             return path.is_file().then(|| (cli_version_from_path(&path).unwrap_or_else(|| "unknown".to_owned()), path));
         }
-        if let Some(i) = installed.filter(|i| i.kind == InstallKind::Portable) {
+        if let Some(i) = installed.filter(|i| i.kind != InstallKind::AppBundle) {
             let path = portable_cli(app, &i.bundle, self.platform().os);
             return path.is_file().then(|| (i.version.clone().unwrap_or_else(|| "unknown".to_owned()), path));
         }
         installed_cli(app, &self.bin_dir)
+    }
+
+    /// The `reg.exe` to read the registry with.
+    pub fn reg(&self) -> PathBuf {
+        self.reg.clone().unwrap_or_else(crate::windows::reg_tool)
     }
 
     fn timeout(&self) -> Duration {

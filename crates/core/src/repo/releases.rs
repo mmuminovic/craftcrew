@@ -78,6 +78,7 @@ mod tests {
             sums: None,
             portable: None,
             platform: None,
+            msi: None,
         }
     }
 

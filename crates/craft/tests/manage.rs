@@ -40,6 +40,7 @@ impl Lab {
             platform: Some(craftcrew_testkit::MAC_PLATFORM),
             tokens_dir: tmp.path().join("tokens"),
             probe_timeout: Some(Duration::from_secs(1)),
+            reg: None,
         };
         let cfg = ManageConfig {
             scan,

@@ -11,7 +11,12 @@
 //!   keeps its folder in `~/.craftcrew/bin/<app>/`, `current` points to the one in use.
 //! - **No root.** A folder CraftCrew may not write to is reported, never worked around with
 //!   `sudo`. Gatekeeper's verdict (`spctl`) on a new `.app` is reported, never bypassed.
-//! - **Linux and Windows:** no installer. The portable package is unpacked (`tar`) into
+//! - **Windows:** the app's official installer (MSI) through `msiexec`, as when the user installs it
+//!   from getartcraft.com: Program Files, the Start menu, Settings › Apps; Windows asks for an
+//!   administrator's permission (UAC), which CraftCrew never works around. The MSI is kept in
+//!   `~/.craftcrew/old-versions/<App>-<v>.msi`; a rollback removes the installed version and
+//!   installs a kept one (`crate::windows`). A release without an MSI is installed as on Linux.
+//! - **Linux (and Windows without an MSI):** no installer. The portable package is unpacked (`tar`) into
 //!   `~/.craftcrew/apps/<app>/<version>/` with `craftcrew-install.json`; `<app>/current` names
 //!   the version in use, so an update or a rollback only changes that file. The newest
 //!   `keep_old_versions` other versions stay (`docs/APPS.md` › Portable installs).
@@ -29,7 +34,7 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
 use crate::catalog::entry;
-use crate::discover::{CURRENT_FILE, MANIFEST_FILE, portable_cli, portable_executable, read_bundle, read_portable};
+use crate::discover::{CURRENT_FILE, Found, InstallKind, MANIFEST_FILE, portable_cli, portable_executable, read_bundle, read_portable};
 use crate::manage::{self, ManageConfig, ManageError};
 use crate::releases::{Version, curl_failure, update_state};
 use crate::status_of;
@@ -44,6 +49,8 @@ pub struct Tools {
     /// Unpacks the portable packages: `/usr/bin/tar` (bsdtar on macOS, GNU tar on Linux), on
     /// Windows the bsdtar of `%SystemRoot%\\System32\\tar.exe`, which reads zips too.
     pub tar: PathBuf,
+    /// Windows' installer: `%SystemRoot%\\System32\\msiexec.exe`.
+    pub msiexec: PathBuf,
     /// Building from source (`crate::source`): `git` and `cargo` from `PATH`.
     pub git: PathBuf,
     pub cargo: PathBuf,
@@ -61,6 +68,7 @@ impl Tools {
             } else {
                 "/usr/bin/tar".into()
             },
+            msiexec: crate::windows::msiexec_tool(),
             git: "git".into(),
             cargo: "cargo".into(),
         }
@@ -584,6 +592,7 @@ pub fn kept_versions(scan: &crate::ScanConfig, old_versions_dir: &Path, app: Cra
     match scan.platform().os {
         // An app built from source keeps its versions as folders, on a Mac too.
         Os::MacOs if scan.settings(app).source != AppSource::Git => old_versions(old_versions_dir, app),
+        Os::Windows if official(scan, app) => kept_msis(old_versions_dir, app),
         Os::MacOs | Os::Linux | Os::Windows => portable_versions(&scan.apps_dir, app),
     }
 }
@@ -816,6 +825,203 @@ fn change_portable(setup: &Setup, plan: &InstallPlan, done: &mut InstallDone, os
     Ok(())
 }
 
+// ---- the Windows installer (MSI) ------------------------------------------------------------------
+
+/// `app` is installed by its official Windows installer.
+fn official(scan: &crate::ScanConfig, app: CraftApp) -> bool {
+    matches!(scan.find(app), Found::Installed(i) if i.kind == InstallKind::WindowsInstaller)
+}
+
+/// `<old_versions>/<App>-<version>.msi`: an installer kept for a rollback.
+pub fn kept_msi(old_versions: &Path, app: CraftApp, version: &str) -> PathBuf {
+    old_versions.join(format!("{}-{version}.msi", app.display_name()))
+}
+
+/// The installers of `app` kept in `old_versions`, newest version first.
+pub fn kept_msis(old_versions: &Path, app: CraftApp) -> Vec<(String, PathBuf)> {
+    let prefix = format!("{}-", app.display_name());
+    let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(old_versions)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|e| {
+                    let name = e.file_name().to_str()?.to_owned();
+                    let version = name.strip_prefix(&prefix)?.strip_suffix(".msi")?.to_owned();
+                    e.path().is_file().then(|| (version, e.path()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by(|a, b| Version::parse(&b.0).cmp(&Version::parse(&a.0)).then_with(|| b.0.cmp(&a.0)));
+    found
+}
+
+/// The kept installers beyond the newest `keep` besides `current`'s.
+fn msis_beyond_keep(setup: &Setup, app: CraftApp, current: &str) -> Vec<(String, PathBuf)> {
+    kept_msis(&setup.old_versions, app)
+        .into_iter()
+        .filter(|(v, _)| v != current)
+        .skip(usize::try_from(setup.keep_old_versions).unwrap_or(usize::MAX))
+        .collect()
+}
+
+/// What Windows asks while the installer runs.
+const UAC: &str = "Windows asks for an administrator's permission, as when you install it yourself";
+
+/// The plan on Windows with the official installer (see [`prepare`]).
+fn prepare_msi(setup: &Setup, app: CraftApp, action: InstallAction, release: Option<&Release>) -> Result<InstallPlan, InstallError> {
+    let name = app.display_name();
+    let now = current(setup, app);
+    let installed = now.version.clone();
+    let mut steps = Vec::new();
+    let mut warnings = Vec::new();
+    let closing = |steps: &mut Vec<String>| {
+        if let Some(pid) = now.pid {
+            steps.push(format!(
+                "I will quit {name} the regular way (pid {pid}); you can save your changes. If it stays open, everything stops without changes."
+            ));
+        }
+    };
+    let reopening = |steps: &mut Vec<String>| {
+        if now.pid.is_some() {
+            steps.push(format!("I will start {name} again with the control channel."));
+        }
+    };
+    if action == InstallAction::Rollback {
+        let from = installed.clone().ok_or(InstallError::NotInstalled(app))?;
+        let (to, kept) = kept_msis(&setup.old_versions, app)
+            .into_iter()
+            .find(|(v, _)| *v != from)
+            .ok_or_else(|| InstallError::NoOldVersion { app, dir: setup.old_versions.clone() })?;
+        closing(&mut steps);
+        steps.push(format!("I will remove {name} {from} with Windows' installer, as Settings › Apps does; its settings and your documents stay."));
+        steps.push(format!("I will install {name} {to} from the kept installer {} ({UAC}).", kept.display()));
+        reopening(&mut steps);
+        let file = VerifiedFile {
+            name: kept.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            path: kept.display().to_string(),
+            sha256: sha256(&kept)?,
+            size: std::fs::metadata(&kept).map_err(|e| InstallError::io(&kept, e))?.len(),
+        };
+        return Ok(InstallPlan { app, action, from_version: Some(from), to_version: to, steps, files: vec![file], warnings, build: None });
+    }
+    let release = release.ok_or_else(|| InstallError::MissingAsset { app, version: "?".into(), what: "release description".into() })?;
+    let to = release.version.clone();
+    check_versions(app, action, installed.as_deref(), release)?;
+    let downloads = setup.downloads.join(format!("{app}-{to}"));
+    std::fs::create_dir_all(&downloads).map_err(|e| InstallError::io(&downloads, e))?;
+    let sums_asset = need(app, release, &release.sums, "SHA256SUMS.txt")?;
+    let sums_path = download(&setup.tools, &setup.report, sums_asset, &downloads)?;
+    let sums = parse_sums(&std::fs::read_to_string(&sums_path).map_err(|e| InstallError::io(&sums_path, e))?);
+    let msi = fetch_verified(setup, need(app, release, &release.msi, "Windows installer (.msi)")?, &sums, &downloads)?;
+
+    if action == InstallAction::Update {
+        closing(&mut steps);
+    }
+    steps.push(format!(
+        "I will run {}, {name}'s official installer ({UAC}). {name} {to} goes to Program Files, with its Start menu shortcut and its entry in Settings › Apps.",
+        msi.name
+    ));
+    if let Some(from) = &installed {
+        steps.push(format!("It replaces {name} {from}; your settings and documents stay."));
+    }
+    steps.push(format!("I will keep the installer in {} for a rollback.", setup.old_versions.display()));
+    let pruned = msis_beyond_keep(setup, app, &to);
+    if !pruned.is_empty() {
+        let names: Vec<String> = pruned.iter().map(|(v, _)| format!("{name} {v}")).collect();
+        steps.push(format!("I will delete older kept installers (`keep_old_versions` = {}): {}.", setup.keep_old_versions, names.join(", ")));
+    }
+    if let Found::Installed(i) = setup.manage.scan.find(app)
+        && i.kind == InstallKind::Portable
+    {
+        warnings.push(format!(
+            "the copy CraftCrew unpacked earlier ({}) stays there, no longer used; delete it when you don't need it (it keeps its own settings inside it)",
+            i.bundle.display()
+        ));
+    }
+    if action == InstallAction::Update {
+        reopening(&mut steps);
+    }
+    Ok(InstallPlan { app, action, from_version: installed, to_version: to, steps, files: vec![msi], warnings, build: None })
+}
+
+/// `msiexec <args>`, which writes its log to `log`; a note when it worked with something to know.
+fn msiexec(tools: &Tools, args: &[&std::ffi::OsStr], log: &Path) -> Result<Option<String>, InstallError> {
+    let status = craftcrew_proto::process::command(&tools.msiexec)
+        .args(args)
+        .args([os("/passive"), os("/norestart"), os("/l*v"), log.as_os_str()])
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|e| InstallError::Tool { tool: "msiexec".into(), message: format!("cannot run it: {e}") })?;
+    crate::windows::forget();
+    crate::windows::msiexec_result(status.code(), log).map_err(|message| InstallError::Tool { tool: "msiexec".into(), message })
+}
+
+/// What [`execute`] changes on Windows with the official installer.
+fn change_msi(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDone) -> Result<(), InstallError> {
+    let app = plan.app;
+    let name = app.display_name();
+    let to = plan.to_version.as_str();
+    let msi = file(plan, ".msi").ok_or_else(|| InstallError::MissingAsset { app, version: to.to_owned(), what: "Windows installer".into() })?;
+    let logs = setup.downloads.join(format!("{app}-{to}"));
+    std::fs::create_dir_all(&logs).map_err(|e| InstallError::io(&logs, e))?;
+    let install_log = logs.join("msiexec-install.log");
+    if plan.action == InstallAction::Rollback {
+        let from = plan.from_version.as_deref().unwrap_or("?");
+        setup.report.step(&format!("Removing {name} {from} (Windows asks for permission)"));
+        let code = crate::windows::product_code(&setup.manage.scan.reg(), name).ok_or_else(|| InstallError::Tool {
+            tool: "msiexec".into(),
+            message: format!("Settings › Apps has no {name}, so there is nothing to remove"),
+        })?;
+        let remove_log = logs.join("msiexec-remove.log");
+        if let Some(note) = msiexec(&setup.tools, &[os("/x"), os(&code)], &remove_log)? {
+            done.warnings.push(note);
+        }
+        setup.report.step(&format!("Installing {name} {to} (Windows asks for permission)"));
+        if let Err(e) = msiexec(&setup.tools, &[os("/i"), msi.as_os_str()], &install_log) {
+            // Not left without the app: the removed version back, when its installer is kept.
+            let back = kept_msi(&setup.old_versions, app, from);
+            let restored = back.is_file() && msiexec(&setup.tools, &[os("/i"), back.as_os_str()], &install_log).is_ok();
+            let what = if restored { format!("{name} {from} is back") } else { format!("`craftcrew install {app}` installs {name} again") };
+            return Err(InstallError::Tool { tool: "msiexec".into(), message: format!("{e}; {what}") });
+        }
+    } else {
+        setup.report.step(&format!("Installing {name} {to} with its installer (Windows asks for permission)"));
+        if let Some(note) = msiexec(&setup.tools, &[os("/i"), msi.as_os_str()], &install_log)? {
+            done.warnings.push(note);
+        }
+        // Kept for a rollback; the oldest beyond `keep_old_versions` go.
+        std::fs::create_dir_all(&setup.old_versions).map_err(|e| InstallError::io(&setup.old_versions, e))?;
+        let kept = kept_msi(&setup.old_versions, app, to);
+        if let Err(e) = std::fs::copy(msi, &kept) {
+            done.warnings.push(format!("the installer was not kept for a rollback ({}: {e})", kept.display()));
+        }
+        for (version, path) in msis_beyond_keep(setup, app, to) {
+            match std::fs::remove_file(&path) {
+                Ok(()) => log::info!("{name} {version}: deleted the kept installer {}", path.display()),
+                Err(e) => done.warnings.push(format!("{} cannot be deleted: {e}", path.display())),
+            }
+        }
+    }
+    let Found::Installed(installed) = setup.manage.scan.find(app) else {
+        return Err(InstallError::Tool {
+            tool: "msiexec".into(),
+            message: format!("it finished, but {name} is not installed; its log: {}", install_log.display()),
+        });
+    };
+    if installed.version.as_deref() != Some(to) {
+        done.warnings.push(format!("{name} says it is {}, not {to}", installed.version.as_deref().unwrap_or("of an unknown version")));
+    }
+    done.app_path = Some(installed.bundle.display().to_string());
+    done.old_path = now.bundle.as_ref().filter(|b| **b != installed.bundle).map(|b| b.display().to_string());
+    let cli = portable_cli(app, &installed.bundle, Os::Windows);
+    if cli.is_file() {
+        done.cli_version = cli_reports(&cli);
+        done.cli_path = Some(cli.display().to_string());
+    }
+    Ok(())
+}
+
 // ---- plan and execute ---------------------------------------------------------------------------
 
 /// What `prepare` found about the app.
@@ -873,6 +1079,14 @@ pub fn prepare(setup: &Setup, app: CraftApp, action: InstallAction, release: Opt
     let from_source = setup.manage.scan.settings(app).source == AppSource::Git;
     if action == InstallAction::Build || from_source && matches!(action, InstallAction::Install | InstallAction::Update) {
         return crate::source::prepare_build(setup, app, action, release);
+    }
+    // Windows: the official installer when the release has one, and always for an app it installed.
+    if setup.manage.scan.platform().os == Os::Windows && !from_source && action != InstallAction::InstallCli {
+        let installed_officially = official(&setup.manage.scan, app);
+        let with_msi = installed_officially || action != InstallAction::Rollback && release.is_some_and(|r| r.msi.is_some());
+        if with_msi {
+            return prepare_msi(setup, app, action, release);
+        }
     }
     if setup.manage.scan.platform().os != Os::MacOs || from_source {
         return prepare_portable(setup, app, action, release);
@@ -1025,6 +1239,9 @@ fn change(setup: &Setup, plan: &InstallPlan, now: &Current, done: &mut InstallDo
         return crate::source::execute_build(setup, plan, done);
     }
     let os_ = setup.manage.scan.platform().os;
+    if os_ == Os::Windows && file(plan, ".msi").is_some() {
+        return change_msi(setup, plan, now, done);
+    }
     if os_ != Os::MacOs || setup.manage.scan.settings(plan.app).source == AppSource::Git {
         return change_portable(setup, plan, done, os_);
     }

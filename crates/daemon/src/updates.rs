@@ -115,7 +115,7 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
         // A portable install is kept by its folder (`0.9.0`, `0.9.0-src`), a bundle by its version.
         let current_key = found.as_ref().and_then(|i| match i.kind {
             craftcrew_craft::discover::InstallKind::Portable => i.bundle.file_name().map(|n| n.to_string_lossy().into_owned()),
-            craftcrew_craft::discover::InstallKind::AppBundle => i.version.clone(),
+            craftcrew_craft::discover::InstallKind::AppBundle | craftcrew_craft::discover::InstallKind::WindowsInstaller => i.version.clone(),
         });
         let check = stored(app)?;
         let latest = check.as_ref().and_then(|c| c.release.clone());

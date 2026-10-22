@@ -5,7 +5,8 @@
 //! from the same release, with `SHA256SUMS.txt`:
 //! - macOS: `<app>-<v>-macos-universal.dmg` and `<app>-cli-<v>-macos-universal.zip`;
 //! - Linux: the portable `<app>-<v>-linux-<x86_64|aarch64|riscv64>.tar.gz` (`bin/` and `share/`);
-//! - Windows: the portable `<app>-<v>-windows-<x64|x86|arm64>-portable.zip`.
+//! - Windows: the official installer `<app>-<v>-windows-<x64|x86|arm64>.msi`, else the portable
+//!   `<app>-<v>-windows-<x64|x86|arm64>-portable.zip`.
 
 use std::cmp::Ordering;
 use std::path::Path;
@@ -106,6 +107,12 @@ pub fn portable_name(app: CraftApp, version: &str, platform: Platform) -> Option
     }
 }
 
+/// The name of the official Windows installer of `app` `version` for `platform`; `None` elsewhere.
+pub fn msi_name(app: CraftApp, version: &str, platform: Platform) -> Option<String> {
+    let portable = portable_name(app, version, platform).filter(|_| platform.os == Os::Windows)?;
+    Some(portable.replace("-portable.zip", ".msi"))
+}
+
 /// A GitHub release as a [`Release`] of `app`, with the files `platform` installs from.
 pub fn parse_for(app: CraftApp, json: &Value, platform: Platform) -> Result<Release, ReleaseError> {
     let text = |key: &str| json.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
@@ -133,6 +140,7 @@ pub fn parse_for(app: CraftApp, json: &Value, platform: Platform) -> Result<Rele
         cli_zip: if mac { named(format!("{app}-cli-{version}-macos-universal.zip")) } else { None },
         sums: named("SHA256SUMS.txt".to_owned()),
         portable: portable_name(app, &version, platform).and_then(named),
+        msi: msi_name(app, &version, platform).and_then(named),
         platform: Some(platform),
         name: text("name"),
         published_at: text("published_at"),
@@ -264,6 +272,7 @@ mod tests {
             sums: None,
             portable: None,
             platform: None,
+            msi: None,
         }
     }
 
@@ -325,7 +334,14 @@ mod tests {
                 let portable = r.portable.as_ref().unwrap_or_else(|| panic!("{app} {platform}"));
                 assert_eq!(portable.name, name);
                 assert_eq!(portable.url, format!("https://github.com/storytold/{app}/releases/download/v{v}/{name}"));
-                assert_eq!(r.package(), Some(portable), "{app} {platform}");
+                if platform.os == Os::Windows {
+                    // The official installer first, when the release has one.
+                    let msi = format!("{app}-{v}-windows-x64.msi");
+                    assert_eq!(r.msi.as_ref().map(|a| a.name.as_str()), Some(msi.as_str()), "{app}");
+                    assert_eq!(r.package(), r.msi.as_ref(), "{app} {platform}");
+                } else {
+                    assert_eq!((r.package(), r.msi.as_ref()), (Some(portable), None), "{app} {platform}");
+                }
                 assert_eq!((r.dmg.as_ref(), r.cli_zip.as_ref()), (None, None), "{app} {platform}: macOS files are not for it");
                 assert!(r.sums.is_some(), "{app}");
                 assert_eq!(r.missing_package(*app), None);

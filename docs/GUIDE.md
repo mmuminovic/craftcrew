@@ -104,6 +104,11 @@ scripts/build-windows-linux.sh --linux     # only one of them (--windows / --lin
    Rust from https://rustup.rs: `cargo build --release -p craftcrew -p craftcrew-app` puts both in
    `target\release`.
 
+   The ArtCraft apps CraftCrew installs on Windows come from their official installer (`.msi`), as
+   from getartcraft.com: Windows asks for an administrator's permission, and the app goes to
+   Program Files, the Start menu and Settings › Apps, so it opens without CraftCrew too. CraftCrew
+   also finds an app you installed yourself that way (`docs/APPS.md` › Windows installs).
+
 Check everything with:
 
 ```sh

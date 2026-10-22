@@ -31,6 +31,7 @@ fn setup(d: &Daemon, app: CraftApp, action: InstallAction) -> Result<Setup, Stri
                 curl: crate::updates::curl(),
                 git: tool("CRAFTCREW_GIT", system.git.clone()),
                 cargo: tool("CRAFTCREW_CARGO", system.cargo.clone()),
+                msiexec: tool("CRAFTCREW_MSIEXEC", system.msiexec.clone()),
                 ..system
             }
         },
@@ -72,6 +73,7 @@ fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction, 
             sums: None,
             portable: None,
             platform: None,
+            msi: None,
         }));
     }
     match action {

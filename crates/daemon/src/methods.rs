@@ -932,6 +932,7 @@ fn scan_config(d: &Daemon, config: &Config) -> Result<ScanConfig, String> {
         platform: None,
         tokens_dir: d.paths.dir(Dir::Tokens),
         probe_timeout: None,
+        reg: None,
     })
 }
 

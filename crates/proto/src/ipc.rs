@@ -757,15 +757,20 @@ pub struct Release {
     /// which were all for macOS.
     #[serde(default)]
     pub platform: Option<Platform>,
+    /// Windows `<app>-<version>-windows-<x64|x86|arm64>.msi`: the official installer (Program
+    /// Files, the Start menu, Settings › Apps), which CraftCrew prefers to the portable package.
+    #[serde(default)]
+    pub msi: Option<ReleaseAsset>,
 }
 
 impl Release {
-    /// The package that installs the app on [`Self::platform`]: the DMG on macOS, else the
-    /// portable package.
+    /// The package that installs the app on [`Self::platform`]: the DMG on macOS, on Windows the
+    /// MSI (else the portable package), on Linux the portable package.
     pub fn package(&self) -> Option<&ReleaseAsset> {
         match self.platform.map(|p| p.os) {
             None | Some(Os::MacOs) => self.dmg.as_ref(),
-            Some(Os::Linux | Os::Windows) => self.portable.as_ref(),
+            Some(Os::Windows) => self.msi.as_ref().or(self.portable.as_ref()),
+            Some(Os::Linux) => self.portable.as_ref(),
         }
     }
 
@@ -1718,6 +1723,7 @@ mod tests {
             sums: Some(asset("SHA256SUMS.txt")),
             portable: Some(asset("vectorcraft-0.9.0-linux-aarch64.tar.gz")),
             platform: Some(linux),
+            msi: None,
         };
         let back: Release = serde_json::from_value(serde_json::to_value(&release).unwrap()).unwrap();
         assert_eq!(back, release);

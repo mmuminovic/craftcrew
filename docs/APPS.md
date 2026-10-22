@@ -60,10 +60,10 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 |---|---|---|
 | macOS (any processor) | `<app>-<v>-macos-universal.dmg` (`Release.dmg`) | `<app>-cli-<v>-macos-universal.zip` (`Release.cli_zip`) |
 | Linux `x86_64` / `aarch64` / `riscv64` | `<app>-<v>-linux-<arch>.tar.gz` (`Release.portable`): a tree of `bin/` and `share/` | in the package (`bin/<app>-cli`) |
-| Windows `x86_64` / `x86` / `aarch64` | `<app>-<v>-windows-<x64\|x86\|arm64>-portable.zip` (`Release.portable`) | in the package (`<app>-cli.exe`) |
+| Windows `x86_64` / `x86` / `aarch64` | the official installer `<app>-<v>-windows-<x64\|x86\|arm64>.msi` (`Release.msi`), else `<app>-<v>-windows-<x64\|x86\|arm64>-portable.zip` (`Release.portable`) | in the package (`<app>-cli.exe`) |
 
 - The names come from `vectorcraft/docs/releasing.md:48-54` (the other apps use the same pattern, `docs/APPS.md` › Releases of each app); riscv64 is made only for Linux, and only as a tar.gz.
-- On Linux and Windows only the portable package is used: no `.deb`, `.rpm`, `.AppImage`, `.flatpak` or `.msi`, so nothing needs root or an installer. `dmg` and `cli_zip` stay empty there.
+- On Windows the MSI is used, so an app CraftCrew installs is the same as one installed from getartcraft.com (§ Windows installs); the portable zip only when a release has no MSI. On Linux only the portable package is used: no `.deb`, `.rpm`, `.AppImage` or `.flatpak`, so nothing needs root. `dmg` and `cli_zip` stay empty there.
 - `Release.platform` records the platform the files were picked for; releases cached before it existed have none and are macOS ones.
 - When a release has no package for the platform, `craftcrew updates` and the Updates screen say so: "no package for linux-riscv64 in VectorCraft v0.9.0".
 - `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, `windows-aarch64`, `macos-aarch64`) makes the daemon read releases for another platform: the tests use it, and it shows what another system would get.
@@ -188,6 +188,19 @@ This is what the code at HEAD shows, and the tasks that follow should take it in
 9. **An isolated profile per app.**
    - At launch the env from the summary table is set, and for LightCraft also `--library` + `--no-demo`.
    - Without it the user's profile and recovery open: DesignCraft opens documents from Recovery on its own, and LightCraft may open the user's library.
+
+## Windows installs (the official installer)
+
+On Windows CraftCrew installs, updates and rolls back an app with its official MSI, as the user does when they download it from getartcraft.com (`crates/craft/src/windows.rs`; `crates/craft/src/install.rs`: `prepare_msi`, `change_msi`). The apps' WiX files are `<app>/packaging/windows/<app>.wxs`.
+
+- **What the MSI does:** per machine (`Scope="perMachine"`), `Program Files\<App>\` (or the folder an earlier install was put in) with `<app>.exe` and `<app>-cli.exe`, a Start menu shortcut, an entry in Settings › Apps, `HKLM\…\App Paths\<app>.exe` (Win+R `<app>`) and the app's file types under "Open with". So the app is found and started from the Start menu without CraftCrew, and removed from Settings › Apps.
+- **Finding it:** `reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\<app>.exe" /ve` (then `HKCU`): the default value is the `.exe`; the version is what `<app>-cli.exe --version` beside it says (asked again only when the file changes). The answer is reused for 5 s, forgotten after each `msiexec`. An official install comes before a portable one CraftCrew unpacked earlier (`apps.<app>.path` before both). `reg.exe` is `%SystemRoot%\System32\reg.exe` (`ScanConfig.reg`, `CRAFTCREW_REG`); the registry is never written.
+- **Install and update:** the MSI is downloaded into `~/.craftcrew/cache/downloads/<app>-<v>/` and checked against `SHA256SUMS.txt` like every package; after confirmation (and the app's regular quit, if it runs) `msiexec /i <msi> /passive /norestart /l*v <downloads>/msiexec-install.log`. `/passive` shows the installer's progress and lets Windows ask for an administrator's permission (UAC), which CraftCrew never works around; a major upgrade replaces the installed version, the settings in `%APPDATA%` stay. The MSI is then kept in `~/.craftcrew/old-versions/<App>-<v>.msi`; the newest `keep_old_versions` besides the current one stay.
+- **Rollback:** `msiexec /x <ProductCode>` (the key in `HKLM\…\Uninstall` whose `DisplayName` is `<App>`, as Settings › Apps removes it), then `msiexec /i` the newest other kept MSI. If that install fails, the removed version's kept MSI is installed again.
+- **`msiexec`'s exit codes:** 0; 3010 and 1641 (a restart is needed: a warning); 1602 (cancelled or the permission prompt declined: nothing changed); 1618 (another installation is running); 1625, 1925 (not allowed for this user); others name the log.
+- **A portable copy unpacked before** (`~/.craftcrew/apps/<app>/`) stays, unused; the plan says so, because a portable install keeps its settings inside its folder.
+- **A release without an MSI** is installed as a portable package (§ Portable installs); an app the MSI installed is only updated with an MSI.
+- **Tests:** `crates/craft/tests/install_msi.rs`, with a fake `msiexec` and `reg` on the Mac.
 
 ## Portable installs (Linux, Windows)
 
@@ -478,6 +491,10 @@ This is what `craftcrew install <app>`, `craftcrew update <app>|--all`, `craftcr
   - `vectorcraft-cli` 0.9.0 was installed and `--version` works;
   - LightCraft 0.6.0 was installed from the real DMG into a temporary `install_dir`: `LightCraft.app` is at the root of the DMG, and `spctl` says "accepted, source=Notarized Developer ID";
   - the CLI zip contains the executable, `README.md` and licenses.
+
+### Windows: the official installer
+
+§ Windows installs: the same order (download and check, plan, confirmation, regular quit, change, start again), with `msiexec` instead of unpacking.
 
 ### Linux and Windows: portable packages
 

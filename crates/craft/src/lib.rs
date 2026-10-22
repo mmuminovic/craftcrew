@@ -26,5 +26,6 @@ pub mod process;
 pub mod releases;
 mod scan;
 pub mod source;
+pub mod windows;
 
 pub use scan::{AppSettings, ScanConfig, scan, short_commit, status_of};

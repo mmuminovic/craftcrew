@@ -54,6 +54,7 @@ fn config(dirs: &[PathBuf], tmp: &Path) -> ScanConfig {
         platform: Some(craftcrew_testkit::MAC_PLATFORM),
         tokens_dir: tmp.join("tokens"),
         probe_timeout: Some(Duration::from_secs(2)),
+        reg: None,
     }
 }
 

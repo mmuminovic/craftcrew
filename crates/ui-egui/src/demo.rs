@@ -58,6 +58,7 @@ fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
             sums: None,
             portable: None,
             platform: None,
+            msi: None,
         }),
         state: if installed.is_some() { UpdateState::UpToDate } else { UpdateState::Available },
         checked_at: None,

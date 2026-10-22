@@ -1,6 +1,8 @@
 //! Installed apps. Only reads files.
 //! - macOS: bundles `<dir>/<App>.app` in the configured folders (or a configured path), read from
 //!   `Contents/Info.plist`.
+//! - Windows: the official install (the app's MSI, `Program Files\<App>\`, found through
+//!   `App Paths`; `crate::windows`), else a portable one as on Linux.
 //! - Linux and Windows: portable installs CraftCrew unpacked into
 //!   `~/.craftcrew/apps/<app>/<version>/`, with `craftcrew-install.json` beside the app and
 //!   `~/.craftcrew/apps/<app>/current` (a text file, not a link) naming the version in use
@@ -26,6 +28,8 @@ pub enum InstallKind {
     AppBundle,
     /// A portable package unpacked by CraftCrew (or a configured executable).
     Portable,
+    /// Windows: installed by the app's official installer (MSI), in `Program Files\<App>\`.
+    WindowsInstaller,
 }
 
 /// An installed app.
@@ -33,12 +37,14 @@ pub enum InstallKind {
 pub struct Installed {
     pub app: CraftApp,
     pub kind: InstallKind,
-    /// Where it is installed: the `.app` bundle, or the root of a portable install
-    /// (`~/.craftcrew/apps/<app>/<version>`, the folder holding `bin/` on Linux).
+    /// Where it is installed: the `.app` bundle, the root of a portable install
+    /// (`~/.craftcrew/apps/<app>/<version>`, the folder holding `bin/` on Linux), or the folder the
+    /// Windows installer put the app in.
     pub bundle: PathBuf,
     /// `Contents/MacOS/<CFBundleExecutable>`; portable: `bin/<app>`, on Windows `<app>.exe`.
     pub executable: PathBuf,
-    /// `CFBundleShortVersionString`; portable: `version` of `craftcrew-install.json`.
+    /// `CFBundleShortVersionString`; portable: `version` of `craftcrew-install.json`; Windows
+    /// installer: what `<app>-cli.exe --version` says.
     pub version: Option<String>,
     /// `CFBundleIdentifier`; `None` for a portable install.
     pub bundle_id: Option<String>,
@@ -68,12 +74,15 @@ pub struct Places<'a> {
     pub app_dirs: &'a [PathBuf],
     /// `~/.craftcrew/apps`.
     pub apps_dir: &'a Path,
+    /// Windows' `reg.exe` (the official installs).
+    pub reg: &'a Path,
 }
 
 /// Look for `app` on `places.platform`, at `path` when one is configured (`apps.<app>.path`):
 /// - macOS: the bundle (as [`find`]); without one, a portable install in `apps_dir`;
 /// - Linux, Windows: `path` may be the executable or the folder holding `bin/` (or `<app>.exe`);
-///   else the portable install in `apps_dir` ([`find_portable`]).
+///   else, on Windows, the official install ([`crate::windows::official_exe`]); else the portable
+///   install in `apps_dir` ([`find_portable`]).
 pub fn locate(app: CraftApp, places: Places<'_>, path: Option<&Path>) -> Found {
     let os = places.platform.os;
     if os == Os::MacOs {
@@ -82,7 +91,14 @@ pub fn locate(app: CraftApp, places: Places<'_>, path: Option<&Path>) -> Found {
             found => found,
         };
     }
-    let Some(path) = path else { return find_portable(app, places.apps_dir, os) };
+    let Some(path) = path else {
+        if os == Os::Windows
+            && let Some(exe) = crate::windows::official_exe(places.reg, app)
+        {
+            return Found::Installed(read_official(app, &exe));
+        }
+        return find_portable(app, places.apps_dir, os);
+    };
     let root = if path.is_file() {
         // `<root>/bin/<app>` or `<root>/<app>.exe`.
         let parent = path.parent().unwrap_or(path);
@@ -102,6 +118,26 @@ pub fn portable_executable(app: CraftApp, root: &Path, os: Os) -> PathBuf {
     match os {
         Os::Windows => root.join(format!("{app}.exe")),
         Os::MacOs | Os::Linux => root.join("bin").join(app.as_str()),
+    }
+}
+
+/// The install the official Windows installer made, its `<app>.exe` at `exe`: the version from
+/// `<app>-cli.exe` beside it.
+pub fn read_official(app: CraftApp, exe: &Path) -> Installed {
+    let folder = exe.parent().unwrap_or(exe).to_path_buf();
+    let cli = portable_cli(app, &folder, Os::Windows);
+    let version = crate::windows::cli_version(&cli);
+    let problem = version.is_none().then(|| format!("the version is unknown: {} does not say it (`--version`)", cli.display()));
+    Installed {
+        app,
+        kind: InstallKind::WindowsInstaller,
+        bundle: folder,
+        executable: exe.to_owned(),
+        version,
+        bundle_id: None,
+        source: craftcrew_proto::AppSource::Release,
+        commit: None,
+        problem,
     }
 }
 
@@ -424,7 +460,7 @@ mod tests {
         assert_eq!(i.version.as_deref(), Some("0.10.0"));
 
         // The same through `locate`, and on macOS when there is no bundle.
-        let places = |platform| Places { platform, app_dirs: &[], apps_dir: &apps };
+        let places = |platform| Places { platform, app_dirs: &[], apps_dir: &apps, reg: Path::new("no-reg") };
         let Found::Installed(i) = locate(app, places(LINUX), None) else { panic!() };
         assert_eq!(i.version.as_deref(), Some("0.10.0"));
         let mac = Platform { os: Os::MacOs, arch: craftcrew_proto::ipc::Arch::Aarch64 };
@@ -468,7 +504,7 @@ mod tests {
     fn a_configured_portable_path() {
         let tmp = tempfile::tempdir().unwrap();
         let apps = tmp.path().join("apps");
-        let places = Places { platform: LINUX, app_dirs: &[], apps_dir: &apps };
+        let places = Places { platform: LINUX, app_dirs: &[], apps_dir: &apps, reg: Path::new("no-reg") };
         let app = CraftApp::FilmCraft;
         let root = portable(tmp.path(), app, "0.6.0", Some(&manifest("filmcraft", "0.6.0")));
         let exe = root.join("bin/filmcraft");
