@@ -169,14 +169,15 @@ fn the_task_screen_end_to_end() {
     // Header: agent, mode, app, state.
     h.get_by_label("Logo for Sarajevo Jazz: a circle and lettering, then close the old draft.");
     h.get_by_role_and_label(Role::Label, "Standard");
-    assert!(h.query_all_by_label("waiting for approval").count() >= 1);
-    // The stream, by app; a group folds.
+    h.get_by_label("Needs approval");
+    // The activity, by app, each tool call in words with its tool; a group folds.
     h.get_by_label("VectorCraft · 4 steps");
-    h.get_by_label("→ engine.execute file.new");
+    h.get_by_label("Ran file.new");
+    h.get_by_label("engine.execute");
     h.get_by_label("Starting the logo.");
     h.get_by_label("VectorCraft · 4 steps").click();
     h.run_steps(3);
-    assert!(h.query_by_label("→ engine.execute file.new").is_none(), "folded");
+    assert!(h.query_by_label("Ran file.new").is_none(), "folded");
 
     // The approval card: what, where, with what; "Always for this task".
     h.get_by_label("VectorCraft wants: file.close");
@@ -196,9 +197,10 @@ fn the_task_screen_end_to_end() {
     h.run_steps(2);
     assert_eq!(h.state().state.zoom, None);
 
-    // Files: shown in Finder.
-    h.get_by_label("logo.svg");
-    h.get_by_role_and_label(Role::Button, "Show").click();
+    // Files: shown in Finder (the row's buttons show under the pointer).
+    h.get_by_label("logo.svg").hover();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Show in Finder").click();
     h.run_steps(1);
     h.get_by_role_and_label(Role::Button, "Open in Finder").click();
     h.run_steps(1);
@@ -221,6 +223,8 @@ fn the_task_screen_end_to_end() {
     assert_eq!(opened, expected);
 
     // "Transfer to…": the Transfer screen, with the file as the source.
+    h.get_by_label("logo.svg").hover();
+    h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Transfer to…").click();
     h.run_steps(2);
     assert_eq!(h.state().state.screen, craftcrew_ui_egui::state::Screen::Transfer);
@@ -241,17 +245,20 @@ fn the_task_screen_end_to_end() {
     handle.push(&Push::Event { task_id: "t1".into(), event: AgentEvent::Done { ok: true, final_text: None } });
     until(&mut h, "final text", |a| a.state.detail.as_ref().is_some_and(|d| d.info.final_text.is_some()));
     assert_eq!(h.state().state.detail.as_ref().unwrap().info.summary.state, TaskState::Done);
-    h.get_by_label("Done");
+    // The state's badge (the final text's heading says "Done" too) and the timeline's end.
+    assert!(h.query_all_by_label("Done").count() >= 2);
+    assert!(h.query_by_label_contains("Done after").is_some());
     assert!(h.query_by_role_and_label(Role::Button, "Cancel").is_none(), "nothing to cancel");
     // What it took, and what the agent read.
     assert!(h.query_by_label_contains("1,253,904 tokens (1,250,000 in, 3,904 out) · 14 turns").is_some());
     h.get_by_label("context 281K · cache 95%");
-    let field = h.get_by_role(Role::TextInput);
-    field.focus();
+    // The last text field: the first is the top bar's search.
+    h.query_all_by_role(Role::TextInput).last().unwrap().focus();
     h.run_steps(1);
-    h.get_by_role(Role::TextInput).type_text("Add a shadow");
+    h.query_all_by_role(Role::TextInput).last().unwrap().type_text("Add a shadow");
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Continue").click();
+    // Below the fold of the task's scroll area: through accessibility.
+    h.get_by_role_and_label(Role::Button, "Continue").click_accesskit();
     until(&mut h, "continued", |a| a.state.open_task.as_deref() == Some("t2"));
     assert_eq!(daemon.last("tasks.continue").unwrap(), json!({"id": "t1", "prompt": "Add a shadow"}));
     until(&mut h, "t2 loaded", |a| a.state.detail.as_ref().is_some_and(|d| d.id() == "t2"));
@@ -268,10 +275,9 @@ fn the_demo_tasks_the_dangerous_badge_and_markdown() {
     h.state_mut().state.screen = Screen::Tasks;
     h.state_mut().state.open_task = Some("dmo002".into());
     h.run_steps(4);
-    // Dangerous: the mode and the red badge in the header (and the count on top).
-    h.get_by_role_and_label(Role::Label, "Dangerously skip permissions");
-    h.get_by_label("SKIP PERMISSIONS");
-    h.get_by_label("SKIP PERMISSIONS · 1");
+    // Dangerous: the red badge in the header, once (and the count on top).
+    h.get_by_label("Ran with Skip permissions");
+    h.get_by_label("Standard · 1 skip");
     // A finished task: the final text as markdown, its files, and "Continue".
     h.state_mut().state.open_task = Some("dmo000".into());
     h.run_steps(4);
@@ -280,11 +286,12 @@ fn the_demo_tasks_the_dangerous_badge_and_markdown() {
     h.get_by_label("2.4 MB");
     h.get_by_role_and_label(Role::Button, "Continue");
     // Nothing reaches a daemon in the demo: the screen says so.
-    h.get_by_role(Role::TextInput).focus();
+    h.query_all_by_role(Role::TextInput).last().unwrap().focus();
     h.run_steps(1);
-    h.get_by_role(Role::TextInput).type_text("Another color");
+    h.query_all_by_role(Role::TextInput).last().unwrap().type_text("Another color");
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Continue").click();
+    // Below the fold of the task's scroll area: through accessibility.
+    h.get_by_role_and_label(Role::Button, "Continue").click_accesskit();
     h.run_steps(2);
     h.get_by_label("sample state: nothing runs");
 }

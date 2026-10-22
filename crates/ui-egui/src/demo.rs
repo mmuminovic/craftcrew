@@ -273,6 +273,14 @@ pub fn state() -> UiState {
         record(5, 9, "approval", Some("dmo001"), json!({"app": "vectorcraft", "action": "file.close", "decision": "denied", "by": "desktop"})),
         record(4, 31, "approval", Some("dmo000"), json!({"app": "photocraft", "action": "file.place", "decision": "always", "by": "desktop"})),
         record(3, 75, "update", None, json!({"app": "vectorcraft", "from": "0.8.2", "to": "0.9.0", "result": "ok"})),
+        record(8, 76, "update", None, json!({"app": "vectorcraft", "from": "0.8.2", "to": "0.9.0", "result": "failed"})),
+        record(
+            7,
+            1450,
+            "app_stop",
+            None,
+            json!({"app": "lightcraft", "pid": 17782, "reason": "started_by_craftcrew", "force": false, "outcome": "stopped"}),
+        ),
         record(2, 1440, "install", None, json!({"app": "photocraft", "from": null, "to": "0.7.0", "result": "ok"})),
         record(1, 1500, "dangerous_run", Some("dmo-old"), json!({"agent": "claude", "apps": ["vectorcraft"], "source": "global"})),
     ]);
@@ -811,6 +819,12 @@ pub fn detail(id: &str) -> Option<TaskDetail> {
             );
             let events = vec![
                 say("Making the logo in VectorCraft and editing the photo in PhotoCraft, then combining them."),
+                AgentEvent::ToolCall { name: "ToolSearch".into(), input: json!({"query": "vectorcraft"}) },
+                AgentEvent::ToolCall {
+                    name: "Bash".into(),
+                    input: json!({"command": "ls -la /Users/ana/Pictures/Sarajevo\\ Jazz\nfile concert.jpg"}),
+                },
+                AgentEvent::ToolCall { name: "Read".into(), input: json!({"file_path": "/Users/ana/Pictures/Sarajevo Jazz/brief.md"}) },
                 tool("vectorcraft", "file.new"),
                 tool("vectorcraft", "shape.ellipse"),
                 AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },

@@ -1,22 +1,30 @@
-//! The Tasks screen: the list of tasks, and the open one. Its header (apps, agent, the mode
-//! badge — dangerous always red —, state, duration), the approvals waiting (Approve / Deny /
-//! Always for this task), the stream grouped by app (collapsible), the screenshots (larger on a
-//! click), the files of its folder (shown in Finder), the final text as markdown, what it took
-//! (time, tokens, turns; the context and the cache when the agent said) once it ended, and
-//! "Continue" / "Cancel".
+//! The Tasks screen, after the redesign (`03-tasks`): the list of tasks (filter chips by state, a
+//! status icon, "App · Agent · State", a red warning icon for a task in dangerous mode) and the open
+//! one. Its header (state, agent, apps, duration as chips; the id, the folder chip, "Ran with Skip
+//! permissions" once), the approvals waiting (Approve / Deny / Always for this task), the activity
+//! as a timeline grouped by app (collapsible; each step in plain words with its tool as a tag, a
+//! command in a folded code block, an end node), the final text as markdown, what it took (time,
+//! tokens, turns; the context and the cache when the agent said), "Continue" / "Cancel", and beside
+//! it the screenshots (larger on a click) and the files of its folder (shown in Finder).
 
 use craftcrew_proto::ipc::{ApprovalInfo, TaskInfo, TaskSummary, TaskUsage};
-use craftcrew_proto::{AgentKind, ApprovalDecision, PermissionMode, TaskKind, TaskState};
-use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use craftcrew_proto::{AgentKind, ApprovalDecision, CraftApp, PermissionMode, TaskKind, TaskState};
+use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, Mark, Tone};
 use crate::shell::Action;
 use crate::state::{StreamLine, UiState, agent_name};
 use crate::task_detail::{TaskDetail, duration_text, size_text};
-use crate::theme::{RADIUS, TOKENS};
+use crate::theme::{RADIUS, TOKENS, font, mix};
 use crate::thumbs::Thumbnails;
 
-const LIST_WIDTH: f32 = 270.0;
+const LIST_WIDTH: f32 = 320.0;
+/// The column of screenshots and files beside the open task.
+const SIDE_WIDTH: f32 = 260.0;
+/// Files listed before "+ N more files".
+const FILES_SHOWN: usize = 8;
 pub(crate) const SHOT_SIZE: Vec2 = Vec2::new(132.0, 80.0);
 /// The widest a screenshot is shown large.
 const ZOOM_WIDTH: usize = 1800;
@@ -103,7 +111,7 @@ pub(crate) fn spent(ui: &mut egui::Ui, task: &TaskInfo) {
     let Some(text) = spent_text(task) else { return };
     let hint = "What the agent CLI reported for this task. \"In\" includes the context read again from the cache (Claude). \
 The tokens count against your subscription's limits; nothing is billed per token.";
-    let quiet = |text: String| RichText::new(text).size(11.5).color(TOKENS.muted);
+    let quiet = |text: String| RichText::new(text).font(font::caption_regular()).color(TOKENS.faint);
     let Some(context) = context_text(task) else {
         ui.label(quiet(text)).on_hover_text(hint);
         return;
@@ -120,22 +128,25 @@ The tokens count against your subscription's limits; nothing is billed per token
 pub(crate) fn state_color(state: TaskState) -> Color32 {
     let t = TOKENS;
     match state {
-        TaskState::Running | TaskState::Queued => t.ok,
+        TaskState::Running | TaskState::Queued => t.info,
         TaskState::WaitingApproval | TaskState::Limited => t.warn,
         TaskState::Failed => t.danger,
-        TaskState::Done | TaskState::Cancelled => t.muted,
+        TaskState::Done => t.ok,
+        TaskState::Cancelled => t.faint,
     }
 }
 
+/// A small outlined pill with `text` in `color`; filled with the colour's tint when `fill`.
 pub(crate) fn pill(ui: &mut egui::Ui, text: &str, color: Color32, fill: bool) -> egui::Response {
-    let border = if color == TOKENS.muted { TOKENS.line } else { color.gamma_multiply(0.5) };
+    let t = TOKENS;
+    let border = if color == t.muted || color == t.text { t.line_strong } else { mix(color, t.bg, 0.45) };
     Frame::NONE
-        .fill(if fill { color.gamma_multiply(0.15) } else { Color32::TRANSPARENT })
+        .fill(if fill { mix(color, t.panel, 0.16) } else { Color32::TRANSPARENT })
         .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(255))
-        .inner_margin(Margin::symmetric(8, 2))
+        .corner_radius(CornerRadius::same(11))
+        .inner_margin(Margin::symmetric(9, 3))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).color(color));
+            ui.label(RichText::new(text).font(font::small_strong()).color(color));
         })
         .response
 }
@@ -148,12 +159,12 @@ pub(crate) fn agent_color(agent: AgentKind) -> Color32 {
     }
 }
 
-/// The mode badge: dangerous is red, filled and always shown.
+/// The mode badge: dangerous is red with its warning icon, the others a quiet outline.
 pub fn mode_badge(ui: &mut egui::Ui, mode: PermissionMode) -> egui::Response {
     if mode.is_dangerous() {
-        pill(ui, mode.label(), TOKENS.danger, true).on_hover_text(crate::permission_select::DANGEROUS_TOOLTIP)
+        kit::badge(ui, Tone::Danger, Mark::Icon(Icon::Alert), mode.label()).on_hover_text(crate::permission_select::DANGEROUS_TOOLTIP)
     } else {
-        pill(ui, mode.label(), TOKENS.muted, false).on_hover_text(mode.description())
+        info_chip(ui, ChipLead::Icon(Icon::Shield), mode.label()).on_hover_text(mode.description())
     }
 }
 
@@ -162,26 +173,103 @@ pub(crate) fn first_line(text: &str, max: usize) -> String {
     if line.chars().count() > max { format!("{}…", line.chars().take(max).collect::<String>()) } else { line.to_owned() }
 }
 
+/// What an [`info_chip`] shows before its text.
+#[derive(Clone, Copy)]
+enum ChipLead {
+    Icon(Icon),
+    App(CraftApp),
+}
+
+/// A quiet outlined chip of the task header (`✦ Claude`, `Fg FigCraft`, `◷ 3 min 39 s`).
+fn info_chip(ui: &mut egui::Ui, lead: ChipLead, text: &str) -> egui::Response {
+    let t = TOKENS;
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font::small_strong(), Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(vec2(10.0 + 18.0 + 6.0 + galley.size().x + 12.0, 28.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(14), t.panel);
+    painter.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+    let lead_rect = Rect::from_min_size(pos2(rect.left() + 10.0, rect.center().y - 9.0), Vec2::splat(18.0));
+    match lead {
+        ChipLead::Icon(icon) => icons::paint(painter, lead_rect.shrink(2.0), icon, t.muted, 1.6),
+        ChipLead::App(app) => kit::paint_app_tile(painter, lead_rect, app),
+    }
+    painter.galley(pos2(lead_rect.right() + 6.0, rect.center().y - galley.size().y / 2.0), galley, t.text);
+    response
+}
+
+/// The states the list's chips filter by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ListFilter {
+    #[default]
+    All,
+    Active,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl ListFilter {
+    const STATES: [ListFilter; 4] = [ListFilter::Active, ListFilter::Done, ListFilter::Failed, ListFilter::Cancelled];
+
+    fn shows(self, state: TaskState) -> bool {
+        match self {
+            ListFilter::All => true,
+            ListFilter::Active => !state.is_terminal(),
+            ListFilter::Done => state == TaskState::Done,
+            ListFilter::Failed => matches!(state, TaskState::Failed | TaskState::Limited),
+            ListFilter::Cancelled => state == TaskState::Cancelled,
+        }
+    }
+
+    /// The chip's icon, its colour and its name (for the hover and the tests).
+    fn look(self) -> (Icon, Color32, &'static str) {
+        let t = TOKENS;
+        match self {
+            ListFilter::All => (Icon::Tasks, t.muted, "All"),
+            ListFilter::Active => (Icon::Clock, t.info, "Running or waiting"),
+            ListFilter::Done => (Icon::CheckCircle, t.ok, "Done"),
+            ListFilter::Failed => (Icon::XCircle, t.danger, "Failed or at the plan limit"),
+            ListFilter::Cancelled => (Icon::SlashCircle, t.faint, "Cancelled"),
+        }
+    }
+}
+
+/// A filter chip with only a status icon and a count (`◷ 0`, `✓ 8`).
+fn status_chip(ui: &mut egui::Ui, filter: ListFilter, count: usize, selected: bool) -> egui::Response {
+    let t = TOKENS;
+    let (icon, color, name) = filter.look();
+    let galley = ui.painter().layout_no_wrap(count.to_string(), FontId::new(12.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(vec2(12.0 + 14.0 + 8.0 + galley.size().x + 12.0, 28.0), Sense::click());
+    let label = format!("Filter: {name}");
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &label));
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, CornerRadius::same(14), mix(t.accent, t.bg, 0.2));
+        painter.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, mix(t.accent, t.bg, 0.7)), StrokeKind::Inside);
+    } else {
+        if response.hovered() {
+            painter.rect_filled(rect, CornerRadius::same(14), t.raised);
+        }
+        painter.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+    }
+    icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(14.0)), icon, color, 1.6);
+    painter.galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, if selected { t.accent_hover } else { t.muted });
+    response.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache, actions: &mut Vec<Action>) {
     // No task open: the history (filters, table, today's numbers).
     if state.open_task.is_none() {
         crate::history_view::show(ui, state);
         return;
     }
-    ui.horizontal(|ui| {
-        if ui.button("All tasks").on_hover_text("Back to the history with filters").clicked() {
-            state.open_task = None;
-            state.history.dirty = true;
-        }
-        ui.label(RichText::new("Tasks").heading().strong());
-    });
-    ui.add_space(8.0);
     egui::Panel::left("craftcrew-task-list")
         .exact_size(LIST_WIDTH)
         .resizable(false)
-        .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
+        .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 16, top: 0, bottom: 0 }))
         .show(ui, |ui| list(ui, state));
-    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 16, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
+    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 24, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
         match state.detail.take() {
             Some(mut detail) => {
                 detail_view(ui, state, &mut detail, thumbs, markdown, actions);
@@ -208,40 +296,81 @@ fn one_line(painter: &egui::Painter, text: &str, font: FontId, color: egui::Colo
 
 fn list(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
+    let filter_id = egui::Id::new("craftcrew-task-list-filter");
+    let mut filter: ListFilter = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.label(kit::text("Tasks", font::heading(), t.text));
+        ui.label(kit::text(state.tasks.len().to_string(), font::body(), t.faint));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add(Button::ghost("All tasks").icon(Icon::Filter).small())
+                .on_hover_text("The history: search, filters and today's numbers")
+                .clicked()
+            {
+                state.open_task = None;
+                state.history.dirty = true;
+            }
+        });
+    });
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        if ui.add(kit::Chip::new("All").count(state.tasks.len()).selected(filter == ListFilter::All)).clicked() {
+            filter = ListFilter::All;
+        }
+        for f in ListFilter::STATES {
+            let count = state.tasks.iter().filter(|x| f.shows(x.state)).count();
+            if status_chip(ui, f, count, filter == f).clicked() {
+                filter = f;
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(filter_id, filter));
+    ui.add_space(8.0);
     if state.tasks.is_empty() {
-        ui.label(RichText::new("No tasks yet. Write a prompt in the bar below.").size(12.0).color(t.muted));
+        ui.label(kit::text("No tasks yet. Write a message on the Sessions screen.", font::small(), t.muted));
         return;
     }
     egui::ScrollArea::vertical().id_salt("task-list").auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = 2.0;
         let mut open = None;
-        for task in &state.tasks {
+        for task in state.tasks.iter().filter(|x| filter.shows(x.state)) {
             let selected = state.open_task.as_deref() == Some(task.id.as_str());
-            let title = first_line(&task.title, 34);
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
+            let title = first_line(&task.title, 60);
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 58.0), Sense::click());
             response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &title));
             let painter = ui.painter();
-            if selected || response.hovered() {
-                painter.rect_filled(rect, CornerRadius::same(RADIUS), if selected { t.raised } else { t.panel });
+            if selected {
+                painter.rect_filled(rect, CornerRadius::same(RADIUS), mix(t.accent, t.bg, 0.2));
+            } else if response.hovered() {
+                painter.rect_filled(rect, CornerRadius::same(RADIUS), t.panel);
             }
-            // On the right: the state's dot and, on the title's line, the dangerous mode's badge; the
-            // texts end before them ("…" when cut).
-            let dot = rect.right_center() - Vec2::new(12.0, 0.0);
-            painter.circle_filled(dot, 3.5, state_color(task.state));
-            let left = rect.left() + 10.0;
-            let title_top = rect.top() + 7.0;
-            let badge = if task.permission.is_dangerous() {
-                crate::danger_badge::paint(painter, egui::pos2(dot.x - 10.0, title_top + 8.0)) + 6.0
-            } else {
-                0.0
-            };
-            let title_width = (dot.x - 10.0 - badge - left).max(20.0);
-            let title_text = one_line(painter, &title, FontId::proportional(13.0), t.text, title_width);
-            painter.galley(egui::pos2(left, title_top), title_text, t.text);
-            let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
-            let sub = format!("{} · {} · {}", apps.join(" + "), task.agent.map_or("—", agent_name), task.state.label());
-            let sub_text = one_line(painter, &sub, FontId::proportional(11.0), t.muted, (dot.x - 10.0 - left).max(20.0));
-            painter.galley(egui::pos2(left, rect.bottom() - 7.0 - sub_text.size().y), sub_text, t.muted);
+            let (_, _, _, icon) = kit::task_state(task.state);
+            icons::paint(
+                painter,
+                Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(20.0)),
+                icon,
+                state_color(task.state),
+                1.7,
+            );
+            let left = rect.left() + 48.0;
+            let right = rect.right() - 10.0;
+            let danger = if task.permission.is_dangerous() { 24.0 } else { 0.0 };
+            let title_text = one_line(painter, &title, font::body_strong(), t.text, (right - left - danger).max(20.0));
+            let title_width = title_text.size().x;
+            let title_top = rect.top() + 10.0;
+            painter.galley(pos2(left, title_top), title_text, t.text);
+            if danger > 0.0 {
+                crate::danger_badge::paint(painter, pos2(left + title_width + 8.0, title_top + 8.0));
+            }
+            let apps = task.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(" + ");
+            let sub = [apps.as_str(), task.agent.map_or("", agent_name), kit::task_state(task.state).2]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let sub_text = one_line(painter, &sub, font::small(), t.faint, (right - left).max(20.0));
+            painter.galley(pos2(left, rect.bottom() - 10.0 - sub_text.size().y), sub_text, t.faint);
             let response = response.on_hover_text(&task.title);
             if response.clicked() {
                 open = Some(task.id.clone());
@@ -253,6 +382,12 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
+/// `sessions/bzi4h3` of `/…/CraftCrew/sessions/bzi4h3`: the folder's last two parts.
+fn folder_name(path: &str) -> String {
+    let parts: Vec<&str> = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).take(2).collect();
+    parts.into_iter().rev().collect::<Vec<_>>().join("/")
+}
+
 fn detail_view(
     ui: &mut egui::Ui,
     state: &mut UiState,
@@ -261,130 +396,162 @@ fn detail_view(
     markdown: &mut CommonMarkCache,
     actions: &mut Vec<Action>,
 ) {
-    let t = TOKENS;
     let task = d.info.summary.clone();
     if !task.state.is_terminal() {
         // The duration goes on.
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
     }
-    egui::ScrollArea::vertical().id_salt("task-detail").auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 10.0;
-        // Header.
-        ui.add(egui::Label::new(RichText::new(first_line(&d.info.prompt, 120)).size(15.0).strong()).truncate()).on_hover_text(d.info.prompt.clone());
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if let Some(agent) = task.agent {
-                Frame::NONE
-                    .fill(agent_color(agent).gamma_multiply(0.15))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(Margin::symmetric(7, 1))
-                    .show(ui, |ui| {
-                        let label = crate::state::agent_label(agent, d.info.model.as_deref(), d.info.effort.as_deref());
-                        ui.label(RichText::new(label).size(12.0).strong().color(agent_color(agent)));
+    let wide = ui.available_width() > 700.0;
+    if wide {
+        egui::Panel::right("craftcrew-task-side")
+            .exact_size(SIDE_WIDTH)
+            .resizable(false)
+            .frame(Frame::NONE.inner_margin(Margin { left: 20, right: 0, top: 0, bottom: 0 }))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("task-side").auto_shrink([false, false]).show(ui, |ui| {
+                    side(ui, state, d, thumbs, actions);
+                });
+            });
+    }
+    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 0, right: if wide { 20 } else { 0 }, top: 0, bottom: 0 })).show(
+        ui,
+        |ui| {
+            egui::ScrollArea::vertical().id_salt("task-detail").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                header(ui, d, actions);
+                for approval in &d.approvals {
+                    approval_card(ui, approval, actions);
+                }
+                ui.add_space(4.0);
+                stream(ui, d);
+                // The end.
+                if let Some(text) = &d.info.final_text {
+                    ui.add_space(4.0);
+                    section(ui, "Final text");
+                    kit::card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        CommonMarkViewer::new().show(ui, markdown, text);
                     });
-            }
-            mode_badge(ui, task.permission);
-            if task.permission.is_dangerous() {
-                crate::danger_badge::danger_badge(ui, None);
-            }
-            for app in &task.apps {
-                pill(ui, app.display_name(), t.text, false);
-            }
-            pill(ui, task.state.label(), state_color(task.state), false);
-            if let Some(time) = duration(&task) {
-                ui.label(RichText::new(time).size(12.0).color(t.muted));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !task.state.is_terminal()
-                    && ui
-                        .add(egui::Button::new(RichText::new("Cancel").color(t.danger)).stroke(Stroke::new(1.0, t.danger.gamma_multiply(0.55))))
-                        .on_hover_text("Stops the agent (Ctrl+C, then SIGTERM).")
-                        .clicked()
+                }
+                if let Some(error) = &d.info.error
+                    && task.state != TaskState::Done
                 {
+                    kit::banner(ui, Tone::Danger, Icon::XCircle, format!("Error: {error}"), None);
+                }
+                spent(ui, &d.info);
+                continue_row(ui, d, actions);
+                if !wide {
+                    ui.add_space(8.0);
+                    side(ui, state, d, thumbs, actions);
+                }
+            });
+        },
+    );
+}
+
+/// The open task's title, its chips (state, agent, apps, duration, mode), its id and folder.
+fn header(ui: &mut egui::Ui, d: &TaskDetail, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let task = &d.info.summary;
+    let prompt = if d.info.prompt.trim().is_empty() { task.title.clone() } else { d.info.prompt.clone() };
+    ui.horizontal_top(|ui| {
+        let cancel = !task.state.is_terminal();
+        let width = ui.available_width() - if cancel { 96.0 } else { 0.0 };
+        let mut job = egui::text::LayoutJob::single_section(
+            prompt.trim().to_owned(),
+            egui::TextFormat { font_id: font::heading(), color: t.text, ..Default::default() },
+        );
+        job.wrap = egui::text::TextWrapping { max_width: width, max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
+        ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.add(egui::Label::new(job)).on_hover_text(prompt.clone());
+        });
+        if cancel {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                if ui.add(Button::danger("Cancel").icon(Icon::Stop).small()).on_hover_text("Stops the agent (Ctrl+C, then SIGTERM).").clicked() {
                     actions.push(Action::Cancel(task.id.clone()));
                 }
             });
-        });
-        ui.label(RichText::new(format!("{} · {}", task.id, d.info.workdir)).size(11.0).color(t.muted));
-        if let Some((ok, text)) = &d.message {
-            ui.label(RichText::new(text).size(12.0).color(if *ok { t.ok } else { t.danger }));
         }
-        for approval in &d.approvals {
-            approval_card(ui, approval, actions);
-        }
-        // The stream, and beside it the screenshots and files.
-        let wide = ui.available_width() > 760.0;
-        let side_width = if wide { 300.0 } else { ui.available_width() };
-        if wide {
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(ui.available_width() - side_width - 16.0, 0.0), Layout::top_down(Align::Min), |ui| {
-                    stream(ui, d);
-                });
-                ui.add_space(8.0);
-                ui.allocate_ui_with_layout(Vec2::new(side_width, 0.0), Layout::top_down(Align::Min), |ui| {
-                    shots_and_files(ui, state, d, thumbs, actions);
-                });
-            });
-        } else {
-            stream(ui, d);
-            shots_and_files(ui, state, d, thumbs, actions);
-        }
-        // The end.
-        if let Some(text) = &d.info.final_text {
-            section(ui, "Final text");
-            Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(12)).show(
-                ui,
-                |ui| {
-                    ui.set_width(ui.available_width());
-                    CommonMarkViewer::new().show(ui, markdown, text);
-                },
-            );
-        }
-        if let Some(error) = &d.info.error
-            && task.state != TaskState::Done
-        {
-            ui.label(RichText::new(format!("Error: {error}")).color(t.danger));
-        }
-        spent(ui, &d.info);
-        continue_row(ui, d, actions);
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        let (tone, mark, label, _) = kit::task_state(task.state);
+        Frame::NONE.inner_margin(Margin::symmetric(0, 3)).show(ui, |ui| kit::badge(ui, tone, mark, label));
+        if let Some(agent) = task.agent {
+            let label = crate::state::agent_label(agent, d.info.model.as_deref(), d.info.effort.as_deref());
+            info_chip(ui, ChipLead::Icon(Icon::Spark), &label);
+        }
+        for app in &task.apps {
+            info_chip(ui, ChipLead::App(*app), app.display_name());
+        }
+        if let Some(time) = duration(task) {
+            info_chip(ui, ChipLead::Icon(Icon::Clock), &time);
+        }
+        if !task.permission.is_dangerous() {
+            info_chip(ui, ChipLead::Icon(Icon::Shield), task.permission.label()).on_hover_text(task.permission.description());
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.label(kit::text("Task", font::small(), t.faint));
+        ui.label(kit::text(&task.id, font::mono(), t.muted));
+        ui.add_space(4.0);
+        if kit::path_chip(ui, &folder_name(&d.info.workdir), &d.info.workdir).is_some() {
+            actions.push(Action::OpenFolder(d.info.workdir.clone()));
+        }
+        if task.permission.is_dangerous() {
+            kit::badge(ui, Tone::Danger, Mark::Icon(Icon::Alert), "Ran with Skip permissions")
+                .on_hover_text(crate::permission_select::DANGEROUS_TOOLTIP);
+        }
+    });
+    if let Some((ok, text)) = &d.message {
+        ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger }));
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, t.line);
 }
 
 pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title.to_uppercase()).size(11.0).color(TOKENS.muted));
+    kit::caption(ui, title);
 }
 
 pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut Vec<Action>) {
     let t = TOKENS;
     Frame::NONE
-        .fill(t.warn.gamma_multiply(0.08))
-        .stroke(Stroke::new(1.0, t.warn.gamma_multiply(0.6)))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(12))
+        .fill(mix(t.warn, t.bg, 0.1))
+        .stroke(Stroke::new(1.0, mix(t.warn, t.bg, 0.4)))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new(format!("{} wants: {}", a.app.display_name(), a.action)).strong().color(t.warn));
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                icons::show(ui, Icon::Alert, 16.0, t.warn);
+                ui.label(kit::text(format!("{} wants: {}", a.app.display_name(), a.action), font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
+            });
             if let Some(reason) = &a.reason {
-                ui.label(reason);
+                ui.label(kit::text(reason, font::body(), t.text));
             }
             if !a.params.is_null() && a.params != serde_json::json!({}) {
                 let params = serde_json::to_string_pretty(&a.params).unwrap_or_default();
-                Frame::NONE.fill(t.bg).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(params).font(FontId::monospace(11.5)).color(t.muted));
-                });
+                Frame::NONE
+                    .fill(t.bg)
+                    .stroke(Stroke::new(1.0, t.line))
+                    .corner_radius(CornerRadius::same(RADIUS))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(params).font(font::mono()).color(t.muted));
+                    });
             }
             ui.horizontal(|ui| {
-                let primary =
-                    egui::Button::new(RichText::new("Approve").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
-                if ui.add(primary).clicked() {
+                if ui.add(Button::primary("Approve").icon(Icon::Check).small()).clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Approved));
                 }
-                if ui.add(egui::Button::new("Deny").corner_radius(CornerRadius::same(7))).clicked() {
+                if ui.add(Button::secondary("Deny").icon(Icon::X).small()).clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Denied));
                 }
-                let always = ui.add(egui::Button::new("Always for this task").corner_radius(CornerRadius::same(7))).on_hover_text(format!(
+                let always = ui.add(Button::ghost("Always for this task").small()).on_hover_text(format!(
                     "Allows \"{}\" in {} until this task ends, without asking.",
                     a.action,
                     a.app.display_name()
@@ -396,117 +563,401 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
         });
 }
 
+/// What a step of the stream shows under its words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StepDetail {
+    None,
+    /// A command, folded to its first lines.
+    Code(String),
+    /// A file it read, wrote or took.
+    File(String),
+}
+
+/// A tool line in plain words: what it did, the tool as a tag, and what to show under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Step {
+    pub title: String,
+    pub tag: String,
+    pub detail: StepDetail,
+}
+
+/// `→ engine.execute file.new` (or `→ vectorcraft engine.execute file.new`, `→ Bash ls -la`) in
+/// plain words.
+pub(crate) fn plain_step(line: &str) -> Step {
+    let rest = line.trim().trim_start_matches('→').trim();
+    let step = |title: String, tag: &str, detail: StepDetail| Step { title, tag: tag.to_owned(), detail };
+    if let Some(file) = rest.strip_prefix("screenshot: ") {
+        return step("Took a screenshot".into(), "screenshot", StepDetail::File(file.to_owned()));
+    }
+    let (mut first, mut args) = rest.split_once(' ').unwrap_or((rest, ""));
+    let mut app = None;
+    if let Ok(a) = first.parse::<CraftApp>() {
+        app = Some(a.display_name());
+        (first, args) = args.split_once(' ').unwrap_or((args, ""));
+    }
+    let args = args.trim();
+    let in_app = app.map(|a| format!(" in {a}")).unwrap_or_default();
+    let code = |a: &str| if a.is_empty() { StepDetail::None } else { StepDetail::Code(a.to_owned()) };
+    match first {
+        "engine.execute" | "command_run" => {
+            step(format!("Ran {}{in_app}", if args.is_empty() { "a command" } else { args }), first, StepDetail::None)
+        }
+        "engine.commands" => step(format!("Read the list of commands{in_app}"), first, StepDetail::None),
+        "ui.screenshot" => step(format!("Took a screenshot{in_app}"), "screenshot", StepDetail::None),
+        "ui.inspect" => step(format!("Looked at the window{in_app}"), first, StepDetail::None),
+        "ui.menu.invoke" => step(format!("Chose {args} from the menu{in_app}"), first, StepDetail::None),
+        "document.inspect" => step(format!("Inspected the document{in_app}"), first, StepDetail::None),
+        "auth" => step(format!("Connected to the app{in_app}"), first, StepDetail::None),
+        "transfer" => step("Moved the document between apps".into(), first, code(args)),
+        "narrate" => step("Recorded a narration".into(), first, code(args)),
+        "narration_voices" => step("Looked up the narrator's voices".into(), first, StepDetail::None),
+        "apps_list" => step("Listed the apps".into(), first, StepDetail::None),
+        "workspace_info" => step("Read the workspace's folders".into(), first, StepDetail::None),
+        "Bash" => step("Ran a command".into(), first, StepDetail::Code(format!("$ {args}"))),
+        "Read" => step("Read a file".into(), first, StepDetail::File(args.to_owned())),
+        "Write" => step("Wrote a file".into(), first, StepDetail::File(args.to_owned())),
+        "Edit" | "MultiEdit" => step("Edited a file".into(), first, StepDetail::File(args.to_owned())),
+        "Glob" => step("Looked for files".into(), first, code(args)),
+        "Grep" => step("Searched in files".into(), first, code(args)),
+        "ToolSearch" => step("Looked up the tools it needs".into(), first, StepDetail::None),
+        "WebFetch" | "WebSearch" => step("Looked something up on the web".into(), first, code(args)),
+        "TodoWrite" => step("Updated its plan".into(), first, StepDetail::None),
+        "Task" | "Agent" => step("Asked a helper agent".into(), first, StepDetail::None),
+        "Skill" => step(format!("Used the skill {args}"), first, StepDetail::None),
+        x if x.starts_with("ui.") => step(format!("Used the window ({}){in_app}", x.trim_start_matches("ui.")), x, StepDetail::None),
+        other => {
+            // An MCP tool: `mcp__figcraft__get_node` → `get_node`.
+            let tool = other.rsplit("__").next().unwrap_or(other);
+            step(format!("Used {}{in_app}", tool.replace('_', " ")), tool, code(args))
+        }
+    }
+}
+
+/// What the end of the timeline says, with its icon and colour.
+fn end_node(task: &TaskSummary) -> (Icon, Color32, String) {
+    let t = TOKENS;
+    let after = duration(task).map(|d| format!(" after {d}")).unwrap_or_default();
+    match task.state {
+        TaskState::Done => (Icon::CheckCircle, t.ok, format!("Done{after}")),
+        TaskState::Failed => (Icon::XCircle, t.danger, format!("Failed{after}")),
+        TaskState::Cancelled => (Icon::SlashCircle, t.faint, format!("Cancelled{after}")),
+        TaskState::Limited => (Icon::Gauge, t.warn, "Waiting for the plan limit".into()),
+        TaskState::WaitingApproval => (Icon::Alert, t.warn, "Waiting for your approval".into()),
+        TaskState::Queued => (Icon::Clock, t.faint, "Waiting for its turn".into()),
+        TaskState::Running => (Icon::Clock, t.info, format!("Working{}", duration(task).map(|d| format!(" · {d}")).unwrap_or_default())),
+    }
+}
+
+/// The activity: a group per app, each a timeline of steps; an end node.
 fn stream(ui: &mut egui::Ui, d: &TaskDetail) {
     let t = TOKENS;
     section(ui, "Activity");
     let groups = d.groups();
     if groups.is_empty() {
-        ui.label(RichText::new("The agent has not reported anything yet.").size(12.0).color(t.muted));
+        ui.label(kit::text("The agent has not reported anything yet.", font::small(), t.muted));
         return;
     }
+    let closed_id = egui::Id::new(("craftcrew-task-groups", d.id()));
+    let mut closed: Vec<usize> = ui.data(|m| m.get_temp(closed_id)).unwrap_or_default();
+    let last = groups.len() - 1;
     for (i, group) in groups.iter().enumerate() {
+        let open = !closed.contains(&i);
         let name = group.app.map_or("Agent", |a| a.display_name());
-        let title = RichText::new(format!("{name} · {} {}", group.lines.len(), if group.lines.len() == 1 { "step" } else { "steps" }))
-            .strong()
-            .color(if group.app.is_some() { t.accent } else { t.text });
-        egui::CollapsingHeader::new(title).id_salt(("group", d.id(), i)).default_open(true).show(ui, |ui| {
-            Frame::NONE.fill(t.bg).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 3.0;
-                // The group says the app; its tool lines need not.
-                let own = group.app.map(|a| format!("→ {} ", a.as_str()));
-                for line in &group.lines {
-                    let text = match line {
-                        StreamLine::Say(s) => RichText::new(s).size(12.5).color(t.text),
-                        StreamLine::Tool(s) => {
-                            let s = own.as_deref().map_or_else(|| s.clone(), |own| s.replacen(own, "→ ", 1));
-                            RichText::new(s).font(FontId::monospace(11.5)).color(t.muted)
+        let title = format!("{name} · {} {}", group.lines.len(), if group.lines.len() == 1 { "step" } else { "steps" });
+        // The group's header: a raised row; the first one also folds them all.
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &title));
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(10), if response.hovered() { t.raised } else { t.panel });
+        painter.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
+        let chevron = if open { Icon::ChevronDown } else { Icon::ChevronRight };
+        icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(16.0)), chevron, t.muted, 1.6);
+        let tile = Rect::from_center_size(pos2(rect.left() + 50.0, rect.center().y), Vec2::splat(20.0));
+        match group.app {
+            Some(app) => kit::paint_app_tile(painter, tile, app),
+            None => icons::paint(painter, tile.shrink(2.0), Icon::Agent, t.muted, 1.6),
+        }
+        painter.text(pos2(tile.right() + 10.0, rect.center().y), Align2::LEFT_CENTER, &title, font::subheading(), t.text);
+        let mut all_clicked = false;
+        if i == 0 {
+            let all_open = closed.is_empty();
+            let label = if all_open { "Collapse all" } else { "Expand all" };
+            let galley = painter.layout_no_wrap(label.to_owned(), font::body_strong(), t.accent_hover);
+            let link = Rect::from_min_size(pos2(rect.right() - 14.0 - galley.size().x, rect.center().y - galley.size().y / 2.0), galley.size());
+            let r = ui.interact(link.expand(4.0), ui.id().with(("collapse-all", d.id())), Sense::click());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+            ui.painter().galley(link.min, galley, if r.hovered() { t.accent } else { t.accent_hover });
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                all_clicked = true;
+                closed = if all_open { (0..groups.len()).collect() } else { Vec::new() };
+            }
+        }
+        if response.clicked() && !all_clicked {
+            if open {
+                closed.push(i);
+            } else {
+                closed.retain(|c| *c != i);
+            }
+        }
+        if !closed.contains(&i) {
+            ui.add_space(2.0);
+            let own = group.app.map(|a| format!("→ {} ", a.as_str()));
+            timeline(ui, d, i, &group.lines, own.as_deref(), (i == last).then(|| end_node(&d.info.summary)));
+        } else if i == last && d.info.summary.state.is_terminal() {
+            timeline(ui, d, i, &[], None, Some(end_node(&d.info.summary)));
+        }
+    }
+    ui.data_mut(|m| m.insert_temp(closed_id, closed));
+}
+
+/// The steps of a group on a vertical line, each with its node; `end` closes the line.
+fn timeline(ui: &mut egui::Ui, d: &TaskDetail, group: usize, lines: &[StreamLine], own: Option<&str>, end: Option<(Icon, Color32, String)>) {
+    let t = TOKENS;
+    let line_shape = ui.painter().add(Shape::Noop);
+    let mut nodes: Vec<egui::Pos2> = Vec::new();
+    let node = |ui: &mut egui::Ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(28.0, 22.0), Sense::hover());
+        pos2(rect.left() + 12.0, rect.center().y)
+    };
+    for (k, line) in lines.iter().enumerate() {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let center = node(ui);
+            nodes.push(center);
+            let painter = ui.painter().clone();
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                match line {
+                    StreamLine::Say(text) => {
+                        painter.circle_filled(center, 5.0, t.bg);
+                        painter.circle_stroke(center, 4.5, Stroke::new(1.5, t.faint));
+                        ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
+                    }
+                    StreamLine::Error(text) => {
+                        // A wait (an approval, the plan limit) is a warning; the rest are errors.
+                        let wait = text.starts_with("waiting for approval") || text.starts_with("plan limit");
+                        let (color, icon) = if wait { (t.warn, Icon::Clock) } else { (t.danger, Icon::X) };
+                        painter.circle_filled(center, 9.0, mix(color, t.bg, 0.25));
+                        icons::paint(&painter, Rect::from_center_size(center, Vec2::splat(11.0)), icon, color, 2.2);
+                        ui.add(egui::Label::new(kit::text(text, font::body(), color)).wrap());
+                    }
+                    StreamLine::Tool(raw) => {
+                        let raw = own.map_or_else(|| raw.clone(), |own| raw.replacen(own, "→ ", 1));
+                        painter.circle_filled(center, 9.0, mix(t.ok, t.bg, 0.85));
+                        icons::paint(&painter, Rect::from_center_size(center, Vec2::splat(11.0)), Icon::Check, t.bg, 2.4);
+                        let step = plain_step(&raw);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.add(egui::Label::new(kit::text(&step.title, font::body(), t.text)).wrap())
+                                .on_hover_text(raw.trim_start_matches('→').trim());
+                            tag(ui, &step.tag);
+                        });
+                        match &step.detail {
+                            StepDetail::None => {}
+                            StepDetail::Code(code) => code_block(ui, egui::Id::new(("craftcrew-step-code", d.id(), group, k)), code),
+                            StepDetail::File(path) => file_ref(ui, path),
                         }
-                        StreamLine::Error(s) => RichText::new(s).size(12.0).color(t.danger),
-                    };
-                    ui.add(egui::Label::new(text).wrap());
+                    }
                 }
             });
         });
+        ui.add_space(4.0);
+    }
+    if let Some((icon, color, text)) = end {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let center = node(ui);
+            nodes.push(center);
+            ui.painter().circle_filled(center, 10.0, t.bg);
+            icons::paint(ui.painter(), Rect::from_center_size(center, Vec2::splat(18.0)), icon, color, 1.7);
+            ui.label(kit::text(text, font::body(), t.muted));
+        });
+    }
+    if let (Some(first), Some(last)) = (nodes.first(), nodes.last())
+        && nodes.len() > 1
+    {
+        ui.painter().set(line_shape, Shape::line_segment([*first, pos2(first.x, last.y)], Stroke::new(2.0, t.line_strong)));
     }
 }
 
-fn shots_and_files(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
+/// A tool's name as a small mono tag.
+fn tag(ui: &mut egui::Ui, text: &str) {
     let t = TOKENS;
-    section(ui, &format!("Screenshots ({})", d.shots.len()));
-    if d.shots.is_empty() {
-        ui.label(RichText::new("No screenshots.").size(12.0).color(t.muted));
+    Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(5)).inner_margin(Margin::symmetric(6, 1)).show(
+        ui,
+        |ui| {
+            ui.label(kit::text(text, FontId::new(11.0, egui::FontFamily::Monospace), t.muted));
+        },
+    );
+}
+
+/// A command in a dark box, folded to two lines; a link shows all of it.
+fn code_block(ui: &mut egui::Ui, id: egui::Id, code: &str) {
+    let t = TOKENS;
+    let mut full: bool = ui.data(|m| m.get_temp(id)).unwrap_or(false);
+    let lines: Vec<&str> = code.lines().collect();
+    let long = lines.len() > 2 || code.chars().count() > 160;
+    let shown = if full || !long {
+        code.to_owned()
+    } else {
+        let two: String = lines.iter().take(2).copied().collect::<Vec<_>>().join("\n");
+        if two.chars().count() > 160 { format!("{}…", two.chars().take(159).collect::<String>()) } else { format!("{two}…") }
+    };
+    Frame::NONE
+        .fill(t.bg)
+        .stroke(Stroke::new(1.0, t.line_strong))
+        .corner_radius(CornerRadius::same(RADIUS))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(kit::text(shown, font::mono(), t.muted)).wrap());
+        });
+    if long {
+        let label = if full { "Show less" } else { "Show the full command" };
+        if ui
+            .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_hover)).sense(Sense::click()))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            full = !full;
+            ui.data_mut(|m| m.insert_temp(id, full));
+        }
     }
+}
+
+/// A file a step read or wrote: its tile and its path, quiet.
+fn file_ref(ui: &mut egui::Ui, path: &str) {
+    let t = TOKENS;
+    if path.is_empty() {
+        return;
+    }
+    Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(8, 4)).show(
+        ui,
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                kit::file_tile(ui, path, false, 18.0);
+                ui.label(kit::text(kit::middle_truncate(path, 56), font::mono(), t.muted)).on_hover_text(path);
+            });
+        },
+    );
+}
+
+/// The part of `size` an image of `image` covers, centred (`cover` in CSS).
+fn cover_uv(image: Vec2, area: Vec2) -> Rect {
+    if image.x <= 0.0 || image.y <= 0.0 || area.x <= 0.0 || area.y <= 0.0 {
+        return Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, 1.0));
+    }
+    let (have, wanted) = (image.x / image.y, area.x / area.y);
+    let (w, h) = if have > wanted { (wanted / have, 1.0) } else { (1.0, have / wanted) };
+    Rect::from_center_size(pos2(0.5, 0.5), Vec2::new(w, h))
+}
+
+/// Beside the task: its screenshots, the folders it was given and the files of its folder.
+fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    ui.spacing_mut().item_spacing.y = 8.0;
+    section(ui, &format!("Screenshots · {}", d.shots.len()));
+    if d.shots.is_empty() {
+        ui.label(kit::text("No screenshots yet.", font::small(), t.faint));
+    }
+    let w = ((ui.available_width() - 10.0) / 2.0).floor().max(60.0);
+    let size = vec2(w, (w * 0.66).round());
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+        ui.spacing_mut().item_spacing = Vec2::splat(10.0);
         for path in &d.shots {
-            let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(RADIUS),
-                t.bg,
-                Stroke::new(1.0, if response.hovered() { t.accent } else { t.line }),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), t.raised);
             match thumbs.get(ui.ctx(), path) {
                 Some(texture) => {
                     let inner = rect.shrink(1.0);
-                    let uv = crate::apps_screen::cover_uv(texture.size_vec2(), inner.size());
+                    let uv = cover_uv(texture.size_vec2(), inner.size());
                     egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
                 }
                 None => {
-                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(12.0), t.muted);
+                    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(18.0)), Icon::Image, t.faint, 1.6);
                 }
             }
-            if response.on_hover_text(format!("{name} — click to enlarge")).clicked() {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(RADIUS),
+                Stroke::new(1.0, if response.hovered() { t.accent } else { t.line_strong }),
+                StrokeKind::Inside,
+            );
+            if response.on_hover_text(format!("{name} — click to enlarge")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 state.zoom = Some(path.clone());
             }
         }
     });
-    ui.add_space(4.0);
+    ui.add_space(8.0);
     if !d.info.folders.is_empty() {
-        section(ui, &format!("Material ({})", d.info.folders.len()));
+        section(ui, &format!("Material · {}", d.info.folders.len()));
         for folder in &d.info.folders {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(folder).font(FontId::monospace(12.0)));
+                kit::file_tile(ui, folder, true, 22.0);
+                ui.add(egui::Label::new(kit::text(kit::short_name(folder), font::body(), t.text)).truncate()).on_hover_text(folder);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("Open").on_hover_text("Opens the folder in Finder.").clicked() {
+                    if ui.add(kit::IconButton::new(Icon::Reveal, "Open the folder in Finder").size(24.0)).clicked() {
                         actions.push(Action::OpenFolder(folder.clone()));
                     }
                 });
             });
         }
-        ui.add_space(4.0);
+        ui.add_space(8.0);
     }
-    section(ui, &format!("Files ({})", d.files.len()));
+    section(ui, &format!("Files · {}", d.files.len()));
     if d.files.is_empty() {
-        ui.label(RichText::new("The agent has not made any files yet.").size(12.0).color(t.muted));
+        ui.label(kit::text("The agent has not made any files yet.", font::small(), t.faint));
     }
-    for f in &d.files {
+    let more_id = egui::Id::new(("craftcrew-task-files-all", d.id()));
+    let all: bool = ui.data(|m| m.get_temp(more_id)).unwrap_or(false);
+    let shown = if all { d.files.len() } else { d.files.len().min(FILES_SHOWN) };
+    ui.spacing_mut().item_spacing.y = 2.0;
+    for f in d.files.iter().take(shown) {
         ui.horizontal(|ui| {
+            ui.set_min_height(30.0);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            kit::file_tile(ui, &f.name, f.dir, 22.0);
+            let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.min_rect().min, vec2(ui.available_width() + 30.0, 30.0)));
+            let right = if hovered { 64.0 } else { 52.0 };
+            let chars = (((ui.available_width() - right) / 7.0) as usize).max(8);
             let name = if f.dir { format!("{}/", f.name) } else { f.name.clone() };
-            ui.label(RichText::new(name).font(FontId::monospace(12.0)));
-            if !f.dir {
-                ui.label(RichText::new(size_text(f.size)).size(11.0).color(t.muted));
-            }
+            ui.label(kit::text(kit::middle_truncate(&name, chars), font::body(), t.text)).on_hover_text(&f.path);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Show").on_hover_text("Shows the file in Finder.").clicked() {
-                    actions.push(Action::Reveal(f.path.clone()));
-                }
-                if !f.dir
-                    && ui
-                        .small_button("Transfer to…")
-                        .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
-                        .clicked()
-                {
-                    crate::transfer_screen::open_with_file(state, &f.path);
+                ui.spacing_mut().item_spacing.x = 2.0;
+                if hovered {
+                    if ui.add(kit::IconButton::new(Icon::Reveal, "Show in Finder").size(24.0)).clicked() {
+                        actions.push(Action::Reveal(f.path.clone()));
+                    }
+                    if !f.dir
+                        && ui
+                            .add(kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0))
+                            .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
+                            .clicked()
+                    {
+                        crate::transfer_screen::open_with_file(state, &f.path);
+                    }
+                } else if !f.dir {
+                    ui.label(kit::text(size_text(f.size), font::small(), t.faint));
                 }
             });
         });
     }
-    if ui.button("Open in Finder").on_hover_text(d.info.workdir.clone()).clicked() {
+    ui.spacing_mut().item_spacing.y = 8.0;
+    if d.files.len() > FILES_SHOWN {
+        let label = if all { "Show fewer files".to_owned() } else { format!("+ {} more files", d.files.len() - FILES_SHOWN) };
+        if ui
+            .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_hover)).sense(Sense::click()))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            ui.data_mut(|m| m.insert_temp(more_id, !all));
+        }
+    }
+    ui.add_space(4.0);
+    if ui.add(Button::secondary("Open in Finder").icon(Icon::Folder).width(ui.available_width())).on_hover_text(d.info.workdir.clone()).clicked() {
         actions.push(Action::OpenFolder(d.info.workdir.clone()));
     }
 }
@@ -517,21 +968,34 @@ fn continue_row(ui: &mut egui::Ui, d: &mut TaskDetail, actions: &mut Vec<Action>
     if !task.state.is_terminal() {
         return;
     }
+    ui.add_space(4.0);
     section(ui, "Continue");
     if d.info.session_id.is_none() {
-        ui.label(RichText::new("The task has no agent session, so it cannot be continued.").size(12.0).color(t.muted));
+        ui.label(kit::text("The task has no agent session, so it cannot be continued.", font::small(), t.muted));
         return;
     }
     ui.horizontal(|ui| {
-        let field = egui::TextEdit::singleline(&mut d.continue_text)
-            .id_salt(("continue", task.id.as_str()))
-            .hint_text("What next? The agent continues the same session in the same folder.")
-            .desired_width(ui.available_width() - 110.0);
-        let response = ui.add(field);
-        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let ready = !d.continue_text.trim().is_empty();
-        let button = egui::Button::new(RichText::new("Continue").strong().color(t.on_accent)).fill(t.accent).corner_radius(CornerRadius::same(7));
-        if (ui.add_enabled(ready, button).clicked() || (enter && ready)) && ready {
+        let mut enter = false;
+        Frame::NONE
+            .fill(t.raised)
+            .stroke(Stroke::new(1.0, t.line_strong))
+            .corner_radius(CornerRadius::same(RADIUS))
+            .inner_margin(Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_height(32.0);
+                ui.horizontal_centered(|ui| {
+                    let field = egui::TextEdit::singleline(&mut d.continue_text)
+                        .id_salt(("continue", task.id.as_str()))
+                        .hint_text(kit::text("What next? The agent continues the same session in the same folder.", font::body(), t.faint))
+                        .frame(Frame::NONE)
+                        .font(font::body())
+                        .desired_width(ui.available_width() - 130.0);
+                    let response = ui.add(field);
+                    enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                });
+            });
+        if (ui.add_enabled(ready, Button::primary("Continue").icon(Icon::Send)).clicked() || (enter && ready)) && ready {
             actions.push(Action::Continue(task.id.clone(), d.continue_text.trim().to_owned()));
             d.continue_text.clear();
         }
@@ -542,20 +1006,29 @@ fn continue_row(ui: &mut egui::Ui, d: &mut TaskDetail, actions: &mut Vec<Action>
 pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
     let Some(path) = state.zoom.clone() else { return };
     let screen = ctx.content_rect();
-    let response =
-        egui::Modal::new(egui::Id::new("craftcrew-zoom")).frame(Frame::NONE.fill(TOKENS.bg).inner_margin(Margin::same(8))).show(ctx, |ui| {
+    let response = egui::Modal::new(egui::Id::new("craftcrew-zoom"))
+        .frame(
+            Frame::NONE
+                .fill(TOKENS.panel)
+                .stroke(Stroke::new(1.0, TOKENS.line_strong))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::same(8)),
+        )
+        .show(ctx, |ui| {
             let max = screen.size() * 0.85;
             match thumbs.get_sized(ctx, &path, ZOOM_WIDTH) {
                 Some(texture) => {
                     let size = texture.size_vec2();
                     let scale = (max.x / size.x).min(max.y / size.y).min(1.0);
-                    ui.add(egui::Image::new((texture.id(), size * scale)).sense(Sense::click())).on_hover_text(path.clone()).clicked()
+                    ui.add(egui::Image::new((texture.id(), size * scale)).corner_radius(CornerRadius::same(8)).sense(Sense::click()))
+                        .on_hover_text(path.clone())
+                        .clicked()
                 }
                 None => {
                     let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Could not read the screenshot." } else { "Loading screenshot…" };
                     ui.label(RichText::new(text).color(TOKENS.muted));
-                    ui.label(RichText::new(path.as_str()).size(11.0).color(TOKENS.muted));
-                    ui.button("Close").clicked()
+                    ui.label(RichText::new(path.as_str()).font(font::small()).color(TOKENS.faint));
+                    ui.add(Button::secondary("Close")).clicked()
                 }
             }
         });

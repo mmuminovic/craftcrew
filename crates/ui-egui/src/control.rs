@@ -7,7 +7,7 @@
 //! - `ui.state`: the screen, the link to the daemon, the subscription badges, apps and tasks
 //! - `ui.screenshot {path?, data?, focus?}`: the window as PNG, written to `path`; with `data:
 //!   true` (or without a path) also as `pngBase64`. Answered once a frame was presented.
-//! - `ui.set {screen}`: show a screen of the left menu (`apps`, `tasks`, … or its label)
+//! - `ui.set {screen, task}`: show a screen of the left menu (`apps`, `tasks`, … or its label); open a task
 //! - `ui.prompt {text?, apps?: [..], agent?, permission?, send?: true}`: fill the Sessions
 //!   screen's prompt bar (and send it to the open session, as "Send" does: the same checks and
 //!   dangerous-mode question)
@@ -74,6 +74,10 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
             if let Some(name) = s("screen") {
                 let Some(screen) = Screen::parse(name) else { return err(format!("unknown screen `{name}`")) };
                 app.state.screen = screen;
+            }
+            // `task`: open that task (Tasks screen); empty: back to the history.
+            if let Some(id) = s("task") {
+                app.state.open_task = (!id.is_empty()).then(|| id.to_owned());
             }
             ctx.request_repaint();
             ok(state(app, ctx))

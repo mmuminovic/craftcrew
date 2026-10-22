@@ -107,7 +107,7 @@ fn the_history_its_numbers_filters_and_pages() {
     h.get_by_label("12,400 / 830");
     h.get_by_label("3");
     assert!(h.query_all_by_label("1 min 05 s").count() >= 25);
-    h.get_by_label("SKIP PERMISSIONS");
+    h.get_by_label("Skip permissions");
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("$")).next().is_none());
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("USD")).next().is_none());
     h.get_by_label("1–25 of 60");
@@ -131,9 +131,10 @@ fn the_history_its_numbers_filters_and_pages() {
     h.get_by_role_and_label(Role::Button, "Today").click();
     until(&mut h, "today", |_| last().get("days").is_some());
     assert_eq!(last()["days"], 1);
-    h.get_by_role(Role::TextInput).focus();
+    // The last text field: the first is the top bar's search.
+    h.query_all_by_role(Role::TextInput).last().unwrap().focus();
     h.run_steps(1);
-    h.get_by_role(Role::TextInput).type_text("logo");
+    h.query_all_by_role(Role::TextInput).last().unwrap().type_text("logo");
     until(&mut h, "search", |_| last().get("query").is_some());
     assert_eq!(last()["query"], "logo");
 

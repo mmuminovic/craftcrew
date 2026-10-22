@@ -1,14 +1,23 @@
-//! The Audit screen: what CraftCrew wrote to its audit log (`audit.list`): every dangerous run,
-//! every answer to an approval (or its timeout), installs, updates, rollbacks and new tokens.
-//! Newest first; a task's id opens it.
+//! The Audit screen, after the redesign (`08-audit`): what CraftCrew wrote to its audit log
+//! (`audit.list`): every dangerous run, every answer to an approval (or its timeout), installs,
+//! updates, rollbacks, apps it quit, new tokens. Filter chips with counts and a search; a table
+//! grouped by day, each event in words with an icon, a type badge, its task (which opens it) and the
+//! time; newest first, a few days at a time.
 
 use craftcrew_proto::ipc::AuditRecord;
-use egui::{Align, Color32, FontId, Layout, RichText};
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Shape, Stroke, Vec2, vec2};
 use serde_json::Value;
 
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, Chip, Mark, Tone};
 use crate::shell::Action;
 use crate::state::{Screen, UiState};
-use crate::theme::TOKENS;
+use crate::theme::{TOKENS, font, mix};
+
+/// Days shown before "Show N more from …".
+const DAYS_SHOWN: usize = 3;
+const ROW_HEIGHT: f32 = 40.0;
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// Which records the screen shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,20 +41,27 @@ impl AuditFilter {
         }
     }
 
+    const fn icon(self) -> Option<Icon> {
+        match self {
+            AuditFilter::All => None,
+            AuditFilter::Dangerous => Some(Icon::Alert),
+            AuditFilter::Approvals => Some(Icon::Check),
+            AuditFilter::Installs => Some(Icon::Download),
+        }
+    }
+
     pub fn shows(self, action: &str) -> bool {
         match self {
             AuditFilter::All => true,
             AuditFilter::Dangerous => action == "dangerous_run",
             AuditFilter::Approvals => action == "approval",
-            AuditFilter::Installs => matches!(action, "install" | "update" | "install_cli" | "rollback"),
+            AuditFilter::Installs => matches!(action, "install" | "update" | "install_cli" | "rollback" | "build"),
         }
     }
 }
 
-/// `2026-10-12 18:34 UTC` for unix ms (days to a civil date: Howard Hinnant's algorithm).
-pub fn utc(ms: i64) -> String {
-    let secs = ms.div_euclid(1000);
-    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+/// `(year, month, day)` of a count of days since 1970-01-01 (Howard Hinnant's algorithm).
+fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -54,8 +70,38 @@ pub fn utc(ms: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// `2026-10-12 18:34 UTC` for unix ms.
+pub fn utc(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let (year, month, day) = civil(days);
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02} UTC", rest / 3600, (rest % 3600) / 60)
+}
+
+/// `18:34` (UTC) for unix ms.
+pub fn utc_time(ms: i64) -> String {
+    let rest = ms.div_euclid(1000).rem_euclid(86_400);
+    format!("{:02}:{:02}", rest / 3600, (rest % 3600) / 60)
+}
+
+/// The UTC day of unix ms.
+fn day_of(ms: i64) -> i64 {
+    ms.div_euclid(86_400_000)
+}
+
+/// `12 Oct 2026`, with "Today · " or "Yesterday · " in front when it is (`today` is a UTC day).
+pub fn day_label(day: i64, today: i64) -> String {
+    let (year, month, d) = civil(day);
+    let month = usize::try_from(month - 1).ok().and_then(|m| MONTHS.get(m)).copied().unwrap_or("?");
+    let date = format!("{d} {month} {year}");
+    match today - day {
+        0 => format!("Today · {date}"),
+        1 => format!("Yesterday · {date}"),
+        _ => date,
+    }
 }
 
 fn s<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -67,10 +113,29 @@ fn app_name(v: &Value) -> String {
     id.parse::<craftcrew_proto::CraftApp>().map_or_else(|_| id.to_owned(), |a| a.display_name().to_owned())
 }
 
-/// What a record says: its kind (with a color) and its details.
-pub fn describe(r: &AuditRecord) -> (String, Color32, String) {
-    let t = TOKENS;
+/// `codex` → `Codex`.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// One record in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub icon: Icon,
+    /// The icon's colour and the type badge's; danger titles are red too.
+    pub tone: Tone,
+    pub title: String,
+    /// Quiet, after the title.
+    pub detail: String,
+    /// The type badge.
+    pub kind: String,
+}
+
+/// What a record says, for people.
+pub fn describe(r: &AuditRecord) -> Event {
     let d = &r.details;
+    let event = |icon, tone, title: String, detail: String, kind: &str| Event { icon, tone, title, detail, kind: kind.to_owned() };
     match r.action.as_str() {
         "dangerous_run" => {
             let apps: Vec<String> = d
@@ -82,99 +147,282 @@ pub fn describe(r: &AuditRecord) -> (String, Color32, String) {
                 .map(|a| a.parse::<craftcrew_proto::CraftApp>().map_or_else(|_| a.to_owned(), |x| x.display_name().to_owned()))
                 .collect();
             let source = d.get("source").and_then(Value::as_str).and_then(|x| x.parse::<craftcrew_proto::PermissionSource>().ok()).map(|x| x.label());
-            (
-                "Dangerously skip permissions".into(),
-                t.danger,
-                format!("{} · {}{}", s(d, "agent"), apps.join(" + "), source.map(|x| format!(" · {x}")).unwrap_or_default()),
-            )
+            let agent = d.get("agent").and_then(Value::as_str).map_or_else(|| "An agent".to_owned(), capitalized);
+            let title =
+                if apps.is_empty() { format!("{agent} ran without asking") } else { format!("{agent} ran in {} without asking", apps.join(" + ")) };
+            event(Icon::Alert, Tone::Danger, title, source.unwrap_or_default().to_owned(), "Skip permissions")
         }
         "approval" => {
-            let (what, color) = match s(d, "decision") {
-                "approved" => ("allowed", t.ok),
-                "always" => ("always for the task", t.ok),
-                "denied" => ("denied", t.danger),
-                "timed_out" => ("timed out, denied", t.warn),
-                other => (other, t.muted),
+            let (what, tone, icon) = match s(d, "decision") {
+                "approved" => ("Allowed", Tone::Success, Icon::Check),
+                "always" => ("Allowed for the task", Tone::Success, Icon::Check),
+                "denied" => ("Denied", Tone::Danger, Icon::X),
+                "timed_out" => ("Timed out, denied", Tone::Warning, Icon::Clock),
+                other => (other, Tone::Neutral, Icon::Info),
             };
-            let by = d.get("by").and_then(Value::as_str).map(|b| format!(" ({b})")).unwrap_or_default();
-            (format!("Approval: {what}"), color, format!("{} {}{by}", app_name(d), s(d, "action")))
+            let by = d.get("by").and_then(Value::as_str).map(|b| format!("by {b}")).unwrap_or_default();
+            event(icon, tone, format!("{what}: {} {}", app_name(d), s(d, "action")), by, "Approval")
         }
-        "install" | "update" | "install_cli" | "rollback" => {
-            let kind = match r.action.as_str() {
-                "install" => "Install",
-                "update" => "Update",
-                "install_cli" => "CLI",
-                _ => "Rollback",
-            };
+        "install" | "update" | "install_cli" | "rollback" | "build" => {
             let ok = s(d, "result") == "ok";
+            let app = app_name(d);
+            let (done, failed, kind, icon) = match r.action.as_str() {
+                "install" => ("installed", "install failed", "Install", Icon::Download),
+                "update" => ("updated", "update failed", "Update", Icon::Download),
+                "install_cli" => ("CLI installed", "CLI install failed", "CLI", Icon::Terminal),
+                "rollback" => ("rolled back", "rollback failed", "Rollback", Icon::Undo),
+                _ => ("built from source", "build failed", "Build", Icon::Wand),
+            };
             let versions = match d.get("from").and_then(Value::as_str) {
-                Some(from) => format!("from {from} to {}", s(d, "to")),
+                Some(from) => format!("{from} → {}", s(d, "to")),
                 None => s(d, "to").to_owned(),
             };
-            let detail = format!("{} {versions}{}", app_name(d), if ok { String::new() } else { " · failed".into() });
-            (kind.into(), if ok { t.accent } else { t.danger }, detail)
+            if ok {
+                event(icon, Tone::Info, format!("{app} {done}"), versions, kind)
+            } else {
+                event(Icon::XCircle, Tone::Danger, format!("{app} {failed}"), versions, &format!("{kind} failed"))
+            }
         }
-        "token" => ("New token".into(), t.muted, app_name(d)),
-        other => (other.to_owned(), t.muted, d.to_string()),
+        "app_stop" => {
+            let stopped = s(d, "outcome") == "stopped" || d.get("outcome").is_none();
+            let mut detail = vec!["started by CraftCrew".to_owned()];
+            if let Some(pid) = d.get("pid").and_then(Value::as_u64) {
+                detail.push(format!("pid {pid}"));
+            }
+            if d.get("force").and_then(Value::as_bool) == Some(true) {
+                detail.push("forced".into());
+            }
+            if let Some(message) = d.get("message").and_then(Value::as_str) {
+                detail.push(message.to_owned());
+            }
+            let title = if stopped { format!("{} stopped", app_name(d)) } else { format!("{} still open", app_name(d)) };
+            event(Icon::Stop, if stopped { Tone::Neutral } else { Tone::Warning }, title, detail.join(" · "), "App stop")
+        }
+        "token" => event(Icon::Lock, Tone::Neutral, format!("New {} token", app_name(d)), kit::short_name(s(d, "path")).to_owned(), "Token"),
+        "tts_key" => {
+            if s(d, "action") == "clear" {
+                event(Icon::Lock, Tone::Neutral, "ElevenLabs key removed".into(), String::new(), "Narrator key")
+            } else {
+                event(Icon::Lock, Tone::Neutral, "ElevenLabs key saved".into(), s(d, "masked").to_owned(), "Narrator key")
+            }
+        }
+        "narrate" => {
+            let chars = d.get("chars").and_then(Value::as_u64).map(|c| format!("{c} characters")).unwrap_or_default();
+            let detail =
+                [s(d, "provider"), s(d, "voice"), chars.as_str()].into_iter().filter(|x| !x.is_empty() && *x != "?").collect::<Vec<_>>().join(" · ");
+            event(Icon::Bell, Tone::Neutral, "Narration recorded".into(), detail, "Narration")
+        }
+        "exchange_clean" => {
+            let files = d.get("files").and_then(Value::as_u64).unwrap_or(0);
+            let days = d.get("older_than_days").and_then(Value::as_u64).map(|n| format!(" · older than {n} days")).unwrap_or_default();
+            event(Icon::Trash, Tone::Neutral, "Exchange folder cleaned".into(), format!("{files} files{days}"), "Cleanup")
+        }
+        other => event(Icon::Info, Tone::Neutral, other.replace('_', " "), d.to_string(), other),
     }
+}
+
+/// The column widths of the table: event, type, task, time.
+fn columns(width: f32) -> [f32; 4] {
+    let time = 96.0;
+    let task = (width * 0.17).max(110.0);
+    let kind = (width * 0.19).max(150.0);
+    [(width - time - task - kind).max(160.0), kind, task, time]
 }
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
+    kit::page_header(ui, "Audit", Some("What CraftCrew did without asking or on your decision · newest first"), |ui| {
+        if ui.add_enabled(state.connection.is_connected(), Button::ghost("Refresh").icon(Icon::Refresh)).clicked() {
+            actions.push(Action::LoadAudit);
+        }
+    });
+    let records = state.audit.clone().unwrap_or_default();
+    let search_id = egui::Id::new("craftcrew-audit-search");
+    let mut query: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Audit").heading().strong());
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for f in AuditFilter::ALL {
+            let count = records.iter().filter(|r| f.shows(&r.action)).count();
+            let mut chip = Chip::new(f.label()).count(count).selected(state.audit_filter == f);
+            if let Some(icon) = f.icon() {
+                chip = if f == AuditFilter::Dangerous { chip.icon_colored(icon, t.danger) } else { chip.icon(icon) };
+            }
+            if ui.add(chip).clicked() {
+                state.audit_filter = f;
+            }
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add_enabled(state.connection.is_connected(), egui::Button::new("Refresh")).clicked() {
-                actions.push(Action::LoadAudit);
-            }
-            ui.label(RichText::new("What CraftCrew did without asking or on your decision; newest first.").size(12.0).color(t.muted));
+            Frame::NONE
+                .fill(t.raised)
+                .stroke(Stroke::new(1.0, t.line_strong))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(10, 0))
+                .show(ui, |ui| {
+                    ui.set_height(32.0);
+                    ui.set_width(260.0);
+                    // Left to right inside the row's right-to-left end: the icon first.
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        icons::show(ui, Icon::Search, 16.0, t.faint);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut query)
+                                .id_salt("audit-search")
+                                .hint_text(kit::text("Filter by app or task", font::body(), t.faint))
+                                .frame(Frame::NONE)
+                                .font(font::body())
+                                .desired_width(220.0),
+                        );
+                    });
+                });
         });
     });
-    ui.add_space(8.0);
-    let options: Vec<(AuditFilter, &str, Option<&str>)> = AuditFilter::ALL.iter().map(|f| (*f, f.label(), None)).collect();
-    if let Some(f) = crate::prompt_bar::segmented(ui, &options, state.audit_filter) {
-        state.audit_filter = f;
-    }
-    ui.add_space(10.0);
-    let Some(records) = state.audit.clone() else {
-        ui.label(RichText::new("Loading the audit log…").color(t.muted));
+    ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
+    ui.add_space(14.0);
+    if state.audit.is_none() {
+        ui.label(kit::text("Loading the audit log…", font::body(), t.muted));
         return;
-    };
-    let shown: Vec<&AuditRecord> = records.iter().filter(|r| state.audit_filter.shows(&r.action)).collect();
+    }
+    let q = query.trim().to_lowercase();
+    let shown: Vec<(&AuditRecord, Event)> = records
+        .iter()
+        .filter(|r| state.audit_filter.shows(&r.action))
+        .map(|r| (r, describe(r)))
+        .filter(|(r, e)| {
+            q.is_empty()
+                || e.title.to_lowercase().contains(&q)
+                || e.detail.to_lowercase().contains(&q)
+                || r.task_id.as_deref().is_some_and(|id| id.to_lowercase().contains(&q))
+        })
+        .collect();
     if shown.is_empty() {
-        ui.label(RichText::new("No records.").color(t.muted));
+        kit::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            kit::empty_state(ui, Icon::Shield, "No records", "Nothing CraftCrew did matches these filters.");
+        });
         return;
     }
+    // By day, newest first.
+    let mut days: Vec<(i64, Vec<(&AuditRecord, Event)>)> = Vec::new();
+    for (r, e) in shown {
+        let day = day_of(r.ts);
+        match days.last_mut() {
+            Some((d, rows)) if *d == day => rows.push((r, e)),
+            _ => days.push((day, vec![(r, e)])),
+        }
+    }
+    let today =
+        day_of(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)));
+    let days_id = egui::Id::new("craftcrew-audit-days");
+    let mut days_shown: usize = ui.data(|d| d.get_temp(days_id)).unwrap_or(DAYS_SHOWN);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new("craftcrew-audit").num_columns(4).spacing([24.0, 8.0]).striped(true).show(ui, |ui| {
-            for head in ["Time", "What", "Task", "Details"] {
-                ui.label(RichText::new(head).size(12.0).color(t.muted));
-            }
-            ui.end_row();
-            for r in shown {
-                let (kind, color, detail) = describe(r);
-                ui.label(RichText::new(utc(r.ts)).font(FontId::monospace(11.5)).color(t.muted));
-                if r.action == "dangerous_run" {
-                    crate::danger_badge::danger_badge(ui, None);
-                } else {
-                    ui.label(RichText::new(kind).color(color));
-                }
-                match &r.task_id {
-                    Some(id) => {
-                        if ui.link(RichText::new(id).font(FontId::monospace(12.0))).on_hover_text("Opens the task").clicked() {
-                            state.open_task = Some(id.clone());
-                            state.screen = Screen::Tasks;
+        Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(12)).inner_margin(Margin::symmetric(0, 4)).show(
+            ui,
+            |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let width = ui.available_width() - 48.0;
+                let cols = columns(width);
+                // The header.
+                row(ui, 34.0, None, |ui| {
+                    for (title, w) in ["Event", "Type", "Task", "Time (UTC)"].into_iter().zip(cols) {
+                        cell(ui, w, |ui| {
+                            kit::caption(ui, title);
+                        });
+                    }
+                });
+                for (day, rows) in days.iter().take(days_shown) {
+                    // The day's band.
+                    row(ui, 30.0, Some(mix(t.raised, t.panel, 0.55)), |ui| {
+                        ui.label(kit::text(day_label(*day, today), font::body_strong(), t.text));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let n = rows.len();
+                            ui.label(kit::text(if n == 1 { "1 event".to_owned() } else { format!("{n} events") }, font::small(), t.faint));
+                        });
+                    });
+                    for (i, (r, e)) in rows.iter().enumerate() {
+                        if i > 0 {
+                            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                            ui.painter().rect_filled(line.shrink2(vec2(24.0, 0.0)), CornerRadius::ZERO, t.line);
                         }
-                    }
-                    None => {
-                        ui.label(RichText::new("—").color(t.muted));
+                        event_row(ui, state, r, e, cols);
                     }
                 }
-                ui.label(detail);
-                ui.end_row();
+                if let Some((day, rows)) = days.get(days_shown) {
+                    let (year_less, _) = day_label(*day, today).split_once(" 20").map_or((day_label(*day, today), ""), |(a, b)| (a.to_owned(), b));
+                    let label =
+                        format!("Show {} more from {}", rows.len(), year_less.trim_start_matches("Today · ").trim_start_matches("Yesterday · "));
+                    ui.add_space(4.0);
+                    ui.vertical_centered(|ui| {
+                        if ui.add(Button::ghost(label).icon(Icon::ChevronDown).small()).clicked() {
+                            days_shown += 1;
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
+            },
+        );
+    });
+    ui.data_mut(|d| d.insert_temp(days_id, days_shown));
+}
+
+/// A table row of `height`, 24 in from the card's sides, with an optional band colour.
+fn row(ui: &mut egui::Ui, height: f32, band: Option<Color32>, content: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    if let Some(band) = band {
+        ui.painter().rect_filled(rect, CornerRadius::ZERO, band);
+    }
+    let inner = rect.shrink2(vec2(24.0, 0.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), content);
+    response
+}
+
+/// A cell of `width` in a row.
+fn cell(ui: &mut egui::Ui, width: f32, content: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(vec2(width, ui.available_height()), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing.x = 10.0;
+        content(ui);
+    });
+}
+
+/// One event: its icon and words, its type, its task, its time.
+fn event_row(ui: &mut egui::Ui, state: &mut UiState, r: &AuditRecord, e: &Event, cols: [f32; 4]) {
+    let t = TOKENS;
+    let hover = ui.painter().add(Shape::Noop);
+    let danger = e.tone == Tone::Danger;
+    let response = row(ui, ROW_HEIGHT, None, |ui| {
+        cell(ui, cols[0], |ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+            ui.painter().circle_filled(rect.center(), 13.0, e.tone.soft(t.panel));
+            icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), e.icon, e.tone.color(), 1.7);
+            ui.label(kit::text(&e.title, font::body_strong(), if danger { mix(t.danger, Color32::WHITE, 0.75) } else { t.text }));
+            if !e.detail.is_empty() {
+                ui.add(egui::Label::new(kit::text(&e.detail, font::small(), t.faint)).truncate());
             }
         });
+        cell(ui, cols[1], |ui| {
+            kit::badge(ui, e.tone, Mark::Dot, &e.kind);
+        });
+        cell(ui, cols[2], |ui| match &r.task_id {
+            Some(id) => {
+                let link = ui.add(egui::Label::new(kit::text(id, font::mono(), t.muted)).sense(Sense::click()));
+                link.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, id));
+                if link.on_hover_text("Opens the task").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    state.open_task = Some(id.clone());
+                    state.screen = Screen::Tasks;
+                }
+            }
+            None => {
+                ui.label(kit::text("–", font::body(), t.faint));
+            }
+        });
+        cell(ui, cols[3], |ui| {
+            ui.label(kit::text(utc_time(r.ts), font::mono(), t.muted)).on_hover_text(utc(r.ts));
+        });
     });
+    if ui.rect_contains_pointer(response.rect) {
+        ui.painter().set(hover, Shape::rect_filled(response.rect, CornerRadius::ZERO, mix(t.raised, t.panel, 0.5)));
+    }
 }
 
 #[cfg(test)]
@@ -188,19 +436,34 @@ mod tests {
         assert_eq!(utc(0), "1970-01-01 00:00 UTC");
         assert_eq!(utc(1_791_830_051_000), "2026-10-12 18:34 UTC");
         assert_eq!(utc(951_782_400_000), "2000-02-29 00:00 UTC");
+        assert_eq!(utc_time(1_791_830_051_000), "18:34");
+        let day = day_of(1_791_830_051_000);
+        assert_eq!(day_label(day, day), "Today · 12 Oct 2026");
+        assert_eq!(day_label(day, day + 1), "Yesterday · 12 Oct 2026");
+        assert_eq!(day_label(day, day + 5), "12 Oct 2026");
     }
 
     #[test]
     fn records_read_well() {
         let r = |action: &str, details: Value| AuditRecord { id: 1, ts: 0, action: action.into(), task_id: None, details };
-        let (kind, _, detail) = describe(&r("dangerous_run", json!({"agent": "codex", "apps": ["vectorcraft"], "source": "explicit"})));
-        assert_eq!((kind.as_str(), detail.as_str()), ("Dangerously skip permissions", "codex · VectorCraft · chosen for the task"));
-        let (kind, _, detail) = describe(&r("approval", json!({"app": "photocraft", "action": "file.close", "decision": "denied", "by": "desktop"})));
-        assert_eq!((kind.as_str(), detail.as_str()), ("Approval: denied", "PhotoCraft file.close (desktop)"));
-        let (kind, _, detail) = describe(&r("update", json!({"app": "vectorcraft", "from": "0.9.0", "to": "0.10.0", "result": "ok"})));
-        assert_eq!((kind.as_str(), detail.as_str()), ("Update", "VectorCraft from 0.9.0 to 0.10.0"));
-        let (_, _, detail) = describe(&r("install", json!({"app": "lightcraft", "from": null, "to": "0.6.0", "result": "failed"})));
-        assert_eq!(detail, "LightCraft 0.6.0 · failed");
+        let e = describe(&r("dangerous_run", json!({"agent": "codex", "apps": ["vectorcraft"], "source": "explicit"})));
+        assert_eq!(
+            (e.title.as_str(), e.detail.as_str(), e.kind.as_str(), e.tone),
+            ("Codex ran in VectorCraft without asking", "chosen for the task", "Skip permissions", Tone::Danger)
+        );
+        let e = describe(&r("approval", json!({"app": "photocraft", "action": "file.close", "decision": "denied", "by": "desktop"})));
+        assert_eq!((e.title.as_str(), e.detail.as_str()), ("Denied: PhotoCraft file.close", "by desktop"));
+        let e = describe(&r("update", json!({"app": "vectorcraft", "from": "0.9.0", "to": "0.10.0", "result": "ok"})));
+        assert_eq!((e.title.as_str(), e.detail.as_str(), e.kind.as_str()), ("VectorCraft updated", "0.9.0 → 0.10.0", "Update"));
+        let e = describe(&r("update", json!({"app": "vectorcraft", "from": "0.12.0", "to": "0.14.0", "result": "failed"})));
+        assert_eq!((e.title.as_str(), e.kind.as_str(), e.tone), ("VectorCraft update failed", "Update failed", Tone::Danger));
+        let e = describe(&r("install", json!({"app": "lightcraft", "from": null, "to": "0.6.0", "result": "ok"})));
+        assert_eq!((e.title.as_str(), e.detail.as_str()), ("LightCraft installed", "0.6.0"));
+        let e = describe(&r(
+            "app_stop",
+            json!({"app": "vectorcraft", "pid": 17782, "reason": "started_by_craftcrew", "force": false, "outcome": "stopped", "message": null}),
+        ));
+        assert_eq!((e.title.as_str(), e.detail.as_str(), e.kind.as_str()), ("VectorCraft stopped", "started by CraftCrew · pid 17782", "App stop"));
         assert!(AuditFilter::Installs.shows("rollback") && !AuditFilter::Installs.shows("approval"));
         assert!(AuditFilter::Dangerous.shows("dangerous_run") && !AuditFilter::Dangerous.shows("token"));
     }

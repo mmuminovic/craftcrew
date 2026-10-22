@@ -8,11 +8,13 @@
 
 use craftcrew_proto::ipc::{HistoryRow, TaskStats};
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
-use egui::{Align, CornerRadius, Frame, Layout, Margin, RichText, Stroke};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, Stroke};
 use egui_extras::{Column, TableBuilder};
 
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button};
 use crate::state::{Period, UiState, agent_name};
-use crate::theme::TOKENS;
+use crate::theme::{TOKENS, font};
 
 /// `12,400` (thousands grouped with a comma).
 pub fn grouped(n: u64) -> String {
@@ -39,26 +41,23 @@ pub fn tokens(row: &HistoryRow) -> String {
 
 fn card(ui: &mut egui::Ui, title: &str, value: &str, sub: &str) {
     let t = TOKENS;
-    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(12, 8)).show(
-        ui,
-        |ui| {
-            ui.vertical(|ui| {
-                ui.set_min_width(130.0);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(title).size(11.0).color(t.muted));
-                ui.label(RichText::new(value).size(17.0).strong());
-                if !sub.is_empty() {
-                    ui.label(RichText::new(sub).size(11.0).color(t.muted));
-                }
-            });
-        },
-    );
+    kit::card().inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.set_min_width(150.0);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(kit::text(title, font::small_strong(), t.faint));
+            ui.label(kit::text(value, font::heading(), t.text));
+            if !sub.is_empty() {
+                ui.label(kit::text(sub, font::small(), t.muted));
+            }
+        });
+    });
 }
 
 /// Today's numbers.
 fn summary(ui: &mut egui::Ui, stats: &TaskStats) {
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+        ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
         card(ui, "Today", &stats.total.to_string(), &format!("done {} · failed {} · running {}", stats.done, stats.failed, stats.active));
         let agents: Vec<String> = stats.by_agent.iter().map(|(a, n)| format!("{} {n}", agent_name(*a))).collect();
         let agents = if agents.is_empty() { "—".to_owned() } else { agents.join(" · ") };
@@ -76,7 +75,7 @@ fn summary(ui: &mut egui::Ui, stats: &TaskStats) {
 fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, all: &str, value: &mut Option<T>, options: &[(T, &str)]) -> bool {
     let before = *value;
     let shown = options.iter().find(|(v, _)| Some(*v) == *value).map_or(all, |(_, l)| *l);
-    egui::ComboBox::from_id_salt(id).selected_text(shown).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(id).selected_text(kit::text(shown, font::body(), TOKENS.text)).height(320.0).show_ui(ui, |ui| {
         ui.selectable_value(value, None, all);
         for (v, label) in options {
             ui.selectable_value(value, Some(*v), *label);
@@ -87,16 +86,41 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, all: &str, value: &m
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
-    ui.label(RichText::new("Tasks").heading().strong());
-    ui.add_space(8.0);
+    kit::page_header(ui, "Tasks", Some("Every task, newest first · a row opens its task"), |_| {});
     if let Some(stats) = &state.history.stats {
         summary(ui, stats);
-        ui.add_space(10.0);
+        ui.add_space(16.0);
     }
     // Filters.
     let h = &mut state.history;
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+        Frame::NONE
+            .fill(t.raised)
+            .stroke(Stroke::new(1.0, t.line_strong))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_height(30.0);
+                ui.horizontal_centered(|ui| {
+                    icons::show(ui, Icon::Search, 16.0, t.faint);
+                    let search = ui.add(
+                        egui::TextEdit::singleline(&mut h.query)
+                            .hint_text(kit::text("Search prompts…", font::body(), t.faint))
+                            .frame(Frame::NONE)
+                            .font(font::body())
+                            .desired_width(240.0),
+                    );
+                    if search.changed() {
+                        changed = true;
+                    }
+                    if !h.query.is_empty() && ui.add(kit::IconButton::new(Icon::X, "Clear").size(22.0)).clicked() {
+                        h.query.clear();
+                        changed = true;
+                    }
+                });
+            });
         let apps: Vec<(CraftApp, &str)> = CraftApp::ALL.iter().map(|a| (*a, a.display_name())).collect();
         changed |= choice(ui, "hist-app", "All apps", &mut h.app, &apps);
         changed |= choice(
@@ -110,139 +134,134 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState) {
         changed |= choice(ui, "hist-state", "All states", &mut h.state, &states);
         let modes: Vec<(PermissionMode, &str)> = PermissionMode::ALL.iter().map(|m| (*m, m.label())).collect();
         changed |= choice(ui, "hist-mode", "All modes", &mut h.permission, &modes);
-        let periods = [
-            (Period::All, "All", None),
-            (Period::Today, "Today", None),
-            (Period::Week, "7 days", None),
-            (Period::Month, "30 days", None),
-            (Period::Dates, "Dates", None),
-        ];
-        if let Some(p) = crate::prompt_bar::segmented(ui, &periods, h.period) {
-            h.period = p;
+        let periods = [Period::All, Period::Today, Period::Week, Period::Month, Period::Dates];
+        let labels = ["All", "Today", "7 days", "30 days", "Dates"];
+        let selected = periods.iter().position(|p| *p == h.period).unwrap_or(0);
+        if let Some(i) = kit::segmented_sized(ui, &labels, selected, 30.0)
+            && let Some(p) = periods.get(i)
+        {
+            h.period = *p;
             changed = true;
         }
         if h.period == Period::Dates {
-            ui.label("from");
+            ui.label(kit::text("from", font::small(), t.muted));
             let from = ui.add(egui::TextEdit::singleline(&mut h.from).hint_text("YYYY-MM-DD").desired_width(96.0));
-            ui.label("to");
+            ui.label(kit::text("to", font::small(), t.muted));
             let to = ui.add(egui::TextEdit::singleline(&mut h.to).hint_text("YYYY-MM-DD").desired_width(96.0));
             changed |= from.lost_focus() || to.lost_focus();
-        }
-    });
-    ui.horizontal(|ui| {
-        let search = ui.add(egui::TextEdit::singleline(&mut h.query).hint_text("Search prompts…").desired_width(320.0));
-        if search.changed() {
-            changed = true;
-        }
-        if !h.query.is_empty() && ui.small_button("Clear").clicked() {
-            h.query.clear();
-            changed = true;
         }
     });
     if changed {
         h.changed();
     }
-    ui.add_space(8.0);
+    ui.add_space(12.0);
     let Some(page) = state.history.result.clone() else {
-        ui.label(RichText::new("Loading tasks…").color(t.muted));
+        ui.label(kit::text("Loading tasks…", font::body(), t.muted));
         return;
     };
     if page.tasks.is_empty() {
-        ui.label(RichText::new("No task matches the filters.").color(t.muted));
+        kit::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            kit::empty_state(ui, Icon::Tasks, "No tasks", "No task matches the filters.");
+        });
         return;
     }
     let mut open = None;
-    let height = (ui.available_height() - 40.0).max(120.0);
-    TableBuilder::new(ui)
-        .id_salt("craftcrew-history")
-        .striped(true)
-        .resizable(false)
-        .max_scroll_height(height)
-        .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(86.0))
-        .column(Column::remainder().at_least(220.0).clip(true))
-        .column(Column::auto().at_least(90.0))
-        .column(Column::exact(60.0))
-        .column(Column::auto().at_least(100.0))
-        .column(Column::auto().at_least(80.0))
-        .column(Column::exact(80.0))
-        .column(Column::exact(54.0))
-        .column(Column::exact(110.0))
-        .header(22.0, |mut header| {
-            for title in ["Time", "Prompt", "Apps", "Agent", "Mode", "State", "Duration", "Turns", "Tokens (in / out)"] {
-                header.col(|ui| {
-                    ui.label(RichText::new(title).size(12.0).color(t.muted));
-                });
-            }
-        })
-        .body(|mut body| {
-            for row in &page.tasks {
-                let s = &row.summary;
-                body.row(26.0, |mut r| {
-                    r.col(|ui| {
-                        ui.label(RichText::new(&row.when).size(12.0).color(t.muted));
+    // Room below for the pages.
+    let height = (ui.available_height() - 110.0).max(120.0);
+    kit::card().inner_margin(Margin { left: 16, right: 16, top: 8, bottom: 8 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        TableBuilder::new(ui)
+            .id_salt("craftcrew-history")
+            .striped(true)
+            .resizable(false)
+            .max_scroll_height(height)
+            .cell_layout(Layout::left_to_right(Align::Center))
+            .column(Column::exact(86.0))
+            .column(Column::remainder().at_least(220.0).clip(true))
+            .column(Column::auto().at_least(90.0))
+            .column(Column::exact(64.0))
+            .column(Column::auto().at_least(110.0))
+            .column(Column::auto().at_least(110.0))
+            .column(Column::exact(84.0))
+            .column(Column::exact(54.0))
+            .column(Column::exact(120.0))
+            .header(30.0, |mut header| {
+                for title in ["Time", "Prompt", "Apps", "Agent", "Mode", "State", "Duration", "Turns", "Tokens (in / out)"] {
+                    header.col(|ui| {
+                        ui.label(kit::caption_text(title, t.faint));
                     });
-                    r.col(|ui| {
-                        let title: String = s.title.lines().next().unwrap_or_default().to_owned();
-                        if ui.add(egui::Link::new(RichText::new(&title).color(t.text))).on_hover_text(format!("{} — open task", s.id)).clicked() {
-                            open = Some(s.id.clone());
-                        }
+                }
+            })
+            .body(|mut body| {
+                for row in &page.tasks {
+                    let s = &row.summary;
+                    body.row(36.0, |mut r| {
+                        r.col(|ui| {
+                            ui.label(kit::text(&row.when, font::mono(), t.faint));
+                        });
+                        r.col(|ui| {
+                            let title: String = s.title.lines().next().unwrap_or_default().to_owned();
+                            let link = ui.add(egui::Link::new(kit::text(&title, font::body_strong(), t.text)));
+                            if link.on_hover_text(format!("{} — open task", s.id)).clicked() {
+                                open = Some(s.id.clone());
+                            }
+                        });
+                        r.col(|ui| {
+                            ui.label(kit::text(s.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", "), font::body(), t.muted));
+                        });
+                        r.col(|ui| {
+                            ui.label(kit::text(s.agent.map_or("—", agent_name), font::body(), t.muted));
+                        });
+                        r.col(|ui| {
+                            if s.permission.is_dangerous() {
+                                crate::danger_badge::danger_badge(ui, None);
+                            } else {
+                                ui.label(kit::text(s.permission.label(), font::body(), t.muted));
+                            }
+                        });
+                        r.col(|ui| {
+                            kit::state_badge(ui, s.state);
+                        });
+                        r.col(|ui| {
+                            ui.label(kit::text(crate::tasks_screen::duration(s).unwrap_or_else(|| "—".into()), font::body(), t.muted));
+                        });
+                        r.col(|ui| {
+                            ui.label(kit::text(
+                                row.usage.as_ref().and_then(|u| u.turns).map_or_else(|| "—".into(), |n| n.to_string()),
+                                font::body(),
+                                t.muted,
+                            ));
+                        });
+                        r.col(|ui| {
+                            ui.label(kit::text(tokens(row), font::mono(), t.muted));
+                        });
                     });
-                    r.col(|ui| {
-                        ui.label(s.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", "));
-                    });
-                    r.col(|ui| {
-                        ui.label(s.agent.map_or("—", agent_name));
-                    });
-                    r.col(|ui| {
-                        if s.permission.is_dangerous() {
-                            crate::danger_badge::danger_badge(ui, None);
-                        } else {
-                            ui.label(RichText::new(s.permission.label()).color(t.muted));
-                        }
-                    });
-                    r.col(|ui| {
-                        let color = match s.state {
-                            TaskState::Done => t.ok,
-                            TaskState::Failed => t.danger,
-                            TaskState::Limited | TaskState::WaitingApproval => t.warn,
-                            _ => t.muted,
-                        };
-                        ui.label(RichText::new(s.state.label()).color(color));
-                    });
-                    r.col(|ui| {
-                        ui.label(crate::tasks_screen::duration(s).unwrap_or_else(|| "—".into()));
-                    });
-                    r.col(|ui| {
-                        ui.label(row.usage.as_ref().and_then(|u| u.turns).map_or_else(|| "—".into(), |n| n.to_string()));
-                    });
-                    r.col(|ui| {
-                        ui.label(tokens(row));
-                    });
-                });
-            }
-        });
+                }
+            });
+    });
     // Pages.
+    ui.add_space(8.0);
     let h = &mut state.history;
     let first = u64::from(h.page * h.page_size) + 1;
     let last = first + page.tasks.len() as u64 - 1;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{first}–{last} of {}", page.total)).color(t.muted));
-        if ui.add_enabled(h.page > 0, egui::Button::new("Previous")).clicked() {
+        ui.label(kit::text(format!("{first}–{last} of {}", page.total), font::body(), t.muted));
+        if ui.add_enabled(h.page > 0, Button::secondary("Previous").small()).clicked() {
             h.page -= 1;
             h.dirty = true;
         }
-        ui.label(RichText::new(format!("page {} / {}", h.page + 1, h.pages())).size(12.0).color(t.muted));
-        if ui.add_enabled(h.page + 1 < h.pages(), egui::Button::new("Next")).clicked() {
+        ui.label(kit::text(format!("page {} / {}", h.page + 1, h.pages()), font::small(), t.faint));
+        if ui.add_enabled(h.page + 1 < h.pages(), Button::secondary("Next").small()).clicked() {
             h.page += 1;
             h.dirty = true;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                RichText::new("Tokens and turns are as the CLI reports them; on a subscription a task has no cost of its own.")
-                    .size(11.5)
-                    .color(t.muted),
-            );
+            ui.label(kit::text(
+                "Tokens and turns are as the CLI reports them; on a subscription a task has no cost of its own.",
+                font::small(),
+                t.faint,
+            ));
         });
     });
     if let Some(id) = open {

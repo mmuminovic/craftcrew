@@ -119,11 +119,11 @@ fn dangerous_runs_are_in_sight_and_stop_all_asks_first() {
     // The top bar counts the dangerous tasks still running; the card of the app it works in
     // shows the badge.
     until(&mut h, "apps", |a| a.state.apps.len() == 1);
-    h.get_by_label("SKIP PERMISSIONS · 1");
-    h.get_by_label("SKIP PERMISSIONS");
+    h.get_by_label("Standard · 1 skip");
+    h.get_by_label("Skip permissions");
 
     // "Stop all": the question first, then `tasks.cancel_all`.
-    h.get_by_label("Stop all").click();
+    h.get_by_label("Stop all · 2").click();
     h.run_steps(2);
     assert_eq!(h.state().state.dialog, Some(Dialog::StopAll));
     h.get_by_label("Stop all tasks (2)?");
@@ -173,23 +173,28 @@ fn the_audit_screen() {
     let (_dir, _daemon, handle, mut h, _) = start(false);
     h.state_mut().state.screen = Screen::Audit;
     until(&mut h, "audit", |a| a.state.audit.as_ref().is_some_and(|r| r.len() == 4));
-    h.get_by_label("2026-10-12 18:34 UTC");
+    // By day; each event in words, its type and time.
+    h.get_by_label("12 Oct 2026");
+    h.get_by_label("4 events");
+    h.get_by_label("18:34");
     h.get_by_label("Update");
-    h.get_by_label("VectorCraft from 0.9.0 to 0.10.0");
-    h.get_by_label("Approval: denied");
-    h.get_by_label("VectorCraft file.close (desktop)");
-    h.get_by_label("codex · VectorCraft · chosen for the task");
+    h.get_by_label("VectorCraft updated");
+    h.get_by_label("0.9.0 → 0.10.0");
+    h.get_by_label("Denied: VectorCraft file.close");
+    h.get_by_label("by desktop");
+    h.get_by_label("Codex ran in VectorCraft without asking");
+    h.get_by_label("chosen for the task");
     h.get_by_label("Install");
     // Filters.
     h.get_by_role_and_label(Role::Button, "Dangerous runs").click();
     h.run_steps(2);
     assert_eq!(h.state().state.audit_filter, AuditFilter::Dangerous);
-    assert!(h.query_by_label("Update").is_none() && h.query_by_label("Approval: denied").is_none());
-    h.get_by_label("codex · VectorCraft · chosen for the task");
+    assert!(h.query_by_label("Update").is_none() && h.query_by_label("Denied: VectorCraft file.close").is_none());
+    h.get_by_label("Codex ran in VectorCraft without asking");
     h.get_by_role_and_label(Role::Button, "Installs and updates").click();
     h.run_steps(2);
     h.get_by_label("Install");
-    assert!(h.query_by_label("codex · VectorCraft · chosen for the task").is_none());
+    assert!(h.query_by_label("Codex ran in VectorCraft without asking").is_none());
     // A task's id opens it.
     h.get_by_role_and_label(Role::Button, "All").click();
     h.run_steps(2);
