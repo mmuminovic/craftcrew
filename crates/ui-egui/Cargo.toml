@@ -23,6 +23,9 @@ base64 = { workspace = true }
 egui_commonmark = { workspace = true }
 egui_extras = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+rfd = { workspace = true }
+
 [dev-dependencies]
 egui = { workspace = true, features = ["default_fonts"] }
 egui_kittest = { workspace = true }

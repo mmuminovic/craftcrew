@@ -511,15 +511,17 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 
 ## Material folders
 
-A task can be given folders with the material to work from (`craftcrew run --folder DIR`, repeatable;
-"Add folder…" or dropping folders on the window in the desktop app). The daemon checks each one (an
-existing folder; for VectorCraft and PhotoCraft inside their `automation_read_roots`, by default the
+A task can be given folders and files with the material to work from (`craftcrew run --folder PATH`,
+repeatable; "+" › "Add files…" / "Add folders…" or dropping them on the window in the desktop app:
+Finder's chooser through `osascript` on macOS, Explorer's dialogs through `rfd` on Windows, `zenity` /
+`kdialog` on Linux). The daemon checks each one (an existing file or
+folder; for VectorCraft and PhotoCraft inside their `automation_read_roots`, by default the
 home folder) and stores them with the task (`tasks.folders_json`); a continuation keeps them. The
-agent gets them read-only (Claude `--add-dir`; Codex's sandbox reads everywhere and gets no
+agent gets them read-only (for a file, its folder: Claude `--add-dir`; Codex's sandbox reads everywhere and gets no
 `--add-dir`, which would make them writable; Gemini `--add-dir`, because `agy` reads nothing outside
 its workspace otherwise, and a deny rule `write_file(<folder>)` for each in `.agents/settings.json`,
 since `--add-dir` adds the folder to its workspace, where `accept-edits` writes without asking) and a listing of their files in its instructions
-(`## Material`, at most 80 files per folder), with the rule to save results in the task folder. The
+(`## Material`, at most 80 files per folder; a file with its size), with the rule to save results in the task folder. The
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.
 

@@ -1,6 +1,6 @@
-//! Material folders (`craftcrew run --folder`): checked by the daemon, stored with the task, read by
-//! the agent (`--add-dir`, a listing in its instructions), opened by the apps in place, kept by a
-//! continuation; a folder an app cannot read is refused up front.
+//! Material folders and files (`craftcrew run --folder`): checked by the daemon, stored with the
+//! task, read by the agent (`--add-dir`, a listing in its instructions), opened by the apps in place,
+//! kept by a continuation; a folder an app cannot read is refused up front.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -94,10 +94,7 @@ fn a_folder_the_apps_cannot_read_is_refused() {
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(!out.status.success());
     assert!(err.contains("VectorCraft reads files only below") && err.contains("apps.vectorcraft.automation_read_roots"), "{err}");
-    // Not a folder; not there.
-    let file = concert.join("logo.svg").display().to_string();
-    let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--folder", &file]);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not a folder"), "{out:?}");
+    // Not there.
     let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--folder", "/no/such/folder"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("--folder /no/such/folder"), "{out:?}");
     assert!(tasks(&s).is_empty());
@@ -105,4 +102,20 @@ fn a_folder_the_apps_cannot_read_is_refused() {
     s.ok(&["config", "set", "apps.vectorcraft.automation_read_roots", elsewhere.path().to_str().unwrap()]);
     s.ok(&["run", "x", "--apps", "vectorcraft", "--folder", elsewhere.path().to_str().unwrap()]);
     assert_eq!(tasks(&s).len(), 1);
+}
+
+#[test]
+fn a_file_is_material_too() {
+    let (s, concert, _) = lab();
+    let file = concert.join("logo.svg");
+    let f = file.display().to_string();
+    s.ok(&["run", "Trace the logo", "--apps", "vectorcraft", "--folder", &f]);
+    let all = tasks(&s);
+    assert_eq!(all[0].folders, [file]);
+    // The agent may read its folder and knows its size.
+    let argv: Vec<String> = runs(&s)[0]["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect();
+    let added: Vec<&str> = argv.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
+    assert!(added.contains(&concert.display().to_string().as_str()), "{argv:?}");
+    let system = std::fs::read_to_string(s.home().join(format!("prompts/{}.system.md", all[0].id))).unwrap();
+    assert!(system.contains(&format!("### `{f}`\n\nA file (6 B)")), "{system}");
 }

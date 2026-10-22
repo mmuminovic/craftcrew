@@ -73,8 +73,8 @@ pub enum Action {
     NewToken(CraftApp),
     /// `audit.list`.
     LoadAudit,
-    /// Ask for folders with Finder's chooser (the prompt's material).
-    PickFolders,
+    /// Ask for files or folders with the system's chooser (the prompt's material).
+    PickMaterial(Pick),
     /// Send the prompt to a session: `sessions.send` with these params.
     SendSession(serde_json::Value),
     /// "Retry" under a failed message: `sessions.send` with its params; the prompt bar is left as is.
@@ -106,6 +106,13 @@ pub enum Action {
     RecheckAgents,
     /// `agents.models {agent, refresh}`: the models and efforts its CLI offers.
     LoadModels { agent: craftcrew_proto::AgentKind, refresh: bool },
+}
+
+/// What the chooser of the prompt's material picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Files,
+    Folders,
 }
 
 /// What the Narrator section asks the daemon.

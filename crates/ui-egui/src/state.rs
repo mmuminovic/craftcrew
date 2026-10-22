@@ -556,7 +556,7 @@ pub struct PromptState {
     pub confirming: bool,
     /// "Don't ask again" in that question.
     pub dont_ask: bool,
-    /// Folders with the material to work from (absolute paths).
+    /// Files and folders with the material to work from (absolute paths).
     pub folders: Vec<String>,
     /// "Fresh start": the next message starts a fresh agent conversation instead of resuming the
     /// last one (`fresh`); off again once it is sent.
@@ -1297,16 +1297,18 @@ impl UiState {
         Ok(params)
     }
 
-    /// Folders picked or dropped as the prompt's material: each once, files and missing paths
+    /// Files and folders picked or dropped as the prompt's material: each once, missing paths
     /// refused with a word.
-    pub fn add_folders(&mut self, paths: impl IntoIterator<Item = std::path::PathBuf>) {
+    pub fn add_material(&mut self, paths: impl IntoIterator<Item = std::path::PathBuf>) {
         for path in paths {
-            if !path.is_dir() {
-                self.prompt.error = Some(format!("{} is not a folder: drop or pick folders with the material.", path.display()));
+            if !path.is_dir() && !path.is_file() {
+                self.prompt.error = Some(format!("{} is not a file or folder: drop or pick the material again.", path.display()));
                 continue;
             }
             let text = path.display().to_string();
-            let text = if text.len() > 1 { text.trim_end_matches('/').to_owned() } else { text };
+            let trimmed = text.trim_end_matches(['/', '\\']);
+            // `/` and `C:\` keep their separator.
+            let text = if trimmed.is_empty() || trimmed.ends_with(':') { text } else { trimmed.to_owned() };
             if !self.prompt.folders.contains(&text) {
                 self.prompt.folders.push(text);
             }

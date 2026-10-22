@@ -162,7 +162,7 @@ enum Command {
         /// A file every task gets a copy of, in its own folder (with --agent both: each agent its own)
         #[arg(long, value_name = "FILE")]
         input: Option<std::path::PathBuf>,
-        /// A folder with the material to work from (repeatable): the agent reads it, the apps open files from it, results go to the task folder
+        /// A folder or file with the material to work from (repeatable): the agent reads it, the apps open files from it, results go to the task folder
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
         #[command(flatten)]
@@ -1030,7 +1030,7 @@ enum SessionCommand {
         /// Effort (see `craftcrew agents models`); default: the last message's to the same agent, then [agents.<agent>] effort
         #[arg(long, value_name = "EFFORT")]
         effort: Option<String>,
-        /// A folder with the material to work from (repeatable)
+        /// A folder or file with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
         /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)

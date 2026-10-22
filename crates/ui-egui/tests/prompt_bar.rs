@@ -101,7 +101,7 @@ fn only_the_sessions_screen_has_a_prompt() {
         h.state_mut().state.screen = screen;
         h.run_steps(3);
         assert!(h.query_by_label(&send_label()).is_none(), "{screen:?} has a prompt bar");
-        assert!(h.query_by_label("Add folder…").is_none(), "{screen:?} has a prompt bar");
+        assert!(h.query_by_label("Add files or folders…").is_none(), "{screen:?} has a prompt bar");
     }
     // `ui.prompt {send: true}` elsewhere sends nothing, and says where messages go.
     let mut actions = Vec::new();

@@ -207,7 +207,12 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
             let dir = task_dir(t, d.paths.workspace()).join("material");
             for folder in &folders {
                 let Some(name) = folder.file_name() else { continue };
-                if let Err(e) = copy_dir(folder, &dir.join(name)) {
+                let copied = if folder.is_file() {
+                    std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(folder, dir.join(name)).map(drop))
+                } else {
+                    copy_dir(folder, &dir.join(name))
+                };
+                if let Err(e) = copied {
                     log::warn!("task {}: material {}: {e}", t.id, folder.display());
                 }
             }
@@ -221,7 +226,7 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
     Ok(tasks.iter().map(summary).collect())
 }
 
-/// The material folders of `spec`, checked: absolute, existing folders, each readable by the
+/// The material of `spec` (folders and files), checked: absolute, existing, each readable by the
 /// apps of the task that read files only below their read root (VectorCraft, PhotoCraft).
 pub(crate) fn material(d: &Daemon, spec: &TaskSpec) -> Result<Vec<PathBuf>, String> {
     if spec.folders.is_empty() {
@@ -231,8 +236,8 @@ pub(crate) fn material(d: &Daemon, spec: &TaskSpec) -> Result<Vec<PathBuf>, Stri
     let mut out: Vec<PathBuf> = Vec::new();
     for folder in &spec.folders {
         let path = std::fs::canonicalize(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        if !path.is_dir() {
-            return Err(format!("{}: not a folder", folder.display()));
+        if !path.is_dir() && !path.is_file() {
+            return Err(format!("{}: not a file or folder", folder.display()));
         }
         if spec.headless || spec.both {
             // The apps read the copies in the task folder.
@@ -526,8 +531,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Ok(p) => p,
         Err(e) => return fail(format!("MCP configuration: {e}")),
     };
-    // The material: read in place (a headless task has copies in its own folder).
-    let read_dirs = if task.headless { Vec::new() } else { task.folders.clone() };
+    // The material: read in place (a headless task has copies in its own folder); a file's folder.
+    let read_dirs = if task.headless { Vec::new() } else { craftcrew_core::runner::material_dirs(&task.folders) };
     // `agy` reads its MCP servers and settings from the folder it works in.
     if agent == AgentKind::Gemini
         && let Err(e) = craftcrew_agents::gemini::write_workspace_files(&dir, &craftcrew, &task.id, task.permission, &read_dirs)

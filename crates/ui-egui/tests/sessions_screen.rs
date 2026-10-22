@@ -345,7 +345,7 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     // A long prompt scrolls in its field: the rest of the bar stays in the window.
     h.state_mut().state.prompt.text = "line\n".repeat(200);
     h.run_steps(3);
-    let folders = h.get_by_role_and_label(Role::Button, "Add folder…").rect();
+    let folders = h.get_by_role_and_label(Role::Button, "Add files or folders…").rect();
     let send = h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).rect();
     assert!(folders.top() > 860.0 / 2.0 && send.bottom() < 860.0 - 20.0, "{folders:?} {send:?}");
     handle.stop();

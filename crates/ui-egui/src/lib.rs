@@ -98,11 +98,11 @@ pub struct CraftCrewApp {
     last_screen: state::Screen,
     /// What shows files and links: [`OPENER`], or `CRAFTCREW_OPEN` / [`Self::with_opener`].
     opener: std::path::PathBuf,
-    /// What asks for folders: `osascript` (Finder's chooser), or `CRAFTCREW_PICK` /
-    /// [`Self::with_folder_picker`].
-    picker: std::path::PathBuf,
+    /// What asks for the material: `CRAFTCREW_PICK` / [`Self::with_material_picker`], or (`None`)
+    /// the system's chooser ([`pick_native`]).
+    picker: Option<std::path::PathBuf>,
     /// The chooser's answer, when it is open.
-    picking: Option<std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>>,
+    picking: Option<std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>>,
     /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
     notifier: Option<notify::Notifier>,
     told: notify::Told,
@@ -138,7 +138,7 @@ impl CraftCrewApp {
             told: notify::Told::default(),
             releases_checked: None,
             opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| OPENER.into()).into(),
-            picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).unwrap_or_else(|| "/usr/bin/osascript".into()).into(),
+            picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).map(Into::into),
             picking: None,
         }
     }
@@ -156,10 +156,10 @@ impl CraftCrewApp {
         self
     }
 
-    /// Ask for folders with `tool` instead of `osascript` (tests): it gets the same arguments and
-    /// prints one path per line.
-    pub fn with_folder_picker(mut self, tool: impl Into<std::path::PathBuf>) -> Self {
-        self.picker = tool.into();
+    /// Ask for the material with `tool` instead of the system's chooser (tests): it gets the
+    /// arguments `osascript` gets on macOS and prints one path per line.
+    pub fn with_material_picker(mut self, tool: impl Into<std::path::PathBuf>) -> Self {
+        self.picker = Some(tool.into());
         self
     }
 
@@ -228,17 +228,20 @@ impl CraftCrewApp {
     }
 
     pub fn logic(&mut self, ctx: &egui::Context) {
-        // Folders dropped on the window, or chosen in Finder: the prompt's material.
+        // Files and folders dropped on the window, or chosen: the prompt's material.
         let dropped: Vec<std::path::PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect());
         if !dropped.is_empty() {
-            self.state.add_folders(dropped);
+            self.state.add_material(dropped);
         }
         if let Some(rx) = &self.picking {
             match rx.try_recv() {
-                Ok(folders) => {
+                Ok(chosen) => {
                     self.picking = None;
-                    self.state.add_folders(folders);
+                    match chosen {
+                        Ok(paths) => self.state.add_material(paths),
+                        Err(e) => self.state.prompt.error = Some(e),
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
@@ -303,7 +306,7 @@ impl CraftCrewApp {
         self.collect_screenshots(&ctx);
         self.load_open_task();
         self.load_sessions();
-        // Dragging folders over the window: say what dropping does.
+        // Dragging files or folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("craftcrew-drop")));
@@ -311,7 +314,7 @@ impl CraftCrewApp {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                "Drop folders: they become the material of the next prompt",
+                "Drop files or folders: they become the material of the next prompt",
                 egui::FontId::proportional(20.0),
                 theme::TOKENS.text,
             );
@@ -537,7 +540,7 @@ impl CraftCrewApp {
                     Some(link) => link.self_update(true),
                     None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
                 },
-                Action::PickFolders => self.pick_folders(),
+                Action::PickMaterial(kind) => self.pick_material(kind),
                 Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {
                     Some(link) => link.updates(true),
@@ -895,7 +898,14 @@ impl CraftCrewApp {
 }
 
 /// `tool` (`open`) with `args`; a failure goes to the status line.
-/// Finder's chooser for several folders: their POSIX paths, one per line (nothing when cancelled).
+/// Finder's choosers: the POSIX paths of the files or folders chosen, one per line (osascript
+/// fails when cancelled).
+const PICK_FILES: &str = "set chosen to choose file with prompt \"Files with the material\" with multiple selections allowed
+set out to \"\"
+repeat with f in chosen
+set out to out & POSIX path of f & linefeed
+end repeat
+return out";
 const PICK_FOLDERS: &str = "set chosen to choose folder with prompt \"Folders with the material\" with multiple selections allowed
 set out to \"\"
 repeat with f in chosen
@@ -904,28 +914,80 @@ end repeat
 return out";
 
 impl CraftCrewApp {
-    /// Ask for folders on a thread (the chooser waits for the user); [`Self::logic`] takes the
-    /// answer.
-    fn pick_folders(&mut self) {
+    /// Ask for the material on a thread (the chooser waits for the user); [`Self::logic`] takes
+    /// the answer.
+    fn pick_material(&mut self, kind: shell::Pick) {
         if self.picking.is_some() {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let tool = self.picker.clone();
         std::thread::spawn(move || {
-            let paths = match std::process::Command::new(&tool).args(["-e", PICK_FOLDERS]).output() {
-                Ok(out) if out.status.success() => {
-                    String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(std::path::PathBuf::from).collect()
-                }
-                Ok(_) => Vec::new(),
-                Err(e) => {
-                    log::warn!("{}: {e}", tool.display());
-                    Vec::new()
-                }
+            let chosen = match tool {
+                Some(tool) => pick_with(&tool, kind),
+                None => pick_native(kind),
             };
-            let _ = tx.send(paths);
+            if let Err(e) = &chosen {
+                log::warn!("choosing the material: {e}");
+            }
+            let _ = tx.send(chosen);
         });
         self.picking = Some(rx);
+    }
+}
+
+/// `tool` (`osascript`) with Finder's chooser for `kind`; nothing when it was cancelled.
+fn pick_with(tool: &std::path::Path, kind: shell::Pick) -> Result<Vec<std::path::PathBuf>, String> {
+    let script = match kind {
+        shell::Pick::Files => PICK_FILES,
+        shell::Pick::Folders => PICK_FOLDERS,
+    };
+    let out = std::process::Command::new(tool).args(["-e", script]).output().map_err(|e| format!("{}: {e}", tool.display()))?;
+    Ok(if out.status.success() { path_lines(&out.stdout) } else { Vec::new() })
+}
+
+/// One path per line, blank lines left out.
+fn path_lines(out: &[u8]) -> Vec<std::path::PathBuf> {
+    String::from_utf8_lossy(out).lines().map(str::trim).filter(|l| !l.is_empty()).map(std::path::PathBuf::from).collect()
+}
+
+/// Finder's chooser, through `osascript`.
+#[cfg(target_os = "macos")]
+fn pick_native(kind: shell::Pick) -> Result<Vec<std::path::PathBuf>, String> {
+    pick_with(std::path::Path::new("/usr/bin/osascript"), kind)
+}
+
+/// Explorer's file or folder dialog (several at once).
+#[cfg(windows)]
+fn pick_native(kind: shell::Pick) -> Result<Vec<std::path::PathBuf>, String> {
+    let dialog = rfd::FileDialog::new();
+    let chosen = match kind {
+        shell::Pick::Files => dialog.set_title("Files with the material").pick_files(),
+        shell::Pick::Folders => dialog.set_title("Folders with the material").pick_folders(),
+    };
+    Ok(chosen.unwrap_or_default())
+}
+
+/// `zenity` (GNOME and most desktops), else `kdialog` (KDE, one folder at a time).
+#[cfg(not(any(target_os = "macos", windows)))]
+fn pick_native(kind: shell::Pick) -> Result<Vec<std::path::PathBuf>, String> {
+    use std::process::Command;
+    let (title, zenity_kind, kdialog) = match kind {
+        shell::Pick::Files => ("Files with the material", None, ["--getopenfilename", "--multiple", "--separate-output"].as_slice()),
+        shell::Pick::Folders => ("Folders with the material", Some("--directory"), ["--getexistingdirectory"].as_slice()),
+    };
+    let zenity =
+        Command::new("zenity").args(["--file-selection", "--multiple", "--separator=\n", &format!("--title={title}")]).args(zenity_kind).output();
+    let out = match zenity {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Command::new("kdialog").args(kdialog).args(["--title", title]).output(),
+        other => other,
+    };
+    match out {
+        Ok(out) => Ok(if out.status.success() { path_lines(&out.stdout) } else { Vec::new() }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err("Neither zenity nor kdialog is installed: drop the files or folders on the window instead.".to_owned())
+        }
+        Err(e) => Err(format!("The file chooser: {e}")),
     }
 }
 

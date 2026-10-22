@@ -358,7 +358,7 @@ pub struct TaskInfo {
     /// The task this one continues (`craftcrew continue`).
     #[serde(default)]
     pub parent: Option<String>,
-    /// Folders with the material it works from.
+    /// Files and folders with the material it works from.
     #[serde(default)]
     pub folders: Vec<String>,
 }

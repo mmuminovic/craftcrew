@@ -162,8 +162,9 @@ first message of a new one. The other screens have no prompt.
 
 1. **Text** — what should be done, in plain words. The field grows with the text up to about
    eight lines; a longer prompt scrolls inside it.
-2. **Add folder…** — folders with the *material* to work from (photos, logos, texts). You can pick
-   several at once, or drop folders from Finder onto the window. See section 6.4.
+2. **+** — files and folders with the *material* to work from (photos, logos, texts): **Add
+   files…** or **Add folders…**. You can pick several at once, or drop them from Finder onto the
+   window. See section 6.4.
 3. **App chips** — the installed apps the agent may use (click to toggle); with none chosen it
    may use any installed app. Apps that are not installed show "· install". An app is started
    only when the agent first uses it, so an app the message does not need stays closed.
@@ -238,11 +239,11 @@ app (task card), in the terminal (`craftcrew approve <id>` / `--deny` / `--alway
 
 ### 6.4 Material folders
 
-Mark the folders that hold what the task should work from — a shoot of RAW photos, logo
-variants, a brief:
+Mark the folders and files that hold what the task should work from — a shoot of RAW photos,
+logo variants, a brief:
 
-- desktop app: **Add folder…** (several at once) or drop folders onto the window;
-- CLI: `craftcrew run "…" --folder ~/Pictures/Concert --folder ~/Documents/Brief`;
+- desktop app: **+** › **Add files…** / **Add folders…** (several at once) or drop them onto the window;
+- CLI: `craftcrew run "…" --folder ~/Pictures/Concert --folder ~/Documents/brief.pdf`;
 - MCP: `run_task` with `folders`.
 
 The agent gets a list of the files in each folder (with sizes) in its instructions, reads them,

@@ -1,7 +1,7 @@
-//! Material folders in the prompt bar with `egui_kittest`: "Add folder…" asks Finder's chooser (a
-//! fake one here), the folders show as chips that can be removed, go to `sessions.send` with the
-//! message and are cleared once it is sent; dropped files that are not folders are refused; a
-//! task's folders show in its detail.
+//! The material in the prompt bar with `egui_kittest`: "+" › "Add folders…" asks Finder's chooser
+//! (a fake one here), files and folders show as chips that can be removed, go to `sessions.send`
+//! with the message and are cleared once it is sent; a path that is gone is refused; a task's
+//! folders show in its detail.
 
 // Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -83,6 +83,13 @@ impl Handler for FakeDaemon {
     }
 }
 
+/// "+" › "Add folders…".
+fn pick_folders(h: &mut Harness<'static, CraftCrewApp>) {
+    h.get_by_role_and_label(Role::Button, "Add files or folders…").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Add folders…").click();
+}
+
 #[test]
 fn folders_chosen_shown_sent_and_cleared() {
     let dir = tempfile::tempdir().unwrap();
@@ -103,19 +110,19 @@ fn folders_chosen_shown_sent_and_cleared() {
     let link =
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
-    let mut h = harness(CraftCrewApp::new(state).with_link(link).with_folder_picker(&picker));
+    let mut h = harness(CraftCrewApp::new(state).with_link(link).with_material_picker(&picker));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded);
-    // No material yet: no folder chips, only the clip that adds them.
+    // No material yet: no chips, only the "+" that adds them.
     assert!(h.query_by_label_contains("Folder: ").is_none());
 
-    h.get_by_role_and_label(Role::Button, "Add folder…").click();
+    pick_folders(&mut h);
     until(&mut h, "picked", |a| a.state.prompt.folders.len() == 2);
     let (c, n) = (concert.display().to_string(), notes.display().to_string());
     assert_eq!(h.state().state.prompt.folders, [c.clone(), n.clone()], "without the trailing slash");
     h.get_by_label("Folder: Concert");
     h.get_by_label("Folder: Notes");
     // The same ones again: each once.
-    h.get_by_role_and_label(Role::Button, "Add folder…").click();
+    pick_folders(&mut h);
     // The click is taken in the next frame, which starts the chooser; then its answer.
     h.run_steps(1);
     std::thread::sleep(Duration::from_millis(300));
@@ -127,10 +134,17 @@ fn folders_chosen_shown_sent_and_cleared() {
     removes.into_iter().max_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x)).unwrap().click();
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.folders, std::slice::from_ref(&c));
-    // A file is not material.
-    h.state_mut().state.add_folders([picker.clone()]);
+    // A file is material too; a path that is gone is not.
+    let brief = dir.path().join("brief.txt");
+    std::fs::write(&brief, "Sarajevo Jazz").unwrap();
+    h.state_mut().state.add_material([brief.clone()]);
     h.run_steps(2);
-    h.get_by_label(&format!("{} is not a folder: drop or pick folders with the material.", picker.display()));
+    h.get_by_label("File: brief.txt");
+    assert_eq!(h.state_mut().state.prompt.folders.pop(), Some(brief.display().to_string()));
+    let gone = dir.path().join("gone");
+    h.state_mut().state.add_material([gone.clone()]);
+    h.run_steps(2);
+    h.get_by_label(&format!("{} is not a file or folder: drop or pick the material again.", gone.display()));
     assert_eq!(h.state().state.prompt.folders, std::slice::from_ref(&c));
 
     // Sent with the message, then cleared.

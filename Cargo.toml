@@ -73,6 +73,9 @@ egui_commonmark = { version = "0.25", default-features = false, features = [
 egui_extras = { version = "0.36", default-features = false }
 # macOS notifications of the desktop app (only when `ui.notifications` is on).
 notify-rust = { version = "4.18", default-features = false }
+# The system's chooser for the composer's material on Windows (Explorer's file and folder dialogs);
+# macOS asks Finder through `osascript`, Linux `zenity` / `kdialog`. As in the Craft apps.
+rfd = { version = "0.17", default-features = false }
 
 # tests
 tempfile = "3"

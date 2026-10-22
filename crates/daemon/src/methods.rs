@@ -143,7 +143,7 @@ struct EnqueueParams {
     headless: bool,
     /// A file copied into each task's folder.
     input: Option<std::path::PathBuf>,
-    /// Folders with the material to work from.
+    /// Files and folders with the material to work from.
     #[serde(default)]
     folders: Vec<std::path::PathBuf>,
 }

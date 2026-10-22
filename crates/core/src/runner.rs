@@ -383,8 +383,8 @@ pub fn narrator_section(provider: craftcrew_proto::TtsProvider, voice: Option<&s
     )
 }
 
-/// Where a task finds its material: the folders themselves, or for a headless task (whose apps
-/// see only its folder) their copies in `<task folder>/material/`.
+/// Where a task finds its material (folders and files): the paths themselves, or for a headless
+/// task (whose apps see only its folder) their copies in `<task folder>/material/`.
 pub fn material_folders(task: &Task, workspace: &Path) -> Vec<PathBuf> {
     if !task.headless {
         return task.folders.clone();
@@ -393,21 +393,37 @@ pub fn material_folders(task: &Task, workspace: &Path) -> Vec<PathBuf> {
     task.folders.iter().filter_map(|f| f.file_name()).map(|name| dir.join(name)).collect()
 }
 
+/// The folders the agent may read for `material`: each folder, and the folder of each file.
+pub fn material_dirs(material: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for path in material {
+        let dir = if path.is_file() { path.parent().map_or_else(|| path.clone(), Path::to_path_buf) } else { path.clone() };
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
 /// Files listed per material folder in the instructions.
 pub const MATERIAL_LISTED: usize = 80;
 
-/// Added when a task has material folders.
+/// Added when a task has material.
 pub const MATERIAL_PROMPT: &str = "
 ## Material
 
-The user marked these folders as the material to work from. Open the files from here in the apps
-(give their full paths), but never change, move or delete them: save every result in the task
-folder (or the exchange folder when another app needs it). What is in each folder now:
+The user marked these files and folders as the material to work from. Open the files from here in
+the apps (give their full paths), but never change, move or delete them: save every result in the
+task folder (or the exchange folder when another app needs it). What is in each folder now:
 ";
 
 /// The files under `folder` (hidden ones left out), at most `max`, with their sizes; then how many
-/// more there are.
+/// more there are. A file: its size.
 pub fn listing(folder: &Path, max: usize) -> String {
+    if folder.is_file() {
+        let size = std::fs::metadata(folder).map(|m| m.len()).unwrap_or(0);
+        return format!("A file ({})\n", human_size(size));
+    }
     let mut files = Vec::new();
     let mut stack = vec![folder.to_owned()];
     while let Some(dir) = stack.pop() {
@@ -721,6 +737,10 @@ mod tests {
         // Headless: the copies in the task folder.
         t.headless = true;
         assert_eq!(material_folders(&t, tmp.path()), [tmp.path().join("tasks/m1/material/Concert")]);
+        // A file: its size, and the agent reads its folder.
+        let file = folder.join("a0.jpg");
+        assert_eq!(listing(&file, 10), "A file (2 KB)\n");
+        assert_eq!(material_dirs(&[file, folder.clone(), folder.join("a1.jpg")]), [folder]);
     }
 
     #[test]

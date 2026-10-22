@@ -1,7 +1,8 @@
 //! The composer: the next message of the session open on the Sessions screen (or the first one of
 //! a new session), at the bottom of the chat column; the other screens have none. After the
 //! redesign (`craftcrew-redesign.fig` › `01-sessions`, `09-sessions-composer-app-picker`) it is one
-//! rounded card: the message, the material folders, then one row with "Add folder…", the apps
+//! rounded card: the message, the material (files and folders), then one row with "+" (its menu:
+//! "Add files…", "Add folders…"), the apps
 //! (a button whose popover lists them with a check box each, [`app_picker`]), the agent with its
 //! model and effort (`model_picker`; "Default": Settings, else the CLI's), the permission mode
 //! (`PermissionSelect`), "Fresh start", and "Send" (⌘ Enter) → `sessions.send`. A session is one
@@ -22,7 +23,7 @@ use crate::icons::{self, Icon};
 use crate::kit::{self, Button, IconButton, Tone};
 use crate::model_picker::{effort_combo, model_combo};
 use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select_sized};
-use crate::shell::Action;
+use crate::shell::{Action, Pick};
 use crate::state::{Screen, UiState};
 use crate::theme::{RADIUS, TOKENS, font, mix};
 
@@ -43,8 +44,8 @@ pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// [`SEND`] as people read it.
 pub const SEND_KEYS: &str = if cfg!(target_os = "macos") { "⌘ Enter" } else { "Ctrl+Enter" };
 
-/// [`SEND`] as the Send button shows it.
-const SEND_KBD: &str = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl+↵" };
+/// [`SEND`] as the Send button shows it, as key caps.
+const SEND_CAPS: &[&str] = if cfg!(target_os = "macos") { &["⌘", "↵"] } else { &["Ctrl", "↵"] };
 
 /// The width of the model and effort pickers in the composer.
 const PICKER_WIDTH: f32 = 132.0;
@@ -120,12 +121,7 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         let room_for_send = row - MAIN_ROW_WIDTH - SEND_WIDTH - 16.0 >= 0.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let folders = ui.add(IconButton::new(Icon::Clip, "Add folder…").size(32.0)).on_hover_text(
-                "Folders with the material to work from: the agent reads them and the apps open files from them; results go to the session folder. You can also drop folders on the window.",
-            );
-            if folders.clicked() {
-                actions.push(Action::PickFolders);
-            }
+            material_menu(ui, actions);
             app_picker(ui, state);
             agent_switch(ui, state);
             if room_for_send {
@@ -148,10 +144,30 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     confirm(ui.ctx(), state, actions);
 }
 
-/// About how wide the main row's controls are (the clip, the apps, Claude · Codex · Gemini).
+/// About how wide the main row's controls are (the "+", the apps, Claude · Codex · Gemini).
 const MAIN_ROW_WIDTH: f32 = 380.0;
 /// The Send button's width.
-const SEND_WIDTH: f32 = 104.0;
+const SEND_WIDTH: f32 = if cfg!(target_os = "macos") { 112.0 } else { 128.0 };
+
+/// "+" and its menu: the system's chooser for files or for folders (several at once).
+fn material_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    let add = ui.add(IconButton::new(Icon::Plus, "Add files or folders…").size(32.0)).on_hover_text(
+        "Files and folders with the material to work from: the agent reads them and the apps open files from them; results go to the session folder. You can also drop them on the window.",
+    );
+    egui::Popup::menu(&add).id(ui.id().with("composer-material")).show(|ui| {
+        ui.set_max_width(240.0);
+        let files = crate::updates_screen::menu_item(ui, Icon::File, "Add files…", true);
+        if files.on_hover_text("Choose one or more files: photos, logos, a brief…").clicked() {
+            actions.push(Action::PickMaterial(Pick::Files));
+            ui.close();
+        }
+        let folders = crate::updates_screen::menu_item(ui, Icon::Folder, "Add folders…", true);
+        if folders.on_hover_text("Choose one or more folders: the agent gets the list of their files.").clicked() {
+            actions.push(Action::PickMaterial(Pick::Folders));
+            ui.close();
+        }
+    });
+}
 
 /// "Send", which sets `send` when clicked.
 fn send_button(ui: &mut egui::Ui, state: &UiState, dangerous: bool, send: &mut bool) {
@@ -163,7 +179,11 @@ fn send_button(ui: &mut egui::Ui, state: &UiState, dangerous: bool, send: &mut b
     }
 }
 
-/// "Send ⌘↵": the primary button (red in dangerous mode). Its name stays "Send  ⌘ Enter".
+/// The red of Send in dangerous mode: deeper than `danger`, so white text reads on it.
+const DANGER_FILL: Color32 = Color32::from_rgb(0xdc, 0x35, 0x45);
+
+/// "Send [⌘][↵]": the primary button (red in dangerous mode), the shortcut as key caps; a
+/// spinner while sending. Its name stays "Send  ⌘ Enter".
 struct SendButton {
     label: String,
     sending: bool,
@@ -177,28 +197,56 @@ impl egui::Widget for SendButton {
         let enabled = ui.is_enabled();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &self.label));
         if ui.is_rect_visible(rect) {
-            let hovered = response.hovered() && enabled;
-            let base = if self.dangerous { t.danger } else { t.accent };
-            let fill = match (enabled, hovered) {
-                (false, _) => t.raised,
-                (true, true) => mix(base, Color32::WHITE, 0.82),
-                (true, false) => base,
+            let base = if self.dangerous { DANGER_FILL } else { t.accent };
+            let fill = if !enabled && !self.sending {
+                t.raised
+            } else if response.is_pointer_button_down_on() {
+                mix(base, Color32::BLACK, 0.85)
+            } else if response.hovered() && enabled {
+                mix(base, Color32::WHITE, 0.88)
+            } else {
+                base
             };
             let painter = ui.painter();
-            painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
-            let color = if enabled { Color32::WHITE } else { t.faint };
+            let radius = CornerRadius::same(10);
+            painter.rect_filled(rect, radius, fill);
+            if enabled || self.sending {
+                // A faint light edge: the button sits on the card instead of being cut out of it.
+                painter.rect_stroke(rect, radius, Stroke::new(1.0, Color32::from_white_alpha(28)), StrokeKind::Inside);
+            }
+            let color = if enabled || self.sending { Color32::WHITE } else { t.faint };
             let text = if self.sending { "Sending…" } else { "Send" };
-            let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
-            let kbd = (!self.sending)
-                .then(|| painter.layout_no_wrap(SEND_KBD.to_owned(), egui::FontId::new(11.0, crate::theme::weight::medium()), Color32::PLACEHOLDER));
-            let content = 16.0 + 8.0 + galley.size().x + kbd.as_ref().map_or(0.0, |k| 8.0 + k.size().x);
+            let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::new(14.0, crate::theme::weight::semibold()), color);
+            let caps: Vec<_> = if self.sending {
+                Vec::new()
+            } else {
+                SEND_CAPS
+                    .iter()
+                    .map(|k| {
+                        painter.layout_no_wrap((*k).to_owned(), egui::FontId::new(11.0, crate::theme::weight::medium()), color.gamma_multiply(0.9))
+                    })
+                    .collect()
+            };
+            let cap_width = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 8.0).max(18.0);
+            let lead = if self.sending { 14.0 + 8.0 } else { 0.0 };
+            let caps_width: f32 = caps.iter().map(cap_width).sum::<f32>() + 3.0 * caps.len().saturating_sub(1) as f32;
+            let content = lead + galley.size().x + if caps.is_empty() { 0.0 } else { 10.0 + caps_width };
             let mut x = rect.center().x - content / 2.0;
-            icons::paint(painter, Rect::from_min_size(pos2(x, rect.center().y - 8.0), Vec2::splat(16.0)), Icon::Send, color, 1.8);
-            x += 24.0;
-            painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley.clone(), color);
-            x += galley.size().x + 8.0;
-            if let Some(k) = kbd {
-                painter.galley(pos2(x, rect.center().y - k.size().y / 2.0), k, if enabled { mix(Color32::WHITE, base, 0.7) } else { t.faint });
+            let cy = rect.center().y;
+            if self.sending {
+                ui.put(Rect::from_min_size(pos2(x, cy - 7.0), Vec2::splat(14.0)), egui::Spinner::new().size(14.0).color(color));
+                x += lead;
+            }
+            let painter = ui.painter();
+            painter.galley(pos2(x, cy - galley.size().y / 2.0), galley.clone(), color);
+            x += galley.size().x + 10.0;
+            let cap_fill = if enabled { Color32::from_black_alpha(48) } else { t.hover };
+            for cap in caps {
+                let w = cap_width(&cap);
+                let cap_rect = Rect::from_min_size(pos2(x, cy - 9.0), vec2(w, 18.0));
+                painter.rect_filled(cap_rect, CornerRadius::same(4), cap_fill);
+                painter.galley(cap_rect.center() - cap.size() / 2.0, cap, color);
+                x += w + 3.0;
             }
         }
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -422,8 +470,8 @@ fn app_row(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
     }
 }
 
-/// The material: the folders chosen, each a chip with "×" (or drop folders on the window); "Add
-/// folder…" is the clip in the controls.
+/// The material: the files and folders chosen, each a chip with "×" (or drop them on the
+/// window); "+" in the controls adds more.
 fn folders_row(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
     if state.prompt.folders.is_empty() {
@@ -433,7 +481,9 @@ fn folders_row(ui: &mut egui::Ui, state: &mut UiState) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         for (i, folder) in state.prompt.folders.iter().enumerate() {
-            let name = std::path::Path::new(folder).file_name().map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
+            let path = std::path::Path::new(folder);
+            let name = path.file_name().map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
+            let (icon, kind) = if path.is_file() { (Icon::File, "File") } else { (Icon::Folder, "Folder") };
             Frame::NONE
                 .fill(mix(t.accent, t.panel, 0.14))
                 .stroke(Stroke::new(1.0, mix(t.accent, t.bg, 0.55)))
@@ -441,8 +491,8 @@ fn folders_row(ui: &mut egui::Ui, state: &mut UiState) {
                 .inner_margin(Margin { left: 10, right: 4, top: 2, bottom: 2 })
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    icons::show(ui, Icon::Folder, 14.0, t.accent_hover);
-                    ui.label(kit::text(format!("Folder: {name}"), font::small_strong(), t.text)).on_hover_text(folder);
+                    icons::show(ui, icon, 14.0, t.accent_hover);
+                    ui.label(kit::text(format!("{kind}: {name}"), font::small_strong(), t.text)).on_hover_text(folder);
                     let x = ui
                         .add(egui::Button::new(RichText::new("×").size(14.0).color(t.muted)).frame(false))
                         .on_hover_text(format!("Remove {folder}"));
