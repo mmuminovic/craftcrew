@@ -105,7 +105,8 @@ fn folders_chosen_shown_sent_and_cleared() {
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link).with_folder_picker(&picker));
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded);
-    h.get_by_label("No material folders (optional)");
+    // No material yet: no folder chips, only the clip that adds them.
+    assert!(h.query_by_label_contains("Folder: ").is_none());
 
     h.get_by_role_and_label(Role::Button, "Add folder…").click();
     until(&mut h, "picked", |a| a.state.prompt.folders.len() == 2);

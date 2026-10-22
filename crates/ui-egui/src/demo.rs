@@ -595,7 +595,14 @@ fn sessions(s: &mut UiState) {
     };
     open.agents =
         vec![lane(CraftApp::VectorCraft, 2, "dmo021", 31_800, TaskState::Done), lane(CraftApp::PhotoCraft, 2, "dmo030", 120_400, TaskState::Running)];
-    s.sessions.list = Some(vec![open.clone(), summary("p4m1xa", "Holiday photos, warmer tones", 3, TaskState::Done, 86_400_000)]);
+    let day = 86_400_000;
+    s.sessions.list = Some(vec![
+        open.clone(),
+        summary("p4m1xa", "Holiday photos, warmer tones", 3, TaskState::Done, day + 3_600_000),
+        summary("k2v9rc", "Promo images for the app launch", 12, TaskState::Done, 2 * day),
+        summary("w7d4nt", "Logo variants for the bakery", 5, TaskState::Failed, 4 * day),
+        summary("b3q8zs", "Storyboard for the 30 s spot", 4, TaskState::Done, 8 * day),
+    ]);
     s.sessions.open = Some(open.id.clone());
     let mut view =
         crate::sessions_screen::SessionView::new(SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer] });

@@ -1,26 +1,38 @@
-//! `PromptBar`: the next message of the session open on the Sessions screen (or the first one of
-//! a new session), across the bottom of the window; the other screens have none. Apps (installed ones as
-//! chips; the others "install"), the agent with its model and effort (`model_picker`; "Default":
-//! Settings, else the CLI's), the permission mode (`PermissionSelect`), and "Send"
-//! (⌘ Enter) → `sessions.send`. A session is one agent who uses the apps it needs, so there is no
-//! "Agent per app" or "Both" here (`craftcrew run` and the recipes have them).
+//! The composer: the next message of the session open on the Sessions screen (or the first one of
+//! a new session), at the bottom of the chat column; the other screens have none. After the
+//! redesign (`craftcrew-redesign.fig` › `01-sessions`, `09-sessions-composer-app-picker`) it is one
+//! rounded card: the message, the material folders, then one row with "Add folder…", the apps
+//! (a button whose popover lists them with a check box each, [`app_picker`]), the agent with its
+//! model and effort (`model_picker`; "Default": Settings, else the CLI's), the permission mode
+//! (`PermissionSelect`), "Fresh start", and "Send" (⌘ Enter) → `sessions.send`. A session is one
+//! agent who uses the apps it needs, so there is no "Both" here (`craftcrew run` and the recipes
+//! have it).
 //!
-//! While "Dangerously skip permissions" is chosen the bar has a red frame and says what it
-//! means; with `confirm_dangerous` on, sending asks first (with "Don't ask again").
+//! While "Dangerously skip permissions" is chosen a slim red banner above the card says so; with
+//! `confirm_dangerous` on, sending asks first (with "Don't ask again").
 
 use craftcrew_proto::ipc::AppStatus;
-use craftcrew_proto::{AgentKind, CraftApp};
-use egui::{Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Stroke};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode};
+use egui::{
+    Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2,
+    vec2,
+};
 
-use crate::model_picker::{COMPACT_WIDTH, effort_combo, model_combo};
-use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select};
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, IconButton, Tone};
+use crate::model_picker::{effort_combo, model_combo};
+use crate::permission_select::{DANGEROUS_TOOLTIP, permission_select_sized};
 use crate::shell::Action;
 use crate::state::{Screen, UiState};
-use crate::theme::TOKENS;
+use crate::theme::{RADIUS, TOKENS, font, mix};
 
-/// Under the controls while dangerous mode is chosen.
+/// What dangerous mode hands the agent CLIs (the Transfer and Recipes screens show it too, and the
+/// question before a dangerous run).
 pub const DANGER_NOTE: &str = "Dangerously skip permissions: Claude gets --dangerously-skip-permissions, Codex \
 --dangerously-bypass-approvals-and-sandbox. The agent does everything without asking, and the task is written to the Audit log.";
+
+/// The slim banner above the composer while dangerous mode is chosen.
+pub const DANGER_BANNER: &str = "Skip permissions is on: agents act without asking. Every run is logged in Audit.";
 
 /// The prompt field grows with the text up to this height (about eight lines), then scrolls.
 pub const PROMPT_MAX_HEIGHT: f32 = 160.0;
@@ -31,7 +43,21 @@ pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// [`SEND`] as people read it.
 pub const SEND_KEYS: &str = if cfg!(target_os = "macos") { "⌘ Enter" } else { "Ctrl+Enter" };
 
-pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+/// [`SEND`] as the Send button shows it.
+const SEND_KBD: &str = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl+↵" };
+
+/// The width of the model and effort pickers in the composer.
+const PICKER_WIDTH: f32 = 132.0;
+
+/// Kept for the window's frame (`shell`), which once drew the bar across the bottom: the composer is
+/// now part of the Sessions screen's chat column ([`composer`]), so this draws nothing.
+pub fn show(ui: &mut egui::Ui, _state: &mut UiState, _actions: &mut Vec<Action>) {
+    // The frame still keeps a thin strip for it: the window's colour, not a gap.
+    ui.painter().rect_filled(ui.max_rect(), CornerRadius::ZERO, TOKENS.bg);
+}
+
+/// The composer, in the chat column of the Sessions screen.
+pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     // Before the text field, or it would take the Enter as a new line.
     let shortcut = ui.input_mut(|i| i.consume_shortcut(&SEND));
@@ -42,92 +68,175 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     } else {
         "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\""
     };
+    ui.spacing_mut().item_spacing.y = 8.0;
     if let Some(fresh) = crate::sessions_screen::fresh_hint(state) {
-        ui.label(RichText::new(fresh).size(12.0).color(t.muted)).on_hover_text(
+        ui.label(kit::text(fresh, font::small(), t.faint)).on_hover_text(
             "Its last conversation has grown past Settings › Fresh start after (tokens): instead of resuming it, the agent starts a new one with the session's journal (crew.md), so every step reads less.",
         );
     }
-    let frame =
-        Frame::NONE.fill(t.panel).inner_margin(Margin::symmetric(14, 12)).stroke(if dangerous { Stroke::new(2.0, t.danger) } else { Stroke::NONE });
-    frame.show(ui, |ui| {
+    let menu_id = egui::Id::new("craftcrew-composer-permission");
+    if dangerous && kit::banner(ui, Tone::Danger, Icon::Alert, DANGER_BANNER, Some("Change")) {
+        // Opens the composer's permission menu.
+        egui::Popup::open_id(ui.ctx(), menu_id);
+    }
+    let field_id = egui::Id::new("craftcrew-prompt-field");
+    let focused = ui.memory(|m| m.has_focus(field_id));
+    let mut send = shortcut;
+    let card = Frame::NONE
+        .fill(t.panel)
+        .stroke(Stroke::new(if focused { 1.5 } else { 1.0 }, if focused { t.accent } else { t.line_strong }))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin { left: 16, right: 12, top: 12, bottom: 10 });
+    card.show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 10.0;
-        Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(10, 8)).show(
-            ui,
-            |ui| {
-                // A long prompt scrolls instead of pushing the window's content away.
-                egui::ScrollArea::vertical().id_salt("craftcrew-prompt-scroll").max_height(PROMPT_MAX_HEIGHT).auto_shrink([false, true]).show(
-                    ui,
-                    |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut state.prompt.text)
-                                .id_salt("craftcrew-prompt")
-                                .hint_text(hint)
-                                .desired_rows(2)
-                                .desired_width(f32::INFINITY)
-                                .frame(egui::Frame::NONE),
-                        );
-                    },
-                );
-            },
-        );
-        folders_row(ui, state, actions);
-        let mut send = shortcut;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let apps: Vec<AppStatus> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
-            for a in &apps {
-                chip(ui, state, a);
-            }
+        ui.spacing_mut().item_spacing.y = 8.0;
+        // A long prompt scrolls instead of pushing the window's content away.
+        egui::ScrollArea::vertical().id_salt("craftcrew-prompt-scroll").max_height(PROMPT_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut state.prompt.text)
+                    .id(field_id)
+                    .hint_text(kit::text(hint, font::body(), t.faint))
+                    .font(font::body())
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .frame(egui::Frame::NONE),
+            );
         });
-        // The agent and how it works, then "Send": a row of their own, so the pickers never push
-        // "Send" away (on a narrow window they wrap).
+        folders_row(ui, state);
+        // How the agent works: model, effort, permission, Fresh start (they wrap on a narrow window).
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            // A session is one conversation with one agent, who uses the apps it needs.
-            let agents = [(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None), (AgentKind::Gemini, "Gemini", None)];
-            if let Some(a) = segmented(ui, &agents, state.prompt_agent()) {
-                state.prompt.set_agent(a);
-            }
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             model_and_effort(ui, state, actions);
             let mut permission = state.prompt_permission();
-            if permission_select(ui, "prompt", &mut permission).changed() {
+            let changed = ui.push_id("composer-permission", |ui| permission_menu(ui, menu_id, &mut permission)).inner;
+            if changed {
                 state.prompt.permission = Some(permission);
                 state.prompt.error = None;
             }
             // Only an open session has a conversation to start afresh.
             if state.sessions.open.is_some() {
-                ui.checkbox(&mut state.prompt.fresh, "Fresh start").on_hover_text(
-                    "The next message starts a fresh agent conversation, with the session's journal (crew.md), instead of continuing the last one: a smaller context, so every step reads less.",
-                );
+                let fresh = "The next message starts a fresh agent conversation, with the session's journal (crew.md), instead of continuing the last one: a smaller context, so every step reads less.";
+                ui.add_space(4.0);
+                kit::toggle(ui, &mut state.prompt.fresh, "Fresh start").on_hover_text(fresh);
+                ui.label(kit::text("Fresh start", font::body(), t.muted)).on_hover_text(fresh);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let enabled = !state.prompt.sending && state.connection.shows_content();
-                let label = if state.prompt.sending { "Sending…".to_owned() } else { format!("Send  {SEND_KEYS}") };
-                let button = egui::Button::new(RichText::new(label).strong().color(t.on_accent))
-                    .fill(if dangerous { t.danger } else { t.accent })
-                    .corner_radius(CornerRadius::same(7));
-                if ui.add_enabled(enabled, button).on_hover_text(format!("Sends the message to the session ({SEND_KEYS}).")).clicked() {
-                    send = true;
-                }
-            });
         });
-        let note = apps_note(state);
-        ui.label(RichText::new(note).size(11.5).color(t.muted));
-        if dangerous {
-            ui.label(RichText::new(DANGER_NOTE).size(12.0).color(t.danger)).on_hover_text(DANGEROUS_TOOLTIP);
-        }
-        if let Some(error) = &state.prompt.error {
-            ui.label(RichText::new(error).size(12.0).color(t.danger));
-        }
-        if send && !state.prompt.sending {
-            submit(state, actions);
+        // The main row: the material, the apps, the agent, and "Send" on the right — or under them,
+        // right-aligned, when the column is too narrow for both.
+        let row = ui.available_width();
+        let room_for_send = row - MAIN_ROW_WIDTH - SEND_WIDTH - 16.0 >= 0.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let folders = ui.add(IconButton::new(Icon::Clip, "Add folder…").size(32.0)).on_hover_text(
+                "Folders with the material to work from: the agent reads them and the apps open files from them; results go to the session folder. You can also drop folders on the window.",
+            );
+            if folders.clicked() {
+                actions.push(Action::PickFolders);
+            }
+            app_picker(ui, state);
+            agent_switch(ui, state);
+            if room_for_send {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| send_button(ui, state, dangerous, &mut send));
+            }
+        });
+        if !room_for_send {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| send_button(ui, state, dangerous, &mut send));
         }
     });
+    if let Some(error) = &state.prompt.error {
+        ui.horizontal(|ui| {
+            icons::show(ui, Icon::Alert, 14.0, t.danger);
+            ui.add(egui::Label::new(kit::text(error, font::small(), t.danger)).wrap());
+        });
+    }
+    if send && !state.prompt.sending {
+        submit(state, actions);
+    }
     confirm(ui.ctx(), state, actions);
 }
 
-/// Under the controls: where the message goes with the apps chosen. In a session with an agent per
+/// About how wide the main row's controls are (the clip, the apps, Claude · Codex · Gemini).
+const MAIN_ROW_WIDTH: f32 = 380.0;
+/// The Send button's width.
+const SEND_WIDTH: f32 = 104.0;
+
+/// "Send", which sets `send` when clicked.
+fn send_button(ui: &mut egui::Ui, state: &UiState, dangerous: bool, send: &mut bool) {
+    let enabled = !state.prompt.sending && state.connection.shows_content();
+    let label = if state.prompt.sending { "Sending…".to_owned() } else { format!("Send  {SEND_KEYS}") };
+    let button = SendButton { label, sending: state.prompt.sending, dangerous };
+    if ui.add_enabled(enabled, button).on_hover_text(format!("Sends the message to the session ({SEND_KEYS}).")).clicked() {
+        *send = true;
+    }
+}
+
+/// "Send ⌘↵": the primary button (red in dangerous mode). Its name stays "Send  ⌘ Enter".
+struct SendButton {
+    label: String,
+    sending: bool,
+    dangerous: bool,
+}
+
+impl egui::Widget for SendButton {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        let t = TOKENS;
+        let (rect, response) = ui.allocate_exact_size(vec2(SEND_WIDTH, 36.0), Sense::click());
+        let enabled = ui.is_enabled();
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &self.label));
+        if ui.is_rect_visible(rect) {
+            let hovered = response.hovered() && enabled;
+            let base = if self.dangerous { t.danger } else { t.accent };
+            let fill = match (enabled, hovered) {
+                (false, _) => t.raised,
+                (true, true) => mix(base, Color32::WHITE, 0.82),
+                (true, false) => base,
+            };
+            let painter = ui.painter();
+            painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
+            let color = if enabled { Color32::WHITE } else { t.faint };
+            let text = if self.sending { "Sending…" } else { "Send" };
+            let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
+            let kbd = (!self.sending)
+                .then(|| painter.layout_no_wrap(SEND_KBD.to_owned(), egui::FontId::new(11.0, crate::theme::weight::medium()), Color32::PLACEHOLDER));
+            let content = 16.0 + 8.0 + galley.size().x + kbd.as_ref().map_or(0.0, |k| 8.0 + k.size().x);
+            let mut x = rect.center().x - content / 2.0;
+            icons::paint(painter, Rect::from_min_size(pos2(x, rect.center().y - 8.0), Vec2::splat(16.0)), Icon::Send, color, 1.8);
+            x += 24.0;
+            painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley.clone(), color);
+            x += galley.size().x + 8.0;
+            if let Some(k) = kbd {
+                painter.galley(pos2(x, rect.center().y - k.size().y / 2.0), k, if enabled { mix(Color32::WHITE, base, 0.7) } else { t.faint });
+            }
+        }
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+/// The permission select of the composer, whose menu the banner's "Change" can open by `menu_id`.
+fn permission_menu(ui: &mut egui::Ui, menu_id: egui::Id, mode: &mut PermissionMode) -> bool {
+    // `permission_select` names its menu after the `ui` and its salt: open it when asked.
+    let own = ui.id().with(("permission-select", "prompt"));
+    if egui::Popup::is_id_open(ui.ctx(), menu_id) {
+        egui::Popup::close_id(ui.ctx(), menu_id);
+        egui::Popup::open_id(ui.ctx(), own);
+    }
+    permission_select_sized(ui, "prompt", mode, None).changed()
+}
+
+/// Claude, Codex (and Gemini, unless doctor found its CLI missing): the agent of the next message.
+fn agent_switch(ui: &mut egui::Ui, state: &mut UiState) {
+    let current = state.prompt_agent();
+    let gemini_missing = state.agents.iter().any(|a| a.agent == AgentKind::Gemini && a.absent_extra());
+    let mut agents = vec![(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)];
+    if !gemini_missing || current == AgentKind::Gemini {
+        agents.push((AgentKind::Gemini, "Gemini", None));
+    }
+    if let Some(a) = segmented(ui, &agents, current) {
+        state.prompt.set_agent(a);
+    }
+}
+
+/// Under the apps: where the message goes with the apps chosen. In a session with an agent per
 /// app, one app goes to that app's agent and several to a coordinator (and none is not sent).
 pub fn apps_note(state: &UiState) -> String {
     let apps = state.prompt_apps();
@@ -145,33 +254,206 @@ pub fn apps_note(state: &UiState) -> String {
     }
 }
 
-/// The material: the folders chosen, each removable, and "Add folder…" (or drop folders on the
-/// window).
-fn folders_row(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
+/// The apps button ("Vc Ph 2 apps ⌄") and its popover: a search field, every app with a check box,
+/// its tile and version (one not installed leads to the Apps screen), where the message goes,
+/// "N selected · Clear · Done".
+fn app_picker(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
+    let chosen = state.prompt_apps();
+    let label = match chosen.len() {
+        0 => "Any app".to_owned(),
+        1 => "1 app".to_owned(),
+        n => format!("{n} apps"),
+    };
+    let tiles: Vec<CraftApp> = chosen.iter().copied().take(3).collect();
+    let galley = ui.painter().layout_no_wrap(label.clone(), font::body_strong(), Color32::PLACEHOLDER);
+    let tiles_w = if tiles.is_empty() { 18.0 } else { tiles.len() as f32 * 18.0 + 2.0 };
+    let w = 10.0 + tiles_w + 8.0 + galley.size().x + 6.0 + 16.0 + 10.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+    let popup_id = ui.id().with("craftcrew-app-picker");
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Apps: {label}")));
+    let painter = ui.painter();
+    let fill = if open {
+        mix(t.accent, t.panel, 0.18)
+    } else if response.hovered() {
+        t.hover
+    } else {
+        t.raised
+    };
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
+    painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, if open { t.accent } else { t.line_strong }), StrokeKind::Inside);
+    let mut x = rect.left() + 10.0;
+    if tiles.is_empty() {
+        icons::paint(painter, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)), Icon::Grid, t.muted, 1.6);
+        x += 18.0;
+    } else {
+        for app in &tiles {
+            kit::paint_app_tile(painter, Rect::from_min_size(pos2(x, rect.center().y - 8.0), Vec2::splat(16.0)), *app);
+            x += 18.0;
+        }
+        x += 2.0;
+    }
+    x += 8.0;
+    let gw = galley.size().x;
+    painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, t.text);
+    x += gw + 6.0;
+    let chevron = if open { Icon::ChevronUp } else { Icon::ChevronDown };
+    icons::paint(painter, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(14.0)), chevron, t.muted, 1.6);
+    let response = response.on_hover_text(apps_note(state));
+    let mode = state.session_mode();
+    let apps: Vec<AppStatus> = CraftApp::ALL.iter().map(|&a| state.app(a)).collect();
+    egui::Popup::menu(&response)
+        .id(popup_id)
+        .align(egui::RectAlign::TOP_START)
+        .align_alternatives(&[egui::RectAlign::BOTTOM_START])
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .frame(kit::popup().inner_margin(Margin::same(0)))
+        .show(|ui| {
+            ui.set_width(360.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // The header and the search.
+            Frame::NONE.inner_margin(Margin { left: 16, right: 16, top: 14, bottom: 10 }).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.horizontal(|ui| {
+                    ui.label(kit::text("Apps for this message", font::subheading(), t.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let way = if mode == craftcrew_proto::SessionMode::PerApp { "Agent per app" } else { "One agent" };
+                        ui.label(kit::text(way, font::small(), t.faint));
+                    });
+                });
+                let search_id = egui::Id::new("craftcrew-app-picker-search");
+                let mut query: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
+                Frame::NONE
+                    .fill(t.bg)
+                    .stroke(Stroke::new(1.0, t.line_strong))
+                    .corner_radius(CornerRadius::same(RADIUS))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            icons::show(ui, Icon::Search, 16.0, t.faint);
+                            let field = egui::TextEdit::singleline(&mut query)
+                                .id_salt("craftcrew-app-picker-search-field")
+                                .hint_text(kit::text("Search apps", font::body(), t.faint))
+                                .frame(egui::Frame::NONE)
+                                .font(font::body())
+                                .desired_width(f32::INFINITY);
+                            if ui.add(field).changed() {
+                                ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
+                            }
+                        });
+                    });
+                let q = query.trim().to_lowercase();
+                // The apps.
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for a in apps.iter().filter(|a| q.is_empty() || a.app.display_name().to_lowercase().contains(&q)) {
+                        app_row(ui, state, a);
+                    }
+                });
+            });
+            // Where the message goes, and the count.
+            let line = ui.available_rect_before_wrap();
+            ui.painter().hline(line.x_range(), line.top(), Stroke::new(1.0, t.line_strong));
+            Frame::NONE.inner_margin(Margin { left: 16, right: 12, top: 10, bottom: 12 }).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.add(egui::Label::new(kit::text(apps_note(state), font::small(), t.faint)).wrap());
+                ui.horizontal(|ui| {
+                    let n = state.prompt_apps().len();
+                    ui.label(kit::text(format!("{n} selected"), font::body(), t.muted));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(Button::primary("Done").small()).clicked() {
+                            ui.close();
+                        }
+                        if ui.add_enabled(n > 0, Button::ghost("Clear").small()).clicked() {
+                            state.prompt.apps.clear();
+                        }
+                    });
+                });
+            });
+        });
+}
+
+/// One app in the picker: its check box, tile, name and version; one not installed leads to the
+/// Apps screen ("<App> · install").
+fn app_row(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
+    let t = TOKENS;
+    let name = a.app.display_name();
+    // An id of its own: the list is filtered, so its place does not name the app.
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+    let response = ui.interact(rect, egui::Id::new(("craftcrew-app-picker-row", a.app)), Sense::click());
+    let on = a.installed && state.prompt.apps.contains(&a.app);
+    if a.installed {
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
+    } else {
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{name} · install")));
+    }
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect.expand2(vec2(6.0, 0.0)), CornerRadius::same(RADIUS), t.hover);
+    }
+    let cy = rect.center().y;
+    // The check box.
+    let bx = Rect::from_min_size(pos2(rect.left() + 2.0, cy - 9.0), Vec2::splat(18.0));
+    if on {
+        painter.rect_filled(bx, CornerRadius::same(4), t.accent);
+        icons::paint(painter, bx.shrink(3.0), Icon::Check, Color32::WHITE, 2.2);
+    } else {
+        painter.rect_filled(bx, CornerRadius::same(4), t.raised);
+        painter.rect_stroke(bx, CornerRadius::same(4), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+    }
+    kit::paint_app_tile(painter, Rect::from_min_size(pos2(rect.left() + 32.0, cy - 12.0), Vec2::splat(24.0)), a.app);
+    let color = if a.installed { t.text } else { t.faint };
+    painter.text(pos2(rect.left() + 68.0, cy), egui::Align2::LEFT_CENTER, name, font::body_strong(), color);
+    if a.installed {
+        let version = a.version.clone().unwrap_or_default();
+        painter.text(pos2(rect.right() - 4.0, cy), egui::Align2::RIGHT_CENTER, version, font::mono(), t.faint);
+    } else {
+        painter.text(pos2(rect.right() - 4.0, cy), egui::Align2::RIGHT_CENTER, "Install…", font::small_strong(), t.accent_hover);
+    }
+    let hint = match (a.installed, on) {
+        (false, _) => format!("{name} is not installed; opens the Apps screen."),
+        (true, true) => "Chosen; click to leave it out.".to_owned(),
+        (true, false) => "Click to let the agent use it.".to_owned(),
+    };
+    if response.on_hover_text(hint).clicked() {
+        if !a.installed {
+            state.screen = Screen::Apps;
+            ui.close();
+        } else if on {
+            state.prompt.apps.remove(&a.app);
+        } else {
+            state.prompt.apps.insert(a.app);
+            state.prompt.error = None;
+        }
+    }
+}
+
+/// The material: the folders chosen, each a chip with "×" (or drop folders on the window); "Add
+/// folder…" is the clip in the controls.
+fn folders_row(ui: &mut egui::Ui, state: &mut UiState) {
+    let t = TOKENS;
+    if state.prompt.folders.is_empty() {
+        return;
+    }
     let mut remove = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if ui
-            .small_button("Add folder…")
-            .on_hover_text("Folders with the material to work from: the agent reads them and the apps open files from them; results go to the task folder. You can also drop folders on the window.")
-            .clicked()
-        {
-            actions.push(Action::PickFolders);
-        }
-        if state.prompt.folders.is_empty() {
-            ui.label(RichText::new("No material folders (optional)").size(11.5).color(t.muted));
-        }
         for (i, folder) in state.prompt.folders.iter().enumerate() {
             let name = std::path::Path::new(folder).file_name().map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
             Frame::NONE
-                .stroke(Stroke::new(1.0, t.accent.gamma_multiply(0.6)))
-                .corner_radius(CornerRadius::same(255))
-                .inner_margin(Margin { left: 9, right: 3, top: 1, bottom: 1 })
+                .fill(mix(t.accent, t.panel, 0.14))
+                .stroke(Stroke::new(1.0, mix(t.accent, t.bg, 0.55)))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin { left: 10, right: 4, top: 2, bottom: 2 })
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    ui.label(RichText::new(format!("Folder: {name}")).size(12.0)).on_hover_text(folder);
-                    if ui.small_button("×").on_hover_text(format!("Remove {folder}")).clicked() {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    icons::show(ui, Icon::Folder, 14.0, t.accent_hover);
+                    ui.label(kit::text(format!("Folder: {name}"), font::small_strong(), t.text)).on_hover_text(folder);
+                    let x = ui
+                        .add(egui::Button::new(RichText::new("×").size(14.0).color(t.muted)).frame(false))
+                        .on_hover_text(format!("Remove {folder}"));
+                    if x.clicked() {
                         remove = Some(i);
                     }
                 });
@@ -189,7 +471,7 @@ fn model_and_effort(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Ac
     let agent = state.prompt_agent();
     let defaults = state.agent_defaults.get(&agent).cloned().unwrap_or_default();
     let model_default = if defaults.model.is_empty() { "CLI's".to_owned() } else { defaults.model.clone() };
-    let picked = model_combo(ui, "prompt-model", agent, state.catalogs.get(&agent), state.prompt.model.as_deref(), &model_default, COMPACT_WIDTH);
+    let picked = model_combo(ui, "prompt-model", agent, state.catalogs.get(&agent), state.prompt.model.as_deref(), &model_default, PICKER_WIDTH);
     if picked.opened {
         state.want_models(agent, false, actions);
     }
@@ -205,7 +487,11 @@ fn model_and_effort(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Ac
     let custom = state.prompt.model.as_deref().is_some_and(|m| !crate::model_picker::listed(catalog.as_ref(), m));
     if agent == AgentKind::Claude && (state.prompt.other_model || custom) {
         let mut text = state.prompt.model.clone().unwrap_or_default();
-        let field = egui::TextEdit::singleline(&mut text).hint_text("full model name").desired_width(170.0).font(egui::TextStyle::Small);
+        let field = egui::TextEdit::singleline(&mut text)
+            .hint_text("full model name")
+            .desired_width(170.0)
+            .font(font::small())
+            .margin(Margin::symmetric(8, 7));
         if ui.add(field).on_hover_text("A Claude model's full name, e.g. claude-opus-4-6-20260101").changed() {
             let text = text.trim().to_owned();
             state.prompt.set_model(Some(text).filter(|t| !t.is_empty()), catalog.as_ref());
@@ -225,7 +511,8 @@ fn model_and_effort(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Ac
     let effort_default =
         if !defaults.effort.is_empty() { defaults.effort.clone() } else { cli_default.clone().unwrap_or_else(|| "CLI's".to_owned()) };
     let ready = catalog.is_some();
-    let picked = effort_combo(ui, "prompt-effort", &efforts, cli_default.as_deref(), state.prompt.effort.as_deref(), &effort_default, 130.0, ready);
+    let picked =
+        effort_combo(ui, "prompt-effort", &efforts, cli_default.as_deref(), state.prompt.effort.as_deref(), &effort_default, PICKER_WIDTH, ready);
     if picked.opened {
         state.want_models(agent, false, actions);
     }
@@ -235,7 +522,7 @@ fn model_and_effort(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Ac
 }
 
 /// What sending the prompt asks of the daemon: the next message of the open session (or the
-/// first of a new one). Only the Sessions screen has the prompt bar.
+/// first of a new one). Only the Sessions screen has the composer.
 fn request(state: &UiState) -> Result<Action, String> {
     if state.screen != Screen::Sessions {
         return Err("Messages go to a session: open the Sessions screen and pick one, or start a new one.".into());
@@ -260,57 +547,51 @@ pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
     }
 }
 
-/// An installed app as a chip that is on or off; the others ask to be installed.
-fn chip(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
-    let t = TOKENS;
-    let name = a.app.display_name();
-    if !a.installed {
-        let text = RichText::new(format!("{name} · install")).size(12.0).color(t.warn);
-        let b = egui::Button::new(text)
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, t.warn.gamma_multiply(0.5)))
-            .corner_radius(CornerRadius::same(255));
-        if ui.add(b).on_hover_text(format!("{name} is not installed; opens the Apps screen.")).clicked() {
-            state.screen = Screen::Apps;
-        }
-        return;
-    }
-    let on = state.prompt.apps.contains(&a.app);
-    let text = RichText::new(name).size(12.0).color(if on { t.text } else { t.muted });
-    let b = egui::Button::selectable(on, text)
-        .fill(if on { t.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT })
-        .stroke(Stroke::new(1.0, if on { t.accent } else { t.line }))
-        .corner_radius(CornerRadius::same(255));
-    if ui.add(b).on_hover_text(if on { "Chosen; click to leave it out." } else { "Click to let the agent use it." }).clicked() {
-        if on {
-            state.prompt.apps.remove(&a.app);
-        } else {
-            state.prompt.apps.insert(a.app);
-            state.prompt.error = None;
-        }
-    }
-}
-
-/// Buttons side by side, one of them chosen; a disabled one (`Some(why)`) says why on hover.
+/// A segmented control in the style guide's look: options side by side, the chosen one raised; a
+/// disabled one (`Some(why)`) says why on hover.
 pub(crate) fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, options: &[(T, &str, Option<&str>)], selected: T) -> Option<T> {
     let t = TOKENS;
+    let h = 32.0;
+    let galleys: Vec<_> =
+        options.iter().map(|(_, label, _)| ui.painter().layout_no_wrap((*label).to_owned(), font::small_strong(), Color32::PLACEHOLDER)).collect();
+    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x + 24.0).collect();
+    let total = widths.iter().sum::<f32>() + 4.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(total, h), Sense::hover());
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), t.raised);
+    painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let mut x = rect.left() + 2.0;
     let mut picked = None;
-    Frame::NONE.stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(7)).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.horizontal(|ui| {
-            for (value, label, disabled) in options {
-                let on = *value == selected;
-                let text = RichText::new(*label).size(12.5).color(if on { t.text } else { t.muted });
-                let b = egui::Button::selectable(on, text).fill(if on { t.raised } else { Color32::TRANSPARENT }).corner_radius(CornerRadius::ZERO);
-                let response = ui.add_enabled(disabled.is_none(), b);
-                if let Some(why) = disabled {
-                    response.on_disabled_hover_text(*why);
-                } else if response.clicked() && !on {
-                    picked = Some(*value);
-                }
-            }
-        });
-    });
+    let enabled_ui = ui.is_enabled();
+    for (i, ((value, label, disabled), (galley, w))) in options.iter().zip(galleys.into_iter().zip(widths)).enumerate() {
+        let seg = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(w, h - 4.0));
+        let enabled = enabled_ui && disabled.is_none();
+        let on = *value == selected;
+        let response = ui.interact(seg, ui.id().with(("segmented", *label, i)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, on, *label));
+        if on {
+            painter.rect_filled(seg, CornerRadius::same(6), t.hover);
+            painter.rect_stroke(seg, CornerRadius::same(6), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+        } else if response.hovered() && enabled {
+            painter.rect_filled(seg, CornerRadius::same(6), mix(t.hover, t.raised, 0.5));
+        }
+        let color = if !enabled {
+            mix(t.faint, t.raised, 0.6)
+        } else if on {
+            t.text
+        } else if response.hovered() {
+            t.muted
+        } else {
+            t.faint
+        };
+        painter.galley(seg.center() - galley.size() / 2.0, galley, color);
+        if let Some(why) = disabled {
+            response.on_hover_text(*why);
+        } else if response.clicked() && !on && enabled {
+            picked = Some(*value);
+        }
+        x += w;
+    }
     picked
 }
 
@@ -341,22 +622,29 @@ fn confirm(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action>) 
 pub(crate) fn ask_dangerous(ctx: &egui::Context, id: &str, dont_ask: &mut bool, go_label: &str) -> Option<bool> {
     let t = TOKENS;
     let (mut close, mut go) = (false, false);
-    let modal = egui::Modal::new(egui::Id::new(id))
-        .frame(Frame::NONE.fill(t.panel).stroke(Stroke::new(2.0, t.danger)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(18)));
+    let modal = egui::Modal::new(egui::Id::new(id)).frame(
+        Frame::NONE
+            .fill(t.panel)
+            .stroke(Stroke::new(1.0, mix(t.danger, t.bg, 0.6)))
+            .corner_radius(CornerRadius::same(14))
+            .inner_margin(Margin::same(20)),
+    );
     let response = modal.show(ctx, |ui| {
         ui.set_max_width(480.0);
-        ui.spacing_mut().item_spacing.y = 8.0;
-        ui.label(RichText::new("Run without asking anything?").heading().strong().color(t.danger));
-        ui.label(DANGER_NOTE);
-        ui.label(RichText::new(DANGEROUS_TOOLTIP).size(12.0).color(t.muted));
-        ui.checkbox(dont_ask, "Don't ask again");
+        ui.spacing_mut().item_spacing.y = 10.0;
+        ui.horizontal(|ui| {
+            icons::show(ui, Icon::Alert, 20.0, t.danger);
+            ui.label(kit::text("Run without asking anything?", font::heading(), t.text));
+        });
+        ui.add(egui::Label::new(kit::text(DANGER_NOTE, font::body(), t.muted)).wrap());
+        ui.add(egui::Label::new(kit::text(DANGEROUS_TOOLTIP, font::small(), t.faint)).wrap());
+        kit::checkbox(ui, dont_ask, "Don't ask again");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let send = egui::Button::new(RichText::new(go_label).strong().color(t.on_accent)).fill(t.danger).corner_radius(CornerRadius::same(7));
-            if ui.add(send).clicked() {
+            if ui.add(Button::danger(go_label).icon(Icon::Alert)).clicked() {
                 go = true;
             }
-            if ui.add(egui::Button::new("Cancel").corner_radius(CornerRadius::same(7))).clicked() {
+            if ui.add(Button::secondary("Cancel")).clicked() {
                 close = true;
             }
         });

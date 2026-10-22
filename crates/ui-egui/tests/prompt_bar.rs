@@ -1,4 +1,4 @@
-//! The prompt bar with `egui_kittest`: only on the Sessions screen, its choices (one agent, no way
+//! The composer with `egui_kittest`: only on the Sessions screen, its choices (one agent, no way
 //! of working, no "Both"), errors, dangerous mode with its question, ⌘ Enter, and what reaches a
 //! fake daemon (an in-process `craftcrew-ipc` server) as `sessions.send`.
 
@@ -13,7 +13,7 @@ use craftcrew_proto::ipc::{HelloReply, PROTOCOL_VERSION};
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
 use craftcrew_ui_egui::permission_select::DANGEROUS_TOOLTIP;
-use craftcrew_ui_egui::prompt_bar::{DANGER_NOTE, SEND_KEYS};
+use craftcrew_ui_egui::prompt_bar::{DANGER_BANNER, SEND_KEYS};
 use craftcrew_ui_egui::state::{Connection, LinkEvent, Screen, UiState};
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
@@ -46,6 +46,23 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
 
 fn send_label() -> String {
     format!("Send  {SEND_KEYS}")
+}
+
+/// The lowest of the buttons named `label`: the composer's, under the top bar's (its permission
+/// chip has the same name).
+fn lowest<'t>(h: &'t Harness<'static, CraftCrewApp>, role: Role, label: &'t str) -> egui_kittest::Node<'t> {
+    h.query_all_by_role_and_label(role, label).max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).unwrap_or_else(|| panic!("no {label}"))
+}
+
+/// The lowest single-line text field: the composer's, under the top bar's search.
+fn lowest_input<'t>(h: &'t Harness<'static, CraftCrewApp>) -> egui_kittest::Node<'t> {
+    h.query_all_by_role(Role::TextInput).max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).unwrap()
+}
+
+/// Opens the apps' popover of the composer (it settles where it opens in a few frames).
+fn open_apps(h: &mut Harness<'static, CraftCrewApp>) {
+    h.get_all_by_label_contains("Apps: ").next().unwrap().click();
+    h.run_steps(4);
 }
 
 fn apps() -> Value {
@@ -98,13 +115,18 @@ fn only_the_sessions_screen_has_a_prompt() {
 fn choices_and_reasons_not_to_send() {
     let mut h = harness(CraftCrewApp::new(offline()));
     h.run_steps(3);
-    // Installed apps are chips (both chosen at first); the others ask to be installed.
+    // The apps are in a popover: installed ones with a check box (both chosen at first); the others
+    // ask to be installed.
     assert_eq!(h.state().state.prompt.apps.len(), 2);
-    h.get_by_role_and_label(Role::Button, "VectorCraft");
-    h.get_by_role_and_label(Role::Button, "PhotoCraft");
+    h.get_by_role_and_label(Role::Button, "Apps: 2 apps");
+    open_apps(&mut h);
+    h.get_by_role_and_label(Role::CheckBox, "VectorCraft");
+    h.get_by_role_and_label(Role::CheckBox, "PhotoCraft");
     for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft", "SoundCraft"] {
         h.get_by_role_and_label(Role::Button, &format!("{app} · install"));
     }
+    h.get_by_role_and_label(Role::Button, "Done").click();
+    h.run_steps(2);
     // The bar has no way of working and no "Both" (those are for `craftcrew run` and recipes);
     // "Agent per app" is only the session's own mode, above the chat.
     for gone in ["One agent for all", "Both"] {
@@ -114,7 +136,7 @@ fn choices_and_reasons_not_to_send() {
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
     h.get_by_role_and_label(Role::Button, "Gemini");
-    h.get_by_role_and_label(Role::Button, "Standard  ⏷");
+    lowest(&h, Role::Button, "Standard");
 
     // An empty prompt.
     h.get_by_role_and_label(Role::Button, &send_label()).click();
@@ -122,17 +144,21 @@ fn choices_and_reasons_not_to_send() {
     h.get_by_label("Write a message.");
     // No app chosen is fine in a session: the agent may use any installed one.
     write(&mut h, "Draw a logo");
-    h.get_by_role_and_label(Role::Button, "VectorCraft").click();
+    open_apps(&mut h);
+    h.get_by_role_and_label(Role::CheckBox, "VectorCraft").click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "PhotoCraft").click();
+    h.get_by_role_and_label(Role::CheckBox, "PhotoCraft").click();
     h.run_steps(1);
     h.get_by_label("No app chosen: the agent may use any installed app and starts only the ones the message needs.");
+    h.get_by_role_and_label(Role::Button, "Done").click();
+    h.run_steps(2);
     // Without a daemon nothing goes out, and the bar says so; ⌘ Enter is not a new line.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.text, "Draw a logo", "⌘ Enter is not a new line");
     h.get_by_label("the daemon is not connected");
-    // A chip of an app that is not installed leads to the Apps screen.
+    // An app that is not installed leads to the Apps screen.
+    open_apps(&mut h);
     h.get_by_role_and_label(Role::Button, "LightCraft · install").click();
     h.run_steps(2);
     assert_eq!(h.state().state.screen, Screen::Apps);
@@ -282,7 +308,7 @@ fn sending_standard_then_dangerous_with_its_question() {
     // Codex, dangerous: the next message of the same session.
     h.get_by_role_and_label(Role::Button, "Codex").click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Standard  ⏷").click();
+    lowest(&h, Role::Button, "Standard").click();
     h.run_steps(2);
     h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = 0.0);
     let item = h.get_by_role_and_label(Role::Button, "Dangerously skip permissions");
@@ -291,8 +317,8 @@ fn sending_standard_then_dangerous_with_its_question() {
     h.get_by_label(DANGEROUS_TOOLTIP);
     h.get_by_role_and_label(Role::Button, "Dangerously skip permissions").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Dangerously skip permissions  ⏷");
-    h.get_by_label(DANGER_NOTE);
+    h.get_by_role_and_label(Role::Button, "Dangerously skip permissions");
+    h.get_by_label(DANGER_BANNER);
     write(&mut h, "Close everything");
     // ⌘ Enter: the question first, nothing sent.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
@@ -404,10 +430,10 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
     until(&mut h, "claude's models", |a| a.state.catalog(craftcrew_proto::AgentKind::Claude).is_some());
     h.run_steps(2);
     click(&mut h, "Other…");
-    let field = h.get_by_role(Role::TextInput);
-    field.focus();
+    // The model's field, under the top bar's search.
+    lowest_input(&h).focus();
     h.run_steps(1);
-    h.get_by_role(Role::TextInput).type_text("claude-opus-4-6-20260101");
+    lowest_input(&h).type_text("claude-opus-4-6-20260101");
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.model.as_deref(), Some("claude-opus-4-6-20260101"));
     write(&mut h, "Make it red");

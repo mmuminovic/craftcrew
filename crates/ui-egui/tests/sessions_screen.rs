@@ -1,5 +1,5 @@
 //! The Sessions screen with `egui_kittest`: the list, a session opened as a chat with what its
-//! messages did, the prompt bar sending the next message to it (`sessions.send` with its id, one
+//! messages did, the composer sending the next message to it (`sessions.send` with its id, one
 //! agent, no way of working), a new session, a message pushed while it runs, and deleting one after
 //! the question.
 
@@ -163,8 +163,10 @@ fn a_session_is_a_conversation() {
     h.get_by_label("Fox poster").click();
     until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
     h.get_by_label("Draw a fox logo");
-    h.get_by_label("used VectorCraft");
-    h.get_by_label("Folder: /tmp/none/sessions/s1");
+    // What the agent did, folded, with the apps it used.
+    h.get_by_label("Activity · 2 steps in VectorCraft");
+    // The folder as a chip: its name, the whole path to copy.
+    h.get_by_role_and_label(Role::Button, "Copy /tmp/none/sessions/s1");
     assert!(h.query_by_label_contains("logo.svg").is_some(), "the answer, as markdown");
     // Under a message that ended: how long it took and what it used.
     h.get_by_label("Took 2 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14 turns");
@@ -201,7 +203,13 @@ fn a_session_is_a_conversation() {
     h.state_mut().state.prompt.text = "Holiday cards".into();
     h.state_mut().state.prompt.apps.clear();
     h.run_steps(2);
+    // The apps' popover says where the message goes.
+    h.get_by_role_and_label(Role::Button, "Apps: Any app").click();
+    // A popover settles where it opens in a few frames.
+    h.run_steps(4);
     h.get_by_label("No app chosen: the agent may use any installed app and starts only the ones the message needs.");
+    h.get_by_role_and_label(Role::Button, "Done").click();
+    h.run_steps(2);
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
     until(&mut h, "sent again", |_| daemon.calls("sessions.send").len() == 2);
     let sent = daemon.calls("sessions.send").remove(1);
@@ -213,7 +221,10 @@ fn a_session_is_a_conversation() {
     h.state_mut().state.sessions.open = Some("s1".into());
     *daemon.second.lock().unwrap() = false;
     until(&mut h, "s1 again", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1" && !v.working()));
-    h.get_by_role_and_label(Role::Button, "Delete").click();
+    // Delete is in the header's "More" menu.
+    h.get_by_role_and_label(Role::Button, "More").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Delete…").click();
     h.run_steps(2);
     h.get_by_label("Delete \"Fox poster\"?");
     assert!(daemon.calls("sessions.delete").is_empty());
@@ -300,7 +311,8 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     let file = h.get_by_label("logo.svg").rect();
     let prompt = h.get_by_label("Draw a fox logo").rect();
     assert!(file.left() > prompt.right(), "{file:?} is not right of {prompt:?}");
-    h.get_by_label("FILES OF THIS SESSION (1)");
+    h.get_by_label("Files");
+    h.get_by_role_and_label(Role::Button, "Open folder in Finder");
 
     // A failed message says why and can be sent again, as it was; what is being typed stays.
     h.get_by_label("Error: claude exited with status 1");
@@ -584,8 +596,8 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s9"));
 
     // The lanes: each app's agent with its messages, context and state.
-    h.get_by_label("VectorCraft · 2 messages · context 32K");
-    h.get_by_label("PhotoCraft · 2 messages · context 120K");
+    h.get_by_label("VectorCraft · 2 messages · 32K context");
+    h.get_by_label("PhotoCraft · 2 messages · 120K context");
     // The crew's message is one: the user's text, the plan with each step's state, the answer.
     assert_eq!(h.query_all_by_label("A poster with a badge of the logo").count(), 1);
     h.get_by_label("Plan · 2 steps");
@@ -599,34 +611,43 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     h.get_by_label("Warmer colors");
 
     // A lane's chip shows only its messages; again, all.
-    h.get_by_label("PhotoCraft · 2 messages · context 120K").click();
+    h.get_by_label("PhotoCraft · 2 messages · 120K context").click();
     h.run_steps(3);
     assert_eq!(h.state().state.sessions.lane, Some(CraftApp::PhotoCraft));
     assert!(h.query_by_label("Draw a fox logo").is_none(), "VectorCraft's message is left out");
     h.get_by_label("Warmer colors");
     h.get_by_label("Plan · 2 steps");
     h.get_by_label("Only PhotoCraft's messages");
-    h.get_by_label("PhotoCraft · 2 messages · context 120K").click();
+    h.get_by_label("PhotoCraft · 2 messages · 120K context").click();
     h.run_steps(3);
     assert_eq!(h.state().state.sessions.lane, None);
     h.get_by_label("Draw a fox logo");
 
-    // The prompt bar: no app is not sent; one goes to its agent, several to a coordinator.
+    // The composer: no app is not sent; one goes to its agent, several to a coordinator (the
+    // apps' popover says which).
     h.state_mut().state.prompt.apps.clear();
     h.state_mut().state.prompt.text = "And now?".into();
     h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Apps: Any app").click();
+    // A popover settles where it opens in a few frames.
+    h.run_steps(4);
     h.get_by_label("Agent per app: choose the apps for this message.");
+    h.get_by_role_and_label(Role::CheckBox, "VectorCraft").click();
+    h.run_steps(2);
+    h.get_by_label("Goes to the VectorCraft agent.");
+    h.get_by_role_and_label(Role::CheckBox, "PhotoCraft").click();
+    h.run_steps(2);
+    h.get_by_label("A coordinator plans it and the app agents do the steps.");
+    h.get_by_role_and_label(Role::Button, "Clear").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Done").click();
+    h.run_steps(2);
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
     h.run_steps(3);
     assert_eq!(h.state().state.prompt.error.as_deref(), Some(craftcrew_ui_egui::state::NO_APP_PER_APP));
     h.get_by_label(craftcrew_ui_egui::state::NO_APP_PER_APP);
     assert!(daemon.calls("sessions.send").is_empty());
-    h.state_mut().state.prompt.apps.insert(CraftApp::VectorCraft);
-    h.run_steps(2);
-    h.get_by_label("Goes to the VectorCraft agent.");
-    h.state_mut().state.prompt.apps.insert(CraftApp::PhotoCraft);
-    h.run_steps(2);
-    h.get_by_label("A coordinator plans it and the app agents do the steps.");
+    h.state_mut().state.prompt.apps.extend([CraftApp::VectorCraft, CraftApp::PhotoCraft]);
 
     // The mode, from the header: one agent again (the lanes go).
     h.get_by_label("One agent").click();

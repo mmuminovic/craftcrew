@@ -62,14 +62,7 @@ pub struct Picked {
 /// that small size and spill off the window once the models come. So the list's id says whether
 /// the catalog is `ready`, and an open list is opened again, measured anew, when it gets ready.
 fn picker<R>(ui: &mut egui::Ui, id: &str, text: &str, width: f32, hover: &str, ready: bool, list: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
-    let t = TOKENS;
-    let button = egui::Button::new(RichText::new(format!("{text}  ⏷")).size(12.5).color(t.text))
-        .fill(t.raised)
-        .stroke(egui::Stroke::new(1.0, t.line))
-        .corner_radius(egui::CornerRadius::same(7))
-        .min_size(egui::vec2(width, 0.0))
-        .truncate();
-    let response = ui.add(button).on_hover_text(hover);
+    let response = select_button(ui, text, width, 32.0).on_hover_text(hover);
     let popup_id = ui.id().with(("model-picker", id, ready));
     let before = ui.id().with(("model-picker", id, !ready));
     if ready && egui::Popup::is_id_open(ui.ctx(), before) {
@@ -85,6 +78,42 @@ fn picker<R>(ui: &mut egui::Ui, id: &str, text: &str, width: f32, hover: &str, r
             egui::ScrollArea::vertical().max_height(320.0).show(ui, list).inner
         })
         .map(|r| r.inner)
+}
+
+/// A closed select in the style guide's look: `raised`, a border, the text cut to `width`, a
+/// chevron. Its name for the tests and screen readers stays "<text>  ⏷".
+pub fn select_button(ui: &mut egui::Ui, text: &str, width: f32, height: f32) -> egui::Response {
+    use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+    let t = TOKENS;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, format!("{text}  ⏷")));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let open = egui::Popup::is_any_open(ui.ctx()) && response.hovered();
+        painter.rect_filled(rect, CornerRadius::same(crate::theme::RADIUS), if response.hovered() || open { t.hover } else { t.raised });
+        painter.rect_stroke(rect, CornerRadius::same(crate::theme::RADIUS), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+        let room = (width - 12.0 - 26.0).max(10.0);
+        let mut galley = painter.layout_no_wrap(text.to_owned(), crate::theme::font::small_strong(), Color32::PLACEHOLDER);
+        if galley.size().x > room {
+            // Cut to fit, with an ellipsis.
+            let mut job = egui::text::LayoutJob::single_section(
+                text.to_owned(),
+                egui::TextFormat::simple(crate::theme::font::small_strong(), Color32::PLACEHOLDER),
+            );
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+            galley = ui.fonts_mut(|f| f.layout_job(job));
+        }
+        painter.galley(pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, if enabled { t.text } else { t.faint });
+        crate::icons::paint(
+            painter,
+            Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(14.0)),
+            crate::icons::Icon::ChevronDown,
+            t.faint,
+            1.6,
+        );
+    }
+    response
 }
 
 /// The model list of `agent`: "Default (<default_label>)", the catalog's models (name, the id on
