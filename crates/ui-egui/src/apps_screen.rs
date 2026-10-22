@@ -378,7 +378,7 @@ fn self_update_dialog(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<
                 ui.add(egui::Label::new(RichText::new(format!("The update did not work: {error}")).size(12.0).color(t.danger)).wrap());
             }
             ui.label(format!(
-                "Update downloads {asset}, checks it, puts it in place of CraftCrew.app and opens the new version. Your sessions, tasks                  and settings stay."
+                "Update downloads {asset}, checks it, puts it in place of this CraftCrew and opens the new version. Your sessions, tasks and settings stay."
             ));
             let active = state.active_tasks();
             if active > 0 {
@@ -401,8 +401,14 @@ fn self_update_dialog(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<
             });
         }
         (_, None) => {
-            ui.label("This release has no built app for this Mac. Update from its source in Terminal:");
-            let command = update.command.clone().unwrap_or_default();
+            let Some(command) = update.command.clone() else {
+                ui.label("This release has no built CraftCrew for this computer: download it from the release page.");
+                if ui.add(button("Later", false)).clicked() {
+                    close = true;
+                }
+                return close;
+            };
+            ui.label("This release has no built app for this computer. Update from its source in a terminal:");
             ui.add(egui::Label::new(RichText::new(&command).font(egui::FontId::monospace(11.5))).wrap().selectable(true));
             ui.horizontal(|ui| {
                 if ui.add(button("Copy the command", true)).clicked() {

@@ -3,13 +3,20 @@
 //! `updates.check_every_hours` like the apps' releases; `updates.self_apply` updates when the user
 //! asks (an Update button) — never by itself.
 //!
-//! An update takes the release's built app for this Mac (`CraftCrew-macos-universal.zip`, else
-//! `CraftCrew-macos-<arm64|x86_64>.zip`, as `cargo xtask bundle --dist` names them): download,
-//! the SHA256 from `SHA256SUMS.txt` when the release has it, unzip (`ditto`), check its version,
-//! then put it in place of the CraftCrew.app the daemon runs from (`CRAFTCREW_APP` instead, for
-//! tests) — the old one is moved aside first and put back if anything fails. The window then opens
-//! the new app, which stops this daemon and starts its own. A release without a built app is
-//! updated from its source: `command` is the `install.sh --ref <tag>` line.
+//! An update takes the release's built CraftCrew for this computer, as `cargo xtask bundle --dist`
+//! names them: download, the SHA256 from `SHA256SUMS.txt` when the release has it, unpack, check
+//! its version, then put it in place of the one the daemon runs from — the old one is moved aside
+//! first and put back if anything fails. The window then opens the new app, which stops this daemon
+//! and starts its own.
+//!
+//! - macOS: `CraftCrew-macos-universal.zip` (else `CraftCrew-macos-<arm64|x86_64>.zip`), unzipped
+//!   with `ditto`, in place of the CraftCrew.app (`CRAFTCREW_APP` instead, for tests).
+//! - Windows: `CraftCrew-windows-x64.zip`, unpacked with `tar.exe`, its `craftcrew-app.exe`,
+//!   `craftcrew.exe` and `README.txt` in place of those in the folder the daemon runs from. A
+//!   running program cannot be overwritten there but can be renamed: the old ones become `<name>.old`,
+//!   which the next app removes; the installer's entry in Settings › Apps gets the new version.
+//! - A release without a built CraftCrew for this computer (and Linux) is updated from its source:
+//!   `command` is the `install.sh --ref <tag>` line (none on Windows: the release page has it).
 
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
@@ -52,7 +59,7 @@ pub(crate) struct Latest {
     pub version: String,
     pub notes: Option<String>,
     pub page: Option<String>,
-    /// The built app for this Mac.
+    /// The built CraftCrew for this computer.
     pub asset: Option<ReleaseAsset>,
     pub sums: Option<ReleaseAsset>,
 }
@@ -70,8 +77,27 @@ fn arch() -> &'static str {
     if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x86_64" }
 }
 
-/// A GitHub release as [`Latest`]: `universal` before this Mac's own architecture.
-pub(crate) fn parse(json: &Value, arch: &str) -> Result<Latest, String> {
+/// The built CraftCrew a release has for this computer, the first of these names it has: macOS
+/// `universal` before this Mac's own architecture; none for Linux (it updates from its source).
+fn wanted(arch: &str) -> Vec<String> {
+    if cfg!(windows) {
+        vec![WINDOWS_ZIP.into()]
+    } else if cfg!(target_os = "macos") {
+        vec!["CraftCrew-macos-universal.zip".into(), format!("CraftCrew-macos-{arch}.zip")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Windows' built CraftCrew (`cargo xtask bundle --windows --dist`): `CraftCrew/` with the programs.
+const WINDOWS_ZIP: &str = "CraftCrew-windows-x64.zip";
+/// What the Windows update puts in place, in the zip's `CraftCrew/` and next to the running program.
+const WINDOWS_FILES: [&str; 3] = ["craftcrew-app.exe", "craftcrew.exe", "README.txt"];
+/// The installer's entry in Settings › Apps (`packaging/windows/installer.nsi`).
+const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CraftCrew";
+
+/// A GitHub release as [`Latest`], with the first asset named in `wanted` (see [`wanted`]).
+pub(crate) fn parse(json: &Value, wanted: &[String]) -> Result<Latest, String> {
     let text = |key: &str| json.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     let tag = text("tag_name").ok_or("the answer has no `tag_name`; it is not a release")?;
     let version = tag.strip_prefix(['v', 'V']).unwrap_or(&tag).to_owned();
@@ -92,7 +118,7 @@ pub(crate) fn parse(json: &Value, arch: &str) -> Result<Latest, String> {
         .unwrap_or_default();
     let named = |name: &str| assets.iter().find(|a| a.name.eq_ignore_ascii_case(name)).cloned();
     Ok(Latest {
-        asset: named("CraftCrew-macos-universal.zip").or_else(|| named(&format!("CraftCrew-macos-{arch}.zip"))),
+        asset: wanted.iter().find_map(|name| named(name)),
         sums: named("SHA256SUMS.txt"),
         notes: text("body"),
         page: text("html_url"),
@@ -125,7 +151,7 @@ pub fn status(d: &Daemon, refresh: bool) -> Result<SelfUpdate, String> {
         }
     };
     if due && !url.trim().is_empty() {
-        let answer = fetch(&crate::updates::curl(), &url).map_err(|e| e.to_string()).and_then(|json| parse(&json, arch()));
+        let answer = fetch(&crate::updates::curl(), &url).map_err(|e| e.to_string()).and_then(|json| parse(&json, &wanted(arch())));
         let mut state = d.self_update.lock().unwrap_or_else(PoisonError::into_inner);
         let previous = state.check.take();
         state.check = Some(match answer {
@@ -157,7 +183,7 @@ fn snapshot(d: &Daemon) -> SelfUpdate {
         notes: latest.as_ref().and_then(|l| l.notes.clone()),
         page: latest.as_ref().and_then(|l| l.page.clone()),
         asset: latest.as_ref().and_then(|l| l.asset.as_ref().map(|a| a.name.clone())),
-        command: latest.as_ref().filter(|l| l.asset.is_none()).map(|l| source_command(&l.tag)),
+        command: latest.as_ref().filter(|l| l.asset.is_none() && !cfg!(windows)).map(|l| source_command(&l.tag)),
         latest: latest.map(|l| l.version),
         checked_at: state.check.as_ref().and_then(|c| c.checked_at),
         check_error: state.check.as_ref().and_then(|c| c.error.clone()),
@@ -182,13 +208,10 @@ fn progress(d: &Daemon, text: &str) {
     d.self_update.lock().unwrap_or_else(PoisonError::into_inner).job.progress = Some(text.to_owned());
 }
 
-/// `updates.self_apply`: put the newest release's CraftCrew.app in place of the running one (the
-/// user asked, with the Update button). Answers when it is in place (`Ready`, `app`) or failed
+/// `updates.self_apply`: put the newest release's CraftCrew in place of the running one (the user
+/// asked, with the Update button). Answers when it is in place (`Ready`, `app`) or failed
 /// (`Failed`, `error`); `updates.self` tells how far it is meanwhile.
 pub fn apply(d: &Daemon) -> Result<SelfUpdate, String> {
-    if cfg!(windows) {
-        return Err("updating CraftCrew itself replaces CraftCrew.app, which is for macOS: not supported on Windows".into());
-    }
     {
         let mut state = d.self_update.lock().unwrap_or_else(PoisonError::into_inner);
         if state.job.state == SelfUpdateState::Updating {
@@ -222,16 +245,23 @@ fn update(d: &Daemon) -> Result<PathBuf, String> {
         return Err(format!("CraftCrew {} is the newest version", crate::VERSION));
     }
     let Some(asset) = latest.asset.clone() else {
-        return Err(format!("this release has no built app for this Mac; update from its source: {}", source_command(&latest.tag)));
+        if cfg!(windows) {
+            return Err(format!("this release has no {WINDOWS_ZIP}; download CraftCrew from the release page"));
+        }
+        return Err(format!("this release has no built app for this computer; update from its source: {}", source_command(&latest.tag)));
     };
-    let target = installed_app()?;
-    let parent = target.parent().ok_or("the app has no folder")?.to_path_buf();
     let tools = Tools { curl: crate::updates::curl(), ..Tools::system() };
     let work = d.paths.dir(Dir::Cache).join("self-update");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let zip = download_checked(d, &latest, &asset, &tools, &work)?;
+    let placed = if cfg!(windows) { update_windows(d, &latest, &asset, &tools, &zip) } else { update_mac(d, &latest, &asset, &tools, &zip) };
+    let _ = std::fs::remove_dir_all(&work);
+    placed
+}
 
-    // 1. The built app, checked.
+/// The release's `asset`, downloaded into `work` and checked against its `SHA256SUMS.txt`.
+fn download_checked(d: &Daemon, latest: &Latest, asset: &ReleaseAsset, tools: &Tools, work: &Path) -> Result<PathBuf, String> {
     progress(d, &format!("Downloading {}", asset.name));
     let zip = work.join(&asset.name);
     download(&tools.curl, &asset.url, &zip)?;
@@ -246,7 +276,14 @@ fn update(d: &Daemon) -> Result<PathBuf, String> {
             return Err(format!("{} is not what the release says (SHA256 {actual}, expected {expected}); nothing was changed", asset.name));
         }
     }
-    // 2. Unzipped next to the installed app (one volume: it moves in place at once).
+    Ok(zip)
+}
+
+/// The new CraftCrew.app from `zip` in place of the installed one.
+fn update_mac(d: &Daemon, latest: &Latest, asset: &ReleaseAsset, tools: &Tools, zip: &Path) -> Result<PathBuf, String> {
+    let target = installed_app()?;
+    let parent = target.parent().ok_or("the app has no folder")?.to_path_buf();
+    // Unzipped next to the installed app (one volume: it moves in place at once).
     progress(d, "Unpacking");
     let staged = parent.join(".CraftCrew-update");
     let _ = std::fs::remove_dir_all(&staged);
@@ -257,7 +294,7 @@ fn update(d: &Daemon) -> Result<PathBuf, String> {
         let _ = std::fs::remove_dir_all(&staged);
         return Err(format!("{} holds CraftCrew {version}, not {}; nothing was changed", asset.name, latest.version));
     }
-    // 3. In place: the old one aside, the new one in, the old one gone; back if the move fails.
+    // In place: the old one aside, the new one in, the old one gone; back if the move fails.
     progress(d, &format!("Installing CraftCrew {version}"));
     let aside = parent.join(".CraftCrew-old.app");
     let _ = std::fs::remove_dir_all(&aside);
@@ -269,8 +306,118 @@ fn update(d: &Daemon) -> Result<PathBuf, String> {
     }
     let _ = std::fs::remove_dir_all(&aside);
     let _ = std::fs::remove_dir_all(&staged);
-    let _ = std::fs::remove_dir_all(&work);
     Ok(target)
+}
+
+/// The new programs from `zip` in place of those in the folder this daemon runs from (`CRAFTCREW_APP`
+/// instead, for tests); answers the new `craftcrew-app.exe`.
+fn update_windows(d: &Daemon, latest: &Latest, asset: &ReleaseAsset, tools: &Tools, zip: &Path) -> Result<PathBuf, String> {
+    let folder = match std::env::var_os("CRAFTCREW_APP").filter(|v| !v.is_empty()) {
+        Some(folder) => PathBuf::from(folder),
+        None => {
+            let exe = std::env::current_exe().map_err(|e| format!("where CraftCrew runs from is not known: {e}"))?;
+            exe.parent().ok_or("CraftCrew's program has no folder")?.to_path_buf()
+        }
+    };
+    let app = folder.join("craftcrew-app.exe");
+    if !app.is_file() {
+        return Err(format!("{} is not there, so this CraftCrew cannot be replaced; install the new one from the release page", app.display()));
+    }
+    // Unpacked next to the programs (one volume: they move in place at once).
+    progress(d, "Unpacking");
+    let staged = folder.join(".CraftCrew-update");
+    let _ = std::fs::remove_dir_all(&staged);
+    std::fs::create_dir_all(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+    let unpacked = run(&tools.tar, &["-x", "-f", &zip.display().to_string(), "-C", &staged.display().to_string()]);
+    let new = staged.join("CraftCrew");
+    let version = unpacked
+        .and_then(|()| cli_version(&new.join("craftcrew.exe")).ok_or_else(|| format!("{} holds no craftcrew.exe that says its version", asset.name)));
+    let version = match version {
+        Ok(v) if v == latest.version => v,
+        Ok(v) => {
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err(format!("{} holds CraftCrew {v}, not {}; nothing was changed", asset.name, latest.version));
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err(e);
+        }
+    };
+    progress(d, &format!("Installing CraftCrew {version}"));
+    let swapped = swap(&folder, &new, &WINDOWS_FILES);
+    let _ = std::fs::remove_dir_all(&staged);
+    swapped?;
+    installed_version(&folder, &version);
+    Ok(app)
+}
+
+/// Each of `names` in `new` in place of the one in `folder`, which becomes `<name>.old` (a running
+/// program can be renamed, not overwritten); all of them back as they were if one fails.
+pub(crate) fn swap(folder: &Path, new: &Path, names: &[&str]) -> Result<(), String> {
+    let mut done: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+    let undo = |done: &[(PathBuf, Option<PathBuf>)]| {
+        for (target, aside) in done.iter().rev() {
+            let _ = std::fs::remove_file(target);
+            if let Some(aside) = aside {
+                let _ = std::fs::rename(aside, target);
+            }
+        }
+    };
+    for name in names {
+        let from = new.join(name);
+        if !from.is_file() {
+            continue;
+        }
+        let target = folder.join(name);
+        let aside = if target.exists() {
+            let mut aside = folder.join(format!("{name}.old"));
+            // A `.old` still running (an update before this one, not restarted since) stays.
+            if aside.exists() && std::fs::remove_file(&aside).is_err() {
+                aside = folder.join(format!("{name}.{}.old", now_ms()));
+            }
+            if let Err(e) = std::fs::rename(&target, &aside) {
+                undo(&done);
+                return Err(format!("{} could not be replaced ({e}); nothing was changed", target.display()));
+            }
+            Some(aside)
+        } else {
+            None
+        };
+        done.push((target.clone(), aside));
+        if let Err(e) = std::fs::rename(&from, &target) {
+            undo(&done);
+            return Err(format!("the new {name} could not be put at {} ({e}); the old CraftCrew is back", target.display()));
+        }
+    }
+    Ok(())
+}
+
+/// The version `craftcrew --version` says (`craftcrew 0.4.1`).
+fn cli_version(exe: &Path) -> Option<String> {
+    let out = craftcrew_proto::process::command(exe).arg("--version").stdin(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| version_of(&String::from_utf8_lossy(&out.stdout))).flatten()
+}
+
+/// `0.4.1` of `craftcrew 0.4.1`.
+pub(crate) fn version_of(output: &str) -> Option<String> {
+    let word = output.split_whitespace().nth(1)?;
+    Version::parse(word).map(|_| word.to_owned())
+}
+
+/// The installer's entry in Settings › Apps says `version`, when it is the entry of `folder`.
+fn installed_version(folder: &Path, version: &str) {
+    let reg = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("reg.exe"), |root| PathBuf::from(root).join("System32").join("reg.exe"));
+    let Ok(out) = craftcrew_proto::process::command(&reg).args(["query", UNINSTALL_KEY, "/v", "InstallLocation"]).output() else { return };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let location = text.lines().find_map(|l| l.split_once("REG_SZ")).map(|(_, v)| v.trim().to_owned());
+    if !location.is_some_and(|l| l.eq_ignore_ascii_case(&folder.display().to_string())) {
+        return;
+    }
+    let set =
+        craftcrew_proto::process::command(&reg).args(["add", UNINSTALL_KEY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]).output();
+    if !set.is_ok_and(|o| o.status.success()) {
+        log::warn!("update: Settings › Apps still shows the old version of CraftCrew");
+    }
 }
 
 /// The CraftCrew.app this daemon runs from (`…/CraftCrew.app/Contents/MacOS/craftcrew`), or
@@ -324,21 +471,57 @@ mod tests {
     }
 
     #[test]
-    fn the_built_app_for_this_mac() {
-        let both = parse(&release(&["CraftCrew-macos-arm64.zip", "CraftCrew-macos-universal.zip", "SHA256SUMS.txt"]), "arm64").unwrap();
+    fn the_built_app_for_this_computer() {
+        let mac = |arch: &str| vec!["CraftCrew-macos-universal.zip".to_owned(), format!("CraftCrew-macos-{arch}.zip")];
+        let both = parse(&release(&["CraftCrew-macos-arm64.zip", "CraftCrew-macos-universal.zip", "SHA256SUMS.txt"]), &mac("arm64")).unwrap();
         assert_eq!((both.version.as_str(), both.asset.as_ref().map(|a| a.name.as_str())), ("0.2.0", Some("CraftCrew-macos-universal.zip")));
         assert!(both.sums.is_some());
-        let own = parse(&release(&["CraftCrew-macos-x86_64.zip", "CraftCrew-macos-arm64.zip"]), "x86_64").unwrap();
+        let own = parse(&release(&["CraftCrew-macos-x86_64.zip", "CraftCrew-macos-arm64.zip"]), &mac("x86_64")).unwrap();
         assert_eq!(own.asset.map(|a| a.name), Some("CraftCrew-macos-x86_64.zip".into()));
-        let none = parse(&release(&["CraftCrew-macos-arm64.dmg"]), "arm64").unwrap();
+        let none = parse(&release(&["CraftCrew-macos-arm64.dmg"]), &mac("arm64")).unwrap();
         assert_eq!((none.asset, none.notes.as_deref()), (None, Some("Agents per app.")));
-        assert!(parse(&json!({"message": "Not Found"}), "arm64").unwrap_err().contains("tag_name"));
+        let all = ["CraftCrew-macos-universal.zip", WINDOWS_ZIP, "CraftCrew-windows-x64-setup.exe", "CraftCrew-linux-x64.tar.gz"];
+        let windows = parse(&release(&all), &[WINDOWS_ZIP.to_owned()]).unwrap();
+        assert_eq!(windows.asset.map(|a| a.name), Some(WINDOWS_ZIP.into()));
+        assert_eq!(parse(&release(&all), &[]).unwrap().asset, None, "Linux: from its source");
+        assert!(parse(&json!({"message": "Not Found"}), &mac("arm64")).unwrap_err().contains("tag_name"));
+    }
+
+    #[test]
+    fn the_windows_programs_swapped_and_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder, new) = (dir.path().join("CraftCrew"), dir.path().join("new"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        for name in WINDOWS_FILES {
+            std::fs::write(folder.join(name), "old").unwrap();
+            std::fs::write(new.join(name), "new").unwrap();
+        }
+        // An earlier update's `.old` goes.
+        std::fs::write(folder.join("craftcrew.exe.old"), "older").unwrap();
+        swap(&folder, &new, &WINDOWS_FILES).unwrap();
+        for name in WINDOWS_FILES {
+            assert_eq!(std::fs::read_to_string(folder.join(name)).unwrap(), "new");
+            assert_eq!(std::fs::read_to_string(folder.join(format!("{name}.old"))).unwrap(), "old");
+        }
+
+        // One that cannot be put in place (here: its folder is missing): all of them back.
+        let again = dir.path().join("again");
+        std::fs::create_dir_all(again.join("docs")).unwrap();
+        std::fs::write(again.join("craftcrew-app.exe"), "newer").unwrap();
+        std::fs::write(again.join("docs/README.txt"), "newer").unwrap();
+        let err = swap(&folder, &again, &["craftcrew-app.exe", "docs/README.txt"]).unwrap_err();
+        assert!(err.contains("README.txt") && err.contains("back"), "{err}");
+        assert_eq!(std::fs::read_to_string(folder.join("craftcrew-app.exe")).unwrap(), "new");
+        assert!(!folder.join("docs").exists());
     }
 
     #[test]
     fn versions_and_the_source_command() {
         assert!(newer("0.1.0", "0.2.0") && newer("0.1.0", "0.1.1") && !newer("0.2.0", "0.2.0") && !newer("0.3.0", "0.2.0"));
         assert!(!newer("0.1.0", "nightly"));
+        assert_eq!(version_of("craftcrew 0.4.1\n").as_deref(), Some("0.4.1"));
+        assert_eq!(version_of("craftcrew"), None);
         assert_eq!(
             source_command("v0.2.0"),
             "curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/v0.2.0/install.sh | sh -s -- --ref v0.2.0"

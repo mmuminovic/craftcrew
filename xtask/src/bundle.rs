@@ -256,7 +256,7 @@ pub fn sums(dist: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", dist.display()))?
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".zip") || n.ends_with(".dmg") || n.ends_with(".tar.gz"))
+        .filter(|n| n.ends_with(".zip") || n.ends_with(".dmg") || n.ends_with(".tar.gz") || n.ends_with("-setup.exe"))
         .collect();
     names.sort();
     let out = std::process::Command::new("shasum").args(["-a", "256"]).args(&names).current_dir(dist).output().map_err(|e| format!("shasum: {e}"))?;

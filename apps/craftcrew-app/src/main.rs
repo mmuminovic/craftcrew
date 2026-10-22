@@ -100,6 +100,19 @@ fn is_cli(args: &[std::ffi::OsString]) -> bool {
     args.first().is_some_and(|a| !a.to_string_lossy().starts_with('-'))
 }
 
+/// The programs an update replaced on Windows (`<name>.old` next to this one, renamed while they
+/// ran), now that their window and daemon are gone. One still running stays for the next time.
+fn remove_replaced() {
+    let Some(folder) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) else { return };
+    let Ok(entries) = std::fs::read_dir(&folder) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if (name.starts_with("craftcrew") || name.starts_with("README.txt")) && name.ends_with(".old") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     let all: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if is_cli(all.get(1..).unwrap_or_default()) {
@@ -123,6 +136,9 @@ fn main() -> std::process::ExitCode {
     let stop_daemon = !args.demo && socket.is_ok();
     if stop_daemon && let Err(e) = daemon_start::stop() {
         log::warn!("the running daemon was not stopped: {e}");
+    }
+    if cfg!(windows) {
+        remove_replaced();
     }
     let mut viewport = egui::ViewportBuilder::default().with_title("CraftCrew").with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]);
     // The icon (drawn in VectorCraft: assets/icon.svg), for the window and the Dock.

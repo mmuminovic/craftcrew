@@ -208,8 +208,14 @@ impl CraftCrewApp {
             SelfUpdateState::Ready if !self.relaunched => {
                 let Some(app) = update.app else { return };
                 self.relaunched = true;
-                let opener = self.opener.display().to_string();
-                let started = std::process::Command::new("/bin/sh").args(["-c", "sleep 2; exec \"$0\" -n \"$1\"", &opener, &app]).spawn();
+                // In two seconds, once this window has closed and stopped its daemon.
+                let started = if cfg!(windows) {
+                    let start = format!("Start-Sleep -Seconds 2; Start-Process -FilePath '{}'", app.replace('\'', "''"));
+                    craftcrew_proto::process::command("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &start]).spawn()
+                } else {
+                    let opener = self.opener.display().to_string();
+                    std::process::Command::new("/bin/sh").args(["-c", "sleep 2; exec \"$0\" -n \"$1\"", &opener, &app]).spawn()
+                };
                 match started {
                     Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                     Err(e) => self.state.notice = Some(format!("Open {app} yourself: {e}")),

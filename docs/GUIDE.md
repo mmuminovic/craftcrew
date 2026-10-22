@@ -135,8 +135,9 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
 - **Update to 0.2.0** (only when a newer CraftCrew is out) — what the new version brings, and
   **Update and restart**. CraftCrew looks for its newest release on GitHub every
   `updates.check_every_hours` hours, but never updates by itself: only when you click. The update
-  downloads the release's built app (`CraftCrew-macos-universal.zip`), checks its SHA256, puts it
-  in place of CraftCrew.app and opens it; tasks still running stop when it opens again, your
+  downloads the release's built app (`CraftCrew-macos-universal.zip`, on Windows
+  `CraftCrew-windows-x64.zip`), checks its SHA256, puts it in place of CraftCrew.app (on Windows
+  the programs in CraftCrew's folder) and opens it; tasks still running stop when it opens again, your
   sessions, tasks and settings stay. A release without a built app shows the command that updates
   from its source (`install.sh --ref <tag>`).
 

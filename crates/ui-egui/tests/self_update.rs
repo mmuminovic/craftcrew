@@ -133,7 +133,7 @@ fn no_button_without_a_newer_release_and_the_command_without_a_built_app() {
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Update to 0.3.0").click();
     h.run_steps(2);
-    h.get_by_label("This release has no built app for this Mac. Update from its source in Terminal:");
+    h.get_by_label("This release has no built app for this computer. Update from its source in a terminal:");
     h.get_by_label(command);
     h.get_by_role_and_label(Role::Button, "Copy the command");
     assert!(h.query_by_label("Update and restart").is_none());

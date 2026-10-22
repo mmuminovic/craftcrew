@@ -130,7 +130,16 @@ daemon runs from; `CRAFTCREW_APP` in tests) is moved aside, the new one moved in
 removed — and put back if the move fails. `updates.self` reports how far it is meanwhile
 (`progress`). When it is `ready`, the window opens the new app two seconds later (`open -n`, so the
 daemon this window stops on closing is not the new one's) and closes. A release without a built app
-gets `command`: `install.sh --ref <tag>` from that tag, which builds from source.
+gets `command`: `install.sh --ref <tag>` from that tag, which builds from source (Linux always).
+
+On Windows it takes `CraftCrew-windows-x64.zip`: download and SHA256 the same, `tar.exe -x` into
+`.CraftCrew-update\` next to the running program, `craftcrew.exe --version` must say the release's
+version, then `craftcrew-app.exe`, `craftcrew.exe` and `README.txt` are swapped in. A running program
+can't be overwritten there but can be renamed, so each old one becomes `<name>.old` (all put back if
+one fails), and the next `craftcrew-app.exe` removes them once the old window and daemon are gone.
+The installer's `DisplayVersion` in Settings › Apps is updated when its `InstallLocation` is this
+folder. The window opens the new app two seconds later through PowerShell (`Start-Process`). A
+release without the zip names no command: the release page has the installer.
 
 ## Permission modes
 
