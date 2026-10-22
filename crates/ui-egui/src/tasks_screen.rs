@@ -8,7 +8,7 @@
 //! it the screenshots (larger on a click) and the files of its folder (shown in Finder).
 
 use craftcrew_proto::ipc::{ApprovalInfo, TaskInfo, TaskSummary, TaskUsage};
-use craftcrew_proto::{AgentKind, ApprovalDecision, CraftApp, PermissionMode, TaskKind, TaskState};
+use craftcrew_proto::{ApprovalDecision, CraftApp, PermissionMode, TaskKind, TaskState};
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 
@@ -133,29 +133,6 @@ pub(crate) fn state_color(state: TaskState) -> Color32 {
         TaskState::Failed => t.danger,
         TaskState::Done => t.ok,
         TaskState::Cancelled => t.faint,
-    }
-}
-
-/// A small outlined pill with `text` in `color`; filled with the colour's tint when `fill`.
-pub(crate) fn pill(ui: &mut egui::Ui, text: &str, color: Color32, fill: bool) -> egui::Response {
-    let t = TOKENS;
-    let border = if color == t.muted || color == t.text { t.line_strong } else { mix(color, t.bg, 0.45) };
-    Frame::NONE
-        .fill(if fill { mix(color, t.panel, 0.16) } else { Color32::TRANSPARENT })
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(11))
-        .inner_margin(Margin::symmetric(9, 3))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).font(font::small_strong()).color(color));
-        })
-        .response
-}
-
-pub(crate) fn agent_color(agent: AgentKind) -> Color32 {
-    match agent {
-        AgentKind::Claude => TOKENS.claude,
-        AgentKind::Codex => TOKENS.codex,
-        AgentKind::Gemini => TOKENS.gemini,
     }
 }
 

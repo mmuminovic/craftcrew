@@ -49,13 +49,6 @@ const SEND_KBD: &str = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl+�
 /// The width of the model and effort pickers in the composer.
 const PICKER_WIDTH: f32 = 132.0;
 
-/// Kept for the window's frame (`shell`), which once drew the bar across the bottom: the composer is
-/// now part of the Sessions screen's chat column ([`composer`]), so this draws nothing.
-pub fn show(ui: &mut egui::Ui, _state: &mut UiState, _actions: &mut Vec<Action>) {
-    // The frame still keeps a thin strip for it: the window's colour, not a gap.
-    ui.painter().rect_filled(ui.max_rect(), CornerRadius::ZERO, TOKENS.bg);
-}
-
 /// The composer, in the chat column of the Sessions screen.
 pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;

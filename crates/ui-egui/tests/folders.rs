@@ -144,7 +144,7 @@ fn folders_chosen_shown_sent_and_cleared() {
     h.state_mut().state.open_task = Some("m00001".into());
     h.state_mut().state.screen = Screen::Tasks;
     until(&mut h, "detail", |a| a.state.detail.as_ref().is_some_and(|d| !d.info.folders.is_empty()));
-    h.get_by_label("MATERIAL (1)");
-    h.get_by_label("/Users/ana/Pictures/Concert");
+    h.get_by_label("MATERIAL · 1");
+    h.get_by_label("Concert"); // the folder's name; the whole path on hover
     handle.stop();
 }
