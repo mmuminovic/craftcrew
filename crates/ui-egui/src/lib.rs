@@ -291,6 +291,12 @@ impl CraftCrewApp {
             theme::apply(&ctx);
             self.themed = true;
         }
+        // Inter's weights are font families of their own: until the fonts set above are in use
+        // (from the next pass on), nothing is drawn.
+        if !ctx.fonts(|f| f.definitions().families.contains_key(&theme::weight::semibold())) {
+            ctx.request_repaint();
+            return;
+        }
         for (key, image) in std::mem::take(&mut self.images) {
             self.thumbs.insert(&ctx, &key, image);
         }

@@ -26,7 +26,7 @@ fn harness(state: UiState) -> Harness<'static, CraftCrewApp> {
 #[test]
 fn without_a_daemon_the_window_says_why() {
     let h = harness(UiState::unavailable("cannot connect to /tmp/craftcrew.sock"));
-    // The top bar: the name, both badges (not known yet), the place for "Stop all".
+    // The sidebar's name; the top bar's agents (not known yet) and the place for "Stop all".
     h.get_by_label("CraftCrew");
     h.get_by_label("Claude · …");
     h.get_by_label("Codex · …");
@@ -37,9 +37,11 @@ fn without_a_daemon_the_window_says_why() {
         h.get_by_role_and_label(Role::Tab, screen.label());
     }
     h.get_by_role_and_label(Role::Label, "Apps");
-    // The message, in the screen and in the status line.
+    // The message in the screen; the sidebar's daemon card says why.
     h.get_by_label("CraftCrew does not work without the daemon");
-    assert_eq!(h.query_all_by_label("The daemon is not available: cannot connect to /tmp/craftcrew.sock").count(), 2);
+    h.get_by_label("The daemon is not available: cannot connect to /tmp/craftcrew.sock");
+    h.get_by_label("Daemon not available");
+    h.get_by_label("cannot connect to /tmp/craftcrew.sock");
 }
 
 #[test]
@@ -93,8 +95,10 @@ fn connected_with_badges_and_running_tasks() {
     let mut h = harness(state);
     h.get_by_label("Claude · claude.ai");
     h.get_by_label("Codex · no subscription");
-    h.get_by_label("SKIP PERMISSIONS · 1");
-    h.get_by_label("Connected to daemon 0.1.0 (pid 42)");
+    // The permission chip: the default mode, and the one task that skips permissions.
+    h.get_by_label("Standard · 1 skip");
+    h.get_by_label("Daemon connected");
+    h.get_by_label("0.1.0 · pid 42");
     let stop = h.get_by_label("Stop all");
     assert!(!stop.accesskit_node().is_disabled());
     // First the question, with the tasks it stops; nothing before the answer.

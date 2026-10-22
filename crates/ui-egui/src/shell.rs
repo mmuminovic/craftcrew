@@ -295,8 +295,8 @@ fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             } else {
                 format!("Cancel every task that is running or waiting ({active}); asks first.")
             };
-            let label = if active > 0 { format!("Stop all · {active}") } else { "Stop all".to_owned() };
-            let stop = ui.add_enabled(enabled, Button::new(if enabled { kit::Kind::Danger } else { kit::Kind::Secondary }, label).icon(Icon::Stop));
+            let stop =
+                ui.add_enabled(enabled, Button::new(if enabled { kit::Kind::Danger } else { kit::Kind::Secondary }, "Stop all").icon(Icon::Stop));
             if stop.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
                 state.dialog = Some(crate::state::Dialog::StopAll);
             }
@@ -431,7 +431,7 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
 /// One pill with a dot for each agent: Claude · Codex (· Gemini once found); its state on hover.
 fn agents_pill(ui: &mut egui::Ui, state: &UiState) {
     let t = TOKENS;
-    let parts: Vec<(Color32, std::sync::Arc<egui::Galley>, String)> = state
+    let parts: Vec<(Color32, std::sync::Arc<egui::Galley>, (String, String))> = state
         .badges()
         .iter()
         .map(|badge| {
@@ -445,7 +445,7 @@ fn agents_pill(ui: &mut egui::Ui, state: &UiState) {
                 AgentKind::Codex => "Codex",
                 AgentKind::Gemini => "Gemini",
             };
-            (dot, ui.painter().layout_no_wrap(name.to_owned(), font::small_strong(), color), format!("{} — {}", badge.text, badge.tooltip))
+            (dot, ui.painter().layout_no_wrap(name.to_owned(), font::small_strong(), color), (badge.text.clone(), badge.tooltip.clone()))
         })
         .collect();
     if parts.is_empty() {
@@ -459,7 +459,7 @@ fn agents_pill(ui: &mut egui::Ui, state: &UiState) {
     painter.rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
     let mut x = rect.left() + 12.0;
     let cy = rect.center().y;
-    for (i, (dot, galley, hint)) in parts.into_iter().enumerate() {
+    for (i, (dot, galley, (label, hint))) in parts.into_iter().enumerate() {
         if i > 0 {
             painter.rect_filled(Rect::from_min_size(pos2(x + 12.0, cy - 8.0), vec2(1.0, 16.0)), CornerRadius::ZERO, t.line_strong);
             x += 25.0;
@@ -468,7 +468,10 @@ fn agents_pill(ui: &mut egui::Ui, state: &UiState) {
         let hit = Rect::from_min_size(pos2(x - 4.0, rect.top()), vec2(w + 8.0, rect.height()));
         painter.circle_filled(pos2(x + 4.0, cy), 4.0, dot);
         painter.galley(pos2(x + 14.0, cy - galley.size().y / 2.0), galley, Color32::PLACEHOLDER);
-        ui.interact(hit, ui.id().with(("agent-pill", i)), Sense::hover()).on_hover_text(hint);
+        let response = ui.interact(hit, ui.id().with(("agent-pill", i)), Sense::hover());
+        // "Claude · claude.ai": its state, for the tests and screen readers; more on hover.
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
+        response.on_hover_text(format!("{label} — {hint}"));
         x += w;
     }
 }
