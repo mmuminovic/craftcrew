@@ -580,13 +580,26 @@ pub(crate) fn message_number(tasks: &[Task], task: &Task) -> usize {
     seen.len() + 1
 }
 
-/// What the instructions of a session's message add: the one folder, the journal's entries the
-/// agent does not remember and, without the agent's own session to resume, the earlier messages
-/// the journal does not have.
+/// The folder of the session `task` is a message of, and the message's number.
+pub(crate) fn message_of(d: &Daemon, task: &Task) -> Option<(PathBuf, usize)> {
+    let id = task.crew_session.as_deref()?;
+    let s = session(d, id).ok()?;
+    let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
+    Some((s.workdir, message_number(&tasks, task)))
+}
+
+/// What the instructions of a session's message add: the session's folders (made here, so the
+/// message's `v<N>/` is there when the agent starts; [`craftcrew_core::layout`]), the journal's
+/// entries the agent does not remember and, without the agent's own session to resume, the
+/// earlier messages the journal does not have.
 pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
     let id = task.crew_session.as_deref()?;
     let s = session(d, id).ok()?;
     let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
+    let n = message_number(&tasks, task);
+    if let Err(e) = craftcrew_core::layout::prepare(&s.workdir, n) {
+        log::warn!("session {id}: the folders of message {n} in {}: {e}", s.workdir.display());
+    }
     // The earlier messages, each once (a crew's by its coordinator), not the parts of this one.
     // What the agent remembers: this task (a limited one goes on) and the tasks of its own session.
     let mut remembered = BTreeSet::from([task.id.clone()]);

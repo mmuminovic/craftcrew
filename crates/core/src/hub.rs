@@ -16,7 +16,7 @@
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
-//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the task folder |
+//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the assets folder (a session's `assets/`) |
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
@@ -151,9 +151,14 @@ pub struct HubTask {
     pub workdir: PathBuf,
     /// `~/CraftCrew`.
     pub workspace: PathBuf,
-    /// Where files moved between apps go: `~/CraftCrew/exchange`, or a session's own folder
+    /// Where files moved between apps go: `~/CraftCrew/exchange`, or a session's `exchange/`
     /// (`craftcrew_core::runner::exchange_dir`).
     pub exchange: PathBuf,
+    /// Where the results go: the task folder, or a session's `v<N>/` ([`crate::layout`]).
+    pub results: PathBuf,
+    /// Where the pieces made in the apps go (and `narrate`'s voice-overs): the task folder, or a
+    /// session's `assets/`.
+    pub assets: PathBuf,
     /// The session's narrator; `None`: the settings' (`[narration]`).
     pub narrator: Option<Narrator>,
 }
@@ -163,11 +168,11 @@ EffectCraft, FilmCraft, FigCraft, SoundCraft) through their control channels. On
 Before working in an app, call app_commands to learn what its installed version can do (ids; then with a filter for \
 parameters); then run commands with \
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
-give file paths: files go in the task folder or ~/CraftCrew/exchange (see workspace_info). Risky actions (quitting, \
+give file paths: files go in the task's folders (see workspace_info: results, assets, exchange). Risky actions (quitting, \
 closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions. \
-For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the task folder; \
+For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the assets folder; \
 put it under the video yourself. Narrate only when the user asked for a voice-over or narration: never add one on your own. \
 Unless the user chose them, pick the language (the one the voice-over is in) and the voice that fits the video best \
 (narration_voices with that language) yourself, and pass both on every clip.";
@@ -206,9 +211,9 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "x": {"type": "number"}, "y": {"type": "number"}, "count": {"type": "integer"},
                    "key": {"type": "string"}, "modifiers": {"type": "array", "items": {"type": "string"}},
                    "command": {"type": "string"}}), &["app", "action"])}),
-        json!({"name": "workspace_info", "description": "This task's folders (task folder, screenshots, the exchange folder shared between apps) and the permission mode per app.",
+        json!({"name": "workspace_info", "description": "This task's folders (task folder, where its results and the pieces made in the apps go, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the task folder, with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
+        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
                "inputSchema": object(json!({
                    "text": {"type": "string", "description": "What to say, as it should be spoken."},
                    "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default narration. A taken name gets -2, -3, …"},
@@ -258,7 +263,7 @@ enum HubCall {
         tool: String,
         arguments: Value,
     },
-    /// Speak a text into the task folder.
+    /// Speak a text into `out_dir` (the task's assets folder).
     Narrate(NarrateArgs),
     NarrationVoices {
         provider: Option<TtsProvider>,
@@ -360,6 +365,8 @@ impl Hub {
                 Ok(json_text(&json!({
                     "task_id": self.task.id,
                     "task_folder": self.task.workdir,
+                    "results": self.task.results,
+                    "assets": self.task.assets,
                     "screenshots": self.task.workdir.join("screenshots"),
                     "exchange": self.task.exchange,
                     "workspace": self.task.workspace,
@@ -420,7 +427,7 @@ impl Hub {
                 if mode == PermissionMode::Read {
                     return Err("Narration writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
                 }
-                let said = backend.narrate(&args, &self.task.workdir)?;
+                let said = backend.narrate(&args, &self.task.assets)?;
                 for file in std::iter::once(&said.audio).chain(said.srt.as_ref()) {
                     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
                 }
@@ -582,7 +589,7 @@ impl Hub {
         let name = text("name").unwrap_or_else(|| "narration".to_owned());
         if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(format!(
-                "`name` \"{name}\" may hold only letters, digits, - and _ (no folders, dots or spaces): the file goes in the task folder."
+                "`name` \"{name}\" may hold only letters, digits, - and _ (no folders, dots or spaces): the file goes in the assets folder."
             ));
         }
         let rate = text("rate");
@@ -944,6 +951,8 @@ mod tests {
             workdir: workdir.into(),
             workspace: "/w".into(),
             exchange: "/w/exchange".into(),
+            results: workdir.into(),
+            assets: workdir.into(),
             narrator: None,
         }
     }
@@ -1096,6 +1105,20 @@ mod tests {
         // Without a name: narration.
         hub.call(&mut backend, "narrate", &json!({"text": "Hi"}));
         assert_eq!(backend.asked[1].0.name, "narration");
+    }
+
+    #[test]
+    fn narrate_writes_into_a_sessions_assets() {
+        let mut t = task(&[CraftApp::FilmCraft], Path::new("/w/sessions/s1"));
+        t.results = "/w/sessions/s1/v2".into();
+        t.assets = "/w/sessions/s1/assets".into();
+        let hub = Hub::new(t);
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        let r = hub.call(&mut backend, "narrate", &json!({"text": "Welcome.", "name": "intro", "voice": "Aria"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert_eq!(backend.asked[0].1, Path::new("/w/sessions/s1/assets"));
+        let info: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "workspace_info", &json!({})))).unwrap();
+        assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/v2"), Some("/w/sessions/s1/assets")));
     }
 
     #[test]

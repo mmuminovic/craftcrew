@@ -361,8 +361,8 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   continuation of the message before (`parent`). A message to the other agent (or after one that
   never got a session) starts a new agent session, and its instructions get `## Session` with the
   earlier messages (prompt and answer, the last `SESSION_RECALLED`) —
-  `craftcrew_core::runner::session_context`. Every message's instructions say to save every file in
-  the session folder.
+  `craftcrew_core::runner::session_context`. Every message's instructions say where each file goes
+  in the session folder (below).
 - A message without its own model or effort keeps those of the conversation it goes on with — the
   last message to the **same agent** (and lane) — else `[agents.<agent>]`; a message to another
   agent takes nothing from the one before (`sessions::insert_message`).
@@ -448,8 +448,18 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `TAIL_MAX` = 6000 characters, "(N older entries left out)"). The question/answer recap above is
   kept only for earlier messages the journal has no entry for, so a session from before the
   journal works as it did.
-- The session folder is also its exchange folder: `transfer` and `workspace_info` use it instead of
-  `~/CraftCrew/exchange` (`runner::exchange_dir`), so every file of the session is in one place.
+- **The session folder is sorted** (`craftcrew_core::layout`), so the user finds every message's
+  files: `v<N>/` the results of message N (with the apps' documents they are made from; a new
+  version of an earlier result goes here, the old one stays), `assets/` the pieces made in the apps
+  to build results from (elements, icons, cut-outs, voice-overs; shared by every message),
+  `exchange/` files moved between apps, `work/` everything else (scripts, drafts, tests),
+  `screenshots/`; only `crew.md` is at the top. Before an agent starts, `sessions::context` makes
+  the message's folders and its instructions name them (`layout::instructions`); a crew's steps
+  share their message's `v<N>/` and the coordinator is told to name each file's folder. The hub
+  gets them as `HubTask.results` / `.assets` (a task outside a session: its folder), which
+  `workspace_info` reports; `narrate` writes into `assets/`, and `transfer` uses the session's
+  `exchange/` instead of `~/CraftCrew/exchange` (`runner::exchange_dir`), so every file of the
+  session is in one place. A session from before keeps its files at the top.
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
@@ -621,7 +631,7 @@ turns the music down under the voice.
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
-  screenshots), `sessions/<id>/` (one folder for every message of a session), `exchange/` (the
+  screenshots), `sessions/<id>/` (one folder per session, sorted into `v<N>/`, `assets/`, `exchange/`, `work/`, `screenshots/`), `exchange/` (the
   exchange folder for files transferred between apps), `narration/` (`craftcrew tts say`).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
   `<app>-cli` on macOS), `apps/` (Linux, Windows: portable installs `apps/<app>/<version>/` with

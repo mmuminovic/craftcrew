@@ -23,9 +23,14 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     let workspace = d.paths.workspace().to_owned();
     let workdir = task.workdir.clone().unwrap_or_else(|| d.paths.dir(Dir::Tasks).join(&task.id));
     let exchange = craftcrew_core::runner::exchange_dir(task, &workspace);
+    // A message of a session sorts its files into the session's folders.
+    let (results, assets) = match crate::sessions::message_of(d, task) {
+        Some((folder, n)) => (craftcrew_core::layout::results_dir(&folder, n), folder.join(craftcrew_core::layout::ASSETS)),
+        None => (workdir.clone(), workdir.clone()),
+    };
     // A message of a session (a crew's step too) speaks with the session's narrator.
     let narrator = crate::narration::task_narrator(d, task);
-    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, narrator }
+    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, results, assets, narrator }
 }
 
 fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {

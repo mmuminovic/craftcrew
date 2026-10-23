@@ -11,8 +11,10 @@ The session's folder, where every file of the session is: `{folder}`.
 - Every step is done by the agent of one app, alone. Write each step's prompt so that agent can do
   it without anything else: what to make or change, in which document, which files to use and the
   exact names of the files to save.
-- Files go from one step to another through the session's folder: say exactly which file a step
-  saves (e.g. `logo.svg`) and which file a later step uses.
+- Files go from one step to another through the session's folder, sorted in its folders: the
+  results the user asked for in `{results}/`, the pieces the apps make to build them from
+  (elements, icons, cut-outs, backgrounds) in `assets/`. Say exactly where a step saves each file
+  (e.g. `assets/logo.svg`, `{results}/poster.png`) and which file a later step uses.
 - A step that needs the result of another one names it in `needs`; steps that do not need each
   other run at the same time.
 - Keep the steps few and short: at most {max_steps}, only the apps the message needs, one step per

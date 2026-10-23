@@ -499,6 +499,7 @@ pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
         .replace("{apps}", &names.join(", "))
         .replace("{app_ids}", &ids_of(&apps))
         .replace("{folder}", &folder.display().to_string())
+        .replace("{results}", &crate::sessions::message_of(d, task).map_or_else(|| "v1".to_owned(), |(_, n)| craftcrew_core::layout::results_name(n)))
         .replace("{max_steps}", &MAX_STEPS.to_string());
     if task.fresh_reason.is_some() {
         text.push_str(&format!("\n{}\n", craftcrew_core::runner::FRESH_START));

@@ -128,7 +128,7 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     assert!(codex.contains(&folder.canonicalize().unwrap().display().to_string()) || codex.contains(&folder.display().to_string()), "{codex}");
     // Claude got the session's rules with the first message; a resumed session keeps them.
     let system = std::fs::read_to_string(after(&r1["argv"], "--append-system-prompt-file").unwrap()).unwrap();
-    assert!(system.contains("message 1 of a session") && system.contains("save every file you make there"), "{system}");
+    assert!(system.contains("message 1 of a session") && system.contains("/v1` — the results of this message"), "{system}");
     assert_eq!(after(&r2["argv"], "--append-system-prompt-file"), None);
     assert!(after(&r2["argv"], "--mcp-config").unwrap().contains(&second.task.id), "the hub of the new message");
 
@@ -162,7 +162,7 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
 }
 
 #[test]
-fn files_moved_between_apps_stay_in_the_session_folder() {
+fn the_session_folder_is_sorted() {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     let calls = r#"[{"tool": "workspace_info", "arguments": {}}]"#;
@@ -173,7 +173,14 @@ fn files_moved_between_apps_stay_in_the_session_folder() {
     let info = events.iter().find(|e| e["event"]["type"] == "tool_result").unwrap();
     let summary = info["event"]["summary"].as_str().unwrap();
     let folder = s.workspace().join("sessions").join(&sent.session.id);
-    assert!(summary.contains(&format!("\"exchange\": \"{}\"", folder.display())), "{summary}");
+    // Each kind of file has its folder in the session's, made before the agent started.
+    // (The event's summary is cut, so `results` — the message's `v1` — is not always in it.)
+    for (key, sub) in [("exchange", "exchange"), ("assets", "assets")] {
+        assert!(summary.contains(&format!("\"{key}\": \"{}\"", folder.join(sub).display())), "{summary}");
+    }
+    for sub in ["v1", "assets", "exchange", "work", "screenshots"] {
+        assert!(folder.join(sub).is_dir(), "{sub}");
+    }
     // Nothing was started: workspace_info needs no app.
     assert!(s.ok(&["apps", "status", "vectorcraft"]).contains("not running"));
 }

@@ -28,8 +28,8 @@ use crate::repo::{NewTask, Task, insert_task, set_task_options};
 /// The agent's instructions, filled in by [`instructions`].
 pub const AGENT_PROMPT: &str = include_str!("prompts/agent.md");
 /// The coordinator of a session with an agent per app (`craftcrew_daemon::crew`): it plans a
-/// message for several apps and writes its answer; `{apps}`, `{app_ids}`, `{folder}` and
-/// `{max_steps}` are filled in.
+/// message for several apps and writes its answer; `{apps}`, `{app_ids}`, `{folder}`, `{results}`
+/// (the message's `v<N>`) and `{max_steps}` are filled in.
 pub const COORDINATOR_PROMPT: &str = include_str!("prompts/coordinator.md");
 
 /// The prompt that resumes a task stopped by the usage limit (or the daemon going down).
@@ -224,9 +224,9 @@ pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
 }
 
 /// Where a task puts the files it moves between apps: `~/CraftCrew/exchange`, or for a message of a
-/// session its folder, so everything of the session is in one place.
+/// session its folder's `exchange/`, so everything of the session is in one place.
 pub fn exchange_dir(task: &Task, workspace: &Path) -> PathBuf {
-    if task.crew_session.is_some() { task_dir(task, workspace) } else { workspace.join("exchange") }
+    if task.crew_session.is_some() { task_dir(task, workspace).join(crate::layout::EXCHANGE) } else { workspace.join("exchange") }
 }
 
 /// Told to the agent of one app in a session with an agent per app.
@@ -263,12 +263,11 @@ pub fn session_context(
     fresh: bool,
     lane: Option<CraftApp>,
 ) -> String {
+    let n = earlier.len() + 1;
     let mut text = format!(
-        "\n## Session\n\nThis is message {} of a session the user is having with you. All of the session's work is in one folder, `{}`: \
-         save every file you make there (results, exports, files moved between apps), and find the files of the earlier messages \
-         there. Go on from what is already done; do not start over unless the user asks.\n",
-        earlier.len() + 1,
-        folder.display()
+        "\n## Session\n\nThis is message {n} of a session the user is having with you. Go on from what is already done; do not start \
+         over unless the user asks.\n\n{}",
+        crate::layout::instructions(folder, n)
     );
     if let Some(app) = lane {
         text.push_str(&format!("\n{}\n", lane_role(app)));
@@ -775,7 +774,7 @@ mod tests {
         t.workdir = Some(workspace.join("sessions/s1"));
         t.crew_session = Some("s1".into());
         // Files moved between apps stay in the session's folder too.
-        assert_eq!(exchange_dir(&t, workspace), workspace.join("sessions/s1"));
+        assert_eq!(exchange_dir(&t, workspace), workspace.join("sessions/s1/exchange"));
         assert!(instructions(&t, workspace, 40).contains("`/Users/ana/CraftCrew/sessions/s1`"));
         t.crew_session = None;
         assert_eq!(exchange_dir(&t, workspace), workspace.join("exchange"));
@@ -787,6 +786,7 @@ mod tests {
         let none = BTreeSet::new();
         let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false, None);
         assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
+        assert!(resumed.contains("`/Users/ana/CraftCrew/sessions/s1/v2` — the results of this message"), "{resumed}");
         assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
         // Another agent (or no session to resume), in a session without a journal: told what was said.
         let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false, None);

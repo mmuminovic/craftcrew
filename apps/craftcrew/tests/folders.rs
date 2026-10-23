@@ -87,7 +87,7 @@ fn the_agent_reads_and_the_apps_open_the_material() {
 
 #[test]
 fn a_folder_the_apps_cannot_read_is_refused() {
-    let (s, concert, _) = lab();
+    let (s, _, _) = lab();
     // Outside VectorCraft's read root (the sandbox's home).
     let elsewhere = tempfile::tempdir().unwrap();
     let out = s.craftcrew(&["run", "x", "--apps", "vectorcraft", "--folder", elsewhere.path().to_str().unwrap()]);
