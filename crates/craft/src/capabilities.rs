@@ -298,6 +298,12 @@ const PHOTOCRAFT: &[Documented] = &[
     r("edit.keyboardShortcuts", Profile, "with `reset: true`"),
     r("actions.delete", Profile, ""),
     r("document.presets.delete", Profile, ""),
+    // The user contour library (0.15+) is a preset set kept in the preferences document, not a
+    // file of its own, and its changes are not in a document's history (`photocraft` v0.15.1
+    // `crates/engine/src/contour_lib_cmds.rs:5-7`, `crates/engine/src/presets/mod.rs:19-20`,
+    // `:94-95`, `:249-252`).
+    r("layer.layerStyle.contours.delete", Profile, "deletes a saved contour, without undo"),
+    r("layer.layerStyle.contours.load", Profile, "with `mode: \"replace\"` replaces all saved contours"),
 ];
 
 /// `docs/APPS.md` › LightCraft › Risky actions.
@@ -604,6 +610,16 @@ mod tests {
         assert_eq!(kind(DesignCraft, "help.about"), (CommandKind::Risky, Some(Outside)));
         assert_eq!(kind(FilmCraft, "media.makeOffline"), (CommandKind::Risky, Some(Files)));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
+        // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
+        // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.
+        assert_eq!(kind(PhotoCraft, "layer.layerStyle.contours.delete"), (CommandKind::Risky, Some(Profile)));
+        assert_eq!(kind(PhotoCraft, "layer.layerStyle.contours.load"), (CommandKind::Risky, Some(Profile)));
+        assert_eq!(kind(PhotoCraft, "layer.layerStyle.contours.new"), (CommandKind::Modify, None));
+        assert_eq!(kind(PhotoCraft, "layer.layerStyle.contours.list"), (CommandKind::Read, None));
+        assert_eq!(kind(PhotoCraft, "layer.layerStyle.contours.save"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(classify(PhotoCraft, "layer.layerStyle.contours.save").basis, "*.save*, *.export*");
+        // Other apps' contours stay as the name rules say.
+        assert_eq!(kind(VectorCraft, "layer.layerStyle.contours.delete"), (CommandKind::Modify, None));
         // Harmless although the name looks risky: only the catalog changes.
         assert_eq!(kind(LightCraft, "photo.deletePermanently"), (CommandKind::Modify, None));
         assert_eq!(kind(LightCraft, "keyword.purgeUnused"), (CommandKind::Modify, None));

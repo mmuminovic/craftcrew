@@ -343,6 +343,14 @@ const PARAM_RULES: &[ParamRule] = {
             effect: OnlyRiskyWhen(Modify),
             note: "",
         },
+        // Appending contours keeps the saved ones.
+        ParamRule {
+            app: Some(PhotoCraft),
+            command: "layer.layerStyle.contours.load",
+            risky_when: |p| p.get("mode").and_then(Value::as_str) == Some("replace"),
+            effect: OnlyRiskyWhen(Modify),
+            note: "",
+        },
         ParamRule { app: Some(FilmCraft), command: "file.closeProject", risky_when: |p| flag(p, "force"), effect: OnlyRiskyWhen(Modify), note: "" },
         ParamRule {
             app: Some(FilmCraft),

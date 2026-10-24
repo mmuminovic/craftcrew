@@ -4,10 +4,10 @@ id: b656771c-de2b-439a-bb44-f8b4773510cc
 slug: konture-photocrafta-kao-rizicne
 title: 'Politika: brisanje i zamjena PhotoCraft kontura su rizični'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5707b6fd355c1e6d3d95d36b9282d71bf584852b
+git_base: 5707b6fd355c1e6d3d95d36b9282d71bf584852b
 acceptance:
   - >-
     `classify(PhotoCraft, "layer.layerStyle.contours.delete")` je `Risky` s
@@ -16,11 +16,11 @@ acceptance:
   - >-
     `contours.load` je rizičan samo s `mode: "replace"`: politika
     (`crates/core/src/policy.rs`) daje odobrenje u režimu Standard za
-    `{"mode":"replace"}`, a bez `mode` ili s `"append"` je izmjena; test za
-    oba slučaja
+    `{"mode":"replace"}`, a bez `mode` ili s `"append"` je izmjena; test za oba
+    slučaja
   - >-
-    `contours.new`, `contours.list` i `contours.save` ostaju kako ih pravila
-    već razvrstavaju (izmjena, čitanje, rizično pisanje); test to provjerava
+    `contours.new`, `contours.list` i `contours.save` ostaju kako ih pravila već
+    razvrstavaju (izmjena, čitanje, rizično pisanje); test to provjerava
   - >-
     Ako je pravilo dodato preko `STORED` (`"contour"`), test potvrđuje da ne
     mijenja razvrstavanje postojećih komandi koje u imenu imaju „contour“ u
@@ -28,8 +28,8 @@ acceptance:
     (pregled kroz `crates/testkit/fixtures/craft/` ili popis u testu)
   - >-
     `docs/APPS.md` › PhotoCraft › Risky actions i zbirna tabela § Risky actions
-    navode obje komande s uslovom; test „svaka dokumentovana komanda je u
-    svojoj sekciji“ prolazi
+    navode obje komande s uslovom; test „svaka dokumentovana komanda je u svojoj
+    sekciji“ prolazi
   - Režim „Dangerously skip permissions“ i dalje sve dozvoljava
   - '`cargo xtask ci` prolazi'
 priority: normal

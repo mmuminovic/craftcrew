@@ -149,6 +149,15 @@ fn the_table() {
         (FilmCraft, command("media.makeOffline", json!({})), CHANGE, "offline only"),
         (LightCraft, command("library.import", json!({"mode": "move"})), RISKY, "import by moving"),
         (LightCraft, command("library.import", json!({"mode": "copy"})), CHANGE, "import by copying"),
+        // Risky: the user's profile (PhotoCraft's saved contours live in its preferences)
+        (PhotoCraft, command("layer.layerStyle.contours.delete", json!({"name": "Wave"})), RISKY, "deleting a saved contour"),
+        (PhotoCraft, command("layer.layerStyle.contours.load", json!({"path": out("c.shc"), "mode": "replace"})), RISKY, "replacing all contours"),
+        (PhotoCraft, command("layer.layerStyle.contours.load", json!({"path": out("c.shc")})), CHANGE, "loading appends by default"),
+        (PhotoCraft, command("layer.layerStyle.contours.load", json!({"data": "AAAA", "mode": "append"})), CHANGE, "appending contours"),
+        (PhotoCraft, command("layer.layerStyle.contours.new", json!({"contour": "Cone"})), CHANGE, "a new contour"),
+        (PhotoCraft, command("layer.layerStyle.contours.list", json!({})), READ, "listing contours"),
+        (PhotoCraft, command("layer.layerStyle.contours.save", json!({"path": out("exists.svg")})), RISKY, "saving contours over a file"),
+        (PhotoCraft, command("layer.layerStyle.contours.save", json!({"path": ws("c.shc")})), CHANGE, "saving contours into ~/CraftCrew"),
         // Risky: plug-ins and code
         (VectorCraft, command("plugin.install", json!({"path": ws("p.wasm")})), RISKY, "installing a plug-in"),
         (EffectCraft, command("script.run", json!({})), RISKY, "script"),
