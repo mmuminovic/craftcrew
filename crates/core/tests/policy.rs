@@ -9,7 +9,7 @@ use craftcrew_craft::capabilities::classify;
 use craftcrew_proto::{CraftApp, PermissionMode};
 use serde_json::{Value, json};
 
-use CraftApp::{DesignCraft, EffectCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
+use CraftApp::{DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
 
 /// `A` allow, `N` needs approval, `D` deny — for read, standard, auto, dangerous.
 type Expect = [char; 4];
@@ -158,6 +158,18 @@ fn the_table() {
         (PhotoCraft, command("layer.layerStyle.contours.list", json!({})), READ, "listing contours"),
         (PhotoCraft, command("layer.layerStyle.contours.save", json!({"path": out("exists.svg")})), RISKY, "saving contours over a file"),
         (PhotoCraft, command("layer.layerStyle.contours.save", json!({"path": ws("c.shc")})), CHANGE, "saving contours into ~/CraftCrew"),
+        // PhotoCraft 0.15: the unsaved-changes prompt answered "Don't Save"; destroying the GPU device closes the app
+        (PhotoCraft, method("ui.dialog.confirm", json!({"dialog": "discard", "choice": "dontSave"})), RISKY, "Don't Save drops the changes"),
+        (PhotoCraft, method("ui.dialog.confirm", json!({"dialog": "discard", "choice": "cancel"})), CHANGE, "Cancel keeps the document"),
+        (PhotoCraft, method("ui.dialog.confirm", json!({"dialog": "discard"})), CHANGE, "the default saves"),
+        (PhotoCraft, method("ui.dialog.confirm", json!({"dialog": 4})), CHANGE, "another dialog's OK"),
+        (PhotoCraft, method("ui.gpu.simulateLoss", json!({"destroy": true})), RISKY, "destroying the device closes PhotoCraft"),
+        (PhotoCraft, method("ui.gpu.simulateLoss", json!({})), CHANGE, "a simulated loss keeps it running"),
+        // FigCraft 0.10: exports that write only with a path; plug-in code; settings
+        (FigCraft, command("variable.export", json!({"path": out("exists.svg")})), RISKY, "variables over an existing file"),
+        (FigCraft, command("variable.export", json!({"format": "css"})), READ, "variables returned, nothing written"),
+        (FigCraft, command("widget.insert", json!({"plugin": "p1"})), RISKY, "a widget runs its plug-in"),
+        (FigCraft, command("pref.autoSave", json!({"on": true})), RISKY, "documents then save themselves"),
         // Risky: plug-ins and code
         (VectorCraft, command("plugin.install", json!({"path": ws("p.wasm")})), RISKY, "installing a plug-in"),
         (EffectCraft, command("script.run", json!({})), RISKY, "script"),

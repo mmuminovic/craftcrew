@@ -208,10 +208,12 @@ pub const CATALOG: [CatalogEntry; 8] = [
         documented_port: 7979,
         token: false,
         token_file_env: None,
-        automation_roots: false,
+        // 0.7.0+ confines its window and channel with the root flags (0.6 ignores them); flags
+        // only, no env (`docs/APPS.md` › FigCraft › Since 0.6.0).
+        automation_roots: true,
         automation_root_env: None,
-        // FigCraft has no env for its settings folder (Application Support/FigCraft); named
-        // like the others' for the record, nothing sets it.
+        // FigCraft has no env for its settings folder (Application Support/FigCraft, under
+        // `HOME`); named like the others' for the record, nothing sets it.
         profile_env: "FIGCRAFT_CONFIG_DIR",
         mcp: McpMode::Attach,
         // `app.quit` closes every window without asking about unsaved changes.
@@ -237,8 +239,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: None,
         profile_env: "SOUNDCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
-        // Whether the channel's `app.quit` asks about an unsaved session is not verified; macOS
-        // quits through the window, which asks.
+        // The channel's `app.quit` does not ask and drops an unsaved session (checked for
+        // 0.12.1); macOS quits through the window, which asks.
         quit: Quit::Os,
         jobs: false,
         screenshot_focus: false,
@@ -306,6 +308,6 @@ mod tests {
         let with_token: Vec<CraftApp> = CATALOG.iter().filter(|e| e.token).map(|e| e.app).collect();
         assert_eq!(with_token, [CraftApp::PhotoCraft]);
         let roots: Vec<CraftApp> = CATALOG.iter().filter(|e| e.automation_roots).map(|e| e.app).collect();
-        assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft]);
+        assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::FigCraft]);
     }
 }

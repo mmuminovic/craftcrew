@@ -368,6 +368,22 @@ const PARAM_RULES: &[ParamRule] = {
         ParamRule { app: Some(LightCraft), command: "ui.screenshot", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(LightCraft), command: "ui.render", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(PhotoCraft), command: "ui.screenshot", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        // 0.15: the unsaved-changes prompt is a dialog; "Don't Save" drops the changes.
+        ParamRule {
+            app: Some(PhotoCraft),
+            command: "ui.dialog.confirm",
+            risky_when: |p| p.get("dialog").and_then(Value::as_str) == Some("discard") && p.get("choice").and_then(Value::as_str) == Some("dontSave"),
+            effect: RiskyWhen(Risk::Discard),
+            note: "\"Don't Save\" drops the document's unsaved changes",
+        },
+        // 0.13: destroying the GPU device saves to Recovery and closes the app.
+        ParamRule {
+            app: Some(PhotoCraft),
+            command: "ui.gpu.simulateLoss",
+            risky_when: |p| flag(p, "destroy"),
+            effect: RiskyWhen(Risk::Quit),
+            note: "closes PhotoCraft (unsaved documents go to Recovery)",
+        },
         ParamRule {
             app: Some(PhotoCraft),
             command: "edit.keyboardShortcuts",
@@ -421,6 +437,9 @@ const PARAM_RULES: &[ParamRule] = {
         ParamRule { app: Some(FigCraft), command: "file.exportSvg", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.exportFramesPdf", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.exportLayers", risky_when: |p| has(p, "dir"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(FigCraft), command: "variable.export", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(FigCraft), command: "codeConnect.export", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
+        ParamRule { app: Some(FigCraft), command: "component.playground", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Read), note: "" },
         // A session save refuses another existing file unless `replace` is true, which writes over
         // that session wherever it is.
         ParamRule { app: Some(SoundCraft), command: "session.save", risky_when: |p| flag(p, "replace"), effect: OnPurpose(Modify), note: "" },

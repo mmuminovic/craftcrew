@@ -265,7 +265,7 @@ const VECTORCRAFT: &[Documented] = &[
     r("pdf.preset.delete", Files, "deletes a preset"),
     r("print.presets.delete", Files, "deletes a preset"),
     r("perspective.presets.delete", Files, "deletes a preset"),
-    r("plugin.install", Code, "installs a plug-in for this session"),
+    r("plugin.install", Code, "installs a plug-in that stays installed (0.13.1+: the profile's `Plug-ins`)"),
     r("ui.installPlugin", Code, "installs a plug-in"),
     r("plugin.remove", Code, ""),
     r("plugin.run", Code, "may delete objects"),
@@ -446,9 +446,10 @@ const FIGCRAFT: &[Documented] = &[
     r("file.exportLayers", Overwrite, "with `dir` overwrites"),
     r("plugin.run", Code, "runs a plug-in"),
     r("plugin.import", Code, "installs a plug-in"),
-    r("plugin.wasm", Code, "runs WASM"),
     r("plugins.runLast", Code, "runs a plug-in"),
     r("plugin.directory.install", Code, "downloads and installs a plug-in"),
+    r("widget.insert", Code, "the plug-in draws the widget: runs its code"),
+    r("plugin.event", Code, "calls a plug-in back"),
     r("plugin.remove", Files, "deletes a plug-in"),
     r("plugin.directory.publish", Outside, "publishes a plug-in"),
     r("plugin.directory.unpublish", Outside, ""),
@@ -456,14 +457,20 @@ const FIGCRAFT: &[Documented] = &[
     r("collab.share", Outside, "shares the file with a join code"),
     r("collab.publish", Outside, "puts the file on a server"),
     r("collab.join", Outside, "joins someone else's session"),
+    r("collab.removePerson", Outside, "disconnects a person and bans their address for the session"),
     r("library.publishToServer", Outside, "puts a library on a server"),
     r("collab.registerLinks", Profile, "registers figcraft:// links with the system"),
     r("app.preferences", Profile, ""),
+    r("pref.autoSave", Profile, "files with a path then save themselves after each change"),
+    r("pref.publishServer", Profile, "changes the server online sharing uses"),
+    r("variable.export", Overwrite, "with `path` writes there"),
+    r("codeConnect.export", Overwrite, "with `path` writes there"),
+    r("component.playground", Overwrite, "with `path` writes a PNG there"),
 ];
 
 /// `docs/APPS.md` › SoundCraft › Risky actions.
 const SOUNDCRAFT: &[Documented] = &[
-    r("app.quit", Quit, "whether the channel's quit asks about an unsaved session is not verified"),
+    r("app.quit", Quit, "does not ask: an unsaved session is lost"),
     r("session.close", Discard, "may drop unsaved changes"),
     r("session.revert", Discard, "drops the changes since the last save"),
     r("session.save", Overwrite, "with `replace: true` writes over another session"),
@@ -819,6 +826,11 @@ mod tests {
         assert_eq!(kind(SoundCraft, "file.bounce_stems"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(SoundCraft, "file.export_midi"), (CommandKind::Risky, Some(Overwrite)), "`file.export_*`");
         assert_eq!(kind(SoundCraft, "midi.note_add"), (CommandKind::Modify, None));
+        // FigCraft 0.10: plug-in code, settings that save files, and no `plugin.wasm` (it never existed).
+        assert_eq!(kind(FigCraft, "widget.insert"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(FigCraft, "pref.autoSave"), (CommandKind::Risky, Some(Profile)));
+        assert_eq!(classify(FigCraft, "plugin.wasm").basis, "plugin.*, script.*, *.install*, *.download*", "only by name now");
+        assert_eq!(classify(SoundCraft, "app.quit").note, Some("does not ask: an unsaved session is lost"));
     }
 
     #[test]
