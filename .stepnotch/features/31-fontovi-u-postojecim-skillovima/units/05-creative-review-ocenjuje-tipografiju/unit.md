@@ -4,10 +4,10 @@ id: 21f2b8c9-e2f2-4af5-bd01-1c005adea020
 slug: creative-review-ocenjuje-tipografiju
 title: creative-review ocenjuje tipografiju
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 848cf7b359e67867fce97932adcaaa042bc55797
+git_base: 848cf7b359e67867fce97932adcaaa042bc55797
 acceptance:
   - '`reference.md` ima kriterijum Typography sa opisom ocene 5 i gde se gleda'
   - Fontovi se više ne ocenjuju i u Brand i u Typography

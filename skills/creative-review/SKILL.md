@@ -1,6 +1,6 @@
 ---
 name: creative-review
-description: A marketing audit of a finished image, ad or video - hook, message, readability, safe zones, pacing, captions, brand and call to action, each scored 1-5 with concrete fixes - written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative, or asks what could be done better.
+description: A marketing audit of a finished image, ad or video - hook, message, readability, typography, safe zones, pacing, captions, brand and call to action, each scored 1-5 with concrete fixes - written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative, or asks what could be done better.
 ---
 
 # Creative review
@@ -23,14 +23,22 @@ Do not change the original while you review it.
      `"time frame"`) and `comp.saveFrameAs` with `path`. Look at each frame. Note where cuts fall,
      when the product, the brand and the CTA first appear, how long text stays on screen.
    Check every command and its parameters with `app_commands` first.
-3. **Score** each criterion in [reference.md](reference.md) 1–5, each with one line of why, based on
+3. **Fonts.** When the file is CraftCrew's (a project in the session's folder) and opens in its
+   app, run that app's missing-fonts check (skill `typography` › Per app, from `docs/APPS.md` ›
+   Fonts; e.g. VectorCraft and FigCraft `text.missingFonts {}`, EffectCraft
+   `file.findMissing {what: "fonts"}`, FilmCraft `graphics.fonts.used`) and compare the fonts
+   with `brand.json`. Otherwise (an export, a screenshot, someone else's file) judge only by the
+   letter shapes on zoomed frames (`typography`, step 7) and write in the Typography row that it
+   is an estimate.
+4. **Score** each criterion in [reference.md](reference.md) 1–5, each with one line of why, based on
    what you saw (name the frame or time).
-4. **The three changes that matter most**, most impact first: what to change, where (time or area),
+5. **The three changes that matter most**, most impact first: what to change, where (time or area),
    how, and why it helps. Concrete: "At 0–2 s show the app screen with the headline 'Never miss a
-   prayer' instead of the logo animation", not "make the hook stronger".
-5. **Write `review-<file>.md`** in the session's folder with the template from the reference, and
+   prayer' instead of the logo animation", not "make the hook stronger". A typography fix names
+   the font, weight, size and where the panel goes.
+6. **Write `review-<file>.md`** in the session's folder with the template from the reference, and
    keep the frames in `review/`.
-6. **Do not edit** the creative unless the user asks; then make a new version (`-v2`) and keep the
+7. **Do not edit** the creative unless the user asks; then make a new version (`-v2`) and keep the
    original.
 
 ## At the end

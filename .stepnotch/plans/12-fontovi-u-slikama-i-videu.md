@@ -4,7 +4,7 @@ id: 90bd913e-6a51-4e18-ac96-71d954c7499b
 slug: fontovi-u-slikama-i-videu
 title: Fontovi u slikama i videu
 order: 12
-status: active
+status: done
 created_at: '2026-10-24T18:44:54.218Z'
 goal: >-
   Danas skillovi fontove pominju samo kao „brand fonts“ iz `brand.json`. Bez

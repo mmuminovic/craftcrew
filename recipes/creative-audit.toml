@@ -1,7 +1,7 @@
 #:schema ./schema.json
 # A marketing audit of a finished image, ad or video: an agent opens it, takes frames at fixed
 # times (video) or looks at it full size and at phone size (image), scores hook, message,
-# readability, safe zones, pacing, captions, brand and CTA 1-5 and writes review-<file>.md with
+# readability, typography, safe zones, pacing, captions, brand and CTA 1-5 and writes review-<file>.md with
 # the three changes that matter most. It follows the skill `creative-review` and does not change
 # the original. Standard mode: exporting frames writes into the task folder.
 #
