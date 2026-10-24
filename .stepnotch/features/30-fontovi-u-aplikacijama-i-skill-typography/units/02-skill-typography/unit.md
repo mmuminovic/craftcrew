@@ -4,10 +4,10 @@ id: 395346d1-315b-4f35-9b9d-1f321d909f84
 slug: skill-typography
 title: Skill typography
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: bfcd63152ece47cfa9f15254b5b76dcbb0e2d358
+git_base: bfcd63152ece47cfa9f15254b5b76dcbb0e2d358
 acceptance:
   - >-
     `skills/typography/SKILL.md` i `reference.md` postoje, na engleskom, sa
