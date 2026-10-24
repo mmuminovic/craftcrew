@@ -1,0 +1,41 @@
+[
+  {
+    "disabled_reason": "nothing to undo",
+    "enabled": false,
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "params": "{}",
+    "shortcut": "Cmd+Z"
+  },
+  {
+    "disabled_reason": "nothing to redo",
+    "enabled": false,
+    "id": "edit.redo",
+    "label": "Redo",
+    "menu": [
+      "Edit"
+    ],
+    "params": "{}",
+    "shortcut": "Cmd+Shift+Z"
+  },
+  {
+    "enabled": true,
+    "id": "library.source",
+    "label": "Show Source",
+    "menu": [],
+    "params": "{kind: all|recentlyAdded|album|recentlyDeleted|picks|missing|libraryFolder, id?: albumId, path?: a path from library.folders (for libraryFolder)}",
+    "shortcut": null
+  },
+  {
+    "disabled_reason": "no photo selected",
+    "enabled": false,
+    "id": "curve.savePreset",
+    "label": "Save Point Curve Preset",
+    "menu": [],
+    "params": "{name} — the active photo's point curves under a name (replaces a user preset of that name; built-in names are reserved), saved with the library",
+    "shortcut": null
+  }
+]

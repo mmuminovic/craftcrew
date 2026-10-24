@@ -2,12 +2,14 @@
 schema_version: 1
 id: 546da535-11fe-43eb-9ab2-169cb267eec9
 slug: komande-i-alati-odmah-posle-instalacije
-title: Komande i MCP alati nove verzije odmah posle instalacije (headless, preko <app>-cli)
+title: >-
+  Komande i MCP alati nove verzije odmah posle instalacije (headless, preko
+  <app>-cli)
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: c7b621bbeca7cb2875b22e5e2df1b788998b0167
+git_base: c7b621bbeca7cb2875b22e5e2df1b788998b0167
 acceptance:
   - >-
     Posle uspješnog `install`, `update`, `rollback` i `build` (daemon
@@ -21,25 +23,25 @@ acceptance:
     `<app>-cli`), migracija `015_*.sql`; postojeći redovi dobijaju `"app"`
   - >-
     Lista sa `source = "cli"` se pri prvoj konekciji na aplikaciju te verzije
-    (`commands::on_connect`, `after_start`) zamjenjuje punim
-    `engine.commands` (`source = "app"`), a MCP alati ostaju; lista sa `"app"`
-    se nikad ne zamjenjuje headless listom
+    (`commands::on_connect`, `after_start`) zamjenjuje punim `engine.commands`
+    (`source = "app"`), a MCP alati ostaju; lista sa `"app"` se nikad ne
+    zamjenjuje headless listom
   - >-
     Povlačenje radi za svih 8 aplikacija; za svaku je u kodu zapisano kojim
     putem (`commands --json`, `commands` koji već daje JSON, ili MCP alat
-    `list_commands`/`command_list`) i u kom obliku stiže, a `capabilities::parse`
-    čita rezultat kao `CommandInfo` (test s fixture-ima iz
+    `list_commands`/`command_list`) i u kom obliku stiže, a
+    `capabilities::parse` čita rezultat kao `CommandInfo` (test s fixture-ima iz
     `crates/testkit/fixtures/craft/` za svaki oblik)
   - >-
     Headless pokretanje ne dira pokrenutu aplikaciju ni korisnikov profil:
-    VectorCraft dobija `--headless` (inače se sam spaja na 127.0.0.1:7979),
-    env za profil (`*_CONFIG_DIR`, `FILMCRAFT_DATA_DIR`) i `HOME` pokazuju na
+    VectorCraft dobija `--headless` (inače se sam spaja na 127.0.0.1:7979), env
+    za profil (`*_CONFIG_DIR`, `FILMCRAFT_DATA_DIR`) i `HOME` pokazuju na
     privremeni folder pod `~/.craftcrew/cache/`, a proces se uvijek završi (rok
     npr. 60 s, pa kill)
   - >-
     Neuspjeh povlačenja nikad ne obara instalaciju: `InstallDone.warnings`
-    dobija rečenicu („the command list of VectorCraft 0.16.0 was not read: …;
-    it is read when the app first runs with its channel“) i log `warn`
+    dobija rečenicu („the command list of VectorCraft 0.16.0 was not read: …; it
+    is read when the app first runs with its channel“) i log `warn`
   - >-
     Ako je instalacija aplikaciju ponovo pokrenula s kanalom (`done.restarted`),
     CraftCrew napravi kratku provjeru kanala (konekcija, PhotoCraft `auth`,
@@ -48,8 +50,8 @@ acceptance:
     upozorenje, ne greška
   - >-
     Testovi s `fake-craft` / lažnim `<app>-cli` iz `craftcrew-testkit`, sa
-    `CRAFTCREW_HOME` i `CRAFTCREW_WORKSPACE` u privremenim folderima;
-    nijedan test ne pokreće prave aplikacije ni CLI-je iz `/Applications` ili
+    `CRAFTCREW_HOME` i `CRAFTCREW_WORKSPACE` u privremenim folderima; nijedan
+    test ne pokreće prave aplikacije ni CLI-je iz `/Applications` ili
     `~/.craftcrew/bin`
   - >-
     `docs/APPS.md` § How CraftCrew knows what each version can do i § How

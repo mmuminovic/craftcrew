@@ -1,5 +1,5 @@
 //! `capabilities`: what one version of an app can do (`engine.commands`, and the official
-//! MCP's `tools/list` when its `<app>-cli` is installed).
+//! MCP's `tools/list` when its `<app>-cli` is installed), and where the list came from.
 
 use craftcrew_proto::CraftApp;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -8,6 +8,25 @@ use serde_json::Value;
 use super::{json, json_opt, parse, to_json};
 use crate::db::DbError;
 
+/// Where a stored command list came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandsSource {
+    /// `engine.commands` of the app running with its channel: the whole list.
+    App,
+    /// Read headless from the release's `<app>-cli` right after installing: without the commands
+    /// only the window has, so the app's own list replaces it at the first connection.
+    Cli,
+}
+
+impl CommandsSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CommandsSource::App => "app",
+            CommandsSource::Cli => "cli",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Capabilities {
     pub app: CraftApp,
@@ -15,9 +34,10 @@ pub struct Capabilities {
     pub commands: Value,
     pub tools: Option<Value>,
     pub fetched_at: i64,
+    pub source: CommandsSource,
 }
 
-const COLUMNS: &str = "app, version, commands_json, tools_json, fetched_at";
+const COLUMNS: &str = "app, version, commands_json, tools_json, fetched_at, source";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Capabilities> {
     Ok(Capabilities {
@@ -26,14 +46,18 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Capabilities> {
         commands: json(row, "commands_json")?,
         tools: json_opt(row, "tools_json")?,
         fetched_at: row.get("fetched_at")?,
+        // Anything but `cli` is the app's own list (the column's default).
+        source: if row.get::<_, String>("source")? == "cli" { CommandsSource::Cli } else { CommandsSource::App },
     })
 }
 
 /// Store the capabilities of `(app, version)`, replacing earlier ones.
 pub fn put_capabilities(conn: &Connection, caps: &Capabilities) -> Result<(), DbError> {
     let tools = caps.tools.as_ref().map(to_json).transpose()?;
-    conn.prepare_cached("INSERT OR REPLACE INTO capabilities (app, version, commands_json, tools_json, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5)")?
-        .execute(params![caps.app.as_str(), caps.version, to_json(&caps.commands)?, tools, caps.fetched_at])?;
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO capabilities (app, version, commands_json, tools_json, fetched_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?
+    .execute(params![caps.app.as_str(), caps.version, to_json(&caps.commands)?, tools, caps.fetched_at, caps.source.as_str()])?;
     Ok(())
 }
 
@@ -81,17 +105,20 @@ mod tests {
                 commands: json!([{"id": "layer.new", "params": {}}]),
                 tools: None,
                 fetched_at: 10,
+                source: CommandsSource::App,
             };
             let new = Capabilities {
                 version: "0.7.0".into(),
                 commands: json!([{"id": "layer.new"}, {"id": "filter.blur", "params": {"radius": "f32"}}]),
                 tools: Some(json!([{"name": "photocraft_execute"}])),
                 fetched_at: 20,
+                source: CommandsSource::Cli,
                 ..old.clone()
             };
             put_capabilities(c, &old)?;
             put_capabilities(c, &new)?;
             assert_eq!(get_capabilities(c, CraftApp::PhotoCraft, "0.7.0")?, Some(new.clone()));
+            assert_eq!(get_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?.map(|c| c.source), Some(CommandsSource::App));
             assert_eq!(get_capabilities(c, CraftApp::VectorCraft, "0.7.0")?, None);
             assert_eq!(list_capabilities(c, CraftApp::PhotoCraft)?, [new.clone(), old.clone()]);
 
@@ -103,6 +130,10 @@ mod tests {
             assert!(put_tools(c, CraftApp::PhotoCraft, "0.6.0", &json!([{"name": "command_list"}]))?);
             assert_eq!(get_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?.unwrap().tools, Some(json!([{"name": "command_list"}])));
             assert!(!put_tools(c, CraftApp::PhotoCraft, "9.9.9", &json!([]))?);
+
+            // A row written without `source` (as before migration 15) is the app's list.
+            c.execute("INSERT INTO capabilities (app, version, commands_json, fetched_at) VALUES ('figcraft', '0.1.0', '[]', 1)", [])?;
+            assert_eq!(get_capabilities(c, CraftApp::FigCraft, "0.1.0")?.unwrap().source, CommandsSource::App);
 
             assert!(delete_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?);
             assert!(!delete_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?);

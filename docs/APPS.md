@@ -348,13 +348,28 @@ This is what `craftcrew app <app> call|inspect|screenshot` does through the daem
 
 ## How CraftCrew knows what each version can do
 
-This is what `craftcrew app <app> commands|diff` does (`crates/craft/src/capabilities.rs`, `crates/daemon/src/commands.rs`).
+This is what `craftcrew app <app> commands|diff` does (`crates/craft/src/capabilities.rs`, `crates/daemon/src/commands.rs`, `crates/daemon/src/probe.rs`).
 
-- **The app provides the list.** CraftCrew reads `engine.commands`:
-  - after `craftcrew apps start|restart`;
-  - on every new connection to the app, if the list for the installed version is not saved yet. That way an update is noticed even when the app was reopened outside CraftCrew.
-- **Storage:** the list is stored per (app, version) in the `capabilities` table, so it is visible even when the app is not running. The version is `CFBundleShortVersionString` of the installed bundle. `--refresh` reads the list again from the running app.
-- **Shape:** all six apps return an array of `{id, label, menu, shortcut, params, enabled}`, and some also `ui: true` for UI commands (fixtures in `crates/testkit/fixtures/craft/`).
+- **The app provides the list.** CraftCrew reads it:
+  - **after install:** after a successful `craftcrew install|update|rollback|install-cli` or a build from source, if nothing is stored for the installed version yet, its `<app>-cli` (from the same release) runs headless: `<app>-cli mcp` with the arguments of § `<app>-cli mcp` (VectorCraft `--headless`, else it looks for the app on 7979), `tools/list`, then the command list (the table below). Its `HOME`, the profile variables (`*_CONFIG_DIR`, `FILMCRAFT_DATA_DIR`), XDG and AppData folders and the automation roots point into `~/.craftcrew/cache/headless-probe/<app>-<version>/`, which is deleted afterwards. The running app and the user's profile are not touched. Each step may take 20 s (initialize, `tools/list`, the list), and the process is ended in any case. A failure is a warning of the install ("the command list of VectorCraft 0.16.0 was not read: …; it is read when the app first runs with its channel"), never a failed install. The probe runs inside the install (under the apps lock), which takes a few seconds longer;
+  - after `craftcrew apps start|restart`, and after an install that started the app again. There CraftCrew also checks the channel (connection, PhotoCraft `auth`, `ui.inspect`): `channel_check` in the result and in the audit record (`"ok"` or the error; a failure is a warning);
+  - on every new connection to the app, if the list for the installed version is not saved yet, or only the headless one is. That way an update is noticed even when the app was reopened outside CraftCrew.
+- **Headless list per app** (`capabilities::headless_list`; the releases of 2026-10-24, CLI / window counts):
+
+  | app | how | shape |
+  |---|---|---|
+  | VectorCraft 0.16.0 | MCP tool `command_list` | array `{id, label, menu, params, shortcut, enabled, disabled_reason, host}`; 802 / 1121 (the window's commands are missing) |
+  | PhotoCraft 0.15.1 | MCP tool `command_list` | array with `disabledReason`, `needsDocument`, `keywords`; 935 / 935 |
+  | LightCraft 0.13.0 | MCP tool `command_list` | array with `disabled_reason`; 371 |
+  | DesignCraft 0.12.0 | MCP tool `list_commands` | `{"commands": [...]}`; 527 (`designcraft-cli commands --json` takes `--json` as a filter and prints `[]`) |
+  | EffectCraft 0.16.0 | MCP tool `list_commands` | array with `why`, `params` only where there are some; 731 |
+  | FilmCraft 0.12.0 | MCP tool `command_list` | array with `defaultShortcut`, `shortcuts`; 701 |
+  | FigCraft 0.10.0 | `figcraft-cli commands --json` | array with `undoable`, `menu` one string (`"Edit/Select all with same"`) or null; 569 / 569 (its `list_commands` tool answers in prose) |
+  | SoundCraft 0.12.1 | MCP tool `list_commands` | array with `disabled_reason`; 480 (`soundcraft-cli commands` prints only a text table) |
+
+  Each is turned into the shape of `engine.commands` before it is stored (a `menu` string becomes a list), so `diff` and the classification work the same.
+- **Storage:** the list is stored per (app, version) in the `capabilities` table, so it is visible even when the app is not running. The version is `CFBundleShortVersionString` of the installed bundle. `--refresh` reads the list again from the running app. The column `source` says where the list came from: `app` (`engine.commands` of the running app; rows from before migration 15 too) or `cli` (headless, after installing). A `cli` list is replaced by the app's whole list at the first connection or start, keeping the stored tools; an `app` list is never replaced by a headless one.
+- **Shape:** all apps return an array of `{id, label, menu, shortcut, params, enabled}`, and some also `ui: true` for UI commands (fixtures in `crates/testkit/fixtures/craft/`: `commands.json` as the app gives it, `headless-commands.json` as its CLI does).
 - **Classification** for the permission policy: read, edit or risky, and for risky ones also the reason. The reasons follow the columns of § Risky actions: quitting, discarding changes, writing over a file, deleting or moving files, code, persistent settings, and leaving the app. The first rule that matches wins:
   1. **Commands this document lists** in each app's "Risky actions" section, with the condition from the document (e.g. "with `force: true`"). They are copied into `capabilities.rs`, and a test checks that each one is listed in its app's section. This also covers commands the document describes as harmless even though their name sounds dangerous (LightCraft `photo.deletePermanently` deletes only from the catalog).
   2. **Rules by name:**
@@ -404,7 +419,7 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
 - `<app>-cli` is used only if it is from the same release as the installed app. Otherwise the hub tells the agent and the log "not from the app's release" and suggests `craftcrew install-cli <app>`.
 - Launch: `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft, DesignCraft) or `--bridge 127.0.0.1:<port>` (EffectCraft, FilmCraft, and PhotoCraft also with `--control-token-file`), to the app running with CraftCrew's channel.
 - One process per app, shared by all its tasks; after a crash it is relaunched before the next call. A call during which the process crashed is not repeated.
-- Tools are offered as `<app>__<tool>` and stored per version in `capabilities.tools_json`, with a classification:
+- Tools are offered as `<app>__<tool>` and stored per version in `capabilities.tools_json`, with a classification. They are known without starting anything: read from the headless `<app>-cli mcp` right after the version is installed (§ How CraftCrew knows what each version can do), else from the server once the app runs with its channel. A stored list of tools is kept when the app's own command list replaces the headless one:
   - a risky word in the name (quit, close, delete, save, export, plugin, script, install, print…) makes it risky; for save/export the policy also checks the path;
   - `readOnlyHint` or a tool from the read list (`command_list`, `doc_inspect`, `render_preview`, `ui_inspect`, `ui_screenshot`, …) makes it read;
   - everything else is an edit. The CLIs mark almost everything as `destructive` (including `ui_click`), so `destructiveHint` alone does not mean risky;

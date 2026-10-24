@@ -42,7 +42,8 @@ impl std::error::Error for McpError {}
 /// A running MCP server and the session with it.
 pub struct StdioClient {
     child: Child,
-    stdin: ChildStdin,
+    /// `None` once closed.
+    stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     next_id: u64,
     timeout: Duration,
@@ -76,7 +77,8 @@ impl StdioClient {
             return Err(McpError::Start("no pipes".into()));
         };
         let lines = read_lines(stdout);
-        let mut client = Self { child, stdin, lines, next_id: 1, timeout, server: Value::Null };
+        // From here on, dropping the client (also when `initialize` fails) ends the process.
+        let mut client = Self { child, stdin: Some(stdin), lines, next_id: 1, timeout, server: Value::Null };
         let init = client.request(
             "initialize",
             json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "craftcrew", "version": env!("CARGO_PKG_VERSION")}}),
@@ -87,7 +89,8 @@ impl StdioClient {
     }
 
     fn send(&mut self, message: &Value) -> Result<(), McpError> {
-        writeln!(self.stdin, "{message}").and_then(|()| self.stdin.flush()).map_err(McpError::Io)
+        let Some(stdin) = self.stdin.as_mut() else { return Err(McpError::Closed) };
+        writeln!(stdin, "{message}").and_then(|()| stdin.flush()).map_err(McpError::Io)
     }
 
     pub fn notify(&mut self, method: &str, params: Value) -> Result<(), McpError> {
@@ -129,9 +132,15 @@ impl StdioClient {
         Ok(ToolResult::from_value(&self.request("tools/call", json!({"name": name, "arguments": arguments}))?))
     }
 
-    /// Close stdin and wait for the server (killing it after a moment).
-    pub fn close(mut self) {
-        drop(self.stdin);
+    /// Close stdin and wait for the server (killing it after a moment), as dropping it does.
+    pub fn close(self) {
+        drop(self);
+    }
+}
+
+impl Drop for StdioClient {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
         for _ in 0..100 {
             if matches!(self.child.try_wait(), Ok(Some(_))) {
                 return;

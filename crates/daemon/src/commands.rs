@@ -1,10 +1,12 @@
 //! `app.commands` and `app.diff`: what each app version can do. The list (`engine.commands`) is
 //! read from the app whenever CraftCrew connects to it anew and its installed version has none
-//! stored yet, so an update is noticed at the first connection after it. Lists are kept per
-//! (app, version) in `capabilities`.
+//! stored yet, or only the headless one read from `<app>-cli` after installing (`crate::probe`,
+//! `source = "cli"`, without the window's commands), so an update is noticed at the first
+//! connection after it. Lists are kept per (app, version) in `capabilities`; the app's own list
+//! is never replaced by a headless one.
 
 use craftcrew_core::db::now_ms;
-use craftcrew_core::repo::{Capabilities, get_capabilities, list_capabilities, put_capabilities};
+use craftcrew_core::repo::{Capabilities, CommandsSource, get_capabilities, list_capabilities, put_capabilities};
 use craftcrew_craft::capabilities::{diff, fetch, filter, parse};
 use craftcrew_craft::control::ControlClient;
 use craftcrew_craft::discover::Found;
@@ -27,22 +29,29 @@ fn stored(d: &Daemon, app: CraftApp, version: &str) -> Result<Option<Capabilitie
     d.db.with(|c| get_capabilities(c, app, version)).map_err(|e| e.to_string())
 }
 
+/// Whether `version` still needs the app's own list: none stored, or only the headless one.
+fn needs_list(d: &Daemon, app: CraftApp, version: &str) -> Result<bool, String> {
+    Ok(stored(d, app, version)?.is_none_or(|c| c.source == CommandsSource::Cli))
+}
+
 /// Store `commands` (an `engine.commands` reply) under `version`, keeping the official MCP's
 /// tools stored with them.
 fn store(d: &Daemon, app: CraftApp, version: String, commands: serde_json::Value) -> Result<Capabilities, String> {
     let tools = stored(d, app, &version)?.and_then(|c| c.tools);
-    let caps = Capabilities { app, version, commands, tools, fetched_at: now_ms() };
+    let caps = Capabilities { app, version, commands, tools, fetched_at: now_ms(), source: CommandsSource::App };
     d.db.with(|c| put_capabilities(c, &caps)).map_err(|e| e.to_string())?;
     log::info!("{} {}: read {} commands", app.display_name(), caps.version, parse(app, &caps.commands).len());
     Ok(caps)
 }
 
-/// After `client` connected to `app` anew: read the commands if this version has none stored.
-/// A failure is only logged; it never fails the call that connected.
+/// After `client` connected to `app` anew: read the commands if this version has none stored,
+/// or only the headless list. A failure is only logged; it never fails the call that connected.
 pub fn on_connect(d: &Daemon, app: CraftApp, client: &mut ControlClient) {
-    let result = installed_version(d, app).and_then(|version| match stored(d, app, &version)? {
-        Some(_) => Ok(()),
-        None => store(d, app, version, fetch(client).map_err(|e| e.to_string())?).map(drop),
+    let result = installed_version(d, app).and_then(|version| {
+        if !needs_list(d, app, &version)? {
+            return Ok(());
+        }
+        store(d, app, version, fetch(client).map_err(|e| e.to_string())?).map(drop)
     });
     if let Err(e) = result {
         log::warn!("{}: commands were not read: {e}", app.display_name());
@@ -50,10 +59,10 @@ pub fn on_connect(d: &Daemon, app: CraftApp, client: &mut ControlClient) {
 }
 
 /// After `craftcrew apps start|restart` (CraftCrew now reaches the app): read the commands of a version
-/// seen for the first time. A failure is only logged.
+/// seen for the first time, or known only from its CLI. A failure is only logged.
 pub fn after_start(d: &Daemon, app: CraftApp) {
     let result = installed_version(d, app).and_then(|version| {
-        if stored(d, app, &version)?.is_some() {
+        if !needs_list(d, app, &version)? {
             return Ok(());
         }
         let commands = crate::app_calls::with_client_quietly(d, app, fetch)?.map_err(|e| e.to_string())?;

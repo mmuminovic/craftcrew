@@ -10,7 +10,8 @@
 //!   its version changes, and again after a crash ([`McpProcess`]).
 //! - Its tools are stored per app version in `capabilities.tools_json`, each with CraftCrew's
 //!   classification (`"craftcrew": {"kind", "risk"}`), so `tools/list` needs no process once
-//!   they are known.
+//!   they are known. They are known right after installing, read from the headless `<app>-cli
+//!   mcp` (`crate::probe`), before the app ever runs.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -39,7 +40,7 @@ pub struct OfficialServer {
 }
 
 /// The CLI to use for `app`, or why there is none: `(cli, cli version, app version)`.
-fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official> {
+pub(crate) fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official> {
     let scan = crate::methods::manage_config(d).map_err(Official::Unavailable)?.scan;
     let status = craftcrew_craft::status_of(&scan, app);
     let Some(app_version) = status.version.filter(|_| status.installed) else {
@@ -148,7 +149,7 @@ fn ask_tools(d: &Daemon, app: CraftApp, cli: PathBuf, version: &str) -> Result<V
 }
 
 /// A tool definition with CraftCrew's classification, as stored.
-fn classified(tool: &Value) -> Value {
+pub(crate) fn classified(tool: &Value) -> Value {
     let class = classify_tool(tool);
     let mut t = tool.clone();
     t["craftcrew"] = json!({"kind": class.kind, "risk": class.risk});

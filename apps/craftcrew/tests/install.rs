@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_core::db::Db;
-use craftcrew_core::repo::{list_audit, list_capabilities, list_updates};
+use craftcrew_core::repo::{CommandsSource, get_capabilities, list_audit, list_capabilities, list_updates};
 use craftcrew_proto::CraftApp;
-use craftcrew_testkit::{make_fake_app_bundle, make_fake_portable_release, make_fake_release, release_fixture};
+use craftcrew_testkit::{make_fake_app_bundle, make_fake_portable_release, make_fake_release, make_fake_release_with_broken_cli, release_fixture};
 use serde_json::Value;
 
 struct Shop {
@@ -169,6 +169,29 @@ fn install_update_and_roll_back() {
     let status = s.ok(&["apps", "status", "vectorcraft"]);
     assert!(status.contains("version:  0.9.0") && status.contains("vectorcraft-cli: 0.9.0"), "{status}");
 
+    // Known before it ever ran: commands and official tools from the headless vectorcraft-cli,
+    // in a scratch folder that is its HOME and profile and is gone afterwards.
+    let caps = shop.db().with(|c| get_capabilities(c, app, "0.9.0")).unwrap().unwrap();
+    assert_eq!(caps.source, CommandsSource::Cli);
+    let ids: Vec<&str> = caps.commands.as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
+    assert_eq!(ids, ["file.new", "file.close", "document.activate", "document.exportPresets.save"], "the CLI's list");
+    let tools = caps.tools.as_ref().unwrap().as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "command_list" && t["craftcrew"]["kind"] == "read"), "{tools:?}");
+    let calls = std::fs::read_to_string(bin.join("0.9.0/calls.log")).unwrap();
+    let probe = s.home().join("cache/headless-probe/vectorcraft-0.9.0");
+    assert_eq!(
+        calls,
+        format!(
+            "mcp --headless --automation-read-root {files} --automation-write-root {files}\t{home}\t{profile}\n",
+            files = probe.join("files").display(),
+            home = probe.join("home").display(),
+            profile = probe.join("profile/vectorcraft").display()
+        ),
+        "VectorCraft headless, never the app on 7979"
+    );
+    assert!(!probe.exists(), "the scratch folder is deleted");
+    assert!(!out.contains("channel answers"), "not running, not checked: {out}");
+
     // 0.10.0 is out while VectorCraft runs: it is closed the regular way, updated, started again.
     shop.publish(app, "0.10.0", true);
     s.ok(&["apps", "start", "vectorcraft"]);
@@ -183,8 +206,15 @@ fn install_update_and_roll_back() {
         )),
         "{out}"
     );
-    assert!(out.contains("  VectorCraft was restarted with the control channel.\n"), "{out}");
+    assert!(out.contains("  VectorCraft was restarted with the control channel.\n  Its control channel answers (ui.inspect).\n"), "{out}");
+    assert!(!out.contains("warning: the command list"), "{out}");
     assert_eq!(shop.version(app).as_deref(), Some("0.10.0"));
+    // Read headless first, then replaced by the running app's whole list; the tools stay.
+    let caps = shop.db().with(|c| get_capabilities(c, app, "0.10.0")).unwrap().unwrap();
+    assert_eq!(caps.source, CommandsSource::App);
+    assert!(caps.commands.as_array().unwrap().iter().any(|c| c["id"] == "shape.rectangle"), "the app's list: {}", caps.commands);
+    assert!(caps.tools.as_ref().unwrap().as_array().unwrap().iter().any(|t| t["name"] == "command_list"), "the CLI's tools are kept");
+    assert_eq!(std::fs::read_to_string(bin.join("0.10.0/calls.log")).unwrap().lines().count(), 1, "read headless once");
     assert!(s.ok(&["apps", "status", "vectorcraft"]).starts_with("VectorCraft: running with the channel"));
     let downloads: Vec<String> =
         std::fs::read_dir(s.home().join("cache/downloads")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -204,6 +234,10 @@ fn install_update_and_roll_back() {
     assert_eq!(shop.version(app).as_deref(), Some("0.9.0"));
     assert_eq!(shop.old(), ["VectorCraft-0.10.0.app"]);
     assert_eq!(std::fs::read_link(bin.join("current")).unwrap(), Path::new("0.9.0"));
+    let caps = shop.db().with(|c| get_capabilities(c, app, "0.9.0")).unwrap().unwrap();
+    assert_eq!(caps.source, CommandsSource::App, "running again: the headless list of 0.9.0 is replaced");
+    assert!(caps.tools.is_some());
+    assert_eq!(std::fs::read_to_string(bin.join("0.9.0/calls.log")).unwrap().lines().count(), 1, "a stored list is not read again");
     s.ok(&["apps", "stop", "vectorcraft"]);
 
     // Recorded: `updates` and the audit.
@@ -212,8 +246,36 @@ fn install_update_and_roll_back() {
     let rows: Vec<(Option<&str>, &str, &str)> =
         updates.iter().map(|u| (u.from_version.as_deref(), u.to_version.as_str(), u.result.as_str())).collect();
     assert_eq!(rows, [(Some("0.10.0"), "0.9.0", "ok"), (Some("0.9.0"), "0.10.0", "ok"), (None, "0.9.0", "ok")]);
-    let audit: Vec<String> = db.with(|c| list_audit(c, None, None)).unwrap().into_iter().map(|a| a.action).collect();
-    assert_eq!(audit, ["rollback", "update", "install"]);
+    let audit = db.with(|c| list_audit(c, None, None)).unwrap();
+    let actions: Vec<&str> = audit.iter().map(|a| a.action.as_str()).collect();
+    assert_eq!(actions, ["rollback", "update", "install"]);
+    let checks: Vec<&Value> = audit.iter().map(|a| &a.details["details"]["done"]["channel_check"]).collect();
+    assert_eq!(checks, [&Value::from("ok"), &Value::from("ok"), &Value::Null], "the channel check is recorded");
+}
+
+/// A CLI that cannot be read headless is a warning; the install itself is done.
+#[test]
+fn a_cli_that_cannot_be_read_headless_is_only_a_warning() {
+    let shop = Shop::new();
+    let s = &shop.s;
+    let app = CraftApp::VectorCraft;
+    let files = s.tmp.path().join("github/vectorcraft-0.9.0");
+    let json = make_fake_release_with_broken_cli(&files, app, "0.9.0").unwrap();
+    std::fs::write(shop.releases.join("vectorcraft.json"), json.to_string()).unwrap();
+    let out = s.ok(&["install", "vectorcraft", "--yes"]);
+    assert!(out.contains("VectorCraft 0.9.0 is installed: "), "{out}");
+    assert!(out.contains("  warning: the command list of VectorCraft 0.9.0 was not read: vectorcraft-cli mcp: "), "{out}");
+    assert!(out.contains("; it is read when the app first runs with its channel\n"), "{out}");
+    assert_eq!(shop.version(app).as_deref(), Some("0.9.0"));
+    assert!(shop.db().with(|c| get_capabilities(c, app, "0.9.0")).unwrap().is_none());
+    assert!(!s.home().join("cache/headless-probe/vectorcraft-0.9.0").exists());
+    let updates = shop.db().with(|c| list_updates(c, Some(app), None)).unwrap();
+    assert_eq!(updates.iter().map(|u| u.result.as_str()).collect::<Vec<_>>(), ["ok"]);
+
+    // The first start reads the app's own list.
+    s.ok(&["apps", "start", "vectorcraft"]);
+    assert_eq!(shop.db().with(|c| get_capabilities(c, app, "0.9.0")).unwrap().unwrap().source, CommandsSource::App);
+    s.ok(&["apps", "stop", "vectorcraft"]);
 }
 
 #[test]

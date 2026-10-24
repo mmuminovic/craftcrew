@@ -674,6 +674,10 @@ impl AppOp {
                 if let Some(old) = result.get("old_path").and_then(Value::as_str) {
                     text.push_str(&format!(" The previous version is in {old}."));
                 }
+                // A failed check is among the warnings.
+                if result.get("channel_check").and_then(Value::as_str) == Some("ok") {
+                    text.push_str(&format!(" {name} runs again and its control channel answers."));
+                }
                 text
             }
         }

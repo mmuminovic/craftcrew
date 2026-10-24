@@ -1,6 +1,11 @@
 //! `updates.prepare` and `updates.apply`: `craftcrew install|update|install-cli|rollback`. The work is
 //! `craftcrew_craft::install`; here are the releases it needs, and the records: every change in
-//! `updates` and `audit`, the app as it is now in `apps`.
+//! `updates` and `audit`, the app as it is now in `apps`. After it, the new version is made known:
+//! its commands and official tools read headless from its `<app>-cli` (`crate::probe`), and, when
+//! the app was started again, its channel checked and its own command list read.
+//!
+//! Both run under `apps_lock`, inside the install: a headless read takes a few seconds (at most
+//! a minute), and no other start or install of an app should run meanwhile.
 
 use std::path::PathBuf;
 use std::sync::PoisonError;
@@ -155,6 +160,11 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
     {
         crate::started::remember(d, &status_of(&setup.manage.scan, app));
     }
+    // Recorded with what came of it.
+    let result = result.map(|mut done| {
+        afterwards(d, &setup, app, &mut done);
+        done
+    });
     let (outcome, details) = match &result {
         Ok(done) => ("ok", json!({"action": kind, "files": files, "build": planned.build, "done": done})),
         Err(e) => ("failed", json!({"action": kind, "files": files, "build": planned.build, "error": e.to_string()})),
@@ -174,22 +184,6 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
     }
     let done = result.map_err(|e| e.to_string())?;
     log::info!("{}: {} {} → {}", app.display_name(), action, planned.from_version.as_deref().unwrap_or("—"), planned.to_version);
-
-    // What is installed now.
-    let status = status_of(&setup.manage.scan, app);
-    if let (true, Some(path)) = (status.installed, &status.path) {
-        let row = AppRecord {
-            name: app,
-            path: path.into(),
-            version: status.version.clone(),
-            cli_version: status.cli_version.clone(),
-            control_port: status.control_port,
-            last_seen: now_ms(),
-        };
-        if let Err(e) = d.db.with(|c| upsert_app(c, &row)) {
-            log::warn!("{}: apps: {e}", app.display_name());
-        }
-    }
     // Downloads of other versions of the app are not needed any more (a few hundred MB each).
     if let Ok(entries) = std::fs::read_dir(&setup.downloads) {
         let keep = format!("{app}-{}", planned.to_version);
@@ -203,9 +197,42 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
             }
         }
     }
-    // The new version's commands, now that it runs again; otherwise at the next connection.
-    if done.restarted {
-        crate::commands::after_start(d, app);
-    }
     Ok(done)
+}
+
+/// After a change that worked: the app as it is now in `apps`, the new version's commands and
+/// tools from its CLI, and, when the app runs again, a check of its channel (which also reads its
+/// own command list). What fails here is a warning; the change itself is done.
+fn afterwards(d: &Daemon, setup: &Setup, app: CraftApp, done: &mut InstallDone) {
+    let name = app.display_name();
+    let status = status_of(&setup.manage.scan, app);
+    if let (true, Some(path)) = (status.installed, &status.path) {
+        let row = AppRecord {
+            name: app,
+            path: path.into(),
+            version: status.version.clone(),
+            cli_version: status.cli_version.clone(),
+            control_port: status.control_port,
+            last_seen: now_ms(),
+        };
+        if let Err(e) = d.db.with(|c| upsert_app(c, &row)) {
+            log::warn!("{name}: apps: {e}");
+        }
+    }
+    crate::probe::after_install(d, app, done);
+    if done.restarted {
+        let check = match crate::app_calls::with_client_quietly(d, app, |c| c.call_read("ui.inspect", json!({}))) {
+            Ok(Ok(_)) => "ok".to_owned(),
+            Ok(Err(e)) => e.to_string(),
+            Err(e) => e,
+        };
+        if check == "ok" {
+            // The new version's whole command list, now that it runs again.
+            crate::commands::after_start(d, app);
+        } else {
+            log::warn!("{name}: the channel did not answer after the restart: {check}");
+            done.warnings.push(format!("{name} was started again, but its control channel did not answer: {check}"));
+        }
+        done.channel_check = Some(check);
+    }
 }

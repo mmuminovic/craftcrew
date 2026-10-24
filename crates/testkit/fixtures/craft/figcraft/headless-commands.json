@@ -1,0 +1,34 @@
+[
+  {
+    "id": "node.create",
+    "label": "Create layer",
+    "menu": null,
+    "params": "{type: rectangle|ellipse|polygon|star|line|arrow|vector|text|frame|section|component|slice, x?, y? (relative to the parent frame; groups don't count), width?, height?, parent? (id; default: the page), index?, name?, text? (for text), path? (SVG path data for vector), props? {node.set keys}, select? (default true)}",
+    "shortcut": null,
+    "undoable": true
+  },
+  {
+    "id": "select.children",
+    "label": "Select children",
+    "menu": "Object/Select layer",
+    "params": "{}",
+    "shortcut": "Enter",
+    "undoable": false
+  },
+  {
+    "id": "file.new",
+    "label": "New design file",
+    "menu": "File",
+    "params": "{name?}",
+    "shortcut": "Cmd+N",
+    "undoable": false
+  },
+  {
+    "id": "file.open",
+    "label": "Open",
+    "menu": "File",
+    "params": "{path | data (base64) + name (tells the format; opens as a new unsaved document), variables? (REST: the local variables JSON as an object, JSON text or a path; default `<name>.variables.json` or `variables.json` next to the file)} (.figcraft, .json: FigCraft or REST API file JSON, .fig (best effort), .svg, .png, .jpg …); REST and .fig imports return `warnings`; a file opened anew returns `summary` {name, pages, layers, images} (one that was already open just returns its `index`)",
+    "shortcut": "Cmd+O",
+    "undoable": false
+  }
+]

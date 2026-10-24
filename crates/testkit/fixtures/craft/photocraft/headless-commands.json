@@ -1,0 +1,48 @@
+[
+  {
+    "disabledReason": null,
+    "enabled": true,
+    "id": "file.new",
+    "label": "New…",
+    "menu": [
+      "File"
+    ],
+    "needsDocument": false,
+    "params": "{\"width\":1..300000=1920,\"height\":1..300000=1080 (pixel counts are rounded),\"mode\":\"rgb|gray|grayscale|cmyk|lab\"=\"rgb\",\"depth\":8|16|32=8,\"background\":\"white|black|backgroundColor|transparent|#rrggbb\"=\"white\",\"backgroundColor\":[r,g,b]? (0..1; defaults to toolbox colour),\"resolution\":1..30000=72 (ppi),\"name\":str,\"profile\":\"working\"|built-in id|path to an .icc file=\"working\" (the colour profile it is tagged with; it must suit the mode)}",
+    "shortcut": "Cmd+N"
+  },
+  {
+    "disabledReason": "no document open",
+    "enabled": false,
+    "id": "file.close",
+    "label": "Close",
+    "menu": [
+      "File"
+    ],
+    "needsDocument": true,
+    "params": "{\"document\":index?}",
+    "shortcut": "Cmd+W"
+  },
+  {
+    "disabledReason": "nothing to undo",
+    "enabled": false,
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "needsDocument": false,
+    "params": "{}",
+    "shortcut": "Cmd+Z"
+  },
+  {
+    "disabledReason": null,
+    "enabled": true,
+    "id": "layer.layerStyle.contours.save",
+    "label": "Save Contours…",
+    "menu": [],
+    "needsDocument": false,
+    "params": "{\"path\":\".shc file\"?,\"names\":[str]?=all} → {count, bytes, path | data (base64 when no path)}",
+    "shortcut": null
+  }
+]

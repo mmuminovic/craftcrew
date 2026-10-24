@@ -18,7 +18,7 @@ mod updates;
 pub use approvals::{Approval, NewApproval, decide_approval, delete_approval, get_approval, insert_approval, list_approvals, pending_approvals};
 pub use apps::{AppRecord, delete_app, get_app, list_apps, upsert_app};
 pub use audit::{AuditEntry, insert_audit, list_audit};
-pub use capabilities::{Capabilities, delete_capabilities, get_capabilities, list_capabilities, put_capabilities, put_tools};
+pub use capabilities::{Capabilities, CommandsSource, delete_capabilities, get_capabilities, list_capabilities, put_capabilities, put_tools};
 pub use events::{Event, count_events, delete_events, insert_event, list_events};
 pub use history::{MAX_PAGE, TaskQuery, search_tasks, task_stats};
 pub use recipes::{

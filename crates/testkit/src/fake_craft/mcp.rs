@@ -44,7 +44,7 @@ pub fn run(app: CraftApp, connect: &str, token_file: Option<&Path>) -> Result<()
 /// `FAKE_CRAFT_LOG` as `{"headless": app, "tool", "arguments"}`.
 pub fn run_headless(app: CraftApp, read_root: Option<PathBuf>, write_root: Option<PathBuf>) -> Result<(), String> {
     let mut session = Headless { app, read_root, write_root, path: None, ran: Vec::new() };
-    serve(app, headless_tools(), |name, args| session.call(name, args))
+    serve(app, headless_tools(app), |name, args| session.call(name, args))
 }
 
 /// The JSON-RPC loop on stdio, with `call` for `tools/call`.
@@ -93,17 +93,29 @@ fn serve(app: CraftApp, tools: Value, mut call: impl FnMut(&str, &Value) -> Opti
     Ok(())
 }
 
-fn headless_tools() -> Value {
+/// The tools of a headless session. The command list is named as in the app's real CLI:
+/// `command_list` (VectorCraft, PhotoCraft, LightCraft, FilmCraft, EffectCraft), `list_commands`
+/// (DesignCraft, EffectCraft, FigCraft, SoundCraft).
+fn headless_tools(app: CraftApp) -> Value {
     let object = |props: Value, required: &[&str]| json!({"type": "object", "properties": props, "required": required});
     let path = || json!({"type": "string"});
-    json!([
-        {"name": "command_list", "description": "The app's commands.", "inputSchema": object(json!({"filter": {"type": "string"}}), &[]), "annotations": {"readOnlyHint": true}},
+    let list = |name: &str| json!({"name": name, "description": "The app's commands.", "inputSchema": object(json!({"filter": {"type": "string"}}), &[]), "annotations": {"readOnlyHint": true}});
+    let mut tools = match app {
+        CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => vec![list("command_list")],
+        CraftApp::EffectCraft => vec![list("list_commands"), list("command_list")],
+        CraftApp::DesignCraft | CraftApp::FigCraft | CraftApp::SoundCraft => vec![list("list_commands")],
+    };
+    let Value::Array(rest) = json!([
         {"name": "command_run", "description": "Run one command by id.", "inputSchema": object(json!({"id": {"type": "string"}, "params": {"type": "object"}}), &["id"]), "annotations": {"destructiveHint": true}},
         {"name": "doc_inspect", "description": "The document.", "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}},
         {"name": "open_file", "description": "Open a file.", "inputSchema": object(json!({"path": path()}), &["path"])},
         {"name": "export", "description": "Export the document.", "inputSchema": object(json!({"path": path(), "format": {"type": "string"}}), &["path"])},
         {"name": "screenshot", "description": "A PNG of the artboard.", "inputSchema": object(json!({"path": path()}), &[]), "annotations": {"readOnlyHint": true}},
-    ])
+    ]) else {
+        return Value::Array(tools);
+    };
+    tools.extend(rest);
+    Value::Array(tools)
 }
 
 /// A headless session's state.
@@ -150,7 +162,14 @@ impl Headless {
         }
         let path = args.get("path").and_then(Value::as_str).map(str::to_owned);
         let result = match name {
-            "command_list" => Ok(Value::Array(crate::fake_craft::fixture_commands(self.app))),
+            // What the real CLI answers headless (`fixtures/craft/<app>/headless-commands.json`);
+            // FigCraft's `list_commands` answers in prose.
+            "list_commands" if self.app == CraftApp::FigCraft => {
+                let ids: Vec<String> =
+                    crate::fake_craft::fixture_commands(self.app).iter().filter_map(|c| c["id"].as_str().map(str::to_owned)).collect();
+                Ok(Value::String(format!("{} commands (id — label): {}", ids.len(), ids.join(", "))))
+            }
+            "command_list" | "list_commands" => Ok(Value::String(crate::fake_craft::fixture_headless_commands(self.app).to_owned())),
             "doc_inspect" => Ok(
                 json!({"documents": [{"title": self.path.as_deref().and_then(|p| Path::new(p).file_name()?.to_str()).unwrap_or("Untitled"), "path": self.path}], "activeDocument": 0, "ran": self.ran}),
             ),

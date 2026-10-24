@@ -135,7 +135,8 @@ impl Handler for FakeDaemon {
                 Ok(json!({"app": params["app"], "action": params["action"], "from_version": params["from_version"],
                     "to_version": params["to_version"], "app_path": "/Applications/VectorCraft.app",
                     "old_path": "/h/old-versions/VectorCraft-0.9.0.app", "cli_path": null, "cli_version": null, "restarted": true,
-                    "warnings": ["Gatekeeper (spctl) does not accept VectorCraft"]}))
+                    "warnings": ["Gatekeeper (spctl) does not accept VectorCraft", "the command list of VectorCraft 0.10.0 was not read: vectorcraft-cli mcp: closed; it is read when the app first runs with its channel"],
+                    "channel_check": "ok"}))
             }
             other => Err(format!("unknown method \"{other}\"")),
         }
@@ -215,8 +216,13 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     assert!(bars.iter().any(|v| v.is_some_and(|v| (v - 50.0).abs() < 0.5)), "{bars:?}");
     *daemon.release_apply.lock().unwrap() = true;
     until(&mut h, "done", |a| a.state.busy.is_empty() && a.state.app_results.contains_key(&CraftApp::VectorCraft));
-    h.get_by_label("VectorCraft is updated to 0.10.0. The previous version is in /h/old-versions/VectorCraft-0.9.0.app.");
+    h.get_by_label(
+        "VectorCraft is updated to 0.10.0. The previous version is in /h/old-versions/VectorCraft-0.9.0.app. VectorCraft runs again and its control channel answers.",
+    );
     h.get_by_label("Warning: Gatekeeper (spctl) does not accept VectorCraft");
+    h.get_by_label(
+        "Warning: the command list of VectorCraft 0.10.0 was not read: vectorcraft-cli mcp: closed; it is read when the app first runs with its channel",
+    );
     assert!(h.state().state.progress.is_empty());
 
     // Rollback, from the row's More menu: its own question; cancelled, nothing happens.

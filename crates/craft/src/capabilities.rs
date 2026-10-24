@@ -496,9 +496,75 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
 
 // ---- lists ------------------------------------------------------------------------------------
 
+// ---- headless lists ---------------------------------------------------------------------------
+
+/// How the commands of an installed version are read without its window, from the release's
+/// `<app>-cli` (headless `mcp`, as `docs/APPS.md` › `<app>-cli mcp`). That list lacks the commands
+/// only the window has (`ui: true`), so the app's own `engine.commands` replaces it later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadlessList {
+    /// A tool of the headless MCP server whose text is the list as JSON.
+    Tool(&'static str),
+    /// `<app>-cli <args>`, printing the list as JSON.
+    Cli(&'static [&'static str]),
+}
+
+/// The way for each app, and what comes back (the releases of 24 Oct 2026; CLI / window counts):
+///
+/// | app | way | shape |
+/// |---|---|---|
+/// | VectorCraft 0.16 | tool `command_list` | `[{id, label, menu, params, shortcut, enabled, disabled_reason, host}]`; 802 / 1121 |
+/// | PhotoCraft 0.15 | tool `command_list` | `[{…, disabledReason, needsDocument, keywords}]`; 935 / 935 |
+/// | LightCraft 0.13 | tool `command_list` | `[{…, disabled_reason}]`; 371 |
+/// | DesignCraft 0.12 | tool `list_commands` | `{"commands": [{…, disabled_reason}]}`; 527 (`commands --json` takes `--json` as a filter: `[]`) |
+/// | EffectCraft 0.16 | tool `list_commands` | `[{…, why}]`, `params` only where there are some; 731 |
+/// | FilmCraft 0.12 | tool `command_list` | `[{…, defaultShortcut, shortcuts}]`; 701 |
+/// | FigCraft 0.10 | `figcraft-cli commands --json` | `[{…, undoable}]`, `menu` a string (`"Edit/Select all with same"`) or null; 569 / 569 (its `list_commands` tool answers in prose) |
+/// | SoundCraft 0.12 | tool `list_commands` | `[{…, disabled_reason}]`; 480 (`commands` prints only a text table) |
+pub fn headless_list(app: CraftApp) -> HeadlessList {
+    match app {
+        CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => HeadlessList::Tool("command_list"),
+        CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft => HeadlessList::Tool("list_commands"),
+        CraftApp::FigCraft => HeadlessList::Cli(&["commands", "--json"]),
+    }
+}
+
+/// The command list in a headless answer (the tool's text or the CLI's output), as
+/// `engine.commands` gives it: a list of `{id, label, menu: [..], params, shortcut, enabled}`
+/// (other fields kept). An empty list is an error: no app has no commands.
+pub fn headless_commands(text: &str) -> Result<Value, String> {
+    let raw: Value = serde_json::from_str(text.trim()).map_err(|e| format!("the list is not JSON ({e})"))?;
+    let list = match raw {
+        Value::Array(list) => list,
+        Value::Object(mut o) => match o.remove("commands") {
+            Some(Value::Array(list)) => list,
+            _ => return Err("the list has no `commands`".into()),
+        },
+        _ => return Err("the list is not a list".into()),
+    };
+    let list: Vec<Value> = list
+        .into_iter()
+        .map(|mut c| {
+            if let Some(Value::String(path)) = c.get("menu") {
+                c["menu"] = Value::Array(menu_path(path).into_iter().map(Value::String).collect());
+            }
+            c
+        })
+        .collect();
+    if !list.iter().any(|c| c.get("id").and_then(Value::as_str).is_some()) {
+        return Err("the list has no commands".into());
+    }
+    Ok(Value::Array(list))
+}
+
+/// A menu given as one string (`"Edit/Select all with same"`).
+fn menu_path(path: &str) -> Vec<String> {
+    path.split('/').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect()
+}
+
 /// The commands in an `engine.commands` reply, classified, sorted by id and without repeats.
 /// Takes what every app sends today (a list of `{id, label, menu, shortcut, params, enabled,
-/// ui?}`), and also bare ids or `{"commands": […]}`.
+/// ui?}`; `menu` may be one `/`-separated string), and also bare ids or `{"commands": […]}`.
 pub fn parse(app: CraftApp, raw: &Value) -> Vec<CommandInfo> {
     let list = match raw {
         Value::Array(a) => a.as_slice(),
@@ -522,11 +588,11 @@ fn command(app: CraftApp, raw: &Value) -> Option<CommandInfo> {
     let class = classify(app, &id);
     Some(CommandInfo {
         label: text("label"),
-        menu: fields
-            .get("menu")
-            .and_then(Value::as_array)
-            .map(|m| m.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default(),
+        menu: match fields.get("menu") {
+            Some(Value::Array(m)) => m.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            Some(Value::String(path)) => menu_path(path),
+            _ => Vec::new(),
+        },
         shortcut: text("shortcut"),
         params: fields.get("params").filter(|p| !p.is_null()).cloned(),
         enabled: fields.get("enabled").and_then(Value::as_bool),
@@ -716,6 +782,44 @@ mod tests {
                 assert!(named, "{app}: `{}` is not in its section of docs/APPS.md", d.pattern);
             }
         }
+    }
+
+    /// Every app's headless list, in the shape its `<app>-cli` gives it
+    /// (`crates/testkit/fixtures/craft/<app>/headless-commands.json`), reads like `engine.commands`.
+    #[test]
+    fn headless_lists_of_every_app() {
+        use CraftApp::*;
+        for app in CraftApp::ALL {
+            let text = craftcrew_testkit::fixture_headless_commands(*app);
+            let commands = headless_commands(text).unwrap_or_else(|e| panic!("{app}: {e}"));
+            let list = commands.as_array().unwrap();
+            let parsed = parse(*app, &commands);
+            assert_eq!(parsed.len(), list.len(), "{app}");
+            assert!(parsed.iter().all(|c| c.label.is_some() && !c.basis.is_empty()), "{app}: {parsed:?}");
+            assert!(list.iter().all(|c| c.get("menu").is_none_or(|m| m.is_array() || m.is_null())), "{app}: menus are lists");
+        }
+        let way: Vec<HeadlessList> = CraftApp::ALL.iter().map(|a| headless_list(*a)).collect();
+        assert_eq!(way.iter().filter(|w| matches!(w, HeadlessList::Cli(_))).count(), 1, "only FigCraft from `commands --json`");
+        assert_eq!(headless_list(FigCraft), HeadlessList::Cli(&["commands", "--json"]));
+        assert_eq!(headless_list(DesignCraft), HeadlessList::Tool("list_commands"));
+        assert_eq!(headless_list(VectorCraft), HeadlessList::Tool("command_list"));
+
+        // DesignCraft wraps the list; FigCraft's menu is one string; EffectCraft leaves out `params`.
+        let design = parse(DesignCraft, &headless_commands(craftcrew_testkit::fixture_headless_commands(DesignCraft)).unwrap());
+        assert_eq!(design.iter().find(|c| c.id == "file.new").unwrap().menu, ["File", "New"]);
+        let fig = parse(FigCraft, &headless_commands(craftcrew_testkit::fixture_headless_commands(FigCraft)).unwrap());
+        assert_eq!(fig.iter().find(|c| c.id == "select.children").unwrap().menu, ["Object", "Select layer"]);
+        assert!(fig.iter().find(|c| c.id == "node.create").unwrap().menu.is_empty(), "menu: null");
+        let effect = parse(EffectCraft, &headless_commands(craftcrew_testkit::fixture_headless_commands(EffectCraft)).unwrap());
+        assert_eq!(effect.iter().find(|c| c.id == "file.newProject").unwrap().params, None);
+        assert_eq!(effect.iter().find(|c| c.id == "file.save").unwrap().kind, CommandKind::Risky);
+        let photo = parse(PhotoCraft, &headless_commands(craftcrew_testkit::fixture_headless_commands(PhotoCraft)).unwrap());
+        assert_eq!(photo.iter().find(|c| c.id == "file.close").unwrap().risk, Some(Discard), "classified as the app's own list");
+
+        // What is not a list.
+        assert!(headless_commands("[]").unwrap_err().contains("no commands"), "DesignCraft's `commands --json`");
+        assert!(headless_commands("569 commands (id — label [menu]): node.create* — Create layer").unwrap_err().contains("not JSON"));
+        assert!(headless_commands(r#"{"error": "x"}"#).unwrap_err().contains("no `commands`"));
     }
 
     #[test]

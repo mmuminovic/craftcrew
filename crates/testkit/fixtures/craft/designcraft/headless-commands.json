@@ -1,0 +1,41 @@
+{
+  "commands": [
+    {
+      "enabled": true,
+      "id": "file.new",
+      "label": "Document…",
+      "menu": [
+        "File",
+        "New"
+      ],
+      "params": "{preset?: \"Letter\"|\"A4\"|… or a saved preset (file.savePreset), intent?: print|web|mobile, units?: points|picas|millimeters|…, width?, height?, pages?, startPage?, facingPages?, columns?, gutter?, margins?: number|{top,bottom,inside,outside}, bleed?, slug?: n | [top, bottom, inside, outside], title?, primaryTextFrame?: bool}",
+      "shortcut": "Cmd+N"
+    },
+    {
+      "enabled": true,
+      "id": "file.newSample",
+      "label": "Sample Document",
+      "menu": [
+        "Help"
+      ],
+      "params": "{} — a multi-page magazine sample",
+      "shortcut": null
+    },
+    {
+      "enabled": true,
+      "id": "file.presets",
+      "label": "Document Presets",
+      "menu": [],
+      "params": "{} → the built-in presets [{name, intent, width, height, units}], then the saved ones (with `saved: true`)",
+      "shortcut": null
+    },
+    {
+      "enabled": true,
+      "id": "file.savePreset",
+      "label": "Save Document Preset",
+      "menu": [],
+      "params": "{name, …the settings as file.new} — kept with the preferences; `file.new {preset: name}` uses it. A saved preset of that name is replaced; built-in names are refused",
+      "shortcut": null
+    }
+  ]
+}

@@ -6,6 +6,7 @@
 //! fake-craft --app <name> [--control <port>] [--control-token-file <path>] [--version <v>] [FILE…]
 //! fake-craft mcp --connect <port|host:port> [--app <name>] [--control-token-file <path>]
 //! fake-craft mcp [--headless] [--automation-read-root <dir>] [--automation-write-root <dir>]
+//! fake-craft commands [--json] [--app <name>]
 //! ```
 //!
 //! - Started as `<App>.app/Contents/MacOS/<App>` (a symlink made by `make_fake_app_bundle`), it
@@ -58,6 +59,25 @@ const FIXTURES: [(CraftApp, &str); 8] = [
     (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/commands.json")),
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/commands.json")),
 ];
+
+/// What each real `<app>-cli` gives headless as its command list (the way in
+/// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
+const HEADLESS_FIXTURES: [(CraftApp, &str); 8] = [
+    (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
+    (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
+    (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
+    (CraftApp::DesignCraft, include_str!("../../fixtures/craft/designcraft/headless-commands.json")),
+    (CraftApp::EffectCraft, include_str!("../../fixtures/craft/effectcraft/headless-commands.json")),
+    (CraftApp::FilmCraft, include_str!("../../fixtures/craft/filmcraft/headless-commands.json")),
+    (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/headless-commands.json")),
+    (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/headless-commands.json")),
+];
+
+/// The headless command list of `app` as its CLI prints it
+/// (`crates/testkit/fixtures/craft/<app>/headless-commands.json`).
+pub fn fixture_headless_commands(app: CraftApp) -> &'static str {
+    HEADLESS_FIXTURES.iter().find(|(a, _)| *a == app).map_or("[]", |(_, text)| text)
+}
 
 /// The file in a fake bundle's `Contents/Resources` that replaces the fixture.
 pub const FAKE_COMMANDS_FILE: &str = "fake-commands.json";
@@ -184,6 +204,12 @@ enum Command {
         connect: String,
         token_file: Option<PathBuf>,
     },
+    /// `commands [--json] [--app <name>]`, like `<app>-cli commands`: the headless list as JSON
+    /// (with `--json`, or for DesignCraft, whose list is JSON anyway), else one `id  label` line each.
+    Commands {
+        app: CraftApp,
+        json: bool,
+    },
     /// `mcp` without `--connect`/`--bridge` (or with `--headless`): a session of its own, no
     /// window, like the official CLIs' headless mode.
     Headless {
@@ -225,6 +251,20 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
         // As `<app>-cli` (a stand-in for an official CLI), the app is in the name.
         let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
         return parse_mcp(args.get(1..).unwrap_or_default(), cli_app);
+    }
+    if args.first().map(String::as_str) == Some("commands") {
+        let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
+        let mut app = cli_app.unwrap_or(CraftApp::VectorCraft);
+        let mut json = false;
+        let mut it = args.iter().skip(1);
+        while let Some(arg) = it.next() {
+            match arg.as_str() {
+                "--json" => json = true,
+                "--app" => app = it.next().ok_or("--app needs a value")?.parse::<CraftApp>().map_err(|e| e.to_string())?,
+                other => return Err(format!("unknown option for commands: {other}")),
+            }
+        }
+        return Ok(Command::Commands { app, json });
     }
     let mut app = None;
     let mut port = None;
@@ -321,6 +361,16 @@ pub fn main() -> ExitCode {
         }
         Command::Mcp { app, connect, token_file } => mcp::run(app, &connect, token_file.as_deref()),
         Command::Headless { app, read_root, write_root } => mcp::run_headless(app, read_root, write_root),
+        Command::Commands { app, json } => {
+            if json || app == CraftApp::DesignCraft {
+                println!("{}", fixture_headless_commands(app).trim());
+            } else {
+                for c in fixture_commands(app) {
+                    println!("{:<30} {}", c["id"].as_str().unwrap_or_default(), c["label"].as_str().unwrap_or_default());
+                }
+            }
+            Ok(())
+        }
         Command::Serve { app, port, token_file, version, args } => {
             let profile = Profile::of(app);
             let token = match (&token_file, profile.token_by_default) {

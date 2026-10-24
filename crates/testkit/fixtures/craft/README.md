@@ -142,3 +142,23 @@ command's own description says, shortened.
 | `mix.record_arm` | `soundcraft/crates/engine/src/cmd/mix.rs:43` |
 | `transport.record` | `soundcraft/crates/engine/src/cmd/transport.rs:19` |
 | `edit.undo` | `soundcraft/crates/engine/src/cmd/edit.rs` |
+
+## `headless-commands.json`
+
+What each app's real `<app>-cli` gives headless as its command list, the way
+`craftcrew_craft::capabilities::headless_list` reads it: the first three commands and one save of
+the real answer (releases of 2026-10-24, read with `HOME` and the profile variables in a scratch
+folder), in its exact shape. The text of the `command_list` / `list_commands` tool of `<app>-cli
+mcp` (headless), and for FigCraft the output of `figcraft-cli commands --json`. `fake-craft`
+answers with it as `mcp` (headless) and as `commands --json`.
+
+| app | from | shape |
+|---|---|---|
+| vectorcraft 0.16.0 | `command_list` | array, with `disabled_reason`, `host` |
+| photocraft 0.15.1 | `command_list` | array, with `disabledReason`, `needsDocument`, `keywords` |
+| lightcraft 0.13.0 | `command_list` | array, with `disabled_reason` |
+| designcraft 0.12.0 | `list_commands` | `{"commands": [...]}` |
+| effectcraft 0.16.0 | `list_commands` | array, `params` only where there are some, `why` |
+| filmcraft 0.12.0 | `command_list` | array, with `defaultShortcut`, `shortcuts` |
+| figcraft 0.10.0 | `figcraft-cli commands --json` | array, `menu` a string or null, `undoable` |
+| soundcraft 0.12.1 | `list_commands` | array, with `disabled_reason` |

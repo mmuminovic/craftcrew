@@ -1,0 +1,59 @@
+[
+  {
+    "defaultShortcut": "Cmd+Alt+N",
+    "enabled": true,
+    "id": "file.newProject",
+    "label": "Project…",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "params": "{\"name\":str}",
+    "shortcut": "Cmd+Alt+N",
+    "shortcuts": [
+      "Cmd+Alt+N"
+    ]
+  },
+  {
+    "defaultShortcut": null,
+    "enabled": true,
+    "id": "file.openDemoProject",
+    "label": "Demo Project",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "params": "{}",
+    "shortcut": null,
+    "shortcuts": []
+  },
+  {
+    "defaultShortcut": "Cmd+N",
+    "enabled": true,
+    "id": "file.newSequence",
+    "label": "Sequence…",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "params": "{\"name\":str,\"width\":u32=1920,\"height\":u32=1080,\"fps\":f64=23.976,\"sampleRate\":u32=48000,\"video\":n=3,\"audio\":n=3,\"mix\":\"Stereo|Mono|5.1|Adaptive\"?,\"trackType\":\"Standard|Mono|5.1|Adaptive\"?,\"fromItem\":itemId?,\"fromItems\":[itemId]?}",
+    "shortcut": "Cmd+N",
+    "shortcuts": [
+      "Cmd+N"
+    ]
+  },
+  {
+    "defaultShortcut": "Cmd+S",
+    "enabled": true,
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "params": "{\"path\":str?}",
+    "shortcut": "Cmd+S",
+    "shortcuts": [
+      "Cmd+S"
+    ]
+  }
+]

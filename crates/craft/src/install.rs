@@ -1218,6 +1218,7 @@ pub fn execute(setup: &Setup, plan: &InstallPlan) -> Result<InstallDone, Install
         cli_version: None,
         restarted: false,
         warnings: plan.warnings.clone(),
+        channel_check: None,
     };
     let result = change(setup, plan, &now, &mut done);
     if was_running {

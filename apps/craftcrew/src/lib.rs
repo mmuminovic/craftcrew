@@ -2097,6 +2097,10 @@ fn describe_done(done: &InstallDone) -> String {
     if done.restarted {
         text.push_str(&format!("  {name} was restarted with the control channel.\n"));
     }
+    // A failed check is among the warnings.
+    if done.channel_check.as_deref() == Some("ok") {
+        text.push_str("  Its control channel answers (ui.inspect).\n");
+    }
     for w in &done.warnings {
         text.push_str(&format!("  warning: {w}\n"));
     }

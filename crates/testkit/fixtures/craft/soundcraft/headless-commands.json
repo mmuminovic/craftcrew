@@ -1,0 +1,46 @@
+[
+  {
+    "disabled_reason": null,
+    "enabled": true,
+    "id": "session.new",
+    "label": "New...",
+    "menu": [
+      "File"
+    ],
+    "params": "{name?: 'Untitled', sample_rate?: 48000, bit_depth?: 24, template?: blank|demo}",
+    "shortcut": "Cmd+N"
+  },
+  {
+    "disabled_reason": null,
+    "enabled": true,
+    "id": "session.open",
+    "label": "Open Session...",
+    "menu": [
+      "File"
+    ],
+    "params": "{path}",
+    "shortcut": "Cmd+O"
+  },
+  {
+    "disabled_reason": null,
+    "enabled": true,
+    "id": "session.close",
+    "label": "Close Session",
+    "menu": [
+      "File"
+    ],
+    "params": "{}",
+    "shortcut": "Cmd+Shift+W"
+  },
+  {
+    "disabled_reason": null,
+    "enabled": true,
+    "id": "session.save",
+    "label": "Save Session",
+    "menu": [
+      "File"
+    ],
+    "params": "{path?, replace?: false}",
+    "shortcut": "Cmd+S"
+  }
+]

@@ -1064,6 +1064,10 @@ pub struct InstallDone {
     pub restarted: bool,
     /// E.g. Gatekeeper's verdict, for people.
     pub warnings: Vec<String>,
+    /// After a restart with the channel: `"ok"` when CraftCrew reached the app (connection, `auth`
+    /// where needed, `ui.inspect`), else what went wrong. `None`: the app was not restarted.
+    #[serde(default)]
+    pub channel_check: Option<String>,
 }
 
 /// `apps.always_on` result.

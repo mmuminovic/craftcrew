@@ -58,11 +58,53 @@ pub fn release_at(app: CraftApp, version: &str) -> Value {
 ///   `make_fake_app_bundle`), so installing goes through `hdiutil` and `ditto`;
 /// - `<app>-cli-<v>-macos-universal.zip` (`ditto -c -k --keepParent`) with
 ///   `<app>-cli-<v>-macos-universal/<app>-cli`, a script answering `--version` with
-///   `<app>-cli <v>`, and a README;
+///   `<app>-cli <v>` and handing `mcp` and `commands` to `fake-craft` ([`cli_script`]), and a
+///   README;
 /// - `SHA256SUMS.txt` for both.
 ///
 /// Returns the GitHub answer describing it, with `file://` download URLs.
 pub fn make_fake_release(dir: &Path, app: CraftApp, version: &str) -> Result<Value, TestkitError> {
+    fake_release(dir, app, version, true)
+}
+
+/// [`make_fake_release`] whose `<app>-cli` answers `--version` but fails `mcp` and `commands`.
+pub fn make_fake_release_with_broken_cli(dir: &Path, app: CraftApp, version: &str) -> Result<Value, TestkitError> {
+    fake_release(dir, app, version, false)
+}
+
+/// The variable an app's CLI takes its profile folder from (FigCraft has none: `HOME`).
+fn profile_env(app: CraftApp) -> &'static str {
+    match app {
+        CraftApp::VectorCraft => "VECTORCRAFT_CONFIG_DIR",
+        CraftApp::PhotoCraft => "PHOTOCRAFT_CONFIG_DIR",
+        CraftApp::LightCraft => "LIGHTCRAFT_CONFIG_DIR",
+        CraftApp::DesignCraft => "DESIGNCRAFT_CONFIG_DIR",
+        CraftApp::EffectCraft => "EFFECTCRAFT_CONFIG_DIR",
+        CraftApp::FilmCraft => "FILMCRAFT_DATA_DIR",
+        CraftApp::FigCraft => "HOME",
+        CraftApp::SoundCraft => "SOUNDCRAFT_CONFIG_DIR",
+    }
+}
+
+/// A fake `<app>-cli`: `--version` says `<app>-cli <version>`; `mcp …` and `commands …` (when
+/// `works`) are `fake-craft` playing that CLI, and each such run appends a line to `calls.log`
+/// beside the script: the arguments, `HOME` and the app's profile variable, tab-separated.
+fn cli_script(app: CraftApp, version: &str, works: bool) -> Result<String, TestkitError> {
+    let run = if works {
+        format!(
+            "printf '%s\\t%s\\t%s\\n' \"$*\" \"$HOME\" \"${{{var}:-}}\" >> \"$(dirname \"$0\")/calls.log\"; exec '{fake}' \"$@\" --app {app}",
+            var = profile_env(app),
+            fake = fake_craft_bin()?.display(),
+        )
+    } else {
+        format!("echo \"{app}-cli {version}: broken for tests\" >&2; exit 3")
+    };
+    Ok(format!(
+        "#!/bin/sh\ncase \"$1\" in\n  -V|--version) echo \"{app}-cli {version}\" ;;\n  mcp|commands) {run} ;;\n  *) echo \"{app}-cli {version}: fake CLI for tests\" >&2; exit 2 ;;\nesac\n"
+    ))
+}
+
+fn fake_release(dir: &Path, app: CraftApp, version: &str, cli_works: bool) -> Result<Value, TestkitError> {
     let io = |path: &Path| {
         let path = path.to_owned();
         move |source| TestkitError::Io { path, source }
@@ -77,10 +119,7 @@ pub fn make_fake_release(dir: &Path, app: CraftApp, version: &str) -> Result<Val
     let cli_dir = work.path().join(format!("{app}-cli-{version}-macos-universal"));
     std::fs::create_dir_all(&cli_dir).map_err(io(&cli_dir))?;
     let cli = cli_dir.join(format!("{app}-cli"));
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in -V|--version) echo \"{app}-cli {version}\" ;; *) echo \"{app}-cli {version}: fake CLI for tests\" >&2; exit 2 ;; esac\n"
-    );
-    std::fs::write(&cli, script).map_err(io(&cli))?;
+    std::fs::write(&cli, cli_script(app, version, cli_works)?).map_err(io(&cli))?;
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).map_err(io(&cli))?;
     std::fs::write(cli_dir.join("README.md"), "fake CLI\n").map_err(io(&cli_dir))?;
     let zip = dir.join(&zip_name);
@@ -109,7 +148,7 @@ pub fn make_fake_release(dir: &Path, app: CraftApp, version: &str) -> Result<Val
 /// (`<app>/packaging/linux/package.sh`): `<app>-<v>-linux-x86_64.tar.gz` holding one folder
 /// `<app>-<v>-linux-x86_64/` with `bin/<app>` (a link to `fake-craft`, which plays `app` at the
 /// version of the `craftcrew-install.json` CraftCrew writes beside `bin/`), `bin/<app>-cli` (a
-/// script answering `--version` with `<app>-cli <v>`) and `share/doc/<app>/README`; and
+/// script answering `--version` with `<app>-cli <v>`, as [`cli_script`]) and `share/doc/<app>/README`; and
 /// `SHA256SUMS.txt`. Returns the GitHub answer describing it, with `file://` download URLs.
 pub fn make_fake_portable_release(dir: &Path, app: CraftApp, version: &str) -> Result<Value, TestkitError> {
     let io = |path: &Path| {
@@ -126,10 +165,7 @@ pub fn make_fake_portable_release(dir: &Path, app: CraftApp, version: &str) -> R
     std::fs::create_dir_all(&doc).map_err(io(&doc))?;
     std::os::unix::fs::symlink(fake_craft_bin()?, bin.join(app.as_str())).map_err(io(&bin))?;
     let cli = bin.join(format!("{app}-cli"));
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in -V|--version) echo \"{app}-cli {version}\" ;; *) echo \"{app}-cli {version}: fake CLI for tests\" >&2; exit 2 ;; esac\n"
-    );
-    std::fs::write(&cli, script).map_err(io(&cli))?;
+    std::fs::write(&cli, cli_script(app, version, true)?).map_err(io(&cli))?;
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).map_err(io(&cli))?;
     std::fs::write(doc.join("README"), "fake package\n").map_err(io(&doc))?;
     let name = format!("{base}.tar.gz");

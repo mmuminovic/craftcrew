@@ -20,6 +20,7 @@ mod install;
 mod methods;
 mod narration;
 mod official;
+mod probe;
 mod recipes;
 mod runner;
 mod self_update;

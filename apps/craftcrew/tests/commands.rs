@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_core::db::Db;
-use craftcrew_core::repo::list_capabilities;
+use craftcrew_core::repo::{Capabilities, CommandsSource, get_capabilities, list_capabilities, put_capabilities};
 use craftcrew_proto::CraftApp;
 use craftcrew_testkit::{make_fake_app_bundle, set_fake_bundle_commands};
 use serde_json::{Value, json};
@@ -130,6 +130,47 @@ fn an_update_is_noticed_on_the_next_connection() {
     assert_eq!(stored_versions(&s, CraftApp::VectorCraft), ["0.10.0", "0.9.0"]);
     let out = s.ok(&["app", "vectorcraft", "commands", "--filter", "star"]);
     assert!(out.contains("modify   shape.star  Star"), "{out}");
+    app.kill().unwrap();
+    app.wait().unwrap();
+}
+
+#[test]
+fn a_list_read_from_the_cli_is_replaced_at_the_first_connection() {
+    let (s, apps, ports) = sandbox_with_apps();
+    let bundle = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["apps", "start", "vectorcraft"]);
+    s.ok(&["app", "vectorcraft", "inspect"]);
+    s.ok(&["apps", "stop", "vectorcraft"]);
+
+    // Installed outside the daemon's sight with its list read headless (as after `craftcrew update`),
+    // then opened on the same port.
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.10.0").unwrap();
+    set_fake_bundle_commands(&bundle, &next_version_commands()).unwrap();
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    let headless = Capabilities {
+        app: CraftApp::VectorCraft,
+        version: "0.10.0".into(),
+        commands: json!([{"id": "file.new", "label": "New…", "menu": ["File"]}]),
+        tools: Some(json!([{"name": "command_list", "craftcrew": {"kind": "read", "risk": null}}])),
+        fetched_at: 1,
+        source: CommandsSource::Cli,
+    };
+    db.with(|c| put_capabilities(c, &headless)).unwrap();
+    let mut app =
+        Command::new(bundle.join("Contents/MacOS/VectorCraft")).args(["--control", &ports[0].to_string()]).stderr(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(app.stderr.take().unwrap()), &mut line).unwrap();
+    assert!(line.contains("listening"), "{line}");
+
+    s.ok(&["app", "vectorcraft", "inspect"]);
+    let caps = db.with(|c| get_capabilities(c, CraftApp::VectorCraft, "0.10.0")).unwrap().unwrap();
+    assert_eq!(caps.source, CommandsSource::App);
+    assert_eq!(caps.commands.as_array().unwrap().len(), 4, "the app's own list");
+    assert_eq!(caps.tools, headless.tools, "the tools stay");
+
+    // The app's own list is never replaced again, by a connection or by a headless list.
+    s.ok(&["app", "vectorcraft", "inspect"]);
+    assert!(db.with(|c| get_capabilities(c, CraftApp::VectorCraft, "0.10.0")).unwrap().unwrap().fetched_at == caps.fetched_at);
     app.kill().unwrap();
     app.wait().unwrap();
 }

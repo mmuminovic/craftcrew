@@ -1,0 +1,40 @@
+[
+  {
+    "enabled": true,
+    "id": "file.newProject",
+    "label": "New Project",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": "Cmd+Alt+N"
+  },
+  {
+    "enabled": true,
+    "id": "file.openDemoProject",
+    "label": "Open Demo Project",
+    "menu": [
+      "Help"
+    ]
+  },
+  {
+    "enabled": true,
+    "id": "file.open",
+    "label": "Open Project...",
+    "menu": [
+      "File"
+    ],
+    "params": "{path}",
+    "shortcut": "Cmd+O"
+  },
+  {
+    "enabled": true,
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "params": "{path?}",
+    "shortcut": "Cmd+S"
+  }
+]
