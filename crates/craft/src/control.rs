@@ -10,9 +10,13 @@
 //! - [`ControlClient::call_read`], for methods that only read, may try once more on a fresh
 //!   connection.
 //!
-//! A connection the app has closed (PhotoCraft does after 30 s idle) is noticed before sending
-//! and replaced, so it never turns an edit into `MaybeApplied`. Replies whose `id` is not the
-//! request's (late answers to an earlier request) are skipped.
+//! A connection the app has closed is noticed before sending and replaced, so it never turns an
+//! edit into `MaybeApplied`: before each request, whatever already waits on the connection is
+//! read without blocking. An end of stream, or an error line without `id` (LightCraft 0.12+ sends
+//! one when it closes a connection idle for 5 minutes), means the app gave the connection up;
+//! PhotoCraft (30 s) and FigCraft (60 s) close idle connections without a word, so for them the
+//! connection is also replaced after `IDLE_RECONNECT`. Replies whose `id` is not the request's
+//! (late answers to an earlier request) are skipped, before sending and while waiting.
 
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -185,8 +189,18 @@ impl ControlClient {
     /// one.
     fn connection(&mut self) -> Result<&mut Conn, ControlError> {
         let closes_idle = entry(self.app).closes_idle;
-        if self.conn.as_ref().is_some_and(|c| (closes_idle && c.last_used.elapsed() >= IDLE_RECONNECT) || peer_closed(&c.writer)) {
-            self.conn = None;
+        if let Some(c) = self.conn.as_mut() {
+            let gone = match given_up(&mut c.reader) {
+                Gone::No => closes_idle && c.last_used.elapsed() >= IDLE_RECONNECT,
+                Gone::Said(error) => {
+                    log::info!("{} closed the idle connection: {error}", self.app.display_name());
+                    true
+                }
+                Gone::Closed => true,
+            };
+            if gone {
+                self.conn = None;
+            }
         }
         if self.conn.is_none() {
             let conn = self.connect()?;
@@ -263,18 +277,62 @@ impl ControlClient {
     }
 }
 
-/// The app has closed the connection (seen without blocking and without consuming data).
-fn peer_closed(stream: &TcpStream) -> bool {
-    if stream.set_nonblocking(true).is_err() {
-        return true;
+enum Gone {
+    No,
+    /// The app sent an error without `id` between requests: it gave the connection up.
+    Said(String),
+    /// End of stream, or the socket failed.
+    Closed,
+}
+
+/// Whether the app has given the connection up, from what waits on it before a request: lines
+/// already in the reader's buffer first, then what the socket has, read without blocking.
+/// Replies to earlier requests are skipped; an incomplete line is left where it is.
+fn given_up(reader: &mut BufReader<TcpStream>) -> Gone {
+    if reader.get_ref().set_nonblocking(true).is_err() {
+        return Gone::Closed;
     }
-    let mut byte = [0u8; 1];
-    let closed = match stream.peek(&mut byte) {
-        Ok(0) => true,
-        Ok(_) => false,
-        Err(e) => e.kind() != ErrorKind::WouldBlock,
-    };
-    stream.set_nonblocking(false).is_err() || closed
+    let gone = drain(reader);
+    if reader.get_ref().set_nonblocking(false).is_err() { Gone::Closed } else { gone }
+}
+
+fn drain(reader: &mut BufReader<TcpStream>) -> Gone {
+    loop {
+        let buffered = reader.buffer();
+        if let Some(end) = buffered.iter().position(|b| *b == b'\n') {
+            let line = buffered.get(..end).map(<[u8]>::to_vec).unwrap_or_default();
+            reader.consume(end + 1);
+            if let Some(error) = idless_error(&line) {
+                return Gone::Said(error);
+            }
+            continue;
+        }
+        if !buffered.is_empty() {
+            // The rest of the line may still come: only an end of stream behind it counts.
+            let mut byte = [0u8; 1];
+            return match reader.get_ref().peek(&mut byte) {
+                Ok(0) => Gone::Closed,
+                Ok(_) => Gone::No,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => Gone::No,
+                Err(_) => Gone::Closed,
+            };
+        }
+        match reader.fill_buf() {
+            Ok([]) => return Gone::Closed,
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Gone::No,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return Gone::Closed,
+        }
+    }
+}
+
+/// The error of an `{"ok": false, "error": …}` line without `id` (or with `id: null`).
+fn idless_error(line: &[u8]) -> Option<String> {
+    let reply = serde_json::from_slice::<Map<String, Value>>(line).ok()?;
+    let idless = matches!(reply.get("id"), None | Some(Value::Null));
+    (idless && reply.get("ok").and_then(Value::as_bool) == Some(false))
+        .then(|| reply.get("error").and_then(Value::as_str).unwrap_or("error").to_owned())
 }
 
 /// `write_all` that says how much went out before an error.

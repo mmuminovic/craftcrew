@@ -19,7 +19,8 @@
 //!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`.
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
-//! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections; `FAKE_CRAFT_LOG` is a
+//! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an
+//!   error line without `id`, as 0.12+ does); `FAKE_CRAFT_LOG` is a
 //!   JSONL file with every request line received.
 //! - `engine.commands` lists the app's fixture, or `Contents/Resources/fake-commands.json` of
 //!   the bundle it was started from (`set_fake_bundle_commands`), so a test can "update" an app to
@@ -95,6 +96,9 @@ pub struct Profile {
     /// `"wait": false` on `engine.execute` / `ui.menu.invoke` runs the command as a job:
     /// `{job, pending: true}` at once, the result in `jobs.list` (PhotoCraft).
     pub jobs: bool,
+    /// An idle connection is closed with an error line without `id` (LightCraft 0.12+); the
+    /// others close it without a word.
+    pub idle_close_says: bool,
 }
 
 impl Profile {
@@ -108,6 +112,7 @@ impl Profile {
             bad_json_keeps_open: photocraft,
             quit_method_asks: matches!(app, CraftApp::VectorCraft | CraftApp::LightCraft | CraftApp::EffectCraft),
             jobs: photocraft,
+            idle_close_says: app == CraftApp::LightCraft,
         }
     }
 }

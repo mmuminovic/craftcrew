@@ -176,8 +176,14 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         match (&mut reader).take(max_total as u64 + 1).read_until(b'\n', &mut buf) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
-            // Idle for too long: closed without a word, as PhotoCraft does.
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Ok(()),
+            // Idle for too long: closed without a word, as PhotoCraft does, or with LightCraft's line.
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return if profile.idle_close_says && buf.is_empty() {
+                    send(json!({"ok": false, "error": "control connection idle read timed out; closing the connection"}))
+                } else {
+                    Ok(())
+                };
+            }
             Err(e) => return Err(e),
         }
         let content = buf.strip_suffix(b"\n").unwrap_or(&buf);

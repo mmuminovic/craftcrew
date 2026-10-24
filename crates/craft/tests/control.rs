@@ -114,6 +114,88 @@ fn a_connection_the_app_closed_is_replaced_before_sending() {
 }
 
 #[test]
+fn an_idle_close_announced_without_id_is_seen_before_sending() {
+    // LightCraft 0.12+: an error line without `id`, then the close. The edit goes out once, at
+    // once, on a new connection: `call` does not try again, so a stale send would fail.
+    let fake = FakeCraftConfig::new(CraftApp::LightCraft).idle_ms(200).spawn().unwrap();
+    let mut c = ControlClient::new(CraftApp::LightCraft, fake.port(), None);
+    c.call("engine.execute", json!({"command": "photo.rate", "params": {"rating": 3}})).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    c.call("engine.execute", json!({"command": "photo.rate", "params": {"rating": 3}})).unwrap();
+    assert_eq!(fake.executed().unwrap().len(), 2);
+    assert_eq!(c.connections(), 2);
+}
+
+/// Accept one connection on `listener`, with a reader over it.
+fn accept(listener: &TcpListener) -> (BufReader<TcpStream>, TcpStream) {
+    let (stream, _) = listener.accept().unwrap();
+    (BufReader::new(stream.try_clone().unwrap()), stream)
+}
+
+fn read_request(reader: &mut BufReader<TcpStream>) -> Value {
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+#[test]
+fn an_idle_close_line_already_buffered_counts_before_the_socket_closes() {
+    // The reply and the idle-close line come in one write, and the socket is still open: the line
+    // sits in the client's buffer, where a peek at the socket does not see it.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let (mut reader, mut out) = accept(&listener);
+        let req = read_request(&mut reader);
+        let idle = json!({"ok": false, "error": "control connection idle read timed out; closing the connection"});
+        write!(out, "{}\n{idle}\n", ok(&req["id"], json!("first"))).unwrap();
+        let (mut reader2, mut out2) = accept(&listener);
+        let req = read_request(&mut reader2);
+        writeln!(out2, "{}", ok(&req["id"], json!("second"))).unwrap();
+        released.recv().unwrap();
+        drop(out);
+    });
+    let mut c = ControlClient::new(CraftApp::LightCraft, port, None);
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "first");
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "second");
+    assert_eq!(c.connections(), 2);
+    release.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[test]
+fn a_late_reply_waiting_before_sending_keeps_the_connection() {
+    // The first request times out; its late reply and half of another line wait on the
+    // connection when the second request goes out. Neither means the app closed it.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (timed_out, wait_timeout) = std::sync::mpsc::channel::<()>();
+    let (written, wait_written) = std::sync::mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let (mut reader, mut out) = accept(&listener);
+        read_request(&mut reader);
+        wait_timeout.recv().unwrap();
+        write!(out, "{}\n{{\"ok\": false, \"error\": \"half\", ", ok(&json!(1), json!("late"))).unwrap();
+        written.send(()).unwrap();
+        let req = read_request(&mut reader);
+        write!(out, "\"id\": 1}}\n{}\n", ok(&req["id"], json!("on time"))).unwrap();
+        // Keep the connection until the client is done.
+        let _ = reader.read_line(&mut String::new());
+    });
+    let mut c = ControlClient::new(CraftApp::VectorCraft, port, None).with_reply_timeout(Duration::from_millis(200));
+    let e = c.call("engine.execute", json!({})).unwrap_err();
+    assert!(matches!(&e, ControlError::MaybeApplied { reason, .. } if reason.contains("no reply")), "{e:?}");
+    timed_out.send(()).unwrap();
+    wait_written.recv().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(c.call("engine.execute", json!({})).unwrap(), "on time");
+    assert_eq!(c.connections(), 1, "the same connection");
+    c.disconnect();
+    server.join().unwrap();
+}
+
+#[test]
 fn nothing_listening_means_not_sent() {
     // A port free a moment ago may meanwhile be taken by some other process; whatever answers,
     // nothing was sent. Some port stays silent.

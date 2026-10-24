@@ -85,7 +85,7 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 |---|---|---|---|---|---|
 | VectorCraft | 16 | not closed | 60 s, then `timeout`; the request still runs later | 4 MiB; response not limited | `vectorcraft/apps/vectorcraft/src/control_server.rs:20-24`, `:59-66`; `vectorcraft/crates/ui-egui/src/lib.rs:681-694` |
 | PhotoCraft | 16 | **closed after 30 s**, also before `auth` | 60 s; a request still in the queue is rejected, a started job is not interrupted | 1 MiB; response at most 8 MiB | `photocraft/crates/automation/src/security.rs:16-23`; `photocraft/crates/automation/src/budgets.rs:13`; `photocraft/crates/ui-egui/src/control.rs:46-57` |
-| LightCraft | 16 | not closed | 60 s; the request stays in the queue | 4 MiB | `lightcraft/apps/lightcraft/src/control_server.rs:20-24`, `:58-66`, `:64` |
+| LightCraft | 16 | not closed up to 0.11; from 0.12 **closed after 5 min** without incoming bytes, with an error line without `id` first | 60 s; the request stays in the queue | 4 MiB | `lightcraft/apps/lightcraft/src/control_server.rs:20-24`, `:58-66`, `:64`; `IDLE_TIMEOUT` there (v0.13.0) |
 | DesignCraft | 16 | not closed | 60 s; `ui.screenshot` also has an 8 s deadline | 4 MiB | `designcraft/apps/designcraft/src/control_server.rs:20-24`, `:58-66`, `:64`; `designcraft/crates/ui-egui/src/lib.rs:1003-1008` |
 | EffectCraft | 16 | not closed | 60 s; the request is not cancelled | 4 MiB | `effectcraft/apps/effectcraft/src/control_server.rs:19-23`, `:57-65`, `:63` |
 | FilmCraft | 16 | not closed | 60 s; the request may run later | 4 MiB | `filmcraft/apps/filmcraft/src/control_server.rs:19-23`, `:71-79`, `:77` |
@@ -166,7 +166,7 @@ This is what the code at HEAD shows, and the tasks that follow should take it in
    - Without `--control`/the env variable the channel does not start.
    - The numbers from the architecture (7979, 7980, 7878, 9876, 9877) are conventions from the documentation or MCP client defaults (summary table).
    - That is why CraftCrew **always** sets the port itself. DesignCraft must get a different number, because 7979 is also VectorCraft's.
-2. **"Some close an idle connection after 30 s" holds only for PhotoCraft.** The other five keep idle connections open and accept at most 16, so CraftCrew must close connections it does not use.
+2. **"Some close an idle connection after 30 s" holds only for PhotoCraft.** FigCraft closes one after 60 s and LightCraft 0.12+ after 5 min (with an error line without `id`, then the close); the others keep idle connections open and accept at most 16, so CraftCrew must close connections it does not use.
 3. **`<app>-cli mcp --connect` / `--bridge` depends on the app.**
    - VectorCraft, LightCraft and DesignCraft have `--connect`.
    - PhotoCraft, EffectCraft and FilmCraft have `--bridge`.
@@ -316,8 +316,8 @@ This is what `craftcrew app <app> call|inspect|screenshot` does through the daem
 
 - **Connection:**
   - the daemon holds one connection per app, and requests to one app go one at a time;
-  - before sending it checks, without waiting, whether the app has closed the connection;
-  - it replaces a PhotoCraft connection that has been idle for 25 s with a new one, because PhotoCraft closes it after 30 s (§ Connection limits);
+  - before sending it reads, without waiting, whatever already waits on the connection (in its own buffer first, then on the socket). The end of the stream, or an error line without `id` (or with `id: null`) that came before anything was asked, means the app gave the connection up, and the request goes out on a new one at once: LightCraft 0.12+ sends `{"ok": false, "error": "control connection idle read timed out; closing the connection"}` and closes a connection idle for 5 min (logged as info, not as an error). Late replies to earlier requests are skipped; half a line is left for later. This needs no catalog entry, so an app version that starts doing the same is handled as it is;
+  - it replaces a PhotoCraft or FigCraft connection that has been idle for 25 s with a new one, because those close it after 30 s / 60 s without a word (§ Connection limits; `closes_idle` in the catalog);
   - on every new PhotoCraft connection the first request is `auth`.
 - **Response deadline:** 55 s, before the app's 60 s run out.
 - **Transport errors** (§ Risky actions, point 6):
@@ -1041,7 +1041,7 @@ Repo `lightcraft` HEAD `76b53778` (2026-10-11), version `0.6.0` (`lightcraft/Car
 
 **Connection limits**
 - At most 16 connections. The seventeenth gets `{"ok":false,"error":"too many control connections"}` and is closed (`lightcraft/apps/lightcraft/src/control_server.rs:23-24`, `:43-46`; `lightcraft/docs/control-protocol.md:20`).
-- An idle connection is **not closed** (no read timeout, `lightcraft/apps/lightcraft/src/control_server.rs:58-66`, `:132-157`).
+- Up to 0.11 an idle connection is **not closed** (no read timeout, `lightcraft/apps/lightcraft/src/control_server.rs:58-66`, `:132-157`). From 0.12 a connection without incoming bytes for **5 min** gets `{"ok": false, "error": "control connection idle read timed out; closing the connection"}` (no `id`) and is closed (`IDLE_TIMEOUT` in `apps/lightcraft/src/control_server.rs`, v0.13.0; its `docs/control-protocol.md`: "Reconnect before sending another request after an idle close"). CraftCrew sees that line before the next request and reconnects (§ How CraftCrew sends requests).
 - The response deadline is 60 s, after which `{"ok":false,"error":"timeout"}` arrives (`lightcraft/apps/lightcraft/src/control_server.rs:64`; `lightcraft/docs/control-protocol.md:12`).
   - The request is already queued on the UI thread, so it may still run after the deadline (inferred from `lightcraft/apps/lightcraft/src/control_server.rs:61-64`).
   - Within one connection, requests go strictly one at a time (`lightcraft/apps/lightcraft/src/control_server.rs:132-151`).
