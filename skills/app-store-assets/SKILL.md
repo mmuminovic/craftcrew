@@ -16,6 +16,13 @@ say what they accept today: if the user gives other sizes, theirs win; say which
 2. **The screens.** Real app screens from the material (screenshots or screen recordings in the
    folders the user gave). Never invent UI the app does not have; if a screen is missing, say so.
 3. **Brand.** Colors, fonts and logo from `brand.json` (skill `brand-kit`).
+4. **Fonts**, before any text. Follow the skill `typography`: fonts from
+   `brand.json` (the name in `fonts.<role>.apps.<app>`), else a pair from its reference; check
+   the font in this app with the list command from `docs/APPS.md` › Fonts (`typography`, reference
+   › Per app). Headlines in
+   `fonts.heading`, the line under them in `fonts.body`; ratings, prices and other figures in
+   tabular figures when the font has them (FigCraft `text.fonts {family, features: true}` lists
+   `tnum`).
 
 ## Build in FigCraft
 
@@ -25,14 +32,18 @@ Check every command and its parameters with `app_commands` for the installed ver
    `name`), side by side, the same layout in each: headline at the top, the device below it.
 2. Device frame: a rounded rectangle (or a device frame the user gave) with the app screen placed
    inside (`file.import` or `file.placeImage` with `path`), screen corners rounded like the device.
-3. Headline in the brand's heading font, large (≈ 90–110 px on 1320-wide frames), high contrast on
-   the background; keep text away from the edges (≥ 60 px).
+3. Headline in the heading font, sized from the `typography` reference (› Hierarchy for images,
+   App Store row; other sizes in proportion), high contrast on the background; keep text away from
+   the edges (≥ 60 px).
 4. Make the iPhone set first, then the other sizes as copies of the frames, re-laid out (not
    stretched): iPad, Android phone. Then the Play feature graphic (1024 × 500): logo, app name,
    one line, no small text, nothing important near the edges.
 5. Export each frame: `file.export` with `ids`, `format: "png"` and `path`. Store screenshots must
    have no transparency: every frame has a solid background fill.
 6. Look at each one with `app_screenshot`, and once zoomed out: in the store they are shown small.
+   Then the fonts: `text.missingFonts {}` must list nothing, and a zoomed `app_screenshot` of a
+   headline shows the planned letter shapes (`typography`, step 7). A fallback font is an error:
+   fix it before handing over.
 
 ## App preview (optional)
 
@@ -50,9 +61,13 @@ no price or "best" claims. Use the skill `promo-video` for the edit (FilmCraft o
 - [ ] Exact pixel sizes; PNG or JPG; no transparency.
 - [ ] Same layout, fonts and colors on every screen; the order tells one story.
 - [ ] Headlines readable when the screenshot is shown small.
+- [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
+- [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
+      images).
 - [ ] Only real app UI; no other brands' devices or logos without permission.
 - [ ] Feature graphic: no important content within 10% of the edges.
 
 ## At the end
 
-A table: file, size, headline; and what material was missing.
+A table: file, size, headline, fonts (family, style per role); what material was missing, and
+any font you replaced with another.

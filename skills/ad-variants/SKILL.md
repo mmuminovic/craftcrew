@@ -23,7 +23,13 @@ A test only teaches something when each variant differs from the control in **on
    among people who already have the problem", not "will resonate".
 3. **Same everything else:** size, logo, brand colors and fonts, image quality, copy length within
    a few words.
-4. **Cheap first.** Test an untested angle with a simple static before spending on a polished
+4. **Fonts**, before any text. Follow the skill `typography`: fonts from
+   `brand.json` (the name in `fonts.<role>.apps.<app>`), else a pair from its reference; check
+   the font in this app with the list command from `docs/APPS.md` › Fonts (`typography`, reference
+   › Per app). The font is the same in
+   every variant, unless the font is the one thing a variant tests (then `variants.csv` says
+   `font` and both names).
+5. **Cheap first. Test an untested angle with a simple static before spending on a polished
    version or a video; make the polished one for the angle that won.
 
 ## Build
@@ -38,6 +44,10 @@ Check every command and its parameters with `app_commands` for the installed ver
   the layers it needs and save a copy (`app.save` with `path`); or one document per variant from
   the master.
 - **Several sizes** (feed, story): every variant in every size, re-laid out as in `social-formats`.
+- **Check the fonts** of every exported variant: the app's missing-fonts check (FigCraft
+  `text.missingFonts {}`, PhotoCraft the `warnings` of `type.*` and of saving), then a zoomed
+  `app_screenshot` of the text (`typography`, step 7). A fallback font is an error, and it would
+  also be a second difference from `a`: fix it before handing over.
 
 ## Names and manifest
 
@@ -57,14 +67,18 @@ Check every command and its parameters with `app_commands` for the installed ver
       `app_screenshot`).
 - [ ] Every variant on-brand, readable at phone size, inside the safe zones, checked with the skill
       `graphic-design`.
+- [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
+- [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
+      images).
 - [ ] Every hypothesis names a metric, the comparison and the direction.
 - [ ] Every variant in every requested size.
 - [ ] `variants.csv` lists every file.
 
 ## At the end
 
-The variants in a short table (variant, what changes, hypothesis) and which one you would test
-first against the control, and why. Judge a variant only after about 1,000 impressions.
+The variants in a short table (variant, what changes, hypothesis, fonts: family and style per
+role) and which one you would test first against the control, and why. Say any font you replaced
+with another. Judge a variant only after about 1,000 impressions.
 
 Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
 this file).

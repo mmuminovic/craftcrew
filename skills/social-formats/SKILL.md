@@ -17,7 +17,12 @@ spec, theirs wins).
    colors, fonts and logo. What the visual says and which layout it follows come from the skill
    `ad-creative` (`concepts.md`); how it is laid out, sized and checked from the skill
    `graphic-design`, for every format.
-3. **One master, then the formats.** Design the master once, in the tallest format you need
+3. **Fonts**, before any text. Follow the skill `typography`: fonts from
+   `brand.json` (the name in `fonts.<role>.apps.<app>`), else a pair from its reference; check
+   the font in this app with the list command from `docs/APPS.md` › Fonts (`typography`, reference
+   › Per app). Every format uses the same fonts and styles; a smaller
+   format gets smaller sizes from that reference (› Hierarchy for images), never another font.
+4. **One master, then the formats.** Design the master once, in the tallest format you need
    (usually 9:16) or the one the user cares most about. Then make each other format as its own
    frame or document and *re-lay out* it: move and resize the parts, do not just scale or crop.
    - **Stills, layouts:** FigCraft — one frame per format (`frame.create` with `width`/`height` or
@@ -29,12 +34,15 @@ spec, theirs wins).
      the render queue; or FilmCraft — a sequence per format (`file.newSequence` with `width`,
      `height`, `fps`), then `file.exportMedia`. The skill `promo-video` has the rest.
    Check every command and its parameters with `app_commands` for the installed version first.
-4. **Safe zones.** In every vertical format keep text, logo, faces and the CTA inside the safe
+5. **Safe zones.** In every vertical format keep text, logo, faces and the CTA inside the safe
    area from the reference: the platform's buttons, captions and profile name cover the rest. A
    background may run under them.
-5. **Look at each one.** `app_screenshot` (or open the export) for every format: is the text
-   readable at phone size, is anything important cut or covered, is the logo there?
-6. **Export** with the reference's settings and names:
+6. **Look at each one.** `app_screenshot` (or open the export) for every format: is the text
+   readable at phone size, is anything important cut or covered, is the logo there? Then the fonts:
+   the app's missing-fonts check (FigCraft and VectorCraft `text.missingFonts {}`, PhotoCraft the
+   `warnings` of `type.*` and of saving) and a zoomed `app_screenshot` of the text (`typography`,
+   step 7). A fallback font is an error: fix it before handing over.
+7. **Export** with the reference's settings and names:
    `<campaign>_<platform>-<placement>_<w>x<h>.<ext>`, e.g. `spring_instagram-reel_1080x1920.mp4`,
    `spring_youtube-thumbnail_1280x720.jpg`. New versions get `-v2`, never over an older file.
 
@@ -42,8 +50,9 @@ spec, theirs wins).
 
 - [ ] Every requested format, exact pixel size.
 - [ ] Nothing important outside the safe area; nothing cut at the edges.
-- [ ] Text big enough: the type scale of the skill `graphic-design` for each canvas (nothing under
-      32 px on 1080-wide verticals).
+- [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
+- [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
+      images).
 - [ ] Each format re-laid out and checked at phone size (`graphic-design` › Look, fix, look again).
 - [ ] Contrast: text readable on its background (the brand's text/background pair).
 - [ ] Logo and CTA visible in every format.
@@ -51,8 +60,9 @@ spec, theirs wins).
 
 ## At the end
 
-A table: format, size, file, and anything you had to change between formats (e.g. "headline on
-two lines in 1:1").
+A table: format, size, file, fonts (family, style per role), and anything you had to change
+between formats (e.g. "headline on two lines in 1:1"). Then every font you replaced with another
+and why.
 
 The safe band and the note on sounds are adapted from marketingskills by Corey Haines (MIT; the
 license is in NOTICE.md next to this file).

@@ -15,7 +15,13 @@ Check every command and its parameters with `app_commands` for the installed ver
    for each piece the newest version (`-v3` over `-v2`) unless the user chose another. Write the
    list down before you export anything, and ask yourself what is missing (a format, a size, a
    poster). Say what is missing rather than inventing it.
-2. **Folders** in the session's folder:
+2. **Fonts**, once for the whole campaign: the ones in `brand.json` (skill `brand-kit`, with the
+   name for each app in `fonts.<role>.apps.<app>`), else a pair from the skill `typography`
+   reference, written into `brand.json`. Every format, platform and app uses the same fonts for the
+   same role; check each in the app that makes the file with the list command from `docs/APPS.md`
+   › Fonts (`typography`, reference › Per app). A piece in other fonts is fixed in its project
+   before it is exported again, not packed as it is.
+3. **Folders** in the session's folder:
 
    ```text
    deliverables/
@@ -26,20 +32,20 @@ Check every command and its parameters with `app_commands` for the installed ver
    contact-sheet.pdf (or .png)
    ```
 
-3. **Finals into `deliverables/<platform>/`**: export them again from their projects with the
+4. **Finals into `deliverables/<platform>/`**: export them again from their projects with the
    final name — no `-vN`, the size in the name: `<campaign>_<platform>-<placement>_<w>x<h>.<ext>`
    (`social-formats`), videos with their length (`promo-video`). FigCraft `file.export`, PhotoCraft
    `app.save`, VectorCraft `document.export`, EffectCraft the render queue, FilmCraft
    `file.exportMedia`. A file already there is never written over: if the name is taken, stop and
    say so.
-4. **Source:** save each project into `source/` (`file.saveAs` with `path`) so the next change
+5. **Source:** save each project into `source/` (`file.saveAs` with `path`) so the next change
    starts from it. Originals and earlier versions stay where they are; nothing is deleted.
-5. **Posters and thumbnails:** one PNG per video (a strong frame), named like the video.
-6. **Contact sheet:** one FigCraft page (or DesignCraft document) with a thumbnail of every
+6. **Posters and thumbnails:** one PNG per video (a strong frame), named like the video.
+7. **Contact sheet:** one FigCraft page (or DesignCraft document) with a thumbnail of every
    deliverable, its name and size under it, grouped by platform; export as PDF
    (`file.exportFramesPdf` in FigCraft, `file.exportPdf` in DesignCraft) or PNG to
    `contact-sheet.pdf`.
-7. **README.md** in the session's folder, written as text:
+8. **README.md** in the session's folder, written as text:
 
    ```markdown
    # <Campaign> — deliverables (<date>)
@@ -52,8 +58,20 @@ Check every command and its parameters with `app_commands` for the installed ver
    Missing: <what was not made, and why>
    ```
 
-8. **Check:** open the contact sheet with `app_screenshot`; every row of the README has its file.
+9. **Check:** open the contact sheet with `app_screenshot`; every row of the README has its file.
+   Fonts in every final: the app's missing-fonts check on its project (`typography` › Per app),
+   then a zoomed look at the text of each deliverable (`typography`, step 7). A fallback font, or
+   another font than the rest of the campaign, is an error: fix it before handing over.
+
+## Checklist
+
+- [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
+- [ ] The same fonts for the same role in every format, platform and app.
+- [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
+      images).
+
 
 ## At the end
 
-Where the pack is, how many files per platform, and what is missing.
+Where the pack is, how many files per platform, and what is missing. The fonts of each final
+(family, style per role) in the README's Notes or a Fonts table, and any font replaced and why.

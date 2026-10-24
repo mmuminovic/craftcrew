@@ -4,10 +4,10 @@ id: 0f52787a-f005-4ff8-b52f-5ef686b95181
 slug: fontovi-u-skillovima-za-slike
 title: Fontovi u skillovima za slike
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 38d4ab9a5347e58ddeb96c99572f15b0c2561cf4
+git_base: 38d4ab9a5347e58ddeb96c99572f15b0c2561cf4
 acceptance:
   - >-
     Svih pet skillova ima korak Fonts koji upućuje na `typography` i proverava
