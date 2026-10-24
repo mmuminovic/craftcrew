@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anstream",
  "anstyle",
@@ -904,7 +904,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-agents"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-proto",
  "craftcrew-testkit",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-app"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew",
  "craftcrew-core",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-craft",
  "craftcrew-mcp",
@@ -955,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-craft"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-proto",
  "craftcrew-testkit",
@@ -970,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-daemon"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-agents",
  "craftcrew-core",
@@ -993,7 +993,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-ipc"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-proto",
  "serde",
@@ -1005,7 +1005,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-mcp"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-proto",
  "log",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-proto"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-recipes"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-proto",
  "schemars",
@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-testkit"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-proto",
  "escargot",
@@ -1053,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-tts"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "craftcrew-proto",
@@ -1070,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "craftcrew-ui-egui"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "craft-ui",
@@ -5137,7 +5137,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "craftcrew-agents",
  "craftcrew-proto",
