@@ -529,6 +529,15 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
   choice counts from the session's next message and may include a skill `skills.disabled` names;
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
+- **Companions** (`skills::COMPANIONS`, `skills::with_companions`): a skill that points to another
+  brings it along. Every visual skill (`social-formats`, `ad-variants`, `ad-creative`,
+  `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
+  `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
+  brings `typography`, so a session that chose only `promo-video` still gets the font rules it
+  refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
+  `## Skills`), not to the session's choice; it is the user's skill of that name when there is
+  one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
+  off). The runner logs "skill typography added for promo-video".
 - `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
   default, the Sessions screen chooses per session ("Skills · N"); `craftcrew skills list`,
   `craftcrew session send --skills a,b` (`none`: no skills).

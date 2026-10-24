@@ -134,6 +134,51 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
+/// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
+/// given the one gets the other too ([`with_companions`]).
+pub const COMPANIONS: &[(&str, &[&str])] = &[
+    ("social-formats", &["typography"]),
+    ("ad-variants", &["typography"]),
+    ("ad-creative", &["typography"]),
+    ("app-store-assets", &["typography"]),
+    ("product-photo", &["typography"]),
+    ("promo-video", &["typography"]),
+    ("campaign-pack", &["typography"]),
+    ("brand-kit", &["typography"]),
+    ("graphic-design", &["typography"]),
+    ("carousel", &["typography"]),
+    ("ui-design-system", &["typography"]),
+    ("ui-screens", &["typography"]),
+    ("ux-review", &["typography"]),
+    ("creative-review", &["typography"]),
+];
+
+/// The companions of `name` ([`COMPANIONS`]).
+pub fn companions_of(name: &str) -> &'static [&'static str] {
+    COMPANIONS.iter().find(|(n, _)| *n == name).map_or(&[], |(_, c)| c)
+}
+
+/// `chosen` with the companions of each (taken from `all`, so a user's skill of that name is the
+/// one given), each once and after the chosen ones. A companion in `disabled` is not added (the
+/// user turned it off), nor one that does not exist. With it, which skill brought it in.
+pub fn with_companions(chosen: Vec<Skill>, all: &[Skill], disabled: &[String]) -> (Vec<Skill>, Vec<(String, String)>) {
+    let mut out = chosen;
+    let mut added = Vec::new();
+    let names: Vec<String> = out.iter().map(|s| s.name.clone()).collect();
+    for name in &names {
+        for companion in companions_of(name) {
+            if out.iter().any(|s| s.name == *companion) || disabled.iter().any(|d| d == companion) {
+                continue;
+            }
+            if let Some(skill) = all.iter().find(|s| s.name == *companion) {
+                out.push(skill.clone());
+                added.push(((*companion).to_owned(), name.clone()));
+            }
+        }
+    }
+    (out, added)
+}
+
 /// One skill, ready to be copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skill {
@@ -477,6 +522,44 @@ mod tests {
         assert_eq!(index_text(Path::new("/w"), &[]), "");
     }
 
+    /// A visual skill brings `typography` along, once, unless it is turned off; the companion is
+    /// the user's skill of that name when there is one, and nothing when there is none.
+    #[test]
+    fn a_visual_skill_brings_typography() {
+        let all = builtin();
+        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
+        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+
+        let (given, added) = with_companions(pick(&["promo-video"]), &all, &[]);
+        assert_eq!(names(&given), ["promo-video", "typography"]);
+        assert_eq!(added, [("typography".to_owned(), "promo-video".to_owned())]);
+        // Every visual skill.
+        for (visual, _) in COMPANIONS {
+            assert!(names(&with_companions(pick(&[visual]), &all, &[]).0).contains(&"typography".to_owned()), "{visual}");
+        }
+        // Turned off: not added.
+        let (given, added) = with_companions(pick(&["promo-video"]), &all, &["typography".to_owned()]);
+        assert_eq!((names(&given), added.len()), (vec!["promo-video".to_owned()], 0));
+        // Chosen already, or by two skills: once.
+        let (given, added) = with_companions(pick(&["typography", "promo-video", "social-formats"]), &all, &[]);
+        assert_eq!(names(&given).iter().filter(|n| *n == "typography").count(), 1);
+        assert!(added.is_empty());
+        let (given, _) = with_companions(pick(&["promo-video", "social-formats"]), &all, &[]);
+        assert_eq!(names(&given), ["promo-video", "social-formats", "typography"]);
+        // Not a visual skill: nothing added.
+        assert_eq!(names(&with_companions(pick(&["voice-over"]), &all, &[]).0), ["voice-over"]);
+        // The user's own `typography` is the one given; without any, nothing and no error.
+        let mine = Skill { name: "typography".into(), description: "mine".into(), builtin: false, files: vec![("SKILL.md".into(), "x".into())] };
+        let others: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().chain([mine]).collect();
+        let (given, _) = with_companions(pick(&["promo-video"]), &others, &[]);
+        assert_eq!(given.last().map(|s| s.description.as_str()), Some("mine"));
+        let none: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().collect();
+        assert_eq!(names(&with_companions(pick(&["promo-video"]), &none, &[]).0), ["promo-video"]);
+        // Codex is told about it too.
+        let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
+        assert!(index_text(Path::new("/w"), &given).contains("typography"));
+    }
+
     /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, and
     /// only CraftCrew tools that exist.
     #[test]
@@ -488,6 +571,11 @@ mod tests {
         assert!(tools.contains(&"app_execute".to_owned()), "{tools:?}");
         assert_eq!(builtin().len(), BUILTIN.len(), "every built-in skill parses");
         let mut names = BTreeSet::new();
+        for (skill, companions) in COMPANIONS {
+            for name in std::iter::once(skill).chain(companions.iter()) {
+                assert!(BUILTIN.iter().any(|(n, _)| n == name), "companions: {name} is not a built-in skill");
+            }
+        }
         for (name, files) in BUILTIN {
             assert!(names.insert(*name), "{name} twice");
             let text = files.iter().find(|(p, _)| *p == SKILL_FILE).map(|(_, t)| *t).unwrap_or_else(|| panic!("{name}: no SKILL.md"));

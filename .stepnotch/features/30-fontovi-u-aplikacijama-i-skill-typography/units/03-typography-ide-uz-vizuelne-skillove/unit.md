@@ -4,10 +4,10 @@ id: c068dd81-69aa-4c86-98d9-8d163b7aa839
 slug: typography-ide-uz-vizuelne-skillove
 title: typography ide uz vizuelne skillove
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 4a8a7b549f0e97add6f40107255aad1e5dd8ddad
+git_base: 4a8a7b549f0e97add6f40107255aad1e5dd8ddad
 acceptance:
   - >-
     Izbor bilo kog vizuelnog skilla u sesiji dodaje i `typography` u radni

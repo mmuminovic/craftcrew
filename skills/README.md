@@ -22,6 +22,8 @@ path to `SKILL.md`) in its instructions and reads the file itself.
   `app_commands` for the installed version first.
 - Every built-in skill is listed in `crates/core/src/skills.rs` (`BUILTIN`); a test checks its
   frontmatter and that it names only CraftCrew tools that exist.
+- A skill that relies on another names it in `COMPANIONS` there (every visual skill brings
+  `typography`): an agent given the one gets the other too, unless `[skills] disabled` names it.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents do not get.

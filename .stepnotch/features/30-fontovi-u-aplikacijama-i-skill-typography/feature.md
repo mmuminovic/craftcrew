@@ -4,7 +4,7 @@ id: 7a391ea0-72c8-452b-9c30-5b79ece32b69
 slug: fontovi-u-aplikacijama-i-skill-typography
 title: Fontovi u aplikacijama i skill typography
 order: 30
-status: in_progress
+status: done
 plan: 12-fontovi-u-slikama-i-videu
 ---
 

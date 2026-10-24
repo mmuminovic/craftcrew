@@ -141,3 +141,32 @@ fn a_session_chooses_its_skills() {
     let info: craftcrew_proto::ipc::SessionInfo = c.call("sessions.get", &json!({"id": sent.session.id})).unwrap();
     assert_eq!(info.summary.skills, Some(vec![]));
 }
+
+#[test]
+fn a_visual_skill_brings_typography() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let c = daemon(&s, &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())]);
+
+    // Chosen: promo-video only; typography comes along, for Claude in its folder.
+    let sent: SessionSent =
+        c.call("sessions.send", &json!({"prompt": "A promo", "agent": "claude", "skills": ["promo-video"], "mode": "single"})).unwrap();
+    done(&c, &sent.task.id);
+    let skills = s.workspace().join("sessions").join(&sent.session.id).join(".claude/skills");
+    assert!(skills.join("promo-video/SKILL.md").is_file() && skills.join("typography/reference.md").is_file());
+    assert_eq!(sent.session.skills.as_deref(), Some(&["promo-video".to_owned()][..]), "the session's choice stays as chosen");
+
+    // And for Codex in its list.
+    let next: SessionSent =
+        c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Shorter, in Codex", "agent": "codex", "apps": ["vectorcraft"]})).unwrap();
+    done(&c, &next.task.id);
+    let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with("Shorter, in Codex"))).unwrap();
+    let stdin = codex["stdin"].as_str().unwrap();
+    assert!(stdin.contains("`typography` — ") && stdin.contains("typography/SKILL.md"), "{stdin}");
+
+    // Turned off by the user: not added.
+    s.ok(&["config", "set", "skills.disabled", "typography"]);
+    let third: SessionSent = c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Again", "agent": "claude"})).unwrap();
+    done(&c, &third.task.id);
+    assert!(skills.join("promo-video/SKILL.md").is_file() && !skills.join("typography").exists());
+}

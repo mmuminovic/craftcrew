@@ -610,14 +610,22 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 }
 
 /// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
-/// The skills `task`'s agent gets: those its session chose (`sessions.set_skills`), else the
+/// The skills `task`'s agent gets: those its session chose (`sessions.set_skills`) with their
+/// companions (a visual skill brings `typography`, unless `skills.disabled` names it), else the
 /// built-in and the user's (`~/.craftcrew/skills`) but the ones `skills.disabled` names.
 pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> Vec<craftcrew_core::skills::Skill> {
     let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
     let chosen =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
     match chosen {
-        Some(names) => skills.into_iter().filter(|s| names.contains(&s.name)).collect(),
+        Some(names) => {
+            let picked: Vec<_> = skills.iter().filter(|s| names.contains(&s.name)).cloned().collect();
+            let (given, added) = craftcrew_core::skills::with_companions(picked, &skills, &config.skills.disabled);
+            for (companion, by) in &added {
+                log::info!("task {}: skill {companion} added for {by}", task.id);
+            }
+            given
+        }
         None => craftcrew_core::skills::enabled(skills, &config.skills.disabled),
     }
 }
