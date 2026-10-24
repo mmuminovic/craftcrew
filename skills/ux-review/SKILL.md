@@ -27,7 +27,9 @@ Check every FigCraft command and its parameters with `app_commands` first (or th
    count the steps, note every place a user could get stuck, guess wrong or lose work.
 4. **Check** each screen against the criteria in [reference.md](reference.md): contrast from the
    real colors (WCAG AA), text sizes, touch target sizes, states that exist and states that are
-   missing.
+   missing. Typography too: hierarchy, line length, text that can grow (Dynamic Type, font
+   scaling to about 200 %), and fallback fonts (FigCraft `text.missingFonts {}`; on screenshots,
+   the letter shapes, skill `typography`).
 5. **Score** each criterion 1–5 per screen (or for the product), with one line of evidence (screen
    and element).
 6. **Problems** ranked by severity (critical, major, minor, cosmetic), each: screen, element, what

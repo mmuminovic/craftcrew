@@ -4,10 +4,10 @@ id: 941ad871-8026-42b1-8f9f-aa2b92b316ff
 slug: fontovi-u-ui-skillovima
 title: Fontovi u UI skillovima
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b07e1d9bcf572e28ce8785b72ae6f8a61b744c13
+git_base: b07e1d9bcf572e28ce8785b72ae6f8a61b744c13
 acceptance:
   - >-
     `ui-design-system` proverava font u FigCraftu i ima skalu tipografije u

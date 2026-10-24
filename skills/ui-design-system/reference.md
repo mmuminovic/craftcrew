@@ -18,6 +18,14 @@
 
 ## Type scale (text styles)
 
+One ratio for the whole scale: 1.25 for websites and roomy apps, 1.2 for dense apps (tables,
+tools); sizes rounded to whole pixels and line heights to the 4-pt grid. Line height about 1.5 for
+body text, 1.2–1.3 for headings. Body text lines 45–75 characters on the web (wider columns get
+`Body L` or a narrower column). The fonts and the reasons for them are in the skill `typography`.
+
+**Web and desktop** (px; 1.25 from 16; never body under 16 px on the web, 13 on macOS, 14 on
+Windows):
+
 | Style | Size / line height | Weight | Use |
 |---|---|---|---|
 | `Type/Display` | 40 / 48 | 700 | landing heroes |
@@ -28,6 +36,16 @@
 | `Type/Body` | 16 / 24 | 400 | default text (never below 16 on mobile inputs) |
 | `Type/Body S` | 14 / 20 | 400 | dense UI, tables |
 | `Type/Caption` | 12 / 16 | 500 | labels, meta |
+| `Type/Numeric` | as `Body S` or `Body` | 400–500, tabular figures | tables, prices, timers |
+
+**iOS** (pt, Apple's text styles; body 17, never under 11 for a caption; they grow with Dynamic
+Type, so leave room): `Large Title` 34 / 41 · `Title 1` 28 / 34 · `Title 2` 22 / 28 · `Title 3` 20
+/ 25 · `Headline` 17 / 22 semibold · `Body` 17 / 22 · `Callout` 16 / 21 · `Subheadline` 15 / 20 ·
+`Footnote` 13 / 18 · `Caption 1` 12 / 16 · `Caption 2` 11 / 13. Name them `Type/iOS/Body` and so on.
+
+**Android** (sp, Material 3; body 16, they scale with the font size setting): `Display S` 36 / 44 ·
+`Headline M` 28 / 36 · `Headline S` 24 / 32 · `Title L` 22 / 28 · `Title M` 16 / 24 medium · `Body L`
+16 / 24 · `Body M` 14 / 20 · `Label L` 14 / 20 medium · `Label S` 11 / 16 medium.
 
 ## Spacing, radius, elevation
 

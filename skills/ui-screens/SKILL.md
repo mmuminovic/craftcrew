@@ -38,7 +38,8 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
 5. **High fidelity:** one frame per screen and size (`frame.create` with `width`, `height`,
    `name`), auto layout everywhere (`layout.add`; `node.set` with `layout`, `gap`, `padding`,
    `sizingH`/`sizingV`), instances of the system's components (`instance.create`), only its
-   variables and styles. Real content: names, numbers and copy that fit the product (no lorem
+   variables and styles. Every text uses one of the system's text styles (`style.apply`), never a
+   font, size or weight set on the layer; a role the system lacks is added there first. Real content: names, numbers and copy that fit the product (no lorem
    ipsum where you can avoid it).
 6. **Every state:** for the screens that have them — empty (first use), loading (skeletons), error
    (what happened, how to fix it), success, long content, no permission, offline (mobile).
@@ -49,7 +50,10 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
    `devStatus: "readyForDev"`), annotate what is not obvious (behavior, limits, edge cases).
 10. **Look and export:** `app_screenshot` of every screen at real size (zoomed to the device
     width); `file.export` each frame as PNG, and one overview of each flow (`flows.png`). Save the
-    file (`file.saveAs`, `<product>.figcraft`).
+    file (`file.saveAs`, `<product>.figcraft`). Then the fonts: `text.missingFonts {}` lists
+    nothing, and the exported screens, zoomed in on the text, show the system's fonts, not Inter
+    where another font was planned (skill `typography`, step 7). A fallback font is an error:
+    fix the style and export again.
 
 ## Names
 
@@ -60,6 +64,8 @@ Frames and files: `<product>_<flow>_<nn>-<screen>_<w>x<h>`, e.g.
 
 - [ ] Every main task can be done in the prototype, start to end.
 - [ ] Same components, spacing and type everywhere; nothing outside the design system.
+- [ ] Every text in a text style of the system; no fallback font (checked in the app and on the
+      export).
 - [ ] Every screen has its empty, loading and error states where they can happen.
 - [ ] Contrast WCAG AA; touch targets 44 pt / 48 dp on mobile; visible focus on web and desktop.
 - [ ] The product type's rules (the reference file you read) are met.
@@ -68,4 +74,5 @@ Frames and files: `<product>_<flow>_<nn>-<screen>_<w>x<h>`, e.g.
 ## At the end
 
 The flows and their screens, the files (`.figcraft`, PNGs, `flows.png`), the states covered,
-what you assumed, and open questions for the user.
+the fonts (from the design system, and any platform font drawn with a stand-in), what you
+assumed, and open questions for the user.

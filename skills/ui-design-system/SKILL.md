@@ -27,17 +27,34 @@ Check every command and its parameters with `app_commands` for FigCraft (filter 
    and `Dark` (`variable.addMode`), then one variable per semantic role (`variable.create`,
    `variable.set` per mode) — the roles in [reference.md](reference.md). Brand colors go into the
    roles (`primary` = brand primary), not straight onto layers.
-3. **Text styles** (`style.create` with `type: "text"`, names like `Type/Heading L`): the type scale
-   from the reference, in the brand's fonts.
-4. **Spacing, radius, elevation:** number variables (`Space/1`…`Space/10`, `Radius/S|M|L`) and
+3. **Fonts**, before the text styles. Follow the skill `typography`.
+   - **Websites:** the brand's fonts from `brand.json` (the name in
+     `fonts.<role>.apps.figcraft`), else a pair from the `typography` reference.
+   - **Apps:** the platform's system font for everything (iOS and macOS SF Pro, Android Roboto,
+     Windows Segoe UI Variable); the brand's font only for headings, or more, when the brand asks.
+   - **Check in FigCraft:** `text.fonts {family}` must return that family with the style (for an
+     unknown family it answers for Inter, so compare the returned `family`). A font that is not
+     there (SF Pro and Segoe UI often are not; Roboto is built in): the closest one that is (Inter
+     for SF Pro and Segoe UI), the same style names, and say in the overview that the app uses the
+     system font.
+4. **Text styles** (`style.create` with `type: "text"`, names like `Type/Heading L`): the type scale
+   for the platform from the reference, each with family, style (weight), size and line height
+   set. Figures in tables and lists that are compared in tabular figures (`tnum`; `text.fonts
+   {family, features: true}` says whether the font has it).
+5. **Spacing, radius, elevation:** number variables (`Space/1`…`Space/10`, `Radius/S|M|L`) and
    effect styles for the shadows (`style.create` with `type: "effect"`).
-5. **Components** (`component.create` from a frame with auto layout; variants with
+6. **Components** (`component.create` from a frame with auto layout; variants with
    `component.addVariant` / `component.combineVariants`, properties with `component.addProperty`):
    the list in the reference, each with its variants, sizes and states. Every fill, stroke and text
    bound to a variable or style (`variable.bind`, `style.apply`), never a raw hex.
-6. **Check** both modes: switch the mode (`variable.setMode`) and look at every component with
-   `app_screenshot`. Contrast and sizes from the checklist.
-7. **Save and show:** `file.saveAs` with `path` → `design-system.figcraft` in the session's folder;
+7. **Check** both modes: switch the mode (`variable.setMode`) and look at every component with
+   `app_screenshot`. Contrast and sizes from the checklist. Then the fonts: `text.missingFonts {}`
+   lists nothing (it reports families only and opens a window in the app; if it names a family
+   that `text.fonts` has, ask again a moment later, after the font scan); compare each style's
+   `fontStyle` with `text.fonts {family}` (a missing style is not reported); look at the type
+   scale on the overview zoomed in: the letter shapes are the planned font, not Inter
+   (`typography`, step 7). A fallback font is an error: fix it before handing over.
+8. **Save and show:** `file.saveAs` with `path` → `design-system.figcraft` in the session's folder;
    a page "Overview" with the palette, type scale and components, exported with `file.export` as
    `design-system.png`.
 
@@ -56,7 +73,12 @@ if a screen needs something new, add it to the system first, then use it.
       spacing.
 - [ ] Names follow one pattern: `Button/Primary/M/Default`, `Color/text-muted`, `Type/Body`.
 - [ ] No raw colors or font sizes in components.
+- [ ] No fallback font in any text style (checked in FigCraft and on the overview export).
+- [ ] Every text style has its family, weight, size and line height; the scale follows the
+      reference for the platform.
 
 ## At the end
 
 The file and the overview, the roles and components made, and what you assumed (palette, fonts).
+The fonts per style group (family, styles), and any platform font drawn with a stand-in in
+FigCraft (e.g. "SF Pro → Inter: not installed here; the app uses the system font").

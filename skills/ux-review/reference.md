@@ -13,6 +13,7 @@
 | 9 | **Accessibility** | contrast AA (4.5:1 text, 3:1 large text and UI parts), body ≥ 16 px on mobile, targets 44 pt / 48 dp (web ≥ 24 px), visible focus, not color alone, labels on inputs | colors from layers, sizes, states |
 | 10 | **States and edge cases** | empty, loading, error, long content, offline, no permission all designed | every list, form and async screen |
 | 11 | **Platform rules** | the product type's rules from `ui-screens` are met | its reference file |
+| 12 | **Typography** | a clear hierarchy from a few text styles; body lines 45–75 characters on the web; text contrast AA; layouts survive Dynamic Type / font scaling to about 200 % (nothing cut, overlapping or truncated that matters); no fallback font: the planned family everywhere | text styles (`ui-design-system` › Type scale), `text.missingFonts`, screens zoomed in |
 
 Overall: the average, one decimal.
 
@@ -33,6 +34,7 @@ Product: <type, platform> · Users and tasks: <…> · Reviewed: <file / screens
 | Criterion | Score | Evidence |
 |---|---|---|
 | Status and feedback | 3 | Settings › Save gives no confirmation. |
+| Typography | 4 | Orders › table: amounts not in tabular figures, columns jump. |
 | … | | |
 
 **Overall: 3.6 / 5**
