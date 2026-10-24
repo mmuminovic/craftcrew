@@ -31,11 +31,25 @@ A promo works when it is understood in the first seconds, with the sound off, on
    (carries the hook with the sound off). The text never just repeats the voice.
 4. **The next seconds (3–15 s) keep the hook's promise:** if the hook asks "what causes this",
    the next shot starts answering, not the brand story. A new hook needs a new on-ramp.
-5. **Text on screen:** at most ~7 words at a time, each line on screen at least ~1.5 s, inside the
-   safe band (skill `social-formats`), in the brand fonts. Captions for speech: bold white with a
-   dark outline (or the brand's text color on a solid band), two lines of 3–5 words, no
-   animation in or out, each caption exactly as long as its sentence. Title cards and the end
-   card follow the skill `graphic-design`.
+5. **Fonts**, before you build. Follow the skill `typography`. Roles: headline (hook, title
+   cards), supporting line, CTA (end card) and captions; at most two families. Fonts from
+   `brand.json` (`fonts.heading`, `fonts.body`, `fonts.captions`), else a pair from the
+   `typography` reference, written into `script.md`. Check every role in **both** EffectCraft
+   (`text.fonts {query}`: the family and a listed style) and FilmCraft (`fonts.list`: the family;
+   captions always draw its SemiBold), with the name each app accepts
+   (`fonts.<role>.apps.<app>`). Missing in one of them: the role's `fallback` in both, so a role
+   looks the same in every shot.
+6. **Text on screen:** words per screen, time on screen and sizes for the format from the
+   `typography` reference (› Hierarchy for video), inside the safe band (skill `social-formats`).
+   Over footage Regular or heavier, never Light, Thin or hairline serifs, and always a panel, an
+   outline or a soft shadow behind it (`typography` › Text over footage): in EffectCraft a shape
+   layer under the text, `stroke` and `strokeWidth` on `layer.setText`, or a shadow effect. Text
+   enters and leaves the same way every time (a short fade or slide), is still while it is read,
+   and never flickers or shows for a frame or two. Title cards and the end card follow the skill
+   `graphic-design`.
+7. **Captions** for speech in the `captions` font, one style for the whole video (`typography` ›
+   Captions): one or two lines, white with a dark outline or the brand's text color on a band,
+   above the bottom safe area, no animation in or out, each as long as its sentence.
 
 ## Build
 
@@ -53,7 +67,12 @@ Check every command and its parameters with `app_commands` for the installed ver
   - material: `file.import` with `paths`; on the timeline: `timeline.place`;
   - captions: `captions.import` from an `.srt` you write in the session's folder (one line per
     on-screen sentence, timed to the cut), or the app's caption commands (filter `"caption"`);
-  - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `wait: true`.
+  - caption style, right after the import: `captions.setStyle` with `track`, `font`, `size`,
+    `color`, `background` and `backgroundColor` (a band) or `outline` and `outlineColor`,
+    `anchor: "bottom"` and `margin` (a fraction of the frame height) that clears the bottom safe
+    area. The same style on the caption track of every sequence, the size scaled to the format;
+  - export: `file.exportMedia` with `path`, `format` (`h264`), `range`, `wait: true` and
+    `burnCaptions: true` (otherwise the captions and their font are not in the video).
 - Cut to the music's beat where there is music; no shot longer than ~2 s in the first 6 s.
 - **Voice-over** (only when the user asked for one; never on your own): record it with
   `narrate` line by line and place it with the skill `voice-over` **before the music**, so the
@@ -73,6 +92,13 @@ Check every command and its parameters with `app_commands` for the installed ver
       `comp.saveFrameAs`): hook visible at once, product early, brand in the first 3 s.
 - [ ] Every line of text readable at phone size, inside the safe zones, on screen long enough.
 - [ ] Captions on, matching what is said.
+- [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
+      EffectCraft `file.findMissing {what: "fonts"}` is empty, FilmCraft `graphics.fonts.used`
+      has no `missing: true`, and frames with text and with captions, looked at zoomed in
+      (`app_screenshot` of the frame from the render), show the planned letter shapes, not Inter
+      (`typography`, step 7). A fallback font is an error: fix it and render again.
+- [ ] Text over footage on a panel, outline or shadow, Regular or heavier; no flicker.
+- [ ] Captions in the same font, size, color and place in every cut and every format.
 - [ ] When the user asked for a voice-over: recorded with narrate, captions from its .srt.
 - [ ] End card: logo, CTA verb, for at least 2 s.
 - [ ] Music ends on the end card (no fade running past it); the voice stays clearly above it.
@@ -89,7 +115,9 @@ Check every command and its parameters with `app_commands` for the installed ver
 
 ## At the end
 
-A table: cut, length, size, file, poster; and what you would change with better material.
+A table: cut, length, size, file, poster, fonts (family and style per role: headline,
+supporting line, CTA, captions); any font replaced by its fallback and in which app; and what
+you would change with better material.
 
 Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
 this file).

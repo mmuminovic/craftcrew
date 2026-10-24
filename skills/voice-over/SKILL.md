@@ -65,11 +65,16 @@ names below are examples), and run them with `app_execute`.
   - captions: `captions.import` with `path` of a clip's `.srt` — or, for the whole cut, write one
     `.srt` in the session's folder from all of them, each moved by its clip's start (numbered
     again from 1), and import that one;
+  - caption style: the `captions` font from `brand.json` (`fonts.captions.apps.filmcraft`), else
+    the one chosen with the skill `typography`, set right after the import with
+    `captions.setStyle` exactly as the skill `promo-video` does (Build › FilmCraft), the same for
+    the whole cut; export with `burnCaptions: true`;
   - music on another audio track, **12–18 dB under the voice while it speaks** (ducked there, up
     again between lines): find the commands with `app_commands` filter `"gain volume duck"`.
 - **EffectCraft:** `file.import` with `paths` and `addToComp`, then move each layer to its line's
   time (find the command with `app_commands` filter `"layer time start"`). Captions as text layers
-  timed from the `.srt`.
+  timed from the `.srt`, all in the same `captions` font, style, size, color and outline or band
+  as in the skill `promo-video` (`typography` › Captions).
 
 ## 5. Check
 
@@ -77,6 +82,8 @@ names below are examples), and run them with `app_execute`.
       line's time, none running into the next one or into the end card.
 - [ ] The voice is clearly above the music everywhere; the music comes back up between lines.
 - [ ] Captions match what is heard, word for word, and appear while it is heard.
+- [ ] Captions in the `captions` font and one style in the whole cut, no fallback font (a frame
+      looked at zoomed in, skill `typography`).
 - [ ] Names, numbers and the product's name pronounced right.
 - [ ] The video still works muted (the captions carry it).
 
@@ -88,5 +95,5 @@ names below are examples), and run them with `app_execute`.
 
 ## At the end
 
-A table: line, text, voice, duration, file; which provider spoke it (and that ElevenLabs used the
+A table: line, text, voice, duration, file; the captions' font (family, style); which provider spoke it (and that ElevenLabs used the
 user's characters); what you would change (a line that runs tight, a word the voice says oddly).

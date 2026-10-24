@@ -4,10 +4,10 @@ id: 717bfe75-ba4e-4990-8de0-2a61764eeee5
 slug: fontovi-u-video-skillovima-i-titlovima
 title: Fontovi u video skillovima i titlovima
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 1ccb89849dc3ed363f2c9931573bda64d0d541e5
+git_base: 1ccb89849dc3ed363f2c9931573bda64d0d541e5
 acceptance:
   - '`promo-video` ima korak Fonts sa proverom u EffectCraftu i FilmCraftu'
   - >-
