@@ -589,7 +589,7 @@ pub(crate) fn message_of(d: &Daemon, task: &Task) -> Option<(PathBuf, usize)> {
 }
 
 /// What the instructions of a session's message add: the session's folders (made here, so the
-/// message's `v<N>/` is there when the agent starts; [`craftcrew_core::layout`]), the journal's
+/// message's `v<N>/<app>/` folders are there when the agent starts; [`craftcrew_core::layout`]), the journal's
 /// entries the agent does not remember and, without the agent's own session to resume, the
 /// earlier messages the journal does not have.
 pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
@@ -597,7 +597,7 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
     let s = session(d, id).ok()?;
     let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
     let n = message_number(&tasks, task);
-    if let Err(e) = craftcrew_core::layout::prepare(&s.workdir, n) {
+    if let Err(e) = craftcrew_core::layout::prepare(&s.workdir, n, &task.apps) {
         log::warn!("session {id}: the folders of message {n} in {}: {e}", s.workdir.display());
     }
     // The earlier messages, each once (a crew's by its coordinator), not the parts of this one.
@@ -619,6 +619,7 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
         &remembered,
         task.fresh_reason.is_some(),
         lane_of(&s, task),
+        &task.apps,
     ))
 }
 
@@ -649,15 +650,26 @@ pub fn set_mode(d: &Daemon, id: &str, mode: SessionMode) -> Result<SessionSummar
     Ok(summary)
 }
 
-/// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal.
-/// Written before the task is marked ended, so the next message already finds it. A journal that
-/// cannot be written is only logged: the task does not fail for it.
+/// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal,
+/// and the results folders of its apps that stayed empty removed (`v<N>/<app>/`). Written before
+/// the task is marked ended, so the next message already finds it. A journal that cannot be
+/// written is only logged: the task does not fail for it.
 pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
     let Ok(Some(mut task)) = d.db.with(|c| get_task(c, id)) else { return };
     let Some(session_id) = task.crew_session.clone() else { return };
     let Ok(s) = session(d, &session_id) else { return };
     let messages = d.db.with(|c| session_tasks(c, &session_id)).unwrap_or_default();
     let n = message_number(&messages, &task);
+    // The app folders of the message this task leaves empty go, unless another part of the
+    // message still works in that app (the steps of a crew run at the same time).
+    let mine = message_key(&task);
+    let busy: BTreeSet<CraftApp> = messages
+        .iter()
+        .filter(|t| t.id != task.id && message_key(t) == mine && !t.state.is_terminal())
+        .flat_map(|t| t.apps.iter().copied())
+        .collect();
+    let done: Vec<CraftApp> = task.apps.iter().copied().filter(|a| !busy.contains(a)).collect();
+    craftcrew_core::layout::tidy(&s.workdir, n, &done);
     task.state = outcome.state;
     task.final_text.clone_from(&outcome.final_text);
     task.error.clone_from(&outcome.error);

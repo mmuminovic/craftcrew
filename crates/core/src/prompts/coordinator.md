@@ -12,9 +12,11 @@ The session's folder, where every file of the session is: `{folder}`.
   it without anything else: what to make or change, in which document, which files to use and the
   exact names of the files to save.
 - Files go from one step to another through the session's folder, sorted in its folders: the
-  results the user asked for in `{results}/`, the pieces the apps make to build them from
-  (elements, icons, cut-outs, backgrounds) in `assets/`. Say exactly where a step saves each file
-  (e.g. `assets/logo.svg`, `{results}/poster.png`) and which file a later step uses.
+  results the user asked for in `{results}/<app>/`, in the folder of the app that makes them
+  (`{results}/photocraft/`, `{results}/filmcraft/`; an app that makes no result gets none), the
+  pieces the apps make to build them from (elements, icons, cut-outs, backgrounds) in `assets/`.
+  Say exactly where a step saves each file (e.g. `assets/logo.svg`, `{results}/photocraft/poster.png`)
+  and which file a later step uses.
 - A step that needs the result of another one names it in `needs`; steps that do not need each
   other run at the same time.
 - Keep the steps few and short: at most {max_steps}, only the apps the message needs, one step per

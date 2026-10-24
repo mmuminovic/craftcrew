@@ -128,7 +128,7 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     assert!(codex.contains(&folder.canonicalize().unwrap().display().to_string()) || codex.contains(&folder.display().to_string()), "{codex}");
     // Claude got the session's rules with the first message; a resumed session keeps them.
     let system = std::fs::read_to_string(after(&r1["argv"], "--append-system-prompt-file").unwrap()).unwrap();
-    assert!(system.contains("message 1 of a session") && system.contains("/v1` — the results of this message"), "{system}");
+    assert!(system.contains("message 1 of a session") && system.contains("/v1/<app>` — the results of this message"), "{system}");
     assert_eq!(after(&r2["argv"], "--append-system-prompt-file"), None);
     assert!(after(&r2["argv"], "--mcp-config").unwrap().contains(&second.task.id), "the hub of the new message");
 
@@ -166,13 +166,19 @@ fn the_session_folder_is_sorted() {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     let calls = r#"[{"tool": "workspace_info", "arguments": {}}]"#;
-    let c = daemon(&s, &[("FAKE_MCP_CALLS", calls.into())]);
+    let c = daemon(&s, &[("FAKE_MCP_CALLS", calls.into()), ("FAKE_DELAY_MS_CLAUDE", "300".into())]);
     let sent = send(&c, json!({"prompt": "Where do files go?", "apps": ["vectorcraft"]}));
+    let folder = s.workspace().join("sessions").join(&sent.session.id);
+    // While the agent works, the message's results folder has one for its app.
+    let started = std::time::Instant::now();
+    while !folder.join("v1/vectorcraft").is_dir() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "no v1/vectorcraft while the agent works");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     done(&c, &sent.task.id);
     let events: Vec<Value> = c.call("tasks.events", &json!({"id": sent.task.id})).unwrap();
     let info = events.iter().find(|e| e["event"]["type"] == "tool_result").unwrap();
     let summary = info["event"]["summary"].as_str().unwrap();
-    let folder = s.workspace().join("sessions").join(&sent.session.id);
     // Each kind of file has its folder in the session's, made before the agent started.
     // (The event's summary is cut, so `results` — the message's `v1` — is not always in it.)
     for (key, sub) in [("exchange", "exchange"), ("assets", "assets")] {
@@ -181,8 +187,20 @@ fn the_session_folder_is_sorted() {
     for sub in ["v1", "assets", "exchange", "work", "screenshots"] {
         assert!(folder.join(sub).is_dir(), "{sub}");
     }
+    // VectorCraft made nothing in message 1: its folder is gone.
+    assert!(!folder.join("v1/vectorcraft").exists());
     // Nothing was started: workspace_info needs no app.
     assert!(s.ok(&["apps", "status", "vectorcraft"]).contains("not running"));
+
+    // Message 2 makes a result in VectorCraft's folder: it stays.
+    let second = send(&c, json!({"id": sent.session.id, "prompt": "Draw a fox", "apps": ["vectorcraft"]}));
+    let started = std::time::Instant::now();
+    while std::fs::write(folder.join("v2/vectorcraft/fox.svg"), "<svg/>").is_err() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "no v2/vectorcraft while the agent works");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    done(&c, &second.task.id);
+    assert!(folder.join("v2/vectorcraft/fox.svg").is_file());
 }
 
 #[test]

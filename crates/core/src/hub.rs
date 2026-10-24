@@ -211,7 +211,7 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "x": {"type": "number"}, "y": {"type": "number"}, "count": {"type": "integer"},
                    "key": {"type": "string"}, "modifiers": {"type": "array", "items": {"type": "string"}},
                    "command": {"type": "string"}}), &["app", "action"])}),
-        json!({"name": "workspace_info", "description": "This task's folders (task folder, where its results and the pieces made in the apps go, screenshots, the exchange folder shared between apps) and the permission mode per app.",
+        json!({"name": "workspace_info", "description": "This task's folders (task folder, where its results go (in a session: one folder per app, results_by_app) and the pieces made in the apps, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
                "inputSchema": object(json!({
@@ -366,6 +366,7 @@ impl Hub {
                     "task_id": self.task.id,
                     "task_folder": self.task.workdir,
                     "results": self.task.results,
+                    "results_by_app": self.results_by_app(),
                     "assets": self.task.assets,
                     "screenshots": self.task.workdir.join("screenshots"),
                     "exchange": self.task.exchange,
@@ -654,6 +655,15 @@ impl Hub {
                 ChannelState::Responds | ChannelState::NoAnswer => Ok(()),
             },
         }
+    }
+
+    /// In a session (results apart from the task folder), each app's folder for this message's
+    /// results (`v<N>/<app>`); none for a plain task.
+    fn results_by_app(&self) -> Value {
+        if self.task.results == self.task.workdir {
+            return json!({});
+        }
+        Value::Object(self.task.apps.iter().map(|a| (a.as_str().to_owned(), json!(self.task.results.join(a.as_str())))).collect())
     }
 
     /// The stored classification of command `id`, if the app's list has it.
@@ -1124,6 +1134,7 @@ mod tests {
         assert_eq!(backend.asked[0].1, Path::new("/w/sessions/s1/assets"));
         let info: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "workspace_info", &json!({})))).unwrap();
         assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/v2"), Some("/w/sessions/s1/assets")));
+        assert_eq!(info["results_by_app"], json!({"filmcraft": "/w/sessions/s1/v2/filmcraft"}));
     }
 
     #[test]
