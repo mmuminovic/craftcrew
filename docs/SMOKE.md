@@ -605,3 +605,14 @@ lists CraftCrew, and uninstalling removes the folder, the shortcuts and the PATH
    CraftCrew, is asked to quit the same way (`[apps_lifecycle] quit_on_daemon_stop`).
 5. Write down here what happened, with the Windows version and the date.
 
+
+## Fonts (by hand, not run yet)
+
+What `docs/APPS.md` › Fonts could only read from source or check headless. Each step is in a copy of a document in `~/CraftCrew`, in an app CraftCrew started with the channel, and never installs a font into the system folders.
+
+1. **VectorCraft 0.16:** open a document whose text uses a family that isn't installed. Does the desktop app show its Missing Fonts dialog after opening? Does `text.missingFonts` list the font right after `file.open`? Run `text.findFontFiles {folder}` on a folder in `~/CraftCrew` with one `.otf`, poll until `done`, then `text.addFontFiles`. Is the file in `$VECTORCRAFT_CONFIG_DIR/Fonts`, and is the family in `text.fontList` without a restart?
+2. **PhotoCraft 0.15.1:** open a PSD with a missing font in the window. How is the warning shown (toast or dialog)? Which preference command turns Missing Glyph Protection off?
+3. **DesignCraft 0.12:** with a missing family in a document, check `font.list`, `font.replace` and `preflight.run` against the running app. Does PDF export say anything about the substitute?
+4. **EffectCraft 0.16:** open a project whose text layer names a missing font. Does the window warn? Does `file.findMissing {what: "fonts"}` list it?
+5. **FilmCraft 0.12:** export a short clip with `burnCaptions: true` and a caption font other than Inter. Is it drawn in that family's SemiBold? Restart the app with a project whose title uses a font from a `.fcgt` template. Is the font missing until the template is used again?
+6. **FigCraft 0.10:** call `text.missingFonts` right after starting the app. Are installed families reported missing while the background font scan runs? Does `text.loadFont {path}` work for a path outside the automation read root?
