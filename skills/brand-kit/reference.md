@@ -12,8 +12,17 @@
     "text": "#1B1B1B"
   },
   "fonts": {
-    "heading": {"family": "Inter", "weight": 700, "fallback": "Helvetica Neue"},
-    "body": {"family": "Inter", "weight": 400, "fallback": "Helvetica Neue"}
+    "heading": {"family": "Manrope", "style": "ExtraBold", "weight": 800,
+                "files": ["fonts/Manrope-ExtraBold.ttf"], "fallback": "Avenir Next Bold",
+                "apps": {"vectorcraft": "Manrope", "figcraft": "Manrope", "designcraft": "Manrope",
+                         "effectcraft": null, "filmcraft": null}},
+    "body": {"family": "Inter", "style": "Regular", "weight": 400, "files": [],
+             "fallback": "Helvetica Neue",
+             "apps": {"vectorcraft": "Inter", "figcraft": "Inter", "designcraft": "Inter",
+                      "effectcraft": "Inter", "filmcraft": "Inter"}},
+    "captions": {"family": "Inter", "style": "SemiBold", "weight": 600, "files": [],
+                 "fallback": "Helvetica Neue",
+                 "apps": {"effectcraft": "Inter", "filmcraft": "Inter"}}
   },
   "logo": {
     "full_light": "logo/mnamaz-full.svg",
@@ -32,10 +41,41 @@
     "min_logo_px": 48,
     "never": ["stretch or skew the logo", "recolor the logo outside the palette", "put the logo on a busy photo without a panel"]
   },
-  "assumptions": ["accent taken from the app's buttons in the screenshots; no style guide given"]
+  "assumptions": ["accent taken from the app's buttons in the screenshots; no style guide given",
+                  "captions in Inter SemiBold: the guide names no caption font"]
 }
 ```
 
 - Paths are relative to the session's folder (copy logos there from the material folder if needed).
 - `null` for what does not exist; never leave a key out.
 - Keep it short: this is what every later step reads.
+
+## Fonts
+
+- One entry per role: `heading`, `body`, `captions`. `captions` is for subtitles and burned-in
+  captions on video; without a guide, the body family in SemiBold (FilmCraft draws captions in the
+  family's SemiBold anyway).
+- `family` and `style`: as the style guide names them. `weight`: 100–900, for apps that take a
+  number (FigCraft `fontWeight`, PhotoCraft `weight`); elsewhere the weight is the style.
+- `files`: the font files of this role in `fonts/` of the session's folder, copied from the
+  material; `[]` when the font comes from the computer.
+- `fallback`: the closest font that is in every app where this one is missing (a family and style).
+- `apps.<app>`: the exact family name that app's font list shows, passed with `style`. When that
+  app lists the style under another name (e.g. `Extra Bold`), write `{"font": "...", "style":
+  "..."}`. `null`: the font is missing there and `fallback` is used. An app that was not checked
+  is not in `apps`: check it before using it.
+- An older `brand.json` (`family`, `weight`, `fallback` only, no `captions`) is still valid: fill
+  in `style`, `files`, `apps` and `captions` when you use it, and say what you added.
+
+## Adding fonts
+
+Only font files the user gave, from `fonts/`. Check each command with `app_commands` first, then
+look the font up in the app's list again.
+
+| App | How | Lasts |
+|---|---|---|
+| VectorCraft | `text.findFontFiles {folder}` with the `fonts/` folder, wait until its `state` is `done`, then `text.addFontFiles {files}` with the files it found. Changes the app's Fonts folder: CraftCrew asks the user to approve it; never go around that | for good |
+| FigCraft | `text.loadFont {path}`, one call per file | until the app quits: load again in a new session |
+| DesignCraft | copy the files into a `Document Fonts` folder next to the document before `file.open`; `documentFonts` in its result lists them | for that document only |
+| EffectCraft, FilmCraft, PhotoCraft | no command: the font must be installed on the computer (the user installs it; then `text.fonts {rescan: true}` in EffectCraft, a new start of FilmCraft and PhotoCraft). Never install it yourself | — |
+| LightCraft | not possible: its text is always Inter SemiBold | — |

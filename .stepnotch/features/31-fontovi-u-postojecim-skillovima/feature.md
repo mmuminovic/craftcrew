@@ -4,7 +4,7 @@ id: be0897ef-86e4-4c62-b5f0-b485a8d372ac
 slug: fontovi-u-postojecim-skillovima
 title: Fontovi u postojećim skillovima
 order: 31
-status: pending
+status: in_progress
 plan: 12-fontovi-u-slikama-i-videu
 ---
 

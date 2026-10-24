@@ -14,6 +14,8 @@ format of a campaign use the same colors, fonts and logo.
 - `brand.json` exists in the session's folder (`workspace_info` says where): read it and use it.
   Change it only when the user asks or gives new brand material, and say what changed.
 - It does not exist and the task is on-brand work: make it first, with the steps below.
+- An older `brand.json` whose fonts have no `style`, `files` or `apps` is still valid. When you use
+  it, fill in what is missing for the apps you use (step 4), write it back and say what you added.
 
 ## Steps
 
@@ -30,30 +32,70 @@ format of a campaign use the same colors, fonts and logo.
    - raster files: look closely with `app_screenshot` and sample the main areas.
    Give each color a role: `primary`, `secondary`, `accent`, `background`, `text` (more if the guide
    has them). HEX, uppercase, `#RRGGBB`.
-4. **Fonts.** From the style guide or the vector files' text. Check with `app_commands`
-   (filter `"font"`) that the app can use them; if a font is not there, pick a close one that is,
-   write both in `brand.json` (`fallback`) and say so in the summary. Never claim a font that is not
-   installed.
+4. **Fonts.** The rules for choosing and checking fonts are in skill `typography`; the font
+   commands of each app are in its reference (› Per app). Check every command with `app_commands`
+   (filter `"font"`) for the installed version first. Roles: `heading`, `body` and `captions`
+   (subtitles and burned-in captions on video).
+   - **Sources:** the style guide; the fonts used in the brand's vector files (VectorCraft: after
+     opening, `text.fonts {}` lists them and `text.missingFonts {}` names the ones this computer
+     does not have; DesignCraft: `documentFonts` in the result of `file.open`, then `font.list`);
+     and font files in the material (`.ttf`, `.otf`, `.ttc`).
+   - **Font files:** copy each one from the material into `fonts/` in the session's folder, under
+     its own name, as you do with the logos: a plain copy, never converted. Only files the user
+     gave; never get a font from anywhere else.
+   - **Every app, not once:** each app has its own font list. For every app the campaign will
+     likely use (VectorCraft, EffectCraft, FilmCraft, DesignCraft, FigCraft, and PhotoCraft when it
+     sets text) look each role's font up with that app's list command and write the exact name that
+     app lists in `fonts.<role>.apps.<app>` ([reference.md](reference.md) › Fonts). DesignCraft has
+     no list of installed fonts: set the font on a test text and read `font.list` (`missing`,
+     `styleMissing`). LightCraft has no font choice (all its text is Inter SemiBold): leave it out.
+   - **Missing, but the user gave the file:** add it where the app can ([reference.md](reference.md)
+     › Adding fonts), look it up again in the list, and note what you added where. Adding a font to
+     VectorCraft (`text.addFontFiles`) changes the app's Fonts folder, so CraftCrew asks the user to
+     approve it: wait for the answer and never go around it (no other command, no copying into that
+     folder yourself). If it is refused, the font is missing there.
+   - **Missing and cannot be added:** `null` for that app; the role's `fallback` is used there. The
+     fallback must be in the lists of those apps too. Never claim a font that is not there.
+   - **No brand fonts** (no guide, no text in vector files, no files): pick a pair for the brand's
+     tone from skill `typography` (reference › Pairs by tone), the likely installed ones first,
+     check it in every app the same way, and write the pair and the tone you read in
+     `assumptions`.
 5. **Tone.** From the guide or earlier copy: a few words for the voice, words to use, words never
    to use, how CTAs are written.
 6. **Rules.** Clear space around the logo, smallest logo size, what never to do (stretch, recolor,
    put on busy photos).
 7. **Write `brand.json`** in the session's folder, as in [reference.md](reference.md). Mark
    everything you assumed in `assumptions`.
-8. **Check.** A small swatch sheet: one frame with every color (name and HEX), the fonts in use and
-   the logo on light and dark, exported as `brand-sheet.png` (FigCraft or VectorCraft). Look at it
-   with `app_screenshot`.
+8. **Check.** A small brand sheet: one frame with every color (name and HEX), every font in its
+   role (the role's name, the pangram "The quick brown fox jumps over the lazy dog" and the figures
+   "0123456789", in the role's style) and the logo on light and dark, exported as
+   `brand-sheet.png` (FigCraft or VectorCraft). After the export, check it as skill `typography`
+   says (step 7): the app's missing-fonts check reports nothing, the export has no fallback-font
+   warning, and in `app_screenshot`, zoomed in, the letter shapes are the fonts you set, not Inter
+   or Source Sans 3. Fix and export again until they are.
 
 ## Using it
 
 - Colors only from `brand.json`; text in `colors.text` on `colors.background` (or what the guide
   pairs). Check that small text is readable; if a pairing is too weak, say so.
-- Headings in `fonts.heading`, body in `fonts.body`.
+- Headings in `fonts.heading`, body in `fonts.body`, captions and subtitles in `fonts.captions`.
+  In each app use the name from `fonts.<role>.apps.<app>` (and `fonts.<role>.style`); when it is
+  `null`, use the `fallback` and say so. For an app that is not in `apps` yet, look the font up
+  first (step 4) and add it.
 - The logo from `logo` (the version for the background you use), never smaller than
   `rules.min_logo_px`, with `rules.clearspace` around it.
 - Copy in the brand's `tone`; none of `tone.avoid`.
 
 ## At the end
 
-Say where `brand.json` and `brand-sheet.png` are, which values came from the material and which you
-assumed, and what is missing (e.g. no dark version of the logo).
+- Where `brand.json`, `brand-sheet.png` and `fonts/` are; which values came from the material and
+  which you assumed; what is missing (e.g. no dark version of the logo).
+- A table of the fonts:
+
+  | Role | Font (family, style) | Available in | Fallback in |
+  |---|---|---|---|
+  | heading | Manrope ExtraBold | VectorCraft (added), FigCraft (loaded), DesignCraft | EffectCraft, FilmCraft: Avenir Next Bold |
+
+- Then, separately: every font you added to an app (and that FigCraft's `text.loadFont` lasts only
+  until the app quits), every font replaced by a fallback and why, an approval that was refused,
+  and a pair you chose without a brand.

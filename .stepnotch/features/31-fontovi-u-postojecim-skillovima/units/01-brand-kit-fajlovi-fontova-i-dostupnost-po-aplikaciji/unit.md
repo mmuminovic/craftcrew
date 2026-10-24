@@ -4,10 +4,10 @@ id: 7a48af70-4e93-4305-a654-82812e72d0b0
 slug: brand-kit-fajlovi-fontova-i-dostupnost-po-aplikaciji
 title: brand-kit — fajlovi fontova i dostupnost po aplikaciji
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5eac370fcfe0657537dfa15cf908c205c0144952
+git_base: 5eac370fcfe0657537dfa15cf908c205c0144952
 acceptance:
   - '`brand-kit` proverava fontove u svakoj aplikaciji kampanje, a ne samo jednom'
   - >-
