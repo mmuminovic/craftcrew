@@ -4,24 +4,28 @@ How each of the eight official ArtCraft apps is packaged, launched with the cont
 
 ## How to read the sources
 
-- The document describes the state of each repo at the HEAD in the table below. The repos are in `~/Desktop/experiments/<app>/` and were only read; none was changed (see [Verification](#verification)).
-- Every claim has a source: a path relative to `~/Desktop/experiments/` with a line (`vectorcraft/apps/vectorcraft/src/main.rs:597`), a range (`:598-600`) or a section (`lightcraft/docs/control-protocol.md` § When the library can't be saved).
+- The document was first written from each repo at the HEAD in the table below (11–15 Oct 2026). The repos are in `~/Desktop/experiments/<app>/` and were only read; none was changed (see [Verification](#verification)).
+- **Refreshed on 2026-10-24 for the installed versions** (the "refreshed against" column): what changed up to those tags was read from GitHub without touching the local repos (`docs/control-protocol.md`, `docs/mcp.md`, `docs/agents.md` and sources at the tag, and the release notes of every release in between), and checked with the installed `<app>-cli --help` and headless `mcp` `tools/list` (`~/.craftcrew/bin/<app>/<version>/`). Each app's section has a "Since …" part with what changed; a claim that no longer holds is marked there and where it stands ("changed in 0.13.0: …"), not deleted.
+- Every claim has a source: a path relative to `~/Desktop/experiments/` with a line (`vectorcraft/apps/vectorcraft/src/main.rs:597`), a range (`:598-600`) or a section (`lightcraft/docs/control-protocol.md` § When the library can't be saved). Such a path is the local checkout (the old HEAD). A path with `@v<version>` is the file at that tag on GitHub (`lightcraft/docs/control-protocol.md@v0.13.0:21`, i.e. `https://raw.githubusercontent.com/storytold/lightcraft/v0.13.0/docs/control-protocol.md`); `#1234` is a pull request of the app's repo (`https://github.com/storytold/<app>/pull/1234`), named in its release notes.
 - `:123` without a path means the same file as the last path in the same item, and in a table the file from the column header.
 - When the documentation and the code differ, the code wins. The differences are listed in each app's "Notes".
-- **Installed versions may be older than HEAD.** That is why CraftCrew does not depend on this document for the command list at run time: when it connects, it reads `engine.commands` from the running app (`docs/ARCHITECTURE.md` § How CraftCrew talks to the ArtCraft apps).
+- **Installed versions may differ from this document.** That is why CraftCrew does not depend on it for the command list at run time: it reads the list of each installed version itself, headless right after installing and from the running app (§ How CraftCrew knows what each version can do).
 
-| app | HEAD | version in repo | installed in `/Applications` |
-|---|---|---|---|
-| VectorCraft | `2ac3ba2b` (2026-10-12) | 0.9.0 (`vectorcraft/Cargo.toml:6-7`) | 0.9.0 (`/Applications/VectorCraft.app/Contents/Info.plist`, `CFBundleShortVersionString`) |
-| PhotoCraft | `308ef632` (2026-10-11) | 0.7.0 (`photocraft/Cargo.toml:6-7`) | 0.7.0 (`/Applications/PhotoCraft.app/Contents/Info.plist`, `CFBundleShortVersionString`) |
-| LightCraft | `76b53778` (2026-10-11) | 0.6.0 (`lightcraft/Cargo.toml:5-6`) | not installed |
-| DesignCraft | `835edae` (2026-10-11) | 0.6.0 (`designcraft/Cargo.toml:6-7`) | not installed |
-| EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | not installed |
-| FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | not installed |
-| FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | not installed |
-| SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | not installed |
+| app | first written from (HEAD) | version in repo then | refreshed against (tag, published UTC) | installed (2026-10-24) |
+|---|---|---|---|---|
+| VectorCraft | `2ac3ba2b` (2026-10-12) | 0.9.0 (`vectorcraft/Cargo.toml:6-7`) | `v0.16.0` = `10190753`, 2026-10-23 01:01 ([release](https://github.com/storytold/vectorcraft/releases/tag/v0.16.0)) | 0.16.0 |
+| PhotoCraft | `308ef632` (2026-10-11) | 0.7.0 (`photocraft/Cargo.toml:6-7`) | `v0.15.1` = `60c87b98`, 2026-10-23 22:44 ([release](https://github.com/storytold/photocraft/releases/tag/v0.15.1)) | 0.15.1 |
+| LightCraft | `76b53778` (2026-10-11) | 0.6.0 (`lightcraft/Cargo.toml:5-6`) | `v0.13.0` = `23e18128`, 2026-10-23 00:35 ([release](https://github.com/storytold/lightcraft/releases/tag/v0.13.0)) | 0.13.0 |
+| DesignCraft | `835edae` (2026-10-11) | 0.6.0 (`designcraft/Cargo.toml:6-7`) | `v0.12.0` = `5e8ef678`, 2026-10-22 20:50 ([release](https://github.com/storytold/designcraft/releases/tag/v0.12.0)) | 0.12.0 |
+| EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | `v0.16.0` = `9581b53c`, 2026-10-23 00:35 ([release](https://github.com/storytold/effectcraft/releases/tag/v0.16.0)) | 0.16.0 |
+| FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | `v0.12.0` = `274c4cf8`, 2026-10-23 00:35 ([release](https://github.com/storytold/filmcraft/releases/tag/v0.12.0)) | 0.12.0 |
+| FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | `v0.10.0` = `80f91632`, 2026-10-22 20:44 ([release](https://github.com/storytold/figcraft/releases/tag/v0.10.0)) | 0.10.0 |
+| SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1 |
 
-The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched.
+- The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
+- The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
+
+The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched (also not for the refresh of 2026-10-24: only their `<app>-cli` ran, headless).
 
 ## Summary table
 
@@ -30,10 +34,10 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | VectorCraft | `--control <port>` / `VECTORCRAFT_CONTROL_PORT` | **none**; the MCP client defaults to `127.0.0.1:7979` | none | **yes**, on the channel: `--automation-read-root`, `--automation-write-root` / `VECTORCRAFT_AUTOMATION_READ_ROOT`, `VECTORCRAFT_AUTOMATION_WRITE_ROOT`; in `mcp` only headless | `VECTORCRAFT_CONFIG_DIR` | headless; `--connect ADDR`; without the flag it tries 7979 and then silently falls back to headless. **No** `--bridge` | `vectorcraft/apps/vectorcraft/src/main.rs:597`, `:614`; `vectorcraft/crates/mcp/src/lib.rs:33`; `vectorcraft/docs/control-protocol.md:18-19`; `vectorcraft/apps/vectorcraft/src/automation_args.rs:18-46`; `vectorcraft/apps/vectorcraft/src/profile.rs:10-14`; `vectorcraft/apps/vectorcraft-cli/src/main.rs:151-200` |
 | PhotoCraft | `--control <port>` / `PHOTOCRAFT_CONTROL_PORT` | **none**; `7878` in the documentation | **yes**: `--control-token`, `--control-token-file` / `PHOTOCRAFT_CONTROL_TOKEN`, `PHOTOCRAFT_CONTROL_TOKEN_FILE`; the first request on every connection is `auth` | **yes**, on the channel and **required**, because without roots all file access is closed: flags + `PHOTOCRAFT_AUTOMATION_*_ROOT` (desktop), flags only (`mcp` headless) | `PHOTOCRAFT_CONFIG_DIR` | headless; `--bridge ADDR` with a token. **No** `--connect` | `photocraft/apps/photocraft/src/main.rs:142-153`, `:239`, `:263-265`; `photocraft/docs/control-protocol.md:14`; `photocraft/crates/automation/src/security.rs:104-171`, `:234-238`; `photocraft/crates/automation/src/workspace.rs:38-43`; `photocraft/apps/photocraft/src/app_dirs.rs:4-11`; `photocraft/apps/photocraft-cli/src/lib.rs:117-120`, `:533-541` |
 | LightCraft | `--control PORT` / `LIGHTCRAFT_CONTROL_PORT` | **none**; documentation and CLI use `7980` | none | **none**; only protection of catalog originals | `LIGHTCRAFT_CONFIG_DIR` **and** `--library DIR` (the library is separate) | headless; `--connect [ADDR]` (default `127.0.0.1:7980`); `--headless`. **No** `--bridge` | `lightcraft/apps/lightcraft/src/main.rs:722`, `:730`, `:858-861`; `lightcraft/crates/mcp/src/lib.rs:31`; `lightcraft/docs/control-protocol.md:21`, `:32-33`; `lightcraft/crates/engine/src/originals.rs:86-95`; `lightcraft/apps/lightcraft-cli/src/main.rs:305-316`, `:341-361` |
-| DesignCraft | `--control <port>` / `DESIGNCRAFT_CONTROL_PORT` | **none**; `7979` by convention, **same as VectorCraft** | none | **none** | `DESIGNCRAFT_CONFIG_DIR` | headless; `--connect PORT\|HOST:PORT`. **No** `--bridge` or `--headless` | `designcraft/apps/designcraft/src/main.rs:222`, `:228`, `:226-236`, `:306-309`; `designcraft/crates/mcp/src/lib.rs:28-29`; `designcraft/docs/control-protocol.md:24-25`; `designcraft/apps/designcraft/src/profile.rs:10-14`; `designcraft/apps/designcraft-cli/src/main.rs:136-157` |
+| DesignCraft | `--control <port>` / `DESIGNCRAFT_CONTROL_PORT` | **none**; `7979` by convention, **same as VectorCraft** | none | **none** (since 0.9.0 in headless `mcp` only: `--automation-read-root`, `--automation-write-root`, #604) | `DESIGNCRAFT_CONFIG_DIR` | headless; `--connect PORT\|HOST:PORT`. **No** `--bridge` or `--headless` | `designcraft/apps/designcraft/src/main.rs:222`, `:228`, `:226-236`, `:306-309`; `designcraft/crates/mcp/src/lib.rs:28-29`; `designcraft/docs/control-protocol.md:24-25`; `designcraft/apps/designcraft/src/profile.rs:10-14`; `designcraft/apps/designcraft-cli/src/main.rs:136-157` |
 | EffectCraft | `--control <port>` / `EFFECTCRAFT_CONTROL_PORT` | **none**; `9877` in the documentation | none | only in `mcp` (`--automation-read-root`, `--automation-write-root`); **the raw channel bypasses them** | `EFFECTCRAFT_CONFIG_DIR` | headless; `--bridge PORT\|host:port`. **No** `--connect` | `effectcraft/apps/effectcraft/src/main.rs:63-71`, `:75-80`; `effectcraft/docs/control-protocol.md:22-23`; `effectcraft/apps/effectcraft-cli/src/main.rs:324-361`, `:609-613`; `effectcraft/crates/automation/src/backend.rs:62-76`; `effectcraft/crates/host/src/lib.rs:98-113` |
 | FilmCraft | `--control <port>` / `FILMCRAFT_CONTROL_PORT` | **none**; `9876` in the documentation | none | **none** | `FILMCRAFT_DATA_DIR` (fully) or `--data-dir` (without models) | headless; `--bridge ADDR`. **No** `--connect` | `filmcraft/apps/filmcraft/src/args.rs:8-9`, `:16-17`, `:155-156`; `filmcraft/docs/control-protocol.md:16-17`; `filmcraft/docs/agents.md:17-19`; `filmcraft/crates/engine/src/transcript.rs:34`; `filmcraft/apps/filmcraft-cli/src/main.rs:466-480` |
-| FigCraft | `--control <port>` / `FIGCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation, **same as VectorCraft** (CraftCrew uses 7982) | none | **none** | none (settings in `Application Support/FigCraft`) | headless; `--attach PORT\|HOST:PORT`. **No** `--connect` or `--bridge` | `figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`; `figcraft/docs/control-protocol.md:6-8`; `figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft/src/services.rs:26-30` |
+| FigCraft | `--control <port>` / `FIGCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation, **same as VectorCraft** (CraftCrew uses 7982) | none | **none** (0.6.0); **since 0.7.0** `--automation-read-root` / `--automation-write-root`, flags only, on the window and the channel (`figcraft/docs/control-protocol.md@v0.10.0:60-84`) | none (settings in `Application Support/FigCraft`) | headless; `--attach PORT\|HOST:PORT`. **No** `--connect` or `--bridge` | `figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`; `figcraft/docs/control-protocol.md:6-8`; `figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft/src/services.rs:26-30` |
 | SoundCraft | `--control <port>` (`0` picks a free one, printed as `SOUNDCRAFT_CONTROL_PORT=…`) / `SOUNDCRAFT_CONTROL_PORT` | **none**; `7801` in the documentation | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`); **the app's channel has none** | `SOUNDCRAFT_CONFIG_DIR` (settings, Autosave, Presets, logs); `SOUNDCRAFT_NO_PREFS` | headless; `--connect PORT\|HOST:PORT` (roots refused with it) | `soundcraft/apps/soundcraft/src/main.rs:215-222`; `soundcraft/docs/control-protocol.md`; `soundcraft/docs/mcp.md`; `soundcraft/apps/soundcraft-cli/src/main.rs:11-16`, `:408-417` |
 
 **Common to all six:**
@@ -76,20 +80,21 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 - Per-app sources are in the "Releases" section.
 
 **Where the names can be checked**
-- Only VectorCraft and LightCraft have the whole release workflow in the repo (`vectorcraft/.github/workflows/release.yml:104`, `:483`; `lightcraft/.github/workflows/release.yml:461-464`).
+- Only VectorCraft and LightCraft have the whole release workflow in the repo (`vectorcraft/.github/workflows/release.yml:104`, `:483`; `lightcraft/.github/workflows/release.yml:461-464`). **Changed since:** both now call `craft-common-actions` (`vectorcraft/.github/workflows/release.yml@v0.16.0:23-30`; `lightcraft/.github/workflows/release.yml@v0.13.0:23-29`, #1980).
 - The other four call the external `storytold/craft-common-actions/.github/workflows/release.yml@main` (`photocraft/.github/workflows/release.yml:21-28`; `designcraft/.github/workflows/release.yml:23-28`; `effectcraft/.github/workflows/release.yml:23`; `filmcraft/.github/workflows/release.yml:23`). For them the names come from `releasing.md`, the README and `package.sh`.
 
 ### Connection limits
 
 | app | max connections | idle connection | response deadline | max request line | sources |
 |---|---|---|---|---|---|
-| VectorCraft | 16 | not closed | 60 s, then `timeout`; the request still runs later | 4 MiB; response not limited | `vectorcraft/apps/vectorcraft/src/control_server.rs:20-24`, `:59-66`; `vectorcraft/crates/ui-egui/src/lib.rs:681-694` |
+| VectorCraft | 16 | not closed up to 0.10; from 0.11 **closed after 5 min** without a message, and a started request line has 30 s (`vectorcraft/apps/vectorcraft/src/control_server.rs@v0.16.0:49-57`) | 60 s, then `timeout`; the request still runs later (from 0.11 the timeout says whether it will still run) | 4 MiB; response not limited | `vectorcraft/apps/vectorcraft/src/control_server.rs:20-24`, `:59-66`; `vectorcraft/crates/ui-egui/src/lib.rs:681-694` |
 | PhotoCraft | 16 | **closed after 30 s**, also before `auth` | 60 s; a request still in the queue is rejected, a started job is not interrupted | 1 MiB; response at most 8 MiB | `photocraft/crates/automation/src/security.rs:16-23`; `photocraft/crates/automation/src/budgets.rs:13`; `photocraft/crates/ui-egui/src/control.rs:46-57` |
-| LightCraft | 16 | not closed up to 0.11; from 0.12 **closed after 5 min** without incoming bytes, with an error line without `id` first | 60 s; the request stays in the queue | 4 MiB | `lightcraft/apps/lightcraft/src/control_server.rs:20-24`, `:58-66`, `:64`; `IDLE_TIMEOUT` there (v0.13.0) |
+| LightCraft | 16 | not closed up to 0.11; from 0.12 **closed after 5 min** without incoming bytes, with an error line without `id` first | 60 s; the request stays in the queue (0.8+: a request not started by then is dropped and never runs, #1070) | 4 MiB | `lightcraft/apps/lightcraft/src/control_server.rs:20-24`, `:58-66`, `:64`; `IDLE_TIMEOUT` there (v0.13.0) |
 | DesignCraft | 16 | not closed | 60 s; `ui.screenshot` also has an 8 s deadline | 4 MiB | `designcraft/apps/designcraft/src/control_server.rs:20-24`, `:58-66`, `:64`; `designcraft/crates/ui-egui/src/lib.rs:1003-1008` |
 | EffectCraft | 16 | not closed | 60 s; the request is not cancelled | 4 MiB | `effectcraft/apps/effectcraft/src/control_server.rs:19-23`, `:57-65`, `:63` |
 | FilmCraft | 16 | not closed | 60 s; the request may run later | 4 MiB | `filmcraft/apps/filmcraft/src/control_server.rs:19-23`, `:71-79`, `:77` |
-| FigCraft | **8** (more are closed at once); at most 8 requests queued | **closed after 60 s** without reading or writing | 60 s, then a timeout error; a request still queued is dropped | 32 MiB | `figcraft/docs/control-protocol.md:24-38`; `figcraft/apps/figcraft/src/control_server.rs` |
+| FigCraft | **8** (more are closed at once); at most 8 requests queued | **closed after 60 s** without reading or writing | 60 s, then a timeout error; a request still queued is dropped | 32 MiB | `figcraft/docs/control-protocol.md:24-38`; `figcraft/apps/figcraft/src/control_server.rs`; the same in 0.10.0 (`figcraft/apps/figcraft/src/control_server.rs@v0.10.0:15-18`) |
+| SoundCraft | 16 | not closed | 90 s, then `timeout`; the request is not cancelled | 64 MiB of base64 + 1 MiB | `soundcraft/apps/soundcraft/src/control_server.rs@v0.12.1:16-24`, `:58-61`, `:126` (0.12.1; added 2026-10-24) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -143,6 +148,13 @@ Sources are in each app's "Methods" table.
 - LightCraft: `ui.menu.invoke` is just an alias of `engine.execute` (`lightcraft/crates/ui-egui/src/control.rs:177-183`).
 - FilmCraft: both methods go through `menus::invoke`, so a command **without parameters** opens a dialog (`filmcraft/crates/ui-egui/src/control.rs:103-106`).
 
+**For the installed versions (refreshed 2026-10-24)** the shape and the methods above hold in all eight; what changed, with sources, is in each app's "Since …" part:
+- No method was removed. New: DesignCraft `ui.ime`, `ui.paste` (`designcraft/crates/ui-egui/src/control.rs@v0.12.0:235`, `:300`); PhotoCraft `ui.demosaic` and `ui.gpu.simulateLoss {destroy}`; VectorCraft `window.panel.*` commands.
+- **An unknown key in a command's `params` is an error before anything runs** in VectorCraft (`vectorcraft/docs/control-protocol.md@v0.16.0:91`) and DesignCraft (#803); in PhotoCraft only for the commands of its `STRICT` list (#4364). The others still ignore unknown keys.
+- **The 60 s deadline**: VectorCraft 0.11+ and LightCraft 0.8+ drop a request not started by then (it never runs), and PhotoCraft 0.15 says so too (`timeout: not run`); a started request may still finish everywhere.
+- **A line that is not JSON**: FigCraft 0.7+ now closes the connection after the error (#589); SoundCraft answers without `id` and keeps it open (`soundcraft/apps/soundcraft/src/control_server.rs@v0.12.1:132`).
+- **Idle connections** are now closed by VectorCraft 0.11+ (5 min, no message) and LightCraft 0.12+ (5 min, an error line without `id`), besides PhotoCraft (30 s) and FigCraft (60 s) (§ Connection limits).
+
 ## Risky actions
 
 This is the summary of the exact commands for the permission policy (`docs/ARCHITECTURE.md` § Permission modes). The full lists with sources are in each app's "Risky actions" section.
@@ -150,13 +162,13 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | app | quitting | closing without saving | writing over an existing file | deleting files | plug-ins and code |
 |---|---|---|---|---|---|
 | VectorCraft | `app.quit` (asks: `saveChanges`) | `ui.dialog.set {field:"discard",value:true}` + `ui.dialog.confirm`; engine `file.close`/`file.closeAll` in headless mode and in `command.batch`; `file.revert {confirmed:true}` | every save/export with `path` (no `overwrite`) | `library.delete`, `file.recovery.discard`, `flattener.presets.delete`, `pdf.preset.delete`, `print.presets.delete`, `perspective.presets.delete` | `plugin.install`, `ui.installPlugin`, opening a `.wasm`, `plugin.remove`, `plugin.run`; `file.print` |
-| PhotoCraft | `app.quit` (**does not ask**) | `engine.execute` with `file.close`, `file.closeAll`, `file.closeOthers` (they don't ask) | `app.save {path}`, `ui.screenshot {path}` | no command | `plugin.install {data}`, `plugin.remove`, `plugin.run`; `prefs.set`, `prefs.reset`; saved contours (in the preferences, 0.15+): `layer.layerStyle.contours.delete`, `layer.layerStyle.contours.load {mode:"replace"}` |
+| PhotoCraft | `app.quit` (**does not ask**); 0.13+: `ui.gpu.simulateLoss {destroy: true}` closes the app (unsaved work goes to Recovery) | `engine.execute` with `file.close`, `file.closeAll`, `file.closeOthers` (they don't ask); 0.15: `ui.dialog.confirm {dialog: "discard", choice: "dontSave"}` on the unsaved-changes prompt | `app.save {path}`, `ui.screenshot {path}`; 0.15: confirming the `__replaceSaved` prompt of the save dialog | no command | `plugin.install {data}`, `plugin.remove`, `plugin.run`; `prefs.set`, `prefs.reset`; saved contours (in the preferences, 0.15+): `layer.layerStyle.contours.delete`, `layer.layerStyle.contours.load {mode:"replace"}` |
 | LightCraft | `app.quit` (`quitPrompt`) → `button:quitAnyway` | `button:quitAnyway`, `button:libraryTemporary` | `app.export {path}`, `conflict:"overwrite"`, `ui.screenshot`/`ui.render {path}`, `export.contactSheet` | `library.import {mode:"move"}`, `photo.moveToFolder`, `folder.move`/`rename`/`create`, `photo.rename`, `profile.deleteImported`, `faces.models.remove`, `denoise.models.remove`, `denoise.clear` | no plug-ins; `*.models.download`, `segment.model.download`; `photo.editInPhotoCraft`/`photo.editInExternal` **launch another app** |
 | DesignCraft | `app.quit` (**does not ask**) | `engine.execute file.close` (doesn't ask); `file.revert` | `file.save`, `file.saveAs`, `file.saveACopy`, all `file.export*`, `file.package` | no command | no plug-ins; `script.run`, `file.print`, `book.paginate`, `book.syncStyles`, `links.copyTo` |
 | EffectCraft | `app.quit {force:true}` (without `force` it asks) | `engine.execute` with `file.open`, `file.newProject`, `file.closeProject`, `file.revert`, `file.openDemoProject` (they don't ask) | `file.save`, `file.saveAs`, `file.saveCopy`, render outputs, `templates.saveAs` (`overwrite` defaults to true) | `roto.model.remove`, `face.model.remove`, `file.uninstallScript`, `templates.delete`, `renderQueue.deleteTemplate`, `edit.purge` | `effect.plugins.load`, `file.installScript`, `file.installScriptUIPanel`, `*.model.install`/`download`; `script.run`, `file.runScript`, `file.executeFile` |
 | FilmCraft | method `app.quit` (**does not ask**); command `app.quit` asks | `file.closeProject {force:true}`, `file.closeAllProjects {force:true}`; without a check `file.open`, `file.newProject`, `file.openDemoProject`, `file.import {replace:true}`, `file.revert` | `file.save`, `file.saveAs`, `file.exportMedia`, `file.exportFrame {path}` | `media.makeOffline {deleteFiles:true}`, `mediaCache.clean`, `file.discardRecovery`, `presets.delete`, `export.presets.delete`, `graphics.template.remove`, `lut.remove`, `transcript.delete` | no plug-ins; `graphics.template.install`, `transcript.downloadModel`, `tts.downloadVoices` |
-| FigCraft | `app.quit` (**does not ask**: closes every window) | `file.close {force:true}`; `file.revert` | `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}` (without a path they return base64 and write nothing) | `plugin.remove` | `plugin.import`, `plugin.run`, `plugin.wasm`, `plugins.runLast`, `plugin.directory.install`; **reaches outside**: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`; `collab.registerLinks` (system links), `app.preferences` |
-| SoundCraft | `app.quit` (asks to save a changed session in the app; not verified) | `session.close`, `session.revert`, `session.new`/`session.open` over a changed session (ask in the app) | `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`; `session.save*` only with `replace: true` | no command | `clap:`/`vst3:`/`au:` plug-ins in `mix.insert`/`mix.instrument` (native code); **microphone**: `mix.record_arm`, `mix.input_monitor`, `transport.record` |
+| FigCraft | `app.quit` (**does not ask**: closes every window) | `file.close {force:true}`; `file.revert` | `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}` (without a path they return base64 and write nothing) | `plugin.remove` | `plugin.import`, `plugin.run`, `plugin.wasm` (not a command of 0.6.0–0.10.0), `plugins.runLast`, `plugin.directory.install`; **reaches outside**: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`; `collab.registerLinks` (system links), `app.preferences` |
+| SoundCraft | `app.quit` (asks to save a changed session in the app; not verified. **Checked for 0.12.1:** the method does not ask and drops unsaved changes; quitting through macOS asks) | `session.close`, `session.revert`, `session.new`/`session.open` over a changed session (ask in the app) | `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`; `session.save*` only with `replace: true` | no command | `clap:`/`vst3:`/`au:` plug-ins in `mix.insert`/`mix.instrument` (native code); **microphone**: `mix.record_arm`, `mix.input_monitor`, `transport.record` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -166,15 +178,15 @@ This is what the code at HEAD shows, and the tasks that follow should take it in
    - Without `--control`/the env variable the channel does not start.
    - The numbers from the architecture (7979, 7980, 7878, 9876, 9877) are conventions from the documentation or MCP client defaults (summary table).
    - That is why CraftCrew **always** sets the port itself. DesignCraft must get a different number, because 7979 is also VectorCraft's.
-2. **"Some close an idle connection after 30 s" holds only for PhotoCraft.** FigCraft closes one after 60 s and LightCraft 0.12+ after 5 min (with an error line without `id`, then the close); the others keep idle connections open and accept at most 16, so CraftCrew must close connections it does not use.
+2. **"Some close an idle connection after 30 s" holds only for PhotoCraft.** FigCraft closes one after 60 s, VectorCraft 0.11+ after 5 min without a message (`vectorcraft/apps/vectorcraft/src/control_server.rs@v0.16.0:49-57`) and LightCraft 0.12+ after 5 min (with an error line without `id`, then the close); the others keep idle connections open and accept at most 16, so CraftCrew must close connections it does not use.
 3. **`<app>-cli mcp --connect` / `--bridge` depends on the app.**
    - VectorCraft, LightCraft and DesignCraft have `--connect`.
    - PhotoCraft, EffectCraft and FilmCraft have `--bridge`.
    - VectorCraft without `--connect` silently falls back to headless.
-4. **File confinement exists only in VectorCraft and PhotoCraft** (on the channel) and in EffectCraft `mcp` (the raw channel bypasses it). For LightCraft, DesignCraft and FilmCraft the CraftCrew MCP hub must check paths.
+4. **File confinement exists only in VectorCraft and PhotoCraft** (on the channel) and in EffectCraft `mcp` (the raw channel bypasses it). For LightCraft, DesignCraft and FilmCraft the CraftCrew MCP hub must check paths. **Since then:** FigCraft 0.7+ confines its window and channel (`figcraft/docs/control-protocol.md@v0.10.0:60-84`), and DesignCraft 0.9+ its headless `mcp` (#604).
 5. **A failed bind is not visible in the exit code.** After launching, CraftCrew must connect and call `ui.inspect` (in PhotoCraft `auth` first) before it declares the app ready.
-6. **The 60 s deadline does not cancel the request** (except in PhotoCraft, for a request still waiting in the queue). Edits are therefore never repeated automatically after a `timeout`.
-   - The VectorCraft and LightCraft MCP clients send the same request once more after a read error (`vectorcraft/crates/mcp/src/backend.rs:81-90`; `lightcraft/crates/mcp/src/backend.rs:91-100`), so a double execution is possible.
+6. **The 60 s deadline does not cancel the request** (except in PhotoCraft, for a request still waiting in the queue; since then also VectorCraft 0.11+ and LightCraft 0.8+, whose timeout says whether the request will still run: `vectorcraft/docs/control-protocol.md@v0.16.0:50-54`, `lightcraft/apps/lightcraft/src/control_server.rs@v0.13.0:127-131`). Edits are therefore never repeated automatically after a `timeout`.
+   - The VectorCraft and LightCraft MCP clients send the same request once more after a read error (`vectorcraft/crates/mcp/src/backend.rs:81-90`; `lightcraft/crates/mcp/src/backend.rs:91-100`), so a double execution is possible. **Changed since:** neither sends a written request again (VectorCraft 0.10.0, #1246; LightCraft 0.8.0, #1574; `vectorcraft/crates/mcp/src/backend.rs@v0.16.0:68-85`; `lightcraft/crates/mcp/src/backend.rs@v0.13.0:70-96`).
 7. **Always send paths.** Commands without `path` open file dialogs:
    - DesignCraft and FilmCraft open a synchronous native dialog that **blocks the UI thread**, so all following requests time out (`designcraft/crates/ui-egui/src/menus.rs:1508-1513`; `filmcraft/crates/ui-egui/src/menus.rs:548-559`).
    - VectorCraft and LightCraft immediately return `"cancelled"` or `null` respectively, and the dialog stays open waiting for the user (`vectorcraft/docs/control-protocol.md:83`; `lightcraft/crates/ui-egui/src/pick.rs:1-11`).
@@ -244,7 +256,7 @@ This is what `craftcrew apps start|stop|restart|always-on` does (`crates/craft/s
   - the first request on every connection is `auth` (§ PhotoCraft › Control channel).
 - **Automation roots:**
   - VectorCraft and PhotoCraft get `--automation-read-root` and `--automation-write-root`. The values are the first root from `apps.<app>.automation_*_roots`, by default `~` for reading and `~/CraftCrew` for writing. When the workspace is not under home (`CRAFTCREW_WORKSPACE` somewhere else), the read root is the workspace itself, because the app must read the file in `exchange/` that another app has just exported.
-  - One root of each kind is used, because VectorCraft rejects a repeated flag.
+  - One root of each kind is used, because VectorCraft rejects a repeated flag (true up to 0.14; 0.15.0 and later accept the flags more than once, #3631).
   - The roots must exist, otherwise VectorCraft doesn't start, so CraftCrew creates them (§ VectorCraft › Control channel).
 - **An app that is already running:**
   - with a channel: CraftCrew just attaches; it reads the port from `--control <port>` on the process command line if present, otherwise from the config;
@@ -263,7 +275,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | EffectCraft | method `app.quit` (without `force`) | for a modified project it asks Save / Don't Save / Cancel | `effectcraft/crates/ui-egui/src/control.rs:438-445` |
 | FilmCraft | `engine.execute {"command": "app.quit"}` | method `app.quit` quits without asking, and the menu command asks (`quit.save`/`quit.dontSave`/`quit.cancel`) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:216-219` |
 | FigCraft | macOS (`osascript … quit`) | method `app.quit` closes every window **without asking** about unsaved changes; closing a window asks when a file has unsaved changes | `figcraft/docs/control-protocol.md` (`app.quit`, Windows) |
-| SoundCraft | macOS (`osascript … quit`) | whether the channel's `app.quit` asks is not verified (`ask_to_save` covers it in the UI); macOS's quit goes through the window | `soundcraft/crates/ui-egui/src/control.rs:235-238`; `soundcraft/crates/ui-egui/src/dialogs.rs:155-170` |
+| SoundCraft | macOS (`osascript … quit`) | whether the channel's `app.quit` asks is not verified (`ask_to_save` covers it in the UI); macOS's quit goes through the window. **Checked for 0.12.1:** the method does not ask (`soundcraft/crates/ui-egui/src/control.rs@v0.12.1:235-237`; `soundcraft/apps/soundcraft/src/main.rs@v0.12.1:59-62`), so macOS is the right way | `soundcraft/crates/ui-egui/src/control.rs:235-238`; `soundcraft/crates/ui-egui/src/dialogs.rs:155-170` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -437,7 +449,7 @@ This is what `craftcrew updates [--refresh] [--json]` does (`crates/craft/src/re
 - **Query:** `curl -fsSL --max-time 20 -H "User-Agent: craftcrew" <updates.release_url>`, with the system `curl` (no TLS crates).
   - The default `release_url` is `https://api.github.com/repos/storytold/{app}/releases/latest`; `{app}` is the app name.
   - Tests use local `file://` fixtures instead (`crates/testkit/fixtures/releases/`, real responses from 2026-10-11, trimmed).
-  - All six apps are checked at the same time.
+  - All eight apps are checked at the same time (`CraftApp::ALL`; six when this was first written, before FigCraft and SoundCraft).
 - **From the response:**
   - it reads `tag_name` (the version is the tag without `v`), `name`, `published_at`, `html_url` and `assets[].name`/`browser_download_url`/`size`;
   - files are recognized by exact name, ignoring case, for the platform CraftCrew runs on (§ Packages and releases): on macOS `<app>-<v>-macos-universal.dmg` and `<app>-cli-<v>-macos-universal.zip`, on Linux and Windows the portable package; always `SHA256SUMS.txt`;
@@ -465,6 +477,21 @@ This is what `craftcrew updates [--refresh] [--json]` does (`crates/craft/src/re
 
   - Every release has 24 files, among them the DMG, the CLI zip and `SHA256SUMS.txt` for macOS, plus packages for Linux, Windows, FreeBSD and the web.
   - The release name is `<App> v<v>`, which for DesignCraft confirms what could not be seen from the repo (§ Packages and releases).
+- **Checked again 2026-10-24** for the installed versions (`https://api.github.com/repos/storytold/<app>/releases`):
+
+  | app | tag | published (UTC) | files |
+  |---|---|---|---|
+  | VectorCraft | `v0.16.0` | 2026-10-23 01:01 | 28 |
+  | PhotoCraft | `v0.15.1` | 2026-10-23 22:44 | 28 |
+  | LightCraft | `v0.13.0` | 2026-10-23 00:35 | 28 |
+  | DesignCraft | `v0.12.0` | 2026-10-22 20:50 | 28 |
+  | EffectCraft | `v0.16.0` | 2026-10-23 00:35 | 28 |
+  | FilmCraft | `v0.12.0` | 2026-10-23 00:35 | 28 |
+  | FigCraft | `v0.10.0` | 2026-10-22 20:44 | 30 (also `figcraft-server-<v>-linux-{x86_64,aarch64}.tar.gz`) |
+  | SoundCraft | `v0.12.1` | 2026-10-22 20:30 | 28 |
+
+  - Every package CraftCrew uses is there in all eight: the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz, and the Windows `x64`/`x86`/`arm64` MSI and portable zip.
+  - **No FreeBSD aarch64** in any of them: since the releases of 2026-10-21 the notes say "FreeBSD aarch64 is dropped from this release … flagged for a future fix in storytold/craft-common-actions#39. FreeBSD x86_64 and every other platform are included" (e.g. [vectorcraft v0.14.0](https://github.com/storytold/vectorcraft/releases/tag/v0.14.0), [photocraft v0.13.0](https://github.com/storytold/photocraft/releases/tag/v0.13.0), [soundcraft v0.11.0](https://github.com/storytold/soundcraft/releases/tag/v0.11.0)); the last releases with it were PhotoCraft v0.11.1, DesignCraft v0.10.0, FigCraft v0.8.0 and SoundCraft v0.10.0 (2026-10-20). CraftCrew does not use FreeBSD packages, so nothing changes for it.
 
 ## How CraftCrew installs, updates and rolls back
 
@@ -556,6 +583,46 @@ For developers: instead of an official package, CraftCrew builds an app from its
 
 Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/Cargo.toml:6-7`). `/Applications/VectorCraft.app` 0.9.0 is installed, the same version as HEAD.
 
+### Since 0.9.0 (refreshed for 0.16.0, 2026-10-24)
+
+Installed now: 0.16.0 (`vectorcraft/Cargo.toml@v0.16.0:7`). Releases in between: 0.10.0, 0.11.0, 0.12.0, 0.13.1, 0.14.0, 0.15.0, 0.16.0. The rest of this section describes 0.9.0; what changed is here, and marked where it stood.
+
+**Control channel**
+- `--control` must be a port 1–65535, given once; `--control=PORT` works; a missing, `0`, non-numeric or repeated port, or a non-empty invalid `VECTORCRAFT_CONTROL_PORT`, stops the app before it starts (#1383, 0.11.0; `vectorcraft/apps/vectorcraft/src/automation_args.rs@v0.16.0:59-95`; `vectorcraft/apps/vectorcraft/src/main.rs@v0.16.0:770-805`; `vectorcraft/docs/control-protocol.md@v0.16.0:5-7`).
+- **`--automation-read-root` / `--automation-write-root` may be given more than once** (desktop and `mcp`): a path inside any of the folders of its kind is allowed, and the first folder given on the command line replaces the env default (#3631 for #3546, 0.15.0; `vectorcraft/apps/vectorcraft/src/automation_args.rs@v0.16.0:22-50`; `vectorcraft/docs/control-protocol.md@v0.16.0:74-77`). Up to 0.14 a repeated flag stopped the start. Roots must exist only with `--control`; otherwise they are ignored with a warning (`vectorcraft/apps/vectorcraft/src/main.rs@v0.16.0:832-852`).
+- Profile: `VECTORCRAFT_CONFIG_DIR` as before; without it, a `portable.txt` / `VectorCraft.portable` marker beside the executable (on macOS beside `VectorCraft.app`) puts the profile in `VectorCraftData` (#1406, 0.12.0; `vectorcraft/apps/vectorcraft/src/profile.rs@v0.16.0:23-39`). The profile now also holds the stores `Plug-ins`, `PDF Presets` and `Color Profiles`; `VECTORCRAFT_NO_PREFS` turns them off (#2168, #2174, #2541; `vectorcraft/apps/vectorcraft/src/prefs_dir.rs@v0.16.0:29-58`).
+- `engine.execute`: an unknown key in `params` is an error naming the nearest key, before anything runs (`vectorcraft/docs/control-protocol.md@v0.16.0:91`). The UI thread runs at most 64 control requests per frame; synthetic input is limited (`ui.drag` ≤ 256 steps, `count` ≤ 16, one queue of 1,024 events) (#1815; `vectorcraft/crates/ui-egui/src/control.rs@v0.16.0:38-41`; `vectorcraft/docs/control-protocol.md@v0.16.0:38-48`).
+- New panel commands `window.panel.move/float/dock/activate/close/layout`, and `window.panel.collapse {panel, collapsed?}` in 0.16.0 (`vectorcraft/docs/control-protocol.md@v0.16.0:843-877`).
+
+**Connection limits** (changed in 0.11.0, #1726, #1797, #1862)
+- An idle connection **is closed after 5 minutes**, without an error line; a started request line has 30 s to finish, and a reply 60 s to be written (`vectorcraft/apps/vectorcraft/src/control_server.rs@v0.16.0:49-57`; `vectorcraft/docs/control-protocol.md@v0.16.0:27-34`).
+- The 60 s deadline answers `timeout: …` in two forms: a request not started yet is "withdrawn and will not run" (safe to send again), a started one is "still running; it may yet complete" (`vectorcraft/apps/vectorcraft/src/control_server.rs@v0.16.0:33-43`; `vectorcraft/docs/control-protocol.md@v0.16.0:50-54`).
+- 16 connections and `too many control connections` as before (`vectorcraft/apps/vectorcraft/src/control_server.rs@v0.16.0:28`, `:74-83`).
+
+**Document commands**
+- The Save panel lists `ai` as a format, and for a template `template` and `ait`; a name with another extension becomes `.vectorcraft` (`vectorcraft/docs/control-protocol.md@v0.16.0:112`).
+- A save or export through a save panel onto an existing file opens the new `replaceFile` dialog (`ui.dialog.confirm` writes, `ui.dialog.cancel` writes nothing); a save with `path` still writes at once (`:112`).
+- `file.print` on the desktop returns at once (`{background: true, printed: false, …}`); the spooler's result is in `ui.inspect` (#1324, 0.10.0; `vectorcraft/docs/control-protocol.md@v0.16.0:702-713`).
+
+**Risky actions**
+- **`plugin.install` is now permanent**: the module is copied into `<profile>/Plug-ins` and installed again at every start; `plugin.remove` deletes that file (#2695 for #2541, 0.13.1; `vectorcraft/crates/engine/src/cmd/plugin.rs@v0.16.0:178-179`, `:264-267`; `vectorcraft/crates/engine/src/store.rs@v0.16.0:110-118`). Its own description still says "for this session".
+- **`attributes.openUrl`, and `links.editOriginal` of a file that is not a placed document, now refuse every control, MCP and synthetic-input request** ("… opens another app: only the person at the keyboard can run it") (`vectorcraft/crates/ui-egui/src/lib.rs@v0.16.0:940-948`; `vectorcraft/crates/ui-egui/src/panels/links.rs@v0.16.0:203-215`; `vectorcraft/docs/control-protocol.md@v0.16.0:415-417`, `:617-619`). `file.reveal`, `links.reveal`, `file.saveForWeb.browser` and `print.printerSetup` still run (`vectorcraft/crates/ui-egui/src/io.rs@v0.16.0:952-960`; `vectorcraft/crates/ui-egui/src/menus.rs@v0.16.0:1819`, `:1835`).
+- The engine now deletes files: `library.delete`, the recovery copies and the stores (`vectorcraft/crates/engine/src/cmd/library.rs@v0.16.0:400-401`; `vectorcraft/crates/engine/src/store.rs@v0.16.0:110-118`).
+- New commands that delete or write over files: `color.removeProfile` (the kept profile copy), `file.newPresets.delete`, `webExport.presets.delete`, `document.exportPresets.delete`, `window.workspace.delete`, and `action.batch {destination: "saveAndClose"}`, which saves over every file of a folder (at most 500) (`vectorcraft/crates/engine/src/cmd/fileio/action_batch.rs@v0.16.0:40-75`, `:207-218`; `vectorcraft/docs/mcp.md@v0.16.0:1413-1419`, `:2527-2532`; the 0.16.0 command list).
+- Unchanged: all 25 commands of § Risky actions below exist in 0.16.0; `app.quit`, `file.close` and `file.closeAll` ask (`saveChanges`) in the app and close without asking in the engine, so also in `command.batch` and `action.batch` (`vectorcraft/crates/ui-egui/src/menus.rs@v0.16.0:1662-1667`; `vectorcraft/crates/engine/src/cmd/fileio/batch.rs@v0.16.0:60-86`); `file.revert {confirmed: true}` and `ui.dialog.set {field: "discard", value: true}` as before (`vectorcraft/crates/ui-egui/src/menus.rs@v0.16.0:1264`; `vectorcraft/crates/ui-egui/src/unsaved.rs@v0.16.0:5-8`, `:99`).
+
+**`vectorcraft-cli mcp`**
+- **No more automatic retry**: a lost or garbled reply drops the connection and reports that the operation may have been done; before each call the client checks the socket and reconnects if the app closed it (#1246, 0.10.0; #1739, #1761, #1768; `vectorcraft/crates/mcp/src/backend.rs@v0.16.0:68-85`, `:146-170`; `vectorcraft/docs/mcp.md@v0.16.0:137-146`).
+- JSON-RPC: `"jsonrpc": "2.0"` is required (`-32600`); a line is at most 16 MiB, a batch at most 64 messages; `notifications/cancelled` stops a call, `_meta.progressToken` gets `notifications/progress`, a call that arrives while another has run 2 s gets `-32003` (busy, not run) (#1764, #1768, #2546; `vectorcraft/docs/mcp.md@v0.16.0:134-157`, `:255-287`).
+- Still 32 tools, with new arguments (`inspect_document {ids, kind, limit, offset}`, `command_list {query, menu, brief}`, `command_batch {atomic, label}`); `inspect_document` gives each artboard's `color` (`vectorcraft/docs/mcp.md@v0.16.0:309-380`, `:362`). New sections in `docs/mcp.md`: 3D lighting presets (`:1577`), Insert Kashidas (`:4112`), Character Direction (`:4271`); the old "Synchronous calls" part was replaced by long calls, cancellation and progress (`:255-305`).
+- **Unconfined headless `mcp` and `run` share the profile's `Plug-ins`, `PDF Presets` and `Color Profiles` with the app** (a preset deleted from the CLI is gone in the app); confined `mcp` keeps nothing (`vectorcraft/apps/vectorcraft-cli/src/main.rs@v0.16.0:172-179`, `:215-226`; `vectorcraft/docs/mcp.md@v0.16.0:885-904`). CraftCrew's headless runs set `VECTORCRAFT_CONFIG_DIR` (§ How CraftCrew knows what each version can do).
+- `vectorcraft-cli run --commands FILE|-`: steps from a JSON array or JSON Lines (`command`/`id` + `params`), the flag may repeat, at most 64 MiB / 100,000 steps (#3630 for #3147, 0.15.0; `vectorcraft/docs/mcp.md@v0.16.0:860-882`; checked with vectorcraft-cli 0.16.0 --help, 2026-10-24).
+- `mcp` flags as before: `--connect ADDR`, `--headless`, the silent fallback to headless, no `--bridge` (checked with vectorcraft-cli 0.16.0, 2026-10-24: "unknown mcp option `--bridge`").
+
+**Releases**
+- `v0.16.0` (2026-10-23) has every package CraftCrew uses (§ How CraftCrew checks official releases); FreeBSD x86_64 only since 0.14.0 ([v0.14.0](https://github.com/storytold/vectorcraft/releases/tag/v0.14.0)).
+- The release workflow now calls `storytold/craft-common-actions/.github/workflows/release.yml@main` like the others (`vectorcraft/.github/workflows/release.yml@v0.16.0:23-30`). The Windows MSI puts `vectorcraft-cli.exe` beside the app (`vectorcraft/docs/mcp.md@v0.16.0:55-70`).
+
 ### Package (macOS)
 
 - `.app`: `VectorCraft.app` (`vectorcraft/packaging/macos/package.sh:42`). The executable is `Contents/MacOS/VectorCraft`: `CFBundleExecutable` = `VectorCraft` (`vectorcraft/packaging/macos/Info.plist.in:13-14`; `vectorcraft/packaging/macos/package.sh:103-104`). `CFBundleName` and `CFBundleDisplayName` are `VectorCraft` (`vectorcraft/packaging/macos/Info.plist.in:9-12`).
@@ -570,7 +637,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
 - **There is no default port.** `7979` is the default address only for the MCP client (`DEFAULT_ADDR = "127.0.0.1:7979"`, `vectorcraft/crates/mcp/src/lib.rs:33`).
 - Listens only on `127.0.0.1:<port>` (`vectorcraft/apps/vectorcraft/src/control_server.rs:28`; `vectorcraft/docs/control-protocol.md:3`).
 - If the port can't be bound, a message goes to stderr and the app runs **without** the channel (`vectorcraft/apps/vectorcraft/src/control_server.rs:28-35`).
-- `--control=PORT` **does not work**: it is treated as a file to open. An invalid value silently disables the channel (`vectorcraft/apps/vectorcraft/src/main.rs:613-620`).
+- `--control=PORT` **does not work**: it is treated as a file to open. An invalid value silently disables the channel (`vectorcraft/apps/vectorcraft/src/main.rs:613-620`). **Changed in 0.11.0:** `--control=PORT` works, and an invalid port stops the app (§ Since 0.9.0).
 
 **Token**
 - **None**: "The port has no authentication" (`vectorcraft/docs/control-protocol.md:18-19`).
@@ -578,7 +645,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
 
 **Automation roots**
 - Set with the flags `--automation-read-root <dir>` and `--automation-write-root <dir>` (the `--flag=<dir>` form also works) or with the env `VECTORCRAFT_AUTOMATION_READ_ROOT` and `VECTORCRAFT_AUTOMATION_WRITE_ROOT`. An empty env doesn't count, and the flag overrides the env (`vectorcraft/apps/vectorcraft/src/main.rs:598-600`; `vectorcraft/apps/vectorcraft/src/automation_args.rs:18-46`; `vectorcraft/docs/control-protocol.md:27-29`, `:39-42`).
-- An invalid flag stops the app, even without `--control`: the value is missing or empty, another option stands in place of the value, or the flag is given twice (`vectorcraft/apps/vectorcraft/src/main.rs:604-611`).
+- An invalid flag stops the app, even without `--control`: the value is missing or empty, another option stands in place of the value, or the flag is given twice (`vectorcraft/apps/vectorcraft/src/main.rs:604-611`). **Changed in 0.15.0:** a root flag given twice adds a folder (#3631); only `--control` twice is an error.
 - With `--control` the roots must be existing folders, otherwise the app doesn't start; without `--control` they are ignored (`vectorcraft/apps/vectorcraft/src/main.rs:648-663`; `vectorcraft/docs/control-protocol.md:35-36`).
 - They confine all reading (open, place, relink, libraries, plug-ins…) and all writing (save, export, package, screenshots…). This applies to channel requests, injected input (`ui.click`, `ui.key`…), background save/export jobs and window screenshots (`vectorcraft/docs/control-protocol.md:30-31`, `:44-46`).
 - An omitted root grants no access at all (`vectorcraft/docs/control-protocol.md:35`).
@@ -603,7 +670,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
 
 **Connection limits**
 - At most 16 simultaneous connections; the next one gets an error line and is closed (`vectorcraft/apps/vectorcraft/src/control_server.rs:23-24`, `:43-47`).
-- An idle connection is **not closed** (`vectorcraft/apps/vectorcraft/src/control_server.rs:59-66`, `:272-273`).
+- An idle connection is **not closed** (`vectorcraft/apps/vectorcraft/src/control_server.rs:59-66`, `:272-273`). **Changed in 0.11.0:** closed after 5 minutes without a message (§ Since 0.9.0).
 - The response deadline is 60 s, after which `{"ok":false,"error":"timeout"}` arrives and the connection stays open (`vectorcraft/apps/vectorcraft/src/control_server.rs:65`). The UI thread still executes the request later (`vectorcraft/crates/ui-egui/src/lib.rs:681-694`).
 - A line is at most 4 MiB; a longer one gives an error and closes the connection. Response size is not limited (`vectorcraft/apps/vectorcraft/src/control_server.rs:20-22`, `:123-124`).
 - All requests from all connections go into one channel and are processed per frame on the UI thread (`vectorcraft/crates/ui-egui/src/lib.rs:681-708`).
@@ -682,7 +749,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
   - `flattener.presets.delete`, `pdf.preset.delete`, `print.presets.delete` and `perspective.presets.delete` delete presets (`vectorcraft/docs/control-protocol.md:323`, `:331`, `:604-605`, `:688`).
 
 **Plug-ins**
-- `plugin.install {path | dataBase64, replace?}` installs only for this session (`vectorcraft/crates/engine/src/cmd/plugin.rs:224-230`; `vectorcraft/docs/mcp.md:2792`).
+- `plugin.install {path | dataBase64, replace?}` installs only for this session (`vectorcraft/crates/engine/src/cmd/plugin.rs:224-230`; `vectorcraft/docs/mcp.md:2792`). **Changed in 0.13.1:** it stays installed, in the profile's `Plug-ins` (#2695).
 - `ui.installPlugin {path?}` and opening or dragging in a `.wasm` file also install (`vectorcraft/crates/ui-egui/src/menus.rs:749-752`; `vectorcraft/docs/control-protocol.md:77`).
 - `plugin.remove {id}` removes a plug-in (`vectorcraft/crates/engine/src/cmd/plugin.rs:232`), and `plugin.run` can delete objects (`vectorcraft/crates/engine/src/cmd/plugin.rs:215`).
 - Permanent installation goes through the `pluginsFolder` pref, which automation may point only inside a root (`vectorcraft/docs/mcp.md:87-88`).
@@ -692,7 +759,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
 - `prefs.set` and `prefs.reset` permanently change settings (`vectorcraft/crates/engine/src/cmd/prefscmds.rs:568`, `:576`).
 - `text.addFontFiles` copies fonts into the app's Fonts folder (`vectorcraft/crates/engine/src/cmd/fontfiles.rs:87-93`).
 - `file.package` writes a folder (`vectorcraft/crates/engine/src/cmd/package.rs:23`).
-- These launch external apps:
+- These launch external apps (**changed in 0.16.0:** `links.editOriginal` of a non-placed file and `attributes.openUrl` refuse every control and MCP request; § Since 0.9.0):
   - `file.reveal` (`vectorcraft/crates/ui-egui/src/menus.rs:643`);
   - `links.editOriginal` and `links.reveal` (`vectorcraft/docs/control-protocol.md:514-515`);
   - `attributes.openUrl` (`vectorcraft/docs/control-protocol.md:350`) and `file.saveForWeb.browser` (`:576`);
@@ -706,7 +773,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
 - Without a flag it tries `127.0.0.1:7979` and **silently** falls back to headless; the mode is visible only on stderr (`vectorcraft/apps/vectorcraft-cli/src/main.rs:194-200`).
 - `--automation-read-root` and `--automation-write-root` (and the `=DIR` form) imply headless; with `--connect` they are an error.
 - `--bridge` **does not exist**; any other option gives ``unknown mcp option `…` `` (`vectorcraft/apps/vectorcraft-cli/src/main.rs:172`).
-- Remote connection: an 800 ms deadline for connecting and 90 s for reading, with one retry on a new connection (`vectorcraft/crates/mcp/src/backend.rs:43-47`, `:81-90`). That retry sends the same line again, so double execution is possible.
+- Remote connection: an 800 ms deadline for connecting and 90 s for reading, with one retry on a new connection (`vectorcraft/crates/mcp/src/backend.rs:43-47`, `:81-90`). That retry sends the same line again, so double execution is possible. **Changed in 0.10.0:** no retry (#1246; § Since 0.9.0).
 
 **Other subcommands** (all headless, without roots; `vectorcraft/apps/vectorcraft-cli/src/main.rs:3-11`, `:67-108`, `:124-141`)
 - `run [--in F] [--cmd ID [--params JSON]]… [--export F]… [--scale N]`
@@ -735,12 +802,13 @@ The server also offers 5 prompts, 3 resources and 4 resource templates (`vectorc
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.16.0`](https://github.com/storytold/vectorcraft/releases/tag/v0.16.0) (2026-10-23) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - macOS: `vectorcraft-<v>-macos-universal.dmg` and `vectorcraft-cli-<v>-macos-universal.zip` (`vectorcraft/packaging/macos/package.sh:4-5`, `:43-44`; `vectorcraft/.github/workflows/release.yml:104`; `vectorcraft/docs/releasing.md:47`).
 - The DMG volume is named `VectorCraft`, without the version (`vectorcraft/packaging/macos/package.sh:158`).
 - `SHA256SUMS.txt` covers all assets (`vectorcraft/.github/workflows/release.yml:483`).
 - The tag is `v<ver>`, the title `VectorCraft v<ver>`, and the release is a draft (`vectorcraft/.github/workflows/release.yml:487-488`).
 - Other platforms (msi, portable zip, AppImage, deb, rpm, tar.gz, flatpak, web zip): `vectorcraft/docs/releasing.md:44-57`.
-- Unlike the others, the whole release workflow lives in this repo.
+- Unlike the others, the whole release workflow lives in this repo. **Changed by 0.16.0:** it calls `craft-common-actions` (`vectorcraft/.github/workflows/release.yml@v0.16.0:23-30`).
 
 ### Notes
 
@@ -768,6 +836,54 @@ The server also offers 5 prompts, 3 resources and 4 resource templates (`vectorc
 ## PhotoCraft
 
 Repo `photocraft` HEAD `308ef632` (2026-10-11), version `0.7.0` (`photocraft/Cargo.toml:6-7`). `/Applications/PhotoCraft.app` 0.7.0 is installed, the same version as HEAD.
+
+### Since 0.7.0 (refreshed for 0.15.1, 2026-10-24)
+
+Installed now: 0.15.1 (`photocraft/Cargo.toml@v0.15.1:6-7`; `photocraft-cli --version` says `photocraft-cli 0.15.1 (60c87b988, 2026-10-23)`). Releases in between: 0.8.2, 0.9.0, 0.10.0, 0.11.1, 0.12.0, 0.13.0, 0.14.0, 0.15.1. The rest of this section describes 0.7.0; what changed is here, and marked where it stood.
+
+**Control channel**
+- Flags as before (`--control`, the token, the roots, `PHOTOCRAFT_CONFIG_DIR`), plus `--help`, `--new-instance` (`PHOTOCRAFT_NEW_INSTANCE`), `--present-mode`, `--frame-latency`, `--stroke-trace`; an unknown option, or a control or automation flag without a value, is a usage error with exit code 2 (#6435, #6499; `photocraft/apps/photocraft/src/main.rs@v0.15.1:1-11`, `:170-195`, `:258-286`).
+- `--control 0` picks a free port, and the log names the bound one: `control server listening on 127.0.0.1:<port>` (#6468; `photocraft/apps/photocraft/src/control_server.rs@v0.15.1:28`, `:51-57`).
+- **Single instance on Windows and Linux** (#3708): a plain launch hands its files to the running PhotoCraft and exits. Never with `--control` / `PHOTOCRAFT_CONTROL_PORT`, `PHOTOCRAFT_CONFIG_DIR`, portable mode or `--new-instance`; since #7242 (0.13.0) also not when only `PHOTOCRAFT_AUTOMATION_READ_ROOT` / `_WRITE_ROOT` are set (they count as flags). macOS has no lock (`photocraft/apps/photocraft/src/single_instance.rs@v0.15.1:1-22`, `:139-148`, `:188-215`; `photocraft/apps/photocraft/src/main.rs@v0.15.1:520-567`).
+- Token: an **existing** token file must be a regular file without group or other permission bits (Unix), else `cannot configure control authentication`, exit 2 (#5459; `photocraft/crates/automation/src/security.rs@v0.15.1:146-162`); the token is accepted in any letter case (#6476; `:185-191`, `:214-221`).
+- A connection must `auth` within **10 s** of connecting (#5229; `photocraft/crates/automation/src/security.rs@v0.15.1:24-27`); a second `auth` gets `already authenticated` and the connection stays (#3723; `:129-139`).
+- Two timeouts: `timeout: not run — …` (never started, safe to send again) and `timeout: no reply in 60s — …` (may still be carried out) (#4256; `photocraft/crates/ui-egui/src/control.rs@v0.15.1:52-70`; `photocraft/docs/control-protocol.md@v0.15.1:41`).
+- Paths are checked with capabilities (`cap-std`): a symbolic link out of a root is refused (`photocraft/crates/automation/src/workspace.rs@v0.15.1:1-35`, `:699-710`).
+- `engine.commands` rows also have `disabledReason`, `needsDocument` and `keywords` (#3740, #3664; `photocraft/docs/control-protocol.md@v0.15.1:185-208`); `ui.set` takes 38 fields (`photocraft/crates/ui-egui/src/control.rs@v0.15.1:136`); `ui.pointer`, `ui.click`, `ui.move`, `ui.key` and `ui.screenshot` refuse unknown fields and wrong values before acting (#2656).
+- Camera Raw: `ui.demosaic` (`ahd|mhc|bilinear`, only while a raw file opens) and the preference `rawDefaults.demosaic` (#7417; `photocraft/docs/control-protocol.md@v0.15.1:478`, `:489-502`).
+- Recovery in the per-user folder is `%LOCALAPPDATA%\Photocraft\Recovery` (Windows) or `$XDG_STATE_HOME/photocraft/Recovery` (Linux); with `PHOTOCRAFT_CONFIG_DIR` it stays in `<dir>/Recovery` (#5648, #6612; `photocraft/apps/photocraft/src/app_dirs.rs@v0.15.1:71-110`).
+- Unchanged: 16 connections, 30 s idle timeout, 1 MiB request line, 8 MiB response, 60 s deadline (`photocraft/crates/automation/src/security.rs@v0.15.1:17-23`; `photocraft/crates/ui-egui/src/control.rs@v0.15.1:49`).
+
+**Document commands**
+- `app.save {path?, tgaBits?, ddsCompression?, ddsMipmaps?, quality?, jpegFormat?, wait?}`: JPEG `quality` 0–12 and `jpegFormat` `baseline|optimized|progressive`, never a dialog (#7883; `photocraft/docs/control-protocol.md@v0.15.1:93`; `photocraft/crates/ui-egui/src/control.rs@v0.15.1:1321-1327`). Linked smart objects go into PSD/PSB **as pixels**, because only the target file is granted (#8680; `photocraft/crates/ui-egui/src/lib.rs@v0.15.1:2131-2133`).
+- `document.pixel` and `document.sampleColor` return four numbers 0..1, no longer 0..255 (#3775; `photocraft/docs/control-protocol.md@v0.15.1:60`, `:122`).
+- New: `channel.options {channel: index|name|"quickMask"|"mask", …}` (on `"mask"` it writes the mask overlay colour to the preferences, without undo) (#5644; `photocraft/docs/control-protocol.md@v0.15.1:111`); `layer.list`, `document.recent.list`/`.add`, `actions.toggle`, `window.panel.*` (`:114`, `:123-128`, `:139`, `:603-673`); the user contour library `layer.layerStyle.contours.*` (§ Risky actions below).
+- #8680 (0.14.0): stricter folder checks for exporting data sets; re-rendering a linked file that needs a disk read stays refused (`photocraft/docs/control-protocol.md@v0.15.1:170-173`; [PR](https://github.com/storytold/photocraft/pull/8680)).
+- The filter now also refuses the path forms of `layer.layerStyle.contours.load/save`, `actions.save`, `swatches.import/export` and `edit.keyboardShortcuts` (`photocraft/crates/automation/src/workspace.rs@v0.15.1:393-412`); `prefs.set` also refuses `fileHandling` and `fileHandling.lutFolder` (#6558; `:383-391`).
+- Headless `serve`: `doc.place`, `doc.exportLayers`, `doc.exportDataSets`, `doc.importDataSets` (#3215, #3230, #7026; `photocraft/docs/control-protocol.md@v0.15.1:380-395`).
+
+**Risky actions**
+- Unchanged: `app.quit` quits **without asking** (`photocraft/crates/ui-egui/src/control.rs@v0.15.1:1328-1332`); `engine.execute` with `file.close`/`file.closeAll`/`file.closeOthers` does not ask (`:446-453`; `photocraft/crates/ui-egui/src/lib.rs@v0.15.1:1252-1270`); `app.save {path}` and `ui.screenshot {path}` still **silently replace** an existing file (`photocraft/crates/ui-egui/src/lib.rs@v0.15.1:2122-2150`; `photocraft/crates/automation/src/workspace.rs@v0.15.1:72-123`).
+- **Changed:** the unsaved-changes prompt (through `ui.menu.invoke`) is now in `ui.inspect.dialogs` as `{"id": "discard", "kind": "unsavedChanges", …}` and is answered with `ui.dialog.confirm {"dialog": "discard", "choice": "save"|"dontSave"|"cancel"}` or `ui.dialog.cancel` (#4920, #4924; `photocraft/crates/ui-egui/src/control.rs@v0.15.1:935-952`; `photocraft/crates/ui-egui/src/discard_ui.rs@v0.15.1:346-364`; `photocraft/docs/control-protocol.md@v0.15.1:69`). `choice: "dontSave"` closes without saving. The pending command passes the filter first, so for quitting (`file.exit`) and `file.revert` only `cancel` works from automation (read in the code, not run).
+- **New replace prompt `__replaceSaved`** (#7051): the interactive save dialog asks before writing over a file when PhotoCraft added or lowercased the extension and a file of that name exists; `ui.dialog.confirm` writes over it, `ui.dialog.cancel` stops (`photocraft/docs/control-protocol.md@v0.15.1:70`). `app.save {path}` does **not** go through it.
+- #8680: `ui.dialog.set` and `ui.dialog.open` refuse to add the fields `__export`, `__replaceSaved` and `__diskChanged` (`` `…` is set only by the dialog it belongs to ``), and a dialog that writes files is judged as the file command it stands for (`photocraft/crates/ui-egui/src/control.rs@v0.15.1:903-907`, `:963-967`, `:2700-2740`).
+- New way to close the app: `ui.gpu.simulateLoss {destroy: true}` destroys the GPU device; PhotoCraft saves unsaved documents to Recovery and **closes** (#3438, #6464; `photocraft/crates/ui-egui/src/control.rs@v0.15.1:23-27`, `:1235-1240`; `photocraft/docs/control-protocol.md@v0.15.1:88`).
+- New permanent profile changes: `edit.keyboardShortcuts` also edits saved shortcut sets (`useSet`, `saveSet`, `deleteSet`, `sets`) (`photocraft/docs/control-protocol.md@v0.15.1:235`); `channel.options {channel: "mask"}`; `actions.delete {action, step?}` can delete one step (`:138`). The user contour library is in the preferences: `layer.layerStyle.contours.delete`, `.load {mode: "replace"}` (§ Risky actions below).
+- Headless `doc.exportLayers` refuses an existing file; `doc.exportDataSets` refuses colliding names before writing (`photocraft/crates/automation/src/server.rs@v0.15.1:639-641`, `:669-671`).
+
+**`photocraft-cli mcp`**
+- 25 tools (21 in 0.7.0); new `doc_place`, `doc_export_layers`, `doc_export_data_sets`, `doc_import_data_sets`. In bridge mode they send `file.*` commands the desktop filter refuses, so in practice they work headless only (`photocraft/crates/automation/src/server.rs@v0.15.1:612-711`; checked with photocraft-cli 0.15.1 `tools/list`, 2026-10-24).
+- Hints: read-only `command_list`, `doc_inspect`, `session_list`, `render_preview`, `doc_render_preview`, `ui_inspect`, `ui_screenshot`; not destructive `doc_new`, `doc_open`, `doc_place`; everything else destructive, **including `jobs_list`** (`photocraft/crates/automation/src/server/conventions.rs@v0.15.1:15-21`).
+- A stdio line that is not UTF-8 or not JSON gets `{"error": {"code": -32700, …}, "id": null}` and the session goes on; before, it ended the session (#8318; checked with photocraft-cli 0.15.1, 2026-10-24).
+- Bridge `doc_save` forwards `path`, `tgaBits`, `ddsCompression`, `ddsMipmaps`; `format`, `quality`, `tiffLayers`, `dpxBits` and `index` need headless mode (`photocraft/crates/automation/src/server.rs@v0.15.1:1000-1047`). Bridge reconnects after 25 s idle, waits 55 s for a call, and repeats only reads (#2507; `photocraft/crates/automation/src/bridge.rs@v0.15.1:26-31`, `:129-141`).
+- `mcp` flags unchanged: headless by default, `--bridge` with a token, no `--connect` (checked with photocraft-cli 0.15.1 --help, 2026-10-24).
+
+**Releases**
+- `v0.15.1` (2026-10-23) has the DMG, the CLI zip and `SHA256SUMS.txt`, and the Linux and Windows packages (§ How CraftCrew checks official releases); FreeBSD is x86_64 only since 0.13.0 ([v0.13.0](https://github.com/storytold/photocraft/releases/tag/v0.13.0)); Linux also `.pkg.tar.zst` and riscv64 `.deb`/`.rpm` (asset list of v0.15.1).
+
+**Notes**
+- `docs/control-protocol.md` still says `app.save` refuses absolute paths; the code accepts one inside the write root (`photocraft/docs/control-protocol.md@v0.15.1:93`; `photocraft/crates/automation/src/workspace.rs@v0.15.1:174-189`).
+- The documentation shows the unsaved-changes prompt (`:69`) but not that `app.quit` and `engine.execute file.close*` skip it (`:93-99`).
 
 ### Package (macOS)
 
@@ -898,7 +1014,7 @@ The desktop app has **no** `methods`, `session.list`, `doc.*` or `batch`; those 
 **Closing without saving**
 - `engine.execute` with `file.close`, `file.closeAll` or `file.closeOthers` bypasses the prompt: modified documents are closed immediately and their jobs cancelled (`photocraft/crates/ui-egui/src/control.rs:371-373`; `photocraft/crates/engine/src/lib.rs:487-505`).
 - The same commands through `ui.menu.invoke` open a modal Save / Don't Save / Cancel prompt and return `ok` with `result: null` (`photocraft/crates/ui-egui/src/menus.rs:12-17`, `:145-153`; `photocraft/crates/ui-egui/src/discard_ui.rs:38-45`, `:66-85`, `:255-290`):
-  - the prompt is **not visible** in `ui.inspect.dialogs` and can't be driven through `ui.dialog.*`; on macOS it is answered with the S or D keys via `ui.key`;
+  - the prompt is **not visible** in `ui.inspect.dialogs` and can't be driven through `ui.dialog.*`; on macOS it is answered with the S or D keys via `ui.key`. **Changed by 0.15.1:** it is the `discard` dialog, answered with `ui.dialog.confirm {dialog: "discard", choice}` (§ Since 0.7.0);
   - while the prompt is open, `ui.menu.invoke` returns "menu command is unavailable while a modal dialog is open".
 
 **Writing over an existing file**
@@ -969,6 +1085,7 @@ The desktop app has **no** `methods`, `session.list`, `doc.*` or `batch`; those 
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.15.1`](https://github.com/storytold/photocraft/releases/tag/v0.15.1) (2026-10-23) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - macOS: `photocraft-<v>-macos-universal.dmg` and `photocraft-cli-<v>-macos-universal.zip` (`photocraft/docs/releasing.md:51`; the template `photocraft-$VERSION-macos-$ARCH.dmg` / `photocraft-cli-$VERSION-macos-$ARCH.zip` in `photocraft/packaging/macos/package.sh:4-5`, `:43-44`).
 - The DMG volume is named `PhotoCraft`, without the version (`photocraft/packaging/macos/package.sh:145`).
 - Checksums are in `SHA256SUMS.txt`, in the draft release `PhotoCraft v<version>` with the tag `v<version>` (`photocraft/docs/releasing.md:3-6`, `:24-26`).
@@ -993,7 +1110,7 @@ The desktop app has **no** `methods`, `session.list`, `doc.*` or `batch`; those 
 - Check readiness by connecting, because a failed bind doesn't stop the app.
 - Requests are processed only while the app is drawing frames. When the screen is asleep or the window is fully covered, they all time out (`photocraft/crates/ui-egui/src/control.rs:52-57`).
 - `ui.screenshot` takes focus by default; `focus: false` prevents that.
-- There is no single-instance lock; a second instance only sees a busy GPU marker (`photocraft/apps/photocraft/src/gpu_startup.rs:376-396`). Each instance needs its own port and its own settings folder.
+- There is no single-instance lock; a second instance only sees a busy GPU marker (`photocraft/apps/photocraft/src/gpu_startup.rs:376-396`). Each instance needs its own port and its own settings folder. **Changed by 0.15.1:** on Windows and Linux a plain launch hands its files to a running PhotoCraft, but never with `--control` or `PHOTOCRAFT_CONFIG_DIR` (§ Since 0.7.0); macOS still has no lock.
 - With a fresh profile, if Photoshop is installed, an offer to import shortcuts may pop up, visible as `kysOffer` in `ui.inspect` (`photocraft/docs/control-protocol.md:184`).
 - `app.open` never shows the Camera Raw dialog (`photocraft/docs/control-protocol.md:419`).
 - `PHOTOCRAFT_INLINE_JOBS` with any value, even `0`, disables background jobs (`photocraft/apps/photocraft/src/main.rs:358`).
@@ -1001,6 +1118,37 @@ The desktop app has **no** `methods`, `session.list`, `doc.*` or `batch`; those 
 ## LightCraft
 
 Repo `lightcraft` HEAD `76b53778` (2026-10-11), version `0.6.0` (`lightcraft/Cargo.toml:5-6`). The packaging scripts take it from there, and `LIGHTCRAFT_VERSION` can override it (`lightcraft/packaging/env.sh:6`, `:24`). Not installed.
+
+### Since 0.6.0 (refreshed for 0.13.0, 2026-10-24)
+
+Installed now: 0.13.0 (`lightcraft/Cargo.toml@v0.13.0:6`; `/Applications/LightCraft.app`). Releases in between: 0.7.1, 0.8.0, 0.9.1, 0.10.0, 0.11.0, 0.12.0, 0.13.0; from 0.11.0 to 0.13.0 the command list is the same apart from `app.export`'s new `fit` (`lightcraft-cli` 0.11.0 and 0.13.0, headless). The rest of this section describes 0.6.0.
+
+**Control channel**
+- **An idle connection is closed after 5 minutes** without incoming bytes (0.12.0+): first one line without `id`, `{"ok": false, "error": "control connection idle read timed out; closing the connection"}`, then the close. The documentation says "Reconnect before sending another request after an idle close" (#2027 for #1952; `IDLE_TIMEOUT` in `lightcraft/apps/lightcraft/src/control_server.rs@v0.13.0:67`, set as the read timeout at `:86`, the line at `:180`, written without `id` at `:225`; `lightcraft/docs/control-protocol.md@v0.13.0:20-28`). CraftCrew sees that line before its next request and reconnects (§ How CraftCrew sends requests).
+- A request the app has not picked up while it draws no frame for 5 s is refused (`the app drew no frame for 5 s, …`) and never runs later; at the 60 s deadline a request not yet started is dropped, only a running one may still finish (#1070; `lightcraft/apps/lightcraft/src/control_server.rs@v0.13.0:70-79`, `:114-131`; `lightcraft/docs/control-protocol.md@v0.13.0:12-18`).
+- Windows: the connection's socket is no longer cloned, so programs LightCraft launches do not inherit it (#1991, 0.12.0; `lightcraft/apps/lightcraft/src/control_server.rs@v0.13.0:80-84`).
+- Profile: `LIGHTCRAFT_CONFIG_DIR` first, then a `portable.txt` / `LightCraft.portable` beside the executable (`LightCraftData`); the library still needs `--library` (#1439, 0.8.0; `lightcraft/crates/engine/src/config.rs@v0.13.0:24-27`, `:50-58`).
+- The Import album picker has widget ids: `albumPicker:import-album`, `albumPickerFolder:<id>:import-album`, `albumPickerItem:<id>:import-album`, `albumPickerSearch:import-album`, `importAlbum:none|new`, `field:importAlbumName` (#2425, 0.12.0; `lightcraft/docs/control-protocol.md@v0.13.0:296-310`); `ui.inspect` → `loupe` has `pending` and `failed` (`:80`, `:94`). On macOS `ui.key` does not reach the menu's shortcuts; use `ui.menu.invoke` (`:58-62`).
+- Unchanged: the methods (`lightcraft/crates/ui-egui/src/control.rs@v0.13.0:200-471`), 16 connections, a 4 MiB line, no token, no automation roots.
+
+**Document commands**
+- `app.export {fit: "dimensions"|"widthHeight"}` (#1861, 0.12.0; `lightcraft/crates/engine/src/export.rs@v0.13.0:949`, `:1143`) and `destinationMode: "sameAsOriginal"` with `subfolder`, which writes into each original's folder (`:179-187`, `:979`).
+- `crop.set` refuses a crop smaller than the crop tool allows (it used to export 1×1) (#1968, 0.12.0; `lightcraft/crates/engine/src/cmd/develop.rs@v0.13.0:532-540`).
+- New: slideshows (`slideshow.layout`, `.overlays`, `.titles`, `.preview`, `.templates.*`, `slideshow.export {format: pdf|jpeg|video, path}` in the background) (#929, 0.9.1; `lightcraft/docs/control-protocol.md@v0.13.0:99-109`), `print.exportPdf {path}` (#1215); `app.openLibrary` and `app.newLibrary` are refused during an import (#1578).
+
+**Risky actions**
+- Unchanged: `app.quit` goes through `quitPrompt` (`lightcraft/crates/ui-egui/src/panels/notices.rs@v0.13.0:46-80`, `:130`, `:144-146`); `app.export` with an exact `path` replaces the file, with `dir` `conflict` applies, an original is never replaced (`lightcraft/crates/engine/src/export.rs@v0.13.0:2301-2332`); every command of the list below exists with its condition. `library.import {mode: "move"}` checks the copy before deleting a source (#1581).
+- Not in the list below: `slideshow.export`, `slideshow.templates.export`, `print.exportPdf`, `mask.exportEffects`, `preset.export`, `curve.exportPresets`, `keyword.export` write files with `path`; `merge.hdrBatch` and `library.retrySidecars` write next to originals; `slideshow.templates.delete` deletes a template in the profile; `photo.openOriginalInExternal` opens originals in another app (`lightcraft/crates/ui-egui/src/menus.rs@v0.13.0:219-221`; the 0.13.0 command list).
+
+**`lightcraft-cli mcp`**
+- **No blind resend** (#1574, 0.8.0): a request is sent again only if it was never written; after a full write a lost reply is "the outcome is unknown and it was not resent". Before each send the socket is checked and a closed one (also after an idle close) replaced (`lightcraft/crates/mcp/src/backend.rs@v0.13.0:70-96`, `:132-170`; `lightcraft/docs/mcp.md@v0.13.0:25-32`).
+- `--connect` also takes a bare port (#1255); `export`, `render_photo` and `screenshot` are marked destructive (#2152, 0.11.0; `lightcraft/crates/mcp/src/tools.rs@v0.13.0:373-389`). `lightcraft-cli denoise-serve` listens on `127.0.0.1:7990` by default, the port the CraftCrew app's control channel uses in development (checked with lightcraft-cli 0.13.0 --help, 2026-10-24).
+
+**Releases**
+- `v0.13.0` (2026-10-23) has every package CraftCrew uses; FreeBSD x86_64 only since 0.10.0 ([v0.10.0](https://github.com/storytold/lightcraft/releases/tag/v0.10.0)). The release workflow now calls `storytold/craft-common-actions` (#1980, 0.11.0; `lightcraft/.github/workflows/release.yml@v0.13.0:23-29`); `Info.plist` no longer declares a document type (#1993; `lightcraft/packaging/macos/Info.plist.in@v0.13.0:52-56`).
+
+**Notes**
+- The idle close is new against this section's "an idle connection is not closed" (§ Connection limits below, corrected there).
 
 ### Package (macOS)
 
@@ -1063,7 +1211,7 @@ Repo `lightcraft` HEAD `76b53778` (2026-10-11), version `0.6.0` (`lightcraft/Car
 - At most 16 connections. The seventeenth gets `{"ok":false,"error":"too many control connections"}` and is closed (`lightcraft/apps/lightcraft/src/control_server.rs:23-24`, `:43-46`; `lightcraft/docs/control-protocol.md:20`).
 - Up to 0.11 an idle connection is **not closed** (no read timeout, `lightcraft/apps/lightcraft/src/control_server.rs:58-66`, `:132-157`). From 0.12 a connection without incoming bytes for **5 min** gets `{"ok": false, "error": "control connection idle read timed out; closing the connection"}` (no `id`) and is closed (`IDLE_TIMEOUT` in `apps/lightcraft/src/control_server.rs`, v0.13.0; its `docs/control-protocol.md`: "Reconnect before sending another request after an idle close"). CraftCrew sees that line before the next request and reconnects (§ How CraftCrew sends requests).
 - The response deadline is 60 s, after which `{"ok":false,"error":"timeout"}` arrives (`lightcraft/apps/lightcraft/src/control_server.rs:64`; `lightcraft/docs/control-protocol.md:12`).
-  - The request is already queued on the UI thread, so it may still run after the deadline (inferred from `lightcraft/apps/lightcraft/src/control_server.rs:61-64`).
+  - The request is already queued on the UI thread, so it may still run after the deadline (inferred from `lightcraft/apps/lightcraft/src/control_server.rs:61-64`). **Changed in 0.8.0:** a request not started by the deadline is dropped and never runs (#1070; § Since 0.6.0).
   - Within one connection, requests go strictly one at a time (`lightcraft/apps/lightcraft/src/control_server.rs:132-151`).
 - A line is at most 4 MiB; a longer one gets `request line longer than 4194304 bytes; closing the connection` (`lightcraft/apps/lightcraft/src/control_server.rs:20-22`, `:107-127`).
 - A line that is not JSON or not an object, an object without a string `method`, and invalid UTF-8 get "… closing the connection" and the connection is closed (`lightcraft/apps/lightcraft/src/control_server.rs:80-103`, `:153-155`; `lightcraft/docs/control-protocol.md:14-21`).
@@ -1175,7 +1323,7 @@ LightCraft has no document file; the "document" is the **library** (the catalog 
 - `--headless` brings back headless mode; it is not documented (`lightcraft/apps/lightcraft-cli/src/main.rs:316`).
 - `--bridge` **does not exist**.
 - Transport is stdio, MCP `2025-06-18` (also accepts `2025-03-26` and `2024-11-05`) (`lightcraft/crates/mcp/src/server.rs:16-18`). Logs go to stderr (`lightcraft/docs/mcp.md:26`).
-- Connect has an 800 ms connect deadline and a 90 s read deadline, with **one retry** on a new connection (`lightcraft/crates/mcp/src/backend.rs:53-57`, `:91-100`).
+- Connect has an 800 ms connect deadline and a 90 s read deadline, with **one retry** on a new connection (`lightcraft/crates/mcp/src/backend.rs:53-57`, `:91-100`). **Changed in 0.8.0:** only a request never written is sent again (#1574; § Since 0.6.0).
 
 **Other subcommands** (`lightcraft/apps/lightcraft-cli/src/main.rs:28-112`, `:157-176`)
 - `run`: a command chain with `--demo`, `--library`, `--import`, `--connect`, `--script` and `--keep-going`.
@@ -1199,10 +1347,11 @@ Resources: `lightcraft://document`, `lightcraft://commands`, `lightcraft://libra
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.13.0`](https://github.com/storytold/lightcraft/releases/tag/v0.13.0) (2026-10-23) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - `lightcraft-<ver>-macos-universal.dmg` (`lightcraft/packaging/macos/package.sh:4`, `:43`; `lightcraft/README.md:481`).
 - `lightcraft-cli-<ver>-macos-universal.zip` with the folder `lightcraft-cli-<ver>-macos-universal/lightcraft-cli` (`ditto --keepParent`; `lightcraft/packaging/macos/package.sh:5`, `:44`, `:209-219`; `lightcraft/README.md:482`).
 - `SHA256SUMS.txt` (`lightcraft/.github/workflows/release.yml:461-464`).
-- The tag is `v<ver>`, the title `LightCraft v<ver>`, the release is a draft (`lightcraft/.github/workflows/release.yml:468-485`; `lightcraft/docs/releasing.md:16-18`).
+- The tag is `v<ver>`, the title `LightCraft v<ver>`, the release is a draft (`lightcraft/.github/workflows/release.yml:468-485`; `lightcraft/docs/releasing.md:16-18`). **Changed in 0.11.0:** the workflow calls `craft-common-actions` (#1980).
 - Other platforms: MSI and zip for Windows; AppImage, `.zsync`, deb, rpm, tar.gz and flatpak for Linux; `lightcraft-<ver>-freebsd-x86_64.tar.gz` and `lightcraft-web-<ver>.zip` (`lightcraft/docs/releasing.md:25-46`).
 
 ### Notes
@@ -1217,7 +1366,7 @@ Resources: `lightcraft://document`, `lightcraft://commands`, `lightcraft://libra
 
 **Ports and input**
 - The repo's agent guide: each agent takes its own port in the range 18000–19999 (never 7980) and never sends OS-level synthetic input (`lightcraft/AGENTS.md:100-102`, `:113`).
-- Double execution is possible: MCP connect repeats a request after a read error (`lightcraft/crates/mcp/src/backend.rs:91-100`), and a request may also run after the 60 s deadline has passed.
+- Double execution is possible: MCP connect repeats a request after a read error (`lightcraft/crates/mcp/src/backend.rs:91-100`), and a request may also run after the 60 s deadline has passed. **Changed in 0.8.0:** neither any more (#1574, #1070; § Since 0.6.0).
 
 **Differences between docs and code** (the code wins)
 - The `command` alias and the `id` key instead of `command` are not documented (`lightcraft/crates/ui-egui/src/control.rs:177-178`).
@@ -1225,7 +1374,7 @@ Resources: `lightcraft://document`, `lightcraft://commands`, `lightcraft://libra
 - `lightcraft/docs/mcp.md:93` says `macos-<arch>`, but CI builds only `universal` (`lightcraft/.github/workflows/release.yml:105`).
 
 **Info.plist**
-- `lightcraft/packaging/macos/Info.plist.in:52-75` exports the type `ai.storyteller.lightcraft.document` with the extension `pcraft` and MIME `application/x-lightcraft`, even though LightCraft has no document file of its own. The extension is the same as PhotoCraft's.
+- `lightcraft/packaging/macos/Info.plist.in:52-75` exports the type `ai.storyteller.lightcraft.document` with the extension `pcraft` and MIME `application/x-lightcraft`, even though LightCraft has no document file of its own. The extension is the same as PhotoCraft's. **Removed in 0.11.0** (#1993).
 
 **Other apps and logs**
 - `photo.editInPhotoCraft` launches PhotoCraft (`open -a PhotoCraft`), so it **touches another ArtCraft app** (`lightcraft/apps/lightcraft/src/editors.rs:45-48`; `lightcraft/crates/ui-egui/src/state.rs:307`).
@@ -1234,6 +1383,33 @@ Resources: `lightcraft://document`, `lightcraft://commands`, `lightcraft://libra
 ## DesignCraft
 
 Repo `designcraft` HEAD `835edae` (2026-10-11), version `0.6.0` (`designcraft/Cargo.toml:6-7`). Not installed.
+
+### Since 0.6.0 (refreshed for 0.12.0, 2026-10-24)
+
+Installed now: 0.12.0 (`designcraft/Cargo.toml@v0.12.0:7`; `/Applications/DesignCraft.app`). Releases in between: 0.7.1, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0. The rest of this section describes 0.6.0.
+
+**Control channel**
+- `designcraft/apps/designcraft/src/control_server.rs` is the same at `v0.12.0`: 16 connections, **no idle close**, a 60 s deadline (the request may still run), a 4 MiB line. It still clones the socket (`:59`), which on Windows lets launched programs inherit the connection; LightCraft fixed that in #1991 (that DesignCraft is affected is an inference, not tested).
+- **Unknown parameter keys are errors** (`unknown parameter …`) for `engine.execute`, `ui.menu.invoke` with `params`, and `command` (#803, 0.9.0; `designcraft/crates/ui-egui/src/control.rs@v0.12.0:159-167`; `designcraft/docs/control-protocol.md@v0.12.0:35`).
+- New methods `ui.ime {preedit?, active?, commit?}` and `ui.paste {text}` (`designcraft/crates/ui-egui/src/control.rs@v0.12.0:235`, `:300`); `ui.click`/`ui.drag` take at most 10,003 pending events, `count` 1–255 (#859; `:125-139`).
+- Profile: `DESIGNCRAFT_CONFIG_DIR` first, then a `portable.txt` beside the executable or `DesignCraft.app` (`DesignCraftData`) (#580, 0.9.0; `designcraft/apps/designcraft/src/profile.rs@v0.12.0:6-48`). Recovery is per run: a locked subfolder per process; a new start takes over the folders of runs that ended (#506; `designcraft/crates/engine/src/recovery.rs@v0.12.0:9-16`).
+- New in 0.12.0: a macOS Language submenu (`app.language {lang}`), and the menu's key equivalents follow custom shortcuts (#1540, #1541; `designcraft/apps/designcraft/src/native_menu.rs@v0.12.0:94-95`).
+
+**Document commands**
+- 0.11.0 → 0.12.0: six new commands, none removed — `guide.moveBy`, `guide.select`, `guide.selectAll`, `guide.deselect`, `view.lockColumnGuides` and `layout.moveColumnGuide` (#1445, #1174, #1176; `designcraft/crates/engine/src/cmd/guides.rs@v0.12.0:39-41`, `:70-73`, `:101-119`; `designcraft/crates/engine/src/cmd/layout.rs@v0.12.0:434`); `guide.add` selects the new guides, `guide.delete {}` deletes the selected ones, `edit.clear` also deletes selected guides (`designcraft-cli` 0.11.0 and 0.12.0, headless).
+- Importing InDesign shortcuts is the UI command `window.importShortcuts {path | text}` (#1296; `designcraft/crates/ui-egui/src/menus.rs@v0.12.0:88-93`, `:1714-1723`); `file.exportPptx` and `layout.parents.delete` are new since 0.6.0.
+
+**Risky actions**
+- **The UI command `app.quit` (Cmd+Q) now asks** about each unsaved document; **the method `app.quit` still does not ask**, but on exit every open document is written to Recovery and comes back at the next start with the same profile (#545, #617, #623; `designcraft/crates/ui-egui/src/control.rs@v0.12.0:443-448`; `designcraft/crates/ui-egui/src/menus.rs@v0.12.0:1079-1082`; `designcraft/apps/designcraft/src/main.rs@v0.12.0:117-135`).
+- Unchanged: `engine.execute file.close` never asks (`designcraft/crates/engine/src/cmd/file.rs@v0.12.0:88-92`); saves and exports write over a file without asking, now atomically through the engine's `io` module (#485, #614; `designcraft/crates/engine/src/io.rs@v0.12.0:107-117`); every command of the list below exists with its condition.
+- Not in the list below: `window.importShortcuts` and `app.language` change the profile; `file.recovery.open` removes the recovery entries it read (`designcraft/crates/engine/src/cmd/file.rs@v0.12.0:76-80`).
+
+**`designcraft-cli mcp`**
+- **Automation roots, headless only**: `--automation-read-root DIR` / `--automation-write-root DIR` confine the whole process; a root left out grants nothing; with `--connect` they are an error (#604, 0.9.0; `designcraft/apps/designcraft-cli/src/main.rs@v0.12.0:173-215`; `designcraft/docs/mcp.md@v0.12.0:87-160`). The app itself still has none.
+- No resend after a failure ("operation may have completed; inspect state before retrying"); a closed socket is found with `peek` before sending (#514, #607; `designcraft/crates/mcp/src/backend.rs@v0.12.0:64-82`, `:99-113`). An unknown tool argument or command parameter is `-32602` (`designcraft/crates/mcp/src/server.rs@v0.12.0:17`, `:180-190`). 26 tools (`ime` new); `render_page` and `screenshot` are no longer read-only (#813).
+
+**Releases**
+- `v0.12.0` (2026-10-22) has every package CraftCrew uses; FreeBSD x86_64 only since 0.11.0 ([v0.11.0](https://github.com/storytold/designcraft/releases/tag/v0.11.0)). The document type's extension is now `designcraft`, not `pcraft` (`designcraft/packaging/macos/Info.plist.in@v0.12.0:96-98`).
 
 ### Package (macOS)
 
@@ -1345,7 +1521,7 @@ Repo `designcraft` HEAD `835edae` (2026-10-11), version `0.6.0` (`designcraft/Ca
 - `app.quit` closes the window **without asking** about unsaved documents:
   - `close_requested` handling exists only for the second window (`designcraft/crates/ui-egui/src/lib.rs:975`);
   - `on_exit` only saves settings (`designcraft/apps/designcraft/src/main.rs:62-68`).
-- Everything after the last write to Recovery is lost. Writes happen every `recovery_minutes`: default 0.5 min, at least 5 s (`designcraft/crates/engine/src/lib.rs:242`; `designcraft/crates/ui-egui/src/lib.rs:771-779`). What was written comes back on the next start.
+- Everything after the last write to Recovery is lost. Writes happen every `recovery_minutes`: default 0.5 min, at least 5 s (`designcraft/crates/engine/src/lib.rs:242`; `designcraft/crates/ui-egui/src/lib.rs:771-779`). What was written comes back on the next start. **Changed by 0.12.0:** an orderly exit writes every open document to Recovery, and the UI command `app.quit` (Cmd+Q) asks (#617, #545; § Since 0.6.0).
 
 **Close without saving**
 - `engine.execute file.close` **never asks** and deletes the document's recovery copy (`designcraft/crates/ui-egui/src/menus.rs:1817-1819`: "Scripts and agents use `file.close`, which never asks"; `designcraft/crates/engine/src/lib.rs:372-384`).
@@ -1420,6 +1596,7 @@ Repo `designcraft` HEAD `835edae` (2026-10-11), version `0.6.0` (`designcraft/Ca
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.12.0`](https://github.com/storytold/designcraft/releases/tag/v0.12.0) (2026-10-22) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - macOS: `designcraft-<ver>-macos-universal.dmg` and `designcraft-cli-<ver>-macos-universal.zip` (`designcraft/README.md:201-206`; template `designcraft-$VERSION-macos-$ARCH.dmg` / `designcraft-cli-$VERSION-macos-$ARCH.zip` in `designcraft/packaging/macos/package.sh:4-5`, `:43-44`).
 - The DMG has `DesignCraft.app` and a shortcut to `Applications`; the volume is named `DesignCraft` (`designcraft/packaging/macos/package.sh:132-142`).
 - The zip contains the folder `designcraft-cli-<ver>-macos-<arch>/` with `designcraft-cli`, the README and licenses (`designcraft/packaging/macos/package.sh:156-163`).
@@ -1454,12 +1631,38 @@ So `path` should always be sent. The method `app.save` (`designcraft/crates/ui-e
 - `designcraft/apps/designcraft/src/control_server.rs:2` says `designcraft mcp --connect`; the correct form is `designcraft-cli mcp --connect`.
 
 **Extension in the package**
-- Info.plist declares a document type with the extension **`pcraft`** (`designcraft/packaging/macos/Info.plist.in:48-70`), the same as PhotoCraft (`photocraft/packaging/macos/Info.plist.in:66`). The same goes for Windows (`designcraft/packaging/windows/designcraft.wxs:7`).
+- Info.plist declares a document type with the extension **`pcraft`** (`designcraft/packaging/macos/Info.plist.in:48-70`), the same as PhotoCraft (`photocraft/packaging/macos/Info.plist.in:66`). The same goes for Windows (`designcraft/packaging/windows/designcraft.wxs:7`). **Changed by 0.12.0:** the extension is `designcraft` (`designcraft/packaging/macos/Info.plist.in@v0.12.0:96-98`).
 - The real format is `.designcraft` (`designcraft/apps/designcraft/src/main.rs:171-173`; `designcraft/crates/ui-egui/src/lib.rs:1066`).
 
 ## EffectCraft
 
 Repo `effectcraft` HEAD `0b2d85b8` (2026-10-12), version `0.8.0` (`effectcraft/Cargo.toml:6-7`; the only source of the version: `effectcraft/packaging/env.sh:15-24`). Not installed.
+
+### Since 0.8.0 (refreshed for 0.16.0, 2026-10-24)
+
+Installed now: 0.16.0 (`/Applications/EffectCraft.app`). Releases in between: 0.9.2, 0.10.0, 0.11.1, 0.13.0, 0.14.0, 0.15.0, 0.16.0; from 0.14.0 to 0.16.0 only documentation, CI and SonarCloud fixes went in, and the command lists and the 27 MCP tools are the same ([v0.15.0](https://github.com/storytold/effectcraft/releases/tag/v0.15.0), [v0.16.0](https://github.com/storytold/effectcraft/releases/tag/v0.16.0); `effectcraft-cli` 0.14.0 and 0.16.0, 2026-10-24). The rest of this section describes 0.8.0.
+
+**Control channel**
+- **Strict arguments since 0.10.0**: an unknown option, a missing, bad or `0` port in `--control`, or a bad `EFFECTCRAFT_CONTROL_PORT` (read only without `--control`) prints `effectcraft: …` and exits 1 before any window; `--control=PORT` and `--` are new, `-psn_*` is ignored (#1005; `effectcraft/apps/effectcraft/src/main.rs@v0.16.0:78-123`, `:152-157`; `effectcraft/docs/control-protocol.md@v0.16.0:9-10`).
+- Every start writes `<config>/Logs/effectcraft.log` (the two runs before are kept); a failed bind goes there and to stderr (#923, 0.9.2; `effectcraft/apps/effectcraft/src/main.rs@v0.16.0:141-165`; `effectcraft/apps/effectcraft/src/control_server.rs@v0.16.0:27-33`).
+- Profile: `EFFECTCRAFT_CONFIG_DIR` first, then a `portable.txt` / `EffectCraft.portable` beside the executable (`EffectCraftData`), then the platform folder (#1009; `effectcraft/crates/host/src/app_dirs.rs@v0.16.0:5-21`, `:58-60`). The Effects & Presets folder is outside it: `EC_PRESETS_DIR`, else `~/Documents/EffectCraft/Presets` from `HOME` (`effectcraft/docs/agents.md@v0.16.0:719-726`).
+- `ui.set {viewer: {res}}` now writes the composition's resolution into the project (it becomes modified) and refuses an unknown value (`effectcraft/crates/ui-egui/src/control.rs@v0.16.0:231-240`).
+- Unchanged: the methods and their dispatcher (`effectcraft/crates/ui-egui/src/control.rs@v0.16.0:176-466`), 16 connections, a 4 MiB line, no idle timeout, a 60 s deadline (`effectcraft/apps/effectcraft/src/control_server.rs@v0.16.0:21-23`, `:42`, `:63`).
+
+**Document commands**
+- New `file.importProject {path}` merges another `.ecproj` into the open project (#1104, 0.10.0).
+
+**Risky actions**
+- Unchanged: `app.quit {force: true}` (`effectcraft/crates/ui-egui/src/control.rs@v0.16.0:458-465`); every command of the list below exists in 0.16.0 with its condition (`templates.saveAs` `overwrite` true by default, `effectcraft/crates/engine/src/templates.rs@v0.16.0:820-822`).
+- Not in the list below: `comp.savePreset` (replaces a preset of the same name) and `comp.deletePreset` write `prefs.json`, and `mcp`'s roots do not count that as a write (`effectcraft/crates/engine/src/commands/comp_more.rs@v0.16.0:172-221`; `effectcraft/crates/automation/src/confine.rs@v0.16.0:159`).
+- `file.executeFile`: `confirmed: true` is ignored when a running script sends it (#1351, 0.11.1); `templates.delete` confirms only in the UI, the channel deletes at once (#1019, 0.10.0).
+
+**`effectcraft-cli mcp`**
+- **`--bridge` sends again only reads** (`engine.commands`, `ui.menu.list`, `ui.inspect`, `ui.elements`, `ui.viewer.*`, …); any other request whose reply is lost comes back as "outcome is unknown … inspect the app before retrying" (#1333, 0.11.1; `effectcraft/crates/automation/src/bridge.rs@v0.16.0:52-100`; `effectcraft/docs/agents.md@v0.16.0:46-49`).
+- Flags as before: `--autosave`, `--bridge PORT`, the root flags, no `--connect` (checked with effectcraft-cli 0.16.0 --help, 2026-10-24).
+
+**Releases**
+- `v0.16.0` (2026-10-23) has every package CraftCrew uses; FreeBSD x86_64 only since 0.13.0 ([v0.13.0](https://github.com/storytold/effectcraft/releases/tag/v0.13.0)).
 
 ### Package (macOS)
 
@@ -1471,7 +1674,7 @@ Repo `effectcraft` HEAD `0b2d85b8` (2026-10-12), version `0.8.0` (`effectcraft/C
 
 **Enabling**
 - Flag `--control <port>` or env `EFFECTCRAFT_CONTROL_PORT`; the flag takes precedence (`effectcraft/apps/effectcraft/src/main.rs:8-9`, `:75-80`, `:95`; `effectcraft/docs/control-protocol.md:5-7`).
-- A port that can't be parsed silently disables the channel (`--control abc` → `None`, `effectcraft/apps/effectcraft/src/main.rs:76`, `:80`).
+- A port that can't be parsed silently disables the channel (`--control abc` → `None`, `effectcraft/apps/effectcraft/src/main.rs:76`, `:80`). **Changed in 0.10.0:** it stops the app with exit 1 (#1005; § Since 0.8.0).
 - **There is no default port**: `control_port: Option<u16>`, `Default` is `None` (`effectcraft/apps/effectcraft/src/main.rs:63-71`). `9877` appears only in examples (`effectcraft/docs/control-protocol.md:6`; `effectcraft/.mcp.json`).
 - Listens only on `127.0.0.1:<port>` (`effectcraft/apps/effectcraft/src/control_server.rs:27`; `effectcraft/docs/control-protocol.md:9`).
 - If the bind fails, the app runs **without** the channel and reports it only on stderr (`effectcraft/apps/effectcraft/src/control_server.rs:28-33`).
@@ -1608,7 +1811,7 @@ Repo `effectcraft` HEAD `0b2d85b8` (2026-10-12), version `0.8.0` (`effectcraft/C
 - `--automation-read-root` and `--automation-write-root` (`effectcraft/apps/effectcraft-cli/src/main.rs:609-613`).
 - **No** `--connect`; `git grep -- --connect` finds only `curl --connect-timeout`.
 - The transport is JSON-RPC over stdio, versions `2025-06-18`, `2025-03-26` and `2024-11-05` (`effectcraft/crates/automation/src/server.rs:14`).
-- The bridge client has a 5 s connect deadline and a 65 s read deadline, and one retry only if the connection is dead (`effectcraft/crates/automation/src/bridge.rs:13`, `:43-45`, `:54-97`).
+- The bridge client has a 5 s connect deadline and a 65 s read deadline, and one retry only if the connection is dead (`effectcraft/crates/automation/src/bridge.rs:13`, `:43-45`, `:54-97`). **Changed in 0.11.1:** only reads are sent again (#1333; § Since 0.8.0).
 
 **Other subcommands**
 - `info`, `commands`, `exec`, `run`, `props`, `get`, `set`, `render-frame`, `render` (including `--queue` and `--template`), `script`, `bench` and `--version` (`effectcraft/apps/effectcraft-cli/src/main.rs:92-124`, `:268`).
@@ -1637,6 +1840,7 @@ Repo `effectcraft` HEAD `0b2d85b8` (2026-10-12), version `0.8.0` (`effectcraft/C
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.16.0`](https://github.com/storytold/effectcraft/releases/tag/v0.16.0) (2026-10-23) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - macOS: `effectcraft-<v>-macos-universal.dmg` and `effectcraft-cli-<v>-macos-universal.zip` (`effectcraft/docs/releasing.md:55`; `effectcraft/packaging/macos/package.sh:4-5`, `:43-44`). For 0.8.0 these are `effectcraft-0.8.0-macos-universal.dmg` and `effectcraft-cli-0.8.0-macos-universal.zip`.
 - The DMG has the volume `EffectCraft` with `EffectCraft.app` and a shortcut to `/Applications` (`effectcraft/packaging/macos/package.sh:130-131`, `:145`).
 - The zip contains the folder `effectcraft-cli-<v>-macos-<arch>/` with `effectcraft-cli` and README/LICENSE (`effectcraft/packaging/macos/package.sh:159-166`).
@@ -1655,7 +1859,7 @@ Repo `effectcraft` HEAD `0b2d85b8` (2026-10-12), version `0.8.0` (`effectcraft/C
 - `EFFECTCRAFT_CONFIG_DIR` is described only in `effectcraft/docs/agents.md:79`.
 
 **Launching**
-- Unknown arguments are treated as files to import (`effectcraft/apps/effectcraft/src/main.rs:85`, `:186-191`).
+- Unknown arguments are treated as files to import (`effectcraft/apps/effectcraft/src/main.rs:85`, `:186-191`). **Changed in 0.10.0:** an unknown option stops the app; only non-option arguments (or those after `--`) are files (#1005).
 - `--version` prints `effectcraft <ver>` (`effectcraft/apps/effectcraft/src/main.rs:95-97`).
 - A failed bind is reported only on stderr, so CraftCrew has to check itself that the port is open.
 
@@ -1676,6 +1880,31 @@ Repo `effectcraft` HEAD `0b2d85b8` (2026-10-12), version `0.8.0` (`effectcraft/C
 ## FilmCraft
 
 Repo `filmcraft` HEAD `0800a8b0` (2026-10-11), version `0.6.0` (`filmcraft/Cargo.toml:7`; the only place for the version according to `filmcraft/docs/releasing.md:13-14`). Not installed.
+
+### Since 0.6.0 (refreshed for 0.12.0, 2026-10-24)
+
+Installed now: 0.12.0 (`/Applications/FilmCraft.app`; `filmcraft --version` prints `filmcraft 0.12.0`, `filmcraft/apps/filmcraft/src/main.rs@v0.12.0:90-93`). Releases in between: 0.7.2, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0; from 0.10.0 to 0.12.0 the command lists and the 17 MCP tools are the same. The rest of this section describes 0.6.0.
+
+**Control channel**
+- `filmcraft/crates/ui-egui/src/control.rs` and `filmcraft/apps/filmcraft/src/control_server.rs` are the same at `v0.12.0` as at the HEAD this section was written from, so its methods and limits hold (16 connections, a 4 MiB line, no idle timeout, a 60 s deadline).
+- New launch flag `--graphics default|dx12|software` (`filmcraft/apps/filmcraft/src/args.rs@v0.12.0:21-23`, `:92-95`); a bad port, an unknown option or a bad env value still exit 2 (`:84`, `:113`). `--control-input-only` now lets the menu's Quit through (#2006; `filmcraft/crates/ui-egui/src/lib.rs@v0.12.0:1847-1851`). The session log is `<data dir>/Logs/filmcraft.log` (`filmcraft/apps/filmcraft/src/main.rs@v0.12.0:20`, `:99-110`).
+- `engine.commands` lists the engine's commands only, so the UI command `app.quit` is not in it, although `engine.execute {command: "app.quit"}` works (`filmcraft/crates/ui-egui/src/control.rs@v0.12.0:103-114`; the 0.12.0 command list).
+
+**Document commands**
+- `file.exportMedia` without `wait` returns `{job, path, poll: "jobs.list", cancel: "jobs.cancel"}`; jobs carry `offlineMedia` (#2125, 0.10.0; `filmcraft/docs/agents.md@v0.12.0:113-128`); FLAC audio and EXR compression are new formats (#613, #879). New `file.closeAllOtherProjects` (always "only one project is open") and `labels.exportPreset`/`importPreset`/`deletePreset` (#1035, 0.7.2; `filmcraft/crates/engine/src/settings.rs@v0.12.0:1823-1848`).
+
+**Risky actions**
+- **Cmd-Q asks to save** since 0.11.0: the macOS menu's Quit sends the `app.quit` command (prompt `quit.save` / `quit.dontSave` / `quit.cancel`) instead of the system's `terminate:` (#2006; `filmcraft/apps/filmcraft/src/native_menu.rs@v0.12.0:22-28`, `:66-70`; [v0.11.0](https://github.com/storytold/filmcraft/releases/tag/v0.11.0)). Before, Cmd-Q quit without asking.
+- **The method `app.quit` and the command `app.quit` are unchanged**: the method quits without asking (`filmcraft/crates/ui-egui/src/control.rs@v0.12.0:463-468`); the command closes, and a changed project asks first (`filmcraft/crates/ui-egui/src/panels/keyboard.rs@v0.12.0:132`, `:216-219`; `filmcraft/crates/ui-egui/src/panels/clip_dialogs.rs@v0.12.0:112-119`). Not verified: a quit through `osascript … quit` (an Apple Event) probably still skips the prompt, because #2006 replaced only the menu item.
+- The conditions of the list below hold at 0.12.0: `file.closeProject`/`file.closeAllProjects`/`file.newProjectFromTemplate` refuse a changed project without `force` (`filmcraft/crates/engine/src/clip_ops.rs@v0.12.0:824-827`; `filmcraft/crates/engine/src/project_tools.rs@v0.12.0:89`, `:674-675`); `file.import {replace: true}` (`filmcraft/crates/engine/src/commands.rs@v0.12.0:1341-1344`); `media.makeOffline {deleteFiles: true}` (`filmcraft/crates/engine/src/relink.rs@v0.12.0:555-568`); `file.projectManager {overwrite}` (`filmcraft/crates/engine/src/project_manager.rs@v0.12.0:197-198`); `file.exportFrame {path}` writes over (`filmcraft/crates/engine/src/keyboard.rs@v0.12.0:627-638`). AAF/OMF import with embedded audio no longer writes over files (#2023, 0.11.0). `labels.deletePreset` deletes a saved preset and `labels.exportPreset {path}` writes a file; neither is in the list below.
+
+**`filmcraft-cli mcp`**
+- `--bridge` opens one connection per request in flight and keeps up to 4 idle, so parallel calls take several of the app's 16 (#1548, 0.8.0; `filmcraft/crates/automation/src/bridge.rs@v0.12.0:1-27`). Any failed call, also an edit and also after the 90 s timeout, is sent once more on a new connection, so a command can run twice (`:79-116`).
+- In the CLI's own `exec`/`run` (headless), `file.exportMedia` waits for the file unless the params say `"wait": false` (#2388, 0.11.0; `filmcraft/apps/filmcraft-cli/src/main.rs@v0.12.0:72-74`, `:174-191`); bridge mode is unchanged. `export`/`render` exit 1 when offline media drew placeholders, unless `--allow-offline` (#1121; `:556-565`). An invalid `--bridge` address exits 2 (#975).
+- Without `--data-dir`, the headless CLI reads the export presets of the user's real data folder (`filmcraft/apps/filmcraft-cli/src/main.rs@v0.12.0:161-163`).
+
+**Releases**
+- `v0.12.0` (2026-10-23) has every package CraftCrew uses; FreeBSD x86_64 only since 0.10.0 ([v0.10.0](https://github.com/storytold/filmcraft/releases/tag/v0.10.0)).
 
 ### Package (macOS)
 
@@ -1776,7 +2005,7 @@ Repo `filmcraft` HEAD `0800a8b0` (2026-10-11), version `0.6.0` (`filmcraft/Cargo
 | export (interchange) | `file.exportInterchange {"format":"edl\|xml\|fcpxml\|otio\|aaf\|omf","path"}`; `file.exportEdl`, `file.exportFcp7Xml`, `file.exportFcpxml`, `file.exportOtio` `{path}`; `file.exportAaf {path,…}`; `file.exportOmf {path,…}`; `file.exportAle {path}`; `file.exportSelectionProject {path}`; `captions.export {path,format?}`; `markers.exportCsv {path}`; `file.exportGraphicsTemplate`; `file.projectManager {destination,mode,…,overwrite=false}` | `filmcraft/crates/engine/src/commands.rs:1130-1176`, `:2049-2057`; `filmcraft/crates/engine/src/project_tools.rs:124-133`; `filmcraft/crates/engine/src/captions.rs:498-506`; `filmcraft/crates/engine/src/graphic_templates.rs:1154`; `filmcraft/crates/engine/src/project_manager.rs:361` |
 | save | `file.save {"path"?}` (Cmd+S); `file.saveAs {"path"}` (takes over the path); `file.saveCopy {"path"}`; `file.saveAll {}`; `file.saveAsTemplate {"name"?,"path"?}` | `filmcraft/crates/engine/src/commands.rs:1178-1189`; `filmcraft/crates/engine/src/clip_ops.rs:81`; `filmcraft/crates/engine/src/project_tools.rs:92` |
 | close | `file.closeProject {"force"?}`; `file.closeAllProjects {"force"?}`; `file.close {"item"?}` and `sequence.close` close a **sequence** | `filmcraft/crates/engine/src/clip_ops.rs:80`, `:824-839`; `filmcraft/crates/engine/src/project_tools.rs:87-91` |
-| quit | method `app.quit` (without asking); command `app.quit` (Cmd+Q, asks if there are changes) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:132`, `:216-219` |
+| quit | method `app.quit` (without asking); command `app.quit` (Cmd+Q, asks if there are changes; Cmd-Q goes through it only since 0.11.0, #2006) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:132`, `:216-219` |
 | recovery | `file.recoveryList`, `file.recover {"id"?}`, `file.discardRecovery {"id"?,"all"?}`, `file.autoSaveNow` | `filmcraft/crates/engine/src/commands.rs:1204-1234`; `filmcraft/docs/project-files.md:185-195` |
 
 ### Risky actions
@@ -1826,7 +2055,7 @@ Repo `filmcraft` HEAD `0800a8b0` (2026-10-11), version `0.6.0` (`filmcraft/Cargo
 - Bridge: `mcp --bridge 127.0.0.1:<port>`.
 - **`--connect` doesn't exist**; other options give a usage error and exit code 2 (`filmcraft/apps/filmcraft-cli/src/main.rs:467-469`).
 - There is no default address. The address must be loopback: `127.0.0.1`, `localhost`, `[::1]` or `::1` (`filmcraft/crates/automation/src/bridge.rs:25-31`). `.mcp.json` uses `127.0.0.1:9876` (`filmcraft/.mcp.json:3-6`).
-- Bridge client: a 5 s connect deadline and a 90 s read deadline, one reconnect attempt (`filmcraft/crates/automation/src/bridge.rs:72-110`).
+- Bridge client: a 5 s connect deadline and a 90 s read deadline, one reconnect attempt (`filmcraft/crates/automation/src/bridge.rs:72-110`). **In 0.12.0:** one connection per request in flight, and any failed call (edits too) is sent once more (§ Since 0.6.0).
 - An export with `wait: true` runs as a job and is polled every 250 ms (`filmcraft/crates/automation/src/bridge.rs:13-14`, `:41-67`).
 
 **Other subcommands** (`filmcraft/apps/filmcraft-cli/src/main.rs:63-117`)
@@ -1857,6 +2086,7 @@ Repo `filmcraft` HEAD `0800a8b0` (2026-10-11), version `0.6.0` (`filmcraft/Cargo
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.12.0`](https://github.com/storytold/filmcraft/releases/tag/v0.12.0) (2026-10-23) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - `filmcraft-<v>-macos-universal.dmg`, `filmcraft-cli-<v>-macos-universal.zip` and `SHA256SUMS.txt` (`filmcraft/docs/releasing.md:26`, `:47`, `:166-167`; `filmcraft/README.md:349-353`; templates in `filmcraft/packaging/macos/package.sh:4-5`, `:43-44`).
 - The zip contains the folder `filmcraft-cli-<v>-macos-universal/` with `filmcraft-cli`, the README and licenses (`filmcraft/packaging/macos/package.sh:156-163`; `filmcraft/packaging/env.sh:49-55`).
 - The DMG volume is named `FilmCraft`, without a version (`filmcraft/packaging/macos/package.sh:142`).
@@ -1890,6 +2120,32 @@ Repo `filmcraft` HEAD `0800a8b0` (2026-10-11), version `0.6.0` (`filmcraft/Cargo
 
 Repo `storytold/figcraft` HEAD `833f0d2` (2026-10-14, "Release 0.6.0"), version `0.6.0`; the latest release is `v0.6.0` (2026-10-14). Interface design: frames, auto layout, components and variants, vector networks, styles, variables, prototypes, Dev Mode (https://getartcraft.com/apps/figcraft). Not installed. Read from a shallow clone of the public repo, outside `~/Desktop/experiments/`.
 
+### Since 0.6.0 (refreshed for 0.10.0, 2026-10-24)
+
+Installed now: 0.10.0 (`figcraft/Cargo.toml@v0.10.0:9`; `/Applications/FigCraft.app`). Releases in between: 0.7.0, 0.8.0, 0.9.0, 0.10.0; 0.9.0 → 0.10.0 changed only security, CI and the README, and the command lists are the same ([v0.10.0](https://github.com/storytold/figcraft/releases/tag/v0.10.0); compared with `figcraft-cli commands --json` of both, 2026-10-24). The rest of this section describes 0.6.0.
+
+**Control channel**
+- **Automation roots since 0.7.0**: `--automation-read-root DIR` / `--automation-write-root DIR` (each may repeat, `=` works, flags only, no env) confine the window **and** the channel; a refusal is `automation path rejected: …`. Not covered: files named on the command line, documents opened from Finder, and the app's own folders (#746, #883; `figcraft/apps/figcraft/src/args.rs@v0.10.0:1-21`, `:66-75`; `figcraft/apps/figcraft/src/main.rs@v0.10.0:138-147`; `figcraft/docs/control-protocol.md@v0.10.0:60-84`). A root that is not an existing folder exits 2.
+- **An unknown `--option` stops the app** (`FigCraft: unknown option …`, exit 2) since 0.8.0 (#844; `figcraft/apps/figcraft/src/main.rs@v0.10.0:131-136`); `--control=PORT` works (#848; `figcraft/apps/figcraft/src/args.rs@v0.10.0:66`, `:74-75`). CraftCrew passes FigCraft only `--control` (`crates/craft/src/manage.rs`).
+- Still **no environment variable for the profile**: settings, `Recovery/` and `Plugins/` are in `Application Support/FigCraft` under `HOME` (macOS), `%APPDATA%\FigCraft` (Windows) or `$XDG_CONFIG_HOME/FigCraft` (`figcraft/apps/figcraft/src/services.rs@v0.10.0:25-33`); on macOS only another `HOME` isolates it.
+- A line that is not JSON gets `{"id": null, "ok": false, "error": "bad JSON: …"}` and then **the connection is closed** (#589, 0.7.0; `figcraft/apps/figcraft/src/control_server.rs@v0.10.0:114-120`); invalid UTF-8 closes it without a word, an overlong line after `message too large` (`:76-80`).
+- `ui.screenshot {path?}` and `ui.render {path?}` without `path` return a base64 PNG and write nothing (`figcraft/docs/control-protocol.md@v0.10.0:305-316`); while the window is minimised or hidden, `ui.screenshot`, `ui.input` and `window.new` fail at once (`:39-48`; #313, #332, #751).
+- Limits as before: 8 connections, 8 queued requests, 60 s without reading or writing, a 32 MiB line (`figcraft/apps/figcraft/src/control_server.rs@v0.10.0:15-18`); the ninth connection is dropped without an error line (`:51-54`).
+
+**Document commands**
+- 552 commands in 0.6.0, 569 in 0.10.0, none removed; new ones include `pref.autoSave`, `pref.startOnHome`, `text.loadFont`, `file.moveTab`, `collab.removePerson` (compared with `figcraft-cli commands --json` 0.6.0 and 0.10.0, 2026-10-24). `file.save`/`file.saveAs` with a `.fig` path write an experimental export copy.
+
+**Risky actions**
+- Unchanged: `app.quit` closes every window without asking (`figcraft/crates/ui-egui/src/control.rs@v0.10.0:689-693`); `file.close` refuses a changed document without `force: true` (`figcraft/crates/engine/src/cmd/file.rs@v0.10.0:1393-1395`); the save and export commands write only with `path`/`dir`.
+- **`plugin.wasm`** (listed below and in § Risky actions) is not a command of 0.6.0 or 0.10.0 (`figcraft-cli commands --filter plugin`, 2026-10-24).
+- Not in the lists below: `widget.insert {plugin}` and `plugin.event` run plug-in code; `collab.removePerson` disconnects a peer; `pref.autoSave {on}` makes documents with a path save themselves; `pref.publishServer {url}` changes where sharing goes; `variable.export`, `codeConnect.export`, `component.playground` with `path` write files (the 0.10.0 command list; `figcraft/docs/mcp.md@v0.10.0:434-435`, `:1192-1196`).
+
+**`figcraft-cli mcp`**
+- `mcp [--attach PORT] [--automation-read-root DIR]… [--automation-write-root DIR]…`; `--attach` together with roots is a usage error (checked with figcraft-cli 0.10.0 --help, 2026-10-24; `figcraft/apps/figcraft-cli/src/main.rs@v0.10.0:165-178`). Attached, a call is never sent again after a transport failure, and a connection the app closed while idle is replaced before the next write (`figcraft/docs/mcp.md@v0.10.0:22-27`).
+
+**Releases**
+- `v0.10.0` (2026-10-22) has every package CraftCrew uses, plus `figcraft-server-<v>-linux-{x86_64,aarch64}.tar.gz`; FreeBSD x86_64 only since 0.9.0 ([v0.9.0](https://github.com/storytold/figcraft/releases/tag/v0.9.0)).
+
 ### Package (macOS)
 
 - `.app`: `FigCraft.app`; `CFBundleExecutable` = `FigCraft`, `CFBundleName` = `FigCraft` (`figcraft/packaging/macos/Info.plist.in`).
@@ -1902,8 +2158,8 @@ Repo `storytold/figcraft` HEAD `833f0d2` (2026-10-14, "Release 0.6.0"), version 
 - Flag `--control <port>` or env `FIGCRAFT_CONTROL_PORT`; the flag wins (`figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`).
 - **No default port**; `7979` in the documentation, **the same as VectorCraft**, so CraftCrew uses `7982` (`figcraft/docs/control-protocol.md:6-8`).
 - Listens only on `127.0.0.1:<port>`; newline-delimited JSON `{id, method, params}` → `{id, ok, result|error}` like the others (`figcraft/docs/control-protocol.md:10-17`).
-- A bad port is ignored (no channel); unknown `--` options are ignored; other arguments are files to open or `figcraft://` invite links (`figcraft/apps/figcraft/src/args.rs:48-63`).
-- **No token**, **no automation roots**: the channel reads and writes wherever the user can.
+- A bad port is ignored (no channel); unknown `--` options are ignored; other arguments are files to open or `figcraft://` invite links (`figcraft/apps/figcraft/src/args.rs:48-63`). **Changed in 0.8.0:** an unknown option stops the app (#844; § Since 0.6.0).
+- **No token**, **no automation roots**: the channel reads and writes wherever the user can. **Changed in 0.7.0:** `--automation-read-root` / `--automation-write-root` confine the window and the channel (§ Since 0.6.0).
 - **Settings**: no env for an isolated profile; they live in `~/Library/Application Support/FigCraft` (`figcraft/apps/figcraft/src/services.rs:26`).
 - **Windows**: every method takes an optional `window` (from `window.list`, `0` the main one); without it the request goes to the window last in front (`figcraft/docs/control-protocol.md` › Windows).
 - **Limits**: at most 8 connections (more are closed at once), at most 8 requests queued (`"control request queue is full"`), a line up to 32 MiB, 60 s without reading or writing closes the connection, 60 s for the UI to answer (`figcraft/docs/control-protocol.md:20-38`). CraftCrew reconnects after an idle pause (`closes_idle`).
@@ -1928,7 +2184,7 @@ Besides `engine.*`: `document.inspect`, `node.get`, `ui.inspect`, `ui.pointer`, 
 - **Quitting**: the method `app.quit` closes every window without asking; CraftCrew quits FigCraft through macOS, whose quit closes the windows the usual way (a window with unsaved changes asks).
 - **Closing without saving**: `file.close {force:true}`; `file.revert`.
 - **Writing over a file**: `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}`; without a path these return base64 and write nothing.
-- **Plug-ins and code**: `plugin.import`, `plugin.run`, `plugin.wasm`, `plugins.runLast`, `plugin.directory.install`; `plugin.remove` deletes one.
+- **Plug-ins and code**: `plugin.import`, `plugin.run`, `plugin.wasm` (not in the command list of 0.6.0 or 0.10.0, § Since 0.6.0), `plugins.runLast`, `plugin.directory.install`; `plugin.remove` deletes one.
 - **Reaching outside**: live sessions and servers: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `library.publishToServer`, `plugin.directory.publish`, `plugin.directory.unpublish`.
 - **Settings**: `collab.registerLinks` (registers `figcraft://` links with the system), `app.preferences`.
 
@@ -1940,11 +2196,37 @@ Besides `engine.*`: `document.inspect`, `node.get`, `ui.inspect`, `ui.pointer`, 
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.10.0`](https://github.com/storytold/figcraft/releases/tag/v0.10.0) (2026-10-22) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - `figcraft-<v>-macos-universal.dmg`, `figcraft-cli-<v>-macos-universal.zip` and `SHA256SUMS.txt` (`figcraft/docs/releasing.md:75`). Other platforms: Windows `.msi` and `-portable.zip`, Linux AppImage/deb/rpm/flatpak/tar.gz, FreeBSD, `figcraft-web-<v>.zip`, `figcraft-server-<v>-linux-*.tar.gz`.
 
 ## SoundCraft
 
 Repo `storytold/soundcraft` HEAD `f3a1948` (2026-10-15), release `v0.7.0` (2026-10-14). A digital audio workstation (a clean-room take on Pro Tools): multitrack editing, a mixer with plug-ins, sends and automation, MIDI with a piano roll, recording, a video track, bouncing with loudness. **Pre-alpha**: record, edit, mix and bounce work end to end (`soundcraft/README.md` › Status). Not installed. Read from a shallow clone of the public repo.
+
+### Since 0.7.0 (refreshed for 0.12.1, 2026-10-24)
+
+Installed now: 0.12.1 (`soundcraft/Cargo.toml@v0.12.1:7`; `/Applications/SoundCraft.app`). Releases in between: 0.8.0, 0.10.0, 0.11.0, 0.12.1; from 0.11.0 to 0.12.1 the command lists and the 17 MCP tools are the same. The rest of this section describes 0.7.0.
+
+**Control channel**
+- `docs/control-protocol.md` changed only by one sentence on portable mode: a `portable.txt` beside the executable puts the profile in `SoundCraftData/`, and `SOUNDCRAFT_CONFIG_DIR` wins over it (#479, 0.10.0; `soundcraft/apps/soundcraft/src/config.rs@v0.12.1:18-47`; `soundcraft/docs/control-protocol.md@v0.12.1:15-20`).
+- Limits (not in § Connection limits before): 16 connections, the 17th gets `too many control connections` and is closed; no idle timeout; a 90 s reply deadline, then `timeout` (the request is not cancelled); a line up to 64 MiB of base64 plus 1 MiB (for `mix.insert_state`) (`soundcraft/apps/soundcraft/src/control_server.rs@v0.12.1:16-24`, `:58-61`, `:97-138`, `:126`). A line that is not JSON gets an error without `id` and the connection stays open (`:132`).
+- **The method `app.quit` does not ask** and drops unsaved changes, without keeping an autosave; quitting through the window or macOS asks (`soundcraft/crates/ui-egui/src/control.rs@v0.12.1:235-237`; `soundcraft/apps/soundcraft/src/main.rs@v0.12.1:59-62`; `soundcraft/crates/ui-egui/src/lib.rs@v0.12.1:716-725`). `session.close`, `session.new`, `session.open` and `session.revert` through `engine.execute` do not ask either (`soundcraft/crates/engine/src/cmd/file.rs@v0.12.1:11-17`, `:52-53`).
+- Unknown `--options` are ignored; `--control=PORT` is not understood (`soundcraft/apps/soundcraft/src/main.rs@v0.12.1:217-228`).
+
+**Document commands**
+- 478 commands in 0.7.0, 480 in 0.12.1 (`track.group_modify`, `clip.remove_sync_point` new), none removed (`soundcraft-cli commands` 0.7.0 and 0.12.1, 2026-10-24).
+- **`mix.send` refuses a bus that does not exist** (`no bus named "X"`; names match without case) since 0.12.1; before, it created the bus (#829; `soundcraft/crates/engine/src/cmd/mix.rs@v0.12.1:442-447`).
+
+**Risky actions**
+- `session.save_template` (and `file.export_selected_tracks_as_session`) also refuse an existing file without `replace: true` (`soundcraft/crates/engine/src/io.rs@v0.12.1:1107-1114`); `file.print_score` and `file.send_to_sibelius` write files (to the temp folder without `path`) (`soundcraft/crates/engine/src/cmd/file.rs@v0.12.1:146-151`).
+- Hosted plug-in code can also come from `track.load_preset {path}`, a session or session data that names hosted plug-ins, and `mix.insert_state` (the 0.12.1 command list); an inserted plug-in opens its window (#530, 0.10.0).
+- `mix.record_arm` / `mix.input_monitor` without `value` toggle (`soundcraft/crates/engine/src/cmd/mix.rs@v0.12.1:43-62`, `:209-216`).
+
+**`soundcraft-cli mcp`**
+- Each root flag at most once (`--automation-read-root given twice`, exit 1); the roots confine the whole process (`soundcraft/apps/soundcraft-cli/src/main.rs@v0.12.1:408-443`; checked with soundcraft-cli 0.12.1, 2026-10-24). `batch` takes at most 1000 commands (#497); with `--connect` a command that may have run is not sent again (#512). `soundcraft-cli app` defaults to port 7979 (`:362`).
+
+**Releases**
+- `v0.12.1` (2026-10-22) has every package CraftCrew uses; FreeBSD x86_64 only since 0.11.0 ([v0.11.0](https://github.com/storytold/soundcraft/releases/tag/v0.11.0)).
 
 ### Package (macOS)
 
@@ -1992,6 +2274,7 @@ Repo `storytold/soundcraft` HEAD `f3a1948` (2026-10-15), release `v0.7.0` (2026-
 
 ### Releases
 
+- **Installed release, checked 2026-10-24:** [`v0.12.1`](https://github.com/storytold/soundcraft/releases/tag/v0.12.1) (2026-10-22) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - `soundcraft-<v>-macos-universal.dmg`, `soundcraft-cli-<v>-macos-universal.zip`, `SHA256SUMS.txt`; Windows `.msi`/portable, Linux AppImage/deb/rpm/Flatpak/tar.gz, FreeBSD, `soundcraft-web-<v>.zip` (`soundcraft/README.md` › Downloads).
 
 ## Verification
@@ -1999,3 +2282,4 @@ Repo `storytold/soundcraft` HEAD `f3a1948` (2026-10-15), release `v0.7.0` (2026-
 - The repos were only read with tools that don't change files (`cat`, `sed -n`, `grep`, `git grep`, `git log`, `git ls-files`). In no repo was `cargo` or a build run, no branches were made and no file was changed.
 - The installed apps in `/Applications` were only read (`plutil -p … Info.plist`, `ls Contents/MacOS`) and were not launched.
 - `git -C ~/Desktop/experiments/<app> status --porcelain` is empty for all six repos before and after writing the document (vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft).
+- **Refresh of 2026-10-24:** the local repos were at most read (to compare with the tags) and not changed (`git status --porcelain` still empty, HEADs as in the table at the top). The new state came from GitHub: files at the tags through `raw.githubusercontent.com` and source archives from `codeload.github.com`, release notes and asset lists through `api.github.com/repos/storytold/<app>/releases`. Only the installed `<app>-cli` ran (`--help`, `commands`, headless `mcp` `tools/list` and the command list), with `HOME` and the profile variables in a scratch folder and VectorCraft with `--headless`; no app was launched.

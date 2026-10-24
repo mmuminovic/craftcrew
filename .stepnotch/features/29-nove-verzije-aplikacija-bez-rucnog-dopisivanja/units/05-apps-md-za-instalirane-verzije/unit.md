@@ -2,23 +2,25 @@
 schema_version: 1
 id: 49dfd17a-955d-4722-9aa3-d98e53649105
 slug: apps-md-za-instalirane-verzije
-title: docs/APPS.md za instalirane verzije (VC 0.16, PC 0.15.1, LC 0.13, DC 0.12, EC 0.16, FC 0.12, FigCraft 0.10, SC 0.12.1)
+title: >-
+  docs/APPS.md za instalirane verzije (VC 0.16, PC 0.15.1, LC 0.13, DC 0.12, EC
+  0.16, FC 0.12, FigCraft 0.10, SC 0.12.1)
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 21e12bff9714567bd3cabcea8bd959b5ef2b6892
+git_base: 21e12bff9714567bd3cabcea8bd959b5ef2b6892
 acceptance:
   - >-
     Tabela verzija u § How to read the sources navodi za svaku aplikaciju
-    tag/verziju po kojoj je dokument osvježen i instaliranu verziju
-    (VectorCraft 0.16.0, PhotoCraft 0.15.1, LightCraft 0.13.0, DesignCraft
-    0.12.0, EffectCraft 0.16.0, FilmCraft 0.12.0, FigCraft 0.10.0, SoundCraft
-    0.12.1), s izvorom
+    tag/verziju po kojoj je dokument osvježen i instaliranu verziju (VectorCraft
+    0.16.0, PhotoCraft 0.15.1, LightCraft 0.13.0, DesignCraft 0.12.0,
+    EffectCraft 0.16.0, FilmCraft 0.12.0, FigCraft 0.10.0, SoundCraft 0.12.1), s
+    izvorom
   - >-
-    LightCraft: zatvaranje neaktivnih konekcija posle 5 min s greškom bez
-    `id` opisano je u § Connection limits, tački 2 § Where the code differs i
-    u sekciji LightCraft › Control channel / Notes, s izvorom
+    LightCraft: zatvaranje neaktivnih konekcija posle 5 min s greškom bez `id`
+    opisano je u § Connection limits, tački 2 § Where the code differs i u
+    sekciji LightCraft › Control channel / Notes, s izvorom
     (`lightcraft/docs/control-protocol.md` v0.13.0, `control_server.rs`
     `IDLE_TIMEOUT`)
   - >-
@@ -27,25 +29,25 @@ acceptance:
     fajlova, zabrana dodavanja polja `__export`/`__replaceSaved`/`__diskChanged`
     kroz `ui.dialog.set`/`ui.dialog.open`), `document.pixel` i
     `document.sampleColor` sada vraćaju četiri broja 0..1, `app.save` dobija
-    `quality` i `jpegFormat`, novi replace prompt `__replaceSaved` — opisano
-    u PhotoCraft sekciji s izvorima
+    `quality` i `jpegFormat`, novi replace prompt `__replaceSaved` — opisano u
+    PhotoCraft sekciji s izvorima
   - >-
     VectorCraft: `--automation-read-root`/`--automation-write-root` smiju se
     navesti više puta (#3546), `vectorcraft-cli run --commands FILE|-`;
-    FilmCraft: Cmd-Q pita za čuvanje (#2006), a metoda/komanda `app.quit`
-    se nisu promijenile (provjereno u `crates/ui-egui/src/control.rs` v0.12.0);
+    FilmCraft: Cmd-Q pita za čuvanje (#2006), a metoda/komanda `app.quit` se
+    nisu promijenile (provjereno u `crates/ui-egui/src/control.rs` v0.12.0);
     SoundCraft: `mix.send` odbija nepoznat bus; DesignCraft: nove komande za
-    vodilice (`guide.moveBy`, `layout.moveColumnGuide`,
-    `view.lockColumnGuides`, …)
+    vodilice (`guide.moveBy`, `layout.moveColumnGuide`, `view.lockColumnGuides`,
+    …)
   - >-
     Sekcije „Releases“ i § How CraftCrew checks official releases navode da
-    izdanja od 22./23. 10. 2026. nemaju FreeBSD aarch64, a da su svi paketi
-    koje CraftCrew koristi (DMG, CLI zip, `SHA256SUMS.txt`, Linux tar.gz,
-    Windows MSI/portable zip) prisutni
+    izdanja od 22./23. 10. 2026. nemaju FreeBSD aarch64, a da su svi paketi koje
+    CraftCrew koristi (DMG, CLI zip, `SHA256SUMS.txt`, Linux tar.gz, Windows
+    MSI/portable zip) prisutni
   - >-
     Svaka nova tvrdnja ima izvor (putanja u repou na tagu, PR broj ili URL
-    izdanja); tvrdnje koje više ne važe su ispravljene ili označene, ne
-    obrisane bez traga
+    izdanja); tvrdnje koje više ne važe su ispravljene ili označene, ne obrisane
+    bez traga
   - >-
     Test koji provjerava da je svaka dokumentovana komanda u svojoj sekciji
     (`crates/craft/src/capabilities.rs`) i dalje prolazi; `cargo xtask ci`

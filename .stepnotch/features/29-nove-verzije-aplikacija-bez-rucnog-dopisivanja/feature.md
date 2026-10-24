@@ -4,7 +4,7 @@ id: 1ecbfcee-7a93-4c20-872d-c0225dd8588e
 slug: nove-verzije-aplikacija-bez-rucnog-dopisivanja
 title: Nove verzije ArtCraft aplikacija bez ručnog dopisivanja komandi
 order: 29
-status: in_progress
+status: done
 plan: null
 ---
 
