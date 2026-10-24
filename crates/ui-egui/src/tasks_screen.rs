@@ -536,6 +536,16 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 if always.clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Always));
                 }
+                // A command new in this version: allowed for good, as an edit, once reviewed.
+                if a.about_unreviewed() {
+                    let for_good = ui.add(Button::ghost("Allow always for this command").small()).on_hover_text(format!(
+                        "Allows it now and marks {}'s new command an edit, in every task and version from now on.",
+                        a.app.display_name()
+                    ));
+                    if for_good.clicked() {
+                        actions.push(Action::DecideAlwaysCommand(a.id));
+                    }
+                }
             });
         });
 }
@@ -1018,6 +1028,43 @@ pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbn
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A question about a command waiting for review offers "Allow always for this command";
+    /// others do not.
+    #[test]
+    fn an_approval_of_a_command_not_reviewed_can_allow_it_for_good() {
+        use egui_kittest::kittest::Queryable as _;
+        let approval = |reason: &str| -> ApprovalInfo {
+            serde_json::from_value(json!({"id": 3, "task_id": "t1", "app": "vectorcraft", "action": "variable.loadLibrary", "params": {},
+                "reason": reason, "created_at": 0, "decision": null, "decided_at": null}))
+            .unwrap()
+        };
+        for (reason, offered) in [
+            ("VectorCraft wants to use `variable.loadLibrary`, new in 0.16.0 and not reviewed yet", true),
+            ("close the document without saving (`file.close`)", false),
+        ] {
+            let a = approval(reason);
+            let actions = std::cell::RefCell::new(Vec::new());
+            // The fonts are bound from the frame after `theme::apply`.
+            let themed = std::cell::Cell::new(false);
+            let mut h = egui_kittest::Harness::new_ui(|ui| {
+                if themed.replace(true) {
+                    approval_card(ui, &a, &mut actions.borrow_mut());
+                } else {
+                    crate::theme::apply(ui.ctx());
+                }
+            });
+            h.run();
+            let button = h.query_by_label("Allow always for this command");
+            assert_eq!(button.is_some(), offered, "{reason}");
+            if let Some(button) = button {
+                button.click();
+                h.run();
+                drop(h);
+                assert_eq!(actions.into_inner(), [Action::DecideAlwaysCommand(3)]);
+            }
+        }
+    }
 
     fn info(state: &str, kind: &str, usage: serde_json::Value) -> TaskInfo {
         serde_json::from_value(json!({

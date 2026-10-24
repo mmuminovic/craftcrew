@@ -6,7 +6,8 @@
 //!   pushed to every client (`Push::Approval`) and recorded as the task's `ApprovalNeeded`
 //!   event; the task is `WaitingApproval` until the answer, or until `approval_timeout_s`, when
 //!   it is refused (`timed_out`).
-//! - [`decide`]: `approvals.decide`; wakes the waiting call.
+//! - [`decide`]: `approvals.decide`; wakes the waiting call. "Allow always for this command"
+//!   (`always_command`) also reviews the request's waiting commands as edits (`crate::reviews`).
 //! - Every decision (the user's, a timeout, a reused "always") is written to the audit log.
 
 use std::sync::PoisonError;
@@ -139,8 +140,10 @@ fn wait(d: &Daemon, id: i64, timeout: Duration) -> Option<ApprovalDecision> {
     }
 }
 
-/// `approvals.decide`: the user's answer to a waiting request.
-pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision) -> Result<ApprovalInfo, String> {
+/// `approvals.decide`: the user's answer to a waiting request. With `always_command` (and
+/// `approved`), the request's commands waiting for review are reviewed as edits: "Allow always for
+/// this command", in every task and version from now on.
+pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision, always_command: bool) -> Result<ApprovalInfo, String> {
     if decision == ApprovalDecision::TimedOut {
         return Err("the decision must be approved, denied or always".into());
     }
@@ -152,8 +155,12 @@ pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision) -> Result<Approva
     if !decided {
         return Err(format!("approval #{id} was decided in the meantime"));
     }
-    audit(d, &approval, decision, "user");
+    audit(d, &approval, decision, if always_command { "user, allow always for this command" } else { "user" });
     log::info!("approval #{id}: {decision}");
+    if always_command {
+        let marked = crate::reviews::allow_always(d, approval.app, &approval.action, &approval.params);
+        log::info!("approval #{id}: reviewed as edits: {}", marked.join(", "));
+    }
     let (lock, cv) = &d.approvals;
     drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
     cv.notify_all();

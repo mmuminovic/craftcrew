@@ -34,6 +34,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (13, include_str!("migrations/013_started_apps.sql")),
     (14, include_str!("migrations/014_task_effort.sql")),
     (15, include_str!("migrations/015_capabilities_source.sql")),
+    (16, include_str!("migrations/016_command_reviews.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -203,6 +204,7 @@ mod tests {
                     "apps",
                     "audit",
                     "capabilities",
+                    "command_reviews",
                     "events",
                     "recipe_runs",
                     "recipe_steps",

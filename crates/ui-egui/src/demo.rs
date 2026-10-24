@@ -5,8 +5,8 @@
 use std::collections::VecDeque;
 
 use craftcrew_proto::ipc::{
-    AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ApprovalInfo, ChannelState, RecipeRunInfo, RecipeRunSummary, RecipeStepInfo,
-    RecipeStepPlan, Release, ReleaseAsset, TaskInfo, TaskSummary, UpdateState,
+    AgentLogin, AgentStatus, AppState, AppStatus, AppUpdate, ApprovalInfo, ChannelState, CommandsSummary, RecipeRunInfo, RecipeRunSummary,
+    RecipeStepInfo, RecipeStepPlan, Release, ReleaseAsset, TaskInfo, TaskSummary, Unreviewed, UpdateState, WhatsNew,
 };
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
 use egui::{Color32, ColorImage};
@@ -39,6 +39,45 @@ fn app(app: CraftApp, state: AppState, version: Option<&str>, port: u16) -> AppS
     }
 }
 
+/// What PhotoCraft's last update brought (as the real 0.12.0 → 0.15.1 did, before the contour
+/// commands were documented): two commands waiting for review.
+fn photocraft_whats_new() -> WhatsNew {
+    let ids = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let added = ids(&[
+        "layer.layerStyle.contours.delete",
+        "layer.layerStyle.contours.list",
+        "layer.layerStyle.contours.load",
+        "layer.layerStyle.contours.new",
+        "layer.layerStyle.contours.save",
+        "layer.xmpMetadata",
+        "layerComp.reorder",
+        "tools.firstBrush",
+        "tools.lastBrush",
+        "tools.nextBrush",
+        "tools.previousBrush",
+    ]);
+    let waiting =
+        |id: &str, label: &str, word: &str| Unreviewed { id: id.into(), label: Some(label.into()), version: "0.7.0".into(), word: word.into() };
+    WhatsNew {
+        app: CraftApp::PhotoCraft,
+        version: "0.7.0".into(),
+        summary: CommandsSummary {
+            previous: Some("0.6.0".into()),
+            informative: false,
+            added,
+            removed: Vec::new(),
+            changed: ids(&["file.new", "layer.translate"]),
+            suspicious: ids(&["layer.layerStyle.contours.delete", "layer.layerStyle.contours.load"]),
+            removed_documented: Vec::new(),
+        },
+        unreviewed: vec![
+            waiting("layer.layerStyle.contours.delete", "Delete Contour", "delete"),
+            waiting("layer.layerStyle.contours.load", "Load Contours…", "load"),
+        ],
+        updated_at: None,
+    }
+}
+
 fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
     AppUpdate {
         app,
@@ -68,6 +107,7 @@ fn update(app: CraftApp, installed: Option<&str>, latest: &str) -> AppUpdate {
         source: craftcrew_proto::AppSource::Release,
         commit: None,
         build_log: None,
+        whats_new: None,
     }
 }
 
@@ -196,7 +236,7 @@ pub fn state() -> UiState {
     ];
     s.updates = vec![
         update(VectorCraft, Some("0.9.0"), "0.9.0"),
-        update(PhotoCraft, Some("0.7.0"), "0.7.0"),
+        AppUpdate { whats_new: Some(photocraft_whats_new()), ..update(PhotoCraft, Some("0.7.0"), "0.7.0") },
         update(LightCraft, None, "0.6.0"),
         update(DesignCraft, None, "0.6.0"),
         update(EffectCraft, None, "0.8.0"),

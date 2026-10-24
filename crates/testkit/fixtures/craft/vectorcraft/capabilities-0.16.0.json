@@ -1,0 +1,127 @@
+[
+ {
+  "enabled": true,
+  "id": "file.new",
+  "label": "New…",
+  "menu": [
+   "File"
+  ],
+  "params": "{preset?: a name from file.newPresets (start from it; the other params change it), name?|title?: document name (default Untitled-N), width?: pt=612|\"210 mm\", height?: pt=792, units?: \"Pixels\"|\"Points\"|\"Picas\"|\"Inches\"|\"Millimeters\"|\"Centimeters\"|\"Feet\"|\"Yards\"|\"Meters\"|\"Feet & Inches\" (default: prefs unitsGeneral, as print presets; screen presets: Pixels), orientation?: \"portrait\"|\"landscape\" (swaps width and height to match), artboards?: n (1–1000), artboardLayout?: {layout?: \"gridByRow\"|\"gridByColumn\"|\"row\"|\"column\", columns?: n (default: all in one row), spacing?: pt=20, rightToLeft?: bool}, bleed?: pt|[top, bottom, left, right]|{top?, …} (0–72 pt), backgroundContents?: \"transparent\"|\"white\" (a white artboard background, not an object), colorMode?: \"rgb\"|\"cmyk\" (a CMYK document starts with CMYK swatches and stores the colours applied to it as CMYK), rasterEffectsPpi?: 72|150|300 (1–2400), previewMode?: \"default\"|\"pixel\"|\"overprint\" (overprint turns Overprint Preview on, pixel Pixel Preview in the app; default leaves both), created?: Unix seconds|null (File Info's created date; default now, recorded in the journal so a replay matches), size?: a preset's size label (a preset file.newPresets lists can be passed back; ignored)} → {index, previewMode}; the size is remembered in file.newPresets' Recent",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "nothing to undo",
+  "enabled": false,
+  "id": "edit.undo",
+  "label": "Undo",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{}",
+  "shortcut": "Cmd+Z"
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "file.close",
+  "label": "Close",
+  "menu": [
+   "File"
+  ],
+  "params": "{index?}",
+  "shortcut": "Cmd+W"
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "clipboard.importPdf",
+  "label": "Load PDF into Clipboard",
+  "menu": [],
+  "params": "{dataBase64, page?: 1, password? (an encrypted PDF), editingData?: false (true: the data is a .ai or .ait file, read as document.open reads it; when document.open would use its editing data, every object of that data comes in, each layer's objects in stacking order and a hidden layer's objects hidden; else page `page`), center?: [x, y]} replace the clipboard with the objects of one PDF page, or of a .ai file's editing data (with the images, patterns and swatches they use; a .ai saved without PDF compatibility: every object of its editing data, as document.open reads it, with or without editingData), centred on `center` (default: the first artboard) → {count, warnings}; then run edit.paste",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "recolor.apply",
+  "label": "Recolor Artwork",
+  "menu": [
+   "Edit",
+   "Edit Colors"
+  ],
+  "params": "{map: rows [{from: [colour keys (recolor.colors) or \"#rrggbb\" (every colour shown as that hex)], to: colour (hex, key, {c,m,y,k} or {l,a,b}) | null, exclude?: false (the row's colours are kept)}] | {\"key or #rrggbb\": colour, …} (one row per colour), method?: \"exact\" (default)|\"preserveTints\"|\"scaleTints\"|\"tintsShades\"|\"hueShift\" (how a row's colours take its new colour, relative to the row's darkest, average or most saturated colour), limitTo?: swatch library id or name; or \"document\" (the document's swatches): new colours snap to its nearest colour, group?: colour group to rewrite, groupColors?: [colour] (what `group` is rewritten with; default: the rows' new colours, in order, excluded rows left out), rename?: the group's new name, includeImages?: true, includePatterns?: true} recolour the selection (gradients, text, meshes, image pixels and pattern tiles included; each new colour keeps the model of the one it replaces (model?: \"keep\" default | \"new\" (the new colour's own model, so a CMYK colour replacing RGB art gives CMYK art) | \"document\" (the document's colour mode)), except a library swatch's with limitTo: art takes the swatch itself, linked to a global or spot colour at its tints, and the swatch joins the document's swatches) and the group, as one undo step → {changed, swatches: [names added to the document's swatches], note?: set when a colour kept a model other than its new colour's (see model)}",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "effect.lightingPreset",
+  "label": "3D Lighting Preset",
+  "menu": [],
+  "params": "{index: int, preset: standard|diffuse|topLeft|right, item?: appearance item index|null (omitted: the active item, else the object's), ids?|id?: [..], target?: object|contents} replace an applied 3D effect's light rig and ambient with an original lighting preset; preserve shading, geometry and view; all targets must have a 3D effect at index; one undo step → {ids}",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "type.fractionalWidths",
+  "label": "Fractional Widths",
+  "menu": [],
+  "params": "{ids?|id?, on?: bool} turn Fractional Widths on or off for the selected type and every frame of its threads (on omitted: the opposite of the first object's setting). On (the default, and what a document from before it reads as), spacing between characters uses fractions of a point. Off, each character that takes any space advances by a whole number of points, at least one, so small type does not run together; a character with no width stays at none. The setting is the whole type object, not a range of characters → {on, ids}",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "type.ruby",
+  "label": "Ruby…",
+  "menu": [],
+  "params": "{ids?|id?, start?: byte, end?: byte, text?: reading, position?: above|below (vertical type: right|left), align?: start|center|end, size?: 1–100 (percent of the base text's size, default 50), overhang?: bool (default true), remove?: bool} set the ruby (furigana) over the selected text's bytes in `start..end` (without them: all its text): the reading over the base characters, above them in horizontal type and right of them in vertical type; `remove` takes the ruby off the range instead → {ids, ruby: [{start, end, text, position, align, sizePercent, overhang}…] (the first object's ruby)}",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "variable.loadLibrary",
+  "label": "Load Variable Library…",
+  "menu": [
+   "Window",
+   "Variables"
+  ],
+  "params": "{path? | xml? | dataBase64?} replace the document's variables and data sets with a variable library's (XML: `variableSets` › `variableSet` › `variables` of `variable` elements with `varName` and `trait`, and `sampleDataSets` of `sampleDataSet` elements with `dataSetName`) in one undo step. Every variable of the document is deleted with its bindings and values, and every data set is deleted; then variables whose `trait` is `textcontent` are defined as text variables, unbound, and each data set takes a value for a variable from the `p` elements of the element named after it, one paragraph each. Variables of other kinds are left out and named in `skipped` and `warning`. Refused while the variables are locked when it would delete or define a variable → {variables, deleted, deletedDataSets, names, skipped, warning?}",
+  "shortcut": null
+ },
+ {
+  "disabled_reason": "no document open",
+  "enabled": false,
+  "id": "brush.move",
+  "label": "Move Brush",
+  "menu": [],
+  "params": "{name? | names?: [brush names of one type, in order], to?: index among the brushes of that type in brush.list order (they go before the brush of that type now there that isn't moving; default: after the last one), type?: calligraphic|scatter|art|pattern|bristle (the type they go into; default: theirs)} reorder brushes within their type, as one undo step (none when the order stays as it was); brushes of different types, or a type that isn't theirs, are refused (brushes move only within their type) → {moved}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.newWithoutDialog",
+  "label": "New Without Dialog",
+  "params": "{} makes a document with the settings the New Document dialog opens on (the first Recent entry, else the Print category's Letter), named after the next untitled document, without opening the dialog → {index, previewMode}",
+  "shortcut": "Cmd+Alt+N",
+  "ui": true
+ },
+ {
+  "enabled": false,
+  "id": "align.horizontalLeft",
+  "label": "Horizontal Align Left",
+  "params": "{} the Align panel's Horizontal Align Left button: object.align {horizontal: \"left\"} with to: \"key\" while there is a key, else \"artboard\" for one selected object without selected anchor points, else the Align To choice",
+  "shortcut": "",
+  "ui": true
+ },
+ {
+  "enabled": true,
+  "id": "window.panel.collapse",
+  "label": "Collapse Panel Group",
+  "params": "{panel, collapsed?: bool} show the dock group holding a panel as its tabs only (or its panel again), as a double-click on its tab does; the panel becomes the group's shown one. Without `collapsed` it toggles. Floating groups collapse through window.panel.float {panel, collapsed}. Returns {panel, collapsed}",
+  "shortcut": "",
+  "ui": true
+ }
+]

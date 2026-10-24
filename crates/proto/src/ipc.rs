@@ -15,8 +15,8 @@ use serde_json::Value;
 
 pub use crate::SessionMode;
 use crate::{
-    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, Narrator, PermissionMode, PermissionSource, RecipeStepState, Risk,
-    TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
+    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, Narrator, PermissionMode, PermissionSource, RecipeStepState,
+    ReviewVerdict, Risk, TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
@@ -446,6 +446,14 @@ pub struct ApprovalInfo {
     pub decided_at: Option<i64>,
 }
 
+impl ApprovalInfo {
+    /// It asks about a command not reviewed yet (`Risk::Unreviewed`): the user may allow it for
+    /// good (`approvals.decide` with `always_command`).
+    pub fn about_unreviewed(&self) -> bool {
+        self.reason.as_deref().is_some_and(|r| r.contains(NOT_REVIEWED))
+    }
+}
+
 /// `hello` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -574,6 +582,84 @@ pub struct CommandsDiff {
     pub added: Vec<CommandInfo>,
     pub removed: Vec<CommandInfo>,
     pub changed: Vec<CommandChange>,
+}
+
+/// What a version brought compared with the previous one, kept with its command list
+/// (`capabilities.diff_json`): the ids only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandsSummary {
+    /// The version compared with: the one updated from, else the newest older one stored.
+    pub previous: Option<String>,
+    /// `previous` is newer (a rollback): for information only, nothing is suspicious.
+    #[serde(default)]
+    pub informative: bool,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub changed: Vec<String>,
+    /// Of `added`, those worth a review (`capabilities::suspicious`).
+    pub suspicious: Vec<String>,
+    /// Of `removed`, those `docs/APPS.md` or the permission policy name.
+    pub removed_documented: Vec<String>,
+}
+
+/// How a command waiting for review is described, in its note and in the approval question
+/// ("PhotoCraft wants to use `x`, new in 0.15.1 and not reviewed yet").
+pub const NOT_REVIEWED: &str = "not reviewed yet";
+
+/// A command waiting for the user's review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unreviewed {
+    pub id: String,
+    pub label: Option<String>,
+    /// The version it came with.
+    pub version: String,
+    /// What makes it suspicious: the word in its id or parameters.
+    pub word: String,
+}
+
+/// `app.whats_new`: what the installed version of an app brought, and what waits for review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WhatsNew {
+    pub app: CraftApp,
+    pub version: String,
+    pub summary: CommandsSummary,
+    /// The waiting commands of every stored version (the installed one's first).
+    pub unreviewed: Vec<Unreviewed>,
+    /// When the app was last installed, updated or rolled back to this version (unix ms).
+    pub updated_at: Option<i64>,
+}
+
+impl WhatsNew {
+    /// "New in 0.15.1: 11 new, 0 removed, 28 changed; 2 waiting for review".
+    pub fn line(&self) -> String {
+        let s = &self.summary;
+        let mut line = format!("New in {}: {} new, {} removed, {} changed", self.version, s.added.len(), s.removed.len(), s.changed.len());
+        if let Some(previous) = &s.previous {
+            line.push_str(&format!(" (since {previous})"));
+        }
+        if !self.unreviewed.is_empty() {
+            line.push_str(&format!("; {} waiting for review", self.unreviewed.len()));
+        }
+        line
+    }
+
+    /// One warning per documented risky command the version no longer has.
+    pub fn warnings(&self) -> Vec<String> {
+        self.summary
+            .removed_documented
+            .iter()
+            .map(|id| format!("documented risky command `{id}` no longer exists in {} {}", self.app.display_name(), self.version))
+            .collect()
+    }
+}
+
+/// `app.review` params: the user's verdict on a command (`None` with `reset`: forget it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewParams {
+    pub app: CraftApp,
+    pub command: String,
+    #[serde(default)]
+    pub verdict: Option<ReviewVerdict>,
 }
 
 /// A file of an official release.
@@ -842,6 +928,10 @@ pub struct AppUpdate {
     /// Built from source: the log of the build an update would make (or the last one).
     #[serde(default)]
     pub build_log: Option<String>,
+    /// What the installed version brought, when it was installed in the last
+    /// `WHATS_NEW_DAYS` days, or has commands waiting for review.
+    #[serde(default)]
+    pub whats_new: Option<WhatsNew>,
 }
 
 /// `permissions.resolve`: the mode a task would run in, and why.

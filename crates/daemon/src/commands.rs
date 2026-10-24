@@ -3,7 +3,8 @@
 //! stored yet, or only the headless one read from `<app>-cli` after installing (`crate::probe`,
 //! `source = "cli"`, without the window's commands), so an update is noticed at the first
 //! connection after it. Lists are kept per (app, version) in `capabilities`; the app's own list
-//! is never replaced by a headless one.
+//! is never replaced by a headless one. Each stored list is compared with the previous version's
+//! (`crate::reviews`), and the list given out carries the user's reviews.
 
 use craftcrew_core::db::now_ms;
 use craftcrew_core::repo::{Capabilities, CommandsSource, get_capabilities, list_capabilities, put_capabilities};
@@ -41,6 +42,8 @@ fn store(d: &Daemon, app: CraftApp, version: String, commands: serde_json::Value
     let caps = Capabilities { app, version, commands, tools, fetched_at: now_ms(), source: CommandsSource::App };
     d.db.with(|c| put_capabilities(c, &caps)).map_err(|e| e.to_string())?;
     log::info!("{} {}: read {} commands", app.display_name(), caps.version, parse(app, &caps.commands).len());
+    // What it brought, compared again now that the whole list is known.
+    crate::reviews::summarize(d, app, &caps.version);
     Ok(caps)
 }
 
@@ -96,7 +99,8 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
             }
         }
     };
-    let all = parse(app, &caps.commands);
+    let mut all = parse(app, &caps.commands);
+    crate::reviews::overlay(d, app, &mut all);
     let total = all.len();
     let commands = match pattern {
         Some(p) => filter(all, p),

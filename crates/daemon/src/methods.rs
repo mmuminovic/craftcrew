@@ -46,6 +46,13 @@ struct Key {
     key: String,
 }
 
+#[derive(Deserialize, Default)]
+struct WhatsNewParams {
+    /// Every installed app when not given.
+    #[serde(default)]
+    app: Option<CraftApp>,
+}
+
 #[derive(Deserialize)]
 struct AppParams {
     app: CraftApp,
@@ -303,6 +310,9 @@ struct ApprovalsParams {
     task_id: Option<String>,
     id: Option<i64>,
     decision: Option<craftcrew_proto::ApprovalDecision>,
+    /// With `approved`: the request's commands waiting for review become edits for good.
+    #[serde(default)]
+    always_command: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -503,6 +513,15 @@ pub fn builtin() -> Registry {
     r.add("app.commands", |d, _, p| {
         let CommandsParams { app, version, filter, refresh } = params("app.commands", p)?;
         to_value(crate::commands::commands(d, app, version, refresh, filter.as_deref())?)
+    });
+    r.add("app.whats_new", |d, _, p| {
+        let WhatsNewParams { app } = params("app.whats_new", p)?;
+        to_value(crate::reviews::whats_new(d, app)?)
+    });
+    r.add("app.review", |d, _, p| {
+        let craftcrew_proto::ipc::ReviewParams { app, command, verdict } = params("app.review", p)?;
+        crate::reviews::review(d, app, &command, verdict, "user")?;
+        to_value(crate::reviews::whats_new(d, Some(app))?)
     });
     r.add("app.diff", |d, _, p| {
         let DiffParams { app, old, new } = params("app.diff", p)?;
@@ -733,10 +752,13 @@ pub fn builtin() -> Registry {
         to_value(crate::approvals::list(d, all, task_id.as_deref())?)
     });
     r.add("approvals.decide", |d, _, p| {
-        let ApprovalsParams { id, decision, .. } = params("approvals.decide", p)?;
+        let ApprovalsParams { id, decision, always_command, .. } = params("approvals.decide", p)?;
         let id = id.ok_or("approvals.decide: missing `id`")?;
         let decision = decision.ok_or("approvals.decide: missing `decision` (approved, denied, always)")?;
-        to_value(crate::approvals::decide(d, id, decision)?)
+        if always_command && decision != craftcrew_proto::ApprovalDecision::Approved {
+            return Err("approvals.decide: `always_command` goes with `approved`".into());
+        }
+        to_value(crate::approvals::decide(d, id, decision, always_command)?)
     });
     r.add("apps.always_on", |d, _, p| {
         let AppParams { app, on, .. } = params("apps.always_on", p)?;

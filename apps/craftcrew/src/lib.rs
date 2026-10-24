@@ -29,6 +29,9 @@
 //! craftcrew app <APP> screenshot [--out <FILE>] [--focus]
 //! craftcrew app <APP> commands [--filter <TEXT>] [--version <V>] [--refresh] [--json]
 //! craftcrew app <APP> diff <OLD> <NEW> [--json]
+//! craftcrew app <APP> unreviewed [--json]
+//! craftcrew app <APP> review <ID> --as <edit|risky>
+//! craftcrew app <APP> review --reset <ID>
 //! craftcrew updates [--refresh] [--json]
 //! craftcrew install <APP> [--yes]
 //! craftcrew update <APP> | --all [--yes]
@@ -39,7 +42,7 @@
 //! craftcrew agents models [claude|codex|gemini] [--refresh] [--json]
 //! craftcrew mcp --task <ID>
 //! craftcrew approvals [--all] [--watch] [--json]
-//! craftcrew approve <ID> [--deny | --always]
+//! craftcrew approve <ID> [--deny | --always | --always-command]
 //! craftcrew permissions [--app <APP>]… [--permissions <MODE> | --read-only | --dangerously-skip-permissions] [--json]
 //! craftcrew audit [--dangerous] [--limit <N>] [--json]
 //! craftcrew config path
@@ -92,8 +95,9 @@ use craftcrew_core::paths::Paths;
 use craftcrew_daemon::{DaemonError, LockState, lock_state};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{
-    AgentLogin, AgentStatus, AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, AuditRecord, ChannelState, CommandInfo,
-    CommandsDiff, DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, ResolvedPermission, StartedStopped, StopOutcome, UpdateState,
+    AgentLogin, AgentStatus, AlwaysOn, AppCommands, AppStarted, AppState, AppStatus, AppStopped, AppUpdate, ApprovalInfo, AuditRecord, ChannelState,
+    CommandInfo, CommandsDiff, DaemonStatus, DoctorReport, InstallDone, InstallPlan, QuitHow, ResolvedPermission, StartedStopped, StopOutcome,
+    Unreviewed, UpdateState, WhatsNew,
 };
 use craftcrew_proto::{CommandKind, CraftApp, InstallAction};
 use serde_json::{Value, json};
@@ -611,17 +615,20 @@ enum Command {
         help: Option<bool>,
     },
     /// Answer an approval request: allow (default), deny, or allow for the rest of the task
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew approve <ID> [--deny | --always]", disable_help_flag = true, next_help_heading = "Options")]
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew approve <ID> [--deny | --always | --always-command]", disable_help_flag = true, next_help_heading = "Options")]
     Approve {
         /// Request number (`craftcrew approvals`)
         #[arg(value_name = "ID", help_heading = "Arguments")]
         id: i64,
         /// Deny
-        #[arg(long, conflicts_with = "always")]
+        #[arg(long, conflicts_with_all = ["always", "always_command"])]
         deny: bool,
         /// Allow the same action in the same app for the rest of the task
-        #[arg(long)]
+        #[arg(long, conflicts_with = "always_command")]
         always: bool,
+        /// Allow it, and review its new commands as edits for good (in every task and version)
+        #[arg(long)]
+        always_command: bool,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -1249,6 +1256,46 @@ enum AppCommand {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// New commands waiting for your review, with the version they came in and the word that made them suspicious
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew app <APP> unreviewed [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "A command new in a version, which the rules take for an edit only by default and whose id or\n\
+                      parameters have a word such as delete, replace, load or publish, waits for your review: until\n\
+                      then the Standard mode asks before an agent uses it and Auto refuses it.\n\
+                      `craftcrew app <APP> review <ID> --as edit|risky` decides it for every version from then on."
+    )]
+    Unreviewed {
+        /// Print as JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Review a command: an edit (allowed as edits are) or risky (asked about), for every version from now on
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew app <APP> review <ID> --as <edit|risky>\n       craftcrew app <APP> review --reset <ID>",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Review {
+        /// Command id, e.g. variable.loadLibrary
+        #[arg(value_name = "ID", help_heading = "Arguments", required_unless_present = "reset")]
+        id: Option<String>,
+        /// What it is: edit or risky
+        #[arg(long = "as", value_name = "VERDICT", required_unless_present = "reset", conflicts_with = "reset")]
+        verdict: Option<craftcrew_proto::ReviewVerdict>,
+        /// Forget the review of this command
+        #[arg(long, value_name = "ID")]
+        reset: Option<String>,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Send a control channel method (e.g. engine.execute, ui.inspect, document.list)
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew app <APP> call <METHOD> [JSON] [--read]", disable_help_flag = true, next_help_heading = "Options")]
     Call {
@@ -1497,7 +1544,7 @@ where
         Some(Command::Open { id, .. }) => daemon().and_then(|c| tasks_cmd::open(&c, &id)),
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
-        Some(Command::Approve { id, deny, always, .. }) => cmd_approve(id, deny, always),
+        Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
         Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
         Some(Command::Mcp { task: None, .. }) => daemon().and_then(|c| mcp_control::serve(c.with_timeout(APP_REQUEST_TIMEOUT))),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
@@ -1676,6 +1723,30 @@ fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
                 out!("{}", describe_diff(&diff));
             }
         }
+        AppCommand::Unreviewed { json, .. } => {
+            let value = request(&client, "app.whats_new", json!({"app": app}))?;
+            let news: Vec<WhatsNew> = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
+            if json {
+                let waiting: Vec<&Unreviewed> = news.iter().flat_map(|n| &n.unreviewed).collect();
+                outln!("{}", serde_json::to_string_pretty(&waiting).map_err(|e| e.to_string())?);
+            } else {
+                out!("{}", describe_unreviewed(app, news.first()));
+            }
+        }
+        AppCommand::Review { id, verdict, reset, .. } => {
+            let (command, verdict) = match (reset, id, verdict) {
+                (Some(command), _, _) => (command, None),
+                (None, Some(command), Some(verdict)) => (command, Some(verdict)),
+                _ => return Err("give a command and `--as edit|risky`, or `--reset <ID>`".into()),
+            };
+            request(&client, "app.review", json!({"app": app, "command": command, "verdict": verdict}))?;
+            let name = app.display_name();
+            match verdict {
+                Some(craftcrew_proto::ReviewVerdict::Edit) => outln!("{name}: `{command}` is an edit from now on (in every version)."),
+                Some(craftcrew_proto::ReviewVerdict::Risky) => outln!("{name}: `{command}` is risky from now on: Standard asks, Auto refuses."),
+                None => outln!("{name}: the review of `{command}` is forgotten."),
+            }
+        }
         AppCommand::Screenshot { out, focus, .. } => {
             // The daemon has its own working directory.
             let out = match out {
@@ -1712,11 +1783,12 @@ fn command_lines(commands: &[CommandInfo], mark: &str) -> String {
     let mut text = String::new();
     for c in commands {
         let mut line = format!("{mark}{:<7}  {:<width$}  {}", c.kind.label(), c.id, c.label.as_deref().unwrap_or(""));
-        if let Some(risk) = c.risk {
-            line.push_str(&format!(" — {}", risk.label()));
-            if let Some(note) = &c.note {
-                line.push_str(&format!(": {note}"));
-            }
+        match (c.risk, &c.note) {
+            (Some(risk), Some(note)) => line.push_str(&format!(" — {}: {note}", risk.label())),
+            (Some(risk), None) => line.push_str(&format!(" — {}", risk.label())),
+            // Risky by the user's review.
+            (None, Some(note)) if c.kind == CommandKind::Risky => line.push_str(&format!(" — {note}")),
+            _ => {}
         }
         text.push_str(line.trim_end());
         text.push('\n');
@@ -1901,8 +1973,48 @@ fn cmd_updates(refresh: bool, json: bool) -> Result<(), String> {
         return Ok(());
     }
     let list: Vec<AppUpdate> = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
-    out!("{}", describe_updates(&list));
+    out!("{}{}", describe_updates(&list), describe_whats_new(&list));
     Ok(())
+}
+
+/// What recent updates brought, one block per app: the counts, the commands waiting for review,
+/// and the documented risky commands that are gone.
+fn describe_whats_new(list: &[AppUpdate]) -> String {
+    let mut text = String::new();
+    for news in list.iter().filter_map(|u| u.whats_new.as_ref()) {
+        text.push_str(&format!("{}: {}\n", news.app.display_name(), news.line()));
+        for u in &news.unreviewed {
+            text.push_str(&format!(
+                "  to review: {} ({}, new in {}); `craftcrew app {} review {} --as edit|risky`\n",
+                u.id, u.word, u.version, news.app, u.id
+            ));
+        }
+        for w in news.warnings() {
+            text.push_str(&format!("  warning: {w}\n"));
+        }
+    }
+    if !text.is_empty() {
+        text.insert(0, '\n');
+    }
+    text
+}
+
+/// `craftcrew app <app> unreviewed`.
+fn describe_unreviewed(app: CraftApp, news: Option<&WhatsNew>) -> String {
+    let name = app.display_name();
+    let Some(news) = news else { return format!("{name}: no command list is stored for the installed version yet.\n") };
+    if news.unreviewed.is_empty() {
+        return format!("{name} {}: no command waits for review.\n", news.version);
+    }
+    let width = news.unreviewed.iter().map(|u| u.id.chars().count()).max().unwrap_or(0);
+    let mut text =
+        format!("{name} {}: {} waiting for review (Standard asks before an agent uses them, Auto refuses)\n\n", news.version, news.unreviewed.len());
+    for u in &news.unreviewed {
+        let label = u.label.as_deref().map(|l| format!(" — {l}")).unwrap_or_default();
+        text.push_str(&format!("{:<width$}  new in {}, \"{}\"{label}\n", u.id, u.version, u.word));
+    }
+    text.push_str(&format!("\nReview: `craftcrew app {app} review <ID> --as edit|risky`.\n"));
+    text
 }
 
 /// A table of the apps' versions, then what went wrong and how old the answer is.
@@ -2517,8 +2629,7 @@ fn cmd_approvals(all: bool, json: bool) -> Result<(), String> {
         outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
         return Ok(());
     }
-    let list: Vec<craftcrew_proto::ipc::ApprovalInfo> =
-        serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
+    let list: Vec<ApprovalInfo> = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     if list.is_empty() {
         outln!("{}", if all { "No approval requests." } else { "No request is waiting for approval." });
         return Ok(());
@@ -2534,7 +2645,7 @@ fn cmd_approvals(all: bool, json: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_approve(id: i64, deny: bool, always: bool) -> Result<(), String> {
+fn cmd_approve(id: i64, deny: bool, always: bool, always_command: bool) -> Result<(), String> {
     let decision = if deny {
         craftcrew_proto::ApprovalDecision::Denied
     } else if always {
@@ -2542,7 +2653,11 @@ fn cmd_approve(id: i64, deny: bool, always: bool) -> Result<(), String> {
     } else {
         craftcrew_proto::ApprovalDecision::Approved
     };
-    let done = approval_prompt::decide(&daemon()?, id, decision)?;
+    let done: ApprovalInfo = if always_command {
+        daemon()?.call("approvals.decide", &json!({"id": id, "decision": decision, "always_command": true})).map_err(|e| e.to_string())?
+    } else {
+        approval_prompt::decide(&daemon()?, id, decision)?
+    };
     outln!(
         "#{}: {} — {}: {}",
         done.id,

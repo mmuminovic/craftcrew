@@ -73,6 +73,7 @@ pub fn after_install(d: &Daemon, app: CraftApp, done: &mut InstallDone) {
     }
     match result {
         Ok(caps) => {
+            crate::reviews::summarize(d, app, &caps.version);
             let tools = caps.tools.as_ref().and_then(Value::as_array).map_or(0, Vec::len);
             log::info!("{name} {version}: read {} commands and {tools} official tools headless from {app}-cli", parse(app, &caps.commands).len());
         }

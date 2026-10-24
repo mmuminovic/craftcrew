@@ -519,6 +519,18 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::Decided { id, result: Err(self.offline()) }),
                 },
+                Action::DecideAlwaysCommand(id) => match &self.link {
+                    Some(link) => link.call("approvals.decide", json!({"id": id, "decision": "approved", "always_command": true}), move |r| {
+                        Some(LinkEvent::Decided { id, result: r.map(|_| ()) })
+                    }),
+                    None => self.state.apply(LinkEvent::Decided { id, result: Err(self.offline()) }),
+                },
+                Action::Review(app, command, verdict) => match &self.link {
+                    Some(link) => link.call("app.review", json!({"app": app, "command": command, "verdict": verdict}), move |r| {
+                        Some(LinkEvent::Reviewed { app, result: r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) })
+                    }),
+                    None => self.state.apply(LinkEvent::Reviewed { app, result: Err(self.offline()) }),
+                },
                 Action::Continue(id, prompt) => match &self.link {
                     Some(link) => link.call("tasks.continue", json!({"id": id, "prompt": prompt}), |r| {
                         Some(LinkEvent::Continued(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))

@@ -2,19 +2,19 @@
 schema_version: 1
 id: 5bd201d6-1e19-47d3-8df3-f2b1763c8c33
 slug: sta-je-novo-posle-azuriranja
-title: Šta je novo posle ažuriranja i odobrenje za nove, nepregledane komande
+title: 'Šta je novo posle ažuriranja i odobrenje za nove, nepregledane komande'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 218d256aa9dce6f23d2655b13283c12fa30e9fd6
+git_base: 218d256aa9dce6f23d2655b13283c12fa30e9fd6
 acceptance:
   - >-
-    Čim nova verzija ima sačuvanu listu (posle instalacije ili prve
-    konekcije), daemon sam napravi `CommandsDiff` prema prethodnoj verziji
-    (`from_version` ažuriranja, ili najnovijoj nižoj sačuvanoj) i sačuva sažetak
-    uz verziju; poređenje se ponovi kad headless listu (`source = "cli"`)
-    zamijeni puna (`"app"`)
+    Čim nova verzija ima sačuvanu listu (posle instalacije ili prve konekcije),
+    daemon sam napravi `CommandsDiff` prema prethodnoj verziji (`from_version`
+    ažuriranja, ili najnovijoj nižoj sačuvanoj) i sačuva sažetak uz verziju;
+    poređenje se ponovi kad headless listu (`source = "cli"`) zamijeni puna
+    (`"app"`)
   - >-
     Audit zapis ažuriranja (ili novi zapis `commands_diff`) sadrži broj novih,
     uklonjenih i izmijenjenih komandi i id-jeve sumnjivih novih komandi
@@ -29,13 +29,13 @@ acceptance:
     U režimu Standard poziv nepregledane sumnjive komande traži odobrenje
     (razlog: „<App> wants to use `<id>`, new in <version> and not reviewed
     yet“); u Auto se odbija; u Read only kao i do sada; u „Dangerously skip
-    permissions“ se dozvoljava bez pitanja. Važi i za korake `command.batch`
-    i za MCP alate koji pokreću komandu po id-u (`command_run`, …)
+    permissions“ se dozvoljava bez pitanja. Važi i za korake `command.batch` i
+    za MCP alate koji pokreću komandu po id-u (`command_run`, …)
   - >-
     Korisnik pregleda komandu jednom: `craftcrew app <app> review <id> --as
-    edit|risky` (i `craftcrew app <app> unreviewed` za spisak), dugmad na
-    ekranu Ažuriranja, i „Allow always for this command“ u odobrenju; odluka se
-    čuva po (aplikacija, id komande) u novoj tabeli i važi i za buduće verzije
+    edit|risky` (i `craftcrew app <app> unreviewed` za spisak), dugmad na ekranu
+    Ažuriranja, i „Allow always for this command“ u odobrenju; odluka se čuva po
+    (aplikacija, id komande) u novoj tabeli i važi i za buduće verzije
   - >-
     `craftcrew updates` i ekran Ažuriranja za svaku aplikaciju ažuriranu u
     posljednjih N dana pokazuju „Novo u <verzija>: X novih, Y uklonjenih, Z

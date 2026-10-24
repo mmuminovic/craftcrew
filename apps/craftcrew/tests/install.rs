@@ -246,11 +246,23 @@ fn install_update_and_roll_back() {
     let rows: Vec<(Option<&str>, &str, &str)> =
         updates.iter().map(|u| (u.from_version.as_deref(), u.to_version.as_str(), u.result.as_str())).collect();
     assert_eq!(rows, [(Some("0.10.0"), "0.9.0", "ok"), (Some("0.9.0"), "0.10.0", "ok"), (None, "0.9.0", "ok")]);
-    let audit = db.with(|c| list_audit(c, None, None)).unwrap();
+    let audit: Vec<_> = db.with(|c| list_audit(c, None, None)).unwrap().into_iter().filter(|a| a.action != "commands_diff").collect();
     let actions: Vec<&str> = audit.iter().map(|a| a.action.as_str()).collect();
     assert_eq!(actions, ["rollback", "update", "install"]);
     let checks: Vec<&Value> = audit.iter().map(|a| &a.details["details"]["done"]["channel_check"]).collect();
     assert_eq!(checks, [&Value::from("ok"), &Value::from("ok"), &Value::Null], "the channel check is recorded");
+    // What 0.10.0 brought, compared with 0.9.0: the headless list right after installing, again
+    // with the app's own. (0.9.0's own list was stored before: the rollback compares nothing.)
+    let mut diffs = db.with(|c| list_audit(c, Some("commands_diff"), None)).unwrap();
+    diffs.reverse();
+    let diffs: Vec<(&str, &str, &str, bool)> = diffs
+        .iter()
+        .map(|a| {
+            let d = &a.details;
+            (d["version"].as_str().unwrap(), d["previous"].as_str().unwrap(), d["source"].as_str().unwrap(), d["informative"].as_bool().unwrap())
+        })
+        .collect();
+    assert_eq!(diffs, [("0.10.0", "0.9.0", "cli", false), ("0.10.0", "0.9.0", "app", false)]);
 }
 
 /// A CLI that cannot be read headless is a warning; the install itself is done.

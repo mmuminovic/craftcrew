@@ -55,6 +55,10 @@ pub enum Action {
     SetConfig(String, String),
     /// `approvals.decide`.
     Decide(i64, ApprovalDecision),
+    /// `approvals.decide` approved with `always_command`: "Allow always for this command".
+    DecideAlwaysCommand(i64),
+    /// `app.review {app, command, verdict}`; `None` forgets the review.
+    Review(CraftApp, String, Option<craftcrew_proto::ReviewVerdict>),
     /// `tasks.continue {id, prompt}`.
     Continue(String, String),
     /// `tasks.cancel {id}`.

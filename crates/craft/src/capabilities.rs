@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use craftcrew_proto::ipc::{CommandChange, CommandInfo, CommandsDiff};
+use craftcrew_proto::ipc::{CommandChange, CommandInfo, CommandsDiff, CommandsSummary};
 use craftcrew_proto::{CommandKind, CraftApp, Risk};
 use serde_json::{Map, Value, json};
 
@@ -605,6 +605,128 @@ fn command(app: CraftApp, raw: &Value) -> Option<CommandInfo> {
     })
 }
 
+// ---- new commands worth a look ---------------------------------------------------------------
+
+/// Words that make a command new in a version worth the user's look when the rules know nothing
+/// about it (`basis` [`UNKNOWN`]): it may delete, replace or send something although it is not
+/// named like the risky ones. Matched as whole words of the id: its segments and their camelCase
+/// or snake_case words (`loadLibrary` → `load`, `library`).
+///
+/// Calibrated on the updates of 24 Oct 2026 (new commands with an unknown basis → caught):
+/// VectorCraft 0.14.0 → 0.16.0 31 → 3 (`variable.loadLibrary`, `type.ruby`, `effect.lightingPreset`),
+/// PhotoCraft 0.12.0 → 0.15.1 7 → 0 (its `contours.delete` / `.load` are documented now; before,
+/// both were caught), DesignCraft 0.11.0 → 0.12.0 6 → 0, the other five brought no new commands.
+/// `move` is left out: in the design apps it moves guides, brushes and objects (`guide.moveBy`,
+/// `brush.move`), edits that can be undone.
+pub const SUSPICIOUS_WORDS: &[&str] = &[
+    "delete",
+    "remove",
+    "replace",
+    "reset",
+    "clear",
+    "wipe",
+    "erase",
+    "purge",
+    "overwrite",
+    "restore",
+    "load",
+    "import",
+    "rename",
+    "sync",
+    "publish",
+    "upload",
+    "share",
+    "send",
+    "install",
+    "run",
+    "exec",
+];
+
+/// Of [`SUSPICIOUS_WORDS`], those that count in the parameters' text too (`"mode": "replace"`,
+/// `remove?: bool`). The others are too common in its prose ("so small type does not run
+/// together", "loads the library").
+pub const SUSPICIOUS_PARAM_WORDS: &[&str] = &["delete", "remove", "replace", "reset", "clear", "wipe", "erase", "purge", "overwrite"];
+
+/// The lowercase words of `text`: split at anything but letters and digits, and at camelCase.
+fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut previous_lower = false;
+    for c in text.chars() {
+        if !c.is_alphanumeric() {
+            if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+            previous_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && previous_lower && !word.is_empty() {
+            out.push(std::mem::take(&mut word));
+        }
+        previous_lower = c.is_lowercase() || c.is_ascii_digit();
+        word.extend(c.to_lowercase());
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+/// Why `info` is worth the user's look before an agent uses it: the suspicious word in its id or
+/// parameters, when the rules classify it as an edit only by default. `None` for every command
+/// the document or a name rule knows.
+pub fn suspicious_word(info: &CommandInfo) -> Option<&'static str> {
+    if info.basis != UNKNOWN || info.kind != CommandKind::Modify {
+        return None;
+    }
+    let params = match &info.params {
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    suspicious_in(&info.id, &params)
+}
+
+/// The suspicious word of a command `id` with parameters described by `params`, whatever its
+/// classification.
+pub fn suspicious_in(id: &str, params: &str) -> Option<&'static str> {
+    let find = |list: &[&'static str], text: &str| words(text).into_iter().find_map(|w| list.iter().find(|s| **s == w).copied());
+    find(SUSPICIOUS_WORDS, id).or_else(|| find(SUSPICIOUS_PARAM_WORDS, params))
+}
+
+/// [`suspicious_word`] found one.
+pub fn suspicious(info: &CommandInfo) -> bool {
+    suspicious_word(info).is_some()
+}
+
+/// What `new` (at `new_version`) brought compared with `old` (at `old_version`): the ids of the
+/// new, removed and changed commands, the new ones worth a review ([`suspicious`]; none when
+/// `informative`, a rollback to an older version), and the removed ones that are documented risky
+/// commands ([`documented`]) or in `also_documented` (the policy's parameter rules).
+pub fn summarize(
+    app: CraftApp,
+    old_version: &str,
+    old: &Value,
+    new_version: &str,
+    new: &Value,
+    informative: bool,
+    also_documented: &[&str],
+) -> CommandsSummary {
+    let d = diff(app, old_version, old, new_version, new);
+    let documented_risky =
+        |id: &str| also_documented.contains(&id) || documented(app).iter().any(|doc| doc.risk.is_some() && matches_pattern(doc.pattern, id));
+    let ids = |list: &[CommandInfo]| list.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+    CommandsSummary {
+        previous: Some(old_version.to_owned()),
+        informative,
+        added: ids(&d.added),
+        removed: ids(&d.removed),
+        changed: d.changed.iter().map(|c| c.new.id.clone()).collect(),
+        suspicious: if informative { Vec::new() } else { d.added.iter().filter(|c| suspicious(c)).map(|c| c.id.clone()).collect() },
+        removed_documented: d.removed.iter().filter(|c| documented_risky(&c.id)).map(|c| c.id.clone()).collect(),
+    }
+}
+
 /// The commands whose id or label contains `pattern`, ignoring case.
 pub fn filter(commands: Vec<CommandInfo>, pattern: &str) -> Vec<CommandInfo> {
     let pattern = pattern.to_lowercase();
@@ -820,6 +942,64 @@ mod tests {
         assert!(headless_commands("[]").unwrap_err().contains("no commands"), "DesignCraft's `commands --json`");
         assert!(headless_commands("569 commands (id — label [menu]): node.create* — Create layer").unwrap_err().contains("not JSON"));
         assert!(headless_commands(r#"{"error": "x"}"#).unwrap_err().contains("no `commands`"));
+    }
+
+    fn fixture(app: CraftApp, version: &str) -> Value {
+        let file = format!("{}/../testkit/fixtures/craft/{}/capabilities-{version}.json", env!("CARGO_MANIFEST_DIR"), app.as_str());
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn suspicious_words() {
+        let cases: &[(&str, &str, Option<&str>)] = &[
+            ("variable.loadLibrary", "", Some("load")),
+            ("layer.layerStyle.contours.delete", r#"{"name":str} → {deleted, count}"#, Some("delete")),
+            ("tools.nextBrush", "{}", None),
+            ("layerComp.reorder", r#"{"comp":id|name?,"index":integer (zero-based final position)}"#, None),
+            ("clip.remove_sync_point", "", Some("remove")),
+            ("guide.moveBy", "vertical guides move by dx", None),
+            ("type.systemLayout", "so small type does not run together", None),
+            ("contours.load", r#"{"mode":"append"|"replace"="append"}"#, Some("load")),
+            ("layer.xmpMetadata", r#"null removes it"#, None),
+            ("type.ruby", "remove?: bool", Some("remove")),
+            ("app.unloadAll", "", None),
+        ];
+        for (id, params, word) in cases {
+            assert_eq!(suspicious_in(id, params), *word, "{id}");
+        }
+        assert_eq!(words("loadLibrary.XMLData_v2"), ["load", "library", "xmldata", "v2"]);
+    }
+
+    /// The updates of 24 Oct 2026, from the stored lists (trimmed: the new commands, a few
+    /// changed and unchanged ones).
+    #[test]
+    fn what_an_update_brought() {
+        use CraftApp::*;
+        let photo = summarize(PhotoCraft, "0.12.0", &fixture(PhotoCraft, "0.12.0"), "0.15.1", &fixture(PhotoCraft, "0.15.1"), false, &[]);
+        assert_eq!(photo.previous.as_deref(), Some("0.12.0"));
+        assert_eq!(photo.added.len(), 11);
+        assert_eq!((photo.removed.len(), photo.changed.len()), (0, 2));
+        // The contour commands the document names now are risky by it, the rest by name or edits.
+        assert!(photo.suspicious.is_empty(), "{:?}", photo.suspicious);
+        // Before `docs/APPS.md` named it, `contours.delete` was an edit by default, and suspicious.
+        let list = parse(PhotoCraft, &fixture(PhotoCraft, "0.15.1"));
+        let by_id = |id: &str| list.iter().find(|c| c.id == id).cloned().unwrap();
+        let undocumented =
+            CommandInfo { kind: CommandKind::Modify, risk: None, note: None, basis: UNKNOWN.to_owned(), ..by_id("layer.layerStyle.contours.delete") };
+        assert_eq!(suspicious_word(&undocumented), Some("delete"));
+        assert!(!suspicious(&by_id("tools.nextBrush")) && !suspicious(&by_id("layerComp.reorder")) && !suspicious(&by_id("layer.xmpMetadata")));
+
+        let vector = summarize(VectorCraft, "0.14.0", &fixture(VectorCraft, "0.14.0"), "0.16.0", &fixture(VectorCraft, "0.16.0"), false, &[]);
+        assert_eq!(vector.added.len(), 8);
+        assert_eq!(vector.suspicious, ["effect.lightingPreset", "type.ruby", "variable.loadLibrary"]);
+
+        // Back to the older one: for information; a documented risky command it lacks is named.
+        let back =
+            summarize(PhotoCraft, "0.15.1", &fixture(PhotoCraft, "0.15.1"), "0.12.0", &fixture(PhotoCraft, "0.12.0"), true, &["layerComp.reorder"]);
+        assert!(back.informative && back.suspicious.is_empty());
+        assert_eq!(back.removed.len(), 11);
+        // (`contours.save` is risky by a name rule, not by the document.)
+        assert_eq!(back.removed_documented, ["layer.layerStyle.contours.delete", "layer.layerStyle.contours.load", "layerComp.reorder"]);
     }
 
     #[test]

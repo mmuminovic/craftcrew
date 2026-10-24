@@ -156,6 +156,16 @@ release without the zip names no command: the release page has the installer.
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
+- **New commands not reviewed yet:** a command new in an installed version that the rules take
+  for an edit only by default, with a suspicious word in its id or parameters (`delete`,
+  `replace`, `load`, `publish`, …; `docs/APPS.md` § How CraftCrew knows what each version can do),
+  is risky until the user reviews it (`Risk::Unreviewed`). Read only: refused, as every
+  non-read command. Standard: the user is asked ("PhotoCraft wants to use `x`, new in 0.15.1 and
+  not reviewed yet"); the approval can also "Allow always for this command", which reviews it as
+  an edit. Auto: refused without asking. Dangerously skip permissions: allowed, nothing is asked.
+  The same holds for a `command.batch` step and an official tool that runs a command by id. The
+  review (`craftcrew app <app> review <id> --as edit|risky`, or the Updates screen) holds for every
+  version of the app from then on.
 - **Mode choice:** chosen for the task (`--permissions`, `--read-only`, `--dangerously-skip-permissions`
   / `--yolo`) > recipe step > `[apps.<app>].default_permission` > `default_permission`. An agent
   working in several apps without a choice for the task gets the strictest of their modes, and

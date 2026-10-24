@@ -143,6 +143,11 @@ pub enum LinkEvent {
         app: CraftApp,
         path: String,
     },
+    /// The answer to `app.review`: what the app's installed version brought now.
+    Reviewed {
+        app: CraftApp,
+        result: Result<Vec<craftcrew_proto::ipc::WhatsNew>, String>,
+    },
     /// What the daemon answered to an [`AppOp`].
     AppOp {
         app: CraftApp,
@@ -1165,6 +1170,16 @@ impl UiState {
                     Err(e) => self.transfer.error = Some(e),
                 }
             }
+            LinkEvent::Reviewed { app, result } => match result {
+                Ok(list) => {
+                    if let (Some(news), Some(u)) = (list.into_iter().find(|n| n.app == app), self.updates.iter_mut().find(|u| u.app == app)) {
+                        u.whats_new = Some(news);
+                    }
+                }
+                Err(e) => {
+                    self.app_results.insert(app, (false, e));
+                }
+            },
             LinkEvent::AppOp { app, op, result } => {
                 self.busy.remove(&app);
                 self.progress.remove(&app);

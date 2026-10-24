@@ -148,6 +148,7 @@ fn list_with(d: &Daemon, ask: Ask) -> Result<Vec<AppUpdate>, String> {
             source,
             commit,
             build_log,
+            whats_new: crate::reviews::recent(d, app),
         });
     }
     Ok(list)

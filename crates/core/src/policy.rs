@@ -24,6 +24,10 @@
 //! 3. **Batches** (`command.batch {commands: [{command, params}]}` and `steps: [{id, params}]`):
 //!    every step is decided, and the strictest decision wins.
 //!
+//! The command list a classification comes from carries the user's reviews: a command new in a
+//! version, suspicious by its name and not reviewed yet is `Risky` with `Risk::Unreviewed` there
+//! (asked about in Standard, refused in Auto), one the user reviewed is what they said.
+//!
 //! Decisions are made per call and never cached; an approval "always for this task" is the
 //! task's to remember.
 
@@ -130,7 +134,22 @@ impl Policy {
 
     /// Decide `call` to `app` in `mode`. `class` is the call's classification from the app's
     /// command list; `None` means the list does not have it (an unknown command, or a method).
+    /// Batch steps are classified by name.
     pub fn decide(&self, mode: PermissionMode, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) -> Decision {
+        self.decide_with(mode, app, call, class, &|_| None)
+    }
+
+    /// [`Policy::decide`], with the classification of a batch step from the app's command list
+    /// (`steps`; `None`: by name), so the user's reviews and the commands waiting for one count
+    /// in a batch as they do alone.
+    pub fn decide_with(
+        &self,
+        mode: PermissionMode,
+        app: CraftApp,
+        call: &AppCall<'_>,
+        class: Option<&Classification>,
+        steps: &dyn Fn(&str) -> Option<Classification>,
+    ) -> Decision {
         if mode == PermissionMode::Dangerous {
             return Decision::Allow;
         }
@@ -149,7 +168,8 @@ impl Policy {
         };
         let mut decision = self.decide_one(mode, app, id, params, class);
         for (step, step_params) in batch_steps(params) {
-            let step_decision = self.decide_one(mode, app, step, step_params, classify(app, step).into());
+            let class = steps(step).unwrap_or_else(|| classify(app, step).into());
+            let step_decision = self.decide_one(mode, app, step, step_params, class);
             if step_decision.rank() > decision.rank() {
                 decision = step_decision;
             }
@@ -256,6 +276,12 @@ fn risky(risk: Risk, note: &'static str) -> Classification {
 }
 
 fn risky_reason(name: &str, id: &str, class: &Classification, why: Option<&str>) -> String {
+    // "PhotoCraft wants to use `x`, new in 0.15.1 and not reviewed yet".
+    if class.risk == Some(Risk::Unreviewed) {
+        let fallback = format!("new and {}", craftcrew_proto::ipc::NOT_REVIEWED);
+        let note = class.note.as_deref().unwrap_or(&fallback);
+        return format!("{name} wants to use `{id}`, {note}");
+    }
     let what = class.risk.map_or("is a risky action", Risk::label);
     match why.or(class.note.as_deref()) {
         Some(detail) => format!("{name}: `{id}` {what} ({detail})"),
@@ -296,6 +322,12 @@ fn has(params: &Value, key: &str) -> bool {
 /// SoundCraft: a `clap:`, `vst3:` or `au:` plug-in rather than a built-in one.
 fn hosted_plugin(params: &Value) -> bool {
     params.get("plugin").and_then(Value::as_str).is_some_and(|p| ["clap:", "vst3:", "au:"].iter().any(|k| p.starts_with(k)))
+}
+
+/// The commands of `app` whose parameters the policy looks at (for the warning when a version
+/// no longer has one).
+pub fn param_rule_commands(app: CraftApp) -> Vec<&'static str> {
+    PARAM_RULES.iter().filter(|r| r.app.is_none_or(|a| a == app)).map(|r| r.command).collect()
 }
 
 /// Conditions from `docs/APPS.md` › risky actions ("with `force: true`", …).
@@ -478,7 +510,7 @@ fn write_targets<'a>(id: &str, params: &'a Value, overwrite: bool) -> Vec<Target
 
 /// The steps of a batch: `commands: [{command, params}]` (VectorCraft `command.batch`) or
 /// `steps: [{id, params}]`.
-fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
+pub fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
     ["commands", "steps"]
         .iter()
         .filter_map(|key| params.get(key).and_then(Value::as_array))

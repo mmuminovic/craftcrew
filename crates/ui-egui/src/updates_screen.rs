@@ -3,10 +3,12 @@
 //! official one, its `<app>-cli`, the state (Up to date / Update / Install) and the kept previous
 //! version; each row's More menu rolls back, reveals and copies the path. Every action first
 //! downloads and checks (`updates.prepare`) and shows the plan; nothing is installed until the
-//! user agrees. Progress comes live (`Push::Progress`).
+//! user agrees. Progress comes live (`Push::Progress`). Under an app updated lately, what the
+//! version brought: a badge ("11 new · 2 to review") that opens the list, the commands waiting for
+//! review first, each with Edit and Risky.
 
-use craftcrew_proto::ipc::{AppUpdate, UpdateState};
-use craftcrew_proto::{CraftApp, InstallAction};
+use craftcrew_proto::ipc::{AppUpdate, UpdateState, WhatsNew};
+use craftcrew_proto::{CraftApp, InstallAction, ReviewVerdict};
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Shape, Stroke, Ui, Vec2, vec2};
 
 use crate::icons::{self, Icon};
@@ -347,7 +349,9 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
         });
     });
     // What is going on with the app, under its row.
-    let extra = state.busy.contains_key(&app)
+    let news = update.whats_new.as_ref().filter(|_| status.installed);
+    let extra = news.is_some()
+        || state.busy.contains_key(&app)
         || state.app_results.contains_key(&app)
         || state.app_warnings.contains_key(&app)
         || (from_source && update.build_log.is_some());
@@ -357,6 +361,9 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
             ui.vertical(|ui| {
                 ui.set_max_width((ui.available_width() - 24.0).max(200.0));
                 ui.spacing_mut().item_spacing.y = 6.0;
+                if let Some(news) = news {
+                    whats_new(ui, news, enabled, actions);
+                }
                 progress(ui, state, app);
                 if let (true, Some(log)) = (from_source, &update.build_log)
                     && ui.link(kit::text("Open build log", font::small(), t.accent_hover)).on_hover_text(log.as_str()).clicked()
@@ -375,6 +382,93 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
     if !last {
         ui.painter().hline(rect.x_range().shrink(12.0), rect.bottom(), Stroke::new(1.0, t.line));
     }
+}
+
+/// The badge of what a version brought: "11 new · 2 to review".
+pub fn badge_text(news: &WhatsNew) -> String {
+    let added = news.summary.added.len();
+    match news.unreviewed.len() {
+        0 => format!("{added} new"),
+        waiting => format!("{added} new · {waiting} to review"),
+    }
+}
+
+/// What the installed version brought: the badge (which opens the list), the counts, the
+/// documented risky commands that are gone; open, the commands waiting for review with Edit and
+/// Risky, then the new, removed and changed ones.
+fn whats_new(ui: &mut Ui, news: &WhatsNew, enabled: bool, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let app = news.app;
+    let id = ui.id().with(("whats-new", app.as_str()));
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let waiting = news.unreviewed.len();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let (tone, icon) = if waiting > 0 { (Tone::Warning, Icon::Alert) } else { (Tone::Info, Icon::Info) };
+        let badge = kit::badge(ui, tone, Mark::Icon(icon), badge_text(news));
+        let label = format!("What's new in {} {}", app.display_name(), news.version);
+        let click = ui.interact(badge.rect, id.with("badge"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        click.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+        if click.on_hover_text(if open { "Hide the list" } else { "Show the list" }).clicked() {
+            open = !open;
+            ui.data_mut(|d| d.insert_temp(id, open));
+        }
+        ui.add(egui::Label::new(kit::text(news.line(), font::small(), t.muted)).wrap());
+    });
+    for warning in news.warnings() {
+        ui.horizontal_top(|ui| {
+            icons::show(ui, Icon::Alert, 14.0, t.warn);
+            ui.add(egui::Label::new(kit::text(format!("Warning: {warning}"), font::small(), t.warn)).wrap());
+        });
+    }
+    if !open {
+        return;
+    }
+    Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        if waiting > 0 {
+            ui.label(kit::caption_text("To review", t.warn));
+            ui.add(
+                egui::Label::new(kit::text(
+                    "New, and named like something that deletes, replaces or sends: an agent in Standard asks before using it. Your verdict holds for every version.",
+                    font::small(),
+                    t.faint,
+                ))
+                .wrap(),
+            );
+            for u in &news.unreviewed {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(kit::text(&u.id, font::mono(), t.text));
+                    let what = match &u.label {
+                        Some(label) => format!("{label} · new in {} · \"{}\"", u.version, u.word),
+                        None => format!("new in {} · \"{}\"", u.version, u.word),
+                    };
+                    ui.label(kit::text(what, font::small(), t.muted));
+                    let edit = ui.add_enabled(enabled, Button::secondary("Edit").small()).on_hover_text(format!("`{}` is an edit: allowed as edits are.", u.id));
+                    if edit.clicked() {
+                        actions.push(Action::Review(app, u.id.clone(), Some(ReviewVerdict::Edit)));
+                    }
+                    let risky = ui.add_enabled(enabled, Button::ghost("Risky").small()).on_hover_text(format!("`{}` is risky: Standard asks, Auto refuses.", u.id));
+                    if risky.clicked() {
+                        actions.push(Action::Review(app, u.id.clone(), Some(ReviewVerdict::Risky)));
+                    }
+                });
+            }
+        }
+        let s = &news.summary;
+        for (title, ids) in [("New", &s.added), ("Removed", &s.removed), ("Changed", &s.changed)] {
+            if ids.is_empty() {
+                continue;
+            }
+            ui.label(kit::caption_text(&format!("{title} ({})", ids.len()), t.faint));
+            ui.add(egui::Label::new(kit::text(ids.join(", "), font::mono(), t.muted)).wrap());
+        }
+        if s.added.is_empty() && s.removed.is_empty() && s.changed.is_empty() {
+            ui.label(kit::text("The commands are the same as in the previous version.", font::small(), t.muted));
+        }
+    });
 }
 
 /// A row's More menu: roll back, reveal the app in Finder, copy its path.

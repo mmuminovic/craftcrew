@@ -1,0 +1,158 @@
+[
+ {
+  "disabledReason": "nothing to undo",
+  "enabled": false,
+  "id": "edit.undo",
+  "label": "Undo",
+  "menu": [
+   "Edit"
+  ],
+  "needsDocument": false,
+  "params": "{}",
+  "shortcut": "Cmd+Z"
+ },
+ {
+  "disabledReason": "no document open",
+  "enabled": false,
+  "id": "file.close",
+  "label": "Close",
+  "menu": [
+   "File"
+  ],
+  "needsDocument": true,
+  "params": "{\"document\":index?}",
+  "shortcut": "Cmd+W"
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "file.new",
+  "label": "New…",
+  "menu": [
+   "File"
+  ],
+  "needsDocument": false,
+  "params": "{\"width\":1..300000=1920,\"height\":1..300000=1080 (pixel counts are rounded),\"mode\":\"rgb|gray|grayscale|cmyk|lab\"=\"rgb\",\"depth\":8|16|32=8,\"background\":\"white|black|backgroundColor|transparent|#rrggbb\"=\"white\",\"backgroundColor\":[r,g,b]? (0..1; defaults to toolbox colour),\"resolution\":1..30000=72 (ppi),\"name\":str,\"profile\":\"working\"|built-in id|path to an .icc file=\"working\" (the colour profile it is tagged with; it must suit the mode)}",
+  "shortcut": "Cmd+N"
+ },
+ {
+  "disabledReason": "no document open",
+  "enabled": false,
+  "id": "layer.translate",
+  "label": "Move Layer",
+  "menu": [],
+  "needsDocument": true,
+  "params": "{\"layer\":id?,\"dx\":i32,\"dy\":i32,\"units\":\"px\"|\"pt\"=\"px\" (pt: points, whole pixels at the document's resolution),\"target\":\"pixels\"|\"mask\"=\"pixels\",\"selection\":bool=false} (no layer: every selected layer; linked layers follow; target mask: a layer whose mask is unlinked moves that mask alone, a linked mask moves with the layer; selection: the selection moves too, in the same step)",
+  "shortcut": null
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "layer.layerStyle.contours.list",
+  "label": "List User Contours",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{} → {count, contours:[{name, contour: curve object usable as any `contour` param}]}",
+  "shortcut": null
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "layer.layerStyle.contours.new",
+  "label": "New Contour…",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{\"contour\":name|{\"name\":str,\"points\":[[in 0..1,out 0..1],…],\"corners\":[bool,…]},\"name\":str?=\"Contour N\"} → {name (made unique, never a standard contour's name), contour, count} (Contour Editor › New…)",
+  "shortcut": null
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "layer.layerStyle.contours.delete",
+  "label": "Delete Contour",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{\"name\":str} → {deleted, count}",
+  "shortcut": null
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "layer.layerStyle.contours.load",
+  "label": "Load Contours…",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{\"path\":\".shc file\"?,\"data\":base64 bytes?,\"mode\":\"append\"|\"replace\"=\"append\"} → {loaded, count, skipped} (picker menu: Load Contours… / Replace Contours…)",
+  "shortcut": null
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "layer.layerStyle.contours.save",
+  "label": "Save Contours…",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{\"path\":\".shc file\"?,\"names\":[str]?=all} → {count, bytes, path | data (base64 when no path)}",
+  "shortcut": null
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "tools.previousBrush",
+  "label": "Previous Brush",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{}",
+  "shortcut": ","
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "tools.nextBrush",
+  "label": "Next Brush",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{}",
+  "shortcut": "."
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "tools.firstBrush",
+  "label": "First Brush",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{}",
+  "shortcut": "Shift+,"
+ },
+ {
+  "disabledReason": null,
+  "enabled": true,
+  "id": "tools.lastBrush",
+  "label": "Last Brush",
+  "menu": [],
+  "needsDocument": false,
+  "params": "{}",
+  "shortcut": "Shift+."
+ },
+ {
+  "disabledReason": "no document open",
+  "enabled": false,
+  "id": "layer.xmpMetadata",
+  "label": "Layer XMP Metadata",
+  "menu": [],
+  "needsDocument": true,
+  "params": "{\"layer\":id?,\"rawData\":string|null?} → {\"layer\",\"rawData\",\"changed\"} (no layer: the active layer; no rawData: read it; a string sets the layer's XMP packet, null removes it; as Photoshop's layer.xmpMetadata.rawData)",
+  "shortcut": null
+ },
+ {
+  "disabledReason": "no document open",
+  "enabled": false,
+  "id": "layerComp.reorder",
+  "label": "Reorder Layer Comp",
+  "menu": [],
+  "needsDocument": true,
+  "params": "{\"comp\":id|name?,\"index\":integer (zero-based final position)}",
+  "shortcut": null
+ }
+]

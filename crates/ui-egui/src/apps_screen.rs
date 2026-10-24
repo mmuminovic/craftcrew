@@ -100,6 +100,7 @@ pub(crate) fn update_of(state: &UiState, app: CraftApp) -> AppUpdate {
         source: status.source,
         commit: status.commit.clone(),
         build_log: None,
+        whats_new: None,
     })
 }
 

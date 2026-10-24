@@ -83,6 +83,29 @@ pub fn list_capabilities(conn: &Connection, app: CraftApp) -> Result<Vec<Capabil
     Ok(stmt.query_map([app.as_str()], from_row)?.collect::<Result<_, _>>()?)
 }
 
+/// Keep what `(app, version)` brought (`CommandsSummary`) with its list; `false` when its list is
+/// not stored. Storing the list again (`put_capabilities`) clears it.
+pub fn put_summary(conn: &Connection, app: CraftApp, version: &str, summary: &Value) -> Result<bool, DbError> {
+    let changed = conn.prepare_cached("UPDATE capabilities SET diff_json = ?3 WHERE app = ?1 AND version = ?2")?.execute(params![
+        app.as_str(),
+        version,
+        to_json(summary)?
+    ])?;
+    Ok(changed > 0)
+}
+
+/// What each stored version of `app` brought, by version (those with a summary only).
+pub fn list_summaries(conn: &Connection, app: CraftApp) -> Result<Vec<(String, Value)>, DbError> {
+    let mut stmt = conn.prepare_cached("SELECT version, diff_json FROM capabilities WHERE app = ?1 AND diff_json IS NOT NULL ORDER BY fetched_at")?;
+    let rows = stmt.query_map([app.as_str()], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (version, text) = row?;
+        out.push((version, serde_json::from_str(&text)?));
+    }
+    Ok(out)
+}
+
 /// `false` if nothing was stored for `(app, version)`.
 pub fn delete_capabilities(conn: &Connection, app: CraftApp, version: &str) -> Result<bool, DbError> {
     Ok(conn.prepare_cached("DELETE FROM capabilities WHERE app = ?1 AND version = ?2")?.execute(params![app.as_str(), version])? > 0)
@@ -124,7 +147,7 @@ mod tests {
 
             let refreshed = Capabilities { commands: json!([]), fetched_at: 30, ..old.clone() };
             put_capabilities(c, &refreshed)?;
-            assert_eq!(list_capabilities(c, CraftApp::PhotoCraft)?, [refreshed, new]);
+            assert_eq!(list_capabilities(c, CraftApp::PhotoCraft)?, [refreshed, new.clone()]);
 
             // Tools go next to stored commands only.
             assert!(put_tools(c, CraftApp::PhotoCraft, "0.6.0", &json!([{"name": "command_list"}]))?);
@@ -134,6 +157,13 @@ mod tests {
             // A row written without `source` (as before migration 15) is the app's list.
             c.execute("INSERT INTO capabilities (app, version, commands_json, fetched_at) VALUES ('figcraft', '0.1.0', '[]', 1)", [])?;
             assert_eq!(get_capabilities(c, CraftApp::FigCraft, "0.1.0")?.unwrap().source, CommandsSource::App);
+
+            // A summary goes with a stored list, and storing the list again clears it.
+            assert!(put_summary(c, CraftApp::PhotoCraft, "0.7.0", &json!({"added": ["filter.blur"]}))?);
+            assert!(!put_summary(c, CraftApp::PhotoCraft, "9.9.9", &json!({}))?);
+            assert_eq!(list_summaries(c, CraftApp::PhotoCraft)?, [("0.7.0".to_owned(), json!({"added": ["filter.blur"]}))]);
+            put_capabilities(c, &new)?;
+            assert!(list_summaries(c, CraftApp::PhotoCraft)?.is_empty());
 
             assert!(delete_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?);
             assert!(!delete_capabilities(c, CraftApp::PhotoCraft, "0.6.0")?);

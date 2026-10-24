@@ -10,6 +10,7 @@ mod events;
 mod history;
 mod recipes;
 mod releases;
+mod reviews;
 mod sessions;
 mod started_apps;
 mod tasks;
@@ -18,7 +19,9 @@ mod updates;
 pub use approvals::{Approval, NewApproval, decide_approval, delete_approval, get_approval, insert_approval, list_approvals, pending_approvals};
 pub use apps::{AppRecord, delete_app, get_app, list_apps, upsert_app};
 pub use audit::{AuditEntry, insert_audit, list_audit};
-pub use capabilities::{Capabilities, CommandsSource, delete_capabilities, get_capabilities, list_capabilities, put_capabilities, put_tools};
+pub use capabilities::{
+    Capabilities, CommandsSource, delete_capabilities, get_capabilities, list_capabilities, list_summaries, put_capabilities, put_summary, put_tools,
+};
 pub use events::{Event, count_events, delete_events, insert_event, list_events};
 pub use history::{MAX_PAGE, TaskQuery, search_tasks, task_stats};
 pub use recipes::{
@@ -26,6 +29,7 @@ pub use recipes::{
     set_step_state,
 };
 pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_error};
+pub use reviews::{delete_review, list_reviews, put_review};
 pub use sessions::{
     Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_mode, set_session_narrator,
     set_session_skills, set_task_crew_session, touch_session,

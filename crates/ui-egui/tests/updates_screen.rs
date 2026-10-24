@@ -73,6 +73,26 @@ fn status(app: &str, version: Option<&str>, running: bool, cli: Option<&str>) ->
         "pid": null, "control_port": 7979, "channel": "no_answer", "cli_version": cli, "problem": null})
 }
 
+/// What PhotoCraft 0.7.0 brought (as after the real 0.12.0 → 0.15.1, shortened): two commands
+/// to review until `reviewed`, and a documented risky one gone.
+fn whats_new(reviewed: bool) -> Value {
+    let waiting = [
+        json!({"id": "layer.layerStyle.contours.delete", "label": "Delete Contour", "version": "0.7.0", "word": "delete"}),
+        json!({"id": "layer.layerStyle.contours.load", "label": "Load Contours…", "version": "0.7.0", "word": "load"}),
+    ];
+    json!({"app": "photocraft", "version": "0.7.0", "updated_at": 1,
+        "summary": {"previous": "0.6.0", "added": ["layer.layerStyle.contours.delete", "layer.layerStyle.contours.load", "tools.nextBrush"],
+            "removed": ["file.closeOthers"], "changed": ["file.new"], "suspicious": ["layer.layerStyle.contours.delete", "layer.layerStyle.contours.load"],
+            "removed_documented": ["file.closeOthers"]},
+        "unreviewed": if reviewed { waiting[1..].to_vec() } else { waiting.to_vec() }})
+}
+
+fn photocraft_updated() -> Value {
+    let mut u = update("photocraft", Some("0.7.0"), Some("0.7.0"), "up_to_date", None);
+    u["whats_new"] = whats_new(false);
+    u
+}
+
 #[derive(Clone, Default)]
 struct FakeDaemon {
     asked: Arc<Mutex<Vec<(String, Value)>>>,
@@ -98,7 +118,7 @@ impl Handler for FakeDaemon {
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
             "updates.list" => Ok(json!([
                 update("vectorcraft", Some("0.9.0"), Some("0.10.0"), "update_available", Some("0.8.0")),
-                update("photocraft", Some("0.7.0"), Some("0.7.0"), "up_to_date", None),
+                photocraft_updated(),
                 update("lightcraft", None, Some("0.6.0"), "available", None),
                 update("designcraft", None, None, "unknown", None),
                 effectcraft_without_package(),
@@ -138,6 +158,7 @@ impl Handler for FakeDaemon {
                     "warnings": ["Gatekeeper (spctl) does not accept VectorCraft", "the command list of VectorCraft 0.10.0 was not read: vectorcraft-cli mcp: closed; it is read when the app first runs with its channel"],
                     "channel_check": "ok"}))
             }
+            "app.review" => Ok(json!([whats_new(true)])),
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -249,6 +270,46 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     h.get_by_role_and_label(Role::Button, "Check now").click();
     until(&mut h, "refresh", |_| daemon.last("updates.list") == Some(json!({"refresh": true})));
     handle.stop();
+}
+
+/// What an update brought, under the app's row: the badge opens the list; a command waiting for
+/// review is decided with Edit / Risky; a documented risky command that is gone is a warning.
+#[test]
+fn what_an_update_brought_and_its_reviews() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6);
+    h.state_mut().state.screen = Screen::Updates;
+    until(&mut h, "updates", |a| a.state.updates.len() == 6);
+
+    h.get_by_label("3 new · 2 to review");
+    h.get_by_label("New in 0.7.0: 3 new, 1 removed, 1 changed (since 0.6.0); 2 waiting for review");
+    h.get_by_label("Warning: documented risky command `file.closeOthers` no longer exists in PhotoCraft 0.7.0");
+    assert_eq!(h.query_all_by_label("layer.layerStyle.contours.delete").count(), 0, "closed until asked");
+    h.get_by_role_and_label(Role::Button, "What's new in PhotoCraft 0.7.0").click();
+    h.run_steps(3);
+    h.get_by_label("TO REVIEW");
+    h.get_by_label("layer.layerStyle.contours.delete");
+    h.get_by_label("Delete Contour · new in 0.7.0 · \"delete\"");
+    h.get_by_label("NEW (3)");
+    h.get_by_label("layer.layerStyle.contours.delete, layer.layerStyle.contours.load, tools.nextBrush");
+    h.get_by_label("REMOVED (1)");
+
+    // Edit for the first: asked of the daemon, and the list follows its answer.
+    let edits: Vec<_> = h.query_all_by_role_and_label(Role::Button, "Edit").collect();
+    assert_eq!(edits.len(), 2);
+    edits.into_iter().next().unwrap().click();
+    until(&mut h, "reviewed", |a| a.state.updates.iter().any(|u| u.whats_new.as_ref().is_some_and(|n| n.unreviewed.len() == 1)));
+    assert_eq!(daemon.last("app.review").unwrap(), json!({"app": "photocraft", "command": "layer.layerStyle.contours.delete", "verdict": "edit"}));
+    h.get_by_label("3 new · 1 to review");
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Risky").count(), 1);
 }
 
 /// An app built from source: marked, its update builds the new tag, the build's steps show while

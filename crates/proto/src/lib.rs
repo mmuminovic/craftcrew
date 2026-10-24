@@ -272,6 +272,20 @@ named_enum! {
         Profile = "profile",
         /// Reaches outside the app: prints, opens other apps or the browser.
         Outside = "outside",
+        /// New in the installed version, suspicious by its name, and not reviewed by the user yet
+        /// (the rules take it for an edit only by default).
+        Unreviewed = "unreviewed",
+    }
+}
+
+named_enum! {
+    /// What the user decided a command is (`craftcrew app <app> review <id> --as …`), for every
+    /// version of the app from then on.
+    pub enum ReviewVerdict ("verdict") {
+        /// An edit: allowed as edits are.
+        Edit = "edit",
+        /// Risky: asked about in Standard, refused in Auto.
+        Risky = "risky",
     }
 }
 
@@ -287,6 +301,7 @@ impl Risk {
             Self::Code => "install or run code",
             Self::Profile => "change settings for good",
             Self::Outside => "reach outside the app",
+            Self::Unreviewed => "use a command new in this version that you have not reviewed",
         }
     }
 
@@ -300,6 +315,7 @@ impl Risk {
             Self::Code => "installs or runs code",
             Self::Profile => "changes settings for good",
             Self::Outside => "reaches outside the app",
+            Self::Unreviewed => "is new and not reviewed yet",
         }
     }
 }

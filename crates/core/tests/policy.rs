@@ -180,6 +180,36 @@ fn the_table() {
     }
 }
 
+/// A command new in a version, suspicious and not reviewed: risky as the app's list (with the
+/// reviews) classifies it, alone and as a batch step.
+#[test]
+fn a_command_waiting_for_review() {
+    let lab = lab();
+    let policy = Policy::new(&lab.workspace);
+    let waiting = Classification {
+        kind: craftcrew_proto::CommandKind::Risky,
+        risk: Some(craftcrew_proto::Risk::Unreviewed),
+        note: Some("new in 0.15.1 and not reviewed yet".into()),
+    };
+    let params = json!({"command": "layer.purgeAll", "params": {}});
+    let call = AppCall::new("engine.execute", &params);
+    let decisions: Vec<Decision> = PermissionMode::ALL.iter().map(|m| policy.decide(*m, PhotoCraft, &call, Some(&waiting))).collect();
+    assert_eq!(decisions.iter().map(letter).collect::<String>(), "DNDA", "read, standard, auto, dangerous");
+    let reason = "PhotoCraft wants to use `layer.purgeAll`, new in 0.15.1 and not reviewed yet";
+    assert_eq!(decisions[1], Decision::NeedsApproval { reason: reason.into(), risk: Some(craftcrew_proto::Risk::Unreviewed) });
+    assert_eq!(decisions[2], Decision::Deny { reason: format!("{reason} — in Auto mode risky actions are denied without asking") });
+
+    // As a batch step: from the list when the caller gives it, else by name (an edit).
+    let batch = json!({"command": "command.batch", "params": {"commands": [{"command": "layer.new"}, {"command": "layer.purgeAll"}]}});
+    let call = AppCall::new("engine.execute", &batch);
+    let steps = |id: &str| (id == "layer.purgeAll").then(|| waiting.clone());
+    let modify = Classification { kind: craftcrew_proto::CommandKind::Modify, risk: None, note: None };
+    let decide = |mode| policy.decide_with(mode, PhotoCraft, &call, Some(&modify), &steps);
+    assert_eq!(decide(PermissionMode::Standard), Decision::NeedsApproval { reason: reason.into(), risk: Some(craftcrew_proto::Risk::Unreviewed) });
+    assert_eq!(decide(PermissionMode::Dangerous), Decision::Allow);
+    assert_eq!(policy.decide(PermissionMode::Standard, PhotoCraft, &call, Some(&modify)), Decision::Allow);
+}
+
 #[test]
 fn reasons_say_what_and_why() {
     let lab = lab();

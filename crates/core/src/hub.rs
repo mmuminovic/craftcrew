@@ -673,8 +673,11 @@ impl Hub {
     ) -> Result<bool, String> {
         let mode = backend.mode(app);
         let call = AppCall::new(method, params);
-        let (key, _) = call.command().unwrap_or((method, params));
-        match self.policy.decide(mode, app, &call, class) {
+        let (key, step_params) = call.command().unwrap_or((method, params));
+        // A batch's steps as the app's list classifies them (with the user's reviews).
+        let list = if crate::policy::batch_steps(step_params).is_empty() { None } else { backend.commands(app, None).ok() };
+        let steps = |id: &str| list.as_ref().and_then(|l| l.commands.iter().find(|c| c.id == id)).map(Classification::from);
+        match self.policy.decide_with(mode, app, &call, class, &steps) {
             Decision::Allow => {
                 let kind = class.map_or_else(|| craftcrew_craft::capabilities::classify(app, key).kind, |c| c.kind);
                 Ok(kind == CommandKind::Read)
@@ -692,7 +695,9 @@ impl Hub {
             Decision::Deny { reason } => Err(format!("Not allowed in mode \"{}\": {reason}", mode.label())),
             Decision::NeedsApproval { reason, risk } => {
                 let wish = risk.map_or("do a risky action", craftcrew_proto::Risk::wish);
-                let ask = ApprovalAsk { app, action: key.to_owned(), params: params.clone(), question: format!("{wish} (`{key}`)") };
+                // A command waiting for review is asked about as it is: which, and since when.
+                let question = if risk == Some(craftcrew_proto::Risk::Unreviewed) { reason.clone() } else { format!("{wish} (`{key}`)") };
+                let ask = ApprovalAsk { app, action: key.to_owned(), params: params.clone(), question };
                 let (id, decision) = backend.ask_approval(&ask)?;
                 match decision {
                     ApprovalDecision::Approved | ApprovalDecision::Always => Ok(()),

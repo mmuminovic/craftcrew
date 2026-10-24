@@ -22,6 +22,7 @@ mod narration;
 mod official;
 mod probe;
 mod recipes;
+mod reviews;
 mod runner;
 mod self_update;
 mod sessions;
