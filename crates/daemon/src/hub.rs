@@ -1,7 +1,7 @@
 //! `hub.list`, `hub.call`: the CraftCrew MCP hub (`craftcrew_core::hub`) for one task, behind
 //! `craftcrew mcp --task <id>`. Everything is read anew for every call (task, config, app status).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use craftcrew_core::config::{Config, load_config};
 use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, NarrateArgs, Official};
@@ -24,13 +24,21 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     let workdir = task.workdir.clone().unwrap_or_else(|| d.paths.dir(Dir::Tasks).join(&task.id));
     let exchange = craftcrew_core::runner::exchange_dir(task, &workspace);
     // A message of a session sorts its files into the session's folders.
-    let (results, assets) = match crate::sessions::message_of(d, task) {
-        Some((folder, n)) => (craftcrew_core::layout::results_dir(&folder, n), folder.join(craftcrew_core::layout::ASSETS)),
-        None => (workdir.clone(), workdir.clone()),
+    let (results, results_by_app, assets) = match crate::sessions::message_of(d, task) {
+        Some((folder, n)) => {
+            let by_app: Vec<(CraftApp, PathBuf)> = task.apps.iter().map(|a| (*a, craftcrew_core::layout::app_results_dir(&folder, n, *a))).collect();
+            // One app: its version folder; several: the session's, each app's in `results_by_app`.
+            let results = match by_app.as_slice() {
+                [(_, dir)] => dir.clone(),
+                _ => folder.clone(),
+            };
+            (results, by_app, folder.join(craftcrew_core::layout::ASSETS))
+        }
+        None => (workdir.clone(), Vec::new(), workdir.clone()),
     };
     // A message of a session (a crew's step too) speaks with the session's narrator.
     let narrator = crate::narration::task_narrator(d, task);
-    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, results, assets, narrator }
+    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, results, results_by_app, assets, narrator }
 }
 
 fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {

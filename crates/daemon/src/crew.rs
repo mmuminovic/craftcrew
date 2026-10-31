@@ -488,6 +488,14 @@ fn merge_prompt(s: &Session, steps: &[Step], first: &Task, tasks: &[Task]) -> St
     text
 }
 
+/// "`photocraft/v3`, `filmcraft/v1`": the version folder each app of the message saves its
+/// results in (the next of each app, until a step of it chooses it; [`craftcrew_core::layout`]).
+fn results_names(d: &Daemon, task: &Task, apps: &[CraftApp]) -> String {
+    let Some((folder, n)) = crate::sessions::message_of(d, task) else { return "`<app>/v1`".to_owned() };
+    let names: Vec<String> = apps.iter().map(|a| format!("`{}`", craftcrew_core::layout::app_results_name(&folder, n, *a))).collect();
+    if names.is_empty() { "`<app>/v<K>`".to_owned() } else { names.join(", ") }
+}
+
 /// The instructions of the coordinator (and its answer): its role and rules, the apps it may
 /// plan for, the session's journal entries it does not remember, the files in the folder.
 pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
@@ -499,7 +507,7 @@ pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
         .replace("{apps}", &names.join(", "))
         .replace("{app_ids}", &ids_of(&apps))
         .replace("{folder}", &folder.display().to_string())
-        .replace("{results}", &crate::sessions::message_of(d, task).map_or_else(|| "v1".to_owned(), |(_, n)| craftcrew_core::layout::results_name(n)))
+        .replace("{results}", &results_names(d, task, &apps))
         .replace("{max_steps}", &MAX_STEPS.to_string());
     if task.fresh_reason.is_some() {
         text.push_str(&format!("\n{}\n", craftcrew_core::runner::FRESH_START));

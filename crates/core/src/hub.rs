@@ -154,8 +154,13 @@ pub struct HubTask {
     /// Where files moved between apps go: `~/CraftCrew/exchange`, or a session's `exchange/`
     /// (`craftcrew_core::runner::exchange_dir`).
     pub exchange: PathBuf,
-    /// Where the results go: the task folder, or a session's `v<N>/` ([`crate::layout`]).
+    /// Where the results go: the task folder, or in a session the version folder of the
+    /// message's app (`<app>/v<K>/`; with several apps the session folder, and each app's in
+    /// `results_by_app`) ([`crate::layout`]).
     pub results: PathBuf,
+    /// In a session, each app's version folder for this message's results (`<app>/v<K>/`);
+    /// empty for a plain task.
+    pub results_by_app: Vec<(CraftApp, PathBuf)>,
     /// Where the pieces made in the apps go (and `narrate`'s voice-overs): the task folder, or a
     /// session's `assets/`.
     pub assets: PathBuf,
@@ -657,13 +662,10 @@ impl Hub {
         }
     }
 
-    /// In a session (results apart from the task folder), each app's folder for this message's
-    /// results (`v<N>/<app>`); none for a plain task.
+    /// In a session, each app's folder for this message's results (`<app>/v<K>`); none for a
+    /// plain task.
     fn results_by_app(&self) -> Value {
-        if self.task.results == self.task.workdir {
-            return json!({});
-        }
-        Value::Object(self.task.apps.iter().map(|a| (a.as_str().to_owned(), json!(self.task.results.join(a.as_str())))).collect())
+        Value::Object(self.task.results_by_app.iter().map(|(a, dir)| (a.as_str().to_owned(), json!(dir))).collect())
     }
 
     /// The stored classification of command `id`, if the app's list has it.
@@ -967,6 +969,7 @@ mod tests {
             workspace: "/w".into(),
             exchange: "/w/exchange".into(),
             results: workdir.into(),
+            results_by_app: Vec::new(),
             assets: workdir.into(),
             narrator: None,
         }
@@ -1125,7 +1128,8 @@ mod tests {
     #[test]
     fn narrate_writes_into_a_sessions_assets() {
         let mut t = task(&[CraftApp::FilmCraft], Path::new("/w/sessions/s1"));
-        t.results = "/w/sessions/s1/v2".into();
+        t.results = "/w/sessions/s1/filmcraft/v2".into();
+        t.results_by_app = vec![(CraftApp::FilmCraft, "/w/sessions/s1/filmcraft/v2".into())];
         t.assets = "/w/sessions/s1/assets".into();
         let hub = Hub::new(t);
         let mut backend = Narrating::new(PermissionMode::Standard);
@@ -1133,8 +1137,8 @@ mod tests {
         assert!(!r.is_error, "{}", text_of(&r));
         assert_eq!(backend.asked[0].1, Path::new("/w/sessions/s1/assets"));
         let info: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "workspace_info", &json!({})))).unwrap();
-        assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/v2"), Some("/w/sessions/s1/assets")));
-        assert_eq!(info["results_by_app"], json!({"filmcraft": "/w/sessions/s1/v2/filmcraft"}));
+        assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/filmcraft/v2"), Some("/w/sessions/s1/assets")));
+        assert_eq!(info["results_by_app"], json!({"filmcraft": "/w/sessions/s1/filmcraft/v2"}));
     }
 
     #[test]

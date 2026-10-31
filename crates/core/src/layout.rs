@@ -1,21 +1,26 @@
 //! The folders of a session (`~/CraftCrew/sessions/<id>/`), so the user finds the files of every
-//! message without searching:
+//! app without searching:
 //!
 //! | Folder | What is in it |
 //! | --- | --- |
-//! | `v<N>/<app>/` | the results of message N made in that app (and its documents they are made from): `v2/photocraft/`, `v2/filmcraft/` |
+//! | `<app>/v<K>/` | the results made in that app, one version per message that made something in it: `photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest work |
 //! | `assets/` | the pieces made in the apps to build results from, shared by every message |
 //! | `exchange/` | files moved between apps (`transfer`) |
 //! | `work/` | everything else: scripts, drafts, tests, previews |
 //! | `screenshots/` | CraftCrew's screenshots |
 //!
 //! Only the journal (`crew.md`) is at the top. A session from before this layout keeps its files
-//! at the top; new messages use the folders.
+//! where they are (at the top, or in `v<N>/<app>/` by message); new messages use the folders.
 //!
-//! The app folders of a message are made before its agent starts (an app may refuse to save into
-//! a folder that does not exist) and the ones still empty when the message ends are removed
-//! ([`tidy`]), so `v<N>/` holds a folder for each app that made something.
+//! An app's version for a message is chosen when the message's folders are made ([`prepare`],
+//! before its agent starts: an app may refuse to save into a folder that does not exist): the
+//! next after the app's highest. Which message has which version is kept in
+//! `.craftcrew/versions/<app>.json` (hidden; one file per app, so the agents of several apps
+//! working at once never write the same one), so every part of a message (a crew's steps too)
+//! finds the same folder. A version still empty when the message ends is removed with its entry
+//! ([`tidy`]), so the next message in that app takes its number and the versions have no gaps.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use craftcrew_proto::CraftApp;
@@ -28,42 +33,99 @@ pub const EXCHANGE: &str = "exchange";
 pub const WORK: &str = "work";
 /// CraftCrew's screenshots.
 pub const SCREENSHOTS: &str = "screenshots";
+/// CraftCrew's own bookkeeping in the session folder (hidden).
+const STATE: &str = ".craftcrew";
 
-/// `v<n>`: the folder of the results of message `n`.
-pub fn results_name(n: usize) -> String {
-    format!("v{n}")
+/// `v<k>`: the folder of an app's version `k`.
+pub fn version_name(k: usize) -> String {
+    format!("v{k}")
 }
 
-/// `<folder>/v<n>/`.
-pub fn results_dir(folder: &Path, n: usize) -> PathBuf {
-    folder.join(results_name(n))
+/// `<folder>/<app>/`: every version of `app`'s results.
+pub fn app_dir(folder: &Path, app: CraftApp) -> PathBuf {
+    folder.join(app.as_str())
 }
 
-/// `<folder>/v<n>/<app>/`: the results of message `n` made in `app`.
+/// Where the message → version map of `app` is kept.
+fn map_file(folder: &Path, app: CraftApp) -> PathBuf {
+    folder.join(STATE).join("versions").join(format!("{}.json", app.as_str()))
+}
+
+/// Message number → version of `app` (an unreadable map counts as empty).
+fn read_map(folder: &Path, app: CraftApp) -> BTreeMap<usize, usize> {
+    std::fs::read_to_string(map_file(folder, app)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+fn write_map(folder: &Path, app: CraftApp, map: &BTreeMap<usize, usize>) -> std::io::Result<()> {
+    let file = map_file(folder, app);
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(file, serde_json::to_string_pretty(map).map_err(std::io::Error::other)?)
+}
+
+/// The versions of `app` there are folders for (`<app>/v<K>/`).
+fn versions_on_disk(folder: &Path, app: CraftApp) -> Vec<usize> {
+    let Ok(read) = std::fs::read_dir(app_dir(folder, app)) else { return Vec::new() };
+    read.filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_prefix('v')).and_then(|k| k.parse().ok()))
+        .collect()
+}
+
+/// The version of `app` that message `n` has, or the one it would get: the next after the
+/// highest there is (in the map or on disk).
+pub fn version(folder: &Path, n: usize, app: CraftApp) -> usize {
+    let map = read_map(folder, app);
+    if let Some(k) = map.get(&n) {
+        return *k;
+    }
+    let highest = map.values().copied().chain(versions_on_disk(folder, app)).max().unwrap_or(0);
+    highest + 1
+}
+
+/// `<folder>/<app>/v<K>/`: the results of message `n` made in `app`.
 pub fn app_results_dir(folder: &Path, n: usize, app: CraftApp) -> PathBuf {
-    results_dir(folder, n).join(app.as_str())
+    app_dir(folder, app).join(version_name(version(folder, n, app)))
 }
 
-/// Makes the folders of message `n` in the session `folder`, with a results folder for each of
-/// the message's `apps`.
+/// `photocraft/v3`: [`app_results_dir`] relative to the session folder.
+pub fn app_results_name(folder: &Path, n: usize, app: CraftApp) -> String {
+    format!("{}/{}", app.as_str(), version_name(version(folder, n, app)))
+}
+
+/// Makes the folders of message `n` in the session `folder`: the shared ones, and for each of
+/// the message's `apps` its version (chosen now, if the message has none yet).
 pub fn prepare(folder: &Path, n: usize, apps: &[CraftApp]) -> std::io::Result<()> {
-    for dir in [results_name(n).as_str(), ASSETS, EXCHANGE, WORK, SCREENSHOTS] {
+    for dir in [ASSETS, EXCHANGE, WORK, SCREENSHOTS] {
         std::fs::create_dir_all(folder.join(dir))?;
     }
     for app in apps {
-        std::fs::create_dir_all(app_results_dir(folder, n, *app))?;
+        let k = version(folder, n, *app);
+        let mut map = read_map(folder, *app);
+        if map.insert(n, k) != Some(k) {
+            write_map(folder, *app, &map)?;
+        }
+        std::fs::create_dir_all(app_dir(folder, *app).join(version_name(k)))?;
     }
     Ok(())
 }
 
-/// Removes the results folders of `apps` in message `n` that are still empty: the apps that made
-/// nothing in it. A folder with anything in it stays.
+/// Removes the versions of `apps` that message `n` left empty: the apps that made nothing in it
+/// (and an app's folder with no version left). A folder with anything in it stays.
 pub fn tidy(folder: &Path, n: usize, apps: &[CraftApp]) {
     for app in apps {
-        let dir = app_results_dir(folder, n, *app);
+        let mut map = read_map(folder, *app);
+        let Some(k) = map.get(&n).copied() else { continue };
+        let dir = app_dir(folder, *app).join(version_name(k));
         // `remove_dir` removes only an empty folder.
-        if std::fs::remove_dir(&dir).is_ok() {
+        if std::fs::remove_dir(&dir).is_ok() || !dir.exists() {
             log::info!("{}: empty, removed", dir.display());
+            map.remove(&n);
+            if let Err(e) = write_map(folder, *app, &map) {
+                log::warn!("{}: {e}", map_file(folder, *app).display());
+            }
+            let _ = std::fs::remove_dir(app_dir(folder, *app));
         }
     }
 }
@@ -71,24 +133,24 @@ pub fn tidy(folder: &Path, n: usize, apps: &[CraftApp]) {
 /// Told to the agent of message `n`, which works in `apps`: where each kind of file goes.
 pub fn instructions(folder: &Path, n: usize, apps: &[CraftApp]) -> String {
     let f = folder.display();
-    let v = results_name(n);
-    let app_dirs: Vec<String> = apps.iter().map(|a| format!("`{f}/{v}/{}` ({})", a.as_str(), a.display_name())).collect();
-    let app_dirs = if app_dirs.is_empty() { format!("`{f}/{v}/<app>`") } else { app_dirs.join(", ") };
+    let app_dirs: Vec<String> = apps.iter().map(|a| format!("`{f}/{}` ({})", app_results_name(folder, n, *a), a.display_name())).collect();
+    let app_dirs = if app_dirs.is_empty() { format!("`{f}/<app>/v<K>`") } else { app_dirs.join(", ") };
     format!(
-        "All of the session's work is in one folder, `{f}`, sorted so the user finds the files of every message. Save each file \
+        "All of the session's work is in one folder, `{f}`, sorted so the user finds the files of every app. Save each file \
          in its place, never directly in `{f}`:\n\n\
-         - `{f}/{v}/<app>` — the results of this message, each in the folder of the app that made it: {app_dirs}. A result is \
-         what the user asked for (final images, documents, videos, exports), with the app's documents it is made from \
-         (`.vectorcraft`, `.psd`, `.ecproj`, …). Save nothing directly in `{f}/{v}`; an app that makes nothing in this \
-         message leaves its folder empty, and the empty folders are removed when the message ends. When you change a result \
-         of an earlier message, save the new version here and leave the old one in its folder.\n\
+         - `{f}/<app>/v<K>` — the results, by the app that made them and by version: each message that makes something in \
+         an app is that app's next version, so the highest `v` is the app's latest work. This message's: {app_dirs}. A \
+         result is what the user asked for (final images, documents, videos, exports), with the app's documents it is made \
+         from (`.vectorcraft`, `.psd`, `.ecproj`, …). An app that makes nothing in this message leaves its folder empty, and \
+         the empty folders are removed when the message ends. When you change a result of an earlier message, save the new \
+         version here and leave the old one in its folder.\n\
          - `{f}/{ASSETS}` — the pieces you make in the apps to build results from (elements, icons, cut-outs, backgrounds, \
          textures, voice-overs), shared by every message: reuse what is there, give new ones names that say what they are.\n\
          - `{f}/{EXCHANGE}` — files moved between apps (the `transfer` tool puts them there).\n\
          - `{f}/{WORK}` — everything else: scripts, drafts, tests, previews.\n\
          - `{f}/{SCREENSHOTS}` — CraftCrew's screenshots; `crew.md` — the journal.\n\n\
-         The results of earlier messages are in `v1`, `v2`, …, by app (older messages may have them directly in `v<N>`, and a \
-         session from before may have files at the top of the folder too).\n"
+         The results of earlier messages are in `<app>/v1`, `<app>/v2`, … (older messages may have them in `v<N>/<app>` by \
+         message, and a session from before may have files at the top of the folder too).\n"
     )
 }
 
@@ -97,25 +159,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_folders_of_a_message() {
+    fn each_app_counts_its_own_versions() {
         let tmp = tempfile::tempdir().unwrap();
-        prepare(tmp.path(), 3, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]).unwrap();
-        for dir in ["v3", "v3/photocraft", "v3/filmcraft", "assets", "exchange", "work", "screenshots"] {
-            assert!(tmp.path().join(dir).is_dir(), "{dir}");
+        let f = tmp.path();
+        prepare(f, 1, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]).unwrap();
+        for dir in ["photocraft/v1", "filmcraft/v1", "assets", "exchange", "work", "screenshots"] {
+            assert!(f.join(dir).is_dir(), "{dir}");
         }
-        assert!(!tmp.path().join("v1").exists());
-        assert_eq!(results_dir(Path::new("/s"), 2), Path::new("/s/v2"));
-        assert_eq!(app_results_dir(Path::new("/s"), 2, CraftApp::FilmCraft), Path::new("/s/v2/filmcraft"));
+        assert!(!f.join("v1").exists());
+        std::fs::write(f.join("photocraft/v1/poster.png"), b"png").unwrap();
+        std::fs::write(f.join("filmcraft/v1/cut.mp4"), b"mp4").unwrap();
+        tidy(f, 1, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]);
 
-        // FilmCraft made nothing: its folder goes; PhotoCraft's has the poster and stays.
-        std::fs::write(tmp.path().join("v3/photocraft/poster.png"), b"png").unwrap();
-        tidy(tmp.path(), 3, &[CraftApp::PhotoCraft, CraftApp::FilmCraft, CraftApp::LightCraft]);
-        assert!(tmp.path().join("v3/photocraft/poster.png").is_file());
-        assert!(!tmp.path().join("v3/filmcraft").exists());
-        assert!(tmp.path().join("v3").is_dir());
+        // Message 2 in PhotoCraft only: its v2; FilmCraft stays at v1.
+        prepare(f, 2, &[CraftApp::PhotoCraft]).unwrap();
+        assert_eq!(app_results_dir(f, 2, CraftApp::PhotoCraft), f.join("photocraft/v2"));
+        // Every part of the message finds the same folder; prepared again, nothing moves.
+        prepare(f, 2, &[CraftApp::PhotoCraft]).unwrap();
+        assert_eq!(app_results_name(f, 2, CraftApp::PhotoCraft), "photocraft/v2");
+        assert!(!f.join("photocraft/v3").exists());
+        std::fs::write(f.join("photocraft/v2/poster.png"), b"png").unwrap();
+        tidy(f, 2, &[CraftApp::PhotoCraft]);
 
-        let text = instructions(Path::new("/s"), 2, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]);
-        assert!(text.contains("`/s/v2/<app>` — the results of this message, each in the folder of the app that made it: `/s/v2/photocraft` (PhotoCraft), `/s/v2/filmcraft` (FilmCraft)."), "{text}");
-        assert!(text.contains("`/s/assets`") && text.contains("`/s/exchange`") && text.contains("`/s/work`"), "{text}");
+        // Message 3 makes nothing in FilmCraft: its v2 goes, and message 4 takes the number.
+        prepare(f, 3, &[CraftApp::FilmCraft, CraftApp::LightCraft]).unwrap();
+        assert!(f.join("filmcraft/v2").is_dir() && f.join("lightcraft/v1").is_dir());
+        tidy(f, 3, &[CraftApp::FilmCraft, CraftApp::LightCraft]);
+        assert!(!f.join("filmcraft/v2").exists());
+        assert!(!f.join("lightcraft").exists(), "an app with no version left has no folder");
+        assert!(f.join("filmcraft/v1/cut.mp4").is_file());
+        assert_eq!(app_results_name(f, 4, CraftApp::FilmCraft), "filmcraft/v2");
+        assert_eq!(app_results_name(f, 4, CraftApp::PhotoCraft), "photocraft/v3");
+        // The earlier messages keep theirs.
+        assert_eq!(app_results_name(f, 1, CraftApp::PhotoCraft), "photocraft/v1");
+
+        let text = instructions(f, 2, &[CraftApp::PhotoCraft]);
+        let d = f.display();
+        assert!(text.contains(&format!("This message's: `{d}/photocraft/v2` (PhotoCraft).")), "{text}");
+        assert!(text.contains(&format!("`{d}/assets`")) && text.contains(&format!("`{d}/exchange`")), "{text}");
+    }
+
+    #[test]
+    fn a_new_folder_starts_at_v1() {
+        let s = Path::new("/nowhere/s");
+        assert_eq!(app_results_dir(s, 5, CraftApp::FilmCraft), Path::new("/nowhere/s/filmcraft/v1"));
+        let text = instructions(s, 5, &[]);
+        assert!(text.contains("This message's: `/nowhere/s/<app>/v<K>`."), "{text}");
     }
 }

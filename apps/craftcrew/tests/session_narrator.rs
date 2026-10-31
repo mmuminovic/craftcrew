@@ -63,9 +63,9 @@ fn the_sessions_narrator_speaks_its_messages() {
     assert_eq!(sent.session.narrator, Some(vesna()), "a new session gets it");
     done(&c, &sent.task.id);
 
-    // `narrate` spoke with the session's voice into the session's folder.
+    // `narrate` spoke with the session's voice into the session's `assets/`.
     let folder = s.workspace().join("sessions").join(&sent.session.id);
-    assert_eq!(std::fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
+    assert_eq!(std::fs::read(folder.join("assets/intro.wav")).unwrap(), EDGE_HELLO_MP3);
     let ssml = edge.connections()[0].ssml().unwrap().to_owned();
     assert!(ssml.contains("xml:lang='bs-BA'") && ssml.contains("(bs-BA, VesnaNeural)"), "{ssml}");
     let text = system(&s, &sent.task.id);

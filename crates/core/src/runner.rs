@@ -29,7 +29,7 @@ use crate::repo::{NewTask, Task, insert_task, set_task_options};
 pub const AGENT_PROMPT: &str = include_str!("prompts/agent.md");
 /// The coordinator of a session with an agent per app (`craftcrew_daemon::crew`): it plans a
 /// message for several apps and writes its answer; `{apps}`, `{app_ids}`, `{folder}`, `{results}`
-/// (the message's `v<N>`) and `{max_steps}` are filled in.
+/// (each app's version folder for the message, `photocraft/v3`) and `{max_steps}` are filled in.
 pub const COORDINATOR_PROMPT: &str = include_str!("prompts/coordinator.md");
 
 /// The prompt that resumes a task stopped by the usage limit (or the daemon going down).
@@ -254,7 +254,7 @@ const SESSION_TEXT_MAX: usize = 1500;
 /// the journal). `fresh`: it starts a fresh agent conversation instead of resuming one that had
 /// grown too big (or the user asked). `lane`: in a session with an agent per app, the app this
 /// agent works in (told its role; the other lanes are in the journal). `apps`: the apps the agent
-/// works in, each with its results folder in the message's `v<N>/`.
+/// works in, each with its version folder for the message's results (`<app>/v<K>/`).
 #[allow(clippy::too_many_arguments)]
 pub fn session_context(
     folder: &Path,
@@ -789,8 +789,8 @@ mod tests {
         let none = BTreeSet::new();
         let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false, None, &[PhotoCraft]);
         assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
-        assert!(resumed.contains("`/Users/ana/CraftCrew/sessions/s1/v2/<app>` — the results of this message"), "{resumed}");
-        assert!(resumed.contains("`/Users/ana/CraftCrew/sessions/s1/v2/photocraft` (PhotoCraft)"), "{resumed}");
+        assert!(resumed.contains("`/Users/ana/CraftCrew/sessions/s1/<app>/v<K>` — the results, by the app"), "{resumed}");
+        assert!(resumed.contains("This message's: `/Users/ana/CraftCrew/sessions/s1/photocraft/v1` (PhotoCraft)"), "{resumed}");
         assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
         // Another agent (or no session to resume), in a session without a journal: told what was said.
         let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false, None, &[PhotoCraft]);

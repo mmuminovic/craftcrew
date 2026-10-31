@@ -1374,6 +1374,8 @@ impl UiState {
         self.screen = Screen::Sessions;
         self.sessions.open = None;
         self.sessions.lane = None;
+        self.sessions.skills_open = false;
+        self.sessions.narrator_open = false;
         self.sessions.view = None;
         self.sessions.renaming = None;
         self.sessions.message = None;
@@ -1385,6 +1387,8 @@ impl UiState {
         if self.sessions.open.as_deref() != Some(id) {
             self.sessions.open = Some(id.to_owned());
             self.sessions.lane = None;
+            self.sessions.skills_open = false;
+            self.sessions.narrator_open = false;
             self.sessions.view = None;
             self.sessions.renaming = None;
             self.sessions.message = None;

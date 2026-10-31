@@ -458,23 +458,30 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `TAIL_MAX` = 6000 characters, "(N older entries left out)"). The question/answer recap above is
   kept only for earlier messages the journal has no entry for, so a session from before the
   journal works as it did.
-- **The session folder is sorted** (`craftcrew_core::layout`), so the user finds every message's
-  files: `v<N>/<app>/` the results of message N made in that app (`v2/photocraft/`,
-  `v2/filmcraft/`, with the app's documents they are made from; a new version of an earlier result
-  goes here, the old one stays), `assets/` the pieces made in the apps
+- **The session folder is sorted** (`craftcrew_core::layout`), so the user finds every app's
+  files: `<app>/v<K>/` the results made in that app, one version per message that made something
+  in it (`photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest
+  work, with the app's documents the results are made from; a new version of an earlier result goes
+  here, the old one stays), `assets/` the pieces made in the apps
   to build results from (elements, icons, cut-outs, voice-overs; shared by every message),
   `exchange/` files moved between apps, `work/` everything else (scripts, drafts, tests),
   `screenshots/`; only `crew.md` is at the top. Before an agent starts, `sessions::context` makes
-  the message's folders, with one results folder for each app of the task (an app may refuse to
-  save into a folder that does not exist), and its instructions name them (`layout::instructions`);
-  when a task of the message ends, `sessions::journal` removes the app folders it left empty
-  (`layout::tidy`), unless another part of the message still works in that app, so `v<N>/` keeps
-  a folder only for the apps that made something. A crew's steps share their message's `v<N>/`
-  and the coordinator is told to name each file's folder (`v<N>/<app>/…`). The hub gets them as
-  `HubTask.results` / `.assets` (a task outside a session: its folder), which `workspace_info`
-  reports, with `results_by_app` in a session; `narrate` writes into `assets/`, and `transfer` uses the session's
+  the message's folders, choosing each app of the task its next version (`layout::prepare`: after
+  the highest in the app's folder; an app may refuse to save into a folder that does not exist);
+  which message has which version is kept in `.craftcrew/versions/<app>.json` (one file per app),
+  so every part of a message finds the same folder, and the instructions name them
+  (`layout::instructions`). When a task of the message ends, `sessions::journal` removes the
+  versions it left empty with their entries (`layout::tidy`; an app folder with no version left
+  goes too), unless another part of the message still works in that app, so the next message in
+  that app takes the number and the versions have no gaps. A crew's steps of one app share the
+  message's version, and the coordinator is told each app's (`{results}`: `photocraft/v3`, …) to
+  name each file's folder. The hub gets them as
+  `HubTask.results` (the version folder of a one-app message, the session folder with several) /
+  `.results_by_app` / `.assets` (a task outside a session: its folder), which `workspace_info`
+  reports; `narrate` writes into `assets/`, and `transfer` uses the session's
   `exchange/` instead of `~/CraftCrew/exchange` (`runner::exchange_dir`), so every file of the
-  session is in one place. A session from before keeps its files at the top.
+  session is in one place. A session from before keeps its files where they are (at the top, or in
+  `v<N>/<app>/` by message, the layout before).
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
@@ -539,7 +546,9 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
   off). The runner logs "skill typography added for promo-video".
 - `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
-  default, the Sessions screen chooses per session ("Skills · N"); `craftcrew skills list`,
+  default, the Sessions screen chooses per session ("Skills · N": folded by default and when another
+  session opens; open, it lists the skills the agent gets, "Show all N" every skill, at most 200 pt
+  tall with the rest scrolled, "Hide" folds it); `craftcrew skills list`,
   `craftcrew session send --skills a,b` (`none`: no skills).
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 
@@ -655,7 +664,7 @@ turns the music down under the voice.
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
-  screenshots), `sessions/<id>/` (one folder per session, sorted into `v<N>/<app>/`, `assets/`, `exchange/`, `work/`, `screenshots/`), `exchange/` (the
+  screenshots), `sessions/<id>/` (one folder per session, sorted into `<app>/v<K>/`, `assets/`, `exchange/`, `work/`, `screenshots/`), `exchange/` (the
   exchange folder for files transferred between apps), `narration/` (`craftcrew tts say`).
 - `~/.craftcrew/` — internal: `config.toml`, `craftcrew.db`, `craftcrew.sock`, `bin/` (official
   `<app>-cli` on macOS), `apps/` (Linux, Windows: portable installs `apps/<app>/<version>/` with

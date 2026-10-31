@@ -468,6 +468,10 @@ fn each_session_chooses_its_skills() {
     h.get_by_role_and_label(Role::Button, "Skills · 2").click();
     h.run_steps(2);
     h.get_by_label("The default skills (Settings › Skills).");
+    // Only the skills in use at first; every one after "Show all".
+    assert!(h.query_by_label("promo-video").is_none());
+    h.get_by_role_and_label(Role::Button, "Show all 3").click();
+    h.run_steps(2);
     h.get_by_role_and_label(Role::CheckBox, "promo-video").click();
     h.run_steps(2);
     assert_eq!(

@@ -589,7 +589,7 @@ pub(crate) fn message_of(d: &Daemon, task: &Task) -> Option<(PathBuf, usize)> {
 }
 
 /// What the instructions of a session's message add: the session's folders (made here, so the
-/// message's `v<N>/<app>/` folders are there when the agent starts; [`craftcrew_core::layout`]), the journal's
+/// message's `<app>/v<K>/` folders are there when the agent starts; [`craftcrew_core::layout`]), the journal's
 /// entries the agent does not remember and, without the agent's own session to resume, the
 /// earlier messages the journal does not have.
 pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
@@ -651,7 +651,7 @@ pub fn set_mode(d: &Daemon, id: &str, mode: SessionMode) -> Result<SessionSummar
 }
 
 /// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal,
-/// and the results folders of its apps that stayed empty removed (`v<N>/<app>/`). Written before
+/// and the version folders of its apps that stayed empty removed (`<app>/v<K>/`). Written before
 /// the task is marked ended, so the next message already finds it. A journal that cannot be
 /// written is only logged: the task does not fail for it.
 pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
