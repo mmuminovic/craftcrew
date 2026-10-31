@@ -14,7 +14,7 @@
 | 10 | **Sound off** (video) | understood muted: burned-in captions, text carries the story | frames with and without captions |
 | 11 | **Brand** | brand visible in the first 3 s, colors from `brand.json` (fonts as in Typography), logo used right | frames, `brand.json` |
 | 12 | **Call to action** | one clear CTA, a verb, on screen long enough (≥ 2 s), at the end and early | last frames, end card |
-| 13 | **Technical** | sharp, no compression artifacts, no cut-off text, clean audio levels | full-size screenshots |
+| 13 | **Technical** | sharp, no compression artifacts, no cut-off text, clean audio levels; in generated pictures and clips no generated errors (hands, eyes, a warped product or label, fake letters, faces or objects that change or melt between shots) | full-size screenshots, frames zoomed in |
 
 Overall score: the average of the 13 criteria (leave out the ones marked "(video)" for an image
 and "(image, end card)" for a video without an end card, and say so), rounded to one decimal.

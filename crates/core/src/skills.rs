@@ -93,7 +93,13 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     ("ad-variants", &[("SKILL.md", include_str!("../../../skills/ad-variants/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
-    ("product-photo", &[("SKILL.md", include_str!("../../../skills/product-photo/SKILL.md"))]),
+    (
+        "product-photo",
+        &[
+            ("SKILL.md", include_str!("../../../skills/product-photo/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/product-photo/reference.md")),
+        ],
+    ),
     ("campaign-pack", &[("SKILL.md", include_str!("../../../skills/campaign-pack/SKILL.md"))]),
     (
         "ui-design-system",

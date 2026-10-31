@@ -1,12 +1,16 @@
 ---
 name: ad-creative
-description: Decide what an ad or social post says and shows before designing it - the audience's awareness stage, 3-5 distinct angles, a proven layout template per concept, the hook, the headline and the copy within each platform's limits, every claim taken from real material - written to concepts.md. Use it when the user asks for ads, social media posts, creatives, campaign ideas, hooks, headlines or ad copy, before the skills graphic-design, social-formats, carousel, promo-video or ad-variants make the files.
+description: Decide what an ad or social post says and shows before designing it - the strategy in one sentence with a human insight, the obvious ideas set aside, the audience's awareness stage, 3-5 distinct angles, 15-20 headlines, concepts with a key visual that pass a filter, a proven layout template per concept, the hook, the headline and the copy within each platform's limits, every claim taken from real material - written to concepts.md with a recommendation. Use it when the user asks for ads, social media posts, creatives, campaign ideas, hooks, headlines or ad copy, before the skills graphic-design, social-formats, carousel, promo-video or ad-variants make the files.
 ---
 
 # Ad creative
 
 Most weak ads fail before the design: the angle is generic, the claim is vague, or every
-variation says the same thing in other words. Decide the concept first, then design it.
+variation says the same thing in other words. Decide the concept first, then design it. A
+polished picture without an idea gets "nice, so what?": the idea comes before any frame.
+
+**Quick mode**, when the user wants it fast: steps 1–3 in short, 5 headlines and 3 concepts in
+one sentence each, the filter (step 8) and a recommendation; then offer the full version.
 
 ## Steps
 
@@ -16,7 +20,9 @@ variation says the same thing in other words. Decide the concept first, then des
    - **cold** — reaching people who do not know the product yet;
    - **warm** — people who know it and need a reason or proof (retargeting, launches to followers).
    Name the audience's **awareness stage** (unaware, problem-aware, solution-aware,
-   product-aware). When something is unknown, assume the likeliest and say so.
+   product-aware). The audience is a person, not a demographic ("a mother of two with no 20
+   minutes for herself", not "women 25–45"). Ask only what is really missing, at most three
+   questions at once; when something is unknown, assume the likeliest and say so.
 2. **Proof sheet.** Read the material for what is true and in whose words: reviews, comments,
    messages from customers, product facts, numbers with their source, earlier ads that worked.
    Write `proof.md` in the session's folder: each item with its source, the exact wording, and
@@ -27,7 +33,20 @@ variation says the same thing in other words. Decide the concept first, then des
    post. With no claim material, use the templates that need none (Headline statement,
    Problem/solution, Callout, Demo, Founder message with the user's own story) and say in the
    summary what proof would make the ads stronger.
-3. **Angles.** 3–5 *different reasons to care*, each from the proof sheet:
+3. **Strategy in one sentence**, at the top of `concepts.md`:
+   > For **[the person]** who **[the problem or tension]**, **[the product]** is **[the one
+   > benefit that matters most]**, because **[the proof]**.
+
+   Turn a feature into a benefit by asking "so what?" until it is something the person feels
+   ("20 features" → "learn it in 10 minutes a day"). Add the **human insight**: a truth the
+   audience recognizes ("yes, that's me"); the strongest ideas grow from it, not from the spec
+   sheet. If you cannot pick one benefit, the problem is the strategy, not the creative: give
+   the user 2–3 candidates with a recommendation.
+4. **The obvious ideas first, to set them aside.** Write 5–8 ideas anyone would have (a smiling
+   family, a flying logo, "quality first", the product on white with a sparkle, the category's
+   usual look) into `concepts.md` under "Avoid". They are never offered; a concept that looks like
+   one of them later is dropped.
+5. **Angles.** 3–5 *different reasons to care*, each from the proof sheet:
 
    | Angle | Shape |
    |---|---|
@@ -38,24 +57,57 @@ variation says the same thing in other words. Decide the concept first, then des
    | Comparison | the old way or the usual alternative vs. this, one axis, factual |
    | Curiosity | a gap the ad itself closes |
    | Contrarian | a belief the audience holds, and the fact that corrects it |
+   | Demonstration | the benefit proven in one picture or one shot |
+   | Exaggeration | the benefit pushed to the absurd |
+   | Absence | what happens when the product is *not* there |
+   | Symbol | an object or a situation that stands for the benefit |
+   | Honesty | a weakness admitted and turned into a reason |
+   | Detail | one small concrete detail that says everything |
 
    Variations of one angle are not new angles: change the reason, not the wording.
-4. **Template per concept** from [templates.md](templates.md): each has a layout, the copy it
+6. **Headlines in quantity.** 15–20 headlines across the angles before choosing: the first idea is
+   rarely the best. Human language, concrete over abstract, no buzzwords; short wins; a pun only
+   when it carries the message. In the audience's language (ask if it is not clear). All of them
+   go into `concepts.md`; the user sees the best 8–10.
+7. **Three concepts (or as many as asked) that really differ** in angle, emotion and key visual (three colors of one
+   idea are one concept). Each:
+   - the idea in **one sentence** (if it does not fit in one, it is not an idea yet);
+   - the **key visual** as a shot: who, what, where, from which angle; a moment the product makes
+     possible (the result, a human moment), not the product on a pedestal;
+   - the headline (the picture and the headline make the meaning together, neither alone);
+   - the **emotion** (humor, surprise, empathy, curiosity, pride) and why someone would stop
+     scrolling in the first second;
+   - **campaign potential:** two more executions of the same idea (proof it is not a one-off trick);
+   - **as a video:** one sentence, the opening hook and the ending.
+8. **Filter** each concept, ✅ / ⚠️ / ❌, and drop or rework what fails:
+   1. a clear idea, not just a nice look;
+   2. one benefit;
+   3. earns attention: would you stop scrolling?
+   4. simple: one message, one main visual;
+   5. an emotion rather than a list of features;
+   6. the copy sounds like a person;
+   7. fits the placement;
+   8. can be explained to the client in two sentences;
+   9. not on the "Avoid" list, not like the competitors' ads;
+   10. **the competitor's logo test:** with a competitor's logo on it, does it stop working? If it
+       still works, it is too generic.
+9. **Template per concept** from [templates.md](templates.md): each has a layout, the copy it
    needs and where it works. Cold: Founder message, Origin story, Product grid, Demo, Bold
    headline. Warm: Callout, FAQ card, Before/after, Us vs. them, Problem/solution. Spread a batch
    over several templates; do not make five of the same layout.
-5. **Headline** by awareness stage ([copy.md](copy.md) › Headlines). One idea, specific, in the
+10. **Headline** by awareness stage ([copy.md](copy.md) › Headlines). One idea, specific, in the
    customer's words where possible; 3–8 words for an image, the rest goes into the caption.
-6. **Hook.**
+11. **Hook.**
    - **Image:** the visual and the headline split the work: the headline never just describes the
      picture ("Our app" over a screenshot of the app wastes both).
    - **Video:** three parts in the first 1–3 s, each doing a different job: what is seen (stops the
      thumb), what is said (opens the question), the text on screen (carries it with the sound
      off). Write all three.
-7. **Copy** for each placement: the headline, the text above or below the image, the CTA, within
+12. **Copy** for each placement: the headline, the text above or below the image, the CTA, within
    the limits in [copy.md](copy.md). Front-load: what shows before "more" must work alone. Check
    every line against [copy.md](copy.md) › Words that read as generated.
-8. **Write `concepts.md`** in the session's folder, one block per concept:
+13. **Write `concepts.md`** in the session's folder: the strategy, the insight, "Avoid", every
+   headline, then one block per concept:
 
    ```markdown
    ## 1. Founder message — cold
@@ -63,27 +115,52 @@ variation says the same thing in other words. Decide the concept first, then des
    Headline: "I built this after my third missed tax deadline."
    On image: headline + founder photo + small logo, no CTA button
    Caption (125 visible): "..." · CTA: "Try it free for 30 days"
-   Visual: <layout from the template, what photo or screen, where the text goes>
+   Idea: <one sentence> · Emotion: <…> · Campaign: <two more executions>
+   Visual: <layout from the template, the key visual as a shot, where the text goes>
+   As video: <the hook and the ending, one sentence>
+   Filter: ✅ 1–8, 10 · ⚠️ 9 (close to the category's usual look)
    Proof: proof.md #3 (founder's story, told by the user)
    ```
 
-9. **Hand over** to the skill that makes the files: `graphic-design` for every static (always),
+   **A visual generated outside CraftCrew** (an AI image or video tool such as ArtCraft, which
+   CraftCrew does not drive): write its prompt into `prompts.md` in English, one per concept, in
+   this order: the subject and the moment, the expression, the setting and the details that tell
+   the story, the shot (framing, angle, lens), the light, the style and palette (from
+   `brand.json`), where the empty space for the text stays, the aspect ratio. **No text, headline
+   or logo in the generated picture** (letters come out warped and the copy changes): they are
+   added in the design (skill `graphic-design`). 2–4 variants per concept before polishing one;
+   note the tool, model and settings of a good one so it can be made again. No real person's
+   face, other brands or protected characters without permission.
+
+14. **Recommend and hand over.** Recommend one concept (two when they should be tested) in 3–4
+   sentences tied to the goal from step 1. Then hand over to the skill that makes the files: `graphic-design` for every static (always),
    `social-formats` for the sizes, `carousel` for multi-slide posts, `promo-video` for video,
    `ad-variants` for test versions of one concept.
 
 ## Checklist
 
+- [ ] The strategy is one sentence with one benefit and a human insight.
+- [ ] The obvious ideas are listed under "Avoid" and no concept looks like them.
+- [ ] 15–20 headlines from several angles; three concepts that differ in angle, emotion and visual.
+- [ ] Every concept passed the filter, including the competitor's logo test.
 - [ ] Every concept has an angle, a stage, a template and a placement.
 - [ ] At least three different angles and three different templates in a batch of five or more.
 - [ ] Every number, quote, rating and name traces to `proof.md`; nothing invented.
 - [ ] Every line fits its platform's limit (count the characters).
 - [ ] No phrase from the generated-words list; the concepts do not all open the same way.
 - [ ] The product's exact name in every concept.
+- [ ] No famous campaign, slogan, mascot or character copied; no real person's face without
+      permission (principles are fine, someone else's execution is not).
 
 ## At the end
 
-The concepts in a table (number, template, angle, headline), which two you would make first and
-why, and what proof material is missing.
+The strategy and the insight, the best 8–10 headlines (the rest is in `concepts.md`), the concepts
+in a table (number, template, angle, headline, filter), which one you recommend (or two to test)
+and why, and what proof material is missing. The "Avoid" list only if the user asks. Offer the
+next step: the image (`graphic-design`) or the video (`promo-video`).
+
+The strategy sentence, the obvious-ideas list, the headline angles and the concept filter follow
+the principles of *Hey, Whipple, Squeeze This!* (Luke Sullivan).
 
 Adapted from the `ad-creative` skill of marketingskills by Corey Haines (MIT; the license is in
 NOTICE.md next to this file).

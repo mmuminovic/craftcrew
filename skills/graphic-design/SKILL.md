@@ -69,9 +69,20 @@ everywhere; more space above a group than inside it. Group by closeness before a
 lines. Nothing overlaps unless on purpose, nothing runs off the frame.
 
 **Pictures.** One main picture, big (40% of the frame or more), cropped on purpose: faces and
-products on the thirds, people looking toward the text, nothing important cut at the edge. Real
-product screens only, cropped to the part that matters and large enough that the UI text reads.
-Photos from PhotoCraft or LightCraft (skill `product-photo`), placed with `transfer`.
+products on the thirds, people looking toward the text, nothing important cut at the edge. The
+key visual is a moment: the result or the human moment the product makes possible, rather than
+the product on a pedestal. Plan the empty area for the text before choosing or making the
+picture, so the headline never covers what matters. Real product screens only, cropped to the
+part that matters and large enough that the UI text reads. Photos from PhotoCraft or LightCraft
+(skill `product-photo`), placed with `transfer`.
+
+**Generated pictures** (from an AI tool such as ArtCraft, brought by the user; prompts in
+`prompts.md`, skill `ad-creative`): no text or logo generated into them — the headline, the copy
+and the logo are set here, in the brand's fonts. Before using one, look at it zoomed in for
+generated errors: hands and fingers, eyes and teeth, a warped product or label, fake letters on
+signs and packaging, objects melting into each other. Fix them (PhotoCraft retouch, or another
+variant), never place them as they are. A picture that must be wider or taller is extended
+(content-aware fill, or the tool's outpainting), never stretched.
 
 **Logo and CTA.** The logo small (about 8–12% of the frame width), in a corner or at the bottom,
 with its clear space; never the focal point of an ad. The CTA, when there is one, as a button or
@@ -118,11 +129,15 @@ Check every command and its parameters with `app_commands` for the installed ver
 4. **Squint test:** blur your view (or look at an even smaller copy): only the focal point and the
    big shapes should remain. If everything melts into one gray, the contrast or the hierarchy is
    too weak.
-5. **Specificity test:** could a competitor put their logo on it unchanged? Then it is generic:
+5. **Grayscale test:** a copy in grayscale (PhotoCraft: the image's desaturate or grayscale
+   command, found with `app_commands`, on a duplicate). The headline and the CTA must still stand
+   out from what is behind them; if they melt in, the contrast is in the hue only: change the
+   lightness.
+6. **Specificity test:** could a competitor put their logo on it unchanged? Then it is generic:
    go back to the one bold move and the subject's world.
-6. Fix the biggest problem, export again, look again. Write the rounds into `design-notes.md` in
+7. Fix the biggest problem, export again, look again. Write the rounds into `design-notes.md` in
    the session's folder: what you saw, what you changed.
-7. **Last pass, remove one thing.** Before exporting the final, take away one element, effect or
+8. **Last pass, remove one thing.** Before exporting the final, take away one element, effect or
    color that does not earn its place, as you would take off one accessory before leaving the
    house. Refine what is there; do not add new graphics in the last pass.
 
@@ -131,7 +146,8 @@ Check every command and its parameters with `app_commands` for the installed ver
 - [ ] One focal point, at least twice the size of the next element; reading order as planned.
 - [ ] Margins ≥ 80 px and the platform's safe zones; every element on the grid.
 - [ ] Type from the scale; nothing under 28 px on a 1080 frame; one or two families.
-- [ ] Contrast checked for every text over its background.
+- [ ] Contrast checked for every text over its background, and in the grayscale copy.
+- [ ] Generated pictures: no generated text or logo, no generated errors left.
 - [ ] A third of the frame empty; at most six elements.
 - [ ] Logo small with its clear space; one CTA in the accent color.
 - [ ] Nothing from the "never" list.

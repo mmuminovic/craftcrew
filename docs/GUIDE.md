@@ -375,15 +375,18 @@ through CraftCrew's tools in the apps.
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
     folder (plus a `brand-sheet.png`), which the other marketing skills follow;
-  - `ad-creative` — what an ad or post says before it is designed: the awareness stage, 3–5
-    angles, a layout from a library of proven static templates (founder message, product grid,
+  - `ad-creative` — what an ad or post says before it is designed: the strategy in one sentence
+    with a human insight, the obvious ideas set aside, the awareness stage, 3–5 angles, 15–20
+    headlines, concepts with a key visual that pass a filter (the competitor's logo test) and a
+    recommendation, prompts for pictures you generate elsewhere (ArtCraft), a layout from a library of proven static templates (founder message, product grid,
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`;
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
-    text over photos, what never to do, and at least two rounds of looking at it at phone size
-    and fixing it (`design-notes.md`);
+    text over photos, generated pictures without generated text and errors, what never to do,
+    and at least two rounds of looking at it at phone size and in grayscale and fixing it
+    (`design-notes.md`);
   - `carousel` — carousels for Instagram, LinkedIn (PDF) and TikTok photo mode in one of five
     structures, a first slide that works alone, one template for every slide, numbered PNGs and
     the caption;
@@ -392,8 +395,9 @@ through CraftCrew's tools in the apps.
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`;
-  - `promo-video` — a short promo in EffectCraft or FilmCraft: script table, hook / problem /
-    product / proof / CTA, 15–30–60 s cuts, burned-in captions, a voice-over (`voice-over`) and
+  - `promo-video` — a short promo in EffectCraft or FilmCraft: a storyboard table, hook / problem /
+    product / proof / CTA, one remembered moment, 6 s bumper and 15–30–60 s cuts, each format
+    framed for itself, generated clips from key frames, burned-in captions, a voice-over (`voice-over`) and
     then music from SoundCraft (`music-for-video`) when there is none, MP4 and a poster frame per cut;
   - `voice-over` — a narration written for the ear (about 2.5 words a second), recorded line by
     line with CraftCrew's narrator (`narrate`; the session's voice, another one per clip when the
@@ -403,8 +407,10 @@ through CraftCrew's tools in the apps.
     device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
     `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`;
-  - `product-photo` — a matching set of product photos: developed and matched in LightCraft,
-    backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay as they are;
+  - `product-photo` — a matching set of product photos: developed and matched in LightCraft (also
+    a RAW shoot: you tune one photo per color, the agent matches the rest of each series to it and
+    asks when a series splits into two colors), backgrounds, shadow, retouch and crops per channel
+    (also 1600 × 2000 in 100 px margins), checked file by file; the originals stay as they are;
   - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
     posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
   - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and

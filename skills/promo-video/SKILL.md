@@ -1,6 +1,6 @@
 ---
 name: promo-video
-description: Make a short promo or ad video for social media in EffectCraft or FilmCraft - hook, problem, product, proof, call to action and end card - in 15, 30 and 60 second cuts with burned-in captions, then export MP4 and a poster frame. Use it when the user asks for a promo, teaser, ad, reel, trailer or launch video.
+description: Make a short promo or ad video for social media in EffectCraft or FilmCraft - a storyboard, hook, problem, product, proof, call to action and end card - in 6 (bumper), 15, 30 and 60 second cuts with burned-in captions, each format framed for itself, then export MP4 and a poster frame. Use it when the user asks for a promo, teaser, ad, reel, trailer or launch video.
 ---
 
 # Promo video
@@ -10,11 +10,17 @@ A promo works when it is understood in the first seconds, with the sound off, on
 ## Plan first
 
 1. **Brief.** Product, audience, the one thing to remember, the CTA, platforms (sizes from the
-   skill `social-formats`), length. The brand from `brand.json` (skill `brand-kit`). Material:
+   skill `social-formats`), length. The idea fits in one sentence and has **one moment people
+   remember** — the shot someone would retell to a friend; without one, go back to the skill
+   `ad-creative`. The brand from `brand.json` (skill `brand-kit`). Material:
    the folders the user gave (screen recordings, footage, photos, logo, music).
-2. **Script, as a table** in the session's folder (`script.md`): time, what is seen, on-screen
-   text, voice/music (a voice-over only when the user asked for one; it is written and recorded
-   with the skill `voice-over`). The structure for a 15 s cut:
+2. **Script and storyboard, as a table** in the session's folder (`script.md`), one row per shot:
+   number, time, the shot (framing, angle, camera move), the action, on-screen text, voice/music
+   (a voice-over only when the user asked for one; it is written and recorded with the skill
+   `voice-over`), and where the picture comes from (footage, a screen recording, a still, a
+   generated clip). One clear action per shot. The shots' lengths add up to the cut's length:
+   check the sum. If a shot can go and the story still works, it goes. The structure for a 15 s
+   cut:
 
    | Time | Part | What it does |
    |---|---|---|
@@ -25,7 +31,18 @@ A promo works when it is understood in the first seconds, with the sound off, on
    | 13–15 s | **CTA and end card** | logo, one verb ("Download free"), store badges if an app |
 
    30 s and 60 s cuts add more product and proof; keep the hook and the end card. What the video
-   says, the angle and the proof come from the skill `ad-creative` when it is an ad.
+   says, the angle and the proof come from the skill `ad-creative` when it is an ad. The
+   placement changes the cut:
+
+   | Placement | Length | What matters |
+   |---|---|---|
+   | Reels / TikTok / Shorts (9:16) | 6–30 s | the message clear in 2–3 s; looks native to the platform, not like a TV spot |
+   | YouTube in-stream, skippable (16:9) | 15–60 s | the hook **and the brand** before the skip button (~5 s) |
+   | Bumper (16:9) | 6 s | hook, the remembered moment, end card: one idea, one or two shots, no intro |
+   | Feed video (1:1, 4:5) | 10–30 s | works muted, text on screen carries it |
+
+   A 6 s bumper is a new cut made of the hook, the remembered moment and the end card, not the
+   first 6 seconds of the 15 s one.
 3. **The hook is three parts** in the first 1–3 s, written into the script, each doing its own
    job: what is seen (stops the thumb), what is said (opens a question), the text on screen
    (carries the hook with the sound off). The text never just repeats the voice.
@@ -73,6 +90,18 @@ Check every command and its parameters with `app_commands` for the installed ver
     area. The same style on the caption track of every sequence, the size scaled to the format;
   - export: `file.exportMedia` with `path`, `format` (`h264`), `range`, `wait: true` and
     `burnCaptions: true` (otherwise the captions and their font are not in the video).
+- **Each format is framed for itself:** a composition or sequence per format, with the shots
+  reframed so the subject stays whole (footage shot with room around the subject, or a still made
+  for that format). A vertical video is never stretched or squeezed into 16:9. When there is no
+  room, put the shot on a blurred, enlarged copy of itself as the background (a duplicate under
+  it, scaled to fill and blurred; find the commands with `app_commands`, filter `"blur scale"`).
+- **Generated clips** (from an AI video tool such as ArtCraft, brought by the user): a key frame
+  as a still for every shot first (the rules of the skill `graphic-design` › Generated pictures),
+  then image-to-video from it; the motion prompt describes only the movement (what moves and how,
+  the camera move, the pace, what stays still), not the scene again. 2–3 takes per shot, chosen
+  for the acting and the motion, not only the look; one model for the whole video so it looks
+  the same; tool, model, prompt and the chosen take per shot in `prompts.md`. Short generated
+  clips are fine: short shots in rhythm work better on social anyway.
 - Cut to the music's beat where there is music; no shot longer than ~2 s in the first 6 s.
 - **Voice-over** (only when the user asked for one; never on your own): record it with
   `narrate` line by line and place it with the skill `voice-over` **before the music**, so the
@@ -88,8 +117,14 @@ Check every command and its parameters with `app_commands` for the installed ver
 
 ## Check before you deliver
 
-- [ ] Frames at 0, 1, 2, 3 s and the end (FilmCraft `file.exportFrame`, EffectCraft
-      `comp.saveFrameAs`): hook visible at once, product early, brand in the first 3 s.
+- [ ] A frame every second of the first 6 s and the end (FilmCraft `file.exportFrame`,
+      EffectCraft `comp.saveFrameAs`), looked at side by side: hook visible at once, product early,
+      brand in the first 3 s (before ~5 s in a skippable YouTube ad).
+- [ ] Muted, the story is understood from the picture and the text alone; afterwards someone can
+      say the message in one sentence.
+- [ ] No shot that could go without a loss; the lengths add up to the cut.
+- [ ] Every format framed for itself, nothing stretched; generated clips: faces and objects stay
+      the same from shot to shot, nothing melts.
 - [ ] Every line of text readable at phone size, inside the safe zones, on screen long enough.
 - [ ] Captions on, matching what is said.
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
@@ -117,7 +152,9 @@ Check every command and its parameters with `app_commands` for the installed ver
 
 A table: cut, length, size, file, poster, fonts (family and style per role: headline,
 supporting line, CTA, captions); any font replaced by its fallback and in which app; and what
-you would change with better material.
+you would change with better material. Then 3–5 sentences for the client or the team: why this
+hook, this rhythm and this last shot serve the goal; when there is a real dilemma, offer one
+alternative edit (another hook or another order) — the first cut is rarely the best.
 
 Parts adapted from marketingskills by Corey Haines (MIT; the license is in NOTICE.md next to
 this file).
