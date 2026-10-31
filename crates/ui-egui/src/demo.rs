@@ -59,6 +59,7 @@ fn photocraft_whats_new() -> WhatsNew {
     let waiting =
         |id: &str, label: &str, word: &str| Unreviewed { id: id.into(), label: Some(label.into()), version: "0.7.0".into(), word: word.into() };
     WhatsNew {
+        headless: false,
         app: CraftApp::PhotoCraft,
         version: "0.7.0".into(),
         summary: CommandsSummary {

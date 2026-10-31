@@ -531,6 +531,16 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::Reviewed { app, result: Err(self.offline()) }),
                 },
+                Action::ReadCommands(app) => match &self.link {
+                    Some(link) => {
+                        self.state.app_results.remove(&app);
+                        self.state.busy.insert(app, format!("Reading {}'s commands…", app.display_name()));
+                        link.call("app.read_commands", json!({"app": app}), move |r| {
+                            Some(LinkEvent::CommandsRead { app, result: r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) })
+                        });
+                    }
+                    None => self.state.apply(LinkEvent::CommandsRead { app, result: Err(self.offline()) }),
+                },
                 Action::Continue(id, prompt) => match &self.link {
                     Some(link) => link.call("tasks.continue", json!({"id": id, "prompt": prompt}), |r| {
                         Some(LinkEvent::Continued(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))

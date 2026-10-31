@@ -15,10 +15,10 @@ use std::collections::BTreeMap;
 use craftcrew_core::db::now_ms;
 use craftcrew_core::policy::{batch_steps, param_rule_commands};
 use craftcrew_core::repo::{
-    Capabilities, delete_review, get_capabilities, insert_audit, list_capabilities, list_reviews, list_summaries, list_updates, put_review,
-    put_summary,
+    Capabilities, CommandsSource, delete_review, get_capabilities, insert_audit, list_capabilities, list_reviews, list_summaries, list_updates,
+    put_review, put_summary,
 };
-use craftcrew_craft::capabilities::{UNKNOWN, parse, summarize as compare, suspicious_word};
+use craftcrew_craft::capabilities::{UNKNOWN, parse, summarize as compare, suspicious_word, without_ui};
 use craftcrew_craft::releases::Version;
 use craftcrew_proto::ipc::{CommandInfo, CommandsSummary, NOT_REVIEWED, Unreviewed, WhatsNew};
 use craftcrew_proto::{CommandKind, CraftApp, ReviewVerdict, Risk};
@@ -62,7 +62,14 @@ pub fn summarize(d: &Daemon, app: CraftApp, version: &str) {
     };
     let get = |v: &str| d.db.with(|c| get_capabilities(c, app, v)).ok().flatten();
     let (Some(old), Some(new)) = (get(&previous), get(version)) else { return };
-    let summary = compare(app, &previous, &old.commands, version, &new.commands, informative, &param_rule_commands(app));
+    // A list read headless from the CLI has no window commands: compared with one read from the
+    // app, they would look removed (or new), so two lists read in different ways leave them out.
+    let summary = if old.source == new.source {
+        compare(app, &previous, &old.commands, version, &new.commands, informative, &param_rule_commands(app))
+    } else {
+        log::info!("{name} {previous} ({}) → {version} ({}): compared without the window's commands", old.source.as_str(), new.source.as_str());
+        compare(app, &previous, &without_ui(&old.commands), version, &without_ui(&new.commands), informative, &param_rule_commands(app))
+    };
     let value = serde_json::to_value(&summary).unwrap_or(Value::Null);
     if let Err(e) = d.db.with(|c| put_summary(c, app, version, &value)) {
         log::warn!("{name} {version}: the summary was not kept: {e}");
@@ -147,7 +154,7 @@ fn whats_new_of(d: &Daemon, app: CraftApp, caps: &Capabilities) -> WhatsNew {
             .into_iter()
             .find(|u| u.to_version == caps.version && u.result == "ok")
             .map(|u| u.ts);
-    WhatsNew { app, version: caps.version.clone(), summary, unreviewed, updated_at }
+    WhatsNew { app, version: caps.version.clone(), summary, unreviewed, updated_at, headless: caps.source == CommandsSource::Cli }
 }
 
 /// `app.whats_new`: the installed version of `app`, or of every installed app with a stored list.

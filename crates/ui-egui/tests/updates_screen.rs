@@ -159,6 +159,13 @@ impl Handler for FakeDaemon {
                     "channel_check": "ok"}))
             }
             "app.review" => Ok(json!([whats_new(true)])),
+            // Read from the app, `file.closeOthers` is there after all: no warning.
+            "app.read_commands" => {
+                let mut news = whats_new(true);
+                news["summary"]["removed"] = json!([]);
+                news["summary"]["removed_documented"] = json!([]);
+                Ok(json!([news]))
+            }
             other => Err(format!("unknown method \"{other}\"")),
         }
     }
@@ -273,7 +280,8 @@ fn updates_need_a_confirmation_and_show_their_progress() {
 }
 
 /// What an update brought, under the app's row: the badge opens the list; a command waiting for
-/// review is decided with Edit / Risky; a documented risky command that is gone is a warning.
+/// review is decided with Allow / Ask me first; a documented risky command that is gone is a
+/// warning, and "Read the full list" compares again.
 #[test]
 fn what_an_update_brought_and_its_reviews() {
     let dir = tempfile::tempdir().unwrap();
@@ -302,14 +310,23 @@ fn what_an_update_brought_and_its_reviews() {
     h.get_by_label("layer.layerStyle.contours.delete, layer.layerStyle.contours.load, tools.nextBrush");
     h.get_by_label("REMOVED (1)");
 
-    // Edit for the first: asked of the daemon, and the list follows its answer.
-    let edits: Vec<_> = h.query_all_by_role_and_label(Role::Button, "Edit").collect();
-    assert_eq!(edits.len(), 2);
-    edits.into_iter().next().unwrap().click();
+    // Allow (an edit) for the first: asked of the daemon, and the list follows its answer.
+    let allows: Vec<_> = h.query_all_by_role_and_label(Role::Button, "Allow").collect();
+    assert_eq!(allows.len(), 2);
+    allows.into_iter().next().unwrap().click();
     until(&mut h, "reviewed", |a| a.state.updates.iter().any(|u| u.whats_new.as_ref().is_some_and(|n| n.unreviewed.len() == 1)));
     assert_eq!(daemon.last("app.review").unwrap(), json!({"app": "photocraft", "command": "layer.layerStyle.contours.delete", "verdict": "edit"}));
     h.get_by_label("3 new · 1 to review");
-    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Risky").count(), 1);
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Ask me first").count(), 1);
+
+    // The warning goes once the full list, read from the app, has the command.
+    h.get_by_role_and_label(Role::Button, "Read the full list from PhotoCraft").click();
+    until(&mut h, "read", |a| a.state.updates.iter().any(|u| u.whats_new.as_ref().is_some_and(|n| n.summary.removed_documented.is_empty())));
+    assert_eq!(daemon.last("app.read_commands").unwrap(), json!({"app": "photocraft"}));
+    h.run_steps(2);
+    assert_eq!(h.query_all_by_label("Warning: documented risky command `file.closeOthers` no longer exists in PhotoCraft 0.7.0").count(), 0);
+    h.get_by_label("Read PhotoCraft's full command list and compared it again.");
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Read the full list from PhotoCraft").count(), 0, "nothing left to settle");
 }
 
 /// An app built from source: marked, its update builds the new tag, the build's steps show while

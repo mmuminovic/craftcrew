@@ -59,6 +59,9 @@ pub enum Action {
     DecideAlwaysCommand(i64),
     /// `app.review {app, command, verdict}`; `None` forgets the review.
     Review(CraftApp, String, Option<craftcrew_proto::ReviewVerdict>),
+    /// `app.read_commands {app}`: the whole command list read from the app (started if need
+    /// be) and compared again.
+    ReadCommands(CraftApp),
     /// `tasks.continue {id, prompt}`.
     Continue(String, String),
     /// `tasks.cancel {id}`.

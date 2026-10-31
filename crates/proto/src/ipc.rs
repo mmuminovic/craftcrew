@@ -627,6 +627,10 @@ pub struct WhatsNew {
     pub unreviewed: Vec<Unreviewed>,
     /// When the app was last installed, updated or rolled back to this version (unix ms).
     pub updated_at: Option<i64>,
+    /// The installed version's list was read from its `<app>-cli` only, without the commands of
+    /// the app's window (menus, dialogs); `app.read_commands` reads the whole list from the app.
+    #[serde(default)]
+    pub headless: bool,
 }
 
 impl WhatsNew {

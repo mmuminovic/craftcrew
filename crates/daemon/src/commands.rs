@@ -12,7 +12,7 @@ use craftcrew_craft::capabilities::{diff, fetch, filter, parse};
 use craftcrew_craft::control::ControlClient;
 use craftcrew_craft::discover::Found;
 use craftcrew_proto::CraftApp;
-use craftcrew_proto::ipc::{AppCommands, CommandsDiff};
+use craftcrew_proto::ipc::{AppCommands, AppState, CommandsDiff, WhatsNew};
 
 use crate::Daemon;
 
@@ -107,6 +107,34 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
         None => all,
     };
     Ok(AppCommands { app, version: caps.version, fetched_at: caps.fetched_at, total, commands })
+}
+
+/// `app.read_commands`: the whole list of the installed version read from the app (started with
+/// its channel when CraftCrew cannot reach it), stored and compared again with the previous
+/// version's; then what it brought. The Updates screen's "Read the full list from …", for a list
+/// known only from the CLI or a comparison that looks wrong.
+pub fn read_from_app(d: &Daemon, app: CraftApp) -> Result<Vec<WhatsNew>, String> {
+    let version = installed_version(d, app)?;
+    let name = app.display_name();
+    let cfg = crate::methods::manage_config(d)?;
+    let running = match craftcrew_craft::status_of(&cfg.scan, app).state {
+        AppState::RunningWithChannel => true,
+        AppState::NotRunning => false,
+        AppState::RunningWithoutChannel => {
+            return Err(format!(
+                "{name} is open without CraftCrew's control channel: restart it from CraftCrew (Apps › Restart, or `craftcrew apps restart {app}`) and try again"
+            ));
+        }
+        AppState::NotInstalled => return Err(format!("{name} is not installed")),
+    };
+    if !running {
+        crate::methods::start_app(d, app)?;
+    }
+    // Just started, `after_start` read the list; read it here otherwise (or when that failed).
+    if running || needs_list(d, app, &version)? {
+        commands(d, app, Some(version), true, None)?;
+    }
+    crate::reviews::whats_new(d, Some(app))
 }
 
 /// What changed between two stored versions of `app`.

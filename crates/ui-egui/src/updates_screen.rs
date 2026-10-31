@@ -384,6 +384,15 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
     }
 }
 
+/// What a warning about a documented risky command means.
+const WARNING_HINT: &str = "CraftCrew's rules list this command as risky (it asks before an agent uses it), but this version's command list \
+does not have it. If the app still has it, it is still treated as risky; if it is really gone, the rule simply has nothing to do.";
+
+/// What reviewing a new command means, above the commands waiting for it.
+const REVIEW_HINT: &str = "These commands are new in this version and their names sound like they delete, replace or send something. Until \
+you decide, an agent asks you before using one. Allow: it is an ordinary edit, agents use it without asking. Ask me first: an agent asks \
+you every time (Auto refuses it). Not sure? Choose Ask me first. Your choice holds for every later version.";
+
 /// The badge of what a version brought: "11 new · 2 to review".
 pub fn badge_text(news: &WhatsNew) -> String {
     let added = news.summary.added.len();
@@ -394,8 +403,9 @@ pub fn badge_text(news: &WhatsNew) -> String {
 }
 
 /// What the installed version brought: the badge (which opens the list), the counts, the
-/// documented risky commands that are gone; open, the commands waiting for review with Edit and
-/// Risky, then the new, removed and changed ones.
+/// documented risky commands that are gone and "Read the full list" (also for a list read from the
+/// CLI); open, the commands waiting for review with Allow and Ask me first, then the new, removed
+/// and changed ones.
 fn whats_new(ui: &mut Ui, news: &WhatsNew, enabled: bool, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let app = news.app;
@@ -415,60 +425,83 @@ fn whats_new(ui: &mut Ui, news: &WhatsNew, enabled: bool, actions: &mut Vec<Acti
         }
         ui.add(egui::Label::new(kit::text(news.line(), font::small(), t.muted)).wrap());
     });
-    for warning in news.warnings() {
+    let warnings = news.warnings();
+    for warning in &warnings {
         ui.horizontal_top(|ui| {
             icons::show(ui, Icon::Alert, 14.0, t.warn);
-            ui.add(egui::Label::new(kit::text(format!("Warning: {warning}"), font::small(), t.warn)).wrap());
+            ui.add(egui::Label::new(kit::text(format!("Warning: {warning}"), font::small(), t.warn)).wrap()).on_hover_text(WARNING_HINT);
         });
+    }
+    // A list from the CLI lacks the window's commands, and a comparison that warns may be off:
+    // the whole list, read from the app, settles both.
+    if news.headless || !warnings.is_empty() {
+        let name = app.display_name();
+        let why = if news.headless {
+            format!(
+                "This list was read from {}-cli, which leaves out the commands of {name}'s window (menus, dialogs), so some may look removed. Read the full list from the app to compare again.",
+                app.as_str()
+            )
+        } else {
+            format!("If {name} still has these commands, they stay risky and nothing is unsafe. Read its full list to compare again.")
+        };
+        ui.add(egui::Label::new(kit::text(why, font::small(), t.faint)).wrap());
+        let read = ui
+            .add_enabled(enabled, Button::secondary(format!("Read the full list from {name}")).icon(Icon::Refresh).small())
+            .on_hover_text(format!("Starts {name} with CraftCrew's control channel if it is not running, reads its commands and compares them with the previous version's."));
+        if read.clicked() {
+            actions.push(Action::ReadCommands(app));
+        }
     }
     if !open {
         return;
     }
-    Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
-        if waiting > 0 {
-            ui.label(kit::caption_text("To review", t.warn));
-            ui.add(
-                egui::Label::new(kit::text(
-                    "New, and named like something that deletes, replaces or sends: an agent in Standard asks before using it. Your verdict holds for every version.",
-                    font::small(),
-                    t.faint,
-                ))
-                .wrap(),
-            );
-            for u in &news.unreviewed {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.label(kit::text(&u.id, font::mono(), t.text));
-                    let what = match &u.label {
-                        Some(label) => format!("{label} · new in {} · \"{}\"", u.version, u.word),
-                        None => format!("new in {} · \"{}\"", u.version, u.word),
-                    };
-                    ui.label(kit::text(what, font::small(), t.muted));
-                    let edit = ui.add_enabled(enabled, Button::secondary("Edit").small()).on_hover_text(format!("`{}` is an edit: allowed as edits are.", u.id));
-                    if edit.clicked() {
-                        actions.push(Action::Review(app, u.id.clone(), Some(ReviewVerdict::Edit)));
-                    }
-                    let risky = ui.add_enabled(enabled, Button::ghost("Risky").small()).on_hover_text(format!("`{}` is risky: Standard asks, Auto refuses.", u.id));
-                    if risky.clicked() {
-                        actions.push(Action::Review(app, u.id.clone(), Some(ReviewVerdict::Risky)));
-                    }
-                });
+    Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(12, 10)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            if waiting > 0 {
+                ui.label(kit::caption_text("To review", t.warn));
+                ui.add(egui::Label::new(kit::text(REVIEW_HINT, font::small(), t.faint)).wrap());
+                for u in &news.unreviewed {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.label(kit::text(&u.id, font::mono(), t.text));
+                        let what = match &u.label {
+                            Some(label) => format!("{label} · new in {} · \"{}\"", u.version, u.word),
+                            None => format!("new in {} · \"{}\"", u.version, u.word),
+                        };
+                        ui.label(kit::text(what, font::small(), t.muted));
+                        let allow = ui.add_enabled(enabled, Button::secondary("Allow").small()).on_hover_text(format!(
+                            "`{}` is an ordinary edit: agents use it without asking, like drawing or moving things (Standard and Auto).",
+                            u.id
+                        ));
+                        if allow.clicked() {
+                            actions.push(Action::Review(app, u.id.clone(), Some(ReviewVerdict::Edit)));
+                        }
+                        let ask = ui.add_enabled(enabled, Button::ghost("Ask me first").small()).on_hover_text(format!(
+                            "`{}` is risky: in Standard an agent asks you every time before using it; Auto refuses it.",
+                            u.id
+                        ));
+                        if ask.clicked() {
+                            actions.push(Action::Review(app, u.id.clone(), Some(ReviewVerdict::Risky)));
+                        }
+                    });
+                }
             }
-        }
-        let s = &news.summary;
-        for (title, ids) in [("New", &s.added), ("Removed", &s.removed), ("Changed", &s.changed)] {
-            if ids.is_empty() {
-                continue;
+            let s = &news.summary;
+            for (title, ids) in [("New", &s.added), ("Removed", &s.removed), ("Changed", &s.changed)] {
+                if ids.is_empty() {
+                    continue;
+                }
+                ui.label(kit::caption_text(&format!("{title} ({})", ids.len()), t.faint));
+                ui.add(egui::Label::new(kit::text(ids.join(", "), font::mono(), t.muted)).wrap());
             }
-            ui.label(kit::caption_text(&format!("{title} ({})", ids.len()), t.faint));
-            ui.add(egui::Label::new(kit::text(ids.join(", "), font::mono(), t.muted)).wrap());
-        }
-        if s.added.is_empty() && s.removed.is_empty() && s.changed.is_empty() {
-            ui.label(kit::text("The commands are the same as in the previous version.", font::small(), t.muted));
-        }
-    });
+            if s.added.is_empty() && s.removed.is_empty() && s.changed.is_empty() {
+                ui.label(kit::text("The commands are the same as in the previous version.", font::small(), t.muted));
+            }
+        },
+    );
 }
 
 /// A row's More menu: roll back, reveal the app in Finder, copy its path.

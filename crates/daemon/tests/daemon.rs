@@ -79,6 +79,7 @@ fn hello_status_and_permissions() {
             "app.commands",
             "app.diff",
             "app.inspect",
+            "app.read_commands",
             "app.review",
             "app.screenshot",
             "app.whats_new",

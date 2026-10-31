@@ -226,3 +226,49 @@ fn a_command_waiting_for_review_is_asked_about_until_allowed_for_good() {
     assert!(executed(&s).contains(&"type.ruby".to_owned()));
     s.ok(&["apps", "stop", "vectorcraft", "--force"]);
 }
+
+/// A list read headless from the CLI has no window commands (`"ui": true`), so compared with the
+/// app's own list they looked removed: `app.read_commands` (the Updates screen's "Read the full
+/// list from …") starts the app, reads its whole list and compares again, and the warning goes.
+#[test]
+fn a_headless_list_does_not_lose_the_window_commands() {
+    use craftcrew_core::repo::{Capabilities, CommandsSource, put_capabilities, put_summary};
+    use craftcrew_proto::ipc::WhatsNew;
+    let (s, apps, _) = sandbox_with_apps();
+    let mut list = fixture_commands(CraftApp::VectorCraft);
+    list.retain(|c| c["id"] != "app.quit");
+    list.push(json!({"id": "app.quit", "label": "Quit VectorCraft", "menu": null, "params": null, "enabled": true, "ui": true}));
+    let bundle = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    set_fake_bundle_commands(&bundle, &list).unwrap();
+    s.ok(&["daemon", "--stop"]);
+    s.ok(&["daemon"]);
+    s.ok(&["apps", "start", "vectorcraft"]);
+    s.ok(&["apps", "stop", "vectorcraft"]);
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.10.0").unwrap();
+    set_fake_bundle_commands(&bundle, &list).unwrap();
+    // 0.10.0 known only headless (as right after an update), with the summary an older CraftCrew
+    // made of it: `app.quit` "gone".
+    let headless: Vec<Value> = list.iter().filter(|c| c["ui"] != true).cloned().collect();
+    let caps = Capabilities {
+        app: CraftApp::VectorCraft,
+        version: "0.10.0".into(),
+        commands: Value::Array(headless),
+        tools: None,
+        fetched_at: 1,
+        source: CommandsSource::Cli,
+    };
+    let stale = json!({"previous": "0.9.0", "informative": false, "added": [], "removed": ["app.quit"], "changed": [], "suspicious": [],
+        "removed_documented": ["app.quit"]});
+    db(&s).with(|c| put_capabilities(c, &caps).and_then(|()| put_summary(c, CraftApp::VectorCraft, "0.10.0", &stale))).unwrap();
+    let client = craftcrew_ipc::Client::connect(&s.socket()).unwrap();
+    let before: Vec<WhatsNew> = client.call("app.whats_new", &json!({"app": "vectorcraft"})).unwrap();
+    assert!(before[0].headless && before[0].warnings().len() == 1, "{before:?}");
+
+    // Read from the app (started for it): the whole list, compared again; nothing is gone.
+    let after: Vec<WhatsNew> = client.call("app.read_commands", &json!({"app": "vectorcraft"})).unwrap();
+    let news = &after[0];
+    assert!(!news.headless, "{news:?}");
+    assert!(news.warnings().is_empty() && news.summary.removed.is_empty(), "{news:?}");
+    assert!(s.ok(&["apps", "status", "vectorcraft"]).starts_with("VectorCraft: running with the channel"));
+    s.ok(&["apps", "stop", "vectorcraft"]);
+}

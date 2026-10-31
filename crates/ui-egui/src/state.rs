@@ -148,6 +148,11 @@ pub enum LinkEvent {
         app: CraftApp,
         result: Result<Vec<craftcrew_proto::ipc::WhatsNew>, String>,
     },
+    /// The answer to `app.read_commands`: what the installed version brought, compared again.
+    CommandsRead {
+        app: CraftApp,
+        result: Result<Vec<craftcrew_proto::ipc::WhatsNew>, String>,
+    },
     /// What the daemon answered to an [`AppOp`].
     AppOp {
         app: CraftApp,
@@ -1168,6 +1173,21 @@ impl UiState {
                         self.transfer.result = Some(crate::transfer_screen::TransferResult::new(started));
                     }
                     Err(e) => self.transfer.error = Some(e),
+                }
+            }
+            LinkEvent::CommandsRead { app, result } => {
+                self.busy.remove(&app);
+                let name = app.display_name();
+                match result {
+                    Ok(list) => {
+                        if let (Some(news), Some(u)) = (list.into_iter().find(|n| n.app == app), self.updates.iter_mut().find(|u| u.app == app)) {
+                            u.whats_new = Some(news);
+                        }
+                        self.app_results.insert(app, (true, format!("Read {name}'s full command list and compared it again.")));
+                    }
+                    Err(e) => {
+                        self.app_results.insert(app, (false, e));
+                    }
                 }
             }
             LinkEvent::Reviewed { app, result } => match result {

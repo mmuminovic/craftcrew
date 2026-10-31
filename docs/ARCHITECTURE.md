@@ -106,7 +106,16 @@ You → craftcrew (window) / craftcrew (terminal)
   `engine.commands` and `tools/list`, so new features are available to agents right away. The
   list is stored per (app, version) and classified as read / edit / risky
   (`craftcrew app <app> commands`, `craftcrew app <app> diff <old> <new>`; `docs/APPS.md`
-  § How CraftCrew knows what each version can do).
+  § How CraftCrew knows what each version can do). Right after an install or update the list is
+  read headless from `<app>-cli` (`source = cli`), which has no window commands (`"ui": true`:
+  menus, dialogs); the app's own list replaces it at the first connection. Two lists read in
+  different ways are compared without the window commands (`capabilities::without_ui`), so those
+  never look removed (with a "documented risky command … no longer exists" warning) or new.
+  `app.read_commands {app}` starts the app with its channel if it does not run (one open without
+  it: an error saying to restart it), reads its whole list, stores it and compares again, and
+  answers `app.whats_new`; `WhatsNew.headless` says the installed version's list is the CLI's.
+  The Updates screen offers it as **Read the full list from <app>** under a headless list or a
+  warning; each warning's tooltip says what it means.
   Without a filter the hub (`app_commands`) gives the agent only ids by kind, and descriptions
   and parameters with `filter` (one or more words, at most 60 commands): the full list with
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
@@ -164,7 +173,8 @@ release without the zip names no command: the release page has the installer.
   not reviewed yet"); the approval can also "Allow always for this command", which reviews it as
   an edit. Auto: refused without asking. Dangerously skip permissions: allowed, nothing is asked.
   The same holds for a `command.batch` step and an official tool that runs a command by id. The
-  review (`craftcrew app <app> review <id> --as edit|risky`, or the Updates screen) holds for every
+  review (`craftcrew app <app> review <id> --as edit|risky`, or the Updates screen's **Allow** =
+  edit and **Ask me first** = risky, with a line above them saying what each does) holds for every
   version of the app from then on.
 - **Mode choice:** chosen for the task (`--permissions`, `--read-only`, `--dangerously-skip-permissions`
   / `--yolo`) > recipe step > `[apps.<app>].default_permission` > `default_permission`. An agent

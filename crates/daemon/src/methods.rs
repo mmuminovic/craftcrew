@@ -518,6 +518,12 @@ pub fn builtin() -> Registry {
         let WhatsNewParams { app } = params("app.whats_new", p)?;
         to_value(crate::reviews::whats_new(d, app)?)
     });
+    r.add("app.read_commands", |d, _, p| {
+        let AppParams { app, .. } = params("app.read_commands", p)?;
+        let news = crate::commands::read_from_app(d, app);
+        push_app(d, app);
+        to_value(news?)
+    });
     r.add("app.review", |d, _, p| {
         let craftcrew_proto::ipc::ReviewParams { app, command, verdict } = params("app.review", p)?;
         crate::reviews::review(d, app, &command, verdict, "user")?;

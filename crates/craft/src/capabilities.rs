@@ -734,6 +734,16 @@ pub fn summarize(
     }
 }
 
+/// `raw` (an `engine.commands` reply) without the commands of the app's window (`"ui": true`:
+/// menus, dialogs), which a list read headless from `<app>-cli` does not have: two lists read
+/// in different ways are compared without them.
+pub fn without_ui(raw: &Value) -> Value {
+    match raw {
+        Value::Array(items) => Value::Array(items.iter().filter(|c| c.get("ui").and_then(Value::as_bool) != Some(true)).cloned().collect()),
+        other => other.clone(),
+    }
+}
+
 /// The commands whose id or label contains `pattern`, ignoring case.
 pub fn filter(commands: Vec<CommandInfo>, pattern: &str) -> Vec<CommandInfo> {
     let pattern = pattern.to_lowercase();
@@ -1012,6 +1022,18 @@ mod tests {
         assert_eq!(back.removed.len(), 11);
         // (`contours.save` is risky by a name rule, not by the document.)
         assert_eq!(back.removed_documented, ["layer.layerStyle.contours.delete", "layer.layerStyle.contours.load", "layerComp.reorder"]);
+    }
+
+    #[test]
+    fn a_headless_list_is_compared_without_the_window_commands() {
+        let app = json!([{"id": "app.quit", "label": "Quit", "ui": true}, {"id": "file.new", "label": "New"}, "layer.list"]);
+        let cli = json!([{"id": "file.new", "label": "New"}, "layer.list"]);
+        assert_eq!(without_ui(&app), cli);
+        // As read: `app.quit` looks gone, a documented risky command.
+        let raw = summarize(CraftApp::VectorCraft, "0.17.0", &app, "0.18.0", &cli, false, &[]);
+        assert_eq!(raw.removed_documented, ["app.quit"]);
+        let fair = summarize(CraftApp::VectorCraft, "0.17.0", &without_ui(&app), "0.18.0", &without_ui(&cli), false, &[]);
+        assert!(fair.removed.is_empty() && fair.removed_documented.is_empty() && fair.added.is_empty(), "{fair:?}");
     }
 
     #[test]
