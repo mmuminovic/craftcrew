@@ -72,7 +72,8 @@ You → craftcrew (window) / craftcrew (terminal)
   `{"id","method","params"}` → `{"id","ok","result"|"error"}`. Key methods:
   `engine.commands` (all commands of that version with parameters), `engine.execute`
   (run a command), `ui.inspect`, `ui.screenshot`, `ui.click`, `ui.key`, `ui.menu.invoke`.
-  PhotoCraft requires a token (`--control-token-file`, first request `auth`). Some close an
+  PhotoCraft requires a token (`--control-token-file`, first request `auth`); FilmCraft 0.13+ one
+  in the env `FILMCRAFT_CONTROL_TOKEN` and as `token` in every request. Some close an
   idle connection after 30 s. Per-app details: `docs/APPS.md`.
 - **Transport errors:** a change is never resent on its own after an error ("the operation
   may have been done — check the document"). A read may retry once automatically. A request

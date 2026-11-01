@@ -10,7 +10,7 @@ use std::time::Duration;
 use craftcrew_craft::discover::read_bundle;
 use craftcrew_craft::install::{InstallError, Setup, Tools, execute, prepare};
 use craftcrew_craft::manage::{ManageConfig, start};
-use craftcrew_craft::probe::call;
+use craftcrew_craft::probe::{Auth, call};
 use craftcrew_craft::releases::parse;
 use craftcrew_craft::{AppSettings, ScanConfig, process, status_of};
 use craftcrew_proto::ipc::{AppState, Release};
@@ -200,7 +200,7 @@ fn a_running_app_is_asked_to_quit_and_never_killed() {
     let started = start(&lab.setup.manage, app).unwrap();
     let pid = started.status.pid.unwrap();
     // Unsaved work: VectorCraft's `app.quit` asks the user and stays open.
-    call(lab.setup.manage.scan.port(app), None, "engine.execute", json!({"command": "shape.rectangle", "params": {}}), Duration::from_secs(2))
+    call(lab.setup.manage.scan.port(app), Auth::None, "engine.execute", json!({"command": "shape.rectangle", "params": {}}), Duration::from_secs(2))
         .unwrap();
 
     let plan = prepare(&lab.setup, app, InstallAction::Update, Some(&v0100)).unwrap();

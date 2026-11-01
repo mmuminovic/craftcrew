@@ -31,6 +31,18 @@ pub enum Quit {
     Os,
 }
 
+/// How an app's channel takes its token (`docs/APPS.md` › Common protocol).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenStyle {
+    /// Launched with `--control-token-file <path>`; `auth {token}` is the first request on every
+    /// connection (PhotoCraft).
+    AuthFirst,
+    /// The token itself in the env `token_env`, for the app and for its `<app>-cli`; every
+    /// request carries it as a top-level `token`. A wrong or missing one gets an error line
+    /// without `id` and the connection closes (FilmCraft 0.13.0+; earlier ones ignore it).
+    EveryRequest,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CatalogEntry {
     pub app: CraftApp,
@@ -50,10 +62,12 @@ pub struct CatalogEntry {
     pub default_port: u16,
     /// The port the app's own documentation uses.
     pub documented_port: u16,
-    /// The channel wants `auth` with a token first (`--control-token-file`).
-    pub token: bool,
+    /// The channel wants a token, and how.
+    pub token: Option<TokenStyle>,
     /// Env for the token file, when there is one.
     pub token_file_env: Option<&'static str>,
+    /// Env for the token itself, when there is one.
+    pub token_env: Option<&'static str>,
     /// The channel itself honours `--automation-read-root` / `--automation-write-root`.
     pub automation_roots: bool,
     /// Env for these roots on the desktop app (read, write).
@@ -83,8 +97,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "VECTORCRAFT_CONTROL_PORT",
         default_port: 7979,
         documented_port: 7979,
-        token: false,
+        token: None,
         token_file_env: None,
+        token_env: None,
         automation_roots: true,
         automation_root_env: Some(("VECTORCRAFT_AUTOMATION_READ_ROOT", "VECTORCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "VECTORCRAFT_CONFIG_DIR",
@@ -103,8 +118,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "PHOTOCRAFT_CONTROL_PORT",
         default_port: 7878,
         documented_port: 7878,
-        token: true,
+        token: Some(TokenStyle::AuthFirst),
         token_file_env: Some("PHOTOCRAFT_CONTROL_TOKEN_FILE"),
+        token_env: Some("PHOTOCRAFT_CONTROL_TOKEN"),
         automation_roots: true,
         automation_root_env: Some(("PHOTOCRAFT_AUTOMATION_READ_ROOT", "PHOTOCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "PHOTOCRAFT_CONFIG_DIR",
@@ -123,8 +139,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "LIGHTCRAFT_CONTROL_PORT",
         default_port: 7980,
         documented_port: 7980,
-        token: false,
+        token: None,
         token_file_env: None,
+        token_env: None,
         automation_roots: false,
         automation_root_env: None,
         profile_env: "LIGHTCRAFT_CONFIG_DIR",
@@ -143,8 +160,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "DESIGNCRAFT_CONTROL_PORT",
         default_port: 7981,
         documented_port: 7979,
-        token: false,
+        token: None,
         token_file_env: None,
+        token_env: None,
         automation_roots: false,
         automation_root_env: None,
         profile_env: "DESIGNCRAFT_CONFIG_DIR",
@@ -163,8 +181,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "EFFECTCRAFT_CONTROL_PORT",
         default_port: 9877,
         documented_port: 9877,
-        token: false,
+        token: None,
         token_file_env: None,
+        token_env: None,
         // Only `effectcraft-cli mcp` confines files; the channel does not.
         automation_roots: false,
         automation_root_env: None,
@@ -184,8 +203,10 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "FILMCRAFT_CONTROL_PORT",
         default_port: 9876,
         documented_port: 9876,
-        token: false,
+        // Since 0.13.0 the listener stays closed without it.
+        token: Some(TokenStyle::EveryRequest),
         token_file_env: None,
+        token_env: Some("FILMCRAFT_CONTROL_TOKEN"),
         automation_roots: false,
         automation_root_env: None,
         // `--data-dir` leaves the speech models out; the env covers everything.
@@ -206,8 +227,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         // Its documentation uses 7979, VectorCraft's port.
         default_port: 7982,
         documented_port: 7979,
-        token: false,
+        token: None,
         token_file_env: None,
+        token_env: None,
         // 0.7.0+ confines its window and channel with the root flags (0.6 ignores them); flags
         // only, no env (`docs/APPS.md` › FigCraft › Since 0.6.0).
         automation_roots: true,
@@ -232,8 +254,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         port_env: "SOUNDCRAFT_CONTROL_PORT",
         default_port: 7801,
         documented_port: 7801,
-        token: false,
+        token: None,
         token_file_env: None,
+        token_env: None,
         // Only the headless `soundcraft-cli mcp` confines files; the app's channel does not.
         automation_roots: false,
         automation_root_env: None,
@@ -304,9 +327,9 @@ mod tests {
     }
 
     #[test]
-    fn only_photocraft_wants_a_token() {
-        let with_token: Vec<CraftApp> = CATALOG.iter().filter(|e| e.token).map(|e| e.app).collect();
-        assert_eq!(with_token, [CraftApp::PhotoCraft]);
+    fn photocraft_and_filmcraft_want_a_token() {
+        let with_token: Vec<(CraftApp, TokenStyle)> = CATALOG.iter().filter_map(|e| e.token.map(|t| (e.app, t))).collect();
+        assert_eq!(with_token, [(CraftApp::PhotoCraft, TokenStyle::AuthFirst), (CraftApp::FilmCraft, TokenStyle::EveryRequest)]);
         let roots: Vec<CraftApp> = CATALOG.iter().filter(|e| e.automation_roots).map(|e| e.app).collect();
         assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::FigCraft]);
     }

@@ -599,12 +599,15 @@ impl CraftCrewApp {
                     match &self.link {
                         Some(link) => link.save(&key, "apps.new_token", json!({"app": app}), |v| {
                             let path = v.get("path").and_then(|p| p.as_str()).unwrap_or("?");
+                            let name = v
+                                .get("app")
+                                .and_then(|a| a.as_str())
+                                .and_then(|a| a.parse::<craftcrew_proto::CraftApp>().ok())
+                                .map_or("The app", craftcrew_proto::CraftApp::display_name);
                             if v.get("running").and_then(|r| r.as_bool()) == Some(true) {
-                                format!(
-                                    "The new token is in {path}. PhotoCraft still runs with the old one: restart it (Apps) so CraftCrew can connect."
-                                )
+                                format!("The new token is in {path}. {name} still runs with the old one: restart it (Apps) so CraftCrew can connect.")
                             } else {
-                                format!("The new token is in {path}; PhotoCraft uses it from its next start.")
+                                format!("The new token is in {path}; {name} uses it from its next start.")
                             }
                         }),
                         None => self.state.apply(LinkEvent::Saved { key, result: Err(self.offline()) }),

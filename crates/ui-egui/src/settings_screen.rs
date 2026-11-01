@@ -10,7 +10,7 @@
 //! - **Global**: agent, way of working, permission mode (`PermissionSelect`, "Dangerously skip
 //!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
 //! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
-//!   PhotoCraft token.
+//!   channel token (PhotoCraft, FilmCraft).
 //! - **Skills**: the how-tos agents get in their working folder, each on or off
 //!   (`skills.disabled`).
 //! - **Narrator**: who speaks the agents' voice-overs (`narration.*`): Edge TTS (free) or ElevenLabs
@@ -1189,12 +1189,13 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     });
                     ui.end_row();
 
-                    if app == CraftApp::PhotoCraft {
+                    if matches!(app, CraftApp::PhotoCraft | CraftApp::FilmCraft) {
                         ui.label(kit::text("Channel token", font::body(), t.muted));
                         ui.horizontal(|ui| {
-                            let b = ui.add(Button::secondary("New token").icon(Icon::Lock).small()).on_hover_text(
-                                "PhotoCraft asks for a token on the control channel. A new token replaces the old one; the app uses it from its next start.",
-                            );
+                            let b = ui.add(Button::secondary("New token").icon(Icon::Lock).small()).on_hover_text(format!(
+                                "{} asks for a token on the control channel. A new token replaces the old one; the app uses it from its next start.",
+                                app.display_name()
+                            ));
                             if b.clicked() {
                                 actions.push(Action::NewToken(app));
                             }

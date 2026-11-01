@@ -81,7 +81,8 @@ pub struct FakeCraftConfig {
     pub version: String,
     /// `FAKE_IDLE_MS`; `None` keeps the fake's default (30 s).
     pub idle_ms: Option<u64>,
-    /// Require `auth` with a token from a token file (default: PhotoCraft only).
+    /// Require a token (default: PhotoCraft only): `auth` with one from a token file, or for
+    /// FilmCraft one in every request, from `FILMCRAFT_CONTROL_TOKEN`.
     pub token: bool,
     /// More arguments for the fake (e.g. `--library`, `--automation-write-root`).
     pub args: Vec<String>,
@@ -121,12 +122,17 @@ impl FakeCraftConfig {
         let mut cmd = Command::new(&bin);
         cmd.args(["--app", self.app.as_str(), "--control", "0", "--version", &self.version]);
         let mut token = None;
-        if self.token {
+        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN");
+        if self.token && self.app == CraftApp::FilmCraft {
+            let value = random_hex(32);
+            cmd.env("FILMCRAFT_CONTROL_TOKEN", &value);
+            token = Some((value, None));
+        } else if self.token {
             let value = random_hex(32);
             let file = dir.path().join("control-token");
             std::fs::write(&file, format!("{value}\n")).map_err(|source| TestkitError::Io { path: file.clone(), source })?;
             cmd.arg("--control-token-file").arg(&file);
-            token = Some((value, file));
+            token = Some((value, Some(file)));
         }
         cmd.args(&self.args);
         let upper = self.app.as_str().to_ascii_uppercase();
@@ -185,7 +191,8 @@ pub struct FakeCraft {
     version: String,
     child: Child,
     port: u16,
-    token: Option<(String, PathBuf)>,
+    /// The token and, unless it is FilmCraft's env, its file.
+    token: Option<(String, Option<PathBuf>)>,
     log_path: PathBuf,
     stderr: Arc<Mutex<Vec<String>>>,
     dir: tempfile::TempDir,
@@ -213,13 +220,13 @@ impl FakeCraft {
         self.child.id()
     }
 
-    /// The control token, when `auth` is required.
+    /// The control token, when one is required.
     pub fn token(&self) -> Option<&str> {
         self.token.as_ref().map(|(t, _)| t.as_str())
     }
 
     pub fn token_file(&self) -> Option<&Path> {
-        self.token.as_ref().map(|(_, f)| f.as_path())
+        self.token.as_ref().and_then(|(_, f)| f.as_deref())
     }
 
     /// A temporary folder that lives as long as the fake (for files the test exports).

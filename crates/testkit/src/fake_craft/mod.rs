@@ -17,7 +17,9 @@
 //! - The port also comes from `<APP>_CONTROL_PORT`, as in the real apps; `0` picks a free one.
 //!   Readiness is the real apps' stderr line `<app>: control server listening on 127.0.0.1:<port>`.
 //! - Authentication (`auth` as the first request) is on for PhotoCraft, and for any app given a
-//!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`.
+//!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`. FilmCraft with
+//!   `FILMCRAFT_CONTROL_TOKEN` wants that token in every request, as 0.13+ does (without it, it
+//!   takes requests as earlier versions do), and its `mcp --bridge` sends it.
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an
@@ -136,6 +138,9 @@ impl Profile {
         }
     }
 }
+
+/// FilmCraft's token, sent in every request.
+pub const REQUEST_TOKEN_ENV: &str = "FILMCRAFT_CONTROL_TOKEN";
 
 /// `n` random bytes as lowercase hex (control tokens are 32 bytes = 64 hex digits).
 pub fn random_hex(n: usize) -> String {
@@ -388,6 +393,16 @@ pub fn main() -> ExitCode {
                 }
                 (None, false) => None,
             };
+            let request_token = match std::env::var(REQUEST_TOKEN_ENV).ok().filter(|v| !v.is_empty()) {
+                Some(v) if app == CraftApp::FilmCraft => match valid_token(&v) {
+                    Some(_) => Some(v),
+                    None => {
+                        eprintln!("The control server is disabled: {REQUEST_TOKEN_ENV} must contain 64 random hex characters");
+                        return ExitCode::from(2);
+                    }
+                },
+                _ => None,
+            };
             let idle = std::env::var("FAKE_IDLE_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_IDLE_MS);
             // A bundle's list only for the app it is named after (not `--app` given by hand).
             let commands = exe.as_deref().filter(|e| app_from_exe(e) == Some(app)).and_then(commands_from_bundle);
@@ -396,6 +411,7 @@ pub fn main() -> ExitCode {
                 profile,
                 port,
                 token,
+                request_token,
                 version,
                 idle: (idle > 0).then(|| Duration::from_millis(idle)),
                 log: std::env::var_os("FAKE_CRAFT_LOG").filter(|v| !v.is_empty()).map(PathBuf::from),

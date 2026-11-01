@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use craftcrew_craft::manage::{ManageConfig, ManageError, always_on, restart, start, stop};
-use craftcrew_craft::probe::call;
+use craftcrew_craft::probe::{Auth, CallError, call};
 use craftcrew_craft::{AppSettings, ScanConfig, process, status_of};
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{AppState, ChannelState, QuitHow};
@@ -97,8 +97,8 @@ impl Drop for Lab {
 
 /// Change the document over the channel, so the app has unsaved work.
 fn make_dirty(lab: &Lab, app: CraftApp, command: &str) {
-    let token = lab.cfg.scan.token(app);
-    call(lab.port(app), token.as_ref().map(Option::as_deref), "engine.execute", json!({"command": command, "params": {}}), Duration::from_secs(2))
+    let token = lab.cfg.scan.token(app).flatten();
+    call(lab.port(app), Auth::of(app, token.as_deref()), "engine.execute", json!({"command": command, "params": {}}), Duration::from_secs(2))
         .unwrap();
 }
 
@@ -138,6 +138,37 @@ fn photocraft_gets_a_private_token_file() {
     assert_eq!(text.trim().len(), 64);
     assert_eq!(std::fs::metadata(&token).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(lab.command_line(CraftApp::PhotoCraft).contains(&format!("--control-token-file {}", token.display())));
+}
+
+#[test]
+fn filmcraft_gets_its_token_through_the_environment() {
+    let lab = Lab::new(&[CraftApp::FilmCraft]);
+    let started = start(&lab.cfg, CraftApp::FilmCraft).unwrap();
+    assert_eq!(started.status.channel, ChannelState::Responds);
+    let token = std::fs::read_to_string(lab.tmp.path().join("tokens/filmcraft.token")).unwrap().trim().to_owned();
+    assert_eq!(token.len(), 64);
+    let line = lab.command_line(CraftApp::FilmCraft);
+    assert!(!line.contains(&token) && !line.contains("token"), "never on the command line: {line}");
+    let port = lab.port(CraftApp::FilmCraft);
+    let t = Duration::from_secs(2);
+    assert_eq!(call(port, Auth::Every(None), "ui.inspect", json!({}), t), Err(CallError::TokenMissing), "the app wants it");
+    assert_eq!(call(port, Auth::Every(Some(&token)), "ui.inspect", json!({}), t).unwrap()["app"], "filmcraft");
+}
+
+#[test]
+fn always_on_gives_filmcraft_its_token_without_showing_it() {
+    let lab = Lab::new(&[CraftApp::FilmCraft]);
+    let port = lab.port(CraftApp::FilmCraft);
+    let on = always_on(&lab.cfg, CraftApp::FilmCraft, true).unwrap();
+    let file = lab.tmp.path().join("tokens/filmcraft.token");
+    let token = std::fs::read_to_string(&file).unwrap().trim().to_owned();
+    assert_eq!(lab.log("launchctl.log"), format!("setenv FILMCRAFT_CONTROL_PORT {port}\nsetenv FILMCRAFT_CONTROL_TOKEN {token}\n"));
+    assert_eq!(
+        on.vars,
+        [("FILMCRAFT_CONTROL_PORT".to_owned(), port.to_string()), ("FILMCRAFT_CONTROL_TOKEN".to_owned(), format!("the token in {}", file.display()))]
+    );
+    always_on(&lab.cfg, CraftApp::FilmCraft, false).unwrap();
+    assert!(lab.log("launchctl.log").ends_with("unsetenv FILMCRAFT_CONTROL_PORT\nunsetenv FILMCRAFT_CONTROL_TOKEN\n"));
 }
 
 #[test]

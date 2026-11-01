@@ -99,6 +99,27 @@ fn photocraft_authenticates_on_every_connection() {
 }
 
 #[test]
+fn filmcraft_sends_its_token_in_every_request() {
+    let fake = FakeCraftConfig::new(CraftApp::FilmCraft).token(true).spawn().unwrap();
+    let token = fake.token().unwrap().to_owned();
+    let mut c = ControlClient::new(CraftApp::FilmCraft, fake.port(), Some(token.clone()));
+    assert_eq!(c.call_read("ui.inspect", json!({})).unwrap()["app"], "filmcraft");
+    c.call("engine.execute", json!({"command": "sequence.addEdit", "params": {}})).unwrap();
+    let sent: Vec<(String, String)> = fake
+        .requests()
+        .unwrap()
+        .iter()
+        .map(|r| (r["method"].as_str().unwrap_or_default().to_owned(), r["token"].as_str().unwrap_or_default().to_owned()))
+        .collect();
+    assert_eq!(sent, [("ui.inspect".to_owned(), token.clone()), ("engine.execute".to_owned(), token)], "no `auth` request");
+
+    let e = ControlClient::new(CraftApp::FilmCraft, fake.port(), None).call("engine.execute", json!({})).unwrap_err();
+    assert!(matches!(&e, ControlError::NotSent { reason, .. } if reason.contains("has none")), "{e}");
+    let e = ControlClient::new(CraftApp::FilmCraft, fake.port(), Some("0".repeat(64))).call("engine.execute", json!({})).unwrap_err();
+    assert!(e.to_string().starts_with("FilmCraft: the request was not sent (token refused"), "{e}");
+}
+
+#[test]
 fn a_connection_the_app_closed_is_replaced_before_sending() {
     let fake = FakeCraftConfig::new(CraftApp::FilmCraft).idle_ms(200).spawn().unwrap();
     let mut c = ControlClient::new(CraftApp::FilmCraft, fake.port(), None);

@@ -181,6 +181,29 @@ fn photocraft_cli_through_the_bridge_with_the_token() {
 }
 
 #[test]
+fn filmcraft_cli_through_the_bridge_with_the_token_in_its_environment() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::FilmCraft, "0.15.0").unwrap();
+    install_cli(&s, CraftApp::FilmCraft, "0.15.0");
+    let task = new_task(&s, &[CraftApp::FilmCraft]);
+    s.ok(&["apps", "start", "filmcraft"]);
+    let mut c = mcp(&s, &task);
+    let all = names(&c.list_tools().unwrap());
+    assert!(all.iter().any(|n| n == "filmcraft__ui_inspect"), "{all:?}");
+    // The hub's own channel and the bridge both get through the app's token check.
+    let r = c.call_tool("app_execute", json!({"app": "filmcraft", "command": "sequence.addEdit", "params": {}})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let r = c.call_tool("filmcraft__ui_inspect", json!({})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    c.close();
+    let pids = cli_pids(&s, CraftApp::FilmCraft);
+    let ps = Command::new("ps").args(["-o", "command=", "-p", &pids[0].to_string()]).output().unwrap();
+    let command = String::from_utf8_lossy(&ps.stdout).into_owned();
+    let token = std::fs::read_to_string(s.home().join("tokens/filmcraft.token")).unwrap().trim().to_owned();
+    assert!(command.contains(" mcp --bridge 127.0.0.1:") && !command.contains("token") && !command.contains(&token), "{command}");
+}
+
+#[test]
 fn a_cli_from_another_release_is_not_used() {
     let (s, apps, _) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();

@@ -10,7 +10,7 @@ use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState, Platform};
 
 use crate::catalog::entry;
 use crate::discover::{Found, InstallKind, Installed, Places, cli_version_from_path, installed_cli, locate, portable_cli};
-use crate::probe::{PROBE_TIMEOUT, probe};
+use crate::probe::{Auth, PROBE_TIMEOUT, probe};
 use crate::process::{self, Process, control_port_from_command, executable_forms, find_running};
 
 /// Per-app settings (`[apps.<app>]` in `config.toml`), paths with `~` expanded.
@@ -62,7 +62,7 @@ impl ScanConfig {
 
     /// The token file of an app that wants one: configured, else `<tokens_dir>/<app>.token`.
     pub fn token_file(&self, app: CraftApp) -> Option<PathBuf> {
-        entry(app).token.then(|| self.settings(app).token_file.unwrap_or_else(|| self.tokens_dir.join(format!("{app}.token"))))
+        entry(app).token.is_some().then(|| self.settings(app).token_file.unwrap_or_else(|| self.tokens_dir.join(format!("{app}.token"))))
     }
 
     /// The token of an app that wants one: `Some(None)` when its file is missing or empty.
@@ -157,8 +157,8 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
     let running = find_running(processes, &executable_forms(&installed.bundle, &installed.executable));
     // An app started with `--control <port>` by hand listens there, whatever CraftCrew would use.
     let port = running.and_then(|p| control_port_from_command(&p.command)).unwrap_or_else(|| config.port(app));
-    let token = config.token(app);
-    let channel = probe(port, token.as_ref().map(Option::as_deref), config.timeout());
+    let token = config.token(app).flatten();
+    let channel = probe(port, Auth::of(app, token.as_deref()), config.timeout());
     let state = match (running.is_some(), channel) {
         (false, _) => AppState::NotRunning,
         (true, ChannelState::NoAnswer) => AppState::RunningWithoutChannel,

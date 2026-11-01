@@ -23,7 +23,11 @@ pub struct Config {
     pub commands: Option<Vec<Value>>,
     pub profile: Profile,
     pub port: Option<u16>,
+    /// `auth {token}` first on every connection (PhotoCraft, or any app with a token file).
     pub token: Option<String>,
+    /// The token every request carries as a top-level `token` (FilmCraft 0.13+, from
+    /// `FILMCRAFT_CONTROL_TOKEN`).
+    pub request_token: Option<String>,
     pub version: String,
     pub idle: Option<Duration>,
     pub log: Option<PathBuf>,
@@ -137,6 +141,7 @@ enum Line {
         id: Value,
         method: String,
         params: Value,
+        token: Option<String>,
     },
     /// Not a request: what is wrong with it.
     Bad(String),
@@ -157,6 +162,7 @@ fn classify(text: &str) -> Line {
         id: obj.get("id").cloned().unwrap_or(Value::Null),
         method: method.to_owned(),
         params: obj.get("params").cloned().unwrap_or_else(|| json!({})),
+        token: obj.get("token").and_then(Value::as_str).map(str::to_owned),
     }
 }
 
@@ -207,8 +213,8 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         if text.trim().is_empty() {
             continue;
         }
-        let (id, method, params) = match classify(text) {
-            Line::Request { id, method, params } => (id, method, params),
+        let (id, method, params, token) = match classify(text) {
+            Line::Request { id, method, params, token } => (id, method, params, token),
             Line::Bad(reason) => {
                 shared.log(conn, json!({"invalid": text.chars().take(200).collect::<String>(), "error": reason}));
                 if profile.bad_json_keeps_open {
@@ -218,7 +224,19 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
                 return send(json!({"ok": false, "error": format!("{reason}; closing the connection")}));
             }
         };
-        shared.log(conn, json!({"request": {"id": id, "method": method, "params": params}}));
+        shared.log(
+            conn,
+            match &token {
+                Some(token) => json!({"request": {"id": id, "token": token, "method": method, "params": params}}),
+                None => json!({"request": {"id": id, "method": method, "params": params}}),
+            },
+        );
+        // FilmCraft checks every request before anything else and closes the connection.
+        if let Some(expected) = &shared.config.request_token
+            && token.as_deref() != Some(expected.as_str())
+        {
+            return send(json!({"ok": false, "error": "control authentication failed; closing the connection"}));
+        }
         if !authenticated {
             let given = params.get("token").and_then(Value::as_str).map(str::to_ascii_lowercase);
             if method == "auth" && given.is_some() && given.as_deref() == shared.config.token.as_deref() {

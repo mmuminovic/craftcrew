@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use craftcrew_craft::install::{InstallError, Setup, Tools, execute, prepare};
 use craftcrew_craft::manage::{ManageConfig, start};
-use craftcrew_craft::probe::call;
+use craftcrew_craft::probe::{Auth, call};
 use craftcrew_craft::{AppSettings, ScanConfig, process, status_of};
 use craftcrew_proto::ipc::Release;
 use craftcrew_proto::{AppSource, CraftApp, InstallAction};
@@ -141,7 +141,7 @@ fn a_build_from_a_tag() {
     let status = status_of(&lab.setup.manage.scan, app);
     assert_eq!((status.installed, status.version.as_deref()), (true, Some("1.0.0")));
     let started = start(&lab.setup.manage, app).unwrap();
-    let inspect = call(started.port, None, "ui.inspect", json!({}), Duration::from_secs(2)).unwrap();
+    let inspect = call(started.port, Auth::None, "ui.inspect", json!({}), Duration::from_secs(2)).unwrap();
     assert_eq!(inspect["version"], "1.0.0");
 
     // A second build fetches into the clone; the new version becomes current while running.

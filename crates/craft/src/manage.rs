@@ -13,9 +13,9 @@ use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{AlwaysOn, AppStarted, AppState, AppStatus, AppStopped, ChannelState, Os, QuitHow};
 use serde_json::{Value, json};
 
-use crate::catalog::{Quit, entry};
+use crate::catalog::{Quit, TokenStyle, entry};
 use crate::discover::Found;
-use crate::probe::{CallError, call, probe};
+use crate::probe::{Auth, CallError, call, probe};
 use crate::process::{create_private_dir, create_private_file, is_alive, own_process_group, random_bytes, run_words, taskkill_command, terminate};
 use crate::scan::{ScanConfig, status_of};
 
@@ -196,7 +196,9 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     let token = match scan.token_file(app) {
         Some(file) => {
             let token = ensure_token(&file)?;
-            args.extend(["--control-token-file".into(), file.display().to_string()]);
+            if catalog.token == Some(TokenStyle::AuthFirst) {
+                args.extend(["--control-token-file".into(), file.display().to_string()]);
+            }
             Some(token)
         }
         None => None,
@@ -216,8 +218,13 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     // The flags decide; an inherited variable must not contradict them (PhotoCraft refuses a
     // token and a token file together).
     command.env_remove(catalog.port_env);
-    for var in catalog.token_file_env.into_iter().chain(catalog.token.then_some("PHOTOCRAFT_CONTROL_TOKEN")) {
+    for var in catalog.token_file_env.into_iter().chain(catalog.token_env) {
         command.env_remove(var);
+    }
+    // FilmCraft takes its token only from the environment (never from its arguments, which `ps`
+    // shows).
+    if let (Some(TokenStyle::EveryRequest), Some(env), Some(token)) = (catalog.token, catalog.token_env, &token) {
+        command.env(env, token);
     }
     if let Some((read, write)) = catalog.automation_root_env {
         command.env_remove(read).env_remove(write);
@@ -235,9 +242,9 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
 
 fn wait_for_channel(cfg: &ManageConfig, app: CraftApp, port: u16, token: Option<&str>, child: &mut Child, log: &Path) -> Result<(), ManageError> {
     let started = Instant::now();
-    let token = entry(app).token.then_some(token);
+    let auth = Auth::of(app, token);
     loop {
-        if probe(port, token, Duration::from_millis(500)) == ChannelState::Responds {
+        if probe(port, auth, Duration::from_millis(500)) == ChannelState::Responds {
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
@@ -285,8 +292,8 @@ pub fn stop(cfg: &ManageConfig, app: CraftApp, force: bool) -> Result<AppStopped
 
 /// Send the app the quit that lets the user save (see [`Quit`]).
 fn ask_to_quit(cfg: &ManageConfig, app: CraftApp, status: &AppStatus) -> Result<QuitHow, ManageError> {
-    let token = cfg.scan.token(app);
-    let token = token.as_ref().map(Option::as_deref);
+    let token = cfg.scan.token(app).flatten();
+    let token = Auth::of(app, token.as_deref());
     let port = status.control_port.unwrap_or_else(|| cfg.scan.port(app));
     let timeout = Duration::from_secs(5);
     let channel = status.channel == ChannelState::Responds;
@@ -409,7 +416,7 @@ fn quit_with_window_manager(cfg: &ManageConfig, app: CraftApp, pid: u32) -> Resu
 }
 
 /// `ui.inspect` says every open document is saved.
-fn documents_clean(port: u16, token: Option<Option<&str>>) -> bool {
+fn documents_clean(port: u16, token: Auth<'_>) -> bool {
     call(port, token, "ui.inspect", json!({}), Duration::from_secs(5))
         .ok()
         .and_then(|r| r.get("documents").and_then(Value::as_array).cloned())
@@ -472,6 +479,8 @@ pub fn always_on(cfg: &ManageConfig, app: CraftApp, on: bool) -> Result<AlwaysOn
     let catalog = entry(app);
     let mut names: Vec<&str> = vec![catalog.port_env];
     names.extend(catalog.token_file_env);
+    let token_itself = catalog.token_env.filter(|_| catalog.token == Some(TokenStyle::EveryRequest));
+    names.extend(token_itself);
     if let Some((read, write)) = catalog.automation_root_env {
         names.extend([read, write]);
     }
@@ -495,6 +504,15 @@ pub fn always_on(cfg: &ManageConfig, app: CraftApp, on: bool) -> Result<AlwaysOn
     }
     for (name, value) in &vars {
         launchctl(cfg, &["setenv", name, value])?;
+    }
+    // FilmCraft reads the token itself from its environment; the result names only its file.
+    if let (Some(env), Some(file)) = (token_itself, cfg.scan.token_file(app)) {
+        let token = ensure_token(&file)?;
+        launchctl(cfg, &["setenv", env, &token]).map_err(|e| match e {
+            ManageError::Launchctl { message, .. } => ManageError::Launchctl { args: format!("setenv {env} <token>"), message },
+            e => e,
+        })?;
+        vars.push((env.to_owned(), format!("the token in {}", file.display())));
     }
     Ok(AlwaysOn { app, on, port: Some(port), port_changed, vars })
 }

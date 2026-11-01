@@ -17,7 +17,9 @@ pub fn run(app: CraftApp, connect: &str, token_file: Option<&Path>) -> Result<()
         Some(path) => Some(std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?.trim().to_ascii_lowercase()),
         None => None,
     };
-    let channel = Channel { addr: connect.to_owned(), token };
+    // FilmCraft's bridge reads the token from its environment and sends it in every request.
+    let request_token = (app == CraftApp::FilmCraft).then(|| std::env::var(super::REQUEST_TOKEN_ENV).ok()).flatten().filter(|t| !t.is_empty());
+    let channel = Channel { addr: connect.to_owned(), token, request_token };
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -292,6 +294,7 @@ fn call_tool(channel: &Channel, name: &str, args: &Value) -> Option<Value> {
 struct Channel {
     addr: String,
     token: Option<String>,
+    request_token: Option<String>,
 }
 
 impl Channel {
@@ -314,7 +317,10 @@ impl Channel {
         if let Some(token) = &self.token {
             round_trip(json!({"id": "auth", "method": "auth", "params": {"token": token}}))?;
         }
-        round_trip(json!({"id": 1, "method": method, "params": params}))
+        match &self.request_token {
+            Some(token) => round_trip(json!({"id": 1, "token": token, "method": method, "params": params})),
+            None => round_trip(json!({"id": 1, "method": method, "params": params})),
+        }
     }
 }
 
@@ -323,7 +329,7 @@ mod tests {
     use super::*;
 
     fn offline() -> Channel {
-        Channel { addr: "127.0.0.1:1".into(), token: None }
+        Channel { addr: "127.0.0.1:1".into(), token: None, request_token: None }
     }
 
     #[test]

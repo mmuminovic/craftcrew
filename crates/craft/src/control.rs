@@ -25,7 +25,8 @@ use std::time::{Duration, Instant};
 use craftcrew_proto::CraftApp;
 use serde_json::{Map, Value, json};
 
-use crate::catalog::entry;
+use crate::catalog::{TokenStyle, entry};
+use crate::probe::{is_auth_failure, request};
 
 /// How long a request waits for its reply: below the apps' own 60 s deadline, so this
 /// client's error is the one the caller sees.
@@ -219,7 +220,7 @@ impl ControlClient {
         stream.set_write_timeout(Some(self.reply_timeout)).map_err(setup)?;
         stream.set_read_timeout(Some(self.reply_timeout)).map_err(setup)?;
         let mut conn = Conn { reader: BufReader::new(stream.try_clone().map_err(setup)?), writer: stream, last_used: Instant::now() };
-        if entry(self.app).token {
+        if entry(self.app).token == Some(TokenStyle::AuthFirst) {
             let token = self.token.as_deref().ok_or_else(|| self.not_sent("the app requires a token, and CraftCrew has none"))?;
             let line = format!("{}\n", json!({"id": "auth", "method": "auth", "params": {"token": token}}));
             conn.writer.write_all(line.as_bytes()).map_err(|e| self.not_sent(format!("auth: {e}")))?;
@@ -236,8 +237,9 @@ impl ControlClient {
     fn exchange(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
         let id = self.next_id;
         self.next_id += 1;
-        let line = format!("{}\n", json!({"id": id, "method": method, "params": params}));
         let app = self.app;
+        let every = entry(app).token == Some(TokenStyle::EveryRequest);
+        let line = format!("{}\n", request(json!(id), method, params, self.token.as_deref().filter(|_| every)));
         let conn = self.connection()?;
         conn.last_used = Instant::now();
         let sent = write_counting(&mut conn.writer, line.as_bytes());
@@ -249,6 +251,14 @@ impl ControlClient {
                 Ok(Reply::Err(message)) => Err(ControlError::AppError { app, method: method.to_owned(), message }),
                 // An error without our id (connection limit, line too long): the request was
                 // not taken.
+                Ok(Reply::Refused(message)) if every && is_auth_failure(&message) => Err(ControlError::NotSent {
+                    app,
+                    reason: if self.token.is_some() {
+                        format!("token refused: {message}")
+                    } else {
+                        format!("the app requires a token, and CraftCrew has none: {message}")
+                    },
+                }),
                 Ok(Reply::Refused(message)) => Err(ControlError::NotSent { app, reason: message }),
                 // A reset, not a regular close: the app closed the connection with our request
                 // still unread (an app that read the whole line closes with FIN). That is also

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use craftcrew_craft::install::{InstallError, Setup, Tools, execute, prepare};
 use craftcrew_craft::manage::{ManageConfig, start};
-use craftcrew_craft::probe::call;
+use craftcrew_craft::probe::{Auth, call};
 use craftcrew_craft::releases::parse_for;
 use craftcrew_craft::{AppSettings, ScanConfig, process, status_of};
 use craftcrew_proto::ipc::{AppState, Release};
@@ -170,7 +170,7 @@ fn install_update_and_roll_back_a_portable_package() {
     let status = status_of(&lab.setup.manage.scan, app);
     assert_eq!((status.state, status.version.as_deref()), (AppState::RunningWithChannel, Some("0.10.0")));
     assert_ne!(status.pid, started.status.pid, "a new process");
-    let inspect = call(status.control_port.unwrap(), None, "ui.inspect", json!({}), Duration::from_secs(2)).unwrap();
+    let inspect = call(status.control_port.unwrap(), Auth::None, "ui.inspect", json!({}), Duration::from_secs(2)).unwrap();
     assert_eq!(inspect["version"], "0.10.0", "the new version runs");
 
     // Rollback: only `current` changes.

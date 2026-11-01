@@ -4,8 +4,8 @@
 //!   `docs/APPS.md` requires); otherwise the hub says so and suggests `craftcrew install-cli`.
 //! - Started as `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft,
 //!   DesignCraft, SoundCraft) or `--bridge 127.0.0.1:<port>` (PhotoCraft with `--control-token-file`,
-//!   EffectCraft, FilmCraft) or `--attach 127.0.0.1:<port>` (FigCraft), to the app running with
-//!   CraftCrew's channel.
+//!   EffectCraft, FilmCraft with `FILMCRAFT_CONTROL_TOKEN` in its environment) or `--attach
+//!   127.0.0.1:<port>` (FigCraft), to the app running with CraftCrew's channel.
 //! - One process per app, shared by every task of that app; a new one when the port, the CLI or
 //!   its version changes, and again after a crash ([`McpProcess`]).
 //! - Its tools are stored per app version in `capabilities.tools_json`, each with CraftCrew's
@@ -20,7 +20,7 @@ use std::time::Duration;
 use craftcrew_core::hub::Official;
 use craftcrew_core::repo::{get_capabilities, put_tools};
 use craftcrew_craft::capabilities::classify_tool;
-use craftcrew_craft::catalog::{McpMode, entry};
+use craftcrew_craft::catalog::{McpMode, TokenStyle, entry};
 use craftcrew_mcp::{McpProcess, ServerSpec, ToolResult};
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::AppState;
@@ -62,7 +62,8 @@ pub(crate) fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String)
     Ok((path, cli_version, app_version))
 }
 
-/// `<app>-cli mcp` arguments for the app's channel on `port`.
+/// `<app>-cli mcp` arguments for the app's channel on `port`. `token_file` is given only to an app
+/// that takes it as a flag (PhotoCraft).
 pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<String> {
     let addr = format!("127.0.0.1:{port}");
     let mut args = match entry(app).mcp {
@@ -70,10 +71,20 @@ pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<St
         McpMode::Bridge => vec!["mcp".to_owned(), "--bridge".to_owned(), addr],
         McpMode::Attach => vec!["mcp".to_owned(), "--attach".to_owned(), addr],
     };
-    if let Some(file) = token_file {
+    if let Some(file) = token_file.filter(|_| entry(app).token == Some(TokenStyle::AuthFirst)) {
         args.extend(["--control-token-file".to_owned(), file.display().to_string()]);
     }
     args
+}
+
+/// `<app>-cli mcp` environment: the token itself for an app whose bridge reads it from there
+/// (FilmCraft).
+fn mcp_envs(app: CraftApp, scan: &craftcrew_craft::ScanConfig) -> Vec<(String, String)> {
+    let catalog = entry(app);
+    match (catalog.token, catalog.token_env, scan.token(app).flatten()) {
+        (Some(TokenStyle::EveryRequest), Some(env), Some(token)) => vec![(env.to_owned(), token)],
+        _ => Vec::new(),
+    }
 }
 
 /// The shared server for `app`, made (again) for the current CLI and port.
@@ -84,7 +95,7 @@ fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialS
         return Err(format!("{} does not run with CraftCrew's control channel", app.display_name()));
     }
     let port = status.control_port.unwrap_or_else(|| scan.port(app));
-    let spec = ServerSpec { command: cli, args: mcp_args(app, port, scan.token_file(app)), envs: Vec::new(), timeout: CALL_TIMEOUT };
+    let spec = ServerSpec { command: cli, args: mcp_args(app, port, scan.token_file(app)), envs: mcp_envs(app, &scan), timeout: CALL_TIMEOUT };
     let mut servers = d.official.lock().unwrap_or_else(PoisonError::into_inner);
     // The map holds the spec next to the server, so checking it never waits for a call.
     if let Some((started_for, s)) = servers.get(&app)
@@ -255,6 +266,8 @@ mod tests {
         assert_eq!(args(CraftApp::PhotoCraft, Some("/t/photocraft.token")), "mcp --bridge 127.0.0.1:7000 --control-token-file /t/photocraft.token");
         assert_eq!(args(CraftApp::EffectCraft, None), "mcp --bridge 127.0.0.1:7000");
         assert_eq!(args(CraftApp::FilmCraft, None), "mcp --bridge 127.0.0.1:7000");
+        // FilmCraft's token goes through the environment, never on the command line.
+        assert_eq!(args(CraftApp::FilmCraft, Some("/t/filmcraft.token")), "mcp --bridge 127.0.0.1:7000");
     }
 
     #[test]
