@@ -1,9 +1,9 @@
 ---
 schema_version: 1
-total_features: 31
-total_units: 115
+total_features: 37
+total_units: 138
 completed_units: 111
-updated_at: '2026-10-24T19:42:08.343Z'
+updated_at: '2026-11-07T13:30:00.000Z'
 ---
 
 # Orkestar — plan (samo Orkestar, zvanične ArtCraft aplikacije)
@@ -20,5 +20,6 @@ Orkestar upravlja zvaničnim ArtCraft aplikacijama iz DMG-a preko njihovog kontr
 | SoundCraft | osma aplikacija (DAW), prenos i rizične komande, skill music-for-video, promo-video sa muzikom (grana `skills-marketing`, testovi na Macu) | 4 |
 | UI/UX skillovi | design system, ekrani po tipu proizvoda i UX audit za FigCraft (grana `skills-marketing`) | 3 |
 | Marketing skillovi | mehanizam skillova (folder sesije, izbor po sesiji) i 8 skillova za marketinški foto/video + 2 recepta (grana `skills-marketing`) | 11 |
+| Nove ArtCraft aplikacije | PdfCraft, WordCraft, DeckCraft, GridCraft, CADCraft, TextureCraft, MaterialCraft, SolidCraft; UI po grupama; skillovi i recepti za isporuku (grana `new-artcraft-apps`) | 23 |
 
 Red je fokusiran na Fazu 1 — sledeća faza se otključava sa `stepnotch plan focus <plan>`.

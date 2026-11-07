@@ -1,0 +1,721 @@
+[
+ {
+  "enabled": true,
+  "id": "file.new",
+  "label": "Graph...",
+  "menu": [
+   "File",
+   "New"
+  ],
+  "params": "{name?, kind? (material|function), template? (see graph.templates), size? (px, power of two)} adds a new graph to the package and opens it",
+  "shortcut": "Ctrl+N"
+ },
+ {
+  "enabled": true,
+  "id": "file.newPackage",
+  "label": "Empty package",
+  "menu": [
+   "File",
+   "New"
+  ],
+  "params": "{name?} replaces the session with an empty package",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.open",
+  "label": "Open...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path} opens an SBS package; returns `warnings` and `path` (null when unsupported content requires Save As)",
+  "shortcut": "Ctrl+O"
+ },
+ {
+  "enabled": true,
+  "id": "file.save",
+  "label": "Save",
+  "menu": [
+   "File"
+  ],
+  "params": "{path?} saves native SBS to the current file or `path`",
+  "shortcut": "Ctrl+S"
+ },
+ {
+  "enabled": true,
+  "id": "file.saveAs",
+  "label": "Save as...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path} saves the package under a new name",
+  "shortcut": "Ctrl+Shift+S"
+ },
+ {
+  "enabled": true,
+  "id": "file.export",
+  "label": "Export outputs...",
+  "menu": [
+   "File"
+  ],
+  "params": "{dir, format? (png|jpg|tga|tif|bmp|webp|exr|hdr), pattern? ($(graph)_$(identifier)), depth? (8|16|32), size? (px of the larger side, rounded down to a power of two, 16..8192; default the graph's size, keeping its proportions), graph?} cooks the graph at full size and writes every output",
+  "shortcut": "Ctrl+Shift+E"
+ },
+ {
+  "enabled": true,
+  "id": "file.importBitmap",
+  "label": "Import bitmap...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path, name?} embeds an image file as a resource; returns its name",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.templates",
+  "label": "Graph templates",
+  "menu": [],
+  "params": "{} lists the templates for file.new",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.newAtomicSample",
+  "label": "Atomic sample",
+  "menu": [
+   "File",
+   "New"
+  ],
+  "params": "{} opens an original graph made only of native primitives",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.exportMaterial",
+  "label": "Export material...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path, graph?, size? (px, power of two), values? {input: value}, inputs? {identifier: image path}} cooks the graph and writes a portable .mcmat material (maps, exposed inputs, source package) for TextureCraft",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.sendToTextureCraft",
+  "label": "Send to TextureCraft",
+  "menu": [
+   "File"
+  ],
+  "params": "{graph?} exports the graph as a portable material into TextureCraft's library folder (Documents/TextureCraft/library), where its shelf lists it",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.input.bind",
+  "label": "Set input preview image",
+  "menu": [],
+  "params": "{identifier, resource? | path?, linear?} shows a bitmap resource (or an image file, embedded) on the graph's input node `identifier`, e.g. a mesh map baked in TextureCraft",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.input.unbind",
+  "label": "Clear input preview image",
+  "menu": [],
+  "params": "{identifier}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "edit.undo",
+  "label": "Undo",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+Z"
+ },
+ {
+  "enabled": false,
+  "id": "edit.redo",
+  "label": "Redo",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+Y"
+ },
+ {
+  "enabled": false,
+  "id": "edit.copy",
+  "label": "Copy selection",
+  "menu": [],
+  "params": "{ids?} copies nodes (and the wires between them); optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+C"
+ },
+ {
+  "enabled": false,
+  "id": "edit.cut",
+  "label": "Cut selection",
+  "menu": [],
+  "params": "{ids?}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+X"
+ },
+ {
+  "enabled": true,
+  "id": "edit.paste",
+  "label": "Paste",
+  "menu": [],
+  "params": "{at? [x, y], clip? (JSON from edit.copy)} pastes nodes, selected; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+V"
+ },
+ {
+  "enabled": false,
+  "id": "edit.duplicate",
+  "label": "Duplicate selection",
+  "menu": [],
+  "params": "{ids?} duplicates nodes with their inner wires and their inputs; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+D"
+ },
+ {
+  "enabled": true,
+  "id": "edit.pasteWithoutLinks",
+  "label": "Paste without link",
+  "menu": [],
+  "params": "{at?, snapToGrid?} pastes without incoming links; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+Shift+V"
+ },
+ {
+  "enabled": false,
+  "id": "edit.duplicateWithoutLinks",
+  "label": "Duplicate selection without link",
+  "menu": [],
+  "params": "{ids?, snapToGrid?} duplicates without incoming links; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+Shift+D"
+ },
+ {
+  "enabled": false,
+  "id": "edit.delete",
+  "label": "Delete selection",
+  "menu": [],
+  "params": "{ids?}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Delete"
+ },
+ {
+  "enabled": false,
+  "id": "edit.deleteRelink",
+  "label": "Delete and relink",
+  "menu": [],
+  "params": "{ids?} deletes nodes and joins what fed their first input to what they fed; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Backspace"
+ },
+ {
+  "enabled": true,
+  "id": "edit.selectAll",
+  "label": "Select all",
+  "menu": [],
+  "params": "{}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": "Ctrl+A"
+ },
+ {
+  "enabled": true,
+  "id": "edit.selectNone",
+  "label": "Deselect",
+  "menu": [],
+  "params": "{}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.function.edit",
+  "label": "Edit function node",
+  "menu": [],
+  "params": "{target?: {kind: graph|parameter|dynamic|pattern, node?, owner?, parameter?}, edit: {action: add|move|connect|value|output, ...}, merge?: false}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.pattern.edit",
+  "label": "Edit FX-Map node",
+  "menu": [],
+  "params": "{id: owner, edit: {action: add|move|connect|disconnect|root|value, ...}, merge?: false}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "edit.finish",
+  "label": "Finish edit gesture",
+  "menu": [],
+  "params": "{} ends the current undo group",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.open",
+  "label": "Open graph",
+  "menu": [],
+  "params": "{graph: index or name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.rename",
+  "label": "Rename graph",
+  "menu": [],
+  "params": "{name, graph?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.delete",
+  "label": "Delete graph",
+  "menu": [],
+  "params": "{graph?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.duplicate",
+  "label": "Duplicate graph",
+  "menu": [],
+  "params": "{graph?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.size",
+  "label": "Graph size",
+  "menu": [],
+  "params": "{width, height} in pixels (powers of two, 16..8192) or {log2: [w, h]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.seed",
+  "label": "Random seed",
+  "menu": [],
+  "params": "{seed}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.format",
+  "label": "Output format",
+  "menu": [],
+  "params": "{format: u8|u16|f16|f32}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.cook",
+  "label": "Compute graph",
+  "menu": [],
+  "params": "{full?: bool} cooks now; returns per-node timings and errors",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.attributes",
+  "label": "Graph attributes",
+  "menu": [],
+  "params": "{category?, description?, author?, tags?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.pin.add",
+  "label": "Add Navigation pin",
+  "menu": [],
+  "params": "{name?, at? [x, y]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.pin.delete",
+  "label": "Delete pin",
+  "menu": [],
+  "params": "{id}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.exposed.add",
+  "label": "Expose parameter",
+  "menu": [],
+  "params": "{id, label?, default (a typed value or number), min?, max?, group?, bind?: {node, param}}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.exposed.set",
+  "label": "Set input value",
+  "menu": [],
+  "params": "{id, value}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.exposed.delete",
+  "label": "Delete input",
+  "menu": [],
+  "params": "{id}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.preset.save",
+  "label": "Save preset",
+  "menu": [],
+  "params": "{name} stores the current input values as a preset (replacing one of that name)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.preset.apply",
+  "label": "Apply preset",
+  "menu": [],
+  "params": "{name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.preset.delete",
+  "label": "Delete preset",
+  "menu": [],
+  "params": "{name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.select",
+  "label": "Select nodes",
+  "menu": [],
+  "params": "{ids, add?: bool}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.selectUpstream",
+  "label": "Select upstream nodes",
+  "menu": [],
+  "params": "{ids?}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.selectDownstream",
+  "label": "Select downstream nodes",
+  "menu": [],
+  "params": "{ids?}; optional function: FunctionGraphTarget or pattern: owner node id, graph: owning graph index; embedded targets use explicit ids; copy returns clip",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.createFromSelection",
+  "label": "Create graph from selection",
+  "menu": [],
+  "params": "{name?, ids?} moves the nodes into a new graph and replaces them with an instance",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.align",
+  "label": "Align nodes",
+  "menu": [],
+  "params": "{mode: left|right|top|bottom|hcenter|vcenter|hdistribute|vdistribute, ids?: required for Function/FX-Map, pattern?: owner node id, function?: FunctionGraphTarget, graph?: owning graph index}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.annotation.select",
+  "label": "Select annotation",
+  "menu": [],
+  "params": "{kind?: frame|comment, id?} clears node selection; omit kind to deselect",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.frame.add",
+  "label": "Add Frame",
+  "menu": [],
+  "params": "{title?, titleVisible?, description?, rect? [x, y, w, h], color? [r,g,b,a]} around the selection when no rect",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.frame.edit",
+  "label": "Edit frame",
+  "menu": [],
+  "params": "{id, title?, titleVisible?, description?, rect?, color?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.frame.delete",
+  "label": "Delete frame",
+  "menu": [],
+  "params": "{id}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.frame.move",
+  "label": "Move frame and contents",
+  "menu": [],
+  "params": "{id, by: [dx, dy], snapToGrid?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.function.set",
+  "label": "Edit Function Graph",
+  "menu": [],
+  "params": "{function, target?: {kind: graph|parameter|dynamic|pattern, node?, owner?, parameter?}} replaces a function graph",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.comment.add",
+  "label": "Add Comment",
+  "menu": [],
+  "params": "{text?, at? [x, y]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.comment.edit",
+  "label": "Edit comment",
+  "menu": [],
+  "params": "{id, text?, at?, size?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.comment.delete",
+  "label": "Delete comment",
+  "menu": [],
+  "params": "{id}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.node.add",
+  "label": "Add node",
+  "menu": [],
+  "params": "{def (see library.list), at? [x, y], snapToGrid? bool, params? {id: value}, connectFrom? {node, port?} wires that output into the new node's first input, label?}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.move",
+  "label": "Move nodes",
+  "menu": [],
+  "params": "{ids?, by? [dx, dy], to? [x, y], snapToGrid? bool}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.rename",
+  "label": "Rename node",
+  "menu": [],
+  "params": "{id?, label}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.disable",
+  "label": "Disable selection",
+  "menu": [],
+  "params": "{ids?, disabled? (default: toggle)}",
+  "shortcut": "Shift+D"
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.param",
+  "label": "Set parameter",
+  "menu": [],
+  "params": "{id?, param, value} (numbers, [x, y], \"#rrggbb\", enum index, typed {t, v})",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.reset",
+  "label": "Reset parameters",
+  "menu": [],
+  "params": "{id?, param? (default: all)}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.base",
+  "label": "Set base parameters",
+  "menu": [],
+  "params": "{id?, sizeMode? (relativeToInput|relativeToParent|absolute), size? [w, h] (log2 offset, or log2 size when absolute), format? (inherit|u8|u16|f16|f32), seed?, tiling? bool}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.bind",
+  "label": "Bind parameter to input",
+  "menu": [],
+  "params": "{id?, param, input (exposed id); input null unbinds}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.function",
+  "label": "Set parameter function",
+  "menu": [],
+  "params": "{id?, param, function?: {nodes, output} (default: a constant of the current value), remove?: bool} drives a parameter with a function graph of the graph's inputs",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "graph.node.edit",
+  "label": "Edit node graph",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{} resolves the selected FX-Map, processor or local graph instance to {kind, node, parameter?, graph?}; UI invocation opens it in the graph panel",
+  "shortcut": "Ctrl+E"
+ },
+ {
+  "enabled": true,
+  "id": "graph.pattern.set",
+  "label": "Edit FX-Map graph",
+  "menu": [],
+  "params": "{id, pattern} replaces an FX-Map subgraph",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.connect",
+  "label": "Connect",
+  "menu": [],
+  "params": "{from, fromPort? (output), to, toPort? (first compatible input), detach? {to, toPort}}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.disconnect",
+  "label": "Disconnect",
+  "menu": [],
+  "params": "{to, toPort}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.node.value_input",
+  "label": "Edit value input",
+  "menu": [],
+  "params": "{id, name, type? (Float, Float2, Float3, Float4, Integer, Integer2, Integer3, Integer4, Boolean, String), remove?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.2d",
+  "label": "View output in 2D view",
+  "menu": [],
+  "params": "{node?, port?, tiled?, channel? (rgba|r|g|b|a), histogram?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.3d",
+  "label": "3D view settings",
+  "menu": [],
+  "params": "{scene? (cube|cylinder|plane|sphere|material_ball|rounded_cube|torus), tiling?, yaw?, pitch?, distance?, target? ([x, y, z] orbit point in mesh radii from its center, within the pan limit preference), environment? (studio|sunset|overcast|night), envRotation?, exposure?, heightScale? (displacement depth in mesh radii, 0..0.5), heightLevel? (height that stays on the surface, 0..1; 0 = rises out), normalYFlip? (DirectX normal maps; default false/OpenGL), axis?, grid?, transparency? (see through where alpha < 1), alphaView? (show the alpha channel)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.3d.loadMesh",
+  "label": "Load mesh...",
+  "menu": [],
+  "params": "{path} shows an OBJ, glTF or GLB mesh in the 3D view (scene \"custom\")",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.3d.reset",
+  "label": "Reset scene",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.previewSize",
+  "label": "Preview size",
+  "menu": [],
+  "params": "{size: 64..8192, or 0 for full size} caps node outputs while editing",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "library.list",
+  "label": "Library",
+  "menu": [],
+  "params": "{filter?, category?} every node definition: id, label, category, inputs, outputs, parameters",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "session.inspect",
+  "label": "Inspect",
+  "menu": [],
+  "params": "{graph?} the package, the open graph (nodes, wires, parameters, errors, timings), views and history",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.3d.outputs",
+  "label": "View outputs in 3D view",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{graph?: index or name, reset?: bool} assigns image outputs by usage; reset clears other assignments without moving the camera",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.3d.assign",
+  "label": "View output in 3D view",
+  "menu": [],
+  "params": "{graph?: index or name, node?: selected node, port?: index or identifier, channel: baseColor|normal|roughness|metallic|height|ambientOcclusion|emissive|opacity, reset?: bool}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "view.3d.clear",
+  "label": "Clear material assignments",
+  "menu": [],
+  "params": "{} clears the material without resetting the scene or camera",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.wire.insertDot",
+  "label": "Insert reroute dot",
+  "menu": [],
+  "params": "{to, toPort, at? [x, y] (graph point, default: midway)} splits the wire feeding to.toPort with a Dot node there, selected",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.wire.delete",
+  "label": "Delete links",
+  "menu": [],
+  "params": "{wires: [{to, toPort}, ...]} deletes the wires feeding those inputs, in one undo step",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "graph.wire.swap",
+  "label": "Swap links",
+  "menu": [],
+  "params": "{wires: [{to, toPort}, ...] (two or more)} reverses where the wires come from: sorted by target node and input order, the first wire's source goes to the last input and so on (two wires swap)",
+  "shortcut": null
+ }
+]

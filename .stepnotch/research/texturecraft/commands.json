@@ -1,0 +1,1539 @@
+[
+ {
+  "enabled": false,
+  "id": "edit.undo",
+  "label": "Undo",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{steps?: 1 (as many as there are)} \u2192 {undone: the last step undone, steps}",
+  "shortcut": "Ctrl+Z"
+ },
+ {
+  "enabled": false,
+  "id": "edit.redo",
+  "label": "Redo",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{steps?: 1 (as many as there are)} \u2192 {redone: the last step redone, steps}",
+  "shortcut": "Ctrl+Y"
+ },
+ {
+  "enabled": true,
+  "id": "edit.history",
+  "label": "History",
+  "menu": [],
+  "params": "{} \u2192 {undo: steps, oldest first, redo: undone steps, next first}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.add.paint",
+  "label": "Add paint layer",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{name?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.add.fill",
+  "label": "Add fill layer",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{name?, color?, roughness?, metallic?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.add.group",
+  "label": "Add folder",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{name?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.remove",
+  "label": "Remove layer(s)",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?}",
+  "shortcut": "Delete"
+ },
+ {
+  "enabled": true,
+  "id": "layer.duplicate",
+  "label": "Duplicate layer(s)",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?}",
+  "shortcut": "Ctrl+D"
+ },
+ {
+  "enabled": true,
+  "id": "layer.group",
+  "label": "Group layer(s)",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?}",
+  "shortcut": "Ctrl+G"
+ },
+ {
+  "enabled": true,
+  "id": "layer.select",
+  "label": "Select layer",
+  "menu": [],
+  "params": "{layer, target?: content|mask|<effect id>}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.rename",
+  "label": "Rename layer",
+  "menu": [],
+  "params": "{layer?, name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.visible",
+  "label": "Toggle layer visibility",
+  "menu": [],
+  "params": "{layer?, visible?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.move",
+  "label": "Move layer",
+  "menu": [],
+  "params": "{layer?, index?} | {layer?, above?: id|null, inside?: bool} | {layer?, delta: \u00b1n}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.blend",
+  "label": "Set channel blending",
+  "menu": [],
+  "params": "{layer?, channel?: id|all, mode?, opacity?: 0..1, enabled?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.fill.set",
+  "label": "Set fill source",
+  "menu": [],
+  "params": "{layer? | effect?: content fill effect id, channel, color?|value?|procedural?: kind, scale?, seed?, contrast?, balance?, invert?, low?, high?|image?, normalFormat?: openGl|directX (the image's normal map convention; alone, it changes the channel's image)|anchor?: anchor effect id, anchorChannel?, enabled?, solo?: true (this channel on, every other one off)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.fill.projection",
+  "label": "Set fill projection",
+  "menu": [],
+  "params": "{layer? | effect?: content fill effect id, projection?: uv|triplanar|planar|spherical|cylindrical (default: the current one), scale?: number | [u, v] (uv), rotation?: degrees (uv), offset?: [u, v] (uv) | [x, y, z] (triplanar, planar), sharpness?: 1..64 (triplanar), axis?: 0|1|2 (planar, cylindrical)} \u2014 what is not given keeps its value",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.colorTag",
+  "label": "Set layer color tag",
+  "menu": [],
+  "params": "{layer?, tag?: 0..7 (absent clears)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.list",
+  "label": "List layers",
+  "menu": [],
+  "params": "{ts?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.copy",
+  "label": "Copy layer(s)",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?}",
+  "shortcut": "Ctrl+C"
+ },
+ {
+  "enabled": true,
+  "id": "layer.cut",
+  "label": "Cut layer(s)",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?}",
+  "shortcut": "Ctrl+X"
+ },
+ {
+  "enabled": false,
+  "id": "layer.paste",
+  "label": "Paste layer(s)",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{} \u2014 above the selection, in the active texture set",
+  "shortcut": "Ctrl+V"
+ },
+ {
+  "enabled": true,
+  "id": "layer.flatten",
+  "label": "Flatten layer",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?} \u2014 a fill or masked paint layer becomes a plain paint layer",
+  "shortcut": "Ctrl+M"
+ },
+ {
+  "enabled": true,
+  "id": "layer.instantiateAll",
+  "label": "Instantiate across texture sets",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?, copy?: bool} \u2014 a linked instance of the layer on top of every other texture set (`copy`: independent copies)",
+  "shortcut": "Ctrl+Shift+D"
+ },
+ {
+  "enabled": true,
+  "id": "layer.instance",
+  "label": "Create instance",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?, ts?: texture set (default active)} \u2014 a linked instance above that set's selection; edits to the source show in every instance",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "layer.pasteInstance",
+  "label": "Paste as instance",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{} \u2014 an instance of the copied layer above the selection",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.set",
+  "label": "Set layer properties",
+  "menu": [],
+  "params": "{layer?, heightMask?: {enabled?, contrast?: 0..64, offset?: -1..1} | bool, geometryMask?: [part names] | null} \u2014 mask with height: m' = saturate(m + contrast\u00b74m(1\u2212m)\u00b7(height + offset)); geometry mask: the mesh parts (textureSet.parts) the layer shows on, null for all",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.add.white",
+  "label": "Add white mask",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.add.black",
+  "label": "Add black mask",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.add.colorSelection",
+  "label": "Add mask with color selection",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?, color?: [r,g,b] ID color, tolerance?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.toggle",
+  "label": "Toggle mask",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?, enabled?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.invertBackground",
+  "label": "Invert mask background",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.invert",
+  "label": "Invert mask",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.clear",
+  "label": "Clear mask",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.remove",
+  "label": "Remove mask",
+  "menu": [
+   "Layers",
+   "Mask"
+  ],
+  "params": "{layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.paint",
+  "label": "Add paint",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, target?: mask|content, name?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.fill",
+  "label": "Add fill",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, target?: mask|content, name?, mask: value?: 0..1 | procedural?: kind, scale?, seed? | anchor?: anchor effect id, anchorChannel?: channel (height); content: color?, roughness?, metallic?, height?, opacity? (default: every layer channel); projection?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.generator",
+  "label": "Add generator",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, name?, generator?: edgeWear|dirt|thinAreas|curvature|ambientOcclusion|position|direction, level?, softness?, noise?, invert?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.levels",
+  "label": "Add levels",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, target?: mask|content, name?, inLow?, inHigh?, gamma?, outLow?, outHigh?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.filter",
+  "label": "Add filter",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, target?: mask|content, name?, filter?: id from filter.list (invert, threshold, blur, sharpen, hsl, levels, contrastLuminosity, colorBalance, gradientMap, posterize, clamp, histogramScan|Range|Shift, warp, blurDirectional, slopeBlur, matFinishGrind|Raw|Sanded|Hammered), level?, radius?, amount?, hue?: turns -1..1, saturation?, lightness?, contrast?, luminosity?, shadows?|midtones?|highlights?: [r,g,b] -1..1, colors?: [[r,g,b]|\"#rrggbb\", ...], levels?, min?, max?, position?, range?, offset?, intensity?, scale?, seed?, angle?} \u2014 material finishes go on the content",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.compare",
+  "label": "Add compare mask",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, name?, op?: lesser|within|greater, value?, tolerance?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.add.anchor",
+  "label": "Add anchor point",
+  "menu": [
+   "Layers",
+   "Effects"
+  ],
+  "params": "{layer?, name?} (records the stack up to this layer for fills and masks above: effect.add.fill {anchor})",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.set",
+  "label": "Edit effect",
+  "menu": [],
+  "params": "{effect, visible?, blend?, opacity?, name?, level?, softness?, noise?, noiseScale?, invert?, value?, anchor?, anchorChannel?, inLow?, inHigh?, gamma?, outLow?, outHigh?, tolerance?, filter parameters (see effect.add.filter)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.remove",
+  "label": "Remove effect",
+  "menu": [],
+  "params": "{effect?: the selected effect}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.duplicate",
+  "label": "Duplicate effect",
+  "menu": [],
+  "params": "{effect?: the selected effect} \u2192 {effect} (the copy, just above it, pixels included)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.move",
+  "label": "Move effect",
+  "menu": [],
+  "params": "{effect, index: position in its stack, 0 = bottom (applied first)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.histogram",
+  "label": "Effect input histogram",
+  "menu": [],
+  "params": "{effect, channel?: for content effects (default: the layer's first channel), bins?: 2..256 (64)} \u2192 {target: mask|content, channel?, bins: [count per bucket over 0..1]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.copy",
+  "label": "Copy effect",
+  "menu": [],
+  "params": "{effect?: the selected effect}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "effect.cut",
+  "label": "Cut effect",
+  "menu": [],
+  "params": "{effect?: the selected effect}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "effect.paste",
+  "label": "Paste effect",
+  "menu": [],
+  "params": "{layer?, target?: mask|content (default: the selection's stack)} \u2192 {effect} \u2014 above the selected effect, or on top of the stack",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.paint",
+  "label": "Paint",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "1"
+ },
+ {
+  "enabled": true,
+  "id": "tool.eraser",
+  "label": "Eraser",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "2"
+ },
+ {
+  "enabled": true,
+  "id": "tool.projection",
+  "label": "Projection",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "3"
+ },
+ {
+  "enabled": true,
+  "id": "tool.polygonFill",
+  "label": "Polygon fill",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "4"
+ },
+ {
+  "enabled": true,
+  "id": "tool.smudge",
+  "label": "Smudge",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "5"
+ },
+ {
+  "enabled": true,
+  "id": "tool.clone",
+  "label": "Clone",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "6"
+ },
+ {
+  "enabled": true,
+  "id": "tool.colorPicker",
+  "label": "Color picker",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{}",
+  "shortcut": "P"
+ },
+ {
+  "enabled": true,
+  "id": "tool.geometryMask",
+  "label": "Geometry mask",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{} \u2014 then tool.click toggles the selected layer on the mesh part under the point",
+  "shortcut": "8"
+ },
+ {
+  "enabled": true,
+  "id": "tool.select",
+  "label": "Select tool",
+  "menu": [],
+  "params": "{tool: paint|eraser|projection|polygonFill|smudge|clone|colorPicker|path}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.brush",
+  "label": "Brush settings",
+  "menu": [],
+  "params": "{size?: 0..100, flow?: 0..100, opacity?: 0..100, spacing?: 1..1000, hardness?: 0..100, angle?, followPath?, alignment?: tangent|camera, lazy?, jitterSize?, jitterAngle?, jitterFlow?, jitterPosition?, alpha?: procedural name | {image: resource name} | {library: id (alpha.list)}, backfaceCulling?, symmetryX?, symmetryY?, symmetryZ?, symmetryRadial?: 0..32 copies around symmetryAxis?: x|y|z (default y), minSize?, smudgeStrength?: 0..100, cloneSource?: composite|layer (what the Clone tool copies), particles?: {enabled?, count?: 1..16, lifetime?: 1..128 steps, gravity?: 0..2}}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "alpha.list",
+  "label": "List brush alphas",
+  "menu": [],
+  "params": "{} \u2014 procedural alphas and the built-in library",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.material",
+  "label": "Tool material",
+  "menu": [],
+  "params": "{channel, color?|value?, enabled?, solo?: true (paint this channel only)} or {maskValue?: 0..1}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.stencil",
+  "label": "Projection stencil",
+  "menu": [],
+  "params": "{image?: resource name, center?: [x,y] NDC, scale?: 0.01..10, rotation?: degrees, tile?, opacity?, clear?: bool}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.cloneSource",
+  "label": "Set clone source",
+  "menu": [],
+  "params": "{x, y, viewport?: [w,h]} a point on the mesh, or {uv: [u,v]}, or {clear: true} \u2014 the Clone tool copies from here (V + click)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.fillMode",
+  "label": "Polygon fill mode",
+  "menu": [],
+  "params": "{mode: triangle|uvIsland|mesh}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.stroke",
+  "label": "Paint stroke",
+  "menu": [],
+  "params": "{points: [[x,y],...] viewport pixels, viewport?: [w,h]} \u2014 paints with the current tool",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.strokeUv",
+  "label": "Paint stroke in the 2D view",
+  "menu": [],
+  "params": "{points: [[u,v],...] texture coordinates 0..1} \u2014 paints in UV space like the 2D view",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.click",
+  "label": "Tool click",
+  "menu": [],
+  "params": "{x, y, viewport?: [w,h]} \u2014 polygon fill / color picker / single dab",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.state",
+  "label": "Tool state",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "brush.preset.list",
+  "label": "List brush presets",
+  "menu": [],
+  "params": "{} \u2014 the built-in presets: id, label, category",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "brush.preset.apply",
+  "label": "Apply brush preset",
+  "menu": [],
+  "params": "{preset: id or label (brush.preset.list)} \u2014 sets the stroke (alpha, spacing, flow, hardness, jitters\u2026), keeps the size",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "brush.preset.save",
+  "label": "Save brush preset",
+  "menu": [],
+  "params": "{path} \u2014 the current brush as a .tcbrush file",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "brush.preset.load",
+  "label": "Load brush preset",
+  "menu": [],
+  "params": "{path} \u2014 a .tcbrush file's stroke on the brush, keeping the size",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "tool.path",
+  "label": "Path",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{points?: [[x,y],...] viewport pixels on the mesh | uvPoints?: [[u,v],...], viewport?: [w,h], closed?, fill?, commit?: bool, clear?: bool} \u2014 selects the Path tool and edits its curve; commit adds the path to the selected path sublayer (or a new one), painted with the current brush or filled when closed and filled. While a stored path is edited (path.edit), changes repaint it at once",
+  "shortcut": "7"
+ },
+ {
+  "enabled": true,
+  "id": "path.edit",
+  "label": "Edit path",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{effect: path sublayer id, index: path index} \u2014 loads a stored path into the Path tool (with its brush and material); changes to it repaint the sublayer live until commit or clear",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "path.remove",
+  "label": "Remove path",
+  "menu": [
+   "Tools"
+  ],
+  "params": "{effect: path sublayer id, index: path index} \u2014 removes a stored path and repaints its sublayer",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "viewport.frame",
+  "label": "Show entire mesh",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "F"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.displayMaterial",
+  "label": "Display material",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "M"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.nextChannel",
+  "label": "Display next channel",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "C"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.previousChannel",
+  "label": "Display previous channel",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Shift+C"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.nextMeshMap",
+  "label": "Display next mesh map",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "B"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.previousMeshMap",
+  "label": "Display previous mesh map",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Shift+B"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.view",
+  "label": "Set view mode",
+  "menu": [],
+  "params": "{mode: material|uvChecker|mask|<channel id>|map:<mesh map id>, layer? (for mask)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.set",
+  "label": "Set camera",
+  "menu": [],
+  "params": "{yaw?, pitch? (degrees), distance?, fov?, target?: [x,y,z], ortho?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.get",
+  "label": "Get camera",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.orbit",
+  "label": "Orbit camera",
+  "menu": [],
+  "params": "{dx?, dy? (degrees)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "display.set",
+  "label": "Display settings",
+  "menu": [],
+  "params": "{environment?: <built-in>|resource:<image resource>, exposure?, blur?, rotation?, opacity?, toneMapping?: linear|aces, fov?, shadows?, aoIntensity?, bloom?, vignette?, sharpen?, grain?, postEffects?, taa?, specGloss?, parallax?, displacement? (the viewport moves the surface by the height channel), scatterColor?: [r,g,b] (linear) | \"#rrggbb\", scatterRadius? (0..1 of the mesh radius), ior? (1..3, transmission), dof?: {enabled?, focusDistance? (view depth, world units; 0 = the orbit target), aperture? (lens radius, 0..1 of the mesh radius)}}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.list",
+  "label": "Cameras",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.add",
+  "label": "Save view as camera",
+  "menu": [],
+  "params": "{name?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.select",
+  "label": "Select camera",
+  "menu": [],
+  "params": "{index? | name?} (neither, or name \"Default camera\": the default camera framing the mesh)",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "camera.remove",
+  "label": "Remove camera",
+  "menu": [],
+  "params": "{index? | name?}",
+  "shortcut": null
+ },
+ {
+  "enabled": false,
+  "id": "camera.rename",
+  "label": "Rename camera",
+  "menu": [],
+  "params": "{index? | name?, to}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark1",
+  "label": "Go to camera 1",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+1"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark2",
+  "label": "Go to camera 2",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+2"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark3",
+  "label": "Go to camera 3",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+3"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark4",
+  "label": "Go to camera 4",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+4"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark5",
+  "label": "Go to camera 5",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+5"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark6",
+  "label": "Go to camera 6",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+6"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark7",
+  "label": "Go to camera 7",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+7"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark8",
+  "label": "Go to camera 8",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+8"
+ },
+ {
+  "enabled": true,
+  "id": "camera.bookmark9",
+  "label": "Go to camera 9",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+9"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.focusAt",
+  "label": "Focus depth of field here",
+  "menu": [],
+  "params": "{x, y (viewport pixels), viewport?: [w, h]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "viewport.quickMask",
+  "label": "Enable quick mask",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{enabled?: bool} \u2014 toggles when omitted",
+  "shortcut": "Y"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.quickMask.edit",
+  "label": "Edit quick mask",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{editing?: bool} \u2014 toggles when omitted; editing enables the mask",
+  "shortcut": "U"
+ },
+ {
+  "enabled": true,
+  "id": "viewport.quickMask.invert",
+  "label": "Invert quick mask",
+  "menu": [
+   "Viewport"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+Shift+I"
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.select",
+  "label": "Select texture set",
+  "menu": [],
+  "params": "{ts}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.list",
+  "label": "List texture sets",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.inspect",
+  "label": "Inspect texture set",
+  "menu": [],
+  "params": "{ts?} \u2192 {index, name, resolution, size: [w, h], uvTiles: [UDIM numbers] (empty: no UV tiles), tiles: [{udim, block: [x, y]}], channels, layers, baked, visible, active}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.resolution",
+  "label": "Texture set size",
+  "menu": [],
+  "params": "{ts?, resolution: 128..8192 (power of two)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.channel.add",
+  "label": "Add channel",
+  "menu": [],
+  "params": "{ts?, channel}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.channel.remove",
+  "label": "Remove channel",
+  "menu": [],
+  "params": "{ts?, channel}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.visible",
+  "label": "Toggle texture set visibility",
+  "menu": [],
+  "params": "{ts?, visible?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.visibility",
+  "label": "Show or hide texture sets",
+  "menu": [],
+  "params": "{mode: showAll|hideAll|invert|solo, ts?} \u2192 {visible: [bool per set]}; solo shows only `ts` (the active set), or every set again when it already was the only one",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.rename",
+  "label": "Rename texture set",
+  "menu": [],
+  "params": "{ts?, name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.settings",
+  "label": "Texture set settings",
+  "menu": [],
+  "params": "{ts?, description?, heightStrength?, normalFormat?: openGl|directX}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.parts",
+  "label": "List mesh parts",
+  "menu": [],
+  "params": "{ts?} \u2014 the mesh parts (submesh names) of a texture set, for geometry masks",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.meshMap.set",
+  "label": "Use image as mesh map",
+  "menu": [],
+  "params": "{ts?, map: mesh map id (normal, ambientOcclusion, curvature, id, height\u2026), image: resource name} \u2192 {map, resolution} \u2014 resampled to the size of the set's other mesh maps (or its bake size); a normal map is read in the project's normal format. A UV-tiled set takes one image per tile, named alike with the tile number (`image: \"ao.1001.png\"` finds ao.1002.png\u2026)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.meshMap.clear",
+  "label": "Clear mesh map",
+  "menu": [],
+  "params": "{ts?, map}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.tile.resolution",
+  "label": "UV tile resolution",
+  "menu": [],
+  "params": "{ts?, tile: UDIM number, resolution: 128..8192 (power of two; the set's resolution clears the override)} \u2192 {ts, tile, resolution, size: [w, h]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "textureSet.uvTiles",
+  "label": "UV tiles mode",
+  "menu": [],
+  "params": "{ts?, enabled: bool} \u2192 {ts, uvTiles, dropped: [UDIM numbers whose pixels were left out]} (painted pixels are resampled into the new layout)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "project.templates",
+  "label": "Project templates",
+  "menu": [],
+  "params": "{} \u2192 [{name, builtin, resolution, normalFormat, channels: [ids], specGloss}]",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "project.template.save",
+  "label": "Save project settings as template",
+  "menu": [],
+  "params": "{name} \u2192 {name, path?}: the current project's channels (active texture set), resolution, normal format and shader settings; replaces a user template of that name",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "project.new",
+  "label": "New project from a built-in mesh",
+  "menu": [],
+  "params": "{mesh?: material_ball|sphere|cube|rounded_cube|cylinder|torus|plane|crate|udim_plane, resolution?: 1024 (or the template's), name?, uvTiles?: bool (UDIM; default: when the UVs leave tile 1001), template?: project template name (see project.templates)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "project.sample",
+  "label": "Open sample project",
+  "menu": [
+   "File"
+  ],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "project.inspect",
+  "label": "Inspect project",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.apply",
+  "label": "Add smart material",
+  "menu": [],
+  "params": "{material: id or label, above?: layer id, inside?: bool, index?: n} \u2014 above the selection by default; `above` (+ `inside` for a folder) or `index` in the top-level stack (0 = bottom) place it",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.list",
+  "label": "List materials",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.run",
+  "label": "Bake mesh maps",
+  "menu": [
+   "Mode"
+  ],
+  "params": "{ts?: index|[indices]|\"all\"|\"selected\", cpu?: true (skip the GPU), ...any bake.settings parameter} \u2192 {baked, tracer: [where each set's rays ran]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.settings",
+  "label": "Bake settings",
+  "menu": [],
+  "params": "{ts?: index|[indices]|\"all\"|\"selected\" (default: the active set), model?: complete nested BakeSettings (named enum values), preserveEnabled?: keep each texture set enabled flag when replacing the model, patch?: nested BakeSettings fields to update after model (omitted fields stay unchanged, null clears optional fields), resolution?, antialiasing?: 1|2|4|8, dilation?, ao?: {rays?, maxDistance?, spread?: degrees (180 = hemisphere), distribution?: cosine|uniform, ignoreBackface?: never|always|byMeshName, selfOcclusion?: always|sameMeshName}, thickness?: {rays?, maxDistance?, spread?, distribution?}, bentNormal?: {rays?, maxDistance?, spread?, distribution?}, rays?, maxDistance? (all three ray maps), curvatureMethod?: normalMap|mesh, positionMode?: boundingBox|boundingSphere|none, maps?: [ids], enabled?, useLowAsHigh?, maxFrontal?, maxRear?, averageNormals?, lowSuffix?, highSuffix?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.highPoly.add",
+  "label": "Add high definition mesh",
+  "menu": [],
+  "params": "{path} \u2014 a mesh file (glb, gltf, fbx, dae, usd, usda, usdc, usdz, abc, obj, ply, stl; base color textures from glTF, embedded FBX media, usdz packages and image files next to a .gltf or USD layer supply opacity)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.highPoly.remove",
+  "label": "Remove high definition mesh",
+  "menu": [],
+  "params": "{index? | name? | all?: true}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.highPoly.list",
+  "label": "List high definition meshes",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.cage.set",
+  "label": "Load cage mesh",
+  "menu": [],
+  "params": "{path} \u2014 a mesh with the low poly's triangles",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.cage.clear",
+  "label": "Remove cage mesh",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.skew.set",
+  "label": "Set Skew Correction",
+  "menu": [],
+  "params": "{ts?, value?: 0..1 | path: grayscale image}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.skew.paint",
+  "label": "Paint Skew Correction",
+  "menu": [],
+  "params": "{ts?, points: [[u,v],...], radius?: 0.03, value?: 1, hardness?: 0.5, strength?: 1, size?: 1024, continue?: false}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.skew.clear",
+  "label": "Remove Skew Correction",
+  "menu": [],
+  "params": "{ts?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.cage.paint",
+  "label": "Paint Cage",
+  "menu": [],
+  "params": "{ts?, points: [[u,v],...], radius?: 0.03, value?: 1 (frontal distance multiplier, 0..1), hardness?: 0.5, strength?: 1, size?: 1024, continue?: false}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.cage.reset",
+  "label": "Reset Painted Cage",
+  "menu": [],
+  "params": "{ts?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "bake.tile.set",
+  "label": "Include UV tile in bake",
+  "menu": [],
+  "params": "{ts?, tile: UDIM number, enabled: bool} \u2192 {ts, tile, enabled}; excluded tiles keep existing baked pixels",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.importMaterialX",
+  "label": "Import MaterialX material...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path: a .mtlx file, material?: the surfacematerial to read (default: the first), name?: layer name} \u2192 {layer, material, channels, resources, warnings}: one fill layer with the material's textures (read from the file's folder) and values; open_pbr_surface, standard_surface and gltf_pbr are read",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.new",
+  "label": "New project from a mesh file",
+  "menu": [],
+  "params": "{mesh: path to .glb/.gltf/.fbx/.dae/.usd/.usda/.usdc/.usdz/.abc/.obj/.ply/.stl, resolution?: 2048, name?, uvTiles?: bool (UDIM; default: when the UVs leave tile 1001), template?: project template name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.open",
+  "label": "Open...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path: .tcraft project or mesh file}",
+  "shortcut": "Ctrl+O"
+ },
+ {
+  "enabled": true,
+  "id": "file.save",
+  "label": "Save",
+  "menu": [
+   "File"
+  ],
+  "params": "{path?: .tcraft (default: the project's own file)}",
+  "shortcut": "Ctrl+S"
+ },
+ {
+  "enabled": true,
+  "id": "file.saveAs",
+  "label": "Save as...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path}",
+  "shortcut": "Ctrl+Shift+S"
+ },
+ {
+  "enabled": true,
+  "id": "file.saveCopy",
+  "label": "Save a copy...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.close",
+  "label": "Close",
+  "menu": [
+   "File"
+  ],
+  "params": "{}",
+  "shortcut": "Ctrl+F4"
+ },
+ {
+  "enabled": true,
+  "id": "file.reimportMesh",
+  "label": "Reimport mesh",
+  "menu": [
+   "Edit"
+  ],
+  "params": "{path?, preserveStrokes?: bool (painted pixels follow the surface when the UVs changed; default false)} \u2192 {preserved?: texels re-projected}",
+  "shortcut": "Ctrl+Shift+R"
+ },
+ {
+  "enabled": true,
+  "id": "file.exportTextures",
+  "label": "Export textures",
+  "menu": [
+   "File"
+  ],
+  "params": "{dir, preset?: built-in or user preset name, or a preset object {name, maps}, ts?: index|\"all\", format?: png|jpg|tga|tif|exr|..., bitDepth?, padding?: none|dilation|dilationDefault|infinite, dilation?: px, size?: px, normalFormat?: openGl|directX, colorSpace?: sRGB (default for 8/16-bit files)|Linear Rec.709 (default for exr, hdr)|ACEScg|ACES2065-1 (colour maps are converted, data maps never are; 8/16-bit files clamp to 0-1; a chosen space is also recorded in the colour maps: an ICC profile in PNG, JPEG, TIFF and WebP, the chromaticities in EXR; TGA, BMP and HDR can't hold one and warn), materialX?: bool (also write a .mtlx OpenPBR material per texture set; needs the \"OpenPBR (separate maps)\" preset)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.exportMesh",
+  "label": "Export Mesh...",
+  "menu": [
+   "File"
+  ],
+  "params": "{path: .obj, .glb, .usda, .usdc or .usdz file, format?: obj|glb|usda|usdc|usdz (default: from the extension, else obj); obj writes its .mtl and textures, usda/usdc their textures, next to the file} \u2192 {path, textures?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "export.plan",
+  "label": "List export outputs",
+  "menu": [],
+  "params": "{preset?: name or preset object, ts?, format?, bitDepth?, size?, colorSpace?} \u2192 [{ts, map, file, format, bitDepth, warnings}]",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "export.presets",
+  "label": "Export presets",
+  "menu": [],
+  "params": "{} \u2192 [{name, maps, builtin}]",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "export.preset.get",
+  "label": "Get an export preset",
+  "menu": [],
+  "params": "{name} \u2192 {name, maps: [{file, format, bit_depth, channels}]}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "export.preset.save",
+  "label": "Save a user export preset",
+  "menu": [],
+  "params": "{preset: {name, maps}, unique?: true = add \" 2\", \" 3\"\u2026 on a name clash instead of failing, rename?: name of the user preset this one replaces} \u2192 {name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "export.preset.remove",
+  "label": "Remove a user export preset",
+  "menu": [],
+  "params": "{name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "resource.import",
+  "label": "Import resources",
+  "menu": [
+   "File"
+  ],
+  "params": "{path} \u2014 an image file (png, jpg, tga, tif, bmp, webp, exr, hdr)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "resource.list",
+  "label": "List resources",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "resource.remove",
+  "label": "Remove resource",
+  "menu": [],
+  "params": "{name}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "file.removeUnused",
+  "label": "Remove unused resources...",
+  "menu": [
+   "File"
+  ],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.add.image",
+  "label": "Add fill layer from image",
+  "menu": [],
+  "params": "{name, channel?: baseColor, projection?: uv|triplanar|planar, scale?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.save",
+  "label": "Create smart material",
+  "menu": [
+   "Layers"
+  ],
+  "params": "{layer?, path: .tcmat file, name?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.load",
+  "label": "Add smart material from file",
+  "menu": [],
+  "params": "{path: .tcmat smart material, .mcmat MaterialCraft material or .mcraft package, above?: layer id, inside?: bool, index?: n} \u2014 above the selection by default, or placed like material.apply",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.link.set",
+  "label": "Set material parameter",
+  "menu": [],
+  "params": "{layer?, id, value (number, [..], bool, \"#rrggbb\" or {t, v}), cook?: true} \u2014 sets an exposed input of a MaterialCraft material layer and re-cooks its maps (cook: false only stores the value)",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.link.preset",
+  "label": "Apply material preset",
+  "menu": [],
+  "params": "{layer?, name, cook?: true} \u2014 applies a preset of a MaterialCraft material layer",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.link.cook",
+  "label": "Re-cook MaterialCraft material",
+  "menu": [],
+  "params": "{layer?} \u2014 re-cooks a MaterialCraft material layer at its texture set's resolution with the set's baked mesh maps",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "material.link.saveSource",
+  "label": "Save MaterialCraft package",
+  "menu": [],
+  "params": "{layer?, path} \u2014 writes the MaterialCraft package (.mcraft) behind a material layer, to open in MaterialCraft",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.smart.apply",
+  "label": "Apply smart mask",
+  "menu": [],
+  "params": "{name: smart mask id or label, layer?}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "mask.smart.list",
+  "label": "List smart masks",
+  "menu": [],
+  "params": "{}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "filter.list",
+  "label": "List filters",
+  "menu": [],
+  "params": "{} \u2014 the filter library: id, label, group, whether masks take it, default parameters",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.add.decal",
+  "label": "Add decal",
+  "menu": [],
+  "params": "{image: resource name, x?, y?: viewport pixels (default: the view center), viewport?: [w,h] | position?: [x,y,z], normal?: [x,y,z], up?: [x,y,z] (the image's up; default the view's up, or the view direction when that is along the normal), size?: height | [w,h] (world units; default a quarter of the mesh), rotation?: degrees, depth?, name?} \u2014 a fill layer projecting the image from a frame placed on the surface; seen from the front, the image reads the right way round",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "layer.decal.set",
+  "label": "Edit decal",
+  "menu": [],
+  "params": "{layer?, x?, y?, viewport? | position?, normal? (re-place it), up?: [x,y,z], size?: height | [w,h], rotation?: degrees, offset?: [right, up] (world units from where it was placed), depth?, image?, merge?: true continues the previous Edit decal undo step (drags)}",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "text.fonts",
+  "label": "List fonts",
+  "menu": [],
+  "params": "{} \u2014 the installed font families with their styles, and the built-in ones",
+  "shortcut": null
+ },
+ {
+  "enabled": true,
+  "id": "resource.text",
+  "label": "Add text",
+  "menu": [],
+  "params": "{text (lines split at \\n), font?: family (text.fonts; default a common sans-serif), style?: e.g. Bold (default Regular), size?: 8..1024 texels per em (default 256), color?: [r,g,b] linear or \"#rrggbb\" (default white), name?} \u2014 draws the text as an image resource with an alpha (white for tool.brush {alpha: {image}}, colored for layer.add.decal)",
+  "shortcut": null
+ }
+]
