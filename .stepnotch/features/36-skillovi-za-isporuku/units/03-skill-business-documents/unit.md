@@ -2,24 +2,32 @@
 schema_version: 1
 id: a80240e5-8672-4ac8-ab44-703605bcd8c0
 slug: skill-business-documents
-title: "Skill business-documents (WordCraft → PDF)"
+title: Skill business-documents (WordCraft → PDF)
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 84b0745319bf9d2faaeea29d64c6c6078ea40711
+git_base: 84b0745319bf9d2faaeea29d64c6c6078ea40711
 acceptance:
-  - "`skills/business-documents/SKILL.md` + `reference.md`: ponuda, brief, case study, one-pager, izvještaj, pismo — struktura svakog, stilovi naslova umjesto ručnog formatiranja, sadržaj, zaglavlje/podnožje, slike i tabele u WordCraft-u"
-  - "Predaja: `.docx` + `.pdf` (`file.exportPdf`), po potrebi PNG prve strane (`file.exportPng`) za pregled; provjera stranica screenshotom/renderom, pravopisa (`review.*`/proof komande ako postoje), fontova; kad je dokument više dizajn nego tekst → DesignCraft (skill to kaže)"
-  - "U `BUILTIN` i `COMPANIONS` (`typography`)"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/business-documents/SKILL.md` + `reference.md`: ponuda, brief, case
+    study, one-pager, izvještaj, pismo — struktura svakog, stilovi naslova
+    umjesto ručnog formatiranja, sadržaj, zaglavlje/podnožje, slike i tabele u
+    WordCraft-u
+  - >-
+    Predaja: `.docx` + `.pdf` (`file.exportPdf`), po potrebi PNG prve strane
+    (`file.exportPng`) za pregled; provjera stranica screenshotom/renderom,
+    pravopisa (`review.*`/proof komande ako postoje), fontova; kad je dokument
+    više dizajn nego tekst → DesignCraft (skill to kaže)
+  - U `BUILTIN` i `COMPANIONS` (`typography`)
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
