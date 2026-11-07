@@ -2,24 +2,35 @@
 schema_version: 1
 id: 210c6631-f282-4ec9-ae9f-c33b9a5141d8
 slug: skill-product-3d
-title: "Skill product-3d (SolidCraft, MaterialCraft, TextureCraft)"
+title: 'Skill product-3d (SolidCraft, MaterialCraft, TextureCraft)'
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 6991c0ed6d6eb137262ffd45d1c032e167726369
+git_base: 6991c0ed6d6eb137262ffd45d1c032e167726369
 acceptance:
-  - "`skills/product-3d/SKILL.md` + `reference.md`: 3D prikaz proizvoda — model (SolidCraft: skica → izvlačenje → zaobljenja, ili uvoz STEP/OBJ), materijal (MaterialCraft PBR mape), bojenje/etikete/logo (TextureCraft na meshu), render/snimak (SolidCraft `render.*`/snapshot, TextureCraft prikaz), dorada u PhotoCraft-u (pozadina, sjenka, kompozicija za oglas)"
-  - "Predaja: PNG renderi (hero, 3/4, detalj, providna pozadina), GLB/USDZ za AR/web (`file.exportMesh`), STEP/STL za proizvodnju kad treba; provjera: mjerila, ivice, rezolucija, da se logo ne razvlači"
-  - "Skill izričito zabranjuje `file.open_in_easyprint`, `file.send_to_slicer` i `ui.agent_chat` (van računara) osim kad korisnik to traži; u `BUILTIN` i `COMPANIONS` (`typography`)"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/product-3d/SKILL.md` + `reference.md`: 3D prikaz proizvoda — model
+    (SolidCraft: skica → izvlačenje → zaobljenja, ili uvoz STEP/OBJ), materijal
+    (MaterialCraft PBR mape), bojenje/etikete/logo (TextureCraft na meshu),
+    render/snimak (SolidCraft `render.*`/snapshot, TextureCraft prikaz), dorada
+    u PhotoCraft-u (pozadina, sjenka, kompozicija za oglas)
+  - >-
+    Predaja: PNG renderi (hero, 3/4, detalj, providna pozadina), GLB/USDZ za
+    AR/web (`file.exportMesh`), STEP/STL za proizvodnju kad treba; provjera:
+    mjerila, ivice, rezolucija, da se logo ne razvlači
+  - >-
+    Skill izričito zabranjuje `file.open_in_easyprint`, `file.send_to_slicer` i
+    `ui.agent_chat` (van računara) osim kad korisnik to traži; u `BUILTIN` i
+    `COMPANIONS` (`typography`)
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
