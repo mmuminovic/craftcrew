@@ -88,6 +88,11 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
     let caps = match before {
         Some(caps) if !refresh => caps,
         _ if installed.as_deref().ok() != Some(version.as_str()) => return Err(not_stored(d, app, &version)),
+        // An app agents use only headless: its list comes from its CLI, never from its window.
+        _ if app.works_headless() => {
+            let (cli, _, cli_version) = crate::official::cli(d, app).map_err(|why| why.describe(app))?;
+            crate::probe::read_and_store(d, app, &cli, &cli_version)?
+        }
         _ => {
             let name = app.display_name();
             match crate::app_calls::with_client_quietly(d, app, fetch) {

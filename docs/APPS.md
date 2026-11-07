@@ -461,6 +461,7 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
   - `readOnlyHint` or a tool from the read list (`command_list`, `doc_inspect`, `render_preview`, `ui_inspect`, `ui_screenshot`, …) makes it read;
   - everything else is an edit. The CLIs mark almost everything as `destructive` (including `ui_click`), so `destructiveHint` alone does not mean risky;
   - `command_run`/`run_command`/`invoke_menu` are decided as the command they run, `command_batch` step by step, `ui_control` as a channel method.
+- **An app used only headless** (`CraftApp::works_headless()`): its official tools come from the task's own headless session (`<app>-cli mcp` with automation roots on the task folder, one process per task, ended with the task), never from a server shared through its window, and `app_execute` / `app_inspect` go to the session's tools too (`crates/daemon/src/hub.rs::headless_call`). See `docs/ARCHITECTURE.md` › Apps used only headless.
 - **Verified 2026-10-12:** the real `vectorcraft-cli` 0.9.0 provides 32 tools (same as the table above), all are in the hub's `tools/list`, and `doc_inspect` reaches the app.
 
 ## How CraftCrew checks official releases

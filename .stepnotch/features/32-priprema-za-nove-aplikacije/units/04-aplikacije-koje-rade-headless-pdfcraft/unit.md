@@ -2,19 +2,34 @@
 schema_version: 1
 id: aed4e604-5a89-4ba8-bdaf-3d5067835a67
 slug: aplikacije-koje-rade-headless-pdfcraft
-title: "Aplikacije koje agent koristi headless (PdfCraft)"
+title: Aplikacije koje agent koristi headless (PdfCraft)
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 8594254e05d12b4bc1a8428d2a83dfd995e8d3b4
+git_base: 8594254e05d12b4bc1a8428d2a83dfd995e8d3b4
 acceptance:
-  - "Katalog može označiti aplikaciju čiji desktop kanal nije za agente (`work: Headless`): CraftCrew za nju ne pokreće prozor kad agent radi, nego zvanični `<app>-cli mcp` headless, ograničen na folder zadatka/sesije i folder razmjene (`--automation-read-root`/`--automation-write-root`)"
-  - "Hub (`craftcrew mcp --task`) daje agentu alate tog headless servera sa istom politikom dozvola, odobrenjima i auditom kao ostale zvanične alate; jedan proces po zadatku (ne dijeli se među zadacima jer su korijeni različiti); proces se gasi kad se zadatak završi"
-  - "`apps_list` / `apps.list` i ekran Aplikacije kažu za takvu aplikaciju da radi bez prozora (stanje „Ready (headless)“ kad je CLI instaliran, inače „CLI missing“), a pokretanje/gašenje prozora za nju nije uslov za rad"
-  - "`craftcrew app <app> commands` i `capabilities` rade preko headless liste (`HeadlessList`) i za takvu aplikaciju"
-  - "Testovi sa lažnim headless MCP serverom (testkit) pokrivaju: alati se vide, poziv prolazi kroz politiku, korijeni su folder zadatka, proces se gasi"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    Katalog može označiti aplikaciju čiji desktop kanal nije za agente (`work:
+    Headless`): CraftCrew za nju ne pokreće prozor kad agent radi, nego zvanični
+    `<app>-cli mcp` headless, ograničen na folder zadatka/sesije i folder
+    razmjene (`--automation-read-root`/`--automation-write-root`)
+  - >-
+    Hub (`craftcrew mcp --task`) daje agentu alate tog headless servera sa istom
+    politikom dozvola, odobrenjima i auditom kao ostale zvanične alate; jedan
+    proces po zadatku (ne dijeli se među zadacima jer su korijeni različiti);
+    proces se gasi kad se zadatak završi
+  - >-
+    `apps_list` / `apps.list` i ekran Aplikacije kažu za takvu aplikaciju da
+    radi bez prozora (stanje „Ready (headless)“ kad je CLI instaliran, inače
+    „CLI missing“), a pokretanje/gašenje prozora za nju nije uslov za rad
+  - >-
+    `craftcrew app <app> commands` i `capabilities` rade preko headless liste
+    (`HeadlessList`) i za takvu aplikaciju
+  - >-
+    Testovi sa lažnim headless MCP serverom (testkit) pokrivaju: alati se vide,
+    poziv prolazi kroz politiku, korijeni su folder zadatka, proces se gasi
+  - '`cargo xtask ci` prolazi'
 priority: high
 tags:
   - apps
@@ -23,7 +38,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

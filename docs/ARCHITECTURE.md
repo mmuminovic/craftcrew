@@ -283,6 +283,14 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   app's release; without it "Both" is disabled with an explanation. `craftcrew recipe pick <id> <step>`
   opens the chosen step's result (`result.*` from its folder) as a new document in the app with
   a window.
+- **Apps used only headless** (`CraftApp::works_headless()` in `craftcrew-proto`; PdfCraft once it is
+  added): an app whose window's channel has nothing an agent can use is always used through its
+  task's headless session, in every task, as "Both" uses the others: the hub never starts or
+  restarts its window (`HubBackend::headless_app`), `apps_list` shows it as `"headless": true`,
+  `transfer` to or from it is refused with "export into the task folder and open it with its
+  tools", `craftcrew apps start` refuses it (`ManageError::Headless`), its command list comes from
+  its CLI (`craftcrew app <app> commands`), and the Apps screen shows "Ready (headless)" or "CLI
+  missing" and no Start button. The session ends with the task.
 
 ## Transfer between apps
 

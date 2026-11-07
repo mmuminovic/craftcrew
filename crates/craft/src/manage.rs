@@ -87,6 +87,8 @@ pub enum ManageError {
     Unsupported { what: String },
     #[error("{name} has no environment variable for its port, so it cannot get its channel when opened from the Dock or Finder; CraftCrew starts it with the channel itself (`craftcrew apps start {app}`)", name = app.display_name())]
     NoPortEnv { app: CraftApp },
+    #[error("{name} works without its window: agents use {app}-cli in the task's folder, so CraftCrew does not start it with a channel. Open it yourself to look at a result.", name = app.display_name())]
+    Headless { app: CraftApp },
 }
 
 // ---- ports ------------------------------------------------------------------------------------
@@ -173,6 +175,9 @@ fn automation_roots(cfg: &ManageConfig, app: CraftApp) -> Result<Option<(PathBuf
 /// running with its channel is only attached to; one running without it is reported, never
 /// restarted here.
 pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageError> {
+    if app.works_headless() {
+        return Err(ManageError::Headless { app });
+    }
     let status = status_of(&cfg.scan, app);
     match status.state {
         AppState::NotInstalled => return Err(ManageError::NotInstalled(app)),

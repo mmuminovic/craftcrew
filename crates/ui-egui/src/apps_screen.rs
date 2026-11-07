@@ -56,6 +56,21 @@ pub const fn mark(app: CraftApp) -> &'static str {
 /// The state badge of a card: its tone, text, and what it means on hover.
 pub fn state_badge(a: &AppStatus) -> (Tone, String, String) {
     let name = a.app.display_name();
+    if a.installed && a.app.works_headless() {
+        let cli = format!("{}-cli", a.app);
+        return match &a.cli_version {
+            Some(v) => (
+                Tone::Success,
+                "Ready (headless)".into(),
+                format!("{name} works without its window: agents use {cli} {v} in the task's folder. Open the app yourself to look at a result."),
+            ),
+            None => (
+                Tone::Warning,
+                "CLI missing".into(),
+                format!("{name} works without its window, through {cli}: install it with `craftcrew install-cli {}`.", a.app),
+            ),
+        };
+    }
     let port = a.control_port.map(|p| format!(" · :{p}")).unwrap_or_default();
     let on_port = a.control_port.map(|p| format!(" on port {p}")).unwrap_or_default();
     match a.state {
@@ -470,6 +485,12 @@ fn footer_row(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &m
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             more_menu(ui, state, a, &update, enabled, actions);
+            // Agents never use its window, so there is nothing to start or stop for them.
+            if a.app.works_headless() {
+                ui.label(egui::RichText::new("Works without a window").color(TOKENS.muted).size(12.0))
+                    .on_hover_text(format!("Agents use {}-cli; open {name} yourself to look at a result.", a.app));
+                return;
+            }
             let (label, icon, hint) = match a.state {
                 AppState::RunningWithChannel => ("Stop", Icon::Stop, format!("Closes {name} like Quit; the app itself asks about unsaved changes.")),
                 AppState::RunningWithoutChannel => {

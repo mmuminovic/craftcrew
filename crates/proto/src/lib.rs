@@ -210,6 +210,23 @@ impl CraftApp {
         }
     }
 
+    /// Agents work in this app only through its official `<app>-cli mcp`, headless and confined
+    /// to the task's folder, never in its window: the window's channel has nothing an agent can
+    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel). No
+    /// app is like this yet.
+    pub const fn works_headless(self) -> bool {
+        match self {
+            Self::VectorCraft
+            | Self::PhotoCraft
+            | Self::LightCraft
+            | Self::DesignCraft
+            | Self::EffectCraft
+            | Self::FilmCraft
+            | Self::FigCraft
+            | Self::SoundCraft => false,
+        }
+    }
+
     /// The group the app is shown in (the Apps screen, the app picker, `docs/APPS.md`).
     pub const fn group(self) -> AppGroup {
         match self {

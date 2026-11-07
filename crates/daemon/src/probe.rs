@@ -52,12 +52,28 @@ pub fn after_install(d: &Daemon, app: CraftApp, done: &mut InstallDone) {
             return;
         }
     }
+    match read_and_store(d, app, &cli, &version) {
+        Ok(caps) => {
+            crate::reviews::summarize(d, app, &caps.version);
+            let tools = caps.tools.as_ref().and_then(Value::as_array).map_or(0, Vec::len);
+            log::info!("{name} {version}: read {} commands and {tools} official tools headless from {app}-cli", parse(app, &caps.commands).len());
+        }
+        Err(e) => {
+            log::warn!("{name} {version}: the command list was not read headless: {e}");
+            done.warnings
+                .push(format!("the command list of {name} {version} was not read: {e}; it is read when the app first runs with its channel"));
+        }
+    }
+}
+
+/// The commands and tools of the installed `version`, read headless from `cli` and stored.
+pub fn read_and_store(d: &Daemon, app: CraftApp, cli: &Path, version: &str) -> Result<Capabilities, String> {
     let scratch = d.paths.dir(Dir::Cache).join("headless-probe").join(format!("{app}-{version}"));
-    let result = fetch_headless(app, &cli, &scratch).and_then(|(commands, tools)| {
+    let result = fetch_headless(app, cli, &scratch).and_then(|(commands, tools)| {
         let tools: Vec<Value> = tools.iter().map(official::classified).collect();
         let caps = Capabilities {
             app,
-            version: version.clone(),
+            version: version.to_owned(),
             commands,
             tools: Some(Value::Array(tools)),
             fetched_at: now_ms(),
@@ -71,18 +87,7 @@ pub fn after_install(d: &Daemon, app: CraftApp, done: &mut InstallDone) {
     {
         log::warn!("{}: {e}", scratch.display());
     }
-    match result {
-        Ok(caps) => {
-            crate::reviews::summarize(d, app, &caps.version);
-            let tools = caps.tools.as_ref().and_then(Value::as_array).map_or(0, Vec::len);
-            log::info!("{name} {version}: read {} commands and {tools} official tools headless from {app}-cli", parse(app, &caps.commands).len());
-        }
-        Err(e) => {
-            log::warn!("{name} {version}: the command list was not read headless: {e}");
-            done.warnings
-                .push(format!("the command list of {name} {version} was not read: {e}; it is read when the app first runs with its channel"));
-        }
-    }
+    result
 }
 
 /// The command list (as `engine.commands` gives it) and the official MCP's tools of `cli`,
