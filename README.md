@@ -5,7 +5,7 @@
 <h1 align="center">CraftCrew</h1>
 
 CraftCrew is a local Rust program from which you drive the official ArtCraft apps
-(VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft) installed from
+(VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft) installed from
 DMGs. You write a prompt, and Claude Code and Codex, through your monthly subscription (never
 the API), work directly in the apps through their control channel and MCP: they run commands,
 take screenshots, transfer files from one app to another and run recipes across several

@@ -216,3 +216,30 @@ From the headless list of `gridcraft-cli` 0.17.0 (`.stepnotch/research/gridcraft
 | `automate.runScript` | Run Script |
 | `file.print` | Print… |
 | `home.deleteSheet` | Delete Sheet |
+
+## wordcraft
+
+From the headless list of `wordcraft-cli` 0.16.0 (`.stepnotch/research/wordcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New |
+| `file.open` | Open |
+| `file.save` | Save |
+| `file.saveAs` | Save As |
+| `file.exportPdf` | Export PDF |
+| `file.exportPng` | Export Page as PNG |
+| `file.printPdf` | Print to PDF |
+| `file.close` | Close |
+| `file.closeDocument` | Close Document |
+| `file.rename` | Rename Document |
+| `file.saveTemplate` | Save as Template |
+| `insert.picture` | Pictures |
+| `insert.textFromFile` | Text from File |
+| `insert.chart` | Chart |
+| `insert.table` | Table |
+| `format.set` | Set Character Formatting |
+| `text.insert` | Type Text |
+| `edit.undo` | Undo |
+| `font.add` | Add Font… |
+| `proof.installPack` | Install Language Pack |

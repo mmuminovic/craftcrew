@@ -2,20 +2,40 @@
 schema_version: 1
 id: 2a573fa3-d5a6-401a-b8ee-2e6b88c1de05
 slug: wordcraft
-title: "WordCraft u CraftCrew-u"
+title: WordCraft u CraftCrew-u
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 120cac5d46a8f0b3bce5e4aa26688b05e56bc73f
+git_base: 120cac5d46a8f0b3bce5e4aa26688b05e56bc73f
 acceptance:
-  - "`CraftApp::WordCraft` (`wordcraft`, „WordCraft“, grupa Documents) u proto i svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`)"
-  - "Katalog: vrijednosti iz „Details“ ovog unita (provjerene u `.stepnotch/research/wordcraft/facts.md` § 2), uključujući port, token, MCP i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za WordCraft"
-  - "Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje, sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku"
-  - "Rizične komande WordCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko fajla, brisanje, kod/makroi, sve što izlazi van računara) su u `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`"
-  - "Fixture-i: `crates/testkit/fixtures/craft/wordcraft/commands.json` (iz stvarnog spiska 0.16.0), headless lista, release `crates/testkit/fixtures/releases/wordcraft.json`; `fake-craft` glumi WordCraft uključujući njegov token/dijalekt"
-  - "`docs/APPS.md` poglavlje `## WordCraft` sa izvorima; README, GUIDE i ARCHITECTURE nabrajaju WordCraft"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `CraftApp::WordCraft` (`wordcraft`, „WordCraft“, grupa Documents) u proto i
+    svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć,
+    CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i
+    `recipes/schema.json`)
+  - >-
+    Katalog: vrijednosti iz „Details“ ovog unita (provjerene u
+    `.stepnotch/research/wordcraft/facts.md` § 2), uključujući port, token, MCP
+    i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za
+    WordCraft
+  - >-
+    Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje,
+    sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda
+    koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku
+  - >-
+    Rizične komande WordCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko
+    fajla, brisanje, kod/makroi, sve što izlazi van računara) su u
+    `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`
+  - >-
+    Fixture-i: `crates/testkit/fixtures/craft/wordcraft/commands.json` (iz
+    stvarnog spiska 0.16.0), headless lista, release
+    `crates/testkit/fixtures/releases/wordcraft.json`; `fake-craft` glumi
+    WordCraft uključujući njegov token/dijalekt
+  - >-
+    `docs/APPS.md` poglavlje `## WordCraft` sa izvorima; README, GUIDE i
+    ARCHITECTURE nabrajaju WordCraft
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - apps
@@ -23,7 +43,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

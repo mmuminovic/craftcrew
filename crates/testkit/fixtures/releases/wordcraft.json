@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/wordcraft/releases/436949092",
+  "html_url": "https://github.com/storytold/wordcraft/releases/tag/v0.16.0",
+  "tag_name": "v0.16.0",
+  "name": "WordCraft v0.16.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:32:38Z",
+  "published_at": "2026-11-06T20:22:22Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5283,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "wordcraft-0.16.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 118260151,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/wordcraft-0.16.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "wordcraft-0.16.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 131672376,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/wordcraft-0.16.0-macos-universal.dmg"
+    },
+    {
+      "name": "wordcraft-0.16.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 94597120,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/wordcraft-0.16.0-windows-x64.msi"
+    },
+    {
+      "name": "wordcraft-cli-0.16.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 102873092,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/wordcraft-cli-0.16.0-macos-universal.zip"
+    },
+    {
+      "name": "wordcraft-0.16.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 114686367,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/wordcraft-0.16.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "wordcraft-0.16.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 117665126,
+      "browser_download_url": "https://github.com/storytold/wordcraft/releases/download/v0.16.0/wordcraft-0.16.0-windows-x64-portable.zip"
+    }
+  ]
+}

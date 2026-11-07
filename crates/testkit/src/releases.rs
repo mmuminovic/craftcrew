@@ -28,6 +28,7 @@ const FIXTURES: &[(CraftApp, &str)] = &[
     (CraftApp::SoundCraft, include_str!("../fixtures/releases/soundcraft.json")),
     (CraftApp::DeckCraft, include_str!("../fixtures/releases/deckcraft.json")),
     (CraftApp::GridCraft, include_str!("../fixtures/releases/gridcraft.json")),
+    (CraftApp::WordCraft, include_str!("../fixtures/releases/wordcraft.json")),
 ];
 
 /// The release fixture of `app`.
@@ -77,6 +78,7 @@ pub fn make_fake_release_with_broken_cli(dir: &Path, app: CraftApp, version: &st
 /// The variable an app's CLI takes its profile folder from (FigCraft has none: `HOME`).
 fn profile_env(app: CraftApp) -> &'static str {
     match app {
+        CraftApp::WordCraft => "WORDCRAFT_PROFILE_DIR",
         CraftApp::GridCraft => "HOME",
         CraftApp::VectorCraft => "VECTORCRAFT_CONFIG_DIR",
         CraftApp::PhotoCraft => "PHOTOCRAFT_CONFIG_DIR",

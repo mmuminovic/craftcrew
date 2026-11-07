@@ -60,7 +60,8 @@
               "figcraft",
               "soundcraft",
               "deckcraft",
-              "gridcraft"
+              "gridcraft",
+              "wordcraft"
             ]
           },
           "uniqueItems": true
@@ -116,7 +117,8 @@
                 "figcraft",
                 "soundcraft",
                 "deckcraft",
-                "gridcraft"
+                "gridcraft",
+                "wordcraft"
               ]
             },
             {
@@ -142,7 +144,8 @@
                   "figcraft",
                   "soundcraft",
                   "deckcraft",
-                  "gridcraft"
+                  "gridcraft",
+                  "wordcraft"
                 ]
               },
               {
@@ -207,7 +210,8 @@
                 "figcraft",
                 "soundcraft",
                 "deckcraft",
-                "gridcraft"
+                "gridcraft",
+                "wordcraft"
               ]
             },
             {
@@ -294,7 +298,8 @@
                 "figcraft",
                 "soundcraft",
                 "deckcraft",
-                "gridcraft"
+                "gridcraft",
+                "wordcraft"
               ]
             },
             {

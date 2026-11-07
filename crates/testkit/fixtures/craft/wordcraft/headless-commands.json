@@ -1,0 +1,162 @@
+[
+  {
+    "id": "file.new",
+    "label": "New",
+    "location": "File",
+    "mutates": false,
+    "params": "{\"template\"?: \"blank|sample|letter|resume|report\"}",
+    "shortcut": "Mod+N"
+  },
+  {
+    "id": "file.open",
+    "label": "Open",
+    "location": "File",
+    "mutates": false,
+    "params": "{\"path\": string, \"data\"?: base64 (the file's bytes; `path` then only names it), \"password\"?: string (for a password-protected Word document)}",
+    "shortcut": "Mod+O / Mod+F12 / Mod+Alt+F2"
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "location": "File",
+    "mutates": false,
+    "params": "{\"path\"?: string, \"password\"?: string (encrypt this and later saves with it, as file.encrypt does), \"markup\"?: bool (Print Markup for a PDF, PNG, HTML, Markdown or text copy: comments shown; default file.printMarkup), \"format\"?: \"wordml2003\" (an .xml file as a Word 2003 XML Document) | \"flatopc\" (as a Word XML Document, the default; saving over a Word 2003 XML file keeps that format)}",
+    "shortcut": "Mod+S / Shift+F12 / Alt+Shift+F2"
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save As",
+    "location": "File",
+    "mutates": false,
+    "params": "{\"path\": string, \"password\"?: string, \"markup\"?: bool, \"format\"?: string (as file.save)}",
+    "shortcut": "F12 / Mod+Shift+S"
+  },
+  {
+    "id": "file.exportPdf",
+    "label": "Export PDF",
+    "location": "File › Export",
+    "mutates": false,
+    "params": "{\"path\": string, \"markup\"?: bool (Print Markup: tracked changes marked up and each page scaled down beside the comments in balloons; default file.printMarkup)}",
+    "shortcut": ""
+  },
+  {
+    "id": "file.exportPng",
+    "label": "Export Page as PNG",
+    "location": "File › Export",
+    "mutates": false,
+    "params": "{\"path\": string, \"page\"?: n (1-based), \"scale\"?: px per pt, \"markup\"?: bool (the page with its comments in balloons beside it; default file.printMarkup)}",
+    "shortcut": ""
+  },
+  {
+    "id": "file.printPdf",
+    "label": "Print to PDF",
+    "location": "File › Print",
+    "mutates": false,
+    "params": "{\"path\": string, \"pagesPerSheet\"?: 1 | 2 | 4 | 6 | 9 | 16 | \"booklet\" | \"bookletReverse\", \"range\"?: \"all\" | \"current\" | \"selection\" (the pages the selection touches) | \"custom\", \"pages\"?: \"1-3,5\" (implies custom), \"parity\"?: \"all\" | \"odd\" | \"even\", \"copies\"?: 1-999, \"collate\"?: bool (default true), \"paper\"?: \"none\" | \"Letter\" | \"Legal\" | \"A4\" | … (a Layout › Size name: scale every page to this paper, centred; the document keeps its size)}",
+    "shortcut": ""
+  },
+  {
+    "id": "file.close",
+    "label": "Close",
+    "location": "File",
+    "mutates": false,
+    "params": "{\"force\"?: bool (desktop app's control channel and MCP bridge only: without it a document with unsaved changes is an error and stays open; with it the changes are discarded. Headless sessions never ask; file.closeDocument closes a document there)}",
+    "shortcut": "Mod+W / Mod+F4"
+  },
+  {
+    "id": "file.closeDocument",
+    "label": "Close Document",
+    "location": "Agents",
+    "mutates": false,
+    "params": "{\"id\"?: n (an open document, see view.switchWindows; default the active one), \"force\"?: bool (discard unsaved changes; without it a document with unsaved changes is an error and stays open)} → {\"closed\": id, \"active\": id, \"documents\": [{\"id\", \"title\", \"path\", \"dirty\", \"active\"}]}; closing the last document leaves a new blank one",
+    "shortcut": ""
+  },
+  {
+    "id": "file.rename",
+    "label": "Rename Document",
+    "location": "File › Info",
+    "mutates": false,
+    "params": "{\"name\": string (document name; its extension is kept, so the name may be given with or without it)}",
+    "shortcut": ""
+  },
+  {
+    "id": "file.saveTemplate",
+    "label": "Save as Template",
+    "location": "File › Save As",
+    "mutates": false,
+    "params": "{\"path\": string}",
+    "shortcut": ""
+  },
+  {
+    "id": "insert.picture",
+    "label": "Pictures",
+    "location": "Insert › Illustrations",
+    "mutates": true,
+    "params": "{\"path\"?: string, \"data\"?: base64, \"width\"?: pt, \"alt\"?: string}",
+    "shortcut": ""
+  },
+  {
+    "id": "insert.textFromFile",
+    "label": "Text from File",
+    "location": "Insert › Text › Object",
+    "mutates": true,
+    "params": "{\"path\": string}",
+    "shortcut": ""
+  },
+  {
+    "id": "insert.chart",
+    "label": "Chart",
+    "location": "Insert › Illustrations",
+    "mutates": true,
+    "params": "{\"type\"?: \"column|columnStacked|bar|barStacked|line|area|pie|doughnut|scatter\", \"data\"?: {\"categories\": [string], \"series\": [{\"name\": string, \"values\": [number|null]}]}, \"title\"?: string, \"legend\"?: \"right|left|top|bottom|none\", \"dataLabels\"?: bool, \"width\"?: pt, \"height\"?: pt} (no params: the chart type picker)",
+    "shortcut": ""
+  },
+  {
+    "id": "insert.table",
+    "label": "Table",
+    "location": "Insert › Tables",
+    "mutates": true,
+    "params": "{\"rows\": n, \"cols\": n, \"style\"?: string}",
+    "shortcut": ""
+  },
+  {
+    "id": "format.set",
+    "label": "Set Character Formatting",
+    "location": "Home › Font › Font",
+    "mutates": true,
+    "params": "{\"props\": CharProps}",
+    "shortcut": ""
+  },
+  {
+    "id": "text.insert",
+    "label": "Type Text",
+    "location": "Editing",
+    "mutates": true,
+    "params": "{\"text\": string, \"raw\"?: bool, \"paragraphs\"?: bool} (paragraphs: each line a paragraph, one undo step, at most 10000 lines)",
+    "shortcut": ""
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "location": "Quick Access Toolbar",
+    "mutates": false,
+    "params": "{}",
+    "shortcut": "Mod+Z"
+  },
+  {
+    "id": "font.add",
+    "label": "Add Font…",
+    "location": "Home › Font",
+    "mutates": false,
+    "params": "{\"path\"?: string, \"data\"?: base64, \"name\"?: string (file name for \"data\")} — a TTF, OTF, TTC, WOFF or WOFF2 file; none: pick a file",
+    "shortcut": ""
+  },
+  {
+    "id": "proof.installPack",
+    "label": "Install Language Pack",
+    "location": "File › Options › Language",
+    "mutates": false,
+    "params": "{\"locale\": string (a pack's locale from proof.packs, like nl or pt-pt)} — downloads, verifies (sha256) and installs it; spelling and hyphenation in that language use it at once. Needs downloading on (only the person in the app can turn it on). Opens nothing. In the app it runs in the background and returns {\"started\": true}: follow it with proof.packs (\"installing\", then \"installed\" or \"errors\"); elsewhere it returns when installed.",
+    "shortcut": ""
+  }
+]

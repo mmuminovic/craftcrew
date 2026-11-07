@@ -193,6 +193,7 @@ named_enum! {
         SoundCraft = "soundcraft",
         DeckCraft = "deckcraft",
         GridCraft = "gridcraft",
+        WordCraft = "wordcraft",
     }
 }
 
@@ -211,6 +212,7 @@ impl CraftApp {
             Self::SoundCraft => "SoundCraft",
             Self::DeckCraft => "DeckCraft",
             Self::GridCraft => "GridCraft",
+            Self::WordCraft => "WordCraft",
         }
     }
 
@@ -229,7 +231,8 @@ impl CraftApp {
             | Self::FigCraft
             | Self::SoundCraft
             | Self::DeckCraft
-            | Self::GridCraft => false,
+            | Self::GridCraft
+            | Self::WordCraft => false,
         }
     }
 
@@ -238,7 +241,7 @@ impl CraftApp {
         match self {
             Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
             Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
-            Self::DesignCraft | Self::DeckCraft | Self::GridCraft => AppGroup::Documents,
+            Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft => AppGroup::Documents,
         }
     }
 }
@@ -605,21 +608,8 @@ mod tests {
         round_trips(AgentKind::ALL, &["claude", "codex", "gemini"]);
         round_trips(PermissionMode::ALL, &["read", "standard", "auto", "dangerous"]);
         round_trips(PermissionSource::ALL, &["explicit", "recipe_step", "app_default", "global"]);
-        round_trips(
-            CraftApp::ALL,
-            &[
-                "vectorcraft",
-                "photocraft",
-                "lightcraft",
-                "designcraft",
-                "effectcraft",
-                "filmcraft",
-                "figcraft",
-                "soundcraft",
-                "deckcraft",
-                "gridcraft",
-            ],
-        );
+        // The ids are the display names in lowercase (`display_names_match_ids`).
+        round_trips(CraftApp::ALL, CraftApp::NAMES);
         round_trips(RunMode::ALL, &["per_app", "single"]);
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);

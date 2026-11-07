@@ -23,6 +23,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1 |
 | DeckCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `a3e2254d`, 2026-11-06 20:21 ([release](https://github.com/storytold/deckcraft/releases/tag/v0.16.0)) | not installed |
 | GridCraft | — (added 2026-11-07 from the tag) | — | `v0.17.0` = `a6a6a49a`, 2026-11-06 20:21 ([release](https://github.com/storytold/gridcraft/releases/tag/v0.17.0)) | not installed |
+| WordCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `02a802cb`, 2026-11-06 20:22 ([release](https://github.com/storytold/wordcraft/releases/tag/v0.16.0)) | not installed |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -45,6 +46,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | SoundCraft | `--control <port>` (`0` picks a free one, printed as `SOUNDCRAFT_CONTROL_PORT=…`) / `SOUNDCRAFT_CONTROL_PORT` | **none**; `7801` in the documentation | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`); **the app's channel has none** | `SOUNDCRAFT_CONFIG_DIR` (settings, Autosave, Presets, logs); `SOUNDCRAFT_NO_PREFS` | headless; `--connect PORT\|HOST:PORT` (roots refused with it) | `soundcraft/apps/soundcraft/src/main.rs:215-222`; `soundcraft/docs/control-protocol.md`; `soundcraft/docs/mcp.md`; `soundcraft/apps/soundcraft-cli/src/main.rs:11-16`, `:408-417` |
 | DeckCraft | `--control PORT` (two arguments only) / `DECKCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's), `7990` in the README (CraftCrew's own); CraftCrew uses **7984** | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, flags only) | **none** (settings in `Application Support/DeckCraft`; `HOME` isolates it); `DECKCRAFT_NO_PREFS`, `DECKCRAFT_NO_RECOVERY`, `DECKCRAFT_NO_AUDIO` | headless; `--connect PORT\|HOST:PORT` (fails at once when the app does not listen) | `deckcraft/apps/deckcraft/src/main.rs@v0.16.0:7`, `:84`, `:98`, `:175-193`; `deckcraft/crates/mcp/src/lib.rs@v0.16.0:28-34`; `deckcraft/docs/mcp.md@v0.16.0:25-70`; `deckcraft/apps/deckcraft-cli/src/main.rs@v0.16.0:690-718` |
 | GridCraft | `--control <port>` / `GRIDCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7985** | **yes, always**: `auth {token}` first on every connection; the token only from `GRIDCRAFT_CONTROL_TOKEN` (or `--control-token`, which `ps` shows), else the app writes its own to `~/.cache/gridcraft/control-<port>.token`. **No token-file flag** (`TokenStyle::AuthFirstEnv`) | **none** (not even in headless `mcp`; only the macro sandbox) | **none** (`HOME` isolates it); `GRIDCRAFT_NO_PREFS` | headless (not confined); `--connect PORT\|HOST:PORT` (needs the app and the token at start; retries a failed call once) | `gridcraft/apps/gridcraft/src/main.rs@v0.17.0:270-312`; `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:57-126`; `gridcraft/crates/mcp/src/control_auth.rs@v0.17.0:56-140`; `gridcraft/crates/mcp/src/backend.rs@v0.17.0:20-46` |
+| WordCraft | `--control <port>` / `WORDCRAFT_CONTROL_PORT` (a bad port exits 2) | **none**; `7981` in the documentation (DesignCraft's here); CraftCrew uses **7986** | **yes, made by the app**: a new key on every start in `<profile>/control-key.local-<port>`, sent as a top-level `key` in every request (`TokenStyle::AppFile`) | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, each once, flags only) | `WORDCRAFT_PROFILE_DIR` (prefs, logs, key files, recovery, fonts, templates); `WORDCRAFT_NO_PREFS` | headless; `--connect HOST:PORT` (host required; reads the key file or `WORDCRAFT_CONTROL_KEY`) | `wordcraft/docs/control-protocol.md@v0.16.0:3-51`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:455-491`; `wordcraft/crates/control-key/src/lib.rs@v0.16.0:7-50`; `wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -65,6 +67,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | SoundCraft | `SoundCraft.app` → `Contents/MacOS/SoundCraft` | `ai.storyteller.soundcraft` | `soundcraft-<v>-macos-universal.dmg` | `soundcraft-cli-<v>-macos-universal.zip` | `soundcraft/packaging/macos/Info.plist.in:13-16`; `soundcraft/README.md` › Downloads |
 | DeckCraft | `DeckCraft.app` → `Contents/MacOS/DeckCraft` | `ai.storyteller.deckcraft` | `deckcraft-<v>-macos-universal.dmg` | `deckcraft-cli-<v>-macos-universal.zip` | `deckcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `deckcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:42-44` |
 | GridCraft | `GridCraft.app` → `Contents/MacOS/GridCraft` | `ai.storyteller.gridcraft` | `gridcraft-<v>-macos-universal.dmg` | `gridcraft-cli-<v>-macos-universal.zip` | `gridcraft/packaging/macos/Info.plist.in@v0.17.0:37-40`; `gridcraft/packaging/macos/package.sh@v0.17.0:5`, `:44`, `:116-118` |
+| WordCraft | `WordCraft.app` → `Contents/MacOS/WordCraft` | `ai.storyteller.wordcraft` | `wordcraft-<v>-macos-universal.dmg` | `wordcraft-cli-<v>-macos-universal.zip` | `wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:44`, `:151` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -105,6 +108,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | SoundCraft | 16 | not closed | 90 s, then `timeout`; the request is not cancelled | 64 MiB of base64 + 1 MiB | `soundcraft/apps/soundcraft/src/control_server.rs@v0.12.1:16-24`, `:58-61`, `:126` (0.12.1; added 2026-10-24) |
 | DeckCraft | 16 (the 17th: `busy: too many control connections`, no `id`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; a request still queued is never run, a started one may still finish | 256 MiB in the code (the documentation says 16 MiB) | `deckcraft/apps/deckcraft/src/control_server.rs@v0.16.0:29-48`, `:245`, `:276-289` (added 2026-11-07) |
 | GridCraft | no cap once authenticated; at most 16 waiting to authenticate (10 s, a 4 KiB first line) | not closed after `auth` | 60 s; a request not started is never run, a started one may finish | 64 MiB | `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:23-29`, `:88-126`, `:187-272` (added 2026-11-07) |
+| WordCraft | no cap (a thread per connection) | a connection with no authorised request within **30 s** is closed; after that never | 60 s, then `timeout`; the request stays queued and still runs | 1 MiB (`line too long`, closed) | `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:18-22`, `:106-115`, `:178-245` (added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -183,6 +187,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | SoundCraft | `app.quit` (asks to save a changed session in the app; not verified. **Checked for 0.12.1:** the method does not ask and drops unsaved changes; quitting through macOS asks) | `session.close`, `session.revert`, `session.new`/`session.open` over a changed session (ask in the app) | `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`; `session.save*` only with `replace: true` | no command | `clap:`/`vst3:`/`au:` plug-ins in `mix.insert`/`mix.instrument` (native code); **microphone**: `mix.record_arm`, `mix.input_monitor`, `transport.record` |
 | DeckCraft | `app.quit` (**does not ask**; `{save: true}` opens a Save panel for an untitled deck) | `file.close` (doesn't ask), `file.revert` | every `file.save {path}` / `saveAs` / `saveTemplate` / `export`, `app.save`, `app.export`, `ui.screenshot`/`ui.render {path}` (no `overwrite` flag; `file.save` to `.pdf` moves the deck's path there) | `file.recovery.discard` | no plug-ins; `font.add` loads a font file; **reaches outside**: `app.print` (opens the system PDF viewer), `app.checkUpdates`, a link clicked in a running show opens the browser |
 | GridCraft | `app.quit` (**does not ask**, no recovery copy) | `file.close {force: true}`, `window.close {force: true}` | `file.save {path}`, `file.saveAs`, `file.exportPdf`/`Csv`/`Html`, `file.print {path}`, `app.save {path}`, `ui.screenshot {path}` (no `overwrite` anywhere) | no command | macros and scripts: `macro.run`, `macro.debug`, `control.press`, `automate.runScript`, `automate.trustScripts` (declarative, sandboxed; VBA is never run); **reaches outside**: `ui.printSubmit` (a real printer, no dialog), `app.checkForUpdates` |
+| WordCraft | `app.quit {force: true}` (without `force` it **refuses** while something is unsaved) | `file.close {force: true}`, `file.closeDocument {force: true}` | `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (no `overwrite` flag) | `file.rename` (renames on disk), `font.remove` | no plug-ins; macros are recorded command lists; `font.add` installs a font; **reaches outside**: `proof.installPack` (downloads), `ui.checkForUpdates`, `ui.printSubmit` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -306,6 +311,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | SoundCraft | macOS (`osascript … quit`) | whether the channel's `app.quit` asks is not verified (`ask_to_save` covers it in the UI); macOS's quit goes through the window. **Checked for 0.12.1:** the method does not ask (`soundcraft/crates/ui-egui/src/control.rs@v0.12.1:235-237`; `soundcraft/apps/soundcraft/src/main.rs@v0.12.1:59-62`), so macOS is the right way | `soundcraft/crates/ui-egui/src/control.rs:235-238`; `soundcraft/crates/ui-egui/src/dialogs.rs:155-170` |
 | DeckCraft | macOS (`osascript … quit`) | method `app.quit` quits **without asking**; macOS's quit closes the window, which shows Save / Don't Save / Cancel for a changed deck | `deckcraft/crates/ui-egui/src/control.rs@v0.16.0:367-375`; `deckcraft/crates/ui-egui/src/body.rs@v0.16.0:288-318` |
 | GridCraft | method `app.quit` if no workbook is modified (`ui.inspect` → `documents[].dirty`), otherwise macOS | the method closes without asking and loses unsaved work; macOS's quit asks about each unsaved workbook | `gridcraft/crates/ui-egui/src/control.rs@v0.17.0:494-499`; `gridcraft/apps/gridcraft/src/apple_events.rs@v0.17.0:48-54`; `gridcraft/crates/ui-egui/src/app/quit.rs@v0.17.0:6-52` |
+| WordCraft | method `app.quit` if no document is modified (it refuses otherwise), else macOS | macOS's quit asks Save / Don't Save / Cancel for each document; the method with `force: true` would drop them | `wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:123-134`, `:395-403`; `wordcraft/apps/wordcraft/src/apple_events.rs@v0.16.0:37-61` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -629,6 +635,7 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | SoundCraft 0.12.1 | **no font list on the channel**: no text, no fonts | not possible | not applicable | not applicable | the score SVG uses a generic `serif` |
 | DeckCraft 0.16 | **no list of installed fonts**; `font.used` → the deck's families; `font.rescan` → counts only | `font.add {data}` (base64 TTF/OTF/TTC, this session only) | `file.open` → `missingFonts` | `font.replace {from, to}` | Office names are substituted (Calibri → Carlito, Arial → Liberation Sans, Aptos/Segoe → Inter, …) |
 | GridCraft 0.17 | **no font list** on the channel (the window's font box scans installed fonts) | no command | no command | no command | `home.fontName` takes any name; **PDF export uses only the 14 standard PDF fonts** (not embedded) |
+| WordCraft 0.16 | `font.list {all: true}` → every installed family (1956 on this Mac); `font.list {}` → the added ones | `font.add {path\|data}` (into the user font folder: permanent) | `font.missing` → `{shownAs, metricCompatible}` | no command; `format.font` / `styles.modify` | drawn with a substitute (`font.missing` says which) |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -704,6 +711,11 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 - **No font list** among the 385 commands; the window's font box scans the installed fonts or offers a fixed list (Aptos, Arial, Calibri, Cambria, Consolas, Courier New, Georgia, Helvetica, Segoe UI, …) (`gridcraft/crates/ui-egui/src/fonts.rs@v0.17.0:1-11`; `gridcraft/crates/ui-egui/src/ribbon/home.rs@v0.17.0:587`).
 - **PDF:** `file.exportPdf` draws with the PDF base-14 fonts (Helvetica, Times, Courier, Symbol), not embedded: brand fonts do not survive in a GridCraft PDF.
 
+### WordCraft 0.16.0
+- **List:** `font.list {all: true}` → `{families, folder, fonts}` (1956 families on this Mac, hidden `.`-prefixed ones included; checked with `wordcraft-cli run`); `font.missing` → the fonts the view substitutes, with `shownAs` and `metricCompatible`.
+- **Setting:** `format.font {name}`, `format.size`, `format.set {props: {font, size, bold, color, …}}`, and styles: `styles.modify {style, chr?, para?}`, `para.style {style}` (`wordcraft/docs/mcp.md@v0.16.0:196-273`).
+- **Adding:** `font.add {path|data}` installs into the user font folder (in the profile); `font.remove {family}` deletes it.
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -717,6 +729,7 @@ Short lines a skill can take as they are (the sources are above).
 - **SoundCraft:** no fonts; make text elsewhere.
 - **DeckCraft:** no list of installed fonts: use a bundled family (Inter, Montserrat, Poppins, Lato, Open Sans, Roboto, Source Sans 3/Serif 4, Merriweather, Playfair Display) or one the user gives (`font.add`, this session only). After `file.open`, `missingFonts` must be empty; `font.used` shows what the deck uses. Set fonts with `format.font` or the theme's `design.fonts`.
 - **GridCraft:** no font list; `home.fontName` takes any name, so use a font that is installed. Its PDF uses only Helvetica/Times/Courier: for a branded report, put the numbers in DeckCraft, WordCraft or DesignCraft and make the PDF there.
+- **WordCraft:** `font.list {all: true}` for the installed families; set them in the styles (`styles.modify` on Heading 1–3 and Normal) rather than by hand, with `format.font` only for exceptions. After setting, `font.missing` must be empty. `font.add` installs for good: only with the user's font file and approval.
 
 ## VectorCraft
 
@@ -2528,6 +2541,59 @@ Repo `storytold/gridcraft`, release `v0.17.0` = `a6a6a49a` (2026-11-06), read fr
 
 - Charts: `insert.chart {range, type, title?}` makes them in the workbook, but nothing exports one as an image; for a deck or a document, make the chart there from the same numbers.
 - Not checked in a running app: the window's 18 UI-only commands and macOS's quit dialog.
+
+## WordCraft
+
+Repo `storytold/wordcraft`, release `v0.16.0` = `02a802cb` (2026-11-06), read from a shallow clone at the tag and checked with `wordcraft-cli` 0.16.0 headless (`HOME` and `WORDCRAFT_PROFILE_DIR` in a scratch folder; 2026-11-07). A word processor, a clean-room Word: ribbon, styles, tables, track changes, references, mail merge; reads and writes `.docx` (`wordcraft/README.md@v0.16.0:16-23`). Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `WordCraft.app` → `Contents/MacOS/WordCraft`, bundle id `ai.storyteller.wordcraft`; `wordcraft-cli` is a separate zip (`wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:223-230`).
+- `WORDCRAFT_PROFILE_DIR` holds the whole profile: `ui.json`, logs, the control key files, `recovery/`, user `fonts/`, `Templates/`, the user dictionary; default `~/Library/Application Support/WordCraft`. `WORDCRAFT_NO_PREFS` reads and writes no preferences (the key file is still written); `WORDCRAFT_REGION=en-US` fixes paper and units. The suite font store and the macOS dictionaries folder are outside the profile (`wordcraft/crates/control-key/src/lib.rs@v0.16.0:10-14`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:203-249`, `:580-597`).
+
+### Control channel
+
+- `--control <port>` / `WORDCRAFT_CONTROL_PORT`; a missing or bad port exits with 2. **An unknown argument is opened as a file** (`--control=PORT` too) (`main.rs@v0.16.0:455-491`). CraftCrew uses **7986** (the documentation's 7981 is DesignCraft's here).
+- **The key:** on every start the app writes a new 256-bit key to `<profile>/control-key.local-<port>` (0600, removed when the window closes) and wants it as a top-level `"key"` in every request, or once per connection as `{"method": "auth", "key": …}`; a missing or wrong key gets `unauthorized` and the connection closes. CraftCrew reads that file for the port it started the app on (`TokenStyle::AppFile`, field `key`) (`wordcraft/docs/control-protocol.md@v0.16.0:17-51`; `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:39-99`, `:205-236`).
+- Methods (`wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:226-414`): `auth`, `engine.execute` (= `command`; `doc?`), `engine.commands {search?}` (`[{id, label, location, shortcut, params, enabled}]`, `location` with ` › `), `document.inspect`, `ui.inspect` (`documents[{id, title, path, dirty, active}]`), `ui.click`, `ui.clickText`, `ui.move`, `ui.drag`, `ui.press`/`ui.release`, `ui.wheel`, `ui.key`, `ui.text`, `ui.screenshot {path?}` (no `focus`; base64 `png` without a path), `ui.render {path?, page?, scale?}`, `ui.parity`, `ui.resize`, `ui.focus`, `app.quit {force?}`; any other name runs as a command id.
+- `file.new` and `file.open` open another document in its own window; `ui.*` act on the active one.
+- Unknown keys in a command's `params` are ignored (checked: `format.bold {"nonsense": 1}` ran).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {template?: blank\|sample\|letter\|resume\|report}` (a new window), `file.newFromTemplate {path}` |
+| open | `file.open {path, password?}`: docx, docm, dotx, doc (read only), Word XML, rtf, odt, html, mht, md, tex, txt |
+| save | `file.save {path?}` (**without `path` on an untitled document the Save As dialog opens**), `file.saveAs {path}` — native `.docx`; md/txt/html/tex/pdf/png are copies (the document keeps its path) |
+| export | `file.exportPdf {path}`, `file.printPdf {path, pagesPerSheet?, pages?, …}`, `file.exportPng {path, page?, scale?}`, `file.saveAs` to odt/rtf/html/md/tex/txt. **No EPUB, PPTX, XLSX, SVG or JPEG** |
+| import | `insert.picture {path\|data, width?, alt?}` (PNG, JPEG, GIF, WebP, BMP, TIFF, WMF, EMF; **no SVG**), `insert.textFromFile {path}`, `insert.chart`, `insert.table` |
+| CraftCrew's transfers | new `file.new {template: "blank"}`; open `file.open`; export `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` (docx, odt, rtf, html, md, txt); import `insert.picture` or `insert.textFromFile` (text files); save as `file.saveAs` (`.docx`) |
+
+### Risky actions
+
+- **Quitting:** `app.quit {force: true}` drops every unsaved document; without `force` the method refuses while one is unsaved (`Quit::MethodIfClean`: the method only when nothing is changed, else macOS's quit, which asks for each document) (`handler.rs@v0.16.0:123-134`, `:395-403`).
+- **Discarding:** `file.close {force: true}`, `file.closeDocument {force: true}`.
+- **Writing over files:** no `overwrite`/`replace` flag; saves replace atomically: `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (checked: a second `save_document` overwrote silently) (`wordcraft/crates/engine/src/io.rs@v0.16.0:817-848`).
+- **Files on disk:** `file.rename {name}` renames the document's file; `font.remove` deletes a user font.
+- **Code:** no plug-ins; `tools.macros` / `tools.recordMacro` are recorded command lists. `font.add {path|data}` installs a font for good.
+- **Reaching outside:** `proof.installPack` (downloads a dictionary, only when the person allowed downloads), `ui.checkForUpdates`, `ui.printSubmit`; the app checks for updates at start.
+- **Settings:** `file.options`, `file.setAuthor`, `review.language`, `tools.autocorrect`, `tools.customizeKeyboard`.
+
+### `wordcraft-cli mcp`
+
+- `wordcraft-cli mcp [--connect HOST:PORT | --author NAME] [--automation-read-root DIR] [--automation-write-root DIR]`; headless by default (one blank document); roots or `--author` with `--connect` are errors. `--connect` wants the host (`--connect 7981` exits 1) and reads the key from `WORDCRAFT_CONTROL_KEY` or the profile's key file, so it needs the app's `WORDCRAFT_PROFILE_DIR` (`wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640`; `wordcraft/crates/mcp/src/backend.rs@v0.16.0:45-62`).
+- After a transport failure the bridge sends the request once more on a new connection (`backend.rs@v0.16.0:200-260`).
+- 17 tools, headless and connected: `list_commands`, `execute`, `batch`, `new_document`, `open_document`, `save_document`, `type_text`, … (checked with `tools/list`). Headless list: `wordcraft-cli commands --json` or tool `list_commands` → 656 commands.
+
+### Releases
+
+- `v0.16.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz, the Windows `x64`/`x86`/`arm64` MSI and portable zip, FreeBSD and `wordcraft-web-0.16.0.zip` (`api.github.com/repos/storytold/wordcraft/releases`, 2026-11-07).
+
+### Notes
+
+- The running app's `engine.commands` is the 656 headless commands plus 4 print commands; most window-only `ui.*` commands are not listed, so a comparison of versions does not see them.
+- Not checked in a running app: the key flow, the quit refusal, whether the update check at start shows a window.
 
 ## Verification
 

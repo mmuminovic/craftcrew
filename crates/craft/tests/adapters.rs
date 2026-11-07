@@ -14,7 +14,7 @@ use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
-use CraftApp::{DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
+use CraftApp::*;
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
 
 /// What a row expects: the requests in order (an engine command's id, or a method's name) and the
@@ -102,6 +102,15 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (GridCraft, ImportOrPlace, "", "sales.csv", Does(&["data.getData"], None)),
     (GridCraft, ImportOrPlace, "", "logo.svg", Unsupported("places only PNG and JPEG")),
     (GridCraft, SaveAs, "", "budget", Does(&["file.saveAs"], Some("budget.xlsx"))),
+    (WordCraft, NewDoc, "", "proposal", Does(&["file.new"], None)),
+    (WordCraft, Open, "", "proposal.docx", Does(&["file.open"], None)),
+    (WordCraft, Export, "pdf", "proposal", Does(&["file.exportPdf"], Some("proposal.pdf"))),
+    (WordCraft, Export, "png", "proposal", Does(&["file.exportPng"], Some("proposal.png"))),
+    (WordCraft, Export, "epub", "proposal", Unsupported("does not export the format \"epub\"")),
+    (WordCraft, ImportOrPlace, "", "photo.jpg", Does(&["insert.picture"], None)),
+    (WordCraft, ImportOrPlace, "", "notes.md", Does(&["insert.textFromFile"], None)),
+    (WordCraft, ImportOrPlace, "", "logo.svg", Unsupported("does not place SVG")),
+    (WordCraft, SaveAs, "", "proposal", Does(&["file.saveAs"], Some("proposal.docx"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

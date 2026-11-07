@@ -196,7 +196,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 10] = [
+pub const CATALOG: [CatalogEntry; 11] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -470,6 +470,43 @@ pub const CATALOG: [CatalogEntry; 10] = [
         screenshot_focus: false,
         closes_idle: false,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::WordCraft,
+        bundle: "WordCraft.app",
+        bundle_id: "ai.storyteller.wordcraft",
+        executable: "WordCraft",
+        cli: "wordcraft-cli",
+        port_env: Some("WORDCRAFT_CONTROL_PORT"),
+        // The documentation uses 7981, DesignCraft's here.
+        default_port: 7986,
+        documented_port: 7981,
+        // The app makes a new key on every start, writes it to its profile folder, and wants it as a
+        // top-level `key` in every request; `wordcraft-cli mcp --connect` reads the same file.
+        token: Some(TokenStyle::AppFile(AppToken {
+            field: "key",
+            dirs: &[TokenDir::Env("WORDCRAFT_PROFILE_DIR"), TokenDir::Home("Library/Application Support/WordCraft")],
+            name: "control-key.local-{port}",
+        })),
+        token_file_env: None,
+        token_env: None,
+        // Only the headless `wordcraft-cli mcp` takes roots.
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "WORDCRAFT_PROFILE_DIR",
+        mcp: McpMode::Connect,
+        // `--connect` wants the host too.
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        launch_env: &[],
+        // The method `app.quit` refuses while a document is unsaved (`force` drops it): quit through
+        // macOS then, which asks.
+        quit: Quit::MethodIfClean,
+        jobs: false,
+        screenshot_focus: false,
+        // A connection with no authorised request within 30 s is closed.
+        closes_idle: true,
+    },
 ];
 
 /// The catalog entry of `app`.
@@ -535,6 +572,7 @@ mod tests {
             (SoundCraft, Quit::Os),
             (DeckCraft, Quit::Os),
             (GridCraft, Quit::MethodIfClean),
+            (WordCraft, Quit::MethodIfClean),
         ];
         assert_eq!(quits, expected);
     }
@@ -565,16 +603,21 @@ mod tests {
     }
 
     #[test]
-    fn photocraft_and_filmcraft_want_a_token() {
+    fn the_apps_that_want_a_token() {
         let with_token: Vec<(CraftApp, TokenStyle)> = CATALOG.iter().filter_map(|e| e.token.map(|t| (e.app, t))).collect();
+        let simple: Vec<(CraftApp, TokenStyle)> = with_token.iter().copied().filter(|(_, t)| t.craftcrew_makes()).collect();
         assert_eq!(
-            with_token,
+            simple,
             [
                 (CraftApp::PhotoCraft, TokenStyle::AuthFirst),
                 (CraftApp::FilmCraft, TokenStyle::EveryRequest),
-                (CraftApp::GridCraft, TokenStyle::AuthFirstEnv)
+                (CraftApp::GridCraft, TokenStyle::AuthFirstEnv),
             ]
         );
+        // The apps that make their own token, and the request field it goes in.
+        let own: Vec<(CraftApp, Option<&str>)> =
+            with_token.iter().filter(|(_, t)| !t.craftcrew_makes()).map(|(a, t)| (*a, t.request_field())).collect();
+        assert_eq!(own, [(CraftApp::WordCraft, Some("key"))]);
         let roots: Vec<CraftApp> = CATALOG.iter().filter(|e| e.automation_roots).map(|e| e.app).collect();
         assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::FigCraft]);
     }

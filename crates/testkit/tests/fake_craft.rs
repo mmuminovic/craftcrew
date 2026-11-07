@@ -16,19 +16,23 @@ struct Conn {
     reader: BufReader<TcpStream>,
     out: TcpStream,
     next_id: u64,
+    /// The field and token every request carries (an app that makes its own, WordCraft).
+    every: Option<(String, String)>,
 }
 
 impl Conn {
     fn raw(addr: &str) -> Self {
         let stream = TcpStream::connect(addr).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-        Self { reader: BufReader::new(stream.try_clone().unwrap()), out: stream, next_id: 1 }
+        Self { reader: BufReader::new(stream.try_clone().unwrap()), out: stream, next_id: 1, every: None }
     }
 
     /// Connected and, when the fake wants it, authenticated.
     fn open(fake: &FakeCraft) -> Self {
         let mut c = Self::raw(&fake.addr());
-        if let Some(token) = fake.token() {
+        if let (Some(own), Some(token)) = (craftcrew_testkit::fake_craft::Profile::of(fake.app()).own_token, fake.token()) {
+            c.every = Some((own.field.to_owned(), token.to_owned()));
+        } else if let Some(token) = fake.token() {
             let r = c.call("auth", json!({"token": token}));
             assert_eq!(r["result"]["authenticated"], true, "{r}");
         }
@@ -57,7 +61,11 @@ impl Conn {
     fn call(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(&json!({"id": id, "method": method, "params": params}));
+        let mut request = json!({"id": id, "method": method, "params": params});
+        if let Some((field, token)) = &self.every {
+            request[field.as_str()] = json!(token);
+        }
+        self.send(&request);
         let reply = self.reply().expect("connection closed");
         assert_eq!(reply["id"], id, "{reply}");
         reply

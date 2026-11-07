@@ -59,7 +59,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 10] = [
+const FIXTURES: [(CraftApp, &str); 11] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -70,11 +70,12 @@ const FIXTURES: [(CraftApp, &str); 10] = [
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/commands.json")),
     (CraftApp::DeckCraft, include_str!("../../fixtures/craft/deckcraft/commands.json")),
     (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/commands.json")),
+    (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 10] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 11] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -85,6 +86,7 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 10] = [
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/headless-commands.json")),
     (CraftApp::DeckCraft, include_str!("../../fixtures/craft/deckcraft/headless-commands.json")),
     (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/headless-commands.json")),
+    (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -108,6 +110,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
+        CraftApp::WordCraft => "0.16.0",
         CraftApp::GridCraft => "0.17.0",
         CraftApp::DeckCraft => "0.16.0",
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => "0.6.0",
@@ -127,6 +130,8 @@ pub struct Profile {
     /// The `auth` token comes from this variable when it is set (GridCraft); the app has no
     /// token-file flag.
     pub token_env: Option<&'static str>,
+    /// The app makes its own token on every start and writes it to a file (WordCraft).
+    pub own_token: Option<OwnToken>,
     /// A line that is not a request gets an error but the connection stays open (PhotoCraft).
     pub bad_json_keeps_open: bool,
     /// The method `app.quit` asks about a changed document instead of quitting (VectorCraft,
@@ -152,12 +157,34 @@ impl Profile {
                 CraftApp::GridCraft => Some("GRIDCRAFT_CONTROL_TOKEN"),
                 _ => None,
             },
+            own_token: match app {
+                CraftApp::WordCraft => Some(OwnToken {
+                    field: "key",
+                    dir_env: "WORDCRAFT_PROFILE_DIR",
+                    home_dir: "Library/Application Support/WordCraft",
+                    name: "control-key.local-{port}",
+                    keeps_id: false,
+                }),
+                _ => None,
+            },
             bad_json_keeps_open: photocraft,
             quit_method_asks: matches!(app, CraftApp::VectorCraft | CraftApp::LightCraft | CraftApp::EffectCraft),
             jobs: photocraft,
             idle_close_says: app == CraftApp::LightCraft,
         }
     }
+}
+
+/// Where an app that makes its own token writes it: `<dir_env>` when set, else
+/// `$HOME/<home_dir>`, then `name` with `{port}`; it goes in every request's `field`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnToken {
+    pub field: &'static str,
+    pub dir_env: &'static str,
+    pub home_dir: &'static str,
+    pub name: &'static str,
+    /// A refusal keeps the request's `id` (CADCraft).
+    pub keeps_id: bool,
 }
 
 /// A way with tokens from `FAKE_AUTH` (see the module's doc).
@@ -455,7 +482,18 @@ pub fn main() -> ExitCode {
             let mut refusal_keeps_id = false;
             let (mut token, mut request_token) = (token, request_token);
             match fake_auth(std::env::var("FAKE_AUTH").ok().as_deref(), &|var| std::env::var(var).ok()) {
-                Ok(None) => {}
+                Ok(None) => {
+                    if let Some(own) = profile.own_token {
+                        let env = |var: &str| std::env::var(var).ok().filter(|v| !v.trim().is_empty());
+                        let dir = env(own.dir_env).map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(own.home_dir)));
+                        if let Some(dir) = dir {
+                            request_field = own.field.to_owned();
+                            request_token = Some(random_hex(32));
+                            token_out = Some(dir.join(own.name));
+                            refusal_keeps_id = own.keeps_id;
+                        }
+                    }
+                }
                 Ok(Some(FakeAuth::FirstEnv(value))) => token = Some(value),
                 Ok(Some(FakeAuth::Every { field, token: value })) => {
                     request_field = field;

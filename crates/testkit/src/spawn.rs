@@ -160,7 +160,14 @@ impl FakeCraftConfig {
         if self.command_run {
             cmd.env("FAKE_DIALECT", "command-run");
         }
-        let app_file = dir.path().join("app-token-{port}");
+        let own = crate::fake_craft::Profile::of(self.app).own_token.filter(|_| self.auth.is_none());
+        let app_file = match own {
+            Some(o) => {
+                cmd.env(o.dir_env, dir.path());
+                dir.path().join(o.name)
+            }
+            None => dir.path().join("app-token-{port}"),
+        };
         if let Some(auth) = &self.auth {
             let spec = match auth {
                 SpawnAuth::FirstEnv { var } | SpawnAuth::Every { var, .. } => {
@@ -217,7 +224,7 @@ impl FakeCraftConfig {
             let lines = stderr.lock().unwrap_or_else(PoisonError::into_inner).join("\n");
             return Err(TestkitError::NotReady { timeout_s: READY_TIMEOUT.as_secs(), stderr: lines });
         };
-        if let Some(SpawnAuth::AppFile { .. }) = &self.auth {
+        if own.is_some() || matches!(&self.auth, Some(SpawnAuth::AppFile { .. })) {
             let file = PathBuf::from(app_file.display().to_string().replace("{port}", &port.to_string()));
             let value = std::fs::read_to_string(&file).map_err(|source| TestkitError::Io { path: file.clone(), source })?;
             token = Some((value.trim().to_owned(), Some(file)));

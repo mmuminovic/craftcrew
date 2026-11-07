@@ -20,6 +20,7 @@
 //! | FigCraft | `file.new` | `file.open` | `file.export {path, format}` (the selection, else the page) | `file.import` | `file.saveAs` |
 //! | SoundCraft | `session.new` | `session.open` | `file.bounce_mix {path, format}` (wav, aiff, flac; the whole mix) | `file.import_audio` (a new track) | `session.save_as` (`.scraft`) |
 //! | GridCraft | `file.new` | `file.open` | `file.exportPdf {path, sheets: "all"}`, `file.exportCsv` (the active sheet), `file.exportHtml`, `file.saveAs` to `.tsv`/`.json` (no image export) | `insert.picture` (PNG, JPEG), `data.getData` (CSV, TSV, JSON: a table on a new sheet) | `file.saveAs` (`.xlsx`) |
+//! | WordCraft | `file.new {template: "blank"}` | `file.open` | `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` to docx/odt/rtf/html/md/txt (a copy) | `insert.picture` (no SVG), `insert.textFromFile` (text) | `file.saveAs` (`.docx`) |
 //! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
@@ -136,6 +137,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::DeckCraft, &[]),
     // `app.open` / `app.save` exist; the commands take the same paths.
     (CraftApp::GridCraft, &[]),
+    (CraftApp::WordCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -588,6 +590,47 @@ impl CraftAdapter for GridCraft {
     }
 }
 
+struct WordCraft;
+
+impl CraftAdapter for WordCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::WordCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No EPUB, PPTX, XLSX, SVG or JPEG.
+        &["pdf", "png", "docx", "odt", "rtf", "html", "md", "txt"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({"template": "blank"}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        let target = p(&with_ext(path, format));
+        let call = match format {
+            "pdf" => Call::command("file.exportPdf", json!({"path": target})),
+            // The first page; a page is `page: n`.
+            "png" => Call::command("file.exportPng", json!({"path": target, "page": 1})),
+            // A copy in that format; the document keeps its own file unless it is native.
+            "docx" | "odt" | "rtf" | "html" | "md" | "txt" => Call::command("file.saveAs", json!({"path": target})),
+            _ => return unsupported_format(self.app(), format, self.export_formats()),
+        };
+        Plan::Calls(vec![call])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        match ext.as_str() {
+            "svg" => Plan::Unsupported("WordCraft does not place SVG; export a PNG first".into()),
+            "txt" | "md" | "rtf" | "docx" | "odt" | "html" => Plan::Calls(vec![Call::command("insert.textFromFile", json!({"path": p(path)}))]),
+            _ => Plan::Calls(vec![Call::command("insert.picture", json!({"path": p(path)}))]),
+        }
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "docx"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -601,6 +644,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::SoundCraft => &SoundCraft,
         CraftApp::DeckCraft => &DeckCraft,
         CraftApp::GridCraft => &GridCraft,
+        CraftApp::WordCraft => &WordCraft,
     }
 }
 

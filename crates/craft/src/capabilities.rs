@@ -529,6 +529,27 @@ const GRIDCRAFT: &[Documented] = &[
     r("app.checkForUpdates", Outside, "reaches the network"),
 ];
 
+/// `docs/APPS.md` › WordCraft › Risky actions.
+const WORDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "with `force: true` drops every unsaved document"),
+    r("file.close", Discard, "with `force: true` drops unsaved changes"),
+    r("file.closeDocument", Discard, "with `force: true` drops unsaved changes"),
+    r("file.save", Overwrite, "with `path` writes there without asking"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.saveTemplate", Overwrite, "does not ask"),
+    r("file.exportPdf", Overwrite, "overwrites"),
+    r("file.exportPng", Overwrite, "overwrites"),
+    r("file.printPdf", Overwrite, "overwrites"),
+    r("file.rename", Files, "renames the file on disk"),
+    r("font.add", Profile, "installs a font into the user's font folder"),
+    r("font.remove", Files, "deletes a font from the user's font folder"),
+    r("proof.installPack", Outside, "downloads a dictionary"),
+    r("ui.checkForUpdates", Outside, "reaches the network"),
+    r("ui.printSubmit", Outside, "prints"),
+    r("file.options", Profile, ""),
+    r("file.setAuthor", Profile, ""),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -542,6 +563,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::SoundCraft => SOUNDCRAFT,
         CraftApp::DeckCraft => DECKCRAFT,
         CraftApp::GridCraft => GRIDCRAFT,
+        CraftApp::WordCraft => WORDCRAFT,
     }
 }
 
@@ -575,6 +597,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::WordCraft => HeadlessList::Tool("list_commands"),
         CraftApp::GridCraft => HeadlessList::Tool("list_commands"),
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => HeadlessList::Tool("command_list"),
         CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => HeadlessList::Tool("list_commands"),
@@ -600,6 +623,13 @@ pub fn headless_commands(text: &str) -> Result<Value, String> {
         .map(|mut c| {
             if let Some(Value::String(path)) = c.get("menu") {
                 c["menu"] = Value::Array(menu_path(path).into_iter().map(Value::String).collect());
+            }
+            // WordCraft names the menu `location`, with ` › ` between the levels.
+            if c.get("menu").is_none()
+                && let Some(Value::String(location)) = c.get("location")
+            {
+                let menu: Vec<Value> = location.split('›').map(str::trim).filter(|p| !p.is_empty()).map(|p| Value::String(p.to_owned())).collect();
+                c["menu"] = Value::Array(menu);
             }
             c
         })
@@ -869,6 +899,10 @@ mod tests {
         assert_eq!(kind(GridCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(GridCraft, "app.quit"), (CommandKind::Risky, Some(Quit)));
         assert_eq!(kind(GridCraft, "cell.set"), (CommandKind::Modify, None));
+        assert_eq!(kind(WordCraft, "file.rename"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(WordCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(WordCraft, "proof.installPack"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(WordCraft, "text.insert"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.
