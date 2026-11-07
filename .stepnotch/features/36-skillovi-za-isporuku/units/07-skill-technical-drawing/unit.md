@@ -2,24 +2,35 @@
 schema_version: 1
 id: 9fbd2659-5dd2-4706-8a5d-1a5475d082ec
 slug: skill-technical-drawing
-title: "Skill technical-drawing (CADCraft)"
+title: Skill technical-drawing (CADCraft)
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a069138cba26d0057da8fbf6221c0ea19c39ee97
+git_base: a069138cba26d0057da8fbf6221c0ea19c39ee97
 acceptance:
-  - "`skills/technical-drawing/SKILL.md` + `reference.md`: tehnički crtež u CADCraft-u — jedinice (`metric:true`), slojevi, linije i kote, tekst stilovi (font koji postoji; nema komande za listu fontova), okvir i sastavnica, layout za štampu"
-  - "Primjeri isporuke: tlocrt prostora/štanda, crtež dijela sa kotama (iz SolidCraft modela gdje ima smisla), dieline ambalaže (rezne/pregibne linije na posebnim slojevima) → PDF + DXF/DWG (+ SVG ako CADCraft izvozi) za štampariju"
-  - "Provjera: mjera 1:1, zatvorene konture za rez, render sa bijelom pozadinom (`background:\"white\"`); AutoLISP i skripte samo uz odobrenje; u `BUILTIN` i `COMPANIONS` (`typography`)"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/technical-drawing/SKILL.md` + `reference.md`: tehnički crtež u
+    CADCraft-u — jedinice (`metric:true`), slojevi, linije i kote, tekst stilovi
+    (font koji postoji; nema komande za listu fontova), okvir i sastavnica,
+    layout za štampu
+  - >-
+    Primjeri isporuke: tlocrt prostora/štanda, crtež dijela sa kotama (iz
+    SolidCraft modela gdje ima smisla), dieline ambalaže (rezne/pregibne linije
+    na posebnim slojevima) → PDF + DXF/DWG (+ SVG ako CADCraft izvozi) za
+    štampariju
+  - >-
+    Provjera: mjera 1:1, zatvorene konture za rez, render sa bijelom pozadinom
+    (`background:"white"`); AutoLISP i skripte samo uz odobrenje; u `BUILTIN` i
+    `COMPANIONS` (`typography`)
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
