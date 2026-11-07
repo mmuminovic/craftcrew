@@ -35,6 +35,9 @@ pub struct Config {
     pub token_out: Option<PathBuf>,
     /// A refused token keeps the request's `id` (CADCraft); the others answer without it.
     pub refusal_keeps_id: bool,
+    /// The `command.run` / `command.list` channel (TextureCraft, MaterialCraft): no
+    /// `engine.*`, no `app.quit`, and `ui.screenshot` answers `{width, height, png}` only.
+    pub command_run: bool,
     pub version: String,
     pub idle: Option<Duration>,
     pub log: Option<PathBuf>,
@@ -264,8 +267,15 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
             }
             return send(json!({"id": id, "ok": false, "error": "authentication required"}));
         }
+        // The `command.run` channel names its methods differently and has no quit method.
+        let method = match (shared.config.command_run, method.as_str()) {
+            (true, "command.run") => "engine.execute".to_owned(),
+            (true, "command.list") => "engine.commands".to_owned(),
+            (true, "engine.execute" | "engine.commands" | "app.quit" | "app.open" | "app.save" | "app.export") => format!("{method} "),
+            _ => method,
+        };
         let quit_command = matches!(method.as_str(), "engine.execute" | "ui.menu.invoke")
-            && params.get("command").or_else(|| params.get("id")).and_then(Value::as_str) == Some("app.quit");
+            && matches!(params.get("command").or_else(|| params.get("id")).and_then(Value::as_str), Some("app.quit" | "ui.quit"));
         if method == "app.quit" || quit_command {
             let asks = quit_command || profile.quit_method_asks;
             if asks && shared.doc().dirty {
@@ -329,7 +339,7 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
             Ok(Value::Null)
         }
         "app.open" | "app.save" | "app.export" if has_method(shared.app(), method) => app_method(shared, method, params),
-        other => Err(format!("unknown method `{other}`")),
+        other => Err(format!("unknown method `{}`", other.trim_end())),
     }
 }
 
@@ -450,6 +460,9 @@ fn screenshot(shared: &Shared, params: &Value) -> Result<Value, String> {
     let (w, h) = SCREENSHOT_SIZE;
     let png = tiny_png(w, h, [40, 40, 40, 255]);
     shared.doc().screenshots += 1;
+    if shared.config.command_run {
+        return Ok(json!({"width": w, "height": h, "png": base64(&png)}));
+    }
     match params.get("path").and_then(Value::as_str) {
         Some(path) => {
             std::fs::write(path, &png).map_err(|e| format!("cannot write {path}: {e}"))?;

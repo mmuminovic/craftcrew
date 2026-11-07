@@ -33,6 +33,17 @@ impl McpAddr {
     }
 }
 
+/// The method names of an app's channel (`docs/APPS.md` › Common protocol).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// `engine.execute {command, params}` and `engine.commands {filter?}` (the first eight apps).
+    Engine,
+    /// `command.run {id, params}` and `command.list {filter?}`; no `app.*` methods, and
+    /// `ui.screenshot` only answers `{width, height, png}` (TextureCraft, MaterialCraft). The rest
+    /// of CraftCrew still says `engine.*`: the control client turns it into these.
+    CommandRun,
+}
+
 /// How CraftCrew asks a running app to quit so the user can still save
 /// (`docs/APPS.md` › Risky actions). Without a channel it is always [`Quit::Os`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,6 +175,8 @@ pub struct CatalogEntry {
     /// Env for an isolated settings / recovery folder.
     pub profile_env: &'static str,
     pub mcp: McpMode,
+    /// The method names of its channel.
+    pub dialect: Dialect,
     /// How the channel's address is written after the `mcp` flag.
     pub mcp_addr: McpAddr,
     /// Extra environment for the app when CraftCrew starts it (no update check, …).
@@ -202,6 +215,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "VECTORCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         quit: Quit::Method,
         jobs: false,
@@ -226,6 +240,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "PHOTOCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         quit: Quit::Os,
         jobs: true,
@@ -250,6 +265,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "LIGHTCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         quit: Quit::Method,
         jobs: false,
@@ -274,6 +290,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "DESIGNCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         quit: Quit::MethodIfClean,
         jobs: false,
@@ -299,6 +316,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "EFFECTCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         quit: Quit::Method,
         jobs: false,
@@ -325,6 +343,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "FILMCRAFT_DATA_DIR",
         mcp: McpMode::Bridge,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         quit: Quit::Command("app.quit"),
         jobs: false,
@@ -354,6 +373,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "FIGCRAFT_CONFIG_DIR",
         mcp: McpMode::Attach,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         // `app.quit` closes every window without asking about unsaved changes.
         quit: Quit::Os,
@@ -381,6 +401,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         profile_env: "SOUNDCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
         mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
         launch_env: &[],
         // The channel's `app.quit` does not ask and drops an unsaved session (checked for
         // 0.12.1); macOS quits through the window, which asks.

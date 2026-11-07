@@ -2,17 +2,26 @@
 schema_version: 1
 id: 5725fa8a-8153-4bc1-a94f-7b4ae1ac77b6
 slug: dijalekt-command-run
-title: "Dijalekt kanala command.run (TextureCraft, MaterialCraft)"
+title: 'Dijalekt kanala command.run (TextureCraft, MaterialCraft)'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 7d5c86be9dfbdb4533ecdb6a41e62fa9885cc682
+git_base: 7d5c86be9dfbdb4533ecdb6a41e62fa9885cc682
 acceptance:
-  - "Katalog ima `dialect` (Engine / CommandRun); za CommandRun klijent šalje `command.run {id, params}` umjesto `engine.execute {command, params}` i `command.list` umjesto `engine.commands`, a ostatak CraftCrew-a (hub, adapteri, capabilities, policy) i dalje govori `engine.execute`"
-  - "`ui.screenshot` koji vraća samo base64 (bez `path` parametra) CraftCrew sam upisuje u fajl tamo gdje bi ga upisala aplikacija; `app_screenshot` radi isto za oba dijalekta"
-  - "`fake-craft` ima CommandRun način i testovi pokrivaju execute, listu komandi, screenshot i grešku nepoznate metode"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    Katalog ima `dialect` (Engine / CommandRun); za CommandRun klijent šalje
+    `command.run {id, params}` umjesto `engine.execute {command, params}` i
+    `command.list` umjesto `engine.commands`, a ostatak CraftCrew-a (hub,
+    adapteri, capabilities, policy) i dalje govori `engine.execute`
+  - >-
+    `ui.screenshot` koji vraća samo base64 (bez `path` parametra) CraftCrew sam
+    upisuje u fajl tamo gdje bi ga upisala aplikacija; `app_screenshot` radi
+    isto za oba dijalekta
+  - >-
+    `fake-craft` ima CommandRun način i testovi pokrivaju execute, listu
+    komandi, screenshot i grešku nepoznate metode
+  - '`cargo xtask ci` prolazi'
 priority: high
 tags:
   - apps
@@ -20,7 +29,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

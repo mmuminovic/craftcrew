@@ -88,6 +88,8 @@ pub struct FakeCraftConfig {
     pub args: Vec<String>,
     /// Another way with tokens (`FAKE_AUTH`); wins over `token`.
     pub auth: Option<SpawnAuth>,
+    /// The `command.run` channel (`FAKE_DIALECT=command-run`).
+    pub command_run: bool,
 }
 
 /// A way with tokens for [`FakeCraftConfig::auth`] (the fake's `FAKE_AUTH`).
@@ -104,7 +106,15 @@ pub enum SpawnAuth {
 
 impl FakeCraftConfig {
     pub fn new(app: CraftApp) -> Self {
-        Self { app, version: default_version(app).to_owned(), idle_ms: None, token: app == CraftApp::PhotoCraft, args: Vec::new(), auth: None }
+        Self {
+            app,
+            version: default_version(app).to_owned(),
+            idle_ms: None,
+            token: app == CraftApp::PhotoCraft,
+            args: Vec::new(),
+            auth: None,
+            command_run: false,
+        }
     }
 
     pub fn version(mut self, version: &str) -> Self {
@@ -119,6 +129,11 @@ impl FakeCraftConfig {
 
     pub fn token(mut self, on: bool) -> Self {
         self.token = on;
+        self
+    }
+
+    pub fn command_run(mut self, on: bool) -> Self {
+        self.command_run = on;
         self
     }
 
@@ -141,7 +156,10 @@ impl FakeCraftConfig {
         let mut cmd = Command::new(&bin);
         cmd.args(["--app", self.app.as_str(), "--control", "0", "--version", &self.version]);
         let mut token = None;
-        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN").env_remove("FAKE_AUTH");
+        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN").env_remove("FAKE_AUTH").env_remove("FAKE_DIALECT");
+        if self.command_run {
+            cmd.env("FAKE_DIALECT", "command-run");
+        }
         let app_file = dir.path().join("app-token-{port}");
         if let Some(auth) = &self.auth {
             let spec = match auth {

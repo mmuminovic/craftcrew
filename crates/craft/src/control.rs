@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use craftcrew_proto::CraftApp;
 use serde_json::{Map, Value, json};
 
-use crate::catalog::{TokenStyle, entry};
+use crate::catalog::{Dialect, TokenStyle, entry};
 use crate::probe::{is_auth_failure, request_with};
 
 /// How long a request waits for its reply: below the apps' own 60 s deadline, so this
@@ -33,6 +33,9 @@ use crate::probe::{is_auth_failure, request_with};
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(55);
 /// How long a long job (`"wait": false`) is followed through `jobs.list`.
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(600);
+/// The reply deadline for an app whose channel waits up to 120 s itself (a bake in TextureCraft,
+/// MaterialCraft), so its own timeout answers first.
+pub const LONG_REPLY_TIMEOUT: Duration = Duration::from_secs(125);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const JOB_POLL: Duration = Duration::from_millis(250);
 /// Reconnect before a call once a connection has been idle this long, for apps that close idle
@@ -79,6 +82,8 @@ pub struct ControlClient {
     token: Option<String>,
     /// How the app takes it (the catalog's, unless a test says otherwise).
     style: Option<TokenStyle>,
+    /// The method names of its channel (the catalog's, unless a test says otherwise).
+    dialect: Dialect,
     conn: Option<Conn>,
     /// Connections made so far.
     connections: u64,
@@ -89,8 +94,15 @@ pub struct ControlClient {
 
 impl ControlClient {
     pub fn new(app: CraftApp, port: u16, token: Option<String>) -> Self {
-        let style = entry(app).token;
-        Self { app, port, token, style, conn: None, connections: 0, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
+        let (style, dialect) = (entry(app).token, entry(app).dialect);
+        let reply_timeout = if dialect == Dialect::CommandRun { LONG_REPLY_TIMEOUT } else { REPLY_TIMEOUT };
+        Self { app, port, token, style, dialect, conn: None, connections: 0, next_id: 1, reply_timeout, job_timeout: JOB_TIMEOUT }
+    }
+
+    /// Speak `dialect` instead of the catalog's (for tests of a dialect no app has yet).
+    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
+        self.dialect = dialect;
+        self
     }
 
     /// Authenticate as `style` says instead of as the catalog does (for tests of a style no app
@@ -259,6 +271,8 @@ impl ControlClient {
     }
 
     fn exchange_once(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let (method, translated) = wire(self.dialect, method, params);
+        let params = translated.as_ref().unwrap_or(params);
         let id = self.next_id;
         self.next_id += 1;
         let app = self.app;
@@ -314,6 +328,21 @@ impl ControlClient {
             }
         }
         outcome
+    }
+}
+
+/// The method and params as `dialect` names them (`None`: the params as they are).
+pub fn wire<'a>(dialect: Dialect, method: &'a str, params: &Value) -> (&'a str, Option<Value>) {
+    match (dialect, method) {
+        (Dialect::CommandRun, "engine.execute") => {
+            let mut run = json!({"id": params.get("command").cloned().unwrap_or(Value::Null)});
+            if let Some(p) = params.get("params") {
+                run["params"] = p.clone();
+            }
+            ("command.run", Some(run))
+        }
+        (Dialect::CommandRun, "engine.commands") => ("command.list", None),
+        _ => (method, None),
     }
 }
 

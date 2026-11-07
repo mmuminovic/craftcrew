@@ -25,6 +25,9 @@
 //!   GridCraft), `every:<field>:<VAR>` (the token from `VAR` in every request's `field`),
 //!   `app-file:<field>:<path>[:keeps-id]` (the fake makes a token and writes it to `path`, `{port}`
 //!   replaced, as CADCraft and WordCraft do; `keeps-id`: a refusal keeps the request's `id`).
+//! - `FAKE_DIALECT=command-run`: the channel of TextureCraft and MaterialCraft (`command.run {id,
+//!   params}`, `command.list`, no `engine.*` and no `app.quit`; `ui.screenshot` only answers
+//!   `{width, height, png}`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an
@@ -466,6 +469,7 @@ pub fn main() -> ExitCode {
                 request_field,
                 token_out,
                 refusal_keeps_id,
+                command_run: std::env::var("FAKE_DIALECT").is_ok_and(|v| v == "command-run"),
                 version,
                 idle: (idle > 0).then(|| Duration::from_millis(idle)),
                 log: std::env::var_os("FAKE_CRAFT_LOG").filter(|v| !v.is_empty()).map(PathBuf::from),

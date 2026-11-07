@@ -146,6 +146,8 @@ FigCraft (not in the table): `engine.commands`, `engine.execute`, `ui.menu.invok
 
 Sources are in each app's "Methods" table.
 
+**The `command.run` channel** (`Dialect::CommandRun` in the catalog; TextureCraft and MaterialCraft): the same envelope, but commands run as `command.run {id, params}` and are listed with `command.list {filter?}`; there is no `engine.*`, no `app.quit`/`app.open`/`app.save`/`app.export`, and `ui.screenshot` takes no params and answers `{width, height, png}` (base64). CraftCrew's hub, adapters and policy still say `engine.execute` / `engine.commands`; the control client renames them on the wire (`crates/craft/src/control.rs::wire`), the screenshot is written from the base64, and the reply deadline is 125 s because these apps wait up to 120 s themselves (a bake).
+
 **Difference between `engine.execute` and `ui.menu.invoke`.** `engine.execute` runs a command programmatically, in most apps without a dialog and without asking about unsaved changes. `ui.menu.invoke` works like a menu click and may open a dialog. Exceptions:
 - LightCraft: `ui.menu.invoke` is just an alias of `engine.execute` (`lightcraft/crates/ui-egui/src/control.rs:177-183`).
 - FilmCraft: both methods go through `menus::invoke`, so a command **without parameters** opens a dialog (`filmcraft/crates/ui-egui/src/control.rs:103-106`).
