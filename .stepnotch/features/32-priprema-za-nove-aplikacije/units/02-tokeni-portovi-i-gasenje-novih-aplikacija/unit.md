@@ -2,19 +2,35 @@
 schema_version: 1
 id: cee2afe5-e39c-440c-9e65-6e129cb606dc
 slug: tokeni-portovi-i-gasenje-novih-aplikacija
-title: "Tokeni, portovi, MCP adresa i gašenje novih vrsta aplikacija"
+title: 'Tokeni, portovi, MCP adresa i gašenje novih vrsta aplikacija'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: de04828c8fca8268658656f09558bdd2b0f76756
+git_base: de04828c8fca8268658656f09558bdd2b0f76756
 acceptance:
-  - "`TokenStyle` pokriva i: auth-first sa tokenom iz env-a (bez fajl-flaga), token u svakom zahtjevu pod drugim imenom polja (`key`), i token koji aplikacija sama napiše u fajl koji CraftCrew čita (putanja zavisi od porta i od `HOME`/profila); `manage.rs`, `control.rs`, `probe.rs` i `daemon/src/official.rs` rade za svaki stil"
-  - "`port_env` je `Option` (aplikacija bez env-a za port dobija samo `--control <port>`; `launchctl setenv` i provjera naslijeđenog env-a je preskaču)"
-  - "MCP: oblik adrese (`127.0.0.1:<port>` ili goli port) i dodatni argumenti po aplikaciji su u katalogu; `mcp_args` ih koristi; headless čitanje alata (`daemon/src/probe.rs`) može dobiti dodatni flag (npr. `--headless`)"
-  - "`Quit` ima varijante za komandu sa zadatim id-jem (`engine.execute {command: <id>}`), za `ui.menu.invoke {id}` i za metodu drugog imena; postojeće ponašanje osam aplikacija je nepromijenjeno"
-  - "Katalog može dati dodatne env varijable pri pokretanju (npr. isključena provjera ažuriranja); `fake-craft` podržava sve nove stilove tokena i testovi ih pokrivaju (spajanje, odbijen token, nema tokena)"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `TokenStyle` pokriva i: auth-first sa tokenom iz env-a (bez fajl-flaga),
+    token u svakom zahtjevu pod drugim imenom polja (`key`), i token koji
+    aplikacija sama napiše u fajl koji CraftCrew čita (putanja zavisi od porta i
+    od `HOME`/profila); `manage.rs`, `control.rs`, `probe.rs` i
+    `daemon/src/official.rs` rade za svaki stil
+  - >-
+    `port_env` je `Option` (aplikacija bez env-a za port dobija samo `--control
+    <port>`; `launchctl setenv` i provjera naslijeđenog env-a je preskaču)
+  - >-
+    MCP: oblik adrese (`127.0.0.1:<port>` ili goli port) i dodatni argumenti po
+    aplikaciji su u katalogu; `mcp_args` ih koristi; headless čitanje alata
+    (`daemon/src/probe.rs`) može dobiti dodatni flag (npr. `--headless`)
+  - >-
+    `Quit` ima varijante za komandu sa zadatim id-jem (`engine.execute {command:
+    <id>}`), za `ui.menu.invoke {id}` i za metodu drugog imena; postojeće
+    ponašanje osam aplikacija je nepromijenjeno
+  - >-
+    Katalog može dati dodatne env varijable pri pokretanju (npr. isključena
+    provjera ažuriranja); `fake-craft` podržava sve nove stilove tokena i
+    testovi ih pokrivaju (spajanje, odbijen token, nema tokena)
+  - '`cargo xtask ci` prolazi'
 priority: high
 tags:
   - apps
@@ -22,7 +38,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

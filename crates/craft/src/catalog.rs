@@ -6,12 +6,31 @@ use craftcrew_proto::CraftApp;
 /// How `<app>-cli mcp` reaches a running app (`docs/APPS.md` › Summary table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpMode {
-    /// `--connect <port>` (VectorCraft, LightCraft, DesignCraft, SoundCraft).
+    /// `--connect <addr>` (VectorCraft, LightCraft, DesignCraft, SoundCraft).
     Connect,
-    /// `--bridge 127.0.0.1:<port>` (PhotoCraft, EffectCraft, FilmCraft).
+    /// `--bridge <addr>` (PhotoCraft, EffectCraft, FilmCraft).
     Bridge,
-    /// `--attach 127.0.0.1:<port>` (FigCraft).
+    /// `--attach <addr>` (FigCraft).
     Attach,
+}
+
+/// How the address after `--connect` / `--bridge` / `--attach` is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpAddr {
+    /// `127.0.0.1:<port>`: every app so far takes it, and some want nothing else.
+    HostPort,
+    /// The port alone: an app whose flag refuses a host.
+    Port,
+}
+
+impl McpAddr {
+    /// The address of the channel on `port`.
+    pub fn of(self, port: u16) -> String {
+        match self {
+            McpAddr::HostPort => format!("127.0.0.1:{port}"),
+            McpAddr::Port => port.to_string(),
+        }
+    }
 }
 
 /// How CraftCrew asks a running app to quit so the user can still save
@@ -20,11 +39,14 @@ pub enum McpMode {
 pub enum Quit {
     /// The channel method `app.quit`, which asks about unsaved changes.
     Method,
-    /// `engine.execute {"command": "app.quit"}`: the menu command asks; the method would not
-    /// (FilmCraft).
-    Command,
-    /// The method `app.quit` does not ask: use it only when no document is changed
-    /// (`ui.inspect` → `documents[].dirty`), else quit through macOS (DesignCraft).
+    /// `engine.execute {"command": <id>}`: the menu command asks; the method would not
+    /// (FilmCraft: `app.quit`).
+    Command(&'static str),
+    /// `ui.menu.invoke {"id": <id>}`: the menu item asks; the app has no quit method.
+    Menu(&'static str),
+    /// The method `app.quit` does not ask (or refuses while something is unsaved): use it only
+    /// when no document is changed (`ui.inspect` → `documents[].dirty`), else quit through macOS
+    /// (DesignCraft).
     MethodIfClean,
     /// Through macOS (`osascript … quit`), whose quit asks; the method `app.quit` would drop
     /// unsaved work (PhotoCraft, FigCraft).
@@ -34,13 +56,76 @@ pub enum Quit {
 /// How an app's channel takes its token (`docs/APPS.md` › Common protocol).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenStyle {
-    /// Launched with `--control-token-file <path>`; `auth {token}` is the first request on every
-    /// connection (PhotoCraft).
+    /// CraftCrew's token file, given with `--control-token-file <path>`; `auth {token}` is the
+    /// first request on every connection (PhotoCraft).
     AuthFirst,
-    /// The token itself in the env `token_env`, for the app and for its `<app>-cli`; every
+    /// CraftCrew's token itself in the env `token_env`, for the app and for its `<app>-cli`;
+    /// `auth {token}` is the first request on every connection. The app has no token-file flag.
+    AuthFirstEnv,
+    /// CraftCrew's token itself in the env `token_env`, for the app and for its `<app>-cli`; every
     /// request carries it as a top-level `token`. A wrong or missing one gets an error line
     /// without `id` and the connection closes (FilmCraft 0.13.0+; earlier ones ignore it).
     EveryRequest,
+    /// The app makes its own token on every start and writes it to a file CraftCrew reads
+    /// ([`AppToken`]); every request carries it as a top-level field.
+    AppFile(AppToken),
+}
+
+impl TokenStyle {
+    /// `auth {token}` comes first on every connection.
+    pub const fn auth_first(self) -> bool {
+        matches!(self, TokenStyle::AuthFirst | TokenStyle::AuthFirstEnv)
+    }
+
+    /// The top-level field of every request that carries the token, when the app wants one there.
+    pub const fn request_field(self) -> Option<&'static str> {
+        match self {
+            TokenStyle::EveryRequest => Some("token"),
+            TokenStyle::AppFile(t) => Some(t.field),
+            TokenStyle::AuthFirst | TokenStyle::AuthFirstEnv => None,
+        }
+    }
+
+    /// CraftCrew makes the token (in its own token file) and gives it to the app; else the app
+    /// makes it and CraftCrew only reads it.
+    pub const fn craftcrew_makes(self) -> bool {
+        !matches!(self, TokenStyle::AppFile(_))
+    }
+
+    /// The app (and its CLI) take CraftCrew's token itself from the env `token_env`.
+    pub const fn from_env(self) -> bool {
+        matches!(self, TokenStyle::AuthFirstEnv | TokenStyle::EveryRequest)
+    }
+}
+
+/// Where an app writes the token it makes: the first folder of `dirs` that can be named, then
+/// `name` with `{port}` replaced by the channel's port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppToken {
+    /// The request field it goes in (`token`, `key`).
+    pub field: &'static str,
+    pub dirs: &'static [TokenDir],
+    pub name: &'static str,
+}
+
+/// A folder an app's own token file may be in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenDir {
+    /// The value of an environment variable, when it is set and not empty.
+    Env(&'static str),
+    /// A path under the user's home.
+    Home(&'static str),
+}
+
+impl AppToken {
+    /// The file for the channel on `port`, with `env` the environment the app was started with.
+    pub fn path(&self, port: u16, env: &dyn Fn(&str) -> Option<String>) -> Option<std::path::PathBuf> {
+        let dir = self.dirs.iter().find_map(|d| match d {
+            TokenDir::Env(var) => env(var).filter(|v| !v.trim().is_empty()).map(std::path::PathBuf::from),
+            TokenDir::Home(rel) => env("HOME").filter(|v| !v.trim().is_empty()).map(|h| std::path::Path::new(&h).join(rel)),
+        })?;
+        Some(dir.join(self.name.replace("{port}", &port.to_string())))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,8 +142,9 @@ pub struct CatalogEntry {
     pub executable: &'static str,
     /// The official command line tool, shipped as a separate zip.
     pub cli: &'static str,
-    /// Turns the control channel on, like `--control <port>`.
-    pub port_env: &'static str,
+    /// Turns the control channel on, like `--control <port>`; `None`: only the flag does (the app
+    /// cannot be given its channel from the Dock).
+    pub port_env: Option<&'static str>,
     /// The port CraftCrew uses unless `apps.<app>.control_port` says otherwise. None of the
     /// apps has a built-in default; these are the ports their documentation uses, except
     /// DesignCraft, whose documented 7979 is VectorCraft's too.
@@ -78,6 +164,10 @@ pub struct CatalogEntry {
     /// Env for an isolated settings / recovery folder.
     pub profile_env: &'static str,
     pub mcp: McpMode,
+    /// How the channel's address is written after the `mcp` flag.
+    pub mcp_addr: McpAddr,
+    /// Extra environment for the app when CraftCrew starts it (no update check, …).
+    pub launch_env: &'static [(&'static str, &'static str)],
     pub quit: Quit,
     /// Long commands accept `"wait": false` and are followed through `jobs.list` (PhotoCraft:
     /// `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm`, `app.save`).
@@ -101,7 +191,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.vectorcraft",
         executable: "VectorCraft",
         cli: "vectorcraft-cli",
-        port_env: "VECTORCRAFT_CONTROL_PORT",
+        port_env: Some("VECTORCRAFT_CONTROL_PORT"),
         default_port: 7979,
         documented_port: 7979,
         token: None,
@@ -111,6 +201,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: Some(("VECTORCRAFT_AUTOMATION_READ_ROOT", "VECTORCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "VECTORCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         quit: Quit::Method,
         jobs: false,
         screenshot_focus: true,
@@ -123,7 +215,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.photocraft",
         executable: "PhotoCraft",
         cli: "photocraft-cli",
-        port_env: "PHOTOCRAFT_CONTROL_PORT",
+        port_env: Some("PHOTOCRAFT_CONTROL_PORT"),
         default_port: 7878,
         documented_port: 7878,
         token: Some(TokenStyle::AuthFirst),
@@ -133,6 +225,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: Some(("PHOTOCRAFT_AUTOMATION_READ_ROOT", "PHOTOCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "PHOTOCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         quit: Quit::Os,
         jobs: true,
         screenshot_focus: true,
@@ -145,7 +239,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.lightcraft",
         executable: "LightCraft",
         cli: "lightcraft-cli",
-        port_env: "LIGHTCRAFT_CONTROL_PORT",
+        port_env: Some("LIGHTCRAFT_CONTROL_PORT"),
         default_port: 7980,
         documented_port: 7980,
         token: None,
@@ -155,6 +249,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: None,
         profile_env: "LIGHTCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         quit: Quit::Method,
         jobs: false,
         screenshot_focus: false,
@@ -167,7 +263,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.designcraft",
         executable: "DesignCraft",
         cli: "designcraft-cli",
-        port_env: "DESIGNCRAFT_CONTROL_PORT",
+        port_env: Some("DESIGNCRAFT_CONTROL_PORT"),
         default_port: 7981,
         documented_port: 7979,
         token: None,
@@ -177,6 +273,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: None,
         profile_env: "DESIGNCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         quit: Quit::MethodIfClean,
         jobs: false,
         screenshot_focus: true,
@@ -189,7 +287,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.effectcraft",
         executable: "EffectCraft",
         cli: "effectcraft-cli",
-        port_env: "EFFECTCRAFT_CONTROL_PORT",
+        port_env: Some("EFFECTCRAFT_CONTROL_PORT"),
         default_port: 9877,
         documented_port: 9877,
         token: None,
@@ -200,6 +298,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: None,
         profile_env: "EFFECTCRAFT_CONFIG_DIR",
         mcp: McpMode::Bridge,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         quit: Quit::Method,
         jobs: false,
         screenshot_focus: false,
@@ -212,7 +312,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.filmcraft",
         executable: "FilmCraft",
         cli: "filmcraft-cli",
-        port_env: "FILMCRAFT_CONTROL_PORT",
+        port_env: Some("FILMCRAFT_CONTROL_PORT"),
         default_port: 9876,
         documented_port: 9876,
         // Since 0.13.0 the listener stays closed without it.
@@ -224,7 +324,9 @@ pub const CATALOG: [CatalogEntry; 8] = [
         // `--data-dir` leaves the speech models out; the env covers everything.
         profile_env: "FILMCRAFT_DATA_DIR",
         mcp: McpMode::Bridge,
-        quit: Quit::Command,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
+        quit: Quit::Command("app.quit"),
         jobs: false,
         screenshot_focus: false,
         closes_idle: false,
@@ -236,7 +338,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.figcraft",
         executable: "FigCraft",
         cli: "figcraft-cli",
-        port_env: "FIGCRAFT_CONTROL_PORT",
+        port_env: Some("FIGCRAFT_CONTROL_PORT"),
         // Its documentation uses 7979, VectorCraft's port.
         default_port: 7982,
         documented_port: 7979,
@@ -251,6 +353,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         // `HOME`); named like the others' for the record, nothing sets it.
         profile_env: "FIGCRAFT_CONFIG_DIR",
         mcp: McpMode::Attach,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         // `app.quit` closes every window without asking about unsaved changes.
         quit: Quit::Os,
         jobs: false,
@@ -265,7 +369,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         bundle_id: "ai.storyteller.soundcraft",
         executable: "SoundCraft",
         cli: "soundcraft-cli",
-        port_env: "SOUNDCRAFT_CONTROL_PORT",
+        port_env: Some("SOUNDCRAFT_CONTROL_PORT"),
         default_port: 7801,
         documented_port: 7801,
         token: None,
@@ -276,6 +380,8 @@ pub const CATALOG: [CatalogEntry; 8] = [
         automation_root_env: None,
         profile_env: "SOUNDCRAFT_CONFIG_DIR",
         mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        launch_env: &[],
         // The channel's `app.quit` does not ask and drops an unsaved session (checked for
         // 0.12.1); macOS quits through the window, which asks.
         quit: Quit::Os,
@@ -318,7 +424,9 @@ mod tests {
                 assert!(e.bundle_id.contains('.') && e.bundle_id.ends_with(id), "{}", e.bundle_id);
             }
             assert_eq!(e.cli, format!("{id}-cli"));
-            assert_eq!(e.port_env, format!("{}_CONTROL_PORT", id.to_ascii_uppercase()));
+            if let Some(env) = e.port_env {
+                assert_eq!(env, format!("{}_CONTROL_PORT", id.to_ascii_uppercase()));
+            }
         }
     }
 
@@ -334,7 +442,7 @@ mod tests {
     #[test]
     fn quitting_never_drops_unsaved_work_silently() {
         let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
-        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command, Quit::Os, Quit::Os]);
+        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command("app.quit"), Quit::Os, Quit::Os]);
     }
 
     #[test]
@@ -343,6 +451,23 @@ mod tests {
         assert_eq!(jobs, [CraftApp::PhotoCraft]);
         let focus: Vec<CraftApp> = CATALOG.iter().filter(|e| e.screenshot_focus).map(|e| e.app).collect();
         assert_eq!(focus, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::DesignCraft]);
+    }
+
+    #[test]
+    fn an_apps_own_token_file() {
+        const DIRS: &[TokenDir] = &[TokenDir::Env("XDG_RUNTIME_DIR"), TokenDir::Home(".cache")];
+        let t = AppToken { field: "token", dirs: DIRS, name: "x-control-{port}.token" };
+        let env = |vars: &'static [(&'static str, &'static str)]| move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned());
+        assert_eq!(t.path(7983, &env(&[("HOME", "/h")])), Some("/h/.cache/x-control-7983.token".into()));
+        assert_eq!(t.path(7983, &env(&[("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/u")])), Some("/run/u/x-control-7983.token".into()));
+        assert_eq!(t.path(7983, &env(&[("HOME", "/h"), ("XDG_RUNTIME_DIR", " ")])), Some("/h/.cache/x-control-7983.token".into()), "empty is unset");
+        assert_eq!(t.path(1, &env(&[])), None);
+        let style = TokenStyle::AppFile(AppToken { field: "key", ..t });
+        assert_eq!((style.request_field(), style.auth_first(), style.craftcrew_makes(), style.from_env()), (Some("key"), false, false, false));
+        assert_eq!(TokenStyle::AuthFirstEnv.request_field(), None);
+        assert!(TokenStyle::AuthFirstEnv.auth_first() && TokenStyle::AuthFirstEnv.from_env() && TokenStyle::AuthFirstEnv.craftcrew_makes());
+        assert_eq!(TokenStyle::EveryRequest.request_field(), Some("token"));
+        assert_eq!((McpAddr::HostPort.of(7), McpAddr::Port.of(7)), ("127.0.0.1:7".to_owned(), "7".to_owned()));
     }
 
     #[test]

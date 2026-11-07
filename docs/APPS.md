@@ -244,6 +244,17 @@ On Linux and Windows there are no `.app` bundles. CraftCrew unpacks the official
 
 ## How CraftCrew launches and quits apps
 
+### What the catalog can say about an app (`crates/craft/src/catalog.rs`)
+
+The apps added after the first eight do not all fit the first ways, so the catalog says, per app:
+
+- **Token** (`TokenStyle`): `AuthFirst` — CraftCrew's token file with `--control-token-file`, `auth {token}` first (PhotoCraft); `AuthFirstEnv` — CraftCrew's token itself in `token_env` (for the app and its CLI), `auth {token}` first, for an app with no token-file flag, which would open the flag's path as a document; `EveryRequest` — CraftCrew's token in `token_env`, a top-level `token` in every request (FilmCraft 0.13+); `AppFile` — **the app makes its own token on every start** and writes it to a file CraftCrew only reads: the first folder of a list (an env variable such as `XDG_RUNTIME_DIR`, or a path under `HOME`) and a name with `{port}`; every request carries it in the app's field (`token`, `key`). CraftCrew reads it again while waiting for a freshly started channel, and `apps.new_token` refuses (a restart makes a new one). A token refusal that keeps the request's `id` (`unauthorized: …`) is still a refusal, never an app error: the request was not taken.
+- **Port**: `port_env` may be `None`; such an app gets its channel only from `--control <port>` when CraftCrew starts it, and `craftcrew apps always-on` says it cannot (`ManageError::NoPortEnv`).
+- **MCP address** (`McpAddr`): `127.0.0.1:<port>` or the port alone, for a flag that takes only one of them.
+- **Launch environment** (`launch_env`): variables CraftCrew sets when it starts the app (for example no update check).
+- **Quit**: besides the method `app.quit`, `Quit::Command(<id>)` (`engine.execute`, FilmCraft `app.quit`) and `Quit::Menu(<id>)` (`ui.menu.invoke {id}`, for an app without a quit method).
+- `--control` always goes as two arguments: several apps take `--control=<port>` (or any unknown argument) as a file to open, and some exit on an unknown one.
+
 This is what `craftcrew apps start|stop|restart|always-on` does (`crates/craft/src/manage.rs`).
 
 ### Launching

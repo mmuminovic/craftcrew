@@ -32,36 +32,50 @@ pub enum CallError {
 pub enum Auth<'a> {
     /// The app takes no token.
     None,
-    /// `auth {token}` first ([`TokenStyle::AuthFirst`]).
+    /// `auth {token}` first ([`TokenStyle::AuthFirst`], [`TokenStyle::AuthFirstEnv`]).
     First(Option<&'a str>),
-    /// The token in every request ([`TokenStyle::EveryRequest`]); without one the request goes
-    /// without it, as an app version from before the token wants.
-    Every(Option<&'a str>),
+    /// The token in every request, as the top-level `field` ([`TokenStyle::EveryRequest`]:
+    /// `token`; [`TokenStyle::AppFile`]); without one the request goes without it, as an app
+    /// version from before the token wants.
+    Every { token: Option<&'a str>, field: &'static str },
 }
 
 impl<'a> Auth<'a> {
     /// `app`'s way, with CraftCrew's token for it.
     pub fn of(app: CraftApp, token: Option<&'a str>) -> Self {
-        match entry(app).token {
+        Self::with_style(entry(app).token, token)
+    }
+
+    /// The way of a token `style`.
+    pub fn with_style(style: Option<TokenStyle>, token: Option<&'a str>) -> Self {
+        match style {
             None => Auth::None,
-            Some(TokenStyle::AuthFirst) => Auth::First(token),
-            Some(TokenStyle::EveryRequest) => Auth::Every(token),
+            Some(s) if s.auth_first() => Auth::First(token),
+            Some(s) => Auth::Every { token, field: s.request_field().unwrap_or("token") },
         }
     }
 }
 
 /// A request line's JSON, with a top-level `token` when given.
 pub fn request(id: Value, method: &str, params: &Value, token: Option<&str>) -> Value {
-    match token {
-        Some(token) => json!({"id": id, "token": token, "method": method, "params": params}),
-        None => json!({"id": id, "method": method, "params": params}),
+    request_with(id, method, params, token.map(|t| ("token", t)))
+}
+
+/// A request line's JSON, with the token in a top-level `field` when given.
+pub fn request_with(id: Value, method: &str, params: &Value, token: Option<(&str, &str)>) -> Value {
+    let mut line = json!({"id": id, "method": method, "params": params});
+    if let (Some((field, token)), Some(obj)) = (token, line.as_object_mut()) {
+        obj.insert(field.to_owned(), Value::String(token.to_owned()));
     }
+    line
 }
 
 /// The error line of an app that wants the token in every request, for a missing or wrong one
-/// (FilmCraft: `control authentication failed; closing the connection`).
+/// (FilmCraft: `control authentication failed; closing the connection`; others say
+/// `unauthorized: …` or `authentication required`).
 pub fn is_auth_failure(error: &str) -> bool {
-    error.contains("authentication failed")
+    let e = error.to_ascii_lowercase();
+    e.contains("authentication failed") || e.starts_with("unauthorized") || e.contains("authentication required")
 }
 
 /// Send `method` to the channel on `127.0.0.1:port` and return its result.
@@ -86,15 +100,16 @@ pub fn call(port: u16, auth: Auth<'_>, method: &str, params: Value, timeout: Dur
             Some(_) => return Err(CallError::TokenRejected),
             None => return Err(CallError::NoAnswer),
         },
-        Auth::Every(token) => token,
+        Auth::Every { token, field } => token.map(|t| (field, t)),
     };
-    let reply = ask(request(json!(1), method, &params, in_request)).ok_or(CallError::NoAnswer)?;
+    let reply = ask(request_with(json!(1), method, &params, in_request)).ok_or(CallError::NoAnswer)?;
     match reply.get("ok") {
         Some(Value::Bool(true)) => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
         Some(Value::Bool(false)) => {
             let error = reply.get("error").and_then(Value::as_str).unwrap_or("error");
             match auth {
-                Auth::Every(token) if is_auth_failure(error) && reply.get("id").is_none_or(Value::is_null) => {
+                // Some apps keep our `id` on the refusal (CADCraft), most drop it.
+                Auth::Every { token, .. } if is_auth_failure(error) => {
                     Err(if token.is_some() { CallError::TokenRejected } else { CallError::TokenMissing })
                 }
                 _ => Err(CallError::Refused(error.to_owned())),
@@ -149,14 +164,14 @@ mod tests {
     fn filmcraft_tokens_in_every_request() {
         let fake = craftcrew_testkit::FakeCraftConfig::new(CraftApp::FilmCraft).token(true).spawn().unwrap();
         let token = fake.token().unwrap();
-        assert_eq!(probe(fake.port(), Auth::Every(Some(token)), T), ChannelState::Responds);
-        assert_eq!(probe(fake.port(), Auth::Every(Some(&"0".repeat(64))), T), ChannelState::TokenRejected);
-        assert_eq!(probe(fake.port(), Auth::Every(None), T), ChannelState::TokenMissing);
+        assert_eq!(probe(fake.port(), Auth::Every { token: Some(token), field: "token" }, T), ChannelState::Responds);
+        assert_eq!(probe(fake.port(), Auth::Every { token: Some(&"0".repeat(64)), field: "token" }, T), ChannelState::TokenRejected);
+        assert_eq!(probe(fake.port(), Auth::Every { token: None, field: "token" }, T), ChannelState::TokenMissing);
         let sent = fake.requests().unwrap();
         assert_eq!(sent.first().and_then(|r| r["token"].as_str()), Some(token), "the token goes in the request itself");
         // A FilmCraft from before the token takes the request as it is.
         let old = craftcrew_testkit::FakeCraftConfig::new(CraftApp::FilmCraft).spawn().unwrap();
-        assert_eq!(probe(old.port(), Auth::Every(None), T), ChannelState::Responds);
+        assert_eq!(probe(old.port(), Auth::Every { token: None, field: "token" }, T), ChannelState::Responds);
     }
 
     #[test]

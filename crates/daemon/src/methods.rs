@@ -420,6 +420,9 @@ pub fn builtin() -> Registry {
     r.add("apps.new_token", |d, _, p| {
         let AppParams { app, .. } = params("apps.new_token", p)?;
         let cfg = manage_config(d)?;
+        if craftcrew_craft::catalog::entry(app).token.is_some_and(|s| !s.craftcrew_makes()) {
+            return Err(format!("{} makes a new token itself every time it starts: restart it for a new one", app.display_name()));
+        }
         let file = cfg.scan.token_file(app).ok_or_else(|| format!("{} has no control channel token", app.display_name()))?;
         manage::new_token(&file).map_err(|e| e.to_string())?;
         let running = craftcrew_craft::status_of(&cfg.scan, app).running;

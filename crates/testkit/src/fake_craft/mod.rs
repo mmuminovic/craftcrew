@@ -20,6 +20,11 @@
 //!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`. FilmCraft with
 //!   `FILMCRAFT_CONTROL_TOKEN` wants that token in every request, as 0.13+ does (without it, it
 //!   takes requests as earlier versions do), and its `mcp --bridge` sends it.
+//! - `FAKE_AUTH` gives the channel another app's way with tokens (for apps that have it, and for
+//!   tests of a way no app has yet): `first-env:<VAR>` (`auth {token}` first, the token from `VAR`,
+//!   GridCraft), `every:<field>:<VAR>` (the token from `VAR` in every request's `field`),
+//!   `app-file:<field>:<path>[:keeps-id]` (the fake makes a token and writes it to `path`, `{port}`
+//!   replaced, as CADCraft and WordCraft do; `keeps-id`: a refusal keeps the request's `id`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an
@@ -136,6 +141,30 @@ impl Profile {
             jobs: photocraft,
             idle_close_says: app == CraftApp::LightCraft,
         }
+    }
+}
+
+/// A way with tokens from `FAKE_AUTH` (see the module's doc).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FakeAuth {
+    FirstEnv(String),
+    Every { field: String, token: String },
+    AppFile { field: String, path: PathBuf, keeps_id: bool },
+}
+
+/// `FAKE_AUTH`, with `env` for the variable it names.
+pub fn fake_auth(spec: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> Result<Option<FakeAuth>, String> {
+    let Some(spec) = spec.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(None) };
+    let from = |var: &str| env(var).filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("FAKE_AUTH: {var} is not set"));
+    let parts: Vec<&str> = spec.splitn(4, ':').collect();
+    match parts.as_slice() {
+        ["first-env", var] => Ok(Some(FakeAuth::FirstEnv(from(var)?))),
+        ["every", field, var] => Ok(Some(FakeAuth::Every { field: (*field).to_owned(), token: from(var)? })),
+        ["app-file", field, path] => Ok(Some(FakeAuth::AppFile { field: (*field).to_owned(), path: PathBuf::from(path), keeps_id: false })),
+        ["app-file", field, path, "keeps-id"] => {
+            Ok(Some(FakeAuth::AppFile { field: (*field).to_owned(), path: PathBuf::from(path), keeps_id: true }))
+        }
+        _ => Err(format!("FAKE_AUTH: cannot read {spec:?}")),
     }
 }
 
@@ -403,6 +432,28 @@ pub fn main() -> ExitCode {
                 },
                 _ => None,
             };
+            let mut request_field = "token".to_owned();
+            let mut token_out = None;
+            let mut refusal_keeps_id = false;
+            let (mut token, mut request_token) = (token, request_token);
+            match fake_auth(std::env::var("FAKE_AUTH").ok().as_deref(), &|var| std::env::var(var).ok()) {
+                Ok(None) => {}
+                Ok(Some(FakeAuth::FirstEnv(value))) => token = Some(value),
+                Ok(Some(FakeAuth::Every { field, token: value })) => {
+                    request_field = field;
+                    request_token = Some(value);
+                }
+                Ok(Some(FakeAuth::AppFile { field, path, keeps_id })) => {
+                    request_field = field;
+                    request_token = Some(random_hex(32));
+                    token_out = Some(path);
+                    refusal_keeps_id = keeps_id;
+                }
+                Err(e) => {
+                    eprintln!("{app}: {e}");
+                    return ExitCode::from(2);
+                }
+            }
             let idle = std::env::var("FAKE_IDLE_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_IDLE_MS);
             // A bundle's list only for the app it is named after (not `--app` given by hand).
             let commands = exe.as_deref().filter(|e| app_from_exe(e) == Some(app)).and_then(commands_from_bundle);
@@ -412,6 +463,9 @@ pub fn main() -> ExitCode {
                 port,
                 token,
                 request_token,
+                request_field,
+                token_out,
+                refusal_keeps_id,
                 version,
                 idle: (idle > 0).then(|| Duration::from_millis(idle)),
                 log: std::env::var_os("FAKE_CRAFT_LOG").filter(|v| !v.is_empty()).map(PathBuf::from),
@@ -536,6 +590,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fake_auth_specs() {
+        let env = |k: &str| (k == "T").then(|| "abc".to_owned());
+        assert_eq!(fake_auth(None, &env), Ok(None));
+        assert_eq!(fake_auth(Some("first-env:T"), &env), Ok(Some(FakeAuth::FirstEnv("abc".into()))));
+        assert_eq!(fake_auth(Some("every:key:T"), &env), Ok(Some(FakeAuth::Every { field: "key".into(), token: "abc".into() })));
+        assert_eq!(
+            fake_auth(Some("app-file:token:/t/x-{port}:keeps-id"), &env),
+            Ok(Some(FakeAuth::AppFile { field: "token".into(), path: "/t/x-{port}".into(), keeps_id: true }))
+        );
+        assert!(fake_auth(Some("first-env:NOPE"), &env).is_err());
+        assert!(fake_auth(Some("sideways"), &env).is_err());
     }
 
     #[test]

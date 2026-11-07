@@ -86,11 +86,25 @@ pub struct FakeCraftConfig {
     pub token: bool,
     /// More arguments for the fake (e.g. `--library`, `--automation-write-root`).
     pub args: Vec<String>,
+    /// Another way with tokens (`FAKE_AUTH`); wins over `token`.
+    pub auth: Option<SpawnAuth>,
+}
+
+/// A way with tokens for [`FakeCraftConfig::auth`] (the fake's `FAKE_AUTH`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpawnAuth {
+    /// `auth {token}` first, the token from the env `var` (GridCraft).
+    FirstEnv { var: String },
+    /// The token from the env `var` in every request's `field`.
+    Every { field: String, var: String },
+    /// The fake makes the token and writes it to `<its folder>/app-token-{port}`; every request
+    /// carries it in `field` (CADCraft, WordCraft). `keeps_id`: a refusal keeps the request's `id`.
+    AppFile { field: String, keeps_id: bool },
 }
 
 impl FakeCraftConfig {
     pub fn new(app: CraftApp) -> Self {
-        Self { app, version: default_version(app).to_owned(), idle_ms: None, token: app == CraftApp::PhotoCraft, args: Vec::new() }
+        Self { app, version: default_version(app).to_owned(), idle_ms: None, token: app == CraftApp::PhotoCraft, args: Vec::new(), auth: None }
     }
 
     pub fn version(mut self, version: &str) -> Self {
@@ -108,6 +122,11 @@ impl FakeCraftConfig {
         self
     }
 
+    pub fn auth(mut self, auth: SpawnAuth) -> Self {
+        self.auth = Some(auth);
+        self
+    }
+
     pub fn arg(mut self, arg: &str) -> Self {
         self.args.push(arg.to_owned());
         self
@@ -122,8 +141,25 @@ impl FakeCraftConfig {
         let mut cmd = Command::new(&bin);
         cmd.args(["--app", self.app.as_str(), "--control", "0", "--version", &self.version]);
         let mut token = None;
-        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN");
-        if self.token && self.app == CraftApp::FilmCraft {
+        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN").env_remove("FAKE_AUTH");
+        let app_file = dir.path().join("app-token-{port}");
+        if let Some(auth) = &self.auth {
+            let spec = match auth {
+                SpawnAuth::FirstEnv { var } | SpawnAuth::Every { var, .. } => {
+                    let value = random_hex(32);
+                    cmd.env(var, &value);
+                    token = Some((value, None));
+                    match auth {
+                        SpawnAuth::Every { field, .. } => format!("every:{field}:{var}"),
+                        _ => format!("first-env:{var}"),
+                    }
+                }
+                SpawnAuth::AppFile { field, keeps_id } => {
+                    format!("app-file:{field}:{}{}", app_file.display(), if *keeps_id { ":keeps-id" } else { "" })
+                }
+            };
+            cmd.env("FAKE_AUTH", spec);
+        } else if self.token && self.app == CraftApp::FilmCraft {
             let value = random_hex(32);
             cmd.env("FILMCRAFT_CONTROL_TOKEN", &value);
             token = Some((value, None));
@@ -159,6 +195,11 @@ impl FakeCraftConfig {
             let lines = stderr.lock().unwrap_or_else(PoisonError::into_inner).join("\n");
             return Err(TestkitError::NotReady { timeout_s: READY_TIMEOUT.as_secs(), stderr: lines });
         };
+        if let Some(SpawnAuth::AppFile { .. }) = &self.auth {
+            let file = PathBuf::from(app_file.display().to_string().replace("{port}", &port.to_string()));
+            let value = std::fs::read_to_string(&file).map_err(|source| TestkitError::Io { path: file.clone(), source })?;
+            token = Some((value.trim().to_owned(), Some(file)));
+        }
         Ok(FakeCraft { app: self.app, version: self.version.clone(), child, port, token, log_path, stderr, dir })
     }
 }

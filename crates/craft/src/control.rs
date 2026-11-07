@@ -26,7 +26,7 @@ use craftcrew_proto::CraftApp;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{TokenStyle, entry};
-use crate::probe::{is_auth_failure, request};
+use crate::probe::{is_auth_failure, request_with};
 
 /// How long a request waits for its reply: below the apps' own 60 s deadline, so this
 /// client's error is the one the caller sees.
@@ -77,6 +77,8 @@ pub struct ControlClient {
     port: u16,
     /// The app's token; `None` for an app that wants one means CraftCrew has none.
     token: Option<String>,
+    /// How the app takes it (the catalog's, unless a test says otherwise).
+    style: Option<TokenStyle>,
     conn: Option<Conn>,
     /// Connections made so far.
     connections: u64,
@@ -87,7 +89,15 @@ pub struct ControlClient {
 
 impl ControlClient {
     pub fn new(app: CraftApp, port: u16, token: Option<String>) -> Self {
-        Self { app, port, token, conn: None, connections: 0, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
+        let style = entry(app).token;
+        Self { app, port, token, style, conn: None, connections: 0, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
+    }
+
+    /// Authenticate as `style` says instead of as the catalog does (for tests of a style no app
+    /// has yet).
+    pub fn with_token_style(mut self, style: Option<TokenStyle>) -> Self {
+        self.style = style;
+        self
     }
 
     pub fn with_reply_timeout(mut self, timeout: Duration) -> Self {
@@ -220,7 +230,7 @@ impl ControlClient {
         stream.set_write_timeout(Some(self.reply_timeout)).map_err(setup)?;
         stream.set_read_timeout(Some(self.reply_timeout)).map_err(setup)?;
         let mut conn = Conn { reader: BufReader::new(stream.try_clone().map_err(setup)?), writer: stream, last_used: Instant::now() };
-        if entry(self.app).token == Some(TokenStyle::AuthFirst) {
+        if self.style.is_some_and(TokenStyle::auth_first) {
             let token = self.token.as_deref().ok_or_else(|| self.not_sent("the app requires a token, and CraftCrew has none"))?;
             let line = format!("{}\n", json!({"id": "auth", "method": "auth", "params": {"token": token}}));
             conn.writer.write_all(line.as_bytes()).map_err(|e| self.not_sent(format!("auth: {e}")))?;
@@ -252,8 +262,9 @@ impl ControlClient {
         let id = self.next_id;
         self.next_id += 1;
         let app = self.app;
-        let every = entry(app).token == Some(TokenStyle::EveryRequest);
-        let line = format!("{}\n", request(json!(id), method, params, self.token.as_deref().filter(|_| every)));
+        let field = self.style.and_then(TokenStyle::request_field);
+        let every = field.is_some();
+        let line = format!("{}\n", request_with(json!(id), method, params, field.zip(self.token.as_deref())));
         let conn = self.connection()?;
         conn.last_used = Instant::now();
         let sent = write_counting(&mut conn.writer, line.as_bytes());
@@ -262,6 +273,11 @@ impl ControlClient {
             Err((_, e)) => Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: e.to_string() }),
             Ok(()) => match read_reply(&mut conn.reader, &json!(id)) {
                 Ok(Reply::Ok(result)) => Ok(result),
+                // An app that keeps our `id` on a token refusal (CADCraft) closes the connection
+                // too: the request was not taken.
+                Ok(Reply::Err(message)) if every && is_auth_failure(&message) => {
+                    Err(ControlError::NotSent { app, reason: format!("token refused: {message}") })
+                }
                 Ok(Reply::Err(message)) => Err(ControlError::AppError { app, method: method.to_owned(), message }),
                 // An error without our id (connection limit, line too long): the request was
                 // not taken.

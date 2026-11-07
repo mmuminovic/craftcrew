@@ -85,6 +85,8 @@ pub enum ManageError {
     Launchctl { args: String, message: String },
     #[error("{what} is for macOS only; on this platform CraftCrew starts the apps with their channel itself (`craftcrew apps start`)")]
     Unsupported { what: String },
+    #[error("{name} has no environment variable for its port, so it cannot get its channel when opened from the Dock or Finder; CraftCrew starts it with the channel itself (`craftcrew apps start {app}`)", name = app.display_name())]
+    NoPortEnv { app: CraftApp },
 }
 
 // ---- ports ------------------------------------------------------------------------------------
@@ -193,15 +195,17 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
 
     let catalog = entry(app);
     let mut args: Vec<String> = vec!["--control".into(), port.to_string()];
-    let token = match scan.token_file(app) {
-        Some(file) => {
+    // A token CraftCrew makes is ready before the app starts; one the app makes is read once
+    // its channel answers (`wait_for_channel`).
+    let token = match (catalog.token, scan.token_file_at(app, port)) {
+        (Some(style), Some(file)) if style.craftcrew_makes() => {
             let token = ensure_token(&file)?;
-            if catalog.token == Some(TokenStyle::AuthFirst) {
+            if style == TokenStyle::AuthFirst {
                 args.extend(["--control-token-file".into(), file.display().to_string()]);
             }
             Some(token)
         }
-        None => None,
+        _ => None,
     };
     if let Some((read, write)) = automation_roots(cfg, app)? {
         args.extend(["--automation-read-root".into(), read.display().to_string()]);
@@ -217,21 +221,23 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     own_process_group(command.args(&args)).stdin(Stdio::null()).stdout(log.try_clone().map_err(io)?).stderr(log);
     // The flags decide; an inherited variable must not contradict them (PhotoCraft refuses a
     // token and a token file together).
-    command.env_remove(catalog.port_env);
-    for var in catalog.token_file_env.into_iter().chain(catalog.token_env) {
+    for var in catalog.port_env.into_iter().chain(catalog.token_file_env).chain(catalog.token_env) {
         command.env_remove(var);
     }
-    // FilmCraft takes its token only from the environment (never from its arguments, which `ps`
-    // shows).
-    if let (Some(TokenStyle::EveryRequest), Some(env), Some(token)) = (catalog.token, catalog.token_env, &token) {
+    // FilmCraft (and the apps without a token-file flag) take the token only from the
+    // environment (never from the arguments, which `ps` shows).
+    if let (Some(style), Some(env), Some(token)) = (catalog.token, catalog.token_env, &token)
+        && style.from_env()
+    {
         command.env(env, token);
     }
+    command.envs(catalog.launch_env.iter().copied());
     if let Some((read, write)) = catalog.automation_root_env {
         command.env_remove(read).env_remove(write);
     }
     let mut child = command.spawn().map_err(|source| ManageError::Spawn { app, source })?;
 
-    let result = wait_for_channel(cfg, app, port, token.as_deref(), &mut child, &log_path);
+    let result = wait_for_channel(cfg, &scan, app, port, token.as_deref(), &mut child, &log_path);
     // Reap the app when it quits, so it does not linger as a zombie of the daemon.
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -240,10 +246,21 @@ pub fn start(cfg: &ManageConfig, app: CraftApp) -> Result<AppStarted, ManageErro
     Ok(AppStarted { status: status_of(&scan, app), attached: false, port, port_changed })
 }
 
-fn wait_for_channel(cfg: &ManageConfig, app: CraftApp, port: u16, token: Option<&str>, child: &mut Child, log: &Path) -> Result<(), ManageError> {
+fn wait_for_channel(
+    cfg: &ManageConfig,
+    scan: &crate::ScanConfig,
+    app: CraftApp,
+    port: u16,
+    token: Option<&str>,
+    child: &mut Child,
+    log: &Path,
+) -> Result<(), ManageError> {
     let started = Instant::now();
-    let auth = Auth::of(app, token);
+    let app_makes = entry(app).token.is_some_and(|s| !s.craftcrew_makes());
     loop {
+        // An app that makes its own token writes it as its channel starts: read it each time.
+        let own = if app_makes { scan.token_at(app, port).flatten() } else { None };
+        let auth = Auth::of(app, own.as_deref().or(token));
         if probe(port, auth, Duration::from_millis(500)) == ChannelState::Responds {
             return Ok(());
         }
@@ -290,18 +307,27 @@ pub fn stop(cfg: &ManageConfig, app: CraftApp, force: bool) -> Result<AppStopped
     Ok(AppStopped { app, was_running: true, how: Some(how) })
 }
 
+/// The channel request of a quit that asks about unsaved work; `None`: through the system.
+fn quit_request(quit: Quit) -> Option<(&'static str, Value)> {
+    match quit {
+        Quit::Method => Some(("app.quit", json!({}))),
+        Quit::Command(id) => Some(("engine.execute", json!({"command": id, "params": {}}))),
+        Quit::Menu(id) => Some(("ui.menu.invoke", json!({"id": id}))),
+        Quit::MethodIfClean | Quit::Os => None,
+    }
+}
+
 /// Send the app the quit that lets the user save (see [`Quit`]).
 fn ask_to_quit(cfg: &ManageConfig, app: CraftApp, status: &AppStatus) -> Result<QuitHow, ManageError> {
-    let token = cfg.scan.token(app).flatten();
-    let token = Auth::of(app, token.as_deref());
     let port = status.control_port.unwrap_or_else(|| cfg.scan.port(app));
+    let token = cfg.scan.token_at(app, port).flatten();
+    let token = Auth::of(app, token.as_deref());
     let timeout = Duration::from_secs(5);
     let channel = status.channel == ChannelState::Responds;
     let request = match (channel, entry(app).quit) {
-        (true, Quit::Method) => Some(("app.quit", json!({}))),
-        (true, Quit::Command) => Some(("engine.execute", json!({"command": "app.quit", "params": {}}))),
         (true, Quit::MethodIfClean) => documents_clean(port, token).then(|| ("app.quit", json!({}))),
-        _ => None,
+        (true, quit) => quit_request(quit),
+        (false, _) => None,
     };
     if let Some((method, params)) = request {
         match call(port, token, method, params, timeout) {
@@ -477,9 +503,12 @@ pub fn always_on(cfg: &ManageConfig, app: CraftApp, on: bool) -> Result<AlwaysOn
         return Err(ManageError::Unsupported { what: "The channel from the Dock and Finder (`launchctl setenv`)".into() });
     }
     let catalog = entry(app);
-    let mut names: Vec<&str> = vec![catalog.port_env];
+    let Some(port_env) = catalog.port_env else {
+        return Err(ManageError::NoPortEnv { app });
+    };
+    let mut names: Vec<&str> = vec![port_env];
     names.extend(catalog.token_file_env);
-    let token_itself = catalog.token_env.filter(|_| catalog.token == Some(TokenStyle::EveryRequest));
+    let token_itself = catalog.token_env.filter(|_| catalog.token.is_some_and(TokenStyle::from_env));
     names.extend(token_itself);
     if let Some((read, write)) = catalog.automation_root_env {
         names.extend([read, write]);
@@ -493,7 +522,7 @@ pub fn always_on(cfg: &ManageConfig, app: CraftApp, on: bool) -> Result<AlwaysOn
     }
     // The app itself may be running on its port, so the port only has to be unique.
     let (port, port_changed) = assign_port(&cfg.scan, app, false)?;
-    let mut vars = vec![(catalog.port_env.to_owned(), port.to_string())];
+    let mut vars = vec![(port_env.to_owned(), port.to_string())];
     if let (Some(env), Some(file)) = (catalog.token_file_env, cfg.scan.token_file(app)) {
         ensure_token(&file)?;
         vars.push((env.to_owned(), file.display().to_string()));
@@ -608,6 +637,10 @@ mod tests {
 
     #[test]
     fn the_way_to_close_a_window_on_each_platform() {
+        assert_eq!(quit_request(Quit::Command("ui.quit")), Some(("engine.execute", json!({"command": "ui.quit", "params": {}}))));
+        assert_eq!(quit_request(Quit::Menu("ui.quit")), Some(("ui.menu.invoke", json!({"id": "ui.quit"}))));
+        assert_eq!(quit_request(Quit::Method), Some(("app.quit", json!({}))));
+        assert_eq!((quit_request(Quit::Os), quit_request(Quit::MethodIfClean)), (None, None));
         assert_eq!(os_quit(Os::MacOs, None, None), OsQuit::AppleScript);
         assert_eq!(os_quit(Os::Linux, Some(":0"), Some("x11")), OsQuit::Wmctrl);
         assert_eq!(os_quit(Os::Linux, Some(":0"), Some("wayland")), OsQuit::Wmctrl, "XWayland");

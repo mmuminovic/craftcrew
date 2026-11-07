@@ -65,7 +65,7 @@ pub(crate) fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String)
 /// `<app>-cli mcp` arguments for the app's channel on `port`. `token_file` is given only to an app
 /// that takes it as a flag (PhotoCraft).
 pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<String> {
-    let addr = format!("127.0.0.1:{port}");
+    let addr = entry(app).mcp_addr.of(port);
     let mut args = match entry(app).mcp {
         McpMode::Connect => vec!["mcp".to_owned(), "--connect".to_owned(), addr],
         McpMode::Bridge => vec!["mcp".to_owned(), "--bridge".to_owned(), addr],
@@ -78,11 +78,11 @@ pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<St
 }
 
 /// `<app>-cli mcp` environment: the token itself for an app whose bridge reads it from there
-/// (FilmCraft).
+/// (FilmCraft). An app that makes its own token is found by its CLI the way the app wrote it.
 fn mcp_envs(app: CraftApp, scan: &craftcrew_craft::ScanConfig) -> Vec<(String, String)> {
     let catalog = entry(app);
     match (catalog.token, catalog.token_env, scan.token(app).flatten()) {
-        (Some(TokenStyle::EveryRequest), Some(env), Some(token)) => vec![(env.to_owned(), token)],
+        (Some(style), Some(env), Some(token)) if style.from_env() => vec![(env.to_owned(), token)],
         _ => Vec::new(),
     }
 }
