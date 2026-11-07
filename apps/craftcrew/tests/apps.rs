@@ -28,7 +28,7 @@ fn craftcrew_apps_lists_every_app() {
     BufReader::new(running.stderr.take().unwrap()).read_line(&mut line).unwrap();
     assert!(line.contains("listening"), "{line}");
 
-    let out = s.ok(&["apps"]);
+    let out = common::narrow(&s.ok(&["apps"]));
     running.kill().unwrap();
     running.wait().unwrap();
     let expected = format!(
@@ -47,7 +47,8 @@ fn craftcrew_apps_lists_every_app() {
          WordCraft    not installed\n\
          PdfCraft     not installed\n\
          CADCraft     not installed\n\
-         SolidCraft   not installed\n",
+         SolidCraft   not installed\n\
+         TextureCraft not installed\n",
         vc = vc.display(),
         pc = pc.display(),
         pid = running.id(),

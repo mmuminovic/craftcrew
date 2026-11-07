@@ -133,6 +133,13 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (SolidCraft, ImportOrPlace, "", "label.svg", Does(&["sketch.insert_svg"], None)),
     (SolidCraft, ImportOrPlace, "", "photo.png", Unsupported("inserts STEP/IGES")),
     (SolidCraft, SaveAs, "", "bottle", Does(&["file.save_as"], Some("bottle.sc"))),
+    (TextureCraft, NewDoc, "", "bottle", Does(&["project.new"], None)),
+    (TextureCraft, Open, "", "bottle.tcraft", Does(&["file.open"], None)),
+    (TextureCraft, Export, "glb", "bottle", Does(&["file.exportMesh"], Some("bottle.glb"))),
+    (TextureCraft, Export, "png", "bottle", Does(&["file.exportTextures"], None)),
+    (TextureCraft, Export, "pdf", "bottle", Unsupported("does not export the format \"pdf\"")),
+    (TextureCraft, ImportOrPlace, "", "label.png", Does(&["resource.import"], None)),
+    (TextureCraft, SaveAs, "", "bottle", Does(&["file.saveAs"], Some("bottle.tcraft"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).
@@ -142,6 +149,8 @@ fn ran(fake: &craftcrew_testkit::FakeCraft) -> Vec<String> {
         .iter()
         .filter_map(|r| match r["method"].as_str()? {
             "engine.execute" => r["params"]["command"].as_str().map(str::to_owned),
+            // The `command.run` channel (TextureCraft, MaterialCraft).
+            "command.run" => r["params"]["id"].as_str().map(str::to_owned),
             m @ ("app.open" | "app.save" | "app.export") => Some(m.to_owned()),
             _ => None,
         })

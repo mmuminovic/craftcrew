@@ -159,3 +159,31 @@ pub fn sandbox_with_apps() -> (Sandbox, PathBuf, Vec<u16>) {
     }
     (s, apps, ports)
 }
+
+/// A table printed by the CLI with its first column at 13 characters (wider names keep one
+/// space), so the expected tables don't change each time an app with a longer name is added:
+/// the CLI makes the column as wide as the longest app name.
+pub fn narrow(table: &str) -> String {
+    let mut out = String::new();
+    for line in table.split_inclusive('\n') {
+        let trimmed = line.trim_start_matches(' ');
+        let indent = line.len() - trimmed.len();
+        if indent > 0 {
+            // A continuation line under the first column.
+            out.push_str(&" ".repeat(13.min(indent)));
+            out.push_str(trimmed);
+        } else if let Some((first, rest)) = line.split_once(' ') {
+            // A table row: the CLI pads the first column with at least two spaces.
+            let gap = rest.len() - rest.trim_start_matches(' ').len() + 1;
+            let rest = rest.trim_start_matches(' ');
+            if rest.is_empty() || first.is_empty() || gap < 2 {
+                out.push_str(line);
+            } else {
+                out.push_str(&format!("{first:<w$}{rest}", w = 13.max(first.chars().count() + 1)));
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}

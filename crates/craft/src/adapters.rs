@@ -24,6 +24,7 @@
 //! | PdfCraft | — | — | — | — | — (used only headless: an agent opens, combines and exports with its tools in the task folder) |
 //! | CADCraft | `new {metric: true}` | `open` (DXF, DWG, SVG) | `exportpdf {paper: "A4", fit: true}`, `export {format}` (svg, png, dxf, dwg) | `import` (DXF, DWG), `imageattach` (PNG, JPEG, BMP, TIFF) | `saveas` (`.dxf`) |
 //! | SolidCraft | `file.new {name}` | `doc.open` (`.sc`, STEP, IGES, meshes, DXF, SVG) | `file.export {path, format}` (stl, step, 3mf, obj) | `file.insert_step` (STEP, IGES), `file.insert_mesh` (STL, OBJ, 3MF, glTF), `sketch.insert_svg` (SVG) | `file.save_as` (`.sc`) |
+//! | TextureCraft | `project.new` | `file.open` (`.tcraft`) | `file.exportMesh {path, format}` (glb, usdz, obj, usda, usdc), `file.exportTextures {dir, format}` (png, tga, exr: a folder of maps) | `resource.import` (an image as a resource) | `file.saveAs` (`.tcraft`) |
 //! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
@@ -145,6 +146,8 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     // `app.open` exists; the commands take the same paths.
     (CraftApp::CADCraft, &[]),
     (CraftApp::SolidCraft, &[]),
+    // The `command.run` channel has no `app.*` methods.
+    (CraftApp::TextureCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -751,6 +754,41 @@ impl CraftAdapter for SolidCraft {
     }
 }
 
+struct TextureCraft;
+
+impl CraftAdapter for TextureCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::TextureCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["glb", "usdz", "obj", "usda", "usdc", "png", "tga", "exr"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("project.new", json!({}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        match format {
+            "glb" | "usdz" | "obj" | "usda" | "usdc" => {
+                Plan::Calls(vec![Call::command("file.exportMesh", json!({"path": p(&with_ext(path, format)), "format": format}))])
+            }
+            // The maps of every texture set, into a folder named after `path`.
+            "png" | "tga" | "exr" => {
+                Plan::Calls(vec![Call::command("file.exportTextures", json!({"dir": p(&path.with_extension("")), "format": format}))])
+            }
+            _ => unsupported_format(self.app(), format, self.export_formats()),
+        }
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("resource.import", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "tcraft"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -768,6 +806,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::PdfCraft => &PdfCraft,
         CraftApp::CADCraft => &CADCraft,
         CraftApp::SolidCraft => &SolidCraft,
+        CraftApp::TextureCraft => &TextureCraft,
     }
 }
 

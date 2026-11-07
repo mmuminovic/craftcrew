@@ -187,6 +187,7 @@ pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
     let roots = || ["--automation-read-root".to_owned(), root.clone(), "--automation-write-root".to_owned(), root.clone()];
     let mut args = vec!["mcp".to_owned()];
     match app {
+        CraftApp::TextureCraft => args.extend(roots()),
         // Without `--headless` it would connect to a running SolidCraft by itself; `--allow-path`
         // is its root.
         CraftApp::SolidCraft => args.extend(["--headless".to_owned(), "--allow-path".to_owned(), root.clone()]),

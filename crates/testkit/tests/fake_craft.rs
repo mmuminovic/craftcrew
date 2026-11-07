@@ -119,7 +119,9 @@ fn every_app_answers_with_its_fixture() {
     for app in CraftApp::ALL {
         let fake = spawn_fake_craft(*app).unwrap();
         let mut c = Conn::open(&fake);
-        assert_eq!(c.result("engine.commands", json!({})), Value::Array(fixture_commands(*app)), "{app}");
+        // The `command.run` channel lists with `command.list`.
+        let list = if craftcrew_testkit::fake_craft::Profile::of(*app).command_run { "command.list" } else { "engine.commands" };
+        assert_eq!(c.result(list, json!({})), Value::Array(fixture_commands(*app)), "{app}");
         assert_eq!(c.result("ui.inspect", json!({}))["app"], app.as_str());
     }
 }

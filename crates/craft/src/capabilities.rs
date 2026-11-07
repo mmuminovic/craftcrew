@@ -619,6 +619,31 @@ const SOLIDCRAFT: &[Documented] = &[
     r("settings.profile.delete", Profile, ""),
 ];
 
+/// `docs/APPS.md` › TextureCraft › Risky actions.
+const TEXTURECRAFT: &[Documented] = &[
+    r("ui.quit", Quit, "through `ui.menu.invoke`; asks about unsaved work"),
+    r("file.close", Discard, "through `command.run` it does not ask"),
+    r("file.open", Discard, "replaces the project without asking"),
+    r("file.new", Discard, "replaces the project without asking"),
+    r("project.new", Discard, "replaces the project without asking"),
+    r("project.sample", Discard, "replaces the project without asking"),
+    r("file.save", Overwrite, "writes over the file"),
+    r("file.saveAs", Overwrite, "writes over the file"),
+    r("file.saveCopy", Overwrite, "writes over the file"),
+    r("file.exportTextures", Overwrite, "writes over the maps in `dir`"),
+    r("file.exportMesh", Overwrite, "writes over the mesh and its textures"),
+    r("material.save", Overwrite, ""),
+    r("material.link.saveSource", Overwrite, ""),
+    r("brush.preset.save", Overwrite, ""),
+    r("project.template.save", Profile, "replaces a user template of that name"),
+    r("export.preset.save", Profile, ""),
+    r("export.preset.remove", Files, "deletes the preset's file"),
+    r("material.link.set", Code, "runs materialcraft-cli"),
+    r("material.link.preset", Code, "runs materialcraft-cli"),
+    r("material.link.cook", Code, "runs materialcraft-cli"),
+    r("material.load", Code, "a `.mcraft` material runs materialcraft-cli"),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -636,6 +661,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::PdfCraft => PDFCRAFT,
         CraftApp::CADCraft => CADCRAFT,
         CraftApp::SolidCraft => SOLIDCRAFT,
+        CraftApp::TextureCraft => TEXTURECRAFT,
     }
 }
 
@@ -669,6 +695,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::TextureCraft => HeadlessList::Tool("command_list"),
         CraftApp::SolidCraft => HeadlessList::Tool("list_commands"),
         CraftApp::CADCraft => HeadlessList::Tool("list_commands"),
         CraftApp::PdfCraft => HeadlessList::Tool("command_list"),
@@ -990,6 +1017,10 @@ mod tests {
         assert_eq!(kind(SolidCraft, "file.export_stl"), (CommandKind::Risky, Some(Overwrite)), "`file.export*`");
         assert_eq!(kind(SolidCraft, "file.new"), (CommandKind::Risky, Some(Discard)));
         assert_eq!(kind(SolidCraft, "sketch.line"), (CommandKind::Modify, None));
+        assert_eq!(kind(TextureCraft, "project.new"), (CommandKind::Risky, Some(Discard)), "it does not ask");
+        assert_eq!(kind(TextureCraft, "file.exportTextures"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(TextureCraft, "material.link.cook"), (CommandKind::Risky, Some(Code)), "runs materialcraft-cli");
+        assert_eq!(kind(TextureCraft, "layer.add.fill"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

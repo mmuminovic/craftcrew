@@ -1,0 +1,178 @@
+[
+  {
+    "id": "project.new",
+    "label": "New project from a built-in mesh",
+    "menu": [],
+    "shortcut": null,
+    "params": "{mesh?: material_ball|sphere|cube|rounded_cube|cylinder|torus|plane|crate|udim_plane, resolution?: 1024 (or the template's), name?, uvTiles?: bool (UDIM; default: when the UVs leave tile 1001), template?: project template name (see project.templates)}",
+    "enabled": true
+  },
+  {
+    "id": "project.sample",
+    "label": "Open sample project",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "file.new",
+    "label": "New project from a mesh file",
+    "menu": [],
+    "shortcut": null,
+    "params": "{mesh: path to .glb/.gltf/.fbx/.dae/.usd/.usda/.usdc/.usdz/.abc/.obj/.ply/.stl, resolution?: 2048, name?, uvTiles?: bool (UDIM; default: when the UVs leave tile 1001), template?: project template name}",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+O",
+    "params": "{path: .tcraft project or mesh file}",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+S",
+    "params": "{path?: .tcraft (default: the project's own file)}",
+    "enabled": true
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save as...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+Shift+S",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.close",
+    "label": "Close",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+F4",
+    "params": "{}",
+    "enabled": true
+  },
+  {
+    "id": "file.exportTextures",
+    "label": "Export textures",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{dir, preset?: built-in or user preset name, or a preset object {name, maps}, ts?: index|\"all\", format?: png|jpg|tga|tif|exr|..., bitDepth?, padding?: none|dilation|dilationDefault|infinite, dilation?: px, size?: px, normalFormat?: openGl|directX, colorSpace?: sRGB (default for 8/16-bit files)|Linear Rec.709 (default for exr, hdr)|ACEScg|ACES2065-1 (colour maps are converted, data maps never are; 8/16-bit files clamp to 0-1; a chosen space is also recorded in the colour maps: an ICC profile in PNG, JPEG, TIFF and WebP, the chromaticities in EXR; TGA, BMP and HDR can't hold one and warn), materialX?: bool (also write a .mtlx OpenPBR material per texture set; needs the \"OpenPBR (separate maps)\" preset)}",
+    "enabled": true
+  },
+  {
+    "id": "file.exportMesh",
+    "label": "Export Mesh...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path: .obj, .glb, .usda, .usdc or .usdz file, format?: obj|glb|usda|usdc|usdz (default: from the extension, else obj); obj writes its .mtl and textures, usda/usdc their textures, next to the file} → {path, textures?}",
+    "enabled": true
+  },
+  {
+    "id": "resource.import",
+    "label": "Import resources",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path} — an image file (png, jpg, tga, tif, bmp, webp, exr, hdr)",
+    "enabled": true
+  },
+  {
+    "id": "material.load",
+    "label": "Add smart material from file",
+    "menu": [],
+    "shortcut": null,
+    "params": "{path: .tcmat smart material, .mcmat MaterialCraft material or .mcraft package, above?: layer id, inside?: bool, index?: n} — above the selection by default, or placed like material.apply",
+    "enabled": true
+  },
+  {
+    "id": "material.link.cook",
+    "label": "Re-cook MaterialCraft material",
+    "menu": [],
+    "shortcut": null,
+    "params": "{layer?} — re-cooks a MaterialCraft material layer at its texture set's resolution with the set's baked mesh maps",
+    "enabled": true
+  },
+  {
+    "id": "export.preset.remove",
+    "label": "Remove a user export preset",
+    "menu": [],
+    "shortcut": null,
+    "params": "{name}",
+    "enabled": true
+  },
+  {
+    "id": "layer.add.fill",
+    "label": "Add fill layer",
+    "menu": [
+      "Layers"
+    ],
+    "shortcut": null,
+    "params": "{name?, color?, roughness?, metallic?}",
+    "enabled": true
+  },
+  {
+    "id": "layer.add.paint",
+    "label": "Add paint layer",
+    "menu": [
+      "Layers"
+    ],
+    "shortcut": null,
+    "params": "{name?}",
+    "enabled": true
+  },
+  {
+    "id": "bake.run",
+    "label": "Bake mesh maps",
+    "menu": [
+      "Mode"
+    ],
+    "shortcut": null,
+    "params": "{ts?: index|[indices]|\"all\"|\"selected\", cpu?: true (skip the GPU), ...any bake.settings parameter} → {baked, tracer: [where each set's rays ran]}",
+    "enabled": true
+  },
+  {
+    "id": "text.fonts",
+    "label": "List fonts",
+    "menu": [],
+    "shortcut": null,
+    "params": "{} — the installed font families with their styles, and the built-in ones",
+    "enabled": true
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "shortcut": "Ctrl+Z",
+    "params": "{steps?: 1 (as many as there are)} → {undone: the last step undone, steps}",
+    "enabled": false
+  },
+  {
+    "id": "layer.add.image",
+    "label": "Add fill layer from image",
+    "menu": [],
+    "shortcut": null,
+    "params": "{name, channel?: baseColor, projection?: uv|triplanar|planar, scale?}",
+    "enabled": true
+  }
+]

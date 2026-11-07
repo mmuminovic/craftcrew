@@ -322,3 +322,29 @@ From the headless list of `solidcraft-cli` 0.30.1 (`.stepnotch/research/solidcra
 | `file.open_in_easyprint` | Open with EasyPrint |
 | `file.send_to_slicer` | Send to Slicer |
 | `edit.undo` | Undo |
+
+## texturecraft
+
+From the headless list of `texturecraft-cli` 0.4.0 (`.stepnotch/research/texturecraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `project.new` | New project from a built-in mesh |
+| `project.sample` | Open sample project |
+| `file.new` | New project from a mesh file |
+| `file.open` | Open... |
+| `file.save` | Save |
+| `file.saveAs` | Save as... |
+| `file.close` | Close |
+| `file.exportTextures` | Export textures |
+| `file.exportMesh` | Export Mesh... |
+| `resource.import` | Import resources |
+| `material.load` | Add smart material from file |
+| `material.link.cook` | Re-cook MaterialCraft material |
+| `export.preset.remove` | Remove a user export preset |
+| `layer.add.fill` | Add fill layer |
+| `layer.add.paint` | Add paint layer |
+| `bake.run` | Bake mesh maps |
+| `text.fonts` | List fonts |
+| `edit.undo` | Undo |
+| `layer.add.image` | Add fill layer from image |

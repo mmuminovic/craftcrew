@@ -43,17 +43,18 @@ WordCraft    —          0.16.0  2026-11-06  yes  yes      yes         availabl
 PdfCraft     —          0.19.0  2026-11-06  yes  yes      yes         available, not installed
 CADCraft     —          0.18.0  2026-11-06  yes  yes      yes         available, not installed
 SolidCraft   —          0.30.1  2026-11-02  yes  yes      yes         available, not installed
+TextureCraft —          0.4.0   2026-11-06  yes  yes      yes         available, not installed
 
 Just checked.
 ";
-    assert_eq!(s.ok(&["updates"]), expected);
+    assert_eq!(common::narrow(&s.ok(&["updates"])), expected);
     let log = s.curl_log();
     assert_eq!(requests(&s), CraftApp::ALL.len(), "{log}");
     let vc = format!("-fsSL --max-time 20 -H User-Agent: craftcrew file://{}/vectorcraft.json", releases.display());
     assert!(log.lines().any(|l| l == vc), "{log}");
 
     // Cached: GitHub is not asked again within `check_every_hours`.
-    let again = s.ok(&["updates"]);
+    let again = common::narrow(&s.ok(&["updates"]));
     assert_eq!(requests(&s), CraftApp::ALL.len());
     let (table, footer) = again.rsplit_once("\n\n").unwrap();
     assert_eq!(format!("{table}\n\n"), expected.rsplit_once("Just checked").unwrap().0);
@@ -82,7 +83,7 @@ fn the_portable_package_elsewhere() {
     // installed in `~/.craftcrew/apps`.
     let out = s.command(&["updates"]).env("CRAFTCREW_PLATFORM", "linux-riscv64").output().unwrap();
     assert!(out.status.success(), "{out:?}");
-    let text = String::from_utf8(out.stdout).unwrap();
+    let text = common::narrow(&String::from_utf8(out.stdout).unwrap());
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "app          installed  latest  released    package  CLI  SHA256SUMS  state", "{text}");
     assert_eq!(lines[1], "VectorCraft  —          0.9.0   2026-10-11  no       no   yes         available, not installed", "{text}");
@@ -97,7 +98,7 @@ fn the_portable_package_elsewhere() {
     let out = s.command(&["updates", "--refresh", "--json"]).env("CRAFTCREW_PLATFORM", "linux-x86_64").output().unwrap();
     let json: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json[1]["latest"]["portable"]["name"], "photocraft-0.7.0-linux-x86_64.tar.gz");
-    let text = s.ok(&["updates"]);
+    let text = common::narrow(&s.ok(&["updates"]));
     assert!(text.starts_with("app          installed  latest  released    package  CLI         SHA256SUMS  state\n"), "{text}");
     assert!(text.contains("PhotoCraft   —          0.7.0   2026-10-11  yes      in package  yes         available, not installed\n"), "{text}");
     assert!(!text.contains("no package"), "{text}");
@@ -128,7 +129,7 @@ fn a_new_release_and_a_failed_check() {
         _ => release_fixture(app),
     })
     .unwrap();
-    let out = s.ok(&["updates", "--refresh"]);
+    let out = common::narrow(&s.ok(&["updates", "--refresh"]));
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      0.10.0  2026-10-11  yes  yes      yes         update available");
     assert_eq!(lines[6], "FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed", "the last release known");
@@ -155,7 +156,7 @@ fn nothing_known_yet_and_no_network() {
     make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
     let missing = s.tmp.path().join("missing");
     s.ok(&["config", "set", "updates.release_url", &format!("file://{}/{{app}}.json", missing.display())]);
-    let out = s.ok(&["updates"]);
+    let out = common::narrow(&s.ok(&["updates"]));
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      ?       ?         ?    ?        ?           unknown");
     assert_eq!(lines[6], "FilmCraft    —          ?       ?         ?    ?        ?           unknown");

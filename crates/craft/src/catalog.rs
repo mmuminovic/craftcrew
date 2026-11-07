@@ -199,7 +199,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 14] = [
+pub const CATALOG: [CatalogEntry; 15] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -623,6 +623,40 @@ pub const CATALOG: [CatalogEntry; 14] = [
         screenshot_focus: false,
         closes_idle: false,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::TextureCraft,
+        bundle: "TextureCraft.app",
+        bundle_id: "ai.storyteller.texturecraft",
+        executable: "TextureCraft",
+        cli: "texturecraft-cli",
+        cli_in_bundle: false,
+        // Only the flag `--control <port>`: it cannot get a channel from the Dock.
+        port_env: None,
+        // The documentation uses 7878, PhotoCraft's.
+        default_port: 7987,
+        documented_port: 7878,
+        // `auth {token}` first (within 10 s), the token from its environment.
+        token: Some(TokenStyle::AuthFirstEnv),
+        token_file_env: None,
+        token_env: Some("TEXTURECRAFT_CONTROL_TOKEN"),
+        // Only the headless `texturecraft-cli mcp` takes roots.
+        automation_roots: false,
+        automation_root_env: None,
+        // No variable of its own (`TEXTURECRAFT_NO_PREFS`; data in `~/Documents/TextureCraft`): `HOME`.
+        profile_env: "TEXTURECRAFT_CONFIG_DIR",
+        mcp: McpMode::Bridge,
+        // `--bridge <port>`.
+        mcp_addr: McpAddr::Port,
+        dialect: Dialect::CommandRun,
+        launch_env: &[],
+        // No quit method; the menu item asks about unsaved work.
+        quit: Quit::Menu("ui.quit"),
+        jobs: false,
+        screenshot_focus: false,
+        // Idle connections are closed after 10 minutes (10 s before `auth`).
+        closes_idle: true,
+    },
 ];
 
 /// Bundle ids an older install of `app` may still have: the same program under an earlier name.
@@ -701,6 +735,7 @@ mod tests {
             (PdfCraft, Quit::Os),
             (CADCraft, Quit::Command("ui.quit")),
             (SolidCraft, Quit::Method),
+            (TextureCraft, Quit::Menu("ui.quit")),
         ];
         assert_eq!(quits, expected);
     }
@@ -741,6 +776,7 @@ mod tests {
                 (CraftApp::FilmCraft, TokenStyle::EveryRequest),
                 (CraftApp::GridCraft, TokenStyle::AuthFirstEnv),
                 (CraftApp::SolidCraft, TokenStyle::EveryRequest),
+                (CraftApp::TextureCraft, TokenStyle::AuthFirstEnv),
             ]
         );
         // The apps that make their own token, and the request field it goes in.
