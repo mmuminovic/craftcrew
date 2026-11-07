@@ -2,17 +2,27 @@
 schema_version: 1
 id: 5b2e86cc-f936-4bdc-92fe-18ab969d3fa9
 slug: recepti-za-isporuku
-title: "Recepti za isporuku (deck, izvještaj, ponuda, 3D proizvod)"
+title: 'Recepti za isporuku (deck, izvještaj, ponuda, 3D proizvod)'
 order: 9
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 2
+unit_base: 57c35bce609a15193801614b748ef2b6a18b0acd
+git_base: 57c35bce609a15193801614b748ef2b6a18b0acd
 acceptance:
-  - "Novi ugrađeni recepti u `recipes/` i `craftcrew_recipes::catalog::BUILTIN`: `pitch-deck` (DeckCraft + pdf-delivery), `report-pack` (GridCraft → DeckCraft/WordCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft), `product-render` (SolidCraft → TextureCraft → PhotoCraft); svaki kaže agentu koji skill da prati, ali radi i bez njega"
-  - "Svaki recept prolazi `craftcrew recipe show` / `--dry-run` bez grešaka; korak čija aplikacija nije instalirana se preskače (kao danas); testovi u `crates/recipes/tests/recipes.rs` i `apps/craftcrew/tests/recipes.rs`"
-  - "`recipes/schema.json` ažuran (`cargo xtask recipe-schema`); `docs/GUIDE.md` i `docs/ARCHITECTURE.md` (spisak ugrađenih recepata) ažurni"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    Novi ugrađeni recepti u `recipes/` i `craftcrew_recipes::catalog::BUILTIN`:
+    `pitch-deck` (DeckCraft + pdf-delivery), `report-pack` (GridCraft →
+    DeckCraft/WordCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft),
+    `product-render` (SolidCraft → TextureCraft → PhotoCraft); svaki kaže agentu
+    koji skill da prati, ali radi i bez njega
+  - >-
+    Svaki recept prolazi `craftcrew recipe show` / `--dry-run` bez grešaka;
+    korak čija aplikacija nije instalirana se preskače (kao danas); testovi u
+    `crates/recipes/tests/recipes.rs` i `apps/craftcrew/tests/recipes.rs`
+  - >-
+    `recipes/schema.json` ažuran (`cargo xtask recipe-schema`); `docs/GUIDE.md`
+    i `docs/ARCHITECTURE.md` (spisak ugrađenih recepata) ažurni
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
@@ -20,7 +30,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

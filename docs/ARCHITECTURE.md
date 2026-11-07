@@ -324,9 +324,13 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
   fails doesn't stop the others.
 - Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`,
-  `logo-everywhere`, `better-of-two`, `resize-for-platforms` and `creative-audit` (the last two tell the agent which skill to
-  follow, but say enough to work without it). A step is skipped when one of its apps is not installed, so these use one app
-  each (`creative-audit`: `{{vars.app}}`).
+  `logo-everywhere`, `better-of-two`, `resize-for-platforms`, `creative-audit`, and for delivery `pitch-deck`
+  (DeckCraft → PdfCraft), `report-pack` (GridCraft → DeckCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft) and
+  `product-render` (SolidCraft + MaterialCraft → TextureCraft → PhotoCraft) (the marketing and delivery ones tell the
+  agent which skill to follow, but say enough to work without it; their steps are agents, one app each, and pass files
+  through `{{steps.<id>.files}}`). A step is skipped when one of its apps is not installed, so these use one app per step
+  (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
+  earlier steps' files, and writes only in its task folder.
 - Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
   (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
 - Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors

@@ -1,0 +1,47 @@
+#:schema ./schema.json
+# A proposal or offer: WordCraft writes and lays it out with styles, a contents list, page numbers
+# and a price table, and exports .docx and .pdf (skill `business-documents`); PdfCraft adds
+# bookmarks and document info and makes an email copy (skill `pdf-delivery`).
+#
+#   craftcrew recipe run proposal-pdf --var client="Acme GmbH" \
+#       --var brief="Website redesign: 3 phases, 8 weeks, 24 000 EUR, start in January"
+
+name = "Proposal PDF"
+description = "A proposal or offer written and laid out in WordCraft (docx + pdf), finished in PdfCraft with bookmarks and an email copy."
+
+[vars.client]
+description = "Who the proposal is for"
+
+[vars.brief]
+description = "What is offered: scope, phases, dates, price, terms (only real facts)"
+
+[vars.project]
+description = "A short project name for the file names"
+default = "proposal"
+
+[[steps]]
+id = "write"
+kind = "agent"
+apps = ["wordcraft"]
+mode = "single"
+permission = "standard"
+prompt = """
+Use the `business-documents` skill: a proposal for {{vars.client}}. What is offered: {{vars.brief}}. \
+Use only these facts; mark anything missing as [TBD]. Outline in document.md first, then the document \
+in WordCraft with styles, a cover, a contents list, page numbers and a price table; check every page \
+and export {{vars.project}}_v1.docx and {{vars.project}}_v1.pdf into this task's folder (workspace_info). \
+At the end: the headings, the files and the [TBD] items."""
+
+[[steps]]
+id = "pdf"
+kind = "agent"
+apps = ["pdfcraft"]
+mode = "single"
+permission = "standard"
+needs = ["write"]
+prompt = """
+Use the `pdf-delivery` skill. The proposal's files are: {{steps.write.files}}. Open its PDF, add \
+bookmarks for its headings (bookmark_from_structure if it is tagged), set Title, Author and Subject \
+("Proposal for {{vars.client}}"), check every page and the fonts, and save {{vars.project}}_final_v1.pdf \
+and a smaller {{vars.project}}_final_v1_email.pdf into this task's folder. At the end: the files with \
+their sizes and what you checked."""

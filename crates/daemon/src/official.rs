@@ -183,8 +183,14 @@ pub type Headless = std::collections::HashMap<(String, CraftApp), Arc<Mutex<Offi
 /// VectorCraft, PhotoCraft, EffectCraft and SoundCraft take automation roots; the others are headless by
 /// default and have no roots.
 pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
+    headless_args_reading(app, root, root)
+}
+
+/// [`headless_args`] with a wider read root than the write root, for an app that takes both.
+pub fn headless_args_reading(app: CraftApp, root: &std::path::Path, read: &std::path::Path) -> Vec<String> {
+    let read = read.display().to_string();
     let root = root.display().to_string();
-    let roots = || ["--automation-read-root".to_owned(), root.clone(), "--automation-write-root".to_owned(), root.clone()];
+    let roots = || ["--automation-read-root".to_owned(), read.clone(), "--automation-write-root".to_owned(), root.clone()];
     let mut args = vec!["mcp".to_owned()];
     match app {
         CraftApp::MaterialCraft => args.extend(roots()),
@@ -223,7 +229,10 @@ fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::P
     if let Some(s) = sessions.get(&(task_id.to_owned(), app)) {
         return Ok(Arc::clone(s));
     }
-    let spec = ServerSpec { command: cli, args: headless_args(app, root), envs: Vec::new(), timeout: CALL_TIMEOUT };
+    // An app used only headless (PdfCraft) works on what other apps made: it may read the whole
+    // workspace (every task's and session's results), and writes only in its task folder.
+    let args = if app.works_headless() { headless_args_reading(app, root, d.paths.workspace()) } else { headless_args(app, root) };
+    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT };
     log::info!("task {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
     sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));
@@ -286,6 +295,9 @@ mod tests {
         assert_eq!(args(CraftApp::PhotoCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
         assert_eq!(args(CraftApp::EffectCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
         assert_eq!((args(CraftApp::LightCraft), args(CraftApp::DesignCraft), args(CraftApp::FilmCraft)), ("mcp".into(), "mcp".into(), "mcp".into()));
+        assert_eq!(args(CraftApp::SolidCraft), "mcp --headless --allow-path /w/tasks/t");
+        let wide = headless_args_reading(CraftApp::PdfCraft, std::path::Path::new("/w/tasks/t"), std::path::Path::new("/w")).join(" ");
+        assert_eq!(wide, "mcp --automation-read-root /w --automation-write-root /w/tasks/t");
     }
 
     #[test]
