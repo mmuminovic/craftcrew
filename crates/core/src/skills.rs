@@ -186,6 +186,13 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/technical-drawing/reference.md")),
         ],
     ),
+    (
+        "delivery-handoff",
+        &[
+            ("SKILL.md", include_str!("../../../skills/delivery-handoff/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/delivery-handoff/reference.md")),
+        ],
+    ),
 ];
 
 /// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent

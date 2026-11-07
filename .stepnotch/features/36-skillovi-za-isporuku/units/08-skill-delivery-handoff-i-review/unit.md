@@ -2,24 +2,35 @@
 schema_version: 1
 id: 78301614-4aec-448e-843b-3ba91315d8e8
 slug: skill-delivery-handoff-i-review
-title: "Skill delivery-handoff i creative-review za dokumente, prezentacije i 3D"
+title: 'Skill delivery-handoff i creative-review za dokumente, prezentacije i 3D'
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 2c4a5cd27cf96c648748f5b695e03342d6448739
+git_base: 2c4a5cd27cf96c648748f5b695e03342d6448739
 acceptance:
-  - "Novi `skills/delivery-handoff/SKILL.md` + `reference.md`: završni paket za klijenta iz svih aplikacija — struktura foldera (`01_source`, `02_print`, `03_digital`, `04_preview`), matrica formata po vrsti isporuke, imena i verzije, pregledni PDF (contact sheet) u PdfCraft-u ili DeckCraft-u, `README`/sažetak (šta je, za šta, koje dimenzije), provjera da su svi fajlovi tu i otvaraju se"
-  - "`skills/creative-review` dobija kriterijume za prezentacije, dokumente, tabele i 3D rendere (u `reference.md`), sa napomenom kad kriterijum ne važi; postojeći kriterijumi za slike i video ostaju"
-  - "Oba u `BUILTIN`; `delivery-handoff` u `COMPANIONS` sa `typography` ako pravi contact sheet"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    Novi `skills/delivery-handoff/SKILL.md` + `reference.md`: završni paket za
+    klijenta iz svih aplikacija — struktura foldera (`01_source`, `02_print`,
+    `03_digital`, `04_preview`), matrica formata po vrsti isporuke, imena i
+    verzije, pregledni PDF (contact sheet) u PdfCraft-u ili DeckCraft-u,
+    `README`/sažetak (šta je, za šta, koje dimenzije), provjera da su svi
+    fajlovi tu i otvaraju se
+  - >-
+    `skills/creative-review` dobija kriterijume za prezentacije, dokumente,
+    tabele i 3D rendere (u `reference.md`), sa napomenom kad kriterijum ne važi;
+    postojeći kriterijumi za slike i video ostaju
+  - >-
+    Oba u `BUILTIN`; `delivery-handoff` u `COMPANIONS` sa `typography` ako pravi
+    contact sheet
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
