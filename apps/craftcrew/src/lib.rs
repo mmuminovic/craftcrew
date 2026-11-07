@@ -27,7 +27,7 @@
 //! craftcrew app <APP> call <METHOD> [JSON]
 //! craftcrew app <APP> inspect
 //! craftcrew app <APP> screenshot [--out <FILE>] [--focus]
-//! craftcrew app <APP> commands [--filter <TEXT>] [--version <V>] [--refresh] [--json]
+//! craftcrew app <APP> commands [--filter <TEXT>] [--version <V>] [--refresh | --headless] [--json]
 //! craftcrew app <APP> diff <OLD> <NEW> [--json]
 //! craftcrew app <APP> unreviewed [--json]
 //! craftcrew app <APP> review <ID> --as <edit|risky>
@@ -1222,11 +1222,13 @@ enum AppCommand {
     /// Commands the installed version knows, sorted into read, modify and risky
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew app <APP> commands [--filter <TEXT>] [--version <VERSION>] [--refresh] [--json]",
+        override_usage = "craftcrew app <APP> commands [--filter <TEXT>] [--version <VERSION>] [--refresh | --headless] [--json]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "The app itself gives the list (engine.commands). CraftCrew reads it when it connects to\n\
-                      the app and keeps it per version, so it can be seen even when the app is not running."
+                      the app and keeps it per version, so it can be seen even when the app is not running.\n\
+                      --headless reads it from the installed <app>-cli instead, with a scratch HOME and profile:\n\
+                      the app is never opened, so the commands only its window has are missing."
     )]
     Commands {
         /// Only commands whose id or label contains this text
@@ -1238,6 +1240,9 @@ enum AppCommand {
         /// Read the list from the app again (it must be running with the channel)
         #[arg(long)]
         refresh: bool,
+        /// Read the list now from the installed <app>-cli, headless (never opens the app)
+        #[arg(long, conflicts_with = "refresh")]
+        headless: bool,
         /// Print as JSON
         #[arg(long)]
         json: bool,
@@ -1710,8 +1715,12 @@ fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
             let result = request(&client, "app.inspect", json!({"app": app}))?;
             outln!("{}", serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?);
         }
-        AppCommand::Commands { filter, version, refresh, json, .. } => {
-            let value = request(&client, "app.commands", json!({"app": app, "version": version, "filter": filter, "refresh": refresh}))?;
+        AppCommand::Commands { filter, version, refresh, headless, json, .. } => {
+            let value = request(
+                &client,
+                "app.commands",
+                json!({"app": app, "version": version, "filter": filter, "refresh": refresh, "headless": headless}),
+            )?;
             if json {
                 outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
             } else {

@@ -35,7 +35,8 @@ commands:
   layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
-           of the subscription; by hand, not part of ci) → result in docs/SMOKE.md
+           of the subscription; by hand, not part of ci), plus the command lists of the newer
+           apps read headless from their CLIs (no window) → result in docs/SMOKE.md
   record-fixtures
            record what the real claude and codex print for one read-only prompt (spends a little
            of the subscription; by hand, not part of ci) → crates/testkit/fixtures/real/

@@ -4,7 +4,7 @@ id: 6b0e2f8a-4c1d-4f3e-8a57-9d2c1e7b3a40
 slug: nove-artcraft-aplikacije
 title: Nove ArtCraft aplikacije i skillovi za isporuku
 order: 13
-status: active
+status: done
 created_at: '2026-11-07T13:30:00.000Z'
 goal: >-
   Osam ArtCraft aplikacija koje CraftCrew još nema (PdfCraft, WordCraft,

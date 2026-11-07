@@ -2,9 +2,9 @@
 schema_version: 1
 id: f1a2a4ca-2232-4a6b-9e8f-15571b979566
 slug: provjera-novih-aplikacija
-title: "Provjera novih aplikacija"
+title: Provjera novih aplikacija
 order: 37
-status: pending
+status: done
 plan: 13-nove-artcraft-aplikacije
 ---
 

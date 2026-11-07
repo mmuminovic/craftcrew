@@ -103,6 +103,9 @@ struct CommandsParams {
     filter: Option<String>,
     #[serde(default)]
     refresh: bool,
+    /// Read the list now from the installed `<app>-cli`, headless (never the window).
+    #[serde(default)]
+    headless: bool,
 }
 
 #[derive(Deserialize)]
@@ -514,7 +517,10 @@ pub fn builtin() -> Registry {
         to_value(done?)
     });
     r.add("app.commands", |d, _, p| {
-        let CommandsParams { app, version, filter, refresh } = params("app.commands", p)?;
+        let CommandsParams { app, version, filter, refresh, headless } = params("app.commands", p)?;
+        if headless {
+            return to_value(crate::commands::commands_headless(d, app, version, filter.as_deref())?);
+        }
         to_value(crate::commands::commands(d, app, version, refresh, filter.as_deref())?)
     });
     r.add("app.whats_new", |d, _, p| {

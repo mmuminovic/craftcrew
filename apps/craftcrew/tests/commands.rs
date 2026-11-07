@@ -8,7 +8,7 @@ use common::{Sandbox, sandbox_with_apps};
 use craftcrew_core::db::Db;
 use craftcrew_core::repo::{Capabilities, CommandsSource, get_capabilities, list_capabilities, put_capabilities};
 use craftcrew_proto::CraftApp;
-use craftcrew_testkit::{make_fake_app_bundle, set_fake_bundle_commands};
+use craftcrew_testkit::{fake_craft_bin, make_fake_app_bundle, set_fake_bundle_commands};
 use serde_json::{Value, json};
 
 fn stderr(out: &std::process::Output) -> String {
@@ -188,4 +188,76 @@ PhotoCraft 0.7.0: 3 of 12 commands (filter \"file.close\"; read 0, modify 0, ris
     // `--refresh` reads it again from the running app.
     assert!(s.ok(&["app", "photocraft", "commands", "--refresh"]).starts_with("PhotoCraft 0.7.0: 12 commands"));
     s.ok(&["apps", "stop", "photocraft"]);
+}
+
+/// `--headless`: the installed version's list read on demand from its `<app>-cli` (here
+/// TextureCraft, never run with its channel), in a scratch HOME; the app is never opened.
+#[test]
+fn a_list_read_headless_on_demand_never_opens_the_app() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::TextureCraft, "0.4.0").unwrap();
+    let e = stderr(&s.craftcrew(&["app", "texturecraft", "commands", "--headless"]));
+    assert!(e.contains("texturecraft-cli is not installed (`craftcrew install-cli texturecraft` installs it)"), "{e}");
+
+    // `fake-craft` as texturecraft-cli 0.4.0, logging its arguments and HOME.
+    let bin = s.home().join("bin/texturecraft/0.4.0");
+    std::fs::create_dir_all(&bin).unwrap();
+    let cli = bin.join("texturecraft-cli");
+    std::fs::write(
+        &cli,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n  -V|--version) echo \"texturecraft-cli 0.4.0\" ;;\n  *) printf '%s\\t%s\\n' \"$*\" \"$HOME\" >> \"$(dirname \"$0\")/calls.log\"; exec '{}' \"$@\" --app texturecraft ;;\nesac\n",
+            fake_craft_bin().unwrap().display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+    let out = s.ok(&["app", "texturecraft", "commands", "--headless"]);
+    assert!(out.starts_with("TextureCraft 0.4.0: 19 commands ("), "{out}");
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    let caps = db.with(|c| get_capabilities(c, CraftApp::TextureCraft, "0.4.0")).unwrap().unwrap();
+    assert_eq!(caps.source, CommandsSource::Cli);
+    assert!(caps.tools.as_ref().unwrap().as_array().unwrap().iter().any(|t| t["name"] == "command_list"), "{:?}", caps.tools);
+    let probe = s.home().join("cache/headless-probe/texturecraft-0.4.0");
+    assert_eq!(
+        std::fs::read_to_string(bin.join("calls.log")).unwrap(),
+        format!(
+            "mcp --automation-read-root {files} --automation-write-root {files}\t{home}\n",
+            files = probe.join("files").display(),
+            home = probe.join("home").display()
+        )
+    );
+    assert!(!probe.exists(), "the scratch folder is deleted");
+    // Stored, so it is there without the CLI too.
+    assert!(s.ok(&["app", "texturecraft", "commands"]).starts_with("TextureCraft 0.4.0: 19 commands ("));
+
+    // The app's own list (with the window's commands) is read again headless but kept.
+    let own = Capabilities {
+        app: CraftApp::TextureCraft,
+        version: "0.4.0".into(),
+        commands: json!([{"id": "file.open", "label": "Open…", "menu": ["File"]}]),
+        tools: caps.tools.clone(),
+        fetched_at: 1,
+        source: CommandsSource::App,
+    };
+    db.with(|c| put_capabilities(c, &own)).unwrap();
+    assert!(s.ok(&["app", "texturecraft", "commands", "--headless"]).starts_with("TextureCraft 0.4.0: 19 commands ("));
+    let kept = db.with(|c| get_capabilities(c, CraftApp::TextureCraft, "0.4.0")).unwrap().unwrap();
+    assert_eq!((kept.source, kept.fetched_at), (CommandsSource::App, 1));
+    assert_eq!(std::fs::read_to_string(bin.join("calls.log")).unwrap().lines().count(), 2);
+
+    // Only the installed version, and not together with `--refresh`.
+    let e = stderr(&s.craftcrew(&["app", "texturecraft", "commands", "--headless", "--version", "0.3.0"]));
+    assert!(e.contains("TextureCraft 0.3.0 is not installed (installed: 0.4.0)"), "{e}");
+    assert!(!s.craftcrew(&["app", "texturecraft", "commands", "--headless", "--refresh"]).status.success());
+
+    // The window was never asked or started.
+    let (headless, window): (Vec<Value>, Vec<Value>) = s.app_requests().into_iter().partition(|e| e.get("headless").is_some());
+    assert!(window.is_empty(), "the window was asked: {window:?}");
+    assert_eq!(headless.len(), 2, "{headless:?}");
+    assert!(headless.iter().all(|e| e["tool"] == "command_list"), "{headless:?}");
+    let apps: Value = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+    let texture = apps.as_array().unwrap().iter().find(|a| a["app"] == "texturecraft").unwrap();
+    assert_eq!(texture["running"], false, "{texture}");
 }

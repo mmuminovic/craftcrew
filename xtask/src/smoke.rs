@@ -17,6 +17,11 @@
 //! 7. Checks: screenshots and exported PNGs in the task folders, `dangerous_run` in the audit, the
 //!    user's own app profiles untouched.
 //! 8. The apps the smoke started are closed; the result is appended to `docs/SMOKE.md`.
+//!
+//! Between 2 and 3, the newer apps ([`HEADLESS_APPS`]) that are installed are checked headless
+//! only: `craftcrew app <app> commands --headless` reads each one's command list from its
+//! `<app>-cli` with a scratch `HOME`. Their windows are never opened; an app that is not installed
+//! or has no CLI is only noted. This step does not stop the chain.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,6 +31,9 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::Value;
 
 const APPS: &[&str] = &["vectorcraft", "photocraft"];
+
+/// The apps added with the plan "New ArtCraft apps", checked only headless through their CLI.
+const HEADLESS_APPS: &[&str] = &["deckcraft", "gridcraft", "wordcraft", "pdfcraft", "cadcraft", "solidcraft", "texturecraft", "materialcraft"];
 
 const READ_ONLY_PROMPT: &str = "This is a read-only check. Call apps_list, then app_inspect for your app, and in one \
 sentence say what is open in it. Do not change anything.";
@@ -261,6 +269,10 @@ pub fn cmd(root: &Path) -> Result<(), String> {
         }
         Ok(found.join(", "))
     });
+    if ok {
+        // Not part of the chain: it opens no window and spends no subscription.
+        smoke.step("the newer apps' command lists, headless (no window)", headless_lists);
+    }
     let ok = ok
         && smoke.step("VectorCraft and PhotoCraft with the channel (isolated profile)", |s| {
             s.craftcrew(&["config", "set", "approval_timeout_s", "60"]);
@@ -353,6 +365,30 @@ pub fn cmd(root: &Path) -> Result<(), String> {
     let report = write_report(root, &smoke)?;
     eprintln!("\n{report}");
     if smoke.steps.iter().all(|s| s.ok) { Ok(()) } else { Err(format!("smoke failed; results are in docs/SMOKE.md, files in {}", dir.display())) }
+}
+
+/// Each installed app of [`HEADLESS_APPS`]: its command list read headless from its CLI. Not
+/// installed or without a CLI is noted, not a failure; a CLI that does not answer is.
+fn headless_lists(s: &mut Smoke) -> Result<String, String> {
+    let mut found = Vec::new();
+    let mut failed = Vec::new();
+    for app in HEADLESS_APPS {
+        let status = s.json(&["apps", "status", app, "--json"])?;
+        if status["installed"] != true {
+            found.push(format!("{app}: not installed"));
+            continue;
+        }
+        let version = status["version"].as_str().unwrap_or("?");
+        if status["cli_version"].is_null() {
+            found.push(format!("{app} {version}: no {app}-cli (`craftcrew install-cli {app}`)"));
+            continue;
+        }
+        match s.json(&["app", app, "commands", "--headless", "--json"]) {
+            Ok(list) => found.push(format!("{app} {version}: {} commands", list["total"].as_u64().unwrap_or(0))),
+            Err(e) => failed.push(format!("{app} {version}: {}", tail(&e, 3))),
+        }
+    }
+    if failed.is_empty() { Ok(found.join("; ")) } else { Err(format!("{}; ok: {}", failed.join("; "), found.join("; "))) }
 }
 
 /// Append this run to `docs/SMOKE.md`; returns the section.

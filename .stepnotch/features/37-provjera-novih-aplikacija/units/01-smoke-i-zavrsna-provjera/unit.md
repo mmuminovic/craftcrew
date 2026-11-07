@@ -2,18 +2,35 @@
 schema_version: 1
 id: 2405bfdf-5834-4710-ba87-e0fc10be37dc
 slug: smoke-i-zavrsna-provjera
-title: "SMOKE.md za nove aplikacije i završna provjera"
+title: SMOKE.md za nove aplikacije i završna provjera
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 5a0fb06b9152a3380d53f9527c3b6b46cede4f21
+git_base: 5a0fb06b9152a3380d53f9527c3b6b46cede4f21
 acceptance:
-  - "`docs/SMOKE.md` ima korake za svaku od osam novih aplikacija (instalacija iz izdanja, pokretanje sa kanalom, token, `app_commands`, jedan prenos bez AI-ja, gašenje koje pita) i za PdfCraft headless; koraci su ručni i ne pokreću se u ovom unitu"
-  - "`cargo xtask smoke` (ako nabraja aplikacije) zna za nove aplikacije, ali se ovdje ne pokreće sa pravim aplikacijama"
-  - "Headless provjera instaliranih CLI-jeva na ovom Macu (TextureCraft 0.4.0 iz `/Applications` nema CLI u paketu — preuzeti zip; SolidCraft 0.30.1 `Contents/MacOS/solidcraft-cli`): CraftCrew-ov headless probe (`crates/daemon/src/probe.rs`) pročita listu komandi i alata za njih sa `HOME` u privremenom folderu; rezultat (broj komandi/alata) u izvještaju; GUI se ne pokreće"
-  - "`cargo xtask ci` i `cargo xtask check-windows` prolaze (ako MinGW target nije instaliran, zapisati u follow_ups)"
-  - "`docs/APPS.md` › Verification opisuje kako su nove aplikacije provjerene (samo čitanje repoa na tagu, headless CLI, nijedna aplikacija nije pokrenuta)"
+  - >-
+    `docs/SMOKE.md` ima korake za svaku od osam novih aplikacija (instalacija iz
+    izdanja, pokretanje sa kanalom, token, `app_commands`, jedan prenos bez
+    AI-ja, gašenje koje pita) i za PdfCraft headless; koraci su ručni i ne
+    pokreću se u ovom unitu
+  - >-
+    `cargo xtask smoke` (ako nabraja aplikacije) zna za nove aplikacije, ali se
+    ovdje ne pokreće sa pravim aplikacijama
+  - >-
+    Headless provjera instaliranih CLI-jeva na ovom Macu (TextureCraft 0.4.0 iz
+    `/Applications` nema CLI u paketu — preuzeti zip; SolidCraft 0.30.1
+    `Contents/MacOS/solidcraft-cli`): CraftCrew-ov headless probe
+    (`crates/daemon/src/probe.rs`) pročita listu komandi i alata za njih sa
+    `HOME` u privremenom folderu; rezultat (broj komandi/alata) u izvještaju;
+    GUI se ne pokreće
+  - >-
+    `cargo xtask ci` i `cargo xtask check-windows` prolaze (ako MinGW target
+    nije instaliran, zapisati u follow_ups)
+  - >-
+    `docs/APPS.md` › Verification opisuje kako su nove aplikacije provjerene
+    (samo čitanje repoa na tagu, headless CLI, nijedna aplikacija nije
+    pokrenuta)
 priority: normal
 tags:
   - verification
@@ -21,7 +38,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
