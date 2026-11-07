@@ -2,20 +2,40 @@
 schema_version: 1
 id: 076606e3-9e26-40f3-9679-6386046f7289
 slug: pdfcraft
-title: "PdfCraft u CraftCrew-u"
+title: PdfCraft u CraftCrew-u
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: f3496f0df7cbf13746dc121c44147f6acdcbeef0
+git_base: f3496f0df7cbf13746dc121c44147f6acdcbeef0
 acceptance:
-  - "`CraftApp::PdfCraft` (`pdfcraft`, „PdfCraft“, grupa Documents) u proto i svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`)"
-  - "Katalog: vrijednosti iz „Details“ ovog unita (provjerene u `.stepnotch/research/pdfcraft/facts.md` § 2), uključujući port, token, MCP i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za PdfCraft"
-  - "Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje, sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku"
-  - "Rizične komande PdfCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko fajla, brisanje, kod/makroi, sve što izlazi van računara) su u `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`"
-  - "Fixture-i: `crates/testkit/fixtures/craft/pdfcraft/commands.json` (iz stvarnog spiska 0.19.0), headless lista, release `crates/testkit/fixtures/releases/pdfcraft.json`; `fake-craft` glumi PdfCraft uključujući njegov token/dijalekt"
-  - "`docs/APPS.md` poglavlje `## PdfCraft` sa izvorima; README, GUIDE i ARCHITECTURE nabrajaju PdfCraft"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `CraftApp::PdfCraft` (`pdfcraft`, „PdfCraft“, grupa Documents) u proto i
+    svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć,
+    CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i
+    `recipes/schema.json`)
+  - >-
+    Katalog: vrijednosti iz „Details“ ovog unita (provjerene u
+    `.stepnotch/research/pdfcraft/facts.md` § 2), uključujući port, token, MCP i
+    gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za
+    PdfCraft
+  - >-
+    Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje,
+    sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda
+    koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku
+  - >-
+    Rizične komande PdfCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko
+    fajla, brisanje, kod/makroi, sve što izlazi van računara) su u
+    `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`
+  - >-
+    Fixture-i: `crates/testkit/fixtures/craft/pdfcraft/commands.json` (iz
+    stvarnog spiska 0.19.0), headless lista, release
+    `crates/testkit/fixtures/releases/pdfcraft.json`; `fake-craft` glumi
+    PdfCraft uključujući njegov token/dijalekt
+  - >-
+    `docs/APPS.md` poglavlje `## PdfCraft` sa izvorima; README, GUIDE i
+    ARCHITECTURE nabrajaju PdfCraft
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - apps
@@ -24,7 +44,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

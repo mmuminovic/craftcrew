@@ -24,6 +24,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | DeckCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `a3e2254d`, 2026-11-06 20:21 ([release](https://github.com/storytold/deckcraft/releases/tag/v0.16.0)) | not installed |
 | GridCraft | — (added 2026-11-07 from the tag) | — | `v0.17.0` = `a6a6a49a`, 2026-11-06 20:21 ([release](https://github.com/storytold/gridcraft/releases/tag/v0.17.0)) | not installed |
 | WordCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `02a802cb`, 2026-11-06 20:22 ([release](https://github.com/storytold/wordcraft/releases/tag/v0.16.0)) | not installed |
+| PdfCraft | — (added 2026-11-07 from the tag) | — | `v0.19.0` = `8c572792`, 2026-11-06 20:21 ([release](https://github.com/storytold/pdfcraft/releases/tag/v0.19.0)) | not installed |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -47,6 +48,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | DeckCraft | `--control PORT` (two arguments only) / `DECKCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's), `7990` in the README (CraftCrew's own); CraftCrew uses **7984** | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, flags only) | **none** (settings in `Application Support/DeckCraft`; `HOME` isolates it); `DECKCRAFT_NO_PREFS`, `DECKCRAFT_NO_RECOVERY`, `DECKCRAFT_NO_AUDIO` | headless; `--connect PORT\|HOST:PORT` (fails at once when the app does not listen) | `deckcraft/apps/deckcraft/src/main.rs@v0.16.0:7`, `:84`, `:98`, `:175-193`; `deckcraft/crates/mcp/src/lib.rs@v0.16.0:28-34`; `deckcraft/docs/mcp.md@v0.16.0:25-70`; `deckcraft/apps/deckcraft-cli/src/main.rs@v0.16.0:690-718` |
 | GridCraft | `--control <port>` / `GRIDCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7985** | **yes, always**: `auth {token}` first on every connection; the token only from `GRIDCRAFT_CONTROL_TOKEN` (or `--control-token`, which `ps` shows), else the app writes its own to `~/.cache/gridcraft/control-<port>.token`. **No token-file flag** (`TokenStyle::AuthFirstEnv`) | **none** (not even in headless `mcp`; only the macro sandbox) | **none** (`HOME` isolates it); `GRIDCRAFT_NO_PREFS` | headless (not confined); `--connect PORT\|HOST:PORT` (needs the app and the token at start; retries a failed call once) | `gridcraft/apps/gridcraft/src/main.rs@v0.17.0:270-312`; `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:57-126`; `gridcraft/crates/mcp/src/control_auth.rs@v0.17.0:56-140`; `gridcraft/crates/mcp/src/backend.rs@v0.17.0:20-46` |
 | WordCraft | `--control <port>` / `WORDCRAFT_CONTROL_PORT` (a bad port exits 2) | **none**; `7981` in the documentation (DesignCraft's here); CraftCrew uses **7986** | **yes, made by the app**: a new key on every start in `<profile>/control-key.local-<port>`, sent as a top-level `key` in every request (`TokenStyle::AppFile`) | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, each once, flags only) | `WORDCRAFT_PROFILE_DIR` (prefs, logs, key files, recovery, fonts, templates); `WORDCRAFT_NO_PREFS` | headless; `--connect HOST:PORT` (host required; reads the key file or `WORDCRAFT_CONTROL_KEY`) | `wordcraft/docs/control-protocol.md@v0.16.0:3-51`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:455-491`; `wordcraft/crates/control-key/src/lib.rs@v0.16.0:7-50`; `wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640` |
+| PdfCraft | **not a port**: `--control <file>`; the app picks a random loopback port and writes `{port, token, pid}` there; **JSON-RPC 2.0**, only `ui.*`. **CraftCrew does not use it**: agents work headless (`CraftApp::works_headless`) | — (the catalog's 7991 is never used) | the control file's token, `auth` first | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, `--root`; flags only) | **none** (`HOME` isolates it) | **headless only** (no `--connect`): that is how CraftCrew uses it | `pdfcraft/apps/pdfcraft/src/main.rs@v0.19.0:19-22`, `:434-437`, `:495-561`; `pdfcraft/docs/mcp.md@v0.19.0:3-9` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -68,6 +70,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | DeckCraft | `DeckCraft.app` → `Contents/MacOS/DeckCraft` | `ai.storyteller.deckcraft` | `deckcraft-<v>-macos-universal.dmg` | `deckcraft-cli-<v>-macos-universal.zip` | `deckcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `deckcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:42-44` |
 | GridCraft | `GridCraft.app` → `Contents/MacOS/GridCraft` | `ai.storyteller.gridcraft` | `gridcraft-<v>-macos-universal.dmg` | `gridcraft-cli-<v>-macos-universal.zip` | `gridcraft/packaging/macos/Info.plist.in@v0.17.0:37-40`; `gridcraft/packaging/macos/package.sh@v0.17.0:5`, `:44`, `:116-118` |
 | WordCraft | `WordCraft.app` → `Contents/MacOS/WordCraft` | `ai.storyteller.wordcraft` | `wordcraft-<v>-macos-universal.dmg` | `wordcraft-cli-<v>-macos-universal.zip` | `wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:44`, `:151` |
+| PdfCraft | `PdfCraft.app` → `Contents/MacOS/PdfCraft` | `ai.storyteller.pdfcraft` | `pdfcraft-<v>-macos-universal.dmg` | `pdfcraft-cli-<v>-macos-universal.zip` | `pdfcraft/packaging/macos/package.sh@v0.19.0:42`, `:154` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -109,6 +112,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | DeckCraft | 16 (the 17th: `busy: too many control connections`, no `id`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; a request still queued is never run, a started one may still finish | 256 MiB in the code (the documentation says 16 MiB) | `deckcraft/apps/deckcraft/src/control_server.rs@v0.16.0:29-48`, `:245`, `:276-289` (added 2026-11-07) |
 | GridCraft | no cap once authenticated; at most 16 waiting to authenticate (10 s, a 4 KiB first line) | not closed after `auth` | 60 s; a request not started is never run, a started one may finish | 64 MiB | `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:23-29`, `:88-126`, `:187-272` (added 2026-11-07) |
 | WordCraft | no cap (a thread per connection) | a connection with no authorised request within **30 s** is closed; after that never | 60 s, then `timeout`; the request stays queued and still runs | 1 MiB (`line too long`, closed) | `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:18-22`, `:106-115`, `:178-245` (added 2026-11-07) |
+| PdfCraft | at most 8 waiting to authenticate; then unlimited | not closed after `auth` (10 s before it) | 30 s (`-32002`) | 4 KiB before `auth`, unlimited after | `pdfcraft/crates/ui-egui/src/app/control/transport.rs@v0.19.0` (the window's channel; CraftCrew does not use it; added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -188,6 +192,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | DeckCraft | `app.quit` (**does not ask**; `{save: true}` opens a Save panel for an untitled deck) | `file.close` (doesn't ask), `file.revert` | every `file.save {path}` / `saveAs` / `saveTemplate` / `export`, `app.save`, `app.export`, `ui.screenshot`/`ui.render {path}` (no `overwrite` flag; `file.save` to `.pdf` moves the deck's path there) | `file.recovery.discard` | no plug-ins; `font.add` loads a font file; **reaches outside**: `app.print` (opens the system PDF viewer), `app.checkUpdates`, a link clicked in a running show opens the browser |
 | GridCraft | `app.quit` (**does not ask**, no recovery copy) | `file.close {force: true}`, `window.close {force: true}` | `file.save {path}`, `file.saveAs`, `file.exportPdf`/`Csv`/`Html`, `file.print {path}`, `app.save {path}`, `ui.screenshot {path}` (no `overwrite` anywhere) | no command | macros and scripts: `macro.run`, `macro.debug`, `control.press`, `automate.runScript`, `automate.trustScripts` (declarative, sandboxed; VBA is never run); **reaches outside**: `ui.printSubmit` (a real printer, no dialog), `app.checkForUpdates` |
 | WordCraft | `app.quit {force: true}` (without `force` it **refuses** while something is unsaved) | `file.close {force: true}`, `file.closeDocument {force: true}` | `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (no `overwrite` flag) | `file.rename` (renames on disk), `font.remove` | no plug-ins; macros are recorded command lists; `font.add` installs a font; **reaches outside**: `proof.installPack` (downloads), `ui.checkForUpdates`, `ui.printSubmit` |
+| PdfCraft (headless tools / registry ids) | the window's `ui.quit` asks (CraftCrew never starts it) | `doc_close {discard_changes: true}` (`file.close`) | `doc_save {path}` replaces any file there (`file.save`), every export (`export.*`), `doc_combine {out}` (`page.combine`), `doc_print {path}` | none; content removed for good once saved: `redact_apply` (`redact.apply`), `doc_remove_hidden` (`protect.remove_hidden`, `redact.sanitize`), `doc_unprotect` (`protect.remove`) | JavaScript: `js_run` (`tools.js_console`), `js_set_document_script` (`tools.document_js`); **reaches outside**: `doc_print` (a printer), `sign_document` with the system keychain (`sign.digital`), `help.check_updates` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -312,6 +317,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | DeckCraft | macOS (`osascript … quit`) | method `app.quit` quits **without asking**; macOS's quit closes the window, which shows Save / Don't Save / Cancel for a changed deck | `deckcraft/crates/ui-egui/src/control.rs@v0.16.0:367-375`; `deckcraft/crates/ui-egui/src/body.rs@v0.16.0:288-318` |
 | GridCraft | method `app.quit` if no workbook is modified (`ui.inspect` → `documents[].dirty`), otherwise macOS | the method closes without asking and loses unsaved work; macOS's quit asks about each unsaved workbook | `gridcraft/crates/ui-egui/src/control.rs@v0.17.0:494-499`; `gridcraft/apps/gridcraft/src/apple_events.rs@v0.17.0:48-54`; `gridcraft/crates/ui-egui/src/app/quit.rs@v0.17.0:6-52` |
 | WordCraft | method `app.quit` if no document is modified (it refuses otherwise), else macOS | macOS's quit asks Save / Don't Save / Cancel for each document; the method with `force: true` would drop them | `wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:123-134`, `:395-403`; `wordcraft/apps/wordcraft/src/apple_events.rs@v0.16.0:37-61` |
+| PdfCraft | not started by CraftCrew; opened by the user: macOS (`osascript … quit`) | `ui.quit` and macOS's quit both ask Save / Don't save / Cancel | `pdfcraft/crates/ui-egui/src/app/control/requests.rs@v0.19.0:9-92` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -636,6 +642,7 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | DeckCraft 0.16 | **no list of installed fonts**; `font.used` → the deck's families; `font.rescan` → counts only | `font.add {data}` (base64 TTF/OTF/TTC, this session only) | `file.open` → `missingFonts` | `font.replace {from, to}` | Office names are substituted (Calibri → Carlito, Arial → Liberation Sans, Aptos/Segoe → Inter, …) |
 | GridCraft 0.17 | **no font list** on the channel (the window's font box scans installed fonts) | no command | no command | no command | `home.fontName` takes any name; **PDF export uses only the 14 standard PDF fonts** (not embedded) |
 | WordCraft 0.16 | `font.list {all: true}` → every installed family (1956 on this Mac); `font.list {}` → the added ones | `font.add {path\|data}` (into the user font folder: permanent) | `font.missing` → `{shownAs, metricCompatible}` | no command; `format.font` / `styles.modify` | drawn with a substitute (`font.missing` says which) |
+| PdfCraft 0.19 | no font list; new text only in the 3 standard families | not possible | `doc_inspect` / `fonts` reports what the PDF embeds | not possible | **new text only in Western European characters** (WinAnsi): `ć`, `š` and the like are refused |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -716,6 +723,10 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 - **Setting:** `format.font {name}`, `format.size`, `format.set {props: {font, size, bold, color, …}}`, and styles: `styles.modify {style, chr?, para?}`, `para.style {style}` (`wordcraft/docs/mcp.md@v0.16.0:196-273`).
 - **Adding:** `font.add {path|data}` installs into the user font folder (in the profile); `font.remove {family}` deletes it.
 
+### PdfCraft 0.19.0
+- **New text:** `page_add_text {doc, page, text, at|rect, font: helvetica|times|courier, size, bold, italic, color, align}` and `doc_header_footer {font: Helvetica|Times|Courier}`: only the three standard families, and only **WinAnsi** (Western European) characters — `the standard fonts can't draw "ć" (U+0107)` (checked with `pdfcraft-cli mcp`, 2026-11-07).
+- **Existing text:** edited in the PDF's own embedded fonts where they cover the characters; otherwise make the text in the source app (WordCraft, DesignCraft, DeckCraft) and export the PDF again.
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -730,6 +741,7 @@ Short lines a skill can take as they are (the sources are above).
 - **DeckCraft:** no list of installed fonts: use a bundled family (Inter, Montserrat, Poppins, Lato, Open Sans, Roboto, Source Sans 3/Serif 4, Merriweather, Playfair Display) or one the user gives (`font.add`, this session only). After `file.open`, `missingFonts` must be empty; `font.used` shows what the deck uses. Set fonts with `format.font` or the theme's `design.fonts`.
 - **GridCraft:** no font list; `home.fontName` takes any name, so use a font that is installed. Its PDF uses only Helvetica/Times/Courier: for a branded report, put the numbers in DeckCraft, WordCraft or DesignCraft and make the PDF there.
 - **WordCraft:** `font.list {all: true}` for the installed families; set them in the styles (`styles.modify` on Heading 1–3 and Normal) rather than by hand, with `format.font` only for exceptions. After setting, `font.missing` must be empty. `font.add` installs for good: only with the user's font file and approval.
+- **PdfCraft:** never write brand text in PdfCraft: new text is only Helvetica/Times/Courier and only Western European characters. Put text in the source document (WordCraft, DesignCraft, DeckCraft, VectorCraft) and use PdfCraft to combine, order, protect and check.
 
 ## VectorCraft
 
@@ -2594,6 +2606,64 @@ Repo `storytold/wordcraft`, release `v0.16.0` = `02a802cb` (2026-11-06), read fr
 
 - The running app's `engine.commands` is the 656 headless commands plus 4 print commands; most window-only `ui.*` commands are not listed, so a comparison of versions does not see them.
 - Not checked in a running app: the key flow, the quit refusal, whether the update check at start shows a window.
+
+## PdfCraft
+
+Repo `storytold/pdfcraft` (formerly PrintCraft, renamed 2026-10-07), release `v0.19.0` = `8c572792` (2026-11-06), read from a shallow clone at the tag and checked with `pdfcraft-cli` 0.19.0 headless (`HOME` in a scratch folder; 2026-11-07). The PDF workbench: read, organize, combine, split, secure, comment, fill and author forms, redact, sign, OCR, export (`pdfcraft/README.md@v0.19.0:18-20`). Not installed; the app was not launched.
+
+**CraftCrew uses PdfCraft only headless** (`CraftApp::works_headless`, `docs/ARCHITECTURE.md` › Apps used only headless): on the window's channel only `ui.open {path}` takes a path, and Save As, export and combine open the system's file panel, which no request can fill (`pdfcraft/crates/ui-egui/src/editing/save.rs@v0.19.0:56-67`; `pdfcraft/crates/ui-egui/src/commands.rs@v0.19.0:189-252`). Every task's agent gets a session of `pdfcraft-cli mcp` held to the task folder; the user opens the finished PDF.
+
+### Package (macOS)
+
+- `PdfCraft.app` → `Contents/MacOS/PdfCraft`, bundle id `ai.storyteller.pdfcraft`; `pdfcraft-cli` is a separate zip (`pdfcraft/packaging/macos/package.sh@v0.19.0:42`, `:154`). On first launch the app moves PrintCraft's old folders (`pdfcraft/apps/pdfcraft/src/main.rs@v0.19.0:86-137`).
+- No profile variable: settings, recovery and logs follow `HOME` (a `portable.txt` beside the executable gives `PdfCraftData/`).
+- The CLI zip has no OCR models: `ocr_status` reports OCR unavailable unless `PDFCRAFT_MODELS` points at the app's models.
+
+### The window's channel (not used by CraftCrew)
+
+- `--control <file>`: the app binds a random loopback port and writes `{port, token, pid}` (0600) to the file; if it cannot, it does not start. **JSON-RPC 2.0** (`{"jsonrpc":"2.0","id","method","params"}` → `result` or `error {code, message}`), `auth {token}` first, 30 s reply deadline (`main.rs@v0.19.0:19-22`, `:495-561`; `pdfcraft/crates/ui-egui/src/app/control/transport.rs@v0.19.0:216-298`).
+- Methods: `auth`, `ui.state`, `ui.inspect`, `ui.click`, `ui.focus`, `ui.resize`, `ui.quit` (asks), `ui.move`, `ui.drag`, `ui.type`, `ui.key`, `ui.command {id}` (as the menu would: dialogs and file panels), `ui.commands`, `ui.panel`, `ui.dock.reset`, `ui.set` (also persistent preferences), `ui.open {path}`, `ui.screenshot` (`pdfcraft/crates/ui-egui/src/app/control/requests.rs@v0.19.0:9-92`).
+- An unknown `--option` swallows the next argument as its value (`pdfcraft/apps/pdfcraft/src/startup.rs@v0.19.0:42-45`).
+
+### Document work (headless tools; registry ids for `command_run`)
+
+| action | tool (registry id) |
+|---|---|
+| new | `doc_create {from: blank\|images\|text, …}` (`create.multiple` for several) |
+| open | `doc_open {path, password?}` (`file.open`) |
+| save | `doc_save {doc, path?}` (`file.save`): without a path it rewrites the source in place; **any existing file at `path` is replaced, whatever its extension** |
+| combine and pages | `doc_combine {paths, out?}` (`page.combine`: PDF + PNG/JPEG/TIFF/GIF/BMP/JPEG 2000 + text), `page_insert_file {doc, path, at}` (`page.insert`), `page_delete`, `page_rotate`, `page_extract`, `doc_split` |
+| export | `doc_export_images {doc, folder, format: png\|jpeg\|tiff, dpi, pages?}` (`export.image`), `doc_export_office {doc, path}` → docx, pptx (a slide per page), html, rtf, md (`export.docx`, …; **xlsx refused**), `doc_export_text`, `doc_export_all_images`, `page_render` / `render_preview` (PNG) |
+| place | `page_add_image {doc, page, path, rect?}` (`edit.image`), `page_add_text` (standard fonts only, see Fonts) |
+| check | `doc_inspect`, `doc_check`/`audit`, `ocr_status`, `fonts` |
+| CraftCrew's transfers | none through the window: `transfer` to or from PdfCraft is refused; the agent exports a PDF from the other app into the task folder and opens it with `doc_open` (or saves with `doc_save` and opens it in the other app) |
+
+Only 73 of the 216 registry commands have a headless tool; one without (`file.save_as`) answers `command "file.save_as" has no headless tool; see command_list` (`pdfcraft/crates/automation/src/conventions.rs@v0.19.0:11-24`).
+
+### Risky actions
+
+- **Writing over files** (no `overwrite` flag; atomic temp file and rename over the target, `pdfcraft/crates/automation/src/paths.rs@v0.19.0:151-185`): `doc_save {path}` (`file.save`), every `doc_export_*` (`export.*`), `doc_combine {out}` (`page.combine`), `measure_export` (`measure.export`), `doc_print {path}`, `sign_document {out}`, `doc_reduce`, `doc_optimize`, `doc_split`, `page_extract`. `doc_batch` and `doc_create_multiple {mode: "separate"}` refuse existing files.
+- **Content removed for good once saved:** `redact_apply` (`redact.apply`), `doc_remove_hidden` (`protect.remove_hidden`, `redact.sanitize`), `doc_flatten`, `doc_unprotect` (`protect.remove`), deleting pages, fields, comments, links, bookmarks, attachments.
+- **Discarding:** `doc_close {discard_changes: true}` (`file.close`); without it an unsaved document is refused.
+- **Deleting files:** none; sources are never deleted (`pdfcraft/docs/cli-batch.md@v0.19.0:45-47`).
+- **Code:** `js_run` (`tools.js_console`, sandboxed Acrobat JavaScript), `js_set_document_script` (`tools.document_js`: runs when the PDF opens), `form_set_script`, `form_set_actions`, `action_run` (Action Wizard sequences); no plug-ins.
+- **Reaching outside:** `doc_print {printer}` and `print.dialog`; `sign_document` / `sign_keychain_ids` with the system keychain (`sign.digital`); `sign_trust` changes the trusted certificates; `help.check_updates`; the window checks for updates at start.
+- **Passwords:** `doc_protect` (`protect.password`), `doc_open {password}`.
+
+### `pdfcraft-cli mcp`
+
+- `pdfcraft-cli mcp [--root DIR] [--compact] [--automation-read-root DIR] [--automation-write-root DIR]`: JSON lines on stdio, opens no port, **headless only** — no `--connect`, `--bridge` or `--attach` (`pdfcraft/docs/mcp.md@v0.19.0:3-9`). A path outside a root is refused (`automation path rejected: outside the write root …`).
+- 195 tools (190 task tools + `command_list`, `command_run`, `command_batch`, `doc_inspect`, `render_preview`); unknown argument keys are `-32602`; in `command_run` unknown param keys are dropped with a warning (checked with `tools/list`).
+- Headless list: tool `command_list` → `{"commands": [{id, label, menu (a string or null), shortcut, enabled, tool, params}]}`, 216 commands (`pdfcraft/crates/automation/src/pages.rs@v0.19.0:290-320`).
+
+### Releases
+
+- `v0.19.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz (and a separate `pdfcraft-cli` tar.gz), the Windows MSI and portable zips, FreeBSD (`api.github.com/repos/storytold/pdfcraft/releases`, 2026-11-07).
+
+### Notes
+
+- `docs/architecture.md@v0.19.0:89-91` still says 184 commands / 141 tools.
+- Not checked in a running app: the window's channel, macOS's quit with unsaved edits.
 
 ## Verification
 

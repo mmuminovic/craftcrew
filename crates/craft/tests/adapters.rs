@@ -111,6 +111,12 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (WordCraft, ImportOrPlace, "", "notes.md", Does(&["insert.textFromFile"], None)),
     (WordCraft, ImportOrPlace, "", "logo.svg", Unsupported("does not place SVG")),
     (WordCraft, SaveAs, "", "proposal", Does(&["file.saveAs"], Some("proposal.docx"))),
+    // Only headless, in a task: no transfer through its window.
+    (PdfCraft, NewDoc, "", "brochure", Unsupported("works without its window")),
+    (PdfCraft, Open, "", "brochure.pdf", Unsupported("works without its window")),
+    (PdfCraft, Export, "png", "brochure", Unsupported("works without its window")),
+    (PdfCraft, ImportOrPlace, "", "cover.pdf", Unsupported("works without its window")),
+    (PdfCraft, SaveAs, "", "brochure", Unsupported("works without its window")),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

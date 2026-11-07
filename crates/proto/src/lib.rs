@@ -194,6 +194,7 @@ named_enum! {
         DeckCraft = "deckcraft",
         GridCraft = "gridcraft",
         WordCraft = "wordcraft",
+        PdfCraft = "pdfcraft",
     }
 }
 
@@ -213,13 +214,13 @@ impl CraftApp {
             Self::DeckCraft => "DeckCraft",
             Self::GridCraft => "GridCraft",
             Self::WordCraft => "WordCraft",
+            Self::PdfCraft => "PdfCraft",
         }
     }
 
     /// Agents work in this app only through its official `<app>-cli mcp`, headless and confined
     /// to the task's folder, never in its window: the window's channel has nothing an agent can
-    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel). No
-    /// app is like this yet.
+    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel).
     pub const fn works_headless(self) -> bool {
         match self {
             Self::VectorCraft
@@ -233,6 +234,7 @@ impl CraftApp {
             | Self::DeckCraft
             | Self::GridCraft
             | Self::WordCraft => false,
+            Self::PdfCraft => true,
         }
     }
 
@@ -241,7 +243,7 @@ impl CraftApp {
         match self {
             Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
             Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
-            Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft => AppGroup::Documents,
+            Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft | Self::PdfCraft => AppGroup::Documents,
         }
     }
 }

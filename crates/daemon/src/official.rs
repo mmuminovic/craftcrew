@@ -187,6 +187,7 @@ pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
     let roots = || ["--automation-read-root".to_owned(), root.clone(), "--automation-write-root".to_owned(), root.clone()];
     let mut args = vec!["mcp".to_owned()];
     match app {
+        CraftApp::PdfCraft => args.extend(roots()),
         CraftApp::WordCraft => args.extend(roots()),
         CraftApp::GridCraft => {}
         CraftApp::VectorCraft => {

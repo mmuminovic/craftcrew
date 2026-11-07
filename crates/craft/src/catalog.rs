@@ -196,7 +196,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 11] = [
+pub const CATALOG: [CatalogEntry; 12] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -507,6 +507,37 @@ pub const CATALOG: [CatalogEntry; 11] = [
         // A connection with no authorised request within 30 s is closed.
         closes_idle: true,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::PdfCraft,
+        bundle: "PdfCraft.app",
+        bundle_id: "ai.storyteller.pdfcraft",
+        executable: "PdfCraft",
+        cli: "pdfcraft-cli",
+        // Agents use it only headless (`CraftApp::works_headless`): its window's channel (`--control
+        // <file>`, JSON-RPC, only `ui.*`) is never started by CraftCrew, so the fields of the channel
+        // below are not used. The port only has to be unique.
+        port_env: None,
+        default_port: 7991,
+        documented_port: 7991,
+        token: None,
+        token_file_env: None,
+        token_env: None,
+        automation_roots: false,
+        automation_root_env: None,
+        // No variable of its own: `HOME` holds settings, recovery and logs.
+        profile_env: "PDFCRAFT_CONFIG_DIR",
+        // `pdfcraft-cli mcp` cannot reach the window at all; headless only.
+        mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        launch_env: &[],
+        // Opened by the user: quit through macOS, which asks (`ui.quit` asks too).
+        quit: Quit::Os,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
+    },
 ];
 
 /// The catalog entry of `app`.
@@ -573,6 +604,7 @@ mod tests {
             (DeckCraft, Quit::Os),
             (GridCraft, Quit::MethodIfClean),
             (WordCraft, Quit::MethodIfClean),
+            (PdfCraft, Quit::Os),
         ];
         assert_eq!(quits, expected);
     }

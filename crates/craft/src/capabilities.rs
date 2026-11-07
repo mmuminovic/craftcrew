@@ -550,6 +550,24 @@ const WORDCRAFT: &[Documented] = &[
     r("file.setAuthor", Profile, ""),
 ];
 
+/// `docs/APPS.md` › PdfCraft › Risky actions (the registry ids its headless `command_run` takes).
+const PDFCRAFT: &[Documented] = &[
+    r("file.save", Overwrite, "with `path` replaces any file there; without it rewrites the source"),
+    r("file.close", Discard, "with `discard_changes: true` drops unsaved changes"),
+    r("page.combine", Overwrite, "writes `out`"),
+    r("export.*", Overwrite, "replaces files of the same name"),
+    r("measure.export", Overwrite, ""),
+    r("redact.apply", Discard, "removes the marked content for good once saved"),
+    r("redact.sanitize", Discard, "removes hidden content for good once saved"),
+    r("protect.remove_hidden", Discard, "removes hidden content for good once saved"),
+    r("protect.remove", Discard, "removes the document's security"),
+    r("tools.js_console", Code, "runs JavaScript"),
+    r("tools.document_js", Code, "adds JavaScript that runs when the PDF opens"),
+    r("print.dialog", Outside, "prints"),
+    r("sign.digital", Outside, "uses a certificate from the system keychain"),
+    r("help.check_updates", Outside, "reaches the network"),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -564,6 +582,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::DeckCraft => DECKCRAFT,
         CraftApp::GridCraft => GRIDCRAFT,
         CraftApp::WordCraft => WORDCRAFT,
+        CraftApp::PdfCraft => PDFCRAFT,
     }
 }
 
@@ -597,6 +616,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::PdfCraft => HeadlessList::Tool("command_list"),
         CraftApp::WordCraft => HeadlessList::Tool("list_commands"),
         CraftApp::GridCraft => HeadlessList::Tool("list_commands"),
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => HeadlessList::Tool("command_list"),
@@ -903,6 +923,10 @@ mod tests {
         assert_eq!(kind(WordCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(WordCraft, "proof.installPack"), (CommandKind::Risky, Some(Outside)));
         assert_eq!(kind(WordCraft, "text.insert"), (CommandKind::Modify, None));
+        assert_eq!(kind(PdfCraft, "export.docx"), (CommandKind::Risky, Some(Overwrite)), "`export.*`");
+        assert_eq!(kind(PdfCraft, "redact.apply"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(PdfCraft, "tools.js_console"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(PdfCraft, "page.rotate"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

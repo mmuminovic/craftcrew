@@ -4,7 +4,7 @@ id: a504aac7-3298-4904-afa3-12f65c259ff2
 slug: kancelarijske-aplikacije
 title: 'Kancelarijske aplikacije: DeckCraft, GridCraft, WordCraft, PdfCraft'
 order: 33
-status: in_progress
+status: done
 plan: 13-nove-artcraft-aplikacije
 ---
 

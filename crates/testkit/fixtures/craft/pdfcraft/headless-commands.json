@@ -1,0 +1,607 @@
+{
+  "commands": [
+    {
+      "enabled": true,
+      "id": "file.open",
+      "label": "Open…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "User or owner password for encrypted files.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "shortcut": "⌘O",
+      "tool": "doc_open"
+    },
+    {
+      "enabled": false,
+      "id": "file.save",
+      "label": "Save",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "flatten_fill_sign": {
+            "description": "Bake Fill & Sign marks into the page before writing. Default false.",
+            "type": "boolean"
+          },
+          "full": {
+            "description": "Force a full rewrite (or, with false, an incremental update).",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Save as this file. Omit to save in place.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "shortcut": "⌘S",
+      "tool": "doc_save"
+    },
+    {
+      "enabled": false,
+      "id": "file.close",
+      "label": "Close file",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "discard_changes": {
+            "type": "boolean"
+          },
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "shortcut": "⌘W",
+      "tool": "doc_close"
+    },
+    {
+      "enabled": true,
+      "id": "page.combine",
+      "label": "Combine files…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "field_conflicts": {
+            "enum": [
+              "rename",
+              "merge"
+            ],
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "open": {
+            "description": "Also open the result as a new document (default: only when out is omitted).",
+            "type": "boolean"
+          },
+          "out": {
+            "description": "File to write. Omit to open the result as a new unsaved document instead.",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "passwords": {
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "doc_combine"
+    },
+    {
+      "enabled": false,
+      "id": "page.insert",
+      "label": "Insert pages from file…",
+      "menu": "Pages",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pages": {
+            "description": "1-based page numbers of the source file (default: all).",
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "path",
+          "at"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "page_insert_file"
+    },
+    {
+      "enabled": false,
+      "id": "page.delete",
+      "label": "Delete pages",
+      "menu": "Pages",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pages": {
+            "description": "1-based page numbers to delete.",
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "page_delete"
+    },
+    {
+      "enabled": false,
+      "id": "edit.image",
+      "label": "Add image…",
+      "menu": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "rect": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc",
+          "page",
+          "path"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "page_add_image"
+    },
+    {
+      "enabled": false,
+      "id": "export.image",
+      "label": "Export to image…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "dpi": {
+            "maximum": 1200,
+            "minimum": 18,
+            "type": "number"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "png",
+              "jpeg",
+              "tiff"
+            ],
+            "type": "string"
+          },
+          "pages": {
+            "description": "1-based page numbers to export (default: all).",
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "quality": {
+            "description": "JPEG quality (default 85).",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc",
+          "folder"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "doc_export_images"
+    },
+    {
+      "enabled": false,
+      "id": "export.text",
+      "label": "Export to text…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pages": {
+            "description": "1-based page numbers to export (default: all).",
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "path"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "doc_export_text"
+    },
+    {
+      "enabled": false,
+      "id": "export.docx",
+      "label": "Export to Word…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "html_mode": {
+            "default": "rich",
+            "enum": [
+              "rich",
+              "simple"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "path"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "doc_export_office"
+    },
+    {
+      "enabled": true,
+      "id": "create.multiple",
+      "label": "Create PDF from multiple files…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "combine",
+              "separate"
+            ],
+            "type": "string"
+          },
+          "open": {
+            "description": "Also open the result as a new document (default: only when out is omitted).",
+            "type": "boolean"
+          },
+          "out": {
+            "description": "File to write. Omit to open the result as a new unsaved document instead.",
+            "type": "string"
+          },
+          "out_dir": {
+            "description": "Folder for mode \"separate\".",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "doc_create_multiple"
+    },
+    {
+      "enabled": false,
+      "id": "protect.password",
+      "label": "Protect using password…",
+      "menu": "File",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "accessibility": {
+            "description": "Allow screen readers to read the text (needs permissions_password; default true).",
+            "type": "boolean"
+          },
+          "changes": {
+            "description": "Needs permissions_password. Default none.",
+            "enum": [
+              "none",
+              "pages",
+              "fill-sign",
+              "comment-fill-sign",
+              "any-except-extract"
+            ],
+            "type": "string"
+          },
+          "compatibility": {
+            "description": "Default aes-256 (Acrobat X and later).",
+            "enum": [
+              "aes-256",
+              "aes-128",
+              "rc4-128",
+              "rc4-40"
+            ],
+            "type": "string"
+          },
+          "copy": {
+            "description": "Allow copying text and images (needs permissions_password; default false).",
+            "type": "boolean"
+          },
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "encrypt_metadata": {
+            "description": "Default true.",
+            "type": "boolean"
+          },
+          "open_password": {
+            "description": "Required to open the document. On its own it restricts nothing.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "permissions_password": {
+            "description": "Required to change security; enables printing/changes/copy/accessibility and their defaults.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "printing": {
+            "description": "Needs permissions_password. Default high.",
+            "enum": [
+              "none",
+              "low",
+              "high"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "doc_protect"
+    },
+    {
+      "enabled": false,
+      "id": "redact.apply",
+      "label": "Apply redactions…",
+      "menu": null,
+      "params": null,
+      "shortcut": null,
+      "tool": null
+    },
+    {
+      "enabled": false,
+      "id": "redact.sanitize",
+      "label": "Sanitize document…",
+      "menu": null,
+      "params": null,
+      "shortcut": null,
+      "tool": null
+    },
+    {
+      "enabled": false,
+      "id": "tools.js_console",
+      "label": "JavaScript console…",
+      "menu": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "field": {
+            "description": "Run as this button's Mouse Up event.",
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "script"
+        ],
+        "type": "object"
+      },
+      "shortcut": "⌘J",
+      "tool": "js_run"
+    },
+    {
+      "enabled": false,
+      "id": "print.dialog",
+      "label": "Print…",
+      "menu": "File",
+      "params": null,
+      "shortcut": "⌘P",
+      "tool": null
+    },
+    {
+      "enabled": true,
+      "id": "help.check_updates",
+      "label": "Check for updates…",
+      "menu": "Help",
+      "params": null,
+      "shortcut": null,
+      "tool": null
+    },
+    {
+      "enabled": false,
+      "id": "measure.export",
+      "label": "Export measurements as CSV",
+      "menu": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "Document id from doc_open or doc_list.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "out": {
+            "description": "A file path (relative to --root when set).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "out"
+        ],
+        "type": "object"
+      },
+      "shortcut": null,
+      "tool": "measure_export"
+    }
+  ]
+}

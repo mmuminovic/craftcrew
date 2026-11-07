@@ -3,7 +3,7 @@
 ## 1. What CraftCrew is for
 
 CraftCrew is one place from which you get work done in the official **ArtCraft apps** —
-VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft and WordCraft — by AI agents.
+VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft and PdfCraft — by AI agents.
 
 You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
 PNG"), pick the apps, and CraftCrew starts **Claude Code**, **Codex** or **Gemini** for you. The agent works

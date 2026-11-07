@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/pdfcraft/releases/436955189",
+  "html_url": "https://github.com/storytold/pdfcraft/releases/tag/v0.19.0",
+  "tag_name": "v0.19.0",
+  "name": "PdfCraft v0.19.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:37:44Z",
+  "published_at": "2026-11-06T20:21:58Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5668,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "pdfcraft-0.19.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 114926704,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/pdfcraft-0.19.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "pdfcraft-0.19.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 129238239,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/pdfcraft-0.19.0-macos-universal.dmg"
+    },
+    {
+      "name": "pdfcraft-0.19.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 94593024,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/pdfcraft-0.19.0-windows-x64.msi"
+    },
+    {
+      "name": "pdfcraft-cli-0.19.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 85850688,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/pdfcraft-cli-0.19.0-macos-universal.zip"
+    },
+    {
+      "name": "pdfcraft-0.19.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 110873732,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/pdfcraft-0.19.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "pdfcraft-0.19.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 116309798,
+      "browser_download_url": "https://github.com/storytold/pdfcraft/releases/download/v0.19.0/pdfcraft-0.19.0-windows-x64-portable.zip"
+    }
+  ]
+}

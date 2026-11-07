@@ -21,6 +21,7 @@
 //! | SoundCraft | `session.new` | `session.open` | `file.bounce_mix {path, format}` (wav, aiff, flac; the whole mix) | `file.import_audio` (a new track) | `session.save_as` (`.scraft`) |
 //! | GridCraft | `file.new` | `file.open` | `file.exportPdf {path, sheets: "all"}`, `file.exportCsv` (the active sheet), `file.exportHtml`, `file.saveAs` to `.tsv`/`.json` (no image export) | `insert.picture` (PNG, JPEG), `data.getData` (CSV, TSV, JSON: a table on a new sheet) | `file.saveAs` (`.xlsx`) |
 //! | WordCraft | `file.new {template: "blank"}` | `file.open` | `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` to docx/odt/rtf/html/md/txt (a copy) | `insert.picture` (no SVG), `insert.textFromFile` (text) | `file.saveAs` (`.docx`) |
+//! | PdfCraft | — | — | — | — | — (used only headless: an agent opens, combines and exports with its tools in the task folder) |
 //! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
@@ -138,6 +139,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     // `app.open` / `app.save` exist; the commands take the same paths.
     (CraftApp::GridCraft, &[]),
     (CraftApp::WordCraft, &[]),
+    (CraftApp::PdfCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -631,6 +633,36 @@ impl CraftAdapter for WordCraft {
     }
 }
 
+struct PdfCraft;
+
+/// Why PdfCraft has no transfers without AI: its window's channel has only `ui.*`, and every save
+/// or export there opens the system's file panel; everything happens headless, in a task.
+const PDF_HEADLESS: &str = "PdfCraft works without its window: an agent opens, combines and exports PDFs with its tools in the task folder (export a PDF from the other app there first)";
+
+impl CraftAdapter for PdfCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::PdfCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn open(&self, _: &Path) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn export(&self, _: &Path, _: &str) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn import_or_place(&self, _: &Path) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn save_as(&self, _: &Path) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -645,6 +677,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::DeckCraft => &DeckCraft,
         CraftApp::GridCraft => &GridCraft,
         CraftApp::WordCraft => &WordCraft,
+        CraftApp::PdfCraft => &PdfCraft,
     }
 }
 

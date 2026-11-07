@@ -243,3 +243,28 @@ From the headless list of `wordcraft-cli` 0.16.0 (`.stepnotch/research/wordcraft
 | `edit.undo` | Undo |
 | `font.add` | Add Font… |
 | `proof.installPack` | Install Language Pack |
+
+## pdfcraft
+
+From the headless list of `pdfcraft-cli` 0.19.0 (`.stepnotch/research/pdfcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.open` | Open… |
+| `file.save` | Save |
+| `file.close` | Close file |
+| `page.combine` | Combine files… |
+| `page.insert` | Insert pages from file… |
+| `page.delete` | Delete pages |
+| `edit.image` | Add image… |
+| `export.image` | Export to image… |
+| `export.text` | Export to text… |
+| `export.docx` | Export to Word… |
+| `create.multiple` | Create PDF from multiple files… |
+| `protect.password` | Protect using password… |
+| `redact.apply` | Apply redactions… |
+| `redact.sanitize` | Sanitize document… |
+| `tools.js_console` | JavaScript console… |
+| `print.dialog` | Print… |
+| `help.check_updates` | Check for updates… |
+| `measure.export` | Export measurements as CSV |
