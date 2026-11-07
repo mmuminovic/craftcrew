@@ -2,24 +2,32 @@
 schema_version: 1
 id: 68c030a7-7826-4a48-b260-78180fde8ca9
 slug: skill-data-report
-title: "Skill data-report (GridCraft)"
+title: Skill data-report (GridCraft)
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: c59424490cb301f1b6b10e92f1e4e2cdfb9dfd59
+git_base: c59424490cb301f1b6b10e92f1e4e2cdfb9dfd59
 acceptance:
-  - "`skills/data-report/SKILL.md` + `reference.md`: podaci u GridCraft-u (uvoz CSV/JSON `data.getData`, tabela, formule, provjera ukupnih zbirova), grafikon (`insert.chart`), stranica za štampu (`pageLayout.*`, `printArea`), izvoz `.xlsx` + `.csv` + `.pdf`"
-  - "Skill kaže da GridCraft nema izvoz grafikona u PNG i daje put: isti grafikon u DeckCraft-u/WordCraft-u iz podataka (njihovi `insert.chart`), ili PDF stranica → PdfCraft `doc_export_images`; brojevi u tekstu sažetka moraju da se slažu sa tabelom"
-  - "U `BUILTIN` (i `COMPANIONS` sa `typography` ako pravi vizuelne izvoze)"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/data-report/SKILL.md` + `reference.md`: podaci u GridCraft-u (uvoz
+    CSV/JSON `data.getData`, tabela, formule, provjera ukupnih zbirova),
+    grafikon (`insert.chart`), stranica za štampu (`pageLayout.*`, `printArea`),
+    izvoz `.xlsx` + `.csv` + `.pdf`
+  - >-
+    Skill kaže da GridCraft nema izvoz grafikona u PNG i daje put: isti grafikon
+    u DeckCraft-u/WordCraft-u iz podataka (njihovi `insert.chart`), ili PDF
+    stranica → PdfCraft `doc_export_images`; brojevi u tekstu sažetka moraju da
+    se slažu sa tabelom
+  - U `BUILTIN` (i `COMPANIONS` sa `typography` ako pravi vizuelne izvoze)
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
