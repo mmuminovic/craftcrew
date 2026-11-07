@@ -1,4 +1,4 @@
-//! The eight official apps, from `docs/APPS.md` (sources there: each app's
+//! Every app CraftCrew drives, from `docs/APPS.md` (sources there: each app's
 //! `packaging/macos/Info.plist.in`, `apps/<app>/src/main.rs` and `docs/control-protocol.md`).
 
 use craftcrew_proto::CraftApp;
@@ -46,6 +46,9 @@ pub enum TokenStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CatalogEntry {
     pub app: CraftApp,
+    /// The GitHub account of its repository and releases (`github.com/<owner>/<app>`): `storytold`
+    /// for the official apps, the community app's own account otherwise.
+    pub owner: &'static str,
     /// `VectorCraft.app`.
     pub bundle: &'static str,
     /// `CFBundleIdentifier`.
@@ -87,8 +90,12 @@ pub struct CatalogEntry {
     pub closes_idle: bool,
 }
 
+/// The GitHub account of every official ArtCraft app.
+pub const OFFICIAL: &str = "storytold";
+
 pub const CATALOG: [CatalogEntry; 8] = [
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::VectorCraft,
         bundle: "VectorCraft.app",
         bundle_id: "ai.storyteller.vectorcraft",
@@ -110,6 +117,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: false,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::PhotoCraft,
         bundle: "PhotoCraft.app",
         bundle_id: "ai.storyteller.photocraft",
@@ -131,6 +139,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: true,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::LightCraft,
         bundle: "LightCraft.app",
         bundle_id: "ai.storyteller.lightcraft",
@@ -152,6 +161,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: false,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::DesignCraft,
         bundle: "DesignCraft.app",
         bundle_id: "ai.storyteller.designcraft",
@@ -173,6 +183,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: false,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::EffectCraft,
         bundle: "EffectCraft.app",
         bundle_id: "ai.storyteller.effectcraft",
@@ -195,6 +206,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: false,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::FilmCraft,
         bundle: "FilmCraft.app",
         bundle_id: "ai.storyteller.filmcraft",
@@ -218,6 +230,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: false,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::FigCraft,
         bundle: "FigCraft.app",
         bundle_id: "ai.storyteller.figcraft",
@@ -246,6 +259,7 @@ pub const CATALOG: [CatalogEntry; 8] = [
         closes_idle: true,
     },
     CatalogEntry {
+        owner: OFFICIAL,
         app: CraftApp::SoundCraft,
         bundle: "SoundCraft.app",
         bundle_id: "ai.storyteller.soundcraft",
@@ -297,7 +311,12 @@ mod tests {
             let id = e.app.as_str();
             assert_eq!(e.bundle, format!("{name}.app"));
             assert_eq!(e.executable, name);
-            assert_eq!(e.bundle_id, format!("ai.storyteller.{id}"));
+            if e.owner == OFFICIAL {
+                assert_eq!(e.bundle_id, format!("ai.storyteller.{id}"));
+            } else {
+                // A community app has its own bundle id (SolidCraft: `io.tangencylabs.solidcraft`).
+                assert!(e.bundle_id.contains('.') && e.bundle_id.ends_with(id), "{}", e.bundle_id);
+            }
             assert_eq!(e.cli, format!("{id}-cli"));
             assert_eq!(e.port_env, format!("{}_CONTROL_PORT", id.to_ascii_uppercase()));
         }

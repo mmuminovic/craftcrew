@@ -1,4 +1,4 @@
-//! The transfer adapters of all eight apps, row by row, against `fake-craft`: each action checked
+//! The transfer adapters of every app, row by row, against `fake-craft`: each action checked
 //! against the fake's `engine.commands` (the app's fixture), carried out on its channel, and what
 //! the fake received and wrote.
 

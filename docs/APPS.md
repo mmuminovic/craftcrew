@@ -1,6 +1,6 @@
 # Official ArtCraft apps
 
-How each of the eight official ArtCraft apps is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
+How each ArtCraft app CraftCrew drives is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
 
 ## How to read the sources
 
@@ -28,6 +28,8 @@ How each of the eight official ArtCraft apps is packaged, launched with the cont
 The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched (also not for the refresh of 2026-10-24: only their `<app>-cli` ran, headless).
 
 ## Summary table
+
+Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its **owner**, the GitHub account of its repository and releases (`storytold` for the official apps), and its **group** (`CraftApp::group()` in `craftcrew-proto`), which the Apps screen and the app picker show: Images & design (VectorCraft, PhotoCraft, LightCraft, FigCraft), Video & audio (EffectCraft, FilmCraft, SoundCraft), Documents (DesignCraft) and 3D & CAD.
 
 | app | control channel | default port | token | automation roots | isolated profile | `<app>-cli mcp` | sources |
 |---|---|---|---|---|---|---|---|
@@ -453,9 +455,9 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
 This is what `craftcrew updates [--refresh] [--json]` does (`crates/craft/src/releases.rs`, `crates/daemon/src/updates.rs`).
 
 - **Query:** `curl -fsSL --max-time 20 -H "User-Agent: craftcrew" <updates.release_url>`, with the system `curl` (no TLS crates).
-  - The default `release_url` is `https://api.github.com/repos/storytold/{app}/releases/latest`; `{app}` is the app name.
+  - The default `release_url` is `https://api.github.com/repos/{owner}/{app}/releases/latest`; `{owner}` is the app's GitHub account (`CatalogEntry::owner`: `storytold` for the official apps, the community app's own one otherwise) and `{app}` the app name. A `release_url` written before `{owner}` existed (`…/repos/storytold/{app}/…`) is read with the app's own account for a community app (`crates/craft/src/releases.rs::release_url`); `release_tag_url` works the same way.
   - Tests use local `file://` fixtures instead (`crates/testkit/fixtures/releases/`, real responses from 2026-10-11, trimmed).
-  - All eight apps are checked at the same time (`CraftApp::ALL`; six when this was first written, before FigCraft and SoundCraft).
+  - Every app is checked at the same time (`CraftApp::ALL`; six when this was first written).
 - **From the response:**
   - it reads `tag_name` (the version is the tag without `v`), `name`, `published_at`, `html_url` and `assets[].name`/`browser_download_url`/`size`;
   - files are recognized by exact name, ignoring case, for the platform CraftCrew runs on (§ Packages and releases): on macOS `<app>-<v>-macos-universal.dmg` and `<app>-cli-<v>-macos-universal.zip`, on Linux and Windows the portable package; always `SHA256SUMS.txt`;
@@ -573,7 +575,7 @@ The same commands, the same order (download and check, plan, confirmation, regul
 
 For developers: instead of an official package, CraftCrew builds an app from its git repository at a release's tag and puts it where a portable install goes (`crates/craft/src/source.rs`). On with `apps.<app>.source = "git"` (then `craftcrew install` and `update` build), or once with `craftcrew build <app> [--ref <tag>] [--yes]`.
 
-- **Settings** (`[apps.<app>]`): `source = "release" | "git"` (anything else is refused), `repo` (default `https://github.com/storytold/<app>`), `git_ref` (the tag; empty: `v<version>` of the latest release). `craftcrew build --ref` wins over `git_ref`.
+- **Settings** (`[apps.<app>]`): `source = "release" | "git"` (anything else is refused), `repo` (default `https://github.com/<owner>/<app>`), `git_ref` (the tag; empty: `v<version>` of the latest release). `craftcrew build --ref` wins over `git_ref`.
 - **The clone** is CraftCrew's own, `~/.craftcrew/src/<app>` (`git clone --filter=blob:none <repo>`, later `git fetch --tags --force origin`). A developer's checkout (`~/Desktop/experiments/*craft`) is never touched.
 - **The tag, not `HEAD`:** `git checkout --detach <tag>`, because the control protocol is documented per version (this file). A tag that is not there: "<repo> has no v9.9.9; the newest tags: v1.1.0, v1.0.0".
 - **The build:** `cargo build --release --locked -p <app> -p <app>-cli` in the clone, with `CARGO_TARGET_DIR=~/.craftcrew/src/<app>/target`. Every repository has `apps/<app>` and `apps/<app>-cli` as its default members (e.g. `vectorcraft/Cargo.toml:4`, `photocraft/Cargo.toml:4`). The output of git and cargo goes to `~/.craftcrew/logs/build/<app>-<version>.log`; the steps (clone or fetch, checkout, build, copy) go to the Updates screen and the CLI.

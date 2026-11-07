@@ -96,7 +96,7 @@ fn release_for(d: &Daemon, setup: &Setup, app: CraftApp, action: InstallAction, 
                 (false, _) => return Err(format!("{name} is not installed; `craftcrew install {app}` installs it together with {app}-cli")),
             };
             let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-            let url = config.updates.release_tag_url.replace("{app}", app.as_str()).replace("{version}", &version);
+            let url = craftcrew_craft::releases::release_url(&config.updates.release_tag_url, app).replace("{version}", &version);
             check(&crate::updates::curl(), app, &url).map(Some).map_err(|e| format!("release {name} {version}: {e}"))
         }
     }

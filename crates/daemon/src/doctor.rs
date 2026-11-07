@@ -1,4 +1,4 @@
-//! `doctor`: the agents (signed in through the subscription?), the eight apps, the narrator and the
+//! `doctor`: the agents (signed in through the subscription?), every app, the narrator and the
 //! updates the cache knows of, in one answer for `craftcrew doctor` and the desktop app.
 
 use craftcrew_agents::auth;

@@ -28,9 +28,14 @@ pub enum ReleaseError {
     NoTag,
 }
 
-/// `template` (`updates.release_url`) for `app`: `{app}` becomes its name.
+/// `template` (`updates.release_url`, `updates.release_tag_url`) for `app`: `{owner}` becomes the
+/// GitHub account of its releases (`catalog::CatalogEntry::owner`) and `{app}` its name. A template
+/// written before `{owner}` existed names `storytold`; for a community app that is read as its own
+/// account, so an old `config.toml` still finds every app.
 pub fn release_url(template: &str, app: CraftApp) -> String {
-    template.replace("{app}", app.as_str())
+    let owner = crate::catalog::entry(app).owner;
+    let template = if owner == crate::catalog::OFFICIAL { template.to_owned() } else { template.replace("/storytold/{app}/", "/{owner}/{app}/") };
+    template.replace("{owner}", owner).replace("{app}", app.as_str())
 }
 
 /// The latest release of `app` at `url` (`https://…` or, in tests, `file://…`).
@@ -390,5 +395,27 @@ mod tests {
             release_url("https://api.github.com/repos/storytold/{app}/releases/latest", CraftApp::FilmCraft),
             "https://api.github.com/repos/storytold/filmcraft/releases/latest"
         );
+    }
+
+    #[test]
+    fn the_owner_goes_into_the_url() {
+        let default = craftcrew_core_free_default();
+        for app in CraftApp::ALL {
+            let owner = crate::catalog::entry(*app).owner;
+            assert_eq!(release_url(default, *app), format!("https://api.github.com/repos/{owner}/{app}/releases/latest"));
+            // A `config.toml` written before `{owner}` keeps working.
+            assert_eq!(release_url("https://api.github.com/repos/storytold/{app}/releases/latest", *app), release_url(default, *app));
+        }
+        assert_eq!(
+            release_url("https://api.github.com/repos/{owner}/{app}/releases/tags/v{version}", CraftApp::VectorCraft),
+            "https://api.github.com/repos/storytold/vectorcraft/releases/tags/v{version}"
+        );
+        // A mirror that names no owner is left as it is.
+        assert_eq!(release_url("file:///tmp/releases/{app}.json", CraftApp::LightCraft), "file:///tmp/releases/lightcraft.json");
+    }
+
+    /// `updates.release_url`'s default (`craftcrew_core::config::Updates`), which this crate cannot see.
+    fn craftcrew_core_free_default() -> &'static str {
+        "https://api.github.com/repos/{owner}/{app}/releases/latest"
     }
 }

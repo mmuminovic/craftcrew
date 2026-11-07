@@ -63,9 +63,9 @@ fn json_for_the_desktop_app() {
     assert_eq!(report.agents[0].auth_method.as_deref(), Some("claude.ai"));
     assert_eq!(report.agents[1].auth_method.as_deref(), Some("ChatGPT"));
     assert_eq!(report.agents[1].version.as_deref(), Some(CODEX_VERSION));
-    assert_eq!(report.apps.len(), 8);
+    assert_eq!(report.apps.len(), CraftApp::ALL.len());
     assert!(report.apps[0].installed && !report.apps[2].installed);
-    assert_eq!(report.updates.len(), 8);
+    assert_eq!(report.updates.len(), CraftApp::ALL.len());
     assert_eq!(report.updates[2].state, UpdateState::Available);
     assert!(report.shell_api_vars.is_empty() && report.daemon_api_vars.is_empty());
 }

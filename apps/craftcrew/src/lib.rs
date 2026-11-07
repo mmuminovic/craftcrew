@@ -104,6 +104,11 @@ use serde_json::{Value, json};
 
 /// Help layout with our own headings and help texts. Every command repeats it, with its own
 /// `-h/--help`, because neither is inherited.
+/// `craftcrew apps --help`: what it shows, and every app's name.
+fn apps_after_help() -> String {
+    format!("Without a command it shows every app. Apps: {}.", CraftApp::NAMES.join(", "))
+}
+
 const HELP_TEMPLATE: &str = "{about-with-newline}\nUsage: {usage}\n\n{all-args}{after-help}";
 
 /// CraftCrew: drive the official ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft,
@@ -398,7 +403,7 @@ enum Command {
         subcommand_help_heading = "Commands",
         subcommand_value_name = "COMMAND",
         next_help_heading = "Options",
-        after_help = "Without a command it shows all 8 apps. Apps: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft, soundcraft."
+        after_help = apps_after_help()
     )]
     Apps {
         /// Print as JSON
@@ -427,7 +432,7 @@ enum Command {
                       craftcrew app vectorcraft call engine.execute '{\"command\":\"file.new\",\"params\":{}}'"
     )]
     App {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
 
@@ -438,7 +443,7 @@ enum Command {
         #[command(subcommand)]
         action: AppCommand,
     },
-    /// Official releases: installed and latest version of all 8 apps
+    /// Official releases: installed and latest version of every app
     #[command(
         help_template = HELP_TEMPLATE,
         override_usage = "craftcrew updates [--refresh] [--json]",
@@ -468,7 +473,7 @@ enum Command {
         after_help = INSTALL_HELP
     )]
     Install {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Don't ask (for scripts)
@@ -487,7 +492,7 @@ enum Command {
         after_help = INSTALL_HELP
     )]
     Update {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments", required_unless_present = "all", conflicts_with = "all")]
         app: Option<String>,
         /// All installed apps with a new release
@@ -510,7 +515,7 @@ enum Command {
         after_help = INSTALL_HELP
     )]
     InstallCli {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Don't ask (for scripts)
@@ -529,7 +534,7 @@ enum Command {
         after_help = BUILD_HELP
     )]
     Build {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// The tag to build (default: apps.<app>.git_ref, else the latest release's v<version>)
@@ -545,7 +550,7 @@ enum Command {
     /// Bring back an app's previous version from ~/.craftcrew/old-versions
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew rollback <APP> [--yes]", disable_help_flag = true, next_help_heading = "Options")]
     Rollback {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Don't ask (for scripts)
@@ -1140,7 +1145,7 @@ enum AppsCommand {
     /// One app's state
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew apps status <APP> [--json]", disable_help_flag = true, next_help_heading = "Options")]
     Status {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Print as JSON
@@ -1153,7 +1158,7 @@ enum AppsCommand {
     /// Start an installed app with the control channel (or attach if it already has one)
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew apps start <APP>", disable_help_flag = true, next_help_heading = "Options")]
     Start {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Show help
@@ -1168,7 +1173,7 @@ enum AppsCommand {
         next_help_heading = "Options"
     )]
     Stop {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments", required_unless_present = "started", conflicts_with = "started")]
         app: Option<String>,
         /// Quit every app CraftCrew started itself (not the ones you opened), one after another
@@ -1184,7 +1189,7 @@ enum AppsCommand {
     /// Quit the app normally and start it with the control channel (asks for confirmation)
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew apps restart <APP> [--yes] [--force]", disable_help_flag = true, next_help_heading = "Options")]
     Restart {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Don't ask (for scripts)
@@ -1200,7 +1205,7 @@ enum AppsCommand {
     /// Turn the channel on also when the app is opened from the Dock or Finder (launchctl setenv)
     #[command(name = "always-on", help_template = HELP_TEMPLATE, override_usage = "craftcrew apps always-on <APP> [--off]", disable_help_flag = true, next_help_heading = "Options")]
     AlwaysOn {
-        /// vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft or soundcraft
+        /// The app, as `craftcrew apps` names it (vectorcraft, photocraft, …)
         #[arg(value_name = "APP", help_heading = "Arguments")]
         app: String,
         /// Turn it off

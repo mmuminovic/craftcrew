@@ -111,7 +111,7 @@ impl ScanConfig {
     }
 }
 
-/// The status of all eight apps, in catalog order.
+/// The status of every app, in catalog order.
 pub fn scan(config: &ScanConfig) -> Vec<AppStatus> {
     let (processes, ps_problem) = processes();
     CraftApp::ALL.iter().map(|&app| status(config, app, &processes, ps_problem.as_deref())).collect()

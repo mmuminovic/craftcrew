@@ -357,7 +357,7 @@ fn apps_list_scans_and_records_the_installed_apps() {
     };
 
     let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), CraftApp::ALL.len());
     let v = &all[0];
     assert_eq!((v.app, v.installed, v.version.as_deref(), v.path.as_deref()), (CraftApp::VectorCraft, true, Some("0.9.0"), vc.to_str()));
     assert_eq!((v.running, v.channel), (false, ChannelState::NoAnswer));

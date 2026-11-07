@@ -15,7 +15,8 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
 ## Hard rules (never broken in any task)
 
 1. **The ArtCraft apps' code is never changed.** CraftCrew works only with the official releases
-   (`github.com/storytold/<app>`) and through the doors they already have: the control channel
+   (`github.com/<owner>/<app>`: `storytold` for the official apps, the community app's own account —
+   `tangency-labs` for SolidCraft — otherwise) and through the doors they already have: the control channel
    and MCP (`<app>-cli mcp`). The repos in `~/Desktop/experiments/*craft` serve **only as
    documentation** while CraftCrew is being built (they are read, never changed); the finished
    CraftCrew does not use them.
@@ -55,7 +56,7 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
 You → craftcrew (window) / craftcrew (terminal)
        │ socket file ~/.craftcrew/craftcrew.sock (Unix socket, 0600; AF_UNIX on Windows too)
        ▼
-   craftcrew daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
+   craftcrew daemon ── GitHub <owner>/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
        │ runs: claude -p / codex exec / agy (stream-json) (subscription), cwd = ~/CraftCrew/tasks/<id>/
        ▼
    agent ── MCP (stdio) ──► craftcrew mcp --task <id>  (thin bridge to the daemon)

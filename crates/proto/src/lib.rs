@@ -209,6 +209,46 @@ impl CraftApp {
             Self::SoundCraft => "SoundCraft",
         }
     }
+
+    /// The group the app is shown in (the Apps screen, the app picker, `docs/APPS.md`).
+    pub const fn group(self) -> AppGroup {
+        match self {
+            Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
+            Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
+            Self::DesignCraft => AppGroup::Documents,
+        }
+    }
+}
+
+named_enum! {
+    /// A group of apps that make the same kind of work.
+    pub enum AppGroup ("app group") {
+        /// Pictures, vectors, photos and interface design.
+        Images = "images",
+        /// Motion graphics, video and sound.
+        VideoAudio = "video-audio",
+        /// Pages, documents, slides, spreadsheets and PDFs.
+        Documents = "documents",
+        /// 3D models, materials, textures and technical drawings.
+        ThreeD = "3d",
+    }
+}
+
+impl AppGroup {
+    /// For people.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Images => "Images & design",
+            Self::VideoAudio => "Video & audio",
+            Self::Documents => "Documents",
+            Self::ThreeD => "3D & CAD",
+        }
+    }
+
+    /// The apps of this group, in catalog order.
+    pub fn apps(self) -> impl Iterator<Item = CraftApp> {
+        CraftApp::ALL.iter().copied().filter(move |a| a.group() == self)
+    }
 }
 
 named_enum! {
@@ -562,6 +602,15 @@ mod tests {
         for app in CraftApp::ALL {
             assert_eq!(app.display_name().to_ascii_lowercase(), app.as_str());
         }
+    }
+
+    #[test]
+    fn every_app_has_a_group() {
+        let grouped: usize = AppGroup::ALL.iter().map(|g| g.apps().count()).sum();
+        assert_eq!(grouped, CraftApp::ALL.len());
+        assert_eq!(CraftApp::SoundCraft.group(), AppGroup::VideoAudio);
+        assert_eq!(AppGroup::ThreeD.label(), "3D & CAD");
+        assert_eq!("video-audio".parse::<AppGroup>().ok(), Some(AppGroup::VideoAudio));
     }
 
     #[test]

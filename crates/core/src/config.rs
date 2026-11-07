@@ -164,7 +164,8 @@ pub struct AppConfig {
     /// Where the app comes from: the official package, or built from its git repository.
     #[serde(skip_serializing_if = "is_release")]
     pub source: AppSource,
-    /// The git repository to build from; `None`: `https://github.com/storytold/<app>`.
+    /// The git repository to build from; `None`: `https://github.com/<owner>/<app>` (the app's GitHub
+    /// account in the catalog: `storytold` for the official apps).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
     /// The tag (or other ref) to build; `None` or empty: `v<version>` of the latest release.
@@ -197,8 +198,8 @@ impl Default for Updates {
     fn default() -> Self {
         Self {
             check_every_hours: 6,
-            release_url: "https://api.github.com/repos/storytold/{app}/releases/latest".into(),
-            release_tag_url: "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}".into(),
+            release_url: "https://api.github.com/repos/{owner}/{app}/releases/latest".into(),
+            release_tag_url: "https://api.github.com/repos/{owner}/{app}/releases/tags/v{version}".into(),
             keep_old_versions: 2,
             self_release_url: "https://api.github.com/repos/mmuminovic/craftcrew/releases/latest".into(),
         }
@@ -445,17 +446,18 @@ effort = ""
 #
 # [apps.vectorcraft]
 # source = "git"     # "release" (the official package, default) | "git" (build from source: craftcrew build)
-# repo = "https://github.com/storytold/vectorcraft"   # the repository to build from (this is the default)
+# repo = "https://github.com/storytold/vectorcraft"   # the repository to build from (default: github.com/<owner>/<app>)
 # git_ref = "v0.9.0" # the tag to build; empty: the tag of the latest release, v<version>
 
 # Official releases and updates.
 [updates]
 # Every how many hours to check for new releases.
 check_every_hours = 6
-# Where the latest release is read from; {app} is the app name.
-release_url = "https://api.github.com/repos/storytold/{app}/releases/latest"
+# Where the latest release is read from; {owner} is the app's GitHub account (storytold for the
+# official apps, the community app's own one otherwise) and {app} is the app name.
+release_url = "https://api.github.com/repos/{owner}/{app}/releases/latest"
 # The release of one version (craftcrew install-cli takes the installed one); {version} is the version.
-release_tag_url = "https://api.github.com/repos/storytold/{app}/releases/tags/v{version}"
+release_tag_url = "https://api.github.com/repos/{owner}/{app}/releases/tags/v{version}"
 # How many previous app versions are kept for rolling back (~/.craftcrew/old-versions).
 keep_old_versions = 2
 # CraftCrew's own newest release: when there is a newer one, the window shows an Update button
@@ -1161,7 +1163,7 @@ mod tests {
         assert!(e.to_string().contains("apps.<app>.control_port"), "{e}");
         let e = set(&paths, "apps.illustrator.control_port", "1").unwrap_err();
         assert!(e.to_string().contains("unknown app \"illustrator\""), "{e}");
-        assert!(e.to_string().contains("vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft, soundcraft"), "{e}");
+        assert!(e.to_string().contains(&craftcrew_proto::CraftApp::NAMES.join(", ")), "{e}");
         assert!(set(&paths, "apps.vectorcraft.location", "/x").is_err());
         assert!(set(&paths, "concurrency", "3").is_err());
         assert!(set(&paths, "", "3").is_err());

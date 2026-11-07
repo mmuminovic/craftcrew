@@ -2,18 +2,32 @@
 schema_version: 1
 id: 8d2e4f60-1a3b-4c5d-9e7f-0a1b2c3d4e01
 slug: aplikacije-van-storytold-a-i-brojanje-bez-osmice
-title: "Aplikacije van storytold-a i brojanje bez osmice"
+title: Aplikacije van storytold-a i brojanje bez osmice
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 2
+unit_base: 83256b8aa6b002fd71bbbe1118c4527e6b8ba803
+git_base: 83256b8aa6b002fd71bbbe1118c4527e6b8ba803
 acceptance:
-  - "`CatalogEntry` ima polje `owner` (GitHub nalog izdanja i izvornog koda; `storytold` za današnjih osam), a `CraftApp::group()` u `craftcrew-proto` vraća `AppGroup` (Images, VideoAudio, Documents, ThreeD) sa `label()`; `docs/APPS.md` › Summary table ih objašnjava"
-  - "`updates.release_url` i `release_tag_url` primaju `{owner}`; podrazumijevano `https://api.github.com/repos/{owner}/{app}/…`; stari `config.toml` sa `storytold` u URL-u i dalje radi (test); `source::default_repo` koristi vlasnika iz kataloga"
-  - "Test `names_follow_the_pattern` dozvoljava bundle id van `ai.storyteller.<id>` samo za unos čiji `owner` nije `storytold`; ostala pravila imena ostaju"
-  - "Nijedan test ni tekst ne broji aplikacije brojem 8 / „eight“: testovi koriste `CraftApp::ALL.len()`, CLI pomoć (`craftcrew app`, `craftcrew updates`) ne nabraja ručno osam imena, doc komentari kažu „every app“"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `CatalogEntry` ima polje `owner` (GitHub nalog izdanja i izvornog koda;
+    `storytold` za današnjih osam), a `CraftApp::group()` u `craftcrew-proto`
+    vraća `AppGroup` (Images, VideoAudio, Documents, ThreeD) sa `label()`;
+    `docs/APPS.md` › Summary table ih objašnjava
+  - >-
+    `updates.release_url` i `release_tag_url` primaju `{owner}`; podrazumijevano
+    `https://api.github.com/repos/{owner}/{app}/…`; stari `config.toml` sa
+    `storytold` u URL-u i dalje radi (test); `source::default_repo` koristi
+    vlasnika iz kataloga
+  - >-
+    Test `names_follow_the_pattern` dozvoljava bundle id van
+    `ai.storyteller.<id>` samo za unos čiji `owner` nije `storytold`; ostala
+    pravila imena ostaju
+  - >-
+    Nijedan test ni tekst ne broji aplikacije brojem 8 / „eight“: testovi
+    koriste `CraftApp::ALL.len()`, CLI pomoć (`craftcrew app`, `craftcrew
+    updates`) ne nabraja ručno osam imena, doc komentari kažu „every app“
+  - '`cargo xtask ci` prolazi'
 priority: high
 tags:
   - apps
@@ -21,7 +35,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

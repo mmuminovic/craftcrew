@@ -26,7 +26,7 @@ fn first_call_creates_commented_config_and_workspace() {
 
     assert_eq!(s.ok(&["config", "get", "default_permission"]), "standard\n");
     assert_eq!(s.ok(&["config", "get", "concurrency.global"]), "3\n");
-    assert_eq!(s.ok(&["config", "get", "updates.release_url"]), "https://api.github.com/repos/storytold/{app}/releases/latest\n");
+    assert_eq!(s.ok(&["config", "get", "updates.release_url"]), "https://api.github.com/repos/{owner}/{app}/releases/latest\n");
     let app_dirs = if cfg!(target_os = "macos") { "[\"/Applications\", \"~/Applications\"]\n" } else { "[]\n" };
     assert_eq!(s.ok(&["config", "get", "app_dirs"]), app_dirs);
 }

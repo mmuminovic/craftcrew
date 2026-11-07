@@ -2,9 +2,9 @@
 schema_version: 1
 id: 3f1c2a9e-7b0d-4e55-9a61-2d8c4e0b7a11
 slug: priprema-za-nove-aplikacije
-title: "Priprema za nove aplikacije"
+title: Priprema za nove aplikacije
 order: 32
-status: pending
+status: in_progress
 plan: 13-nove-artcraft-aplikacije
 ---
 

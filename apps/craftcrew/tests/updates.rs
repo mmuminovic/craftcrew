@@ -42,21 +42,21 @@ Just checked.
 ";
     assert_eq!(s.ok(&["updates"]), expected);
     let log = s.curl_log();
-    assert_eq!(requests(&s), 8, "{log}");
+    assert_eq!(requests(&s), CraftApp::ALL.len(), "{log}");
     let vc = format!("-fsSL --max-time 20 -H User-Agent: craftcrew file://{}/vectorcraft.json", releases.display());
     assert!(log.lines().any(|l| l == vc), "{log}");
 
     // Cached: GitHub is not asked again within `check_every_hours`.
     let again = s.ok(&["updates"]);
-    assert_eq!(requests(&s), 8);
+    assert_eq!(requests(&s), CraftApp::ALL.len());
     let (table, footer) = again.rsplit_once("\n\n").unwrap();
     assert_eq!(format!("{table}\n\n"), expected.rsplit_once("Just checked").unwrap().0);
     assert!(footer.starts_with("From the cache, checked 20") && footer.ends_with(" UTC; `craftcrew updates --refresh` checks now.\n"), "{footer}");
     s.ok(&["updates", "--refresh"]);
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 
     let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
-    assert_eq!(json.len(), 8);
+    assert_eq!(json.len(), CraftApp::ALL.len());
     let lc = &json[2];
     assert_eq!((lc["app"].as_str(), lc["installed"].as_str(), lc["state"].as_str()), (Some("lightcraft"), None, Some("available")));
     assert_eq!(lc["latest"]["tag"], "v0.6.0");
@@ -108,7 +108,7 @@ fn a_stale_cache_is_checked_again() {
     let db = Db::open(s.home().join("craftcrew.db")).unwrap();
     db.with(|c| Ok(c.execute("UPDATE releases SET checked_at = checked_at - 7200000, attempted_at = attempted_at - 7200000", [])?)).unwrap();
     assert!(s.ok(&["updates"]).ends_with("Just checked.\n"));
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 }
 
 #[test]
@@ -131,11 +131,11 @@ fn a_new_release_and_a_failed_check() {
         format!("FilmCraft: the check failed: cannot read file://{}/filmcraft.json; showing the last known release (checked 20", releases.display());
     assert!(error.starts_with(&film) && error.ends_with(" UTC)"), "{out}");
     assert_eq!(lines.len(), 11, "no `Just checked` after a failure: {out}");
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 
     // After a failure GitHub is not asked again for a while; the rest is cached anyway.
     let out = s.ok(&["updates"]);
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
     assert!(out.contains("FilmCraft: the check failed"), "{out}");
     let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
     assert_eq!(json[0]["state"], "update_available");

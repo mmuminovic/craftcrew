@@ -118,7 +118,7 @@ fn discovery_starts_and_stops_nothing() {
     cfg.apps.get_mut(&CraftApp::FilmCraft).unwrap().control_port = Some(fc.port);
     for _ in 0..3 {
         let all = scan(&cfg);
-        assert_eq!(all.iter().filter(|s| s.installed).count(), 8);
+        assert_eq!(all.iter().filter(|s| s.installed).count(), CraftApp::ALL.len());
         assert_eq!(all.iter().filter(|s| s.running).map(|s| s.app).collect::<Vec<_>>(), [CraftApp::FilmCraft]);
     }
     // No process was started from any bundle, and the one the test started still runs.

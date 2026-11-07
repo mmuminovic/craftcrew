@@ -233,8 +233,22 @@ impl ControlClient {
         Ok(conn)
     }
 
-    /// One request, one reply.
+    /// One request, one reply. When the app's answer is that it already closed a reused
+    /// connection for being idle (its error line arrived just after our request went out), the
+    /// request was never read, so it goes once more on a new connection.
     fn exchange(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let reused = self.conn.is_some();
+        match self.exchange_once(method, params) {
+            Err(ControlError::NotSent { reason, .. }) if reused && is_idle_close(&reason) => {
+                log::info!("{} closed the idle connection: {reason}; sending on a new one", self.app.display_name());
+                self.conn = None;
+                self.exchange_once(method, params)
+            }
+            other => other,
+        }
+    }
+
+    fn exchange_once(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
         let id = self.next_id;
         self.next_id += 1;
         let app = self.app;
@@ -335,6 +349,13 @@ fn drain(reader: &mut BufReader<TcpStream>) -> Gone {
             Err(_) => return Gone::Closed,
         }
     }
+}
+
+/// An app's word that it closes a connection for being idle (LightCraft: `control connection idle
+/// read timed out; closing the connection`).
+fn is_idle_close(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("idle") && (m.contains("clos") || m.contains("timed out"))
 }
 
 /// The error of an `{"ok": false, "error": …}` line without `id` (or with `id: null`).

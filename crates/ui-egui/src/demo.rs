@@ -1099,7 +1099,7 @@ mod tests {
     #[test]
     fn the_demo_is_the_sketch() {
         let s = state();
-        assert_eq!(s.apps.len(), 8);
+        assert_eq!(s.apps.len(), CraftApp::ALL.len());
         assert_eq!(s.latest(CraftApp::EffectCraft), Some("0.8.0"));
         assert_eq!(s.running_task(CraftApp::PhotoCraft).map(|t| t.permission), Some(PermissionMode::Dangerous));
         assert_eq!(s.stream_tail("dmo001", 2).len(), 2);
