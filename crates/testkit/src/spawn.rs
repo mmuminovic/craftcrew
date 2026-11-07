@@ -110,7 +110,8 @@ impl FakeCraftConfig {
             app,
             version: default_version(app).to_owned(),
             idle_ms: None,
-            token: matches!(app, CraftApp::PhotoCraft | CraftApp::GridCraft),
+            // SolidCraft always wants one; FilmCraft only from 0.13 (`token(true)`).
+            token: matches!(app, CraftApp::PhotoCraft | CraftApp::GridCraft | CraftApp::SolidCraft),
             args: Vec::new(),
             auth: None,
             command_run: false,
@@ -156,7 +157,11 @@ impl FakeCraftConfig {
         let mut cmd = Command::new(&bin);
         cmd.args(["--app", self.app.as_str(), "--control", "0", "--version", &self.version]);
         let mut token = None;
-        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN").env_remove("GRIDCRAFT_CONTROL_TOKEN").env_remove("FAKE_AUTH").env_remove("FAKE_DIALECT");
+        cmd.env_remove("FILMCRAFT_CONTROL_TOKEN")
+            .env_remove("GRIDCRAFT_CONTROL_TOKEN")
+            .env_remove("SOLIDCRAFT_CONTROL_TOKEN")
+            .env_remove("FAKE_AUTH")
+            .env_remove("FAKE_DIALECT");
         if self.command_run {
             cmd.env("FAKE_DIALECT", "command-run");
         }
@@ -188,9 +193,9 @@ impl FakeCraftConfig {
             let value = random_hex(32);
             cmd.env(var, &value);
             token = Some((value, None));
-        } else if self.token && self.app == CraftApp::FilmCraft {
+        } else if let (true, Some(var)) = (self.token, crate::fake_craft::request_token_env(self.app)) {
             let value = random_hex(32);
-            cmd.env("FILMCRAFT_CONTROL_TOKEN", &value);
+            cmd.env(var, &value);
             token = Some((value, None));
         } else if self.token {
             let value = random_hex(32);

@@ -153,6 +153,9 @@ pub struct CatalogEntry {
     pub executable: &'static str,
     /// The official command line tool, shipped as a separate zip.
     pub cli: &'static str,
+    /// `cli` is also in the app's bundle (`Contents/MacOS/<cli>`), the same version as the app
+    /// (SolidCraft).
+    pub cli_in_bundle: bool,
     /// Turns the control channel on, like `--control <port>`; `None`: only the flag does (the app
     /// cannot be given its channel from the Dock).
     pub port_env: Option<&'static str>,
@@ -196,7 +199,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 13] = [
+pub const CATALOG: [CatalogEntry; 14] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -204,6 +207,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.vectorcraft",
         executable: "VectorCraft",
         cli: "vectorcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("VECTORCRAFT_CONTROL_PORT"),
         default_port: 7979,
         documented_port: 7979,
@@ -229,6 +233,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.photocraft",
         executable: "PhotoCraft",
         cli: "photocraft-cli",
+        cli_in_bundle: false,
         port_env: Some("PHOTOCRAFT_CONTROL_PORT"),
         default_port: 7878,
         documented_port: 7878,
@@ -254,6 +259,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.lightcraft",
         executable: "LightCraft",
         cli: "lightcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("LIGHTCRAFT_CONTROL_PORT"),
         default_port: 7980,
         documented_port: 7980,
@@ -279,6 +285,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.designcraft",
         executable: "DesignCraft",
         cli: "designcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("DESIGNCRAFT_CONTROL_PORT"),
         default_port: 7981,
         documented_port: 7979,
@@ -304,6 +311,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.effectcraft",
         executable: "EffectCraft",
         cli: "effectcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("EFFECTCRAFT_CONTROL_PORT"),
         default_port: 9877,
         documented_port: 9877,
@@ -330,6 +338,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.filmcraft",
         executable: "FilmCraft",
         cli: "filmcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("FILMCRAFT_CONTROL_PORT"),
         default_port: 9876,
         documented_port: 9876,
@@ -357,6 +366,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.figcraft",
         executable: "FigCraft",
         cli: "figcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("FIGCRAFT_CONTROL_PORT"),
         // Its documentation uses 7979, VectorCraft's port.
         default_port: 7982,
@@ -389,6 +399,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.soundcraft",
         executable: "SoundCraft",
         cli: "soundcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("SOUNDCRAFT_CONTROL_PORT"),
         default_port: 7801,
         documented_port: 7801,
@@ -417,6 +428,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.deckcraft",
         executable: "DeckCraft",
         cli: "deckcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("DECKCRAFT_CONTROL_PORT"),
         // The documentation uses 7979 (VectorCraft's) and the README 7990 (CraftCrew's own).
         default_port: 7984,
@@ -447,6 +459,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.gridcraft",
         executable: "GridCraft",
         cli: "gridcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("GRIDCRAFT_CONTROL_PORT"),
         // The documentation uses 7979, VectorCraft's.
         default_port: 7985,
@@ -477,6 +490,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.wordcraft",
         executable: "WordCraft",
         cli: "wordcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("WORDCRAFT_CONTROL_PORT"),
         // The documentation uses 7981, DesignCraft's here.
         default_port: 7986,
@@ -514,6 +528,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.pdfcraft",
         executable: "PdfCraft",
         cli: "pdfcraft-cli",
+        cli_in_bundle: false,
         // Agents use it only headless (`CraftApp::works_headless`): its window's channel (`--control
         // <file>`, JSON-RPC, only `ui.*`) is never started by CraftCrew, so the fields of the channel
         // below are not used. The port only has to be unique.
@@ -545,6 +560,7 @@ pub const CATALOG: [CatalogEntry; 13] = [
         bundle_id: "ai.storyteller.cadcraft",
         executable: "CADCraft",
         cli: "cadcraft-cli",
+        cli_in_bundle: false,
         port_env: Some("CADCRAFT_CONTROL_PORT"),
         // The documentation uses 7979, VectorCraft's.
         default_port: 7983,
@@ -574,7 +590,49 @@ pub const CATALOG: [CatalogEntry; 13] = [
         // Idle connections are closed after 10 minutes.
         closes_idle: true,
     },
+    CatalogEntry {
+        // A community app (Tangency Labs), in ArtCraft Launcher's suite.
+        owner: "tangency-labs",
+        app: CraftApp::SolidCraft,
+        bundle: "SolidCraft.app",
+        bundle_id: "io.tangencylabs.solidcraft",
+        executable: "SolidCraft",
+        cli: "solidcraft-cli",
+        cli_in_bundle: true,
+        port_env: Some("SOLIDCRAFT_CONTROL_PORT"),
+        // Without a port it listens on 27878–27893 by itself; the documentation's 7878 is PhotoCraft's.
+        default_port: 7989,
+        documented_port: 7878,
+        // Always required: CraftCrew's token in the environment, a top-level `token` in every request.
+        token: Some(TokenStyle::EveryRequest),
+        token_file_env: None,
+        token_env: Some("SOLIDCRAFT_CONTROL_TOKEN"),
+        // No launch roots: a request may carry `allow_paths`, the headless `mcp` takes `--allow-path`.
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "SOLIDCRAFT_SETTINGS_DIR",
+        mcp: McpMode::Connect,
+        // `--connect` wants `HOST:PORT`.
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        // No update check of its own, and its update window points to CraftCrew.
+        launch_env: &[("SOLIDCRAFT_UPDATE_CHECK", "0"), ("SOLIDCRAFT_MANAGED_BY", "CraftCrew")],
+        // The method `app.quit` asks about unsaved designs (`force` would not).
+        quit: Quit::Method,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
+    },
 ];
+
+/// Bundle ids an older install of `app` may still have: the same program under an earlier name.
+pub fn former_bundle_ids(app: CraftApp) -> &'static [&'static str] {
+    match app {
+        // The ids SolidCraft had before Tangency Labs took it over (`docs/APPS.md` › SolidCraft).
+        CraftApp::SolidCraft => &["ai.storyteller.solidcraft", "ai.storyteller.solvecraft"],
+        _ => &[],
+    }
+}
 
 /// The catalog entry of `app`.
 pub fn entry(app: CraftApp) -> &'static CatalogEntry {
@@ -642,6 +700,7 @@ mod tests {
             (WordCraft, Quit::MethodIfClean),
             (PdfCraft, Quit::Os),
             (CADCraft, Quit::Command("ui.quit")),
+            (SolidCraft, Quit::Method),
         ];
         assert_eq!(quits, expected);
     }
@@ -681,6 +740,7 @@ mod tests {
                 (CraftApp::PhotoCraft, TokenStyle::AuthFirst),
                 (CraftApp::FilmCraft, TokenStyle::EveryRequest),
                 (CraftApp::GridCraft, TokenStyle::AuthFirstEnv),
+                (CraftApp::SolidCraft, TokenStyle::EveryRequest),
             ]
         );
         // The apps that make their own token, and the request field it goes in.

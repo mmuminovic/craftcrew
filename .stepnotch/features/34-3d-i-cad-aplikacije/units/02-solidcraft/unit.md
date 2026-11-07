@@ -2,20 +2,40 @@
 schema_version: 1
 id: 5f3bc957-f045-4bc3-a03f-6f5848b8713f
 slug: solidcraft
-title: "SolidCraft u CraftCrew-u"
+title: SolidCraft u CraftCrew-u
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 2b6522bdbb554f398226e12d55357762031356fe
+git_base: 2b6522bdbb554f398226e12d55357762031356fe
 acceptance:
-  - "`CraftApp::SolidCraft` (`solidcraft`, „SolidCraft“, grupa ThreeD) u proto i svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`)"
-  - "Katalog: vrijednosti iz „Details“ ovog unita (provjerene u `.stepnotch/research/solidcraft/facts.md` § 2), uključujući port, token, MCP i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za SolidCraft"
-  - "Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje, sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku"
-  - "Rizične komande SolidCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko fajla, brisanje, kod/makroi, sve što izlazi van računara) su u `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`"
-  - "Fixture-i: `crates/testkit/fixtures/craft/solidcraft/commands.json` (iz stvarnog spiska 0.30.1), headless lista, release `crates/testkit/fixtures/releases/solidcraft.json`; `fake-craft` glumi SolidCraft uključujući njegov token/dijalekt"
-  - "`docs/APPS.md` poglavlje `## SolidCraft` sa izvorima; README, GUIDE i ARCHITECTURE nabrajaju SolidCraft"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `CraftApp::SolidCraft` (`solidcraft`, „SolidCraft“, grupa ThreeD) u proto i
+    svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć,
+    CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i
+    `recipes/schema.json`)
+  - >-
+    Katalog: vrijednosti iz „Details“ ovog unita (provjerene u
+    `.stepnotch/research/solidcraft/facts.md` § 2), uključujući port, token, MCP
+    i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za
+    SolidCraft
+  - >-
+    Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje,
+    sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda
+    koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku
+  - >-
+    Rizične komande SolidCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko
+    fajla, brisanje, kod/makroi, sve što izlazi van računara) su u
+    `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`
+  - >-
+    Fixture-i: `crates/testkit/fixtures/craft/solidcraft/commands.json` (iz
+    stvarnog spiska 0.30.1), headless lista, release
+    `crates/testkit/fixtures/releases/solidcraft.json`; `fake-craft` glumi
+    SolidCraft uključujući njegov token/dijalekt
+  - >-
+    `docs/APPS.md` poglavlje `## SolidCraft` sa izvorima; README, GUIDE i
+    ARCHITECTURE nabrajaju SolidCraft
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - apps
@@ -24,7 +44,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

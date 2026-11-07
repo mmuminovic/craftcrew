@@ -295,3 +295,30 @@ From the headless list of `cadcraft-cli` 0.18.0 (`.stepnotch/research/cadcraft/c
 | `lisp` | Evaluate LISP |
 | `appload` | Load Application... |
 | `script` | Run Script... |
+
+## solidcraft
+
+From the headless list of `solidcraft-cli` 0.30.1 (`.stepnotch/research/solidcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New Design |
+| `doc.open` | Open |
+| `file.save` | Save |
+| `file.save_as` | Save As |
+| `file.export` | Export |
+| `file.export_stl` | Export STL |
+| `file.export_step` | Export STEP |
+| `file.export_3mf` | Export 3MF |
+| `file.insert_step` | Insert STEP |
+| `file.insert_mesh` | Insert Mesh |
+| `sketch.insert_svg` | Insert SVG |
+| `sketch.create` | Create Sketch |
+| `sketch.line` | Line |
+| `sketch.text` | Text |
+| `render.start` | Render Image |
+| `render.status` | Render Progress |
+| `render.export` | Export Render Image |
+| `file.open_in_easyprint` | Open with EasyPrint |
+| `file.send_to_slicer` | Send to Slicer |
+| `edit.undo` | Undo |

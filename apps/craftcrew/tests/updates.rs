@@ -42,6 +42,7 @@ GridCraft    —          0.17.0  2026-11-06  yes  yes      yes         availabl
 WordCraft    —          0.16.0  2026-11-06  yes  yes      yes         available, not installed
 PdfCraft     —          0.19.0  2026-11-06  yes  yes      yes         available, not installed
 CADCraft     —          0.18.0  2026-11-06  yes  yes      yes         available, not installed
+SolidCraft   —          0.30.1  2026-11-02  yes  yes      yes         available, not installed
 
 Just checked.
 ";

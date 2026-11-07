@@ -18,7 +18,7 @@ pub fn run(app: CraftApp, connect: &str, token_file: Option<&Path>) -> Result<()
         None => None,
     };
     // FilmCraft's bridge reads the token from its environment and sends it in every request.
-    let request_token = (app == CraftApp::FilmCraft).then(|| std::env::var(super::REQUEST_TOKEN_ENV).ok()).flatten().filter(|t| !t.is_empty());
+    let request_token = super::request_token_env(app).and_then(|var| std::env::var(var).ok()).filter(|t| !t.is_empty());
     let channel = Channel { addr: connect.to_owned(), token, request_token };
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -103,6 +103,7 @@ fn headless_tools(app: CraftApp) -> Value {
     let path = || json!({"type": "string"});
     let list = |name: &str| json!({"name": name, "description": "The app's commands.", "inputSchema": object(json!({"filter": {"type": "string"}}), &[]), "annotations": {"readOnlyHint": true}});
     let mut tools = match app {
+        CraftApp::SolidCraft => vec![list("list_commands")],
         CraftApp::CADCraft => vec![list("list_commands")],
         CraftApp::PdfCraft => vec![list("command_list")],
         CraftApp::WordCraft => vec![list("list_commands")],

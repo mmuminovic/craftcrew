@@ -125,6 +125,14 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (CADCraft, ImportOrPlace, "", "plan.dwg", Does(&["import"], None)),
     (CADCraft, ImportOrPlace, "", "photo.jpg", Does(&["imageattach"], None)),
     (CADCraft, SaveAs, "", "booth", Does(&["saveas"], Some("booth.dxf"))),
+    (SolidCraft, NewDoc, "", "bottle", Does(&["file.new"], None)),
+    (SolidCraft, Open, "", "bottle.step", Does(&["doc.open"], None)),
+    (SolidCraft, Export, "stl", "bottle", Does(&["file.export"], Some("bottle.stl"))),
+    (SolidCraft, Export, "pdf", "bottle", Unsupported("does not export the format \"pdf\"")),
+    (SolidCraft, ImportOrPlace, "", "cap.step", Does(&["file.insert_step"], None)),
+    (SolidCraft, ImportOrPlace, "", "label.svg", Does(&["sketch.insert_svg"], None)),
+    (SolidCraft, ImportOrPlace, "", "photo.png", Unsupported("inserts STEP/IGES")),
+    (SolidCraft, SaveAs, "", "bottle", Does(&["file.save_as"], Some("bottle.sc"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

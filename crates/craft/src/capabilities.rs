@@ -595,6 +595,30 @@ const CADCRAFT: &[Documented] = &[
     r("stylesmanager", Profile, "changes plot style files"),
 ];
 
+/// `docs/APPS.md` › SolidCraft › Risky actions.
+const SOLIDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "with `force: true` quits without asking"),
+    r("ui.documents", Discard, "`close` with `force`, or `answer: \"dont_save\"`, drops changes"),
+    r("file.new", Discard, "replaces the active design without asking"),
+    r("doc.recover", Discard, "with `discard: true` deletes the recovery copy"),
+    r("doc.recovery_discard", Files, "deletes recovery copies"),
+    r("diagnostics.crash_reports.clear", Files, "deletes crash reports"),
+    r("file.save", Overwrite, "with `path` or `overwrite: true` writes over the file"),
+    r("file.save_as", Overwrite, "replaces the file (keeps a `.bak`)"),
+    r("file.export*", Overwrite, "writes over the file"),
+    r("file.save_mesh", Overwrite, "writes over the file; with `slicer` opens another program"),
+    r("sketch.export_dxf", Overwrite, ""),
+    r("file.export_view_dxf", Overwrite, ""),
+    r("sheet.export_dxf", Overwrite, ""),
+    r("parameters.export", Overwrite, ""),
+    r("motion.export_animation", Overwrite, ""),
+    r("file.open_in_easyprint", Outside, "uploads the model to Printables"),
+    r("file.send_to_slicer", Outside, "opens another program"),
+    r("ui.agent_chat", Outside, "starts AI agents or calls an AI service"),
+    r("ui.prefs", Profile, ""),
+    r("settings.profile.delete", Profile, ""),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -611,6 +635,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::WordCraft => WORDCRAFT,
         CraftApp::PdfCraft => PDFCRAFT,
         CraftApp::CADCraft => CADCRAFT,
+        CraftApp::SolidCraft => SOLIDCRAFT,
     }
 }
 
@@ -644,6 +669,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::SolidCraft => HeadlessList::Tool("list_commands"),
         CraftApp::CADCraft => HeadlessList::Tool("list_commands"),
         CraftApp::PdfCraft => HeadlessList::Tool("command_list"),
         CraftApp::WordCraft => HeadlessList::Tool("list_commands"),
@@ -960,6 +986,10 @@ mod tests {
         assert_eq!(kind(CADCraft, "closeall"), (CommandKind::Risky, Some(Discard)));
         assert_eq!(kind(CADCraft, "exportpdf"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(CADCraft, "line"), (CommandKind::Modify, None));
+        assert_eq!(kind(SolidCraft, "file.open_in_easyprint"), (CommandKind::Risky, Some(Outside)), "uploads the model");
+        assert_eq!(kind(SolidCraft, "file.export_stl"), (CommandKind::Risky, Some(Overwrite)), "`file.export*`");
+        assert_eq!(kind(SolidCraft, "file.new"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(SolidCraft, "sketch.line"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

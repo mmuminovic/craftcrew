@@ -114,6 +114,13 @@ impl ScanConfig {
         if let Some(path) = self.settings(app).cli_path {
             return path.is_file().then(|| (cli_version_from_path(&path).unwrap_or_else(|| "unknown".to_owned()), path));
         }
+        // In the app's own bundle: always the app's version (SolidCraft).
+        if let Some(i) = installed.filter(|i| i.kind == InstallKind::AppBundle && entry(app).cli_in_bundle) {
+            let path = i.bundle.join("Contents").join("MacOS").join(entry(app).cli);
+            if path.is_file() {
+                return Some((i.version.clone().unwrap_or_else(|| "unknown".to_owned()), path));
+            }
+        }
         if let Some(i) = installed.filter(|i| i.kind != InstallKind::AppBundle) {
             let path = portable_cli(app, &i.bundle, self.platform().os);
             return path.is_file().then(|| (i.version.clone().unwrap_or_else(|| "unknown".to_owned()), path));

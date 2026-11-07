@@ -338,7 +338,8 @@ mod tests {
                 let r = parse_for(*app, &json, platform).unwrap();
                 let portable = r.portable.as_ref().unwrap_or_else(|| panic!("{app} {platform}"));
                 assert_eq!(portable.name, name);
-                assert_eq!(portable.url, format!("https://github.com/storytold/{app}/releases/download/v{v}/{name}"));
+                let owner = crate::catalog::entry(*app).owner;
+                assert_eq!(portable.url, format!("https://github.com/{owner}/{app}/releases/download/v{v}/{name}"));
                 if platform.os == Os::Windows {
                     // The official installer first, when the release has one.
                     let msi = format!("{app}-{v}-windows-x64.msi");

@@ -26,6 +26,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | WordCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `02a802cb`, 2026-11-06 20:22 ([release](https://github.com/storytold/wordcraft/releases/tag/v0.16.0)) | not installed |
 | PdfCraft | — (added 2026-11-07 from the tag) | — | `v0.19.0` = `8c572792`, 2026-11-06 20:21 ([release](https://github.com/storytold/pdfcraft/releases/tag/v0.19.0)) | not installed |
 | CADCraft | — (added 2026-11-07 from the tag) | — | `v0.18.0` = `32238e83`, 2026-11-06 20:21 ([release](https://github.com/storytold/cadcraft/releases/tag/v0.18.0)) | not installed |
+| SolidCraft | — (added 2026-11-07 from the tag; a community app) | — | `v0.30.1`, 2026-11-02 17:21 ([release](https://github.com/tangency-labs/solidcraft/releases/tag/v0.30.1)) | **0.30.1** (`/Applications/SolidCraft.app`, read with `plutil`, not launched) |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -51,6 +52,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | WordCraft | `--control <port>` / `WORDCRAFT_CONTROL_PORT` (a bad port exits 2) | **none**; `7981` in the documentation (DesignCraft's here); CraftCrew uses **7986** | **yes, made by the app**: a new key on every start in `<profile>/control-key.local-<port>`, sent as a top-level `key` in every request (`TokenStyle::AppFile`) | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, each once, flags only) | `WORDCRAFT_PROFILE_DIR` (prefs, logs, key files, recovery, fonts, templates); `WORDCRAFT_NO_PREFS` | headless; `--connect HOST:PORT` (host required; reads the key file or `WORDCRAFT_CONTROL_KEY`) | `wordcraft/docs/control-protocol.md@v0.16.0:3-51`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:455-491`; `wordcraft/crates/control-key/src/lib.rs@v0.16.0:7-50`; `wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640` |
 | PdfCraft | **not a port**: `--control <file>`; the app picks a random loopback port and writes `{port, token, pid}` there; **JSON-RPC 2.0**, only `ui.*`. **CraftCrew does not use it**: agents work headless (`CraftApp::works_headless`) | — (the catalog's 7991 is never used) | the control file's token, `auth` first | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, `--root`; flags only) | **none** (`HOME` isolates it) | **headless only** (no `--connect`): that is how CraftCrew uses it | `pdfcraft/apps/pdfcraft/src/main.rs@v0.19.0:19-22`, `:434-437`, `:495-561`; `pdfcraft/docs/mcp.md@v0.19.0:3-9` |
 | CADCraft | `--control PORT` / `CADCRAFT_CONTROL_PORT` (an unknown option exits 2) | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7983** | **yes, made by the app**: a new token on every start in `$XDG_RUNTIME_DIR` or `~/.cache/cadcraft-control-<port>.token`, a top-level `token` in every request (`TokenStyle::AppFile`) | **none**, not even in headless `mcp` | `CADCRAFT_CONFIG_DIR` (empty: no autosave and no update check); window state only under `HOME` | headless; `--connect HOST:PORT` (host required; reads the token file) | `cadcraft/apps/cadcraft/src/launch_args.rs@v0.18.0:1-103`; `cadcraft/crates/mcp/src/control_token.rs@v0.18.0:14-128`; `cadcraft/apps/cadcraft/src/env.rs@v0.18.0:11-73`; `cadcraft/docs/mcp.md@v0.18.0:16-27` |
+| SolidCraft | `--control PORT` / `SOLIDCRAFT_CONTROL_PORT`; without them it listens on **27878–27893** by itself | `7878` in the documentation (PhotoCraft's); CraftCrew uses **7989** | **yes, always**: `SOLIDCRAFT_CONTROL_TOKEN` (≥ 32 characters) or its own per launch; a top-level `token` in every request (`TokenStyle::EveryRequest`) | none at launch; per request `allow_paths`; headless `mcp` `--allow-path DIR` | `SOLIDCRAFT_SETTINGS_DIR` (absolute), `SOLIDCRAFT_RECOVERY_DIR`, `SOLIDCRAFT_CONTROL_DIR`; `SOLIDCRAFT_UPDATE_CHECK=0` | **bridges to a running app by itself unless `--headless`**; `--connect HOST:PORT` | `solidcraft/apps/solidcraft/src/main.rs@v0.30.1:730-733`, `:898-941`; `solidcraft/crates/engine/src/control_auth.rs@v0.30.1:12-138`; `solidcraft/apps/solidcraft-cli/src/main.rs@v0.30.1:703-770`; `solidcraft/docs/mcp.md@v0.30.1:18-152` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -74,6 +76,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | WordCraft | `WordCraft.app` → `Contents/MacOS/WordCraft` | `ai.storyteller.wordcraft` | `wordcraft-<v>-macos-universal.dmg` | `wordcraft-cli-<v>-macos-universal.zip` | `wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:44`, `:151` |
 | PdfCraft | `PdfCraft.app` → `Contents/MacOS/PdfCraft` | `ai.storyteller.pdfcraft` | `pdfcraft-<v>-macos-universal.dmg` | `pdfcraft-cli-<v>-macos-universal.zip` | `pdfcraft/packaging/macos/package.sh@v0.19.0:42`, `:154` |
 | CADCraft | `CADCraft.app` → `Contents/MacOS/CADCraft` | `ai.storyteller.cadcraft` | `cadcraft-<v>-macos-universal.dmg` | `cadcraft-cli-<v>-macos-universal.zip` | `cadcraft/packaging/macos/Info.plist.in@v0.18.0:13-16`; `cadcraft/packaging/macos/package.sh@v0.18.0:5`, `:42-44` |
+| SolidCraft | `SolidCraft.app` → `Contents/MacOS/SolidCraft` (+ `Contents/MacOS/solidcraft-cli`) | `io.tangencylabs.solidcraft` (was `ai.storyteller.solidcraft`, `ai.storyteller.solvecraft`) | `solidcraft-<v>-macos-universal.dmg` (also an unversioned `solidcraft-macos-universal.dmg`) | `solidcraft-cli-<v>-macos-universal.zip` | `solidcraft/packaging/macos/package.sh@v0.30.1:4-7`, `:157-174`; `solidcraft/docs/compatibility.md@v0.30.1:132-141` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -117,6 +120,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | WordCraft | no cap (a thread per connection) | a connection with no authorised request within **30 s** is closed; after that never | 60 s, then `timeout`; the request stays queued and still runs | 1 MiB (`line too long`, closed) | `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:18-22`, `:106-115`, `:178-245` (added 2026-11-07) |
 | PdfCraft | at most 8 waiting to authenticate; then unlimited | not closed after `auth` (10 s before it) | 30 s (`-32002`) | 4 KiB before `auth`, unlimited after | `pdfcraft/crates/ui-egui/src/app/control/transport.rs@v0.19.0` (the window's channel; CraftCrew does not use it; added 2026-11-07) |
 | CADCraft | 16 (the 17th: `too many control connections`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; the reply says whether it ran (`not-run` / `may-have-run`) | 256 MiB | `cadcraft/apps/cadcraft/src/control_server.rs@v0.18.0:41-52`, `:115-120`, `:286-315` (added 2026-11-07) |
+| SolidCraft | 16 (the 17th: `too many connections`) | 5 s to send the token, then never closed | 60 s (3600 s for `engine.batch`), then `running: true` + `timeout`; the request goes on (`control.pending`) | 16 MiB | `solidcraft/apps/solidcraft/src/control_server.rs@v0.30.1:19-28`, `:136-140`, `:692-711` (added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -198,6 +202,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | WordCraft | `app.quit {force: true}` (without `force` it **refuses** while something is unsaved) | `file.close {force: true}`, `file.closeDocument {force: true}` | `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (no `overwrite` flag) | `file.rename` (renames on disk), `font.remove` | no plug-ins; macros are recorded command lists; `font.add` installs a font; **reaches outside**: `proof.installPack` (downloads), `ui.checkForUpdates`, `ui.printSubmit` |
 | PdfCraft (headless tools / registry ids) | the window's `ui.quit` asks (CraftCrew never starts it) | `doc_close {discard_changes: true}` (`file.close`) | `doc_save {path}` replaces any file there (`file.save`), every export (`export.*`), `doc_combine {out}` (`page.combine`), `doc_print {path}` | none; content removed for good once saved: `redact_apply` (`redact.apply`), `doc_remove_hidden` (`protect.remove_hidden`, `redact.sanitize`), `doc_unprotect` (`protect.remove`) | JavaScript: `js_run` (`tools.js_console`), `js_set_document_script` (`tools.document_js`); **reaches outside**: `doc_print` (a printer), `sign_document` with the system keychain (`sign.digital`), `help.check_updates` |
 | CADCraft | `app.quit` (**does not ask**); `engine.execute {command: "ui.quit"}` asks | `close`, `closeall` from a request (don't ask) | `qsave`, `saveas` (keeps `.bak`), `export`, `exportpdf`, `plot`, `publish`, `pdfbook`, `wblock`, `tableexport`, `ui.render`/`ui.screenshot {path}` (no `overwrite` flag) | `drawingrecovery {action: "discard"}` | **AutoLISP**: `lisp`, `appload`, `script`, `cmdline.script`, `reinit` (read and write any file); `ui.updates.check` |
+| SolidCraft | `app.quit {force: true}` (without `force` it asks) | `ui.documents {action: "close", force: true}` / `{answer: "dont_save"}`, `file.new` (replaces the active design), `doc.recover {discard: true}` | `file.save_as` (keeps `.bak`), `file.save {path}`, every `file.export*`, `file.save_mesh`, `sketch.export_dxf`, `parameters.export`, `motion.export_animation` | `doc.recovery_discard`, `diagnostics.crash_reports.clear` | no plug-ins run; **reaches outside**: `file.open_in_easyprint` (**uploads the model to Printables**), `file.send_to_slicer` / `file.save_mesh {slicer}` (open another program), `ui.agent_chat` (AI agents or an AI service) |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -324,6 +329,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | WordCraft | method `app.quit` if no document is modified (it refuses otherwise), else macOS | macOS's quit asks Save / Don't Save / Cancel for each document; the method with `force: true` would drop them | `wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:123-134`, `:395-403`; `wordcraft/apps/wordcraft/src/apple_events.rs@v0.16.0:37-61` |
 | PdfCraft | not started by CraftCrew; opened by the user: macOS (`osascript … quit`) | `ui.quit` and macOS's quit both ask Save / Don't save / Cancel | `pdfcraft/crates/ui-egui/src/app/control/requests.rs@v0.19.0:9-92` |
 | CADCraft | `engine.execute {"command": "ui.quit"}` | the method `app.quit` quits without asking; the menu command `ui.quit` (⌘Q) and macOS's quit go through the close prompt | `cadcraft/crates/ui-egui/src/control.rs@v0.18.0:220`, `:524-530`; `cadcraft/crates/ui-egui/src/menus.rs@v0.18.0:139`, `:541-544`; `cadcraft/crates/ui-egui/src/closing.rs@v0.18.0:67-80` |
+| SolidCraft | method `app.quit` | asks about unsaved designs (`{quitting: false, asking: true}`); `force: true` would not | `solidcraft/crates/ui-egui/src/control.rs@v0.30.1:1319-1330`; `solidcraft/crates/ui-egui/src/documents.rs@v0.30.1:638-663` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -650,6 +656,7 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | WordCraft 0.16 | `font.list {all: true}` → every installed family (1956 on this Mac); `font.list {}` → the added ones | `font.add {path\|data}` (into the user font folder: permanent) | `font.missing` → `{shownAs, metricCompatible}` | no command; `format.font` / `styles.modify` | drawn with a substitute (`font.missing` says which) |
 | PdfCraft 0.19 | no font list; new text only in the 3 standard families | not possible | `doc_inspect` / `fonts` reports what the PDF embeds | not possible | **new text only in Western European characters** (WinAnsi): `ć`, `š` and the like are refused |
 | CADCraft 0.18 | **no font list**; text styles: `style.list` | system fonts are scanned at start; SHX read too | **not reported**: `style {font}` with a missing font succeeds with `trueType: false` | `style {name, font}` | drawn with FONTALT or the single-stroke `CADCraft Stroke` |
+| SolidCraft 0.30 | **no font list** (only the window's picker) | `SOLIDCRAFT_FONT_DIRS`, or a `.ttf`/`.otf` path as the font | `sketch.text` with an unknown family **fails** (`unknown font …`) | — | — (text becomes sketch curves) |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -738,6 +745,10 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 - **Text** goes through a text style: `style {name, font?, height?, widthFactor?, oblique?, current?}`, `style.list`, `style.current`; `text {at, text, height?}`, `mtext {at, text, height?, width?, style?}`, `table`, dimensions. The default `Standard` style uses the single-stroke `CADCraft Stroke` (checked with `cadcraft-cli mcp`, 2026-11-07).
 - **No font list**, and **a missing font is accepted silently**: `style {font: "NoSuchFontXYZ"}` succeeded with `trueType: false`, and text then draws with FONTALT or the stroke font. Check `trueType` in the `style` reply (`cadcraft/README.md@v0.18.0:145-170`).
 
+### SolidCraft 0.30.1
+- **Text:** `sketch.text {text, at, height?, font?, bold?, italic?, align?, letter_spacing?, path?}` turns text into sketch curves to extrude or cut; `font` is an installed family, a full name or a `.ttf`/`.otf` path; the default is the built-in Liberation Sans (`solidcraft/crates/sketch/src/fonts.rs@v0.30.1:1-14`).
+- **No font list**; an unknown family fails clearly: `unknown font NoSuchFont123: not an installed font family, and not a .ttf/.otf file path` (checked with `solidcraft-cli mcp`, 2026-11-07).
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -754,6 +765,7 @@ Short lines a skill can take as they are (the sources are above).
 - **WordCraft:** `font.list {all: true}` for the installed families; set them in the styles (`styles.modify` on Heading 1–3 and Normal) rather than by hand, with `format.font` only for exceptions. After setting, `font.missing` must be empty. `font.add` installs for good: only with the user's font file and approval.
 - **PdfCraft:** never write brand text in PdfCraft: new text is only Helvetica/Times/Courier and only Western European characters. Put text in the source document (WordCraft, DesignCraft, DeckCraft, VectorCraft) and use PdfCraft to combine, order, protect and check.
 - **CADCraft:** text uses a text style: make one with `style {name, font}` and check that its reply says `trueType: true` (a missing font is accepted silently and drawn as a stroke font). Prefer a plain sans (Helvetica, Arial, Inter) for drawings; heights in drawing units.
+- **SolidCraft:** `sketch.text {font}` takes an installed family or a font file path and fails on an unknown one; embossed or engraved lettering needs a sturdy face (Liberation Sans, Helvetica, Arial Black) and a height that survives printing (≥ 3 mm).
 
 ## VectorCraft
 
@@ -2729,6 +2741,61 @@ Repo `storytold/cadcraft`, release `v0.18.0` = `32238e83` (2026-11-06), read fro
 
 - `docs/control-protocol.md@v0.18.0:5` says a bare `--control` keeps the variable's port; the parser makes it a usage error (`launch_args.rs@v0.18.0:98`).
 - Not checked in a running app: the 59 UI commands, the close prompt, what `plottermanager`/`stylesmanager` `delete` removes.
+
+## SolidCraft
+
+**A community app**: published by Tangency Labs at `github.com/tangency-labs/solidcraft` (not storytold; `storytold/solidcraft` is 404, the old `bherbruck/solidcraft` redirects), listed in ArtCraft Launcher's suite as a community app (`storytold/craft-launcher` `crates/core/src/catalog.rs`). Release `v0.30.1` (2026-11-02), read from a shallow clone at the tag and checked with the installed `/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli` 0.30.1 headless (`HOME` and the profile folders in a scratch folder; the app was not launched; 2026-11-07). Parametric 3D CAD: constrained sketches, a feature timeline (extrude, revolve, sweep, loft, fillet, shell, holes, threads, patterns), parameters, assemblies with joints and motion studies, sheet metal, STEP/IGES/mesh I/O and a product render workspace; "early but usable for simple parts" (`solidcraft/docs/capabilities.md@v0.30.1:5-73`).
+
+### Package (macOS)
+
+- `SolidCraft.app` → `Contents/MacOS/SolidCraft`, bundle id **`io.tangencylabs.solidcraft`** (earlier `ai.storyteller.solidcraft`, before 0.8 `ai.storyteller.solvecraft`; CraftCrew accepts those as the same app, `catalog::former_bundle_ids`). Signed by its own developer (Developer ID `G5QA5U5X2S`), not ArtCraft's team.
+- **The CLI is in the bundle** (`Contents/MacOS/solidcraft-cli`, the app's version) and also in `solidcraft-cli-<v>-macos-universal.zip` (with a `solvecraft-cli` alias); CraftCrew uses the bundled one first (`CatalogEntry::cli_in_bundle`) (`solidcraft/packaging/macos/package.sh@v0.30.1:159-174`).
+- `SOLIDCRAFT_SETTINGS_DIR` (absolute, else the app refuses to start), `SOLIDCRAFT_RECOVERY_DIR`, `SOLIDCRAFT_CONTROL_DIR`, `SOLIDCRAFT_CRASH_DIR`; `SOLIDCRAFT_UPDATE_CHECK=0` and `SOLIDCRAFT_MANAGED_BY=CraftCrew` are set when CraftCrew starts it (`launch_env`). The data folder (`plugins/`, agent chat, `ai-apps-connected.json`) follows `HOME` (`solidcraft/apps/solidcraft/src/startup.rs@v0.30.1:18-42`).
+- **Side effects:** even with `--control`, the macOS app symlinks `solidcraft-cli` into `/opt/homebrew/bin` or `/usr/local/bin` when that folder is writable; without `--control` it also adds itself to the user's AI client configs and starts its agent chat — CraftCrew always starts it with `--control` (`solidcraft/apps/solidcraft/src/main.rs@v0.30.1:198-213`; `solidcraft/crates/ui-egui/src/cli_link.rs@v0.30.1:1-46`).
+
+### Control channel
+
+- `--control PORT` / `SOLIDCRAFT_CONTROL_PORT` (falls back to `SOLVECRAFT_CONTROL_PORT`); without either it listens anyway on 27878–27893 when the preference `agent_control` is on. **Any unknown argument is opened as a file** (`--control=PORT` too). CraftCrew uses **7989** (the documentation's 7878 is PhotoCraft's) (`main.rs@v0.30.1:904-941`; `solidcraft/crates/engine/src/control_auth.rs@v0.30.1:18-41`).
+- **Token, always:** `SOLIDCRAFT_CONTROL_TOKEN` (≥ 32 characters) or a random one per launch, written to `<control dir>/<port>.token`; the first request of each connection carries a top-level `token` (CraftCrew sends it in every request: `TokenStyle::EveryRequest`); a bad one gets `unauthorized: …` without `id` and the connection closes; 5 s to send it (`control_auth.rs@v0.30.1:12`, `:121-138`; `solidcraft/apps/solidcraft/src/control_server.rs@v0.30.1:25-28`, `:603-617`).
+- Methods: `control.pending`, `control.running`, `control.capabilities`, `control.subscribe`; `engine.execute {command, params, param_check?, allow_paths?}` (= `command`; never a dialog), `engine.batch` (≤ 10000, rollback by default), `engine.commands`; `ui.inspect`, `ui.set`, `ui.view`, `ui.camera`, `ui.click`/`move`/`drag`/`scroll`, `ui.key`, `ui.text`, `ui.menu`, `ui.screenshot {path?}` (no `focus`; never raises the window), `ui.render`, `ui.documents`, `ui.window`, `app.quit {force?}` (`solidcraft/crates/ui-egui/src/control.rs@v0.30.1:601-1331`).
+- A request with `allow_paths: [dirs]` may touch only those folders; without it the channel is unrestricted (`solidcraft/docs/control-protocol.md@v0.30.1:169-178`).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {name?}` — **replaces the active design** (no prompt) |
+| open | `doc.open {path, up?, names?, read_only?}`: `.sc`; DXF/SVG → a new design with a sketch; STEP, IGES, FCStd, 3DM, 3MF, STL, OBJ, glTF → a new design with the file as a component |
+| save | `file.save {path?, overwrite?}` (`.sc`; a `.step`/`.stl` name is refused: export it), `file.save_as {path}` (**replaces silently, keeping `<file>.bak`**) |
+| export | `file.export {path, format?: stl\|stla\|obj\|step\|3mf\|3mf-tagged\|urdf\|json, bodies?, quality?}` (+ `file.export_step`/`_stl`/`_3mf`/`_obj`); 2D: `sketch.export_dxf`, `file.export_view_dxf`, `sheet.export_dxf`; pictures: `render.start` → `render.status` → `render.export {path, overwrite?}`, MCP `screenshot`, `ui.render`; animation: `motion.export_animation` (GIF). **No PDF or SVG** |
+| insert | `file.insert_step {path}` (STEP, IGES, FCStd, 3DM), `file.insert_mesh {path}` (3MF, STL, OBJ, PLY, glTF), `sketch.insert_svg {path, at?, scale?}`, `sketch.insert_dxf` |
+| CraftCrew's transfers | new `file.new {name}`; open `doc.open`; export `file.export {format}` (stl, step, 3mf, obj); import `file.insert_step` / `file.insert_mesh` / `sketch.insert_svg` by extension; save as `file.save_as` (`.sc`) |
+
+### Risky actions
+
+- **Quitting:** `app.quit {force: true}`; without `force` it asks (`Quit::Method`).
+- **Discarding:** `ui.documents {action: "close", force: true}`, `ui.documents {answer: "dont_save"}` (keeps no recovery copy), `file.new` (replaces the active design), `doc.recover {discard: true}`, `edit.restore_checkpoint`.
+- **Writing over files:** `file.save_as` (keeps `.bak`), `file.save {path}` / `{overwrite: true}`, every `file.export*`, `file.save_mesh`, `sketch.export_dxf`, `file.export_view_dxf`, `sheet.export_dxf`, `parameters.export`, `motion.export_animation`; `render.export` and `library.export` refuse an existing file unless `overwrite`.
+- **Deleting files:** `doc.recovery_discard`, `diagnostics.crash_reports.clear`.
+- **Reaching outside:** `file.open_in_easyprint {consent: true}` **uploads the model to Printables**; `file.send_to_slicer` and `file.save_mesh {slicer}` **open another program**; `ui.agent_chat` starts AI agents (`claude`, `codex`) or calls an AI service — always an approval, never something an agent does on its own.
+- **Code:** no plug-in runs in 0.30.1 (Preferences › Plugins only lists them); `engine.script` runs command lists.
+- **Settings:** `ui.prefs` (incl. `agent_control`, `connect_ai_apps`, `check_updates`), `ui.shortcut`, `settings.profile.save`/`apply`/`import`/`rename`, `settings.profile.delete`.
+
+### `solidcraft-cli mcp`
+
+- `solidcraft-cli mcp [--headless] [--in FILE] [--connect 127.0.0.1:PORT [--token T]] [--allow-path DIR]… [--allow-any-path] [--param-check off|warn|strict]`. **Without `--headless` it bridges to the app named in `control/current.port`**, so CraftCrew's headless sessions pass `--headless --allow-path <task folder>`; `--connect` wants `HOST:PORT` (`solidcraft/apps/solidcraft-cli/src/main.rs@v0.30.1:703-770`).
+- Headless file scope: design folders under home, the recovery folder, a private scratch folder and the `--allow-path` folders; anything else is refused (`outside the folders this agent may use …`, checked).
+- 21 tools, the same headless and bridged: `list_commands`, `describe_command`, `execute`, `batch`, `inspect_design`, `measure`, `body_topology`, `set_parameter`, `check_parameters`, `screenshot`, `compare_picture`, `export`, `crash_reports`, `running`, `pending`, `undo`, `redo`, `new_design`, `open`, `save`, `skill_reference` (checked with `tools/list`). Its instructions tell agents to read `skill_reference {"skill": "solidcraft-modeling"}` first and to check every stage with `measure`.
+- Headless list: tool `list_commands` → 570 commands.
+
+### Releases
+
+- `api.github.com/repos/tangency-labs/solidcraft/releases/latest` gives `v0.30.1` (the `v0.40.0-rc.*` releases are prereleases and skipped). Stable release names are `v<v>` without the app's name. v0.30.1 has 49 assets: `SHA256SUMS.txt` (no `.asc`), the macOS DMG (also unversioned) and CLI zip, Linux `x86_64`/`aarch64` tar.gz (no riscv64), Windows `x64`/`x86`/`arm64` MSI and portable zip (not signed on Windows) (checked 2026-11-07).
+
+### Notes
+
+- CraftCrew reads its releases from `{owner}` = `tangency-labs` (`CatalogEntry::owner`, `docs/APPS.md` › How CraftCrew checks official releases).
+- Not checked in a running app: the quit prompt, `file.new` replacing the active tab, the 5 s token window.
 
 ## Verification
 

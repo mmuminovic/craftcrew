@@ -59,7 +59,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 13] = [
+const FIXTURES: [(CraftApp, &str); 14] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -73,11 +73,12 @@ const FIXTURES: [(CraftApp, &str); 13] = [
     (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/commands.json")),
     (CraftApp::PdfCraft, include_str!("../../fixtures/craft/pdfcraft/commands.json")),
     (CraftApp::CADCraft, include_str!("../../fixtures/craft/cadcraft/commands.json")),
+    (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 13] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 14] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -91,6 +92,7 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 13] = [
     (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/headless-commands.json")),
     (CraftApp::PdfCraft, include_str!("../../fixtures/craft/pdfcraft/headless-commands.json")),
     (CraftApp::CADCraft, include_str!("../../fixtures/craft/cadcraft/headless-commands.json")),
+    (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -114,6 +116,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
+        CraftApp::SolidCraft => "0.30.1",
         CraftApp::CADCraft => "0.18.0",
         CraftApp::PdfCraft => "0.19.0",
         CraftApp::WordCraft => "0.16.0",
@@ -226,6 +229,15 @@ pub fn fake_auth(spec: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> Re
 
 /// FilmCraft's token, sent in every request.
 pub const REQUEST_TOKEN_ENV: &str = "FILMCRAFT_CONTROL_TOKEN";
+
+/// Where an app that wants CraftCrew's token in every request reads it (FilmCraft, SolidCraft).
+pub fn request_token_env(app: CraftApp) -> Option<&'static str> {
+    match app {
+        CraftApp::FilmCraft => Some(REQUEST_TOKEN_ENV),
+        CraftApp::SolidCraft => Some("SOLIDCRAFT_CONTROL_TOKEN"),
+        _ => None,
+    }
+}
 
 /// `n` random bytes as lowercase hex (control tokens are 32 bytes = 64 hex digits).
 pub fn random_hex(n: usize) -> String {
@@ -480,15 +492,17 @@ pub fn main() -> ExitCode {
                 }
                 (None, false) => None,
             };
-            let request_token = match std::env::var(REQUEST_TOKEN_ENV).ok().filter(|v| !v.is_empty()) {
-                Some(v) if app == CraftApp::FilmCraft => match valid_token(&v) {
+            let request_token = match request_token_env(app).and_then(|var| std::env::var(var).ok()).filter(|v| !v.is_empty()) {
+                // SolidCraft takes any token of 32 characters or more.
+                Some(v) if app == CraftApp::SolidCraft => Some(v),
+                Some(v) => match valid_token(&v) {
                     Some(_) => Some(v),
                     None => {
                         eprintln!("The control server is disabled: {REQUEST_TOKEN_ENV} must contain 64 random hex characters");
                         return ExitCode::from(2);
                     }
                 },
-                _ => None,
+                None => None,
             };
             let mut request_field = "token".to_owned();
             let mut token_out = None;

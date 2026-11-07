@@ -23,6 +23,7 @@
 //! | WordCraft | `file.new {template: "blank"}` | `file.open` | `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` to docx/odt/rtf/html/md/txt (a copy) | `insert.picture` (no SVG), `insert.textFromFile` (text) | `file.saveAs` (`.docx`) |
 //! | PdfCraft | — | — | — | — | — (used only headless: an agent opens, combines and exports with its tools in the task folder) |
 //! | CADCraft | `new {metric: true}` | `open` (DXF, DWG, SVG) | `exportpdf {paper: "A4", fit: true}`, `export {format}` (svg, png, dxf, dwg) | `import` (DXF, DWG), `imageattach` (PNG, JPEG, BMP, TIFF) | `saveas` (`.dxf`) |
+//! | SolidCraft | `file.new {name}` | `doc.open` (`.sc`, STEP, IGES, meshes, DXF, SVG) | `file.export {path, format}` (stl, step, 3mf, obj) | `file.insert_step` (STEP, IGES), `file.insert_mesh` (STL, OBJ, 3MF, glTF), `sketch.insert_svg` (SVG) | `file.save_as` (`.sc`) |
 //! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
@@ -143,6 +144,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::PdfCraft, &[]),
     // `app.open` exists; the commands take the same paths.
     (CraftApp::CADCraft, &[]),
+    (CraftApp::SolidCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -710,6 +712,45 @@ impl CraftAdapter for CADCraft {
     }
 }
 
+struct SolidCraft;
+
+impl CraftAdapter for SolidCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::SolidCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No PDF or SVG; pictures come from `render.*` or the screenshot.
+        &["stl", "step", "3mf", "obj"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // Replaces the active design (a new tab only in the window's own menu).
+        Plan::Calls(vec![Call::command("file.new", json!({"name": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("doc.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        Plan::Calls(vec![Call::command("file.export", json!({"path": p(&with_ext(path, format)), "format": format}))])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let command = match ext.as_str() {
+            "step" | "stp" | "igs" | "iges" | "fcstd" | "3dm" => "file.insert_step",
+            "stl" | "obj" | "3mf" | "ply" | "glb" | "gltf" => "file.insert_mesh",
+            // Into a sketch.
+            "svg" => "sketch.insert_svg",
+            other => return Plan::Unsupported(format!("SolidCraft inserts STEP/IGES, meshes (STL, OBJ, 3MF, glTF) and SVG, not \"{other}\"")),
+        };
+        Plan::Calls(vec![Call::command(command, json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.save_as", json!({"path": p(&with_ext(path, "sc"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -726,6 +767,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::WordCraft => &WordCraft,
         CraftApp::PdfCraft => &PdfCraft,
         CraftApp::CADCraft => &CADCraft,
+        CraftApp::SolidCraft => &SolidCraft,
     }
 }
 

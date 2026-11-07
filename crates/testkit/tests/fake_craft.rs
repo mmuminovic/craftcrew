@@ -32,6 +32,9 @@ impl Conn {
         let mut c = Self::raw(&fake.addr());
         if let (Some(own), Some(token)) = (craftcrew_testkit::fake_craft::Profile::of(fake.app()).own_token, fake.token()) {
             c.every = Some((own.field.to_owned(), token.to_owned()));
+        } else if let (Some(_), Some(token)) = (craftcrew_testkit::fake_craft::request_token_env(fake.app()), fake.token()) {
+            // FilmCraft 0.13+, SolidCraft: the token in every request.
+            c.every = Some(("token".to_owned(), token.to_owned()));
         } else if let Some(token) = fake.token() {
             let r = c.call("auth", json!({"token": token}));
             assert_eq!(r["result"]["authenticated"], true, "{r}");

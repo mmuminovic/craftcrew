@@ -287,6 +287,7 @@ pub fn read_bundle(app: CraftApp, bundle: &Path) -> Installed {
     }
     if let Some(id) = &bundle_id
         && id != expected.bundle_id
+        && !crate::catalog::former_bundle_ids(expected.app).contains(&id.as_str())
     {
         problems.push(format!("the bundle id is {id}, but {} is expected", expected.bundle_id));
     }
