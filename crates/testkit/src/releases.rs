@@ -26,6 +26,14 @@ const FIXTURES: &[(CraftApp, &str)] = &[
     (CraftApp::FilmCraft, include_str!("../fixtures/releases/filmcraft.json")),
     (CraftApp::FigCraft, include_str!("../fixtures/releases/figcraft.json")),
     (CraftApp::SoundCraft, include_str!("../fixtures/releases/soundcraft.json")),
+    (CraftApp::DeckCraft, include_str!("../fixtures/releases/deckcraft.json")),
+    (CraftApp::GridCraft, include_str!("../fixtures/releases/gridcraft.json")),
+    (CraftApp::WordCraft, include_str!("../fixtures/releases/wordcraft.json")),
+    (CraftApp::PdfCraft, include_str!("../fixtures/releases/pdfcraft.json")),
+    (CraftApp::CADCraft, include_str!("../fixtures/releases/cadcraft.json")),
+    (CraftApp::SolidCraft, include_str!("../fixtures/releases/solidcraft.json")),
+    (CraftApp::TextureCraft, include_str!("../fixtures/releases/texturecraft.json")),
+    (CraftApp::MaterialCraft, include_str!("../fixtures/releases/materialcraft.json")),
 ];
 
 /// The release fixture of `app`.
@@ -75,13 +83,20 @@ pub fn make_fake_release_with_broken_cli(dir: &Path, app: CraftApp, version: &st
 /// The variable an app's CLI takes its profile folder from (FigCraft has none: `HOME`).
 fn profile_env(app: CraftApp) -> &'static str {
     match app {
+        CraftApp::MaterialCraft => "HOME",
+        CraftApp::TextureCraft => "HOME",
+        CraftApp::SolidCraft => "SOLIDCRAFT_SETTINGS_DIR",
+        CraftApp::CADCraft => "CADCRAFT_CONFIG_DIR",
+        CraftApp::PdfCraft => "HOME",
+        CraftApp::WordCraft => "WORDCRAFT_PROFILE_DIR",
+        CraftApp::GridCraft => "HOME",
         CraftApp::VectorCraft => "VECTORCRAFT_CONFIG_DIR",
         CraftApp::PhotoCraft => "PHOTOCRAFT_CONFIG_DIR",
         CraftApp::LightCraft => "LIGHTCRAFT_CONFIG_DIR",
         CraftApp::DesignCraft => "DESIGNCRAFT_CONFIG_DIR",
         CraftApp::EffectCraft => "EFFECTCRAFT_CONFIG_DIR",
         CraftApp::FilmCraft => "FILMCRAFT_DATA_DIR",
-        CraftApp::FigCraft => "HOME",
+        CraftApp::FigCraft | CraftApp::DeckCraft => "HOME",
         CraftApp::SoundCraft => "SOUNDCRAFT_CONFIG_DIR",
     }
 }

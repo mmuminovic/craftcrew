@@ -2,7 +2,7 @@
 
 CraftCrew is a local program, written in **Rust**, from which the user drives the **official
 ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft,
-SoundCraft)
+SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft)
 installed from DMGs. The user writes a prompt, and **Claude Code** and **Codex**, through the
 user's monthly subscription, work directly in the apps: they run commands, click, take
 screenshots, transfer files from one app to another and run recipes (combinations across
@@ -15,7 +15,8 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
 ## Hard rules (never broken in any task)
 
 1. **The ArtCraft apps' code is never changed.** CraftCrew works only with the official releases
-   (`github.com/storytold/<app>`) and through the doors they already have: the control channel
+   (`github.com/<owner>/<app>`: `storytold` for the official apps, the community app's own account —
+   `tangency-labs` for SolidCraft — otherwise) and through the doors they already have: the control channel
    and MCP (`<app>-cli mcp`). The repos in `~/Desktop/experiments/*craft` serve **only as
    documentation** while CraftCrew is being built (they are read, never changed); the finished
    CraftCrew does not use them.
@@ -55,7 +56,7 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
 You → craftcrew (window) / craftcrew (terminal)
        │ socket file ~/.craftcrew/craftcrew.sock (Unix socket, 0600; AF_UNIX on Windows too)
        ▼
-   craftcrew daemon ── GitHub storytold/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
+   craftcrew daemon ── GitHub <owner>/<app>/releases (DMG + <app>-cli zip + SHA256SUMS.txt)
        │ runs: claude -p / codex exec / agy (stream-json) (subscription), cwd = ~/CraftCrew/tasks/<id>/
        ▼
    agent ── MCP (stdio) ──► craftcrew mcp --task <id>  (thin bridge to the daemon)
@@ -282,6 +283,14 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   app's release; without it "Both" is disabled with an explanation. `craftcrew recipe pick <id> <step>`
   opens the chosen step's result (`result.*` from its folder) as a new document in the app with
   a window.
+- **Apps used only headless** (`CraftApp::works_headless()` in `craftcrew-proto`; PdfCraft once it is
+  added): an app whose window's channel has nothing an agent can use is always used through its
+  task's headless session, in every task, as "Both" uses the others: the hub never starts or
+  restarts its window (`HubBackend::headless_app`), `apps_list` shows it as `"headless": true`,
+  `transfer` to or from it is refused with "export into the task folder and open it with its
+  tools", `craftcrew apps start` refuses it (`ManageError::Headless`), its command list comes from
+  its CLI (`craftcrew app <app> commands`), and the Apps screen shows "Ready (headless)" or "CLI
+  missing" and no Start button. The session ends with the task.
 
 ## Transfer between apps
 
@@ -315,9 +324,13 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
   fails doesn't stop the others.
 - Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`,
-  `logo-everywhere`, `better-of-two`, `resize-for-platforms` and `creative-audit` (the last two tell the agent which skill to
-  follow, but say enough to work without it). A step is skipped when one of its apps is not installed, so these use one app
-  each (`creative-audit`: `{{vars.app}}`).
+  `logo-everywhere`, `better-of-two`, `resize-for-platforms`, `creative-audit`, and for delivery `pitch-deck`
+  (DeckCraft → PdfCraft), `report-pack` (GridCraft → DeckCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft) and
+  `product-render` (SolidCraft + MaterialCraft → TextureCraft → PhotoCraft) (the marketing and delivery ones tell the
+  agent which skill to follow, but say enough to work without it; their steps are agents, one app each, and pass files
+  through `{{steps.<id>.files}}`). A step is skipped when one of its apps is not installed, so these use one app per step
+  (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
+  earlier steps' files, and writes only in its task folder.
 - Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
   (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
 - Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors
@@ -803,7 +816,7 @@ daemon --stop` waits for that. Tests shorten the times with `CRAFTCREW_IDLE_QUIT
 pub enum AgentKind { Claude, Codex, Gemini }   // "claude" | "codex" | "gemini" (CLI `agy`); is_extra(): Gemini
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
-pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft }
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft }   // group(), works_headless()
 pub enum TtsProvider { Edge, ElevenLabs }   // tts.rs, with TtsVoice, TtsLanguage, Narrator, WordTiming
 
 // ipc.rs: where CraftCrew runs, which picks the package of an official release

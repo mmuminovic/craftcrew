@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/deckcraft/releases/436939333",
+  "html_url": "https://github.com/storytold/deckcraft/releases/tag/v0.16.0",
+  "tag_name": "v0.16.0",
+  "name": "DeckCraft v0.16.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:31:10Z",
+  "published_at": "2026-11-06T20:21:27Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5283,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "deckcraft-0.16.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 104696608,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/deckcraft-0.16.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "deckcraft-0.16.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 112351268,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/deckcraft-0.16.0-macos-universal.dmg"
+    },
+    {
+      "name": "deckcraft-0.16.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 82812928,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/deckcraft-0.16.0-windows-x64.msi"
+    },
+    {
+      "name": "deckcraft-cli-0.16.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 94192706,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/deckcraft-cli-0.16.0-macos-universal.zip"
+    },
+    {
+      "name": "deckcraft-0.16.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 102015705,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/deckcraft-0.16.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "deckcraft-0.16.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 104215789,
+      "browser_download_url": "https://github.com/storytold/deckcraft/releases/download/v0.16.0/deckcraft-0.16.0-windows-x64-portable.zip"
+    }
+  ]
+}

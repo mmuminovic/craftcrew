@@ -65,7 +65,7 @@ pub(crate) fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String)
 /// `<app>-cli mcp` arguments for the app's channel on `port`. `token_file` is given only to an app
 /// that takes it as a flag (PhotoCraft).
 pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<String> {
-    let addr = format!("127.0.0.1:{port}");
+    let addr = entry(app).mcp_addr.of(port);
     let mut args = match entry(app).mcp {
         McpMode::Connect => vec!["mcp".to_owned(), "--connect".to_owned(), addr],
         McpMode::Bridge => vec!["mcp".to_owned(), "--bridge".to_owned(), addr],
@@ -78,11 +78,11 @@ pub fn mcp_args(app: CraftApp, port: u16, token_file: Option<PathBuf>) -> Vec<St
 }
 
 /// `<app>-cli mcp` environment: the token itself for an app whose bridge reads it from there
-/// (FilmCraft).
+/// (FilmCraft). An app that makes its own token is found by its CLI the way the app wrote it.
 fn mcp_envs(app: CraftApp, scan: &craftcrew_craft::ScanConfig) -> Vec<(String, String)> {
     let catalog = entry(app);
     match (catalog.token, catalog.token_env, scan.token(app).flatten()) {
-        (Some(TokenStyle::EveryRequest), Some(env), Some(token)) => vec![(env.to_owned(), token)],
+        (Some(style), Some(env), Some(token)) if style.from_env() => vec![(env.to_owned(), token)],
         _ => Vec::new(),
     }
 }
@@ -183,15 +183,30 @@ pub type Headless = std::collections::HashMap<(String, CraftApp), Arc<Mutex<Offi
 /// VectorCraft, PhotoCraft, EffectCraft and SoundCraft take automation roots; the others are headless by
 /// default and have no roots.
 pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
+    headless_args_reading(app, root, root)
+}
+
+/// [`headless_args`] with a wider read root than the write root, for an app that takes both.
+pub fn headless_args_reading(app: CraftApp, root: &std::path::Path, read: &std::path::Path) -> Vec<String> {
+    let read = read.display().to_string();
     let root = root.display().to_string();
-    let roots = || ["--automation-read-root".to_owned(), root.clone(), "--automation-write-root".to_owned(), root.clone()];
+    let roots = || ["--automation-read-root".to_owned(), read.clone(), "--automation-write-root".to_owned(), root.clone()];
     let mut args = vec!["mcp".to_owned()];
     match app {
+        CraftApp::MaterialCraft => args.extend(roots()),
+        CraftApp::TextureCraft => args.extend(roots()),
+        // Without `--headless` it would connect to a running SolidCraft by itself; `--allow-path`
+        // is its root.
+        CraftApp::SolidCraft => args.extend(["--headless".to_owned(), "--allow-path".to_owned(), root.clone()]),
+        CraftApp::CADCraft => {}
+        CraftApp::PdfCraft => args.extend(roots()),
+        CraftApp::WordCraft => args.extend(roots()),
+        CraftApp::GridCraft => {}
         CraftApp::VectorCraft => {
             args.push("--headless".to_owned());
             args.extend(roots());
         }
-        CraftApp::PhotoCraft | CraftApp::EffectCraft | CraftApp::SoundCraft => args.extend(roots()),
+        CraftApp::PhotoCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => args.extend(roots()),
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => {}
     }
     args
@@ -214,7 +229,10 @@ fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::P
     if let Some(s) = sessions.get(&(task_id.to_owned(), app)) {
         return Ok(Arc::clone(s));
     }
-    let spec = ServerSpec { command: cli, args: headless_args(app, root), envs: Vec::new(), timeout: CALL_TIMEOUT };
+    // An app used only headless (PdfCraft) works on what other apps made: it may read the whole
+    // workspace (every task's and session's results), and writes only in its task folder.
+    let args = if app.works_headless() { headless_args_reading(app, root, d.paths.workspace()) } else { headless_args(app, root) };
+    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT };
     log::info!("task {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
     sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));
@@ -277,6 +295,9 @@ mod tests {
         assert_eq!(args(CraftApp::PhotoCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
         assert_eq!(args(CraftApp::EffectCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
         assert_eq!((args(CraftApp::LightCraft), args(CraftApp::DesignCraft), args(CraftApp::FilmCraft)), ("mcp".into(), "mcp".into(), "mcp".into()));
+        assert_eq!(args(CraftApp::SolidCraft), "mcp --headless --allow-path /w/tasks/t");
+        let wide = headless_args_reading(CraftApp::PdfCraft, std::path::Path::new("/w/tasks/t"), std::path::Path::new("/w")).join(" ");
+        assert_eq!(wide, "mcp --automation-read-root /w --automation-write-root /w/tasks/t");
     }
 
     #[test]

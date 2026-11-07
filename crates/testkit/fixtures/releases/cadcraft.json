@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/cadcraft/releases/436946275",
+  "html_url": "https://github.com/storytold/cadcraft/releases/tag/v0.18.0",
+  "tag_name": "v0.18.0",
+  "name": "CADCraft v0.18.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:30:56Z",
+  "published_at": "2026-11-06T20:21:13Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5234,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "cadcraft-0.18.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 75009177,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/cadcraft-0.18.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "cadcraft-0.18.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 84008749,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/cadcraft-0.18.0-macos-universal.dmg"
+    },
+    {
+      "name": "cadcraft-0.18.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 59494400,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/cadcraft-0.18.0-windows-x64.msi"
+    },
+    {
+      "name": "cadcraft-cli-0.18.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 62784388,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/cadcraft-cli-0.18.0-macos-universal.zip"
+    },
+    {
+      "name": "cadcraft-0.18.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 71873219,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/cadcraft-0.18.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "cadcraft-0.18.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 74382383,
+      "browser_download_url": "https://github.com/storytold/cadcraft/releases/download/v0.18.0/cadcraft-0.18.0-windows-x64-portable.zip"
+    }
+  ]
+}

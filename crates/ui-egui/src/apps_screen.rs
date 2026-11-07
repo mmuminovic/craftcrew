@@ -7,7 +7,7 @@
 //! update).
 
 use craftcrew_proto::ipc::{AppState, AppStatus, AppUpdate, ChannelState, UpdateState};
-use craftcrew_proto::{AgentKind, CraftApp, InstallAction, PermissionMode};
+use craftcrew_proto::{AgentKind, AppGroup, CraftApp, InstallAction, PermissionMode};
 use egui::{Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Vec2, vec2};
 
 use crate::icons::{self, Icon};
@@ -50,12 +50,35 @@ pub const fn mark(app: CraftApp) -> &'static str {
         CraftApp::FilmCraft => "Fm",
         CraftApp::FigCraft => "Fg",
         CraftApp::SoundCraft => "Sd",
+        CraftApp::DeckCraft => "Dk",
+        CraftApp::GridCraft => "Gr",
+        CraftApp::WordCraft => "Wd",
+        CraftApp::PdfCraft => "Pd",
+        CraftApp::CADCraft => "Cd",
+        CraftApp::SolidCraft => "So",
+        CraftApp::TextureCraft => "Tx",
+        CraftApp::MaterialCraft => "Mt",
     }
 }
 
 /// The state badge of a card: its tone, text, and what it means on hover.
 pub fn state_badge(a: &AppStatus) -> (Tone, String, String) {
     let name = a.app.display_name();
+    if a.installed && a.app.works_headless() {
+        let cli = format!("{}-cli", a.app);
+        return match &a.cli_version {
+            Some(v) => (
+                Tone::Success,
+                "Ready (headless)".into(),
+                format!("{name} works without its window: agents use {cli} {v} in the task's folder. Open the app yourself to look at a result."),
+            ),
+            None => (
+                Tone::Warning,
+                "CLI missing".into(),
+                format!("{name} works without its window, through {cli}: install it with `craftcrew install-cli {}`.", a.app),
+            ),
+        };
+    }
     let port = a.control_port.map(|p| format!(" · :{p}")).unwrap_or_default();
     let on_port = a.control_port.map(|p| format!(" on port {p}")).unwrap_or_default();
     match a.state {
@@ -156,6 +179,20 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
         }
     });
     ui.data_mut(|d| d.insert_temp(filter_id, filter));
+    // Which group: all of them, or one.
+    let group_id = egui::Id::new("craftcrew-apps-group");
+    let mut group: Option<AppGroup> = ui.data(|d| d.get_temp(group_id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let mut options = vec!["All groups".to_owned()];
+        options.extend(AppGroup::ALL.iter().map(|g| group_short(*g).to_owned()));
+        let labels: Vec<&str> = options.iter().map(String::as_str).collect();
+        let selected = group.and_then(|g| AppGroup::ALL.iter().position(|x| *x == g)).map_or(0, |i| i + 1);
+        if let Some(i) = kit::segmented_sized(ui, &labels, selected, 28.0) {
+            group = i.checked_sub(1).and_then(|i| AppGroup::ALL.get(i).copied());
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(group_id, group));
+    ui.add_space(8.0);
     let shown: Vec<AppStatus> = all
         .into_iter()
         .filter(|a| match filter {
@@ -163,6 +200,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
             Filter::Running => a.running,
             Filter::Updated => up_to_date(state, a),
         })
+        .filter(|a| group.is_none_or(|g| a.app.group() == g))
         .collect();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if shown.is_empty() {
@@ -178,21 +216,29 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
         let width = ui.available_width();
         let cols = columns(width);
         let card_width = ((width - GAP * (cols as f32 - 1.0)) / cols as f32).floor();
-        for (row_index, row) in shown.chunks(cols).enumerate() {
-            // Cards of a row are as tall as the tallest of them was last frame.
-            let id = ui.id().with(("apps-row", cols, row_index, filter as u8));
-            let row_height: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-            let mut tallest: f32 = 0.0;
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                for a in row {
-                    ui.allocate_ui_with_layout(Vec2::new(card_width, 0.0), Layout::top_down(Align::Min), |ui| {
-                        tallest = tallest.max(card(ui, state, thumbs, a, card_width, row_height, actions));
-                    });
-                }
-            });
-            ui.data_mut(|d| d.insert_temp(id, tallest));
-            ui.add_space(GAP);
+        // One section per group, in catalog order; a group with nothing to show is left out.
+        for g in AppGroup::ALL {
+            let apps: Vec<&AppStatus> = shown.iter().filter(|a| a.app.group() == *g).collect();
+            if apps.is_empty() {
+                continue;
+            }
+            group_heading(ui, state, *g);
+            for (row_index, row) in apps.chunks(cols).enumerate() {
+                // Cards of a row are as tall as the tallest of them was last frame.
+                let id = ui.id().with(("apps-row", g.as_str(), cols, row_index, filter as u8));
+                let row_height: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+                let mut tallest: f32 = 0.0;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    for a in row {
+                        ui.allocate_ui_with_layout(Vec2::new(card_width, 0.0), Layout::top_down(Align::Min), |ui| {
+                            tallest = tallest.max(card(ui, state, thumbs, a, card_width, row_height, actions));
+                        });
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(id, tallest));
+                ui.add_space(GAP);
+            }
         }
         ui.add_space(8.0);
         tip(
@@ -201,6 +247,33 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
         );
         let _ = t;
     });
+}
+
+/// The short name of a group, for the filter.
+pub const fn group_short(g: AppGroup) -> &'static str {
+    match g {
+        AppGroup::Images => "Images",
+        AppGroup::VideoAudio => "Video & audio",
+        AppGroup::Documents => "Documents",
+        AppGroup::ThreeD => "3D & CAD",
+    }
+}
+
+/// A group's title over its cards, with how many of its apps are installed and running.
+fn group_heading(ui: &mut egui::Ui, state: &UiState, g: AppGroup) {
+    let t = TOKENS;
+    let apps: Vec<AppStatus> = g.apps().map(|a| state.app(a)).collect();
+    let installed = apps.iter().filter(|a| a.installed).count();
+    let running = apps.iter().filter(|a| a.running).count();
+    ui.horizontal(|ui| {
+        ui.label(kit::text(g.label(), font::subheading(), t.text));
+        let mut count = format!("{installed} of {} installed", apps.len());
+        if running > 0 {
+            count.push_str(&format!(" · {running} running"));
+        }
+        ui.label(kit::text(count, font::small(), t.faint));
+    });
+    ui.add_space(6.0);
 }
 
 /// A quiet line of help in a card, with an info icon.
@@ -470,6 +543,12 @@ fn footer_row(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, actions: &m
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             more_menu(ui, state, a, &update, enabled, actions);
+            // Agents never use its window, so there is nothing to start or stop for them.
+            if a.app.works_headless() {
+                ui.label(egui::RichText::new("Works without a window").color(TOKENS.muted).size(12.0))
+                    .on_hover_text(format!("Agents use {}-cli; open {name} yourself to look at a result.", a.app));
+                return;
+            }
             let (label, icon, hint) = match a.state {
                 AppState::RunningWithChannel => ("Stop", Icon::Stop, format!("Closes {name} like Quit; the app itself asks about unsaved changes.")),
                 AppState::RunningWithoutChannel => {

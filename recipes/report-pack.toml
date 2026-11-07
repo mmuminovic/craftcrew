@@ -1,0 +1,63 @@
+#:schema ./schema.json
+# A report from data: GridCraft cleans the data, calculates and checks the numbers and exports
+# .xlsx, .csv and .pdf (skill `data-report`); DeckCraft makes a short deck with real charts of the
+# same numbers (skill `pitch-deck`); PdfCraft combines the deck and the tables into one PDF
+# (skill `pdf-delivery`). GridCraft cannot export chart pictures, so the charts are made in
+# DeckCraft from the numbers the first step reports.
+#
+#   craftcrew recipe run report-pack --var data=/Users/name/CraftCrew/exchange/q3-campaigns.csv \
+#       --var questions="Which channel brought the cheapest sign-ups in Q3? How did spend change?"
+
+name = "Report pack"
+description = "Data to a checked spreadsheet (GridCraft), a deck with charts (DeckCraft) and one combined PDF (PdfCraft)."
+
+[vars.data]
+description = "The data: a CSV, TSV, JSON or spreadsheet file (absolute path)"
+
+[vars.questions]
+description = "What the report must answer"
+
+[vars.project]
+description = "A short project name for the file names"
+default = "report"
+
+[[steps]]
+id = "numbers"
+kind = "agent"
+apps = ["gridcraft"]
+mode = "single"
+permission = "standard"
+input = "{{vars.data}}"
+prompt = """
+Use the `data-report` skill. The data is the copy in this task's folder (workspace_info) of \
+{{vars.data}}. Answer: {{vars.questions}}. Clean the data, calculate with formulas, check the totals, \
+format the numbers, and export {{vars.project}}_data_v1.xlsx, {{vars.project}}_data_v1.csv and \
+{{vars.project}}_tables_v1.pdf into this task's folder. At the end write each question with its answer \
+and the exact numbers (the next step charts them), the files, and any gaps in the data."""
+
+[[steps]]
+id = "deck"
+kind = "agent"
+apps = ["deckcraft"]
+mode = "single"
+permission = "standard"
+needs = ["numbers"]
+prompt = """
+Use the `pitch-deck` skill (a quarterly / KPI review). The answers and numbers: {{steps.numbers.output}}. \
+Make a short deck (summary, one slide per question with a real chart of those exact numbers made \
+with DeckCraft's insert.chart, the next steps). Use no number that is not in the answers. Export \
+{{vars.project}}_deck_v1.pptx and {{vars.project}}_deck_v1.pdf into this task's folder. At the end: \
+the slide titles and the files."""
+
+[[steps]]
+id = "pdf"
+kind = "agent"
+apps = ["pdfcraft"]
+mode = "single"
+permission = "standard"
+needs = ["numbers", "deck"]
+prompt = """
+Use the `pdf-delivery` skill. Combine the deck's PDF ({{steps.deck.files}}) and then the tables' PDF \
+({{steps.numbers.files}}) into {{vars.project}}_report_v1.pdf in this task's folder: a bookmark for \
+the deck and one for the tables, Title and Author, every page checked. At the end: the parts in \
+order with their pages, the file and its size."""

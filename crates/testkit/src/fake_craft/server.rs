@@ -25,9 +25,19 @@ pub struct Config {
     pub port: Option<u16>,
     /// `auth {token}` first on every connection (PhotoCraft, or any app with a token file).
     pub token: Option<String>,
-    /// The token every request carries as a top-level `token` (FilmCraft 0.13+, from
-    /// `FILMCRAFT_CONTROL_TOKEN`).
+    /// The token every request carries as a top-level `request_field` (FilmCraft 0.13+, from
+    /// `FILMCRAFT_CONTROL_TOKEN`; see `FAKE_AUTH`).
     pub request_token: Option<String>,
+    /// The request field of `request_token` (`token`, WordCraft `key`).
+    pub request_field: String,
+    /// Where the app writes `request_token` once it listens (`{port}`: its port), as apps that
+    /// make their own token do (CADCraft, WordCraft).
+    pub token_out: Option<PathBuf>,
+    /// A refused token keeps the request's `id` (CADCraft); the others answer without it.
+    pub refusal_keeps_id: bool,
+    /// The `command.run` / `command.list` channel (TextureCraft, MaterialCraft): no
+    /// `engine.*`, no `app.quit`, and `ui.screenshot` answers `{width, height, png}` only.
+    pub command_run: bool,
     pub version: String,
     pub idle: Option<Duration>,
     pub log: Option<PathBuf>,
@@ -99,6 +109,13 @@ pub fn run(config: Config) -> Result<(), String> {
         }
     };
     let actual = listener.local_addr().map_err(|e| e.to_string())?.port();
+    if let (Some(out), Some(token)) = (&config.token_out, &config.request_token) {
+        let path = PathBuf::from(out.display().to_string().replace("{port}", &actual.to_string()));
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        }
+        std::fs::write(&path, format!("{token}\n")).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
     eprintln!("{app}: control server listening on 127.0.0.1:{actual}");
     let shared = Arc::new(Shared {
         commands: config.commands.clone().unwrap_or_else(|| fixture_commands(app)),
@@ -147,7 +164,7 @@ enum Line {
     Bad(String),
 }
 
-fn classify(text: &str) -> Line {
+fn classify(text: &str, field: &str) -> Line {
     let value: Value = match serde_json::from_str(text) {
         Ok(v) => v,
         Err(e) => return Line::Bad(format!("request is not JSON: {e}")),
@@ -162,7 +179,7 @@ fn classify(text: &str) -> Line {
         id: obj.get("id").cloned().unwrap_or(Value::Null),
         method: method.to_owned(),
         params: obj.get("params").cloned().unwrap_or_else(|| json!({})),
-        token: obj.get("token").and_then(Value::as_str).map(str::to_owned),
+        token: obj.get(field).and_then(Value::as_str).map(str::to_owned),
     }
 }
 
@@ -213,7 +230,8 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         if text.trim().is_empty() {
             continue;
         }
-        let (id, method, params, token) = match classify(text) {
+        let field = shared.config.request_field.as_str();
+        let (id, method, params, token) = match classify(text, field) {
             Line::Request { id, method, params, token } => (id, method, params, token),
             Line::Bad(reason) => {
                 shared.log(conn, json!({"invalid": text.chars().take(200).collect::<String>(), "error": reason}));
@@ -227,7 +245,7 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         shared.log(
             conn,
             match &token {
-                Some(token) => json!({"request": {"id": id, "token": token, "method": method, "params": params}}),
+                Some(token) => json!({"request": {"id": id, field: token, "method": method, "params": params}}),
                 None => json!({"request": {"id": id, "method": method, "params": params}}),
             },
         );
@@ -235,6 +253,9 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         if let Some(expected) = &shared.config.request_token
             && token.as_deref() != Some(expected.as_str())
         {
+            if shared.config.refusal_keeps_id {
+                return send(json!({"id": id, "ok": false, "error": "unauthorized: missing or invalid control token", "state": "not-run"}));
+            }
             return send(json!({"ok": false, "error": "control authentication failed; closing the connection"}));
         }
         if !authenticated {
@@ -246,8 +267,15 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
             }
             return send(json!({"id": id, "ok": false, "error": "authentication required"}));
         }
+        // The `command.run` channel names its methods differently and has no quit method.
+        let method = match (shared.config.command_run, method.as_str()) {
+            (true, "command.run") => "engine.execute".to_owned(),
+            (true, "command.list") => "engine.commands".to_owned(),
+            (true, "engine.execute" | "engine.commands" | "app.quit" | "app.open" | "app.save" | "app.export") => format!("{method} "),
+            _ => method,
+        };
         let quit_command = matches!(method.as_str(), "engine.execute" | "ui.menu.invoke")
-            && params.get("command").or_else(|| params.get("id")).and_then(Value::as_str) == Some("app.quit");
+            && matches!(params.get("command").or_else(|| params.get("id")).and_then(Value::as_str), Some("app.quit" | "ui.quit"));
         if method == "app.quit" || quit_command {
             let asks = quit_command || profile.quit_method_asks;
             if asks && shared.doc().dirty {
@@ -311,7 +339,7 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
             Ok(Value::Null)
         }
         "app.open" | "app.save" | "app.export" if has_method(shared.app(), method) => app_method(shared, method, params),
-        other => Err(format!("unknown method `{other}`")),
+        other => Err(format!("unknown method `{}`", other.trim_end())),
     }
 }
 
@@ -432,6 +460,9 @@ fn screenshot(shared: &Shared, params: &Value) -> Result<Value, String> {
     let (w, h) = SCREENSHOT_SIZE;
     let png = tiny_png(w, h, [40, 40, 40, 255]);
     shared.doc().screenshots += 1;
+    if shared.config.command_run {
+        return Ok(json!({"width": w, "height": h, "png": base64(&png)}));
+    }
     match params.get("path").and_then(Value::as_str) {
         Some(path) => {
             std::fs::write(path, &png).map_err(|e| format!("cannot write {path}: {e}"))?;

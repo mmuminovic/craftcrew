@@ -25,14 +25,17 @@ use std::time::{Duration, Instant};
 use craftcrew_proto::CraftApp;
 use serde_json::{Map, Value, json};
 
-use crate::catalog::{TokenStyle, entry};
-use crate::probe::{is_auth_failure, request};
+use crate::catalog::{Dialect, TokenStyle, entry};
+use crate::probe::{is_auth_failure, request_with};
 
 /// How long a request waits for its reply: below the apps' own 60 s deadline, so this
 /// client's error is the one the caller sees.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(55);
 /// How long a long job (`"wait": false`) is followed through `jobs.list`.
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(600);
+/// The reply deadline for an app whose channel waits up to 120 s itself (a bake in TextureCraft,
+/// MaterialCraft), so its own timeout answers first.
+pub const LONG_REPLY_TIMEOUT: Duration = Duration::from_secs(125);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const JOB_POLL: Duration = Duration::from_millis(250);
 /// Reconnect before a call once a connection has been idle this long, for apps that close idle
@@ -77,6 +80,10 @@ pub struct ControlClient {
     port: u16,
     /// The app's token; `None` for an app that wants one means CraftCrew has none.
     token: Option<String>,
+    /// How the app takes it (the catalog's, unless a test says otherwise).
+    style: Option<TokenStyle>,
+    /// The method names of its channel (the catalog's, unless a test says otherwise).
+    dialect: Dialect,
     conn: Option<Conn>,
     /// Connections made so far.
     connections: u64,
@@ -87,7 +94,22 @@ pub struct ControlClient {
 
 impl ControlClient {
     pub fn new(app: CraftApp, port: u16, token: Option<String>) -> Self {
-        Self { app, port, token, conn: None, connections: 0, next_id: 1, reply_timeout: REPLY_TIMEOUT, job_timeout: JOB_TIMEOUT }
+        let (style, dialect) = (entry(app).token, entry(app).dialect);
+        let reply_timeout = if dialect == Dialect::CommandRun { LONG_REPLY_TIMEOUT } else { REPLY_TIMEOUT };
+        Self { app, port, token, style, dialect, conn: None, connections: 0, next_id: 1, reply_timeout, job_timeout: JOB_TIMEOUT }
+    }
+
+    /// Speak `dialect` instead of the catalog's (for tests of a dialect no app has yet).
+    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
+        self.dialect = dialect;
+        self
+    }
+
+    /// Authenticate as `style` says instead of as the catalog does (for tests of a style no app
+    /// has yet).
+    pub fn with_token_style(mut self, style: Option<TokenStyle>) -> Self {
+        self.style = style;
+        self
     }
 
     pub fn with_reply_timeout(mut self, timeout: Duration) -> Self {
@@ -220,7 +242,7 @@ impl ControlClient {
         stream.set_write_timeout(Some(self.reply_timeout)).map_err(setup)?;
         stream.set_read_timeout(Some(self.reply_timeout)).map_err(setup)?;
         let mut conn = Conn { reader: BufReader::new(stream.try_clone().map_err(setup)?), writer: stream, last_used: Instant::now() };
-        if entry(self.app).token == Some(TokenStyle::AuthFirst) {
+        if self.style.is_some_and(TokenStyle::auth_first) {
             let token = self.token.as_deref().ok_or_else(|| self.not_sent("the app requires a token, and CraftCrew has none"))?;
             let line = format!("{}\n", json!({"id": "auth", "method": "auth", "params": {"token": token}}));
             conn.writer.write_all(line.as_bytes()).map_err(|e| self.not_sent(format!("auth: {e}")))?;
@@ -233,13 +255,30 @@ impl ControlClient {
         Ok(conn)
     }
 
-    /// One request, one reply.
+    /// One request, one reply. When the app's answer is that it already closed a reused
+    /// connection for being idle (its error line arrived just after our request went out), the
+    /// request was never read, so it goes once more on a new connection.
     fn exchange(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let reused = self.conn.is_some();
+        match self.exchange_once(method, params) {
+            Err(ControlError::NotSent { reason, .. }) if reused && is_idle_close(&reason) => {
+                log::info!("{} closed the idle connection: {reason}; sending on a new one", self.app.display_name());
+                self.conn = None;
+                self.exchange_once(method, params)
+            }
+            other => other,
+        }
+    }
+
+    fn exchange_once(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let (method, translated) = wire(self.dialect, method, params);
+        let params = translated.as_ref().unwrap_or(params);
         let id = self.next_id;
         self.next_id += 1;
         let app = self.app;
-        let every = entry(app).token == Some(TokenStyle::EveryRequest);
-        let line = format!("{}\n", request(json!(id), method, params, self.token.as_deref().filter(|_| every)));
+        let field = self.style.and_then(TokenStyle::request_field);
+        let every = field.is_some();
+        let line = format!("{}\n", request_with(json!(id), method, params, field.zip(self.token.as_deref())));
         let conn = self.connection()?;
         conn.last_used = Instant::now();
         let sent = write_counting(&mut conn.writer, line.as_bytes());
@@ -248,6 +287,11 @@ impl ControlClient {
             Err((_, e)) => Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: e.to_string() }),
             Ok(()) => match read_reply(&mut conn.reader, &json!(id)) {
                 Ok(Reply::Ok(result)) => Ok(result),
+                // An app that keeps our `id` on a token refusal (CADCraft) closes the connection
+                // too: the request was not taken.
+                Ok(Reply::Err(message)) if every && is_auth_failure(&message) => {
+                    Err(ControlError::NotSent { app, reason: format!("token refused: {message}") })
+                }
                 Ok(Reply::Err(message)) => Err(ControlError::AppError { app, method: method.to_owned(), message }),
                 // An error without our id (connection limit, line too long): the request was
                 // not taken.
@@ -284,6 +328,21 @@ impl ControlClient {
             }
         }
         outcome
+    }
+}
+
+/// The method and params as `dialect` names them (`None`: the params as they are).
+pub fn wire<'a>(dialect: Dialect, method: &'a str, params: &Value) -> (&'a str, Option<Value>) {
+    match (dialect, method) {
+        (Dialect::CommandRun, "engine.execute") => {
+            let mut run = json!({"id": params.get("command").cloned().unwrap_or(Value::Null)});
+            if let Some(p) = params.get("params") {
+                run["params"] = p.clone();
+            }
+            ("command.run", Some(run))
+        }
+        (Dialect::CommandRun, "engine.commands") => ("command.list", None),
+        _ => (method, None),
     }
 }
 
@@ -335,6 +394,13 @@ fn drain(reader: &mut BufReader<TcpStream>) -> Gone {
             Err(_) => return Gone::Closed,
         }
     }
+}
+
+/// An app's word that it closes a connection for being idle (LightCraft: `control connection idle
+/// read timed out; closing the connection`).
+fn is_idle_close(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("idle") && (m.contains("clos") || m.contains("timed out"))
 }
 
 /// The error of an `{"ok": false, "error": …}` line without `id` (or with `id: null`).

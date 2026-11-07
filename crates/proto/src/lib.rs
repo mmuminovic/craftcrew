@@ -191,6 +191,14 @@ named_enum! {
         FilmCraft = "filmcraft",
         FigCraft = "figcraft",
         SoundCraft = "soundcraft",
+        DeckCraft = "deckcraft",
+        GridCraft = "gridcraft",
+        WordCraft = "wordcraft",
+        PdfCraft = "pdfcraft",
+        CADCraft = "cadcraft",
+        SolidCraft = "solidcraft",
+        TextureCraft = "texturecraft",
+        MaterialCraft = "materialcraft",
     }
 }
 
@@ -207,7 +215,80 @@ impl CraftApp {
             Self::FilmCraft => "FilmCraft",
             Self::FigCraft => "FigCraft",
             Self::SoundCraft => "SoundCraft",
+            Self::DeckCraft => "DeckCraft",
+            Self::GridCraft => "GridCraft",
+            Self::WordCraft => "WordCraft",
+            Self::PdfCraft => "PdfCraft",
+            Self::CADCraft => "CADCraft",
+            Self::SolidCraft => "SolidCraft",
+            Self::TextureCraft => "TextureCraft",
+            Self::MaterialCraft => "MaterialCraft",
         }
+    }
+
+    /// Agents work in this app only through its official `<app>-cli mcp`, headless and confined
+    /// to the task's folder, never in its window: the window's channel has nothing an agent can
+    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel).
+    pub const fn works_headless(self) -> bool {
+        match self {
+            Self::VectorCraft
+            | Self::PhotoCraft
+            | Self::LightCraft
+            | Self::DesignCraft
+            | Self::EffectCraft
+            | Self::FilmCraft
+            | Self::FigCraft
+            | Self::SoundCraft
+            | Self::DeckCraft
+            | Self::GridCraft
+            | Self::WordCraft
+            | Self::CADCraft
+            | Self::SolidCraft
+            | Self::TextureCraft
+            | Self::MaterialCraft => false,
+            Self::PdfCraft => true,
+        }
+    }
+
+    /// The group the app is shown in (the Apps screen, the app picker, `docs/APPS.md`).
+    pub const fn group(self) -> AppGroup {
+        match self {
+            Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
+            Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
+            Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft | Self::PdfCraft => AppGroup::Documents,
+            Self::CADCraft | Self::SolidCraft | Self::TextureCraft | Self::MaterialCraft => AppGroup::ThreeD,
+        }
+    }
+}
+
+named_enum! {
+    /// A group of apps that make the same kind of work.
+    pub enum AppGroup ("app group") {
+        /// Pictures, vectors, photos and interface design.
+        Images = "images",
+        /// Motion graphics, video and sound.
+        VideoAudio = "video-audio",
+        /// Pages, documents, slides, spreadsheets and PDFs.
+        Documents = "documents",
+        /// 3D models, materials, textures and technical drawings.
+        ThreeD = "3d",
+    }
+}
+
+impl AppGroup {
+    /// For people.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Images => "Images & design",
+            Self::VideoAudio => "Video & audio",
+            Self::Documents => "Documents",
+            Self::ThreeD => "3D & CAD",
+        }
+    }
+
+    /// The apps of this group, in catalog order.
+    pub fn apps(self) -> impl Iterator<Item = CraftApp> {
+        CraftApp::ALL.iter().copied().filter(move |a| a.group() == self)
     }
 }
 
@@ -542,7 +623,8 @@ mod tests {
         round_trips(AgentKind::ALL, &["claude", "codex", "gemini"]);
         round_trips(PermissionMode::ALL, &["read", "standard", "auto", "dangerous"]);
         round_trips(PermissionSource::ALL, &["explicit", "recipe_step", "app_default", "global"]);
-        round_trips(CraftApp::ALL, &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft", "figcraft", "soundcraft"]);
+        // The ids are the display names in lowercase (`display_names_match_ids`).
+        round_trips(CraftApp::ALL, CraftApp::NAMES);
         round_trips(RunMode::ALL, &["per_app", "single"]);
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);
@@ -562,6 +644,15 @@ mod tests {
         for app in CraftApp::ALL {
             assert_eq!(app.display_name().to_ascii_lowercase(), app.as_str());
         }
+    }
+
+    #[test]
+    fn every_app_has_a_group() {
+        let grouped: usize = AppGroup::ALL.iter().map(|g| g.apps().count()).sum();
+        assert_eq!(grouped, CraftApp::ALL.len());
+        assert_eq!(CraftApp::SoundCraft.group(), AppGroup::VideoAudio);
+        assert_eq!(AppGroup::ThreeD.label(), "3D & CAD");
+        assert_eq!("video-audio".parse::<AppGroup>().ok(), Some(AppGroup::VideoAudio));
     }
 
     #[test]

@@ -60,14 +60,34 @@ impl ScanConfig {
         self.settings(app).control_port.unwrap_or(entry(app).default_port)
     }
 
-    /// The token file of an app that wants one: configured, else `<tokens_dir>/<app>.token`.
+    /// The token file of an app that wants one, for its channel on CraftCrew's port.
     pub fn token_file(&self, app: CraftApp) -> Option<PathBuf> {
-        entry(app).token.is_some().then(|| self.settings(app).token_file.unwrap_or_else(|| self.tokens_dir.join(format!("{app}.token"))))
+        self.token_file_at(app, self.port(app))
+    }
+
+    /// The token file of an app that wants one, for its channel on `port`: configured, else
+    /// `<tokens_dir>/<app>.token` (a token CraftCrew makes), else the file the app writes for that
+    /// port ([`crate::catalog::TokenStyle::AppFile`], under the user's `HOME`).
+    pub fn token_file_at(&self, app: CraftApp, port: u16) -> Option<PathBuf> {
+        let style = entry(app).token?;
+        if let Some(file) = self.settings(app).token_file {
+            return Some(file);
+        }
+        match style {
+            crate::catalog::TokenStyle::AppFile(own) => own.path(port, &|var| std::env::var(var).ok()),
+            _ => Some(self.tokens_dir.join(format!("{app}.token"))),
+        }
     }
 
     /// The token of an app that wants one: `Some(None)` when its file is missing or empty.
     pub fn token(&self, app: CraftApp) -> Option<Option<String>> {
-        self.token_file(app).map(|f| std::fs::read_to_string(f).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()))
+        self.token_at(app, self.port(app))
+    }
+
+    /// The token of an app that wants one, for its channel on `port`.
+    pub fn token_at(&self, app: CraftApp, port: u16) -> Option<Option<String>> {
+        entry(app).token?;
+        Some(self.token_file_at(app, port).and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()))
     }
 
     pub fn platform(&self) -> Platform {
@@ -94,6 +114,13 @@ impl ScanConfig {
         if let Some(path) = self.settings(app).cli_path {
             return path.is_file().then(|| (cli_version_from_path(&path).unwrap_or_else(|| "unknown".to_owned()), path));
         }
+        // In the app's own bundle: always the app's version (SolidCraft).
+        if let Some(i) = installed.filter(|i| i.kind == InstallKind::AppBundle && entry(app).cli_in_bundle) {
+            let path = i.bundle.join("Contents").join("MacOS").join(entry(app).cli);
+            if path.is_file() {
+                return Some((i.version.clone().unwrap_or_else(|| "unknown".to_owned()), path));
+            }
+        }
         if let Some(i) = installed.filter(|i| i.kind != InstallKind::AppBundle) {
             let path = portable_cli(app, &i.bundle, self.platform().os);
             return path.is_file().then(|| (i.version.clone().unwrap_or_else(|| "unknown".to_owned()), path));
@@ -111,7 +138,7 @@ impl ScanConfig {
     }
 }
 
-/// The status of all eight apps, in catalog order.
+/// The status of every app, in catalog order.
 pub fn scan(config: &ScanConfig) -> Vec<AppStatus> {
     let (processes, ps_problem) = processes();
     CraftApp::ALL.iter().map(|&app| status(config, app, &processes, ps_problem.as_deref())).collect()
@@ -157,7 +184,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
     let running = find_running(processes, &executable_forms(&installed.bundle, &installed.executable));
     // An app started with `--control <port>` by hand listens there, whatever CraftCrew would use.
     let port = running.and_then(|p| control_port_from_command(&p.command)).unwrap_or_else(|| config.port(app));
-    let token = config.token(app).flatten();
+    let token = config.token_at(app, port).flatten();
     let channel = probe(port, Auth::of(app, token.as_deref()), config.timeout());
     let state = match (running.is_some(), channel) {
         (false, _) => AppState::NotRunning,

@@ -4,7 +4,9 @@
 //! `source = "cli"`, without the window's commands), so an update is noticed at the first
 //! connection after it. Lists are kept per (app, version) in `capabilities`; the app's own list
 //! is never replaced by a headless one. Each stored list is compared with the previous version's
-//! (`crate::reviews`), and the list given out carries the user's reviews.
+//! (`crate::reviews`), and the list given out carries the user's reviews. `{headless: true}`
+//! (`craftcrew app <APP> commands --headless`) reads the installed version's list on demand from
+//! its CLI, never opening the app.
 
 use craftcrew_core::db::now_ms;
 use craftcrew_core::repo::{Capabilities, CommandsSource, get_capabilities, list_capabilities, put_capabilities};
@@ -88,6 +90,11 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
     let caps = match before {
         Some(caps) if !refresh => caps,
         _ if installed.as_deref().ok() != Some(version.as_str()) => return Err(not_stored(d, app, &version)),
+        // An app agents use only headless: its list comes from its CLI, never from its window.
+        _ if app.works_headless() => {
+            let (cli, _, cli_version) = crate::official::cli(d, app).map_err(|why| why.describe(app))?;
+            crate::probe::read_and_store(d, app, &cli, &cli_version)?
+        }
         _ => {
             let name = app.display_name();
             match crate::app_calls::with_client_quietly(d, app, fetch) {
@@ -99,6 +106,34 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
             }
         }
     };
+    Ok(answer(d, app, caps, pattern))
+}
+
+/// `app.commands {headless: true}`: the installed version's list read now from its `<app>-cli`,
+/// headless (no window, no channel, not the user's profile: `crate::probe`). It is stored unless
+/// the app's own list is: that one also has the window's commands, so it is kept, and the
+/// answer is the CLI's list.
+pub fn commands_headless(d: &Daemon, app: CraftApp, version: Option<String>, pattern: Option<&str>) -> Result<AppCommands, String> {
+    let installed = installed_version(d, app)?;
+    if let Some(other) = version.filter(|v| *v != installed) {
+        return Err(format!(
+            "{} {other} is not installed (installed: {installed}); only the installed version's {app}-cli is read headless",
+            app.display_name()
+        ));
+    }
+    let (cli, _, version) = crate::official::cli(d, app).map_err(|why| why.describe(app))?;
+    let caps = if needs_list(d, app, &version)? {
+        let caps = crate::probe::read_and_store(d, app, &cli, &version)?;
+        crate::reviews::summarize(d, app, &caps.version);
+        caps
+    } else {
+        crate::probe::read(d, app, &cli, &version)?
+    };
+    Ok(answer(d, app, caps, pattern))
+}
+
+/// The list given out: `caps` classified, with the user's reviews, filtered by `pattern`.
+fn answer(d: &Daemon, app: CraftApp, caps: Capabilities, pattern: Option<&str>) -> AppCommands {
     let mut all = parse(app, &caps.commands);
     crate::reviews::overlay(d, app, &mut all);
     let total = all.len();
@@ -106,7 +141,7 @@ pub fn commands(d: &Daemon, app: CraftApp, version: Option<String>, refresh: boo
         Some(p) => filter(all, p),
         None => all,
     };
-    Ok(AppCommands { app, version: caps.version, fetched_at: caps.fetched_at, total, commands })
+    AppCommands { app, version: caps.version, fetched_at: caps.fetched_at, total, commands }
 }
 
 /// `app.read_commands`: the whole list of the installed version read from the app (started with

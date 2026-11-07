@@ -13,7 +13,7 @@ use craftcrew_testkit::{make_fake_app_bundle, make_fake_portable_install};
 use serde_json::{Value, json};
 
 #[test]
-fn craftcrew_apps_lists_all_eight() {
+fn craftcrew_apps_lists_every_app() {
     let (s, apps, ports) = sandbox_with_apps();
     let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
     let pc = make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
@@ -28,7 +28,7 @@ fn craftcrew_apps_lists_all_eight() {
     BufReader::new(running.stderr.take().unwrap()).read_line(&mut line).unwrap();
     assert!(line.contains("listening"), "{line}");
 
-    let out = s.ok(&["apps"]);
+    let out = common::narrow(&s.ok(&["apps"]));
     running.kill().unwrap();
     running.wait().unwrap();
     let expected = format!(
@@ -41,7 +41,15 @@ fn craftcrew_apps_lists_all_eight() {
          EffectCraft  not installed\n\
          FilmCraft    not installed\n\
          FigCraft     not installed\n\
-         SoundCraft   not installed\n",
+         SoundCraft   not installed\n\
+         DeckCraft    not installed\n\
+         GridCraft    not installed\n\
+         WordCraft    not installed\n\
+         PdfCraft     not installed\n\
+         CADCraft     not installed\n\
+         SolidCraft   not installed\n\
+         TextureCraft not installed\n\
+         MaterialCraft not installed\n",
         vc = vc.display(),
         pc = pc.display(),
         pid = running.id(),
@@ -153,7 +161,7 @@ fn craftcrew_apps_json() {
     let (s, apps, ports) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::EffectCraft, "0.8.0").unwrap();
     let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), CraftApp::ALL.len());
     let ec = all.iter().find(|a| a["app"] == "effectcraft").unwrap();
     assert_eq!(ec["installed"], true);
     assert_eq!(ec["version"], "0.8.0");

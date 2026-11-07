@@ -751,6 +751,14 @@ pub fn app_letters(app: CraftApp) -> &'static str {
         CraftApp::FilmCraft => "Fm",
         CraftApp::FigCraft => "Fg",
         CraftApp::SoundCraft => "Sd",
+        CraftApp::DeckCraft => "Dk",
+        CraftApp::GridCraft => "Gr",
+        CraftApp::WordCraft => "Wd",
+        CraftApp::PdfCraft => "Pd",
+        CraftApp::CADCraft => "Cd",
+        CraftApp::SolidCraft => "So",
+        CraftApp::TextureCraft => "Tx",
+        CraftApp::MaterialCraft => "Mt",
     }
 }
 

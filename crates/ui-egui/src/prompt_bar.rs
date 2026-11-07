@@ -385,11 +385,26 @@ fn app_picker(ui: &mut egui::Ui, state: &mut UiState) {
                         });
                     });
                 let q = query.trim().to_lowercase();
-                // The apps.
-                ui.scope(|ui| {
+                // The apps, by group (a search shows one list), scrolling when they don't fit.
+                egui::ScrollArea::vertical().id_salt("craftcrew-app-picker-list").max_height(420.0).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    for a in apps.iter().filter(|a| q.is_empty() || a.app.display_name().to_lowercase().contains(&q)) {
-                        app_row(ui, state, a);
+                    for g in craftcrew_proto::AppGroup::ALL {
+                        let rows: Vec<&AppStatus> = apps
+                            .iter()
+                            .filter(|a| a.app.group() == *g)
+                            .filter(|a| q.is_empty() || a.app.display_name().to_lowercase().contains(&q))
+                            .collect();
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        if q.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(kit::text(g.label(), font::small_strong(), t.faint));
+                            ui.add_space(2.0);
+                        }
+                        for a in rows {
+                            app_row(ui, state, a);
+                        }
                     }
                 });
             });

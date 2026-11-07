@@ -151,8 +151,8 @@ fn filmcraft_gets_its_token_through_the_environment() {
     assert!(!line.contains(&token) && !line.contains("token"), "never on the command line: {line}");
     let port = lab.port(CraftApp::FilmCraft);
     let t = Duration::from_secs(2);
-    assert_eq!(call(port, Auth::Every(None), "ui.inspect", json!({}), t), Err(CallError::TokenMissing), "the app wants it");
-    assert_eq!(call(port, Auth::Every(Some(&token)), "ui.inspect", json!({}), t).unwrap()["app"], "filmcraft");
+    assert_eq!(call(port, Auth::Every { token: None, field: "token" }, "ui.inspect", json!({}), t), Err(CallError::TokenMissing), "the app wants it");
+    assert_eq!(call(port, Auth::Every { token: Some(&token), field: "token" }, "ui.inspect", json!({}), t).unwrap()["app"], "filmcraft");
 }
 
 #[test]

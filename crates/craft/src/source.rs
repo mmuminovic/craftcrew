@@ -23,7 +23,7 @@ const LOG_TAIL: usize = 20;
 
 /// Where `app`'s source is when `apps.<app>.repo` does not say.
 pub fn default_repo(app: CraftApp) -> String {
-    format!("https://github.com/storytold/{app}")
+    format!("https://github.com/{}/{app}", crate::catalog::entry(app).owner)
 }
 
 /// The version a ref names: `v0.9.0` → `0.9.0`.

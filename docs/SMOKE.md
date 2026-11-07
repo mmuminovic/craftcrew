@@ -616,3 +616,157 @@ What `docs/APPS.md` › Fonts could only read from source or check headless. Eac
 4. **EffectCraft 0.16:** open a project whose text layer names a missing font. Does the window warn? Does `file.findMissing {what: "fonts"}` list it?
 5. **FilmCraft 0.12:** export a short clip with `burnCaptions: true` and a caption font other than Inter. Is it drawn in that family's SemiBold? Restart the app with a project whose title uses a font from a `.fcgt` template. Is the font missing until the template is used again?
 6. **FigCraft 0.10:** call `text.missingFonts` right after starting the app. Are installed families reported missing while the background font scan runs? Does `text.loadFont {path}` work for a path outside the automation read root?
+
+## 2026-11-07 — TextureCraft 0.4.0 and SolidCraft 0.30.1: command lists read headless (`craftcrew app <APP> commands --headless`)
+
+Environment: macOS 27.0.1, `/Applications/SolidCraft.app` 0.30.1 (its `solidcraft-cli` is in
+the bundle) and `/Applications/TextureCraft.app` 0.4.0 (no CLI in the bundle). Before the check
+neither app was running. **No app was launched**: only the official CLIs ran, headless.
+
+```sh
+S=$(mktemp -d /tmp/ccprobe.XXXX)   # short: the daemon's socket path has a length limit
+export CRAFTCREW_HOME=$S/h CRAFTCREW_WORKSPACE=$S/w
+```
+
+```
+$ craftcrew apps status texturecraft
+TextureCraft: not running
+  version:  0.4.0
+  path:     /Applications/TextureCraft.app
+  channel:  7987 (no answer)
+  texturecraft-cli: not installed
+$ craftcrew app solidcraft commands --headless | head -1
+SolidCraft 0.30.1: 570 commands (read 29, modify 515, risky 26); read 2026-11-07 18:59 UTC
+$ craftcrew install-cli texturecraft --yes
+TextureCraft: texturecraft-cli 0.4.0
+  Downloaded and checked against SHA256SUMS.txt:
+    texturecraft-cli-0.4.0-macos-universal.zip (16.9 MB, sha256 9d5a694bc9d63fcef4c5be66ec7f6efd9a8487e06e74de364d587fcc81d1c56d)
+  Steps:
+    1. I will unpack texturecraft-cli 0.4.0 to <S>/h/bin/texturecraft/0.4.0 and make it the current one (<S>/h/bin/texturecraft/current).
+texturecraft-cli 0.4.0 is installed
+  texturecraft-cli: <S>/h/bin/texturecraft/0.4.0/texturecraft-cli ("TextureCraft 0.4.0 (16e9d21 2026-11-06)")
+$ craftcrew app texturecraft commands --headless | head -1
+TextureCraft 0.4.0: 172 commands (read 14, modify 138, risky 20); read 2026-11-07 19:00 UTC
+```
+
+`<S>/h/logs/daemon.log` (`craftcrew_daemon::probe`):
+
+```
+SolidCraft 0.30.1: read 570 commands and 21 official tools headless from solidcraft-cli
+TextureCraft 0.4.0: read 172 commands and 22 official tools headless from texturecraft-cli   (right after install-cli)
+TextureCraft 0.4.0: read 172 commands and 22 official tools headless from texturecraft-cli   (--headless)
+```
+
+| app | CLI | commands (read / modify / risky) | official tools |
+|---|---|---|---|
+| SolidCraft 0.30.1 | `/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli` | 570 (29 / 515 / 26) | 21 |
+| TextureCraft 0.4.0 | `texturecraft-cli-0.4.0-macos-universal.zip` from the release (`TeamIdentifier=DJ6XS33FX8`) | 172 (14 / 138 / 20) | 22 |
+
+- **Same counts as `docs/APPS.md`** (SolidCraft `list_commands` 570 and 21 tools, TextureCraft
+  `command_list` 172 and 22 tools), now read through CraftCrew's own probe
+  (`crates/daemon/src/probe.rs`).
+- **Where the CLIs ran:** in `<S>/h/cache/headless-probe/<app>-<version>/`, which was their
+  `HOME` and profile folder and was deleted afterwards. SolidCraft ran with
+  `mcp --headless --allow-path …/files`, so it did not look for a running app.
+- **Nothing outside the scratch folder changed:** no `solidcraft-cli` link in `/opt/homebrew/bin`
+  or `/usr/local/bin`, no `~/Documents/TextureCraft`, no `~/Library/Application Support/SolidCraft`,
+  no `solidcraft-mcp-*` folder left in `$TMPDIR`, no `launchctl` variable, and no app or CLI
+  process left running.
+- **At the end:** the daemon was stopped, and the temporary folder was deleted.
+
+## The newer apps (by hand, not run yet)
+
+DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft and MaterialCraft
+were added from their release tags (`docs/APPS.md`). Tests cover them only with `fake-craft`, so
+each one still needs a check with the real app.
+
+**Common setup.** It keeps the user's work and settings out of the check:
+- **Isolated home.** `HOME` points to a scratch folder for the daemon and so for every app it
+  starts. Five of these apps have no profile variable of their own, and their data folders
+  (`~/Documents/TextureCraft`, `~/Library/Application Support/DeckCraft`, …) follow `HOME`.
+  `/Applications` is still found.
+- **No AI.** No step needs an agent or the subscription.
+- **Running apps are left alone.** Check only an app that is not running (`craftcrew apps status <app>`
+  says `not running`). If the user has it open, write down its state and skip it.
+
+```sh
+S=$(mktemp -d /tmp/ccnew.XXXX)   # short: the daemon's socket path has a length limit
+craftcrew() {
+  env HOME=$S/home CRAFTCREW_HOME=$S/h CRAFTCREW_WORKSPACE=$S/w \
+      WORDCRAFT_PROFILE_DIR=$S/wordcraft CADCRAFT_CONFIG_DIR=$S/cadcraft \
+      SOLIDCRAFT_SETTINGS_DIR=$S/solidcraft/settings SOLIDCRAFT_RECOVERY_DIR=$S/solidcraft/recovery \
+      SOLIDCRAFT_CONTROL_DIR=$S/solidcraft/control \
+      TEXTURECRAFT_NO_PREFS=1 MATERIALCRAFT_NO_PREFS=1 DECKCRAFT_NO_RECOVERY=1 GRIDCRAFT_NO_PREFS=1 \
+      command craftcrew "$@"
+}
+mkdir -p $S/home $S/wordcraft $S/cadcraft $S/solidcraft/{settings,recovery,control}
+# Installs go into the scratch folder; installing into /Applications is the user's decision.
+craftcrew config set install_dir $S/Apps
+craftcrew config set app_dirs "$S/Apps,/Applications"
+# VectorCraft is the other side of most transfers (installed here).
+craftcrew apps start vectorcraft
+craftcrew app vectorcraft call engine.execute '{"command":"file.new","params":{"name":"Card","width":400,"height":300}}'
+```
+
+**Each app is checked the same way:**
+
+1. **Install from the release:** `craftcrew install <app> --yes`. The DMG and CLI zip are checked
+   against `SHA256SUMS.txt`, and the bundle is copied to `$S/Apps`. `craftcrew apps status <app>`
+   shows the version and `<app>-cli`; its list is read headless right after the install
+   (`<S>/h/logs/daemon.log`: `read N commands and M official tools headless`).
+2. **Launch with the channel:** `craftcrew apps start <app>` → `started with the channel on port
+   <port>`.
+3. **Token:** check that `craftcrew app <app> inspect` answers. A raw request without the token
+   must be refused, for example `printf '{"id":1,"method":"ping"}\n' | nc 127.0.0.1 <port>`.
+4. **`app_commands`:** `craftcrew app <app> commands --filter file.` gives the list agents get
+   from the hub's `app_commands`. After the start it must be the app's own list (`source = app`
+   in `capabilities`), no longer the headless one.
+5. **One transfer without AI:** `craftcrew transfer …` (below). Then `craftcrew show <ID>`: a
+   `transfer` task with a screenshot of the target.
+6. **A quit that asks:** change something and do not save, then run `craftcrew apps stop <app>`.
+   The app must ask about saving. Answer "Cancel": after 30 s CraftCrew says the app is still
+   asking, and the app stays open. Then `craftcrew apps stop <app> --force`.
+
+| app | port | token (step 3) | transfer without AI (step 5) | quit (step 6) |
+|---|---|---|---|---|
+| DeckCraft 0.16.0 | 7984 | none: `nc` gets an answer, as `inspect` does | `transfer vectorcraft deckcraft --format png --as place` (`insert.picture` on the active slide) | through macOS (`Quit::Os`): asks; the `app.quit` method would not ask |
+| GridCraft 0.17.0 | 7985 | `auth {token}` first: CraftCrew gives `GRIDCRAFT_CONTROL_TOKEN`; without it, `authentication required` | `transfer vectorcraft gridcraft --format png --as place` (`insert.picture`) | a changed workbook: through macOS, asks (`Quit::MethodIfClean`) |
+| WordCraft 0.16.0 | 7986 | the key in `$S/wordcraft/control-key.local-7986` (0600, new on each start); without it, `unauthorized` | `transfer vectorcraft wordcraft --format png --as place` (`insert.picture`) | a changed document: through macOS, asks per document (`Quit::MethodIfClean`) |
+| CADCraft 0.18.0 | 7983 | `cadcraft-control-7983.token` in `$XDG_RUNTIME_DIR` or `$S/home/.cache`; without it, `unauthorized: missing or invalid control token` with the request's `id` | `transfer cadcraft vectorcraft --format svg --as open` (CADCraft `export {format: "svg"}`, VectorCraft opens it) | `engine.execute {"command": "ui.quit"}`: asks (`Quit::Command("ui.quit")`) |
+| SolidCraft 0.30.1 | 7989 | a top-level `token` in every request (CraftCrew gives `SOLIDCRAFT_CONTROL_TOKEN`); without it, `unauthorized: …` and the connection closes | `transfer vectorcraft solidcraft --format svg --as place` (`sketch.insert_svg`) | `app.quit` without `force`: asks (`Quit::Method`) |
+| TextureCraft 0.4.0 | 7987 | `auth {token}` within 10 s (CraftCrew gives `TEXTURECRAFT_CONTROL_TOKEN`) | `transfer solidcraft texturecraft --format obj --as open` (SolidCraft `file.export`, TextureCraft `file.open`; replaces its session without asking) | the menu item `ui.quit` (`ui.menu.invoke`): asks when `session.inspect` says `modified` |
+| MaterialCraft 0.2.0 | 7988 | `auth {token}` first (CraftCrew gives `MATERIALCRAFT_CONTROL_TOKEN`) | `transfer vectorcraft materialcraft --format png --as place` (`file.importBitmap`) | the menu item `ui.quit`: asks when modified |
+
+What to watch for, per app:
+- **SolidCraft:** even with `--control`, the macOS app links `solidcraft-cli` into
+  `/opt/homebrew/bin` or `/usr/local/bin` when that folder is writable. Check before and after,
+  and remove only a link this check made. With a `HOME` other than the real one, its agent chat and
+  `ai-apps-connected.json` stay in `$S/home`.
+- **TextureCraft and MaterialCraft:**
+  - There is no port variable, so `craftcrew apps always-on texturecraft` must refuse.
+  - The data folders must appear only under `$S/home/Documents/`.
+- **DeckCraft:** `--control=7984` (one argument) would be opened as a file. CraftCrew passes two
+  arguments; `ps -o command= -p <pid>` shows `--control 7984`.
+- **CADCraft:** the token file is new on every start. After a restart (`craftcrew apps restart
+  cadcraft`), `inspect` must still work, because CraftCrew reads the new file.
+
+**PdfCraft 0.19.0 (headless only).** CraftCrew never starts PdfCraft's window with a channel;
+agents work in `pdfcraft-cli mcp`, in the task folder.
+1. `craftcrew install pdfcraft --yes`, or only `craftcrew install-cli pdfcraft --yes`.
+2. `craftcrew apps start pdfcraft` must refuse: `PdfCraft works without its window: agents use
+   pdfcraft-cli in the task's folder …`.
+3. `craftcrew app pdfcraft commands | head -1` reads the list headless from `pdfcraft-cli`, without
+   the window, and stores it. `craftcrew app pdfcraft commands --headless` reads it again.
+   `<S>/h/logs/daemon.log` has the number of commands and tools.
+4. `craftcrew transfer vectorcraft pdfcraft --format pdf --as open` must refuse with `PdfCraft
+   works without its window: an agent opens, combines and exports PDFs …`. No transfer without
+   AI exists for PdfCraft.
+5. `ps` must show no `PdfCraft.app` process during or after these steps.
+
+**At the end:**
+- Quit what the check started: `craftcrew apps stop --started --force`; only these scratch
+  instances, with new documents.
+- Stop the daemon: `craftcrew daemon --stop`.
+- Check `launchctl getenv <APP>_CONTROL_PORT` for each app: nothing is left.
+- Delete `$S`.
+- Write down here what happened, with the macOS version and the date.

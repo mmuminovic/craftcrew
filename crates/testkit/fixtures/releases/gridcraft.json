@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/gridcraft/releases/436933484",
+  "html_url": "https://github.com/storytold/gridcraft/releases/tag/v0.17.0",
+  "tag_name": "v0.17.0",
+  "name": "GridCraft v0.17.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:31:38Z",
+  "published_at": "2026-11-06T20:21:45Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5283,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "gridcraft-0.17.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 52380321,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/gridcraft-0.17.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "gridcraft-0.17.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 85835956,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/gridcraft-0.17.0-macos-universal.dmg"
+    },
+    {
+      "name": "gridcraft-0.17.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 41537536,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/gridcraft-0.17.0-windows-x64.msi"
+    },
+    {
+      "name": "gridcraft-cli-0.17.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 15506558,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/gridcraft-cli-0.17.0-macos-universal.zip"
+    },
+    {
+      "name": "gridcraft-0.17.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 50371296,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/gridcraft-0.17.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "gridcraft-0.17.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 51612206,
+      "browser_download_url": "https://github.com/storytold/gridcraft/releases/download/v0.17.0/gridcraft-0.17.0-windows-x64-portable.zip"
+    }
+  ]
+}

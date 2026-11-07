@@ -487,6 +487,177 @@ const SOUNDCRAFT: &[Documented] = &[
     r("transport.record", Outside, "records from the microphone"),
 ];
 
+/// `docs/APPS.md` › DeckCraft › Risky actions.
+const DECKCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "does not ask: unsaved changes are dropped"),
+    r("file.close", Discard, "does not ask about unsaved changes"),
+    r("file.revert", Discard, "drops the changes since the last save"),
+    r("file.recovery.discard", Files, "deletes AutoRecover files"),
+    r("file.save", Overwrite, "with `path` writes there without asking; to `.pdf` it moves the deck's path"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.saveTemplate", Overwrite, "does not ask"),
+    r("file.export", Overwrite, "writes over the file at `path`"),
+    r("file.recovery.save", Overwrite, ""),
+    r("review.addToDictionary", Profile, "adds to the user's dictionary"),
+    r("app.preferences", Profile, ""),
+    r("view.gridOptions", Profile, "kept in the preferences"),
+    r("text.autocorrect", Profile, "kept in the preferences"),
+    r("app.qat", Profile, "changes the Quick Access Toolbar for good"),
+    r("app.print", Outside, "opens the system PDF viewer"),
+    r("app.checkUpdates", Outside, "reaches the network"),
+    r("show.start", Outside, "a link clicked in the show opens the browser"),
+    r("font.add", Code, "loads a font file into the app"),
+];
+
+/// `docs/APPS.md` › GridCraft › Risky actions.
+const GRIDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "does not ask: unsaved work is lost, with no recovery copy"),
+    r("file.close", Discard, "with `force: true` drops unsaved changes"),
+    r("window.close", Discard, "with `force: true` drops unsaved changes"),
+    r("file.save", Overwrite, "with `path` writes there without asking"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.exportPdf", Overwrite, "with `path` overwrites"),
+    r("file.exportCsv", Overwrite, "overwrites"),
+    r("file.exportHtml", Overwrite, "overwrites"),
+    r("file.print", Overwrite, "with `path` writes a PDF there"),
+    r("macro.run", Code, "runs a macro: its approved file steps too"),
+    r("macro.debug", Code, "runs a macro step by step"),
+    r("control.press", Code, "runs the button's macro"),
+    r("automate.runScript", Code, "runs a script"),
+    r("automate.trustScripts", Code, "trusts the workbook's scripts"),
+    r("ui.printSubmit", Outside, "prints on a real printer, without a dialog"),
+    r("app.checkForUpdates", Outside, "reaches the network"),
+];
+
+/// `docs/APPS.md` › WordCraft › Risky actions.
+const WORDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "with `force: true` drops every unsaved document"),
+    r("file.close", Discard, "with `force: true` drops unsaved changes"),
+    r("file.closeDocument", Discard, "with `force: true` drops unsaved changes"),
+    r("file.save", Overwrite, "with `path` writes there without asking"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.saveTemplate", Overwrite, "does not ask"),
+    r("file.exportPdf", Overwrite, "overwrites"),
+    r("file.exportPng", Overwrite, "overwrites"),
+    r("file.printPdf", Overwrite, "overwrites"),
+    r("file.rename", Files, "renames the file on disk"),
+    r("font.add", Profile, "installs a font into the user's font folder"),
+    r("font.remove", Files, "deletes a font from the user's font folder"),
+    r("proof.installPack", Outside, "downloads a dictionary"),
+    r("ui.checkForUpdates", Outside, "reaches the network"),
+    r("ui.printSubmit", Outside, "prints"),
+    r("file.options", Profile, ""),
+    r("file.setAuthor", Profile, ""),
+];
+
+/// `docs/APPS.md` › PdfCraft › Risky actions (the registry ids its headless `command_run` takes).
+const PDFCRAFT: &[Documented] = &[
+    r("file.save", Overwrite, "with `path` replaces any file there; without it rewrites the source"),
+    r("file.close", Discard, "with `discard_changes: true` drops unsaved changes"),
+    r("page.combine", Overwrite, "writes `out`"),
+    r("export.*", Overwrite, "replaces files of the same name"),
+    r("measure.export", Overwrite, ""),
+    r("redact.apply", Discard, "removes the marked content for good once saved"),
+    r("redact.sanitize", Discard, "removes hidden content for good once saved"),
+    r("protect.remove_hidden", Discard, "removes hidden content for good once saved"),
+    r("protect.remove", Discard, "removes the document's security"),
+    r("tools.js_console", Code, "runs JavaScript"),
+    r("tools.document_js", Code, "adds JavaScript that runs when the PDF opens"),
+    r("print.dialog", Outside, "prints"),
+    r("sign.digital", Outside, "uses a certificate from the system keychain"),
+    r("help.check_updates", Outside, "reaches the network"),
+];
+
+/// `docs/APPS.md` › CADCraft › Risky actions.
+const CADCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "does not ask: unsaved drawings are lost"),
+    r("close", Discard, "from a request it does not ask"),
+    r("closeall", Discard, "from a request it does not ask"),
+    r("drawingrecovery", Files, "with `action: \"discard\"` deletes an autosave file"),
+    r("qsave", Overwrite, "writes over the file"),
+    r("saveas", Overwrite, "writes over the file (keeps a `.bak`)"),
+    r("export", Overwrite, "writes over the file"),
+    r("exportpdf", Overwrite, "writes over the file"),
+    r("plot", Overwrite, "writes the plot file"),
+    r("publish", Overwrite, "writes a PDF per sheet"),
+    r("pdfbook", Overwrite, ""),
+    r("wblock", Overwrite, ""),
+    r("tableexport", Overwrite, ""),
+    r("lisp", Code, "runs AutoLISP, which reads and writes any file"),
+    r("appload", Code, "loads AutoLISP"),
+    r("script", Code, "runs a script of commands"),
+    r("cmdline.script", Code, "runs a script of commands"),
+    r("reinit", Code, "runs the startup AutoLISP again"),
+    r("ui.updates.check", Outside, "reaches the network"),
+    r("options", Profile, ""),
+    r("setvar", Profile, "profile variables are kept"),
+    r("plottermanager", Profile, "changes plotter settings files"),
+    r("stylesmanager", Profile, "changes plot style files"),
+];
+
+/// `docs/APPS.md` › SolidCraft › Risky actions.
+const SOLIDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "with `force: true` quits without asking"),
+    r("ui.documents", Discard, "`close` with `force`, or `answer: \"dont_save\"`, drops changes"),
+    r("file.new", Discard, "replaces the active design without asking"),
+    r("doc.recover", Discard, "with `discard: true` deletes the recovery copy"),
+    r("doc.recovery_discard", Files, "deletes recovery copies"),
+    r("diagnostics.crash_reports.clear", Files, "deletes crash reports"),
+    r("file.save", Overwrite, "with `path` or `overwrite: true` writes over the file"),
+    r("file.save_as", Overwrite, "replaces the file (keeps a `.bak`)"),
+    r("file.export*", Overwrite, "writes over the file"),
+    r("file.save_mesh", Overwrite, "writes over the file; with `slicer` opens another program"),
+    r("sketch.export_dxf", Overwrite, ""),
+    r("file.export_view_dxf", Overwrite, ""),
+    r("sheet.export_dxf", Overwrite, ""),
+    r("parameters.export", Overwrite, ""),
+    r("motion.export_animation", Overwrite, ""),
+    r("file.open_in_easyprint", Outside, "uploads the model to Printables"),
+    r("file.send_to_slicer", Outside, "opens another program"),
+    r("ui.agent_chat", Outside, "starts AI agents or calls an AI service"),
+    r("ui.prefs", Profile, ""),
+    r("settings.profile.delete", Profile, ""),
+];
+
+/// `docs/APPS.md` › TextureCraft › Risky actions.
+const TEXTURECRAFT: &[Documented] = &[
+    r("ui.quit", Quit, "through `ui.menu.invoke`; asks about unsaved work"),
+    r("file.close", Discard, "through `command.run` it does not ask"),
+    r("file.open", Discard, "replaces the project without asking"),
+    r("file.new", Discard, "replaces the project without asking"),
+    r("project.new", Discard, "replaces the project without asking"),
+    r("project.sample", Discard, "replaces the project without asking"),
+    r("file.save", Overwrite, "writes over the file"),
+    r("file.saveAs", Overwrite, "writes over the file"),
+    r("file.saveCopy", Overwrite, "writes over the file"),
+    r("file.exportTextures", Overwrite, "writes over the maps in `dir`"),
+    r("file.exportMesh", Overwrite, "writes over the mesh and its textures"),
+    r("material.save", Overwrite, ""),
+    r("material.link.saveSource", Overwrite, ""),
+    r("brush.preset.save", Overwrite, ""),
+    r("project.template.save", Profile, "replaces a user template of that name"),
+    r("export.preset.save", Profile, ""),
+    r("export.preset.remove", Files, "deletes the preset's file"),
+    r("material.link.set", Code, "runs materialcraft-cli"),
+    r("material.link.preset", Code, "runs materialcraft-cli"),
+    r("material.link.cook", Code, "runs materialcraft-cli"),
+    r("material.load", Code, "a `.mcraft` material runs materialcraft-cli"),
+];
+
+/// `docs/APPS.md` › MaterialCraft › Risky actions.
+const MATERIALCRAFT: &[Documented] = &[
+    r("ui.quit", Quit, "through `ui.menu.invoke`; asks about unsaved work"),
+    r("file.newPackage", Discard, "replaces the package without asking"),
+    r("file.open", Discard, "replaces the package without asking"),
+    r("file.save", Overwrite, "writes over the file"),
+    r("file.saveAs", Overwrite, "writes over the file"),
+    r("file.export", Overwrite, "writes over the maps in `dir`"),
+    r("file.exportMaterial", Overwrite, "writes over the file"),
+    r("file.sendToTextureCraft", Outside, "writes into TextureCraft's library, outside the task folder"),
+    r("graph.preset.save", Profile, ""),
+    r("graph.preset.delete", Profile, ""),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -498,6 +669,14 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::FilmCraft => FILMCRAFT,
         CraftApp::FigCraft => FIGCRAFT,
         CraftApp::SoundCraft => SOUNDCRAFT,
+        CraftApp::DeckCraft => DECKCRAFT,
+        CraftApp::GridCraft => GRIDCRAFT,
+        CraftApp::WordCraft => WORDCRAFT,
+        CraftApp::PdfCraft => PDFCRAFT,
+        CraftApp::CADCraft => CADCRAFT,
+        CraftApp::SolidCraft => SOLIDCRAFT,
+        CraftApp::TextureCraft => TEXTURECRAFT,
+        CraftApp::MaterialCraft => MATERIALCRAFT,
     }
 }
 
@@ -528,10 +707,18 @@ pub enum HeadlessList {
 /// | FilmCraft 0.12 | tool `command_list` | `[{…, defaultShortcut, shortcuts}]`; 701 |
 /// | FigCraft 0.10 | `figcraft-cli commands --json` | `[{…, undoable}]`, `menu` a string (`"Edit/Select all with same"`) or null; 569 / 569 (its `list_commands` tool answers in prose) |
 /// | SoundCraft 0.12 | tool `list_commands` | `[{…, disabled_reason}]`; 480 (`commands` prints only a text table) |
+/// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::MaterialCraft => HeadlessList::Tool("command_list"),
+        CraftApp::TextureCraft => HeadlessList::Tool("command_list"),
+        CraftApp::SolidCraft => HeadlessList::Tool("list_commands"),
+        CraftApp::CADCraft => HeadlessList::Tool("list_commands"),
+        CraftApp::PdfCraft => HeadlessList::Tool("command_list"),
+        CraftApp::WordCraft => HeadlessList::Tool("list_commands"),
+        CraftApp::GridCraft => HeadlessList::Tool("list_commands"),
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => HeadlessList::Tool("command_list"),
-        CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft => HeadlessList::Tool("list_commands"),
+        CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => HeadlessList::Tool("list_commands"),
         CraftApp::FigCraft => HeadlessList::Cli(&["commands", "--json"]),
     }
 }
@@ -554,6 +741,13 @@ pub fn headless_commands(text: &str) -> Result<Value, String> {
         .map(|mut c| {
             if let Some(Value::String(path)) = c.get("menu") {
                 c["menu"] = Value::Array(menu_path(path).into_iter().map(Value::String).collect());
+            }
+            // WordCraft names the menu `location`, with ` › ` between the levels.
+            if c.get("menu").is_none()
+                && let Some(Value::String(location)) = c.get("location")
+            {
+                let menu: Vec<Value> = location.split('›').map(str::trim).filter(|p| !p.is_empty()).map(|p| Value::String(p.to_owned())).collect();
+                c["menu"] = Value::Array(menu);
             }
             c
         })
@@ -814,6 +1008,39 @@ mod tests {
         assert_eq!(classify(DesignCraft, "file.exportPdf").basis, DOC, "`file.export*`");
         assert_eq!(kind(DesignCraft, "help.about"), (CommandKind::Risky, Some(Outside)));
         assert_eq!(kind(FilmCraft, "media.makeOffline"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(DeckCraft, "app.print"), (CommandKind::Risky, Some(Outside)), "opens the system PDF viewer");
+        assert_eq!(kind(DeckCraft, "file.export"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(DeckCraft, "file.close"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(DeckCraft, "file.recovery.discard"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(DeckCraft, "slide.new"), (CommandKind::Modify, None));
+        assert_eq!(kind(GridCraft, "macro.run"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(GridCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(GridCraft, "app.quit"), (CommandKind::Risky, Some(Quit)));
+        assert_eq!(kind(GridCraft, "cell.set"), (CommandKind::Modify, None));
+        assert_eq!(kind(WordCraft, "file.rename"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(WordCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(WordCraft, "proof.installPack"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(WordCraft, "text.insert"), (CommandKind::Modify, None));
+        assert_eq!(kind(PdfCraft, "export.docx"), (CommandKind::Risky, Some(Overwrite)), "`export.*`");
+        assert_eq!(kind(PdfCraft, "redact.apply"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(PdfCraft, "tools.js_console"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(PdfCraft, "page.rotate"), (CommandKind::Modify, None));
+        assert_eq!(kind(CADCraft, "lisp"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(CADCraft, "closeall"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(CADCraft, "exportpdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(CADCraft, "line"), (CommandKind::Modify, None));
+        assert_eq!(kind(SolidCraft, "file.open_in_easyprint"), (CommandKind::Risky, Some(Outside)), "uploads the model");
+        assert_eq!(kind(SolidCraft, "file.export_stl"), (CommandKind::Risky, Some(Overwrite)), "`file.export*`");
+        assert_eq!(kind(SolidCraft, "file.new"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(SolidCraft, "sketch.line"), (CommandKind::Modify, None));
+        assert_eq!(kind(TextureCraft, "project.new"), (CommandKind::Risky, Some(Discard)), "it does not ask");
+        assert_eq!(kind(TextureCraft, "file.exportTextures"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(TextureCraft, "material.link.cook"), (CommandKind::Risky, Some(Code)), "runs materialcraft-cli");
+        assert_eq!(kind(TextureCraft, "layer.add.fill"), (CommandKind::Modify, None));
+        assert_eq!(kind(MaterialCraft, "file.newPackage"), (CommandKind::Risky, Some(Discard)), "it does not ask");
+        assert_eq!(kind(MaterialCraft, "file.export"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(MaterialCraft, "file.sendToTextureCraft"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(MaterialCraft, "graph.node.add"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

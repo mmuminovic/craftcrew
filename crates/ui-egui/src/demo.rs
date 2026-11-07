@@ -234,6 +234,15 @@ pub fn state() -> UiState {
         app(FilmCraft, AppState::NotInstalled, None, 9876),
         app(FigCraft, AppState::NotInstalled, None, 7982),
         app(SoundCraft, AppState::NotInstalled, None, 7801),
+        app(MaterialCraft, AppState::NotInstalled, None, 7988),
+        app(TextureCraft, AppState::NotInstalled, None, 7987),
+        app(SolidCraft, AppState::NotInstalled, None, 7989),
+        app(CADCraft, AppState::NotInstalled, None, 7983),
+        // Used only headless: installed, with its CLI.
+        AppStatus { cli_version: Some("0.19.0".into()), ..app(PdfCraft, AppState::NotRunning, Some("0.19.0"), 7991) },
+        app(WordCraft, AppState::NotInstalled, None, 7986),
+        app(GridCraft, AppState::NotInstalled, None, 7985),
+        app(DeckCraft, AppState::NotInstalled, None, 7984),
     ];
     s.updates = vec![
         update(VectorCraft, Some("0.9.0"), "0.9.0"),
@@ -244,6 +253,14 @@ pub fn state() -> UiState {
         update(FilmCraft, None, "0.6.0"),
         update(FigCraft, None, "0.6.0"),
         update(SoundCraft, None, "0.7.0"),
+        update(MaterialCraft, None, "0.2.0"),
+        update(TextureCraft, None, "0.4.0"),
+        update(SolidCraft, None, "0.30.1"),
+        update(CADCraft, None, "0.18.0"),
+        update(PdfCraft, Some("0.19.0"), "0.19.0"),
+        update(WordCraft, None, "0.16.0"),
+        update(GridCraft, None, "0.17.0"),
+        update(DeckCraft, None, "0.16.0"),
     ];
     if let Some(vc) = s.updates.first_mut() {
         vc.previous = Some("0.8.2".into());
@@ -1099,7 +1116,7 @@ mod tests {
     #[test]
     fn the_demo_is_the_sketch() {
         let s = state();
-        assert_eq!(s.apps.len(), 8);
+        assert_eq!(s.apps.len(), CraftApp::ALL.len());
         assert_eq!(s.latest(CraftApp::EffectCraft), Some("0.8.0"));
         assert_eq!(s.running_task(CraftApp::PhotoCraft).map(|t| t.permission), Some(PermissionMode::Dangerous));
         assert_eq!(s.stream_tail("dmo001", 2).len(), 2);

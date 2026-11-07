@@ -162,3 +162,216 @@ answers with it as `mcp` (headless) and as `commands --json`.
 | filmcraft 0.12.0 | `command_list` | array, with `defaultShortcut`, `shortcuts` |
 | figcraft 0.10.0 | `figcraft-cli commands --json` | array, `menu` a string or null, `undoable` |
 | soundcraft 0.12.1 | `list_commands` | array, with `disabled_reason` |
+
+## deckcraft
+
+From the headless list of `deckcraft-cli` 0.16.0 (`.stepnotch/research/deckcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New Presentation |
+| `file.open` | Open… |
+| `file.save` | Save |
+| `file.saveAs` | Save As… |
+| `file.export` | Export… |
+| `file.close` | Close |
+| `file.revert` | Revert |
+| `file.properties` | Properties |
+| `insert.picture` | Picture from File… |
+| `insert.video` | Video from File… |
+| `insert.audio` | Audio from File… |
+| `slide.reuse` | Reuse Slides… |
+| `slide.new` | New Slide |
+| `insert.textBox` | Text Box |
+| `insert.chart` | Chart… |
+| `text.insert` | Type Text |
+| `edit.undo` | Undo |
+| `file.saveTemplate` | Save as Template… |
+| `file.recovery.discard` | Discard Recovered Presentations |
+| `font.add` | Add Font |
+
+## gridcraft
+
+From the headless list of `gridcraft-cli` 0.17.0 (`.stepnotch/research/gridcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New Workbook |
+| `file.open` | Open… |
+| `file.save` | Save |
+| `file.saveAs` | Save As… |
+| `file.exportPdf` | Export as PDF |
+| `file.exportCsv` | Export as CSV |
+| `file.exportHtml` | Save as Web Page |
+| `file.close` | Close |
+| `window.close` | Close Window |
+| `insert.picture` | Picture |
+| `data.getData` | Get Data |
+| `insert.chart` | Insert Chart |
+| `cell.set` | Enter Cell |
+| `range.setValues` | Set Values |
+| `home.fontName` | Font |
+| `edit.undo` | Undo |
+| `macro.run` | Run Macro |
+| `automate.runScript` | Run Script |
+| `file.print` | Print… |
+| `home.deleteSheet` | Delete Sheet |
+
+## wordcraft
+
+From the headless list of `wordcraft-cli` 0.16.0 (`.stepnotch/research/wordcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New |
+| `file.open` | Open |
+| `file.save` | Save |
+| `file.saveAs` | Save As |
+| `file.exportPdf` | Export PDF |
+| `file.exportPng` | Export Page as PNG |
+| `file.printPdf` | Print to PDF |
+| `file.close` | Close |
+| `file.closeDocument` | Close Document |
+| `file.rename` | Rename Document |
+| `file.saveTemplate` | Save as Template |
+| `insert.picture` | Pictures |
+| `insert.textFromFile` | Text from File |
+| `insert.chart` | Chart |
+| `insert.table` | Table |
+| `format.set` | Set Character Formatting |
+| `text.insert` | Type Text |
+| `edit.undo` | Undo |
+| `font.add` | Add Font… |
+| `proof.installPack` | Install Language Pack |
+
+## pdfcraft
+
+From the headless list of `pdfcraft-cli` 0.19.0 (`.stepnotch/research/pdfcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.open` | Open… |
+| `file.save` | Save |
+| `file.close` | Close file |
+| `page.combine` | Combine files… |
+| `page.insert` | Insert pages from file… |
+| `page.delete` | Delete pages |
+| `edit.image` | Add image… |
+| `export.image` | Export to image… |
+| `export.text` | Export to text… |
+| `export.docx` | Export to Word… |
+| `create.multiple` | Create PDF from multiple files… |
+| `protect.password` | Protect using password… |
+| `redact.apply` | Apply redactions… |
+| `redact.sanitize` | Sanitize document… |
+| `tools.js_console` | JavaScript console… |
+| `print.dialog` | Print… |
+| `help.check_updates` | Check for updates… |
+| `measure.export` | Export measurements as CSV |
+
+## cadcraft
+
+From the headless list of `cadcraft-cli` 0.18.0 (`.stepnotch/research/cadcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `new` | New Drawing... |
+| `open` | Open... |
+| `qsave` | Save |
+| `saveas` | Save As... |
+| `export` | Export... |
+| `exportpdf` | Export to PDF... |
+| `plot` | Print... |
+| `publish` | Batch Publish... |
+| `import` | Import... |
+| `insert` | Block... |
+| `imageattach` | Raster Image Reference... |
+| `close` | Close |
+| `closeall` | Close All |
+| `line` | Line |
+| `circle` | Circle |
+| `text` | Single Line Text |
+| `undo` | Undo |
+| `lisp` | Evaluate LISP |
+| `appload` | Load Application... |
+| `script` | Run Script... |
+
+## solidcraft
+
+From the headless list of `solidcraft-cli` 0.30.1 (`.stepnotch/research/solidcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New Design |
+| `doc.open` | Open |
+| `file.save` | Save |
+| `file.save_as` | Save As |
+| `file.export` | Export |
+| `file.export_stl` | Export STL |
+| `file.export_step` | Export STEP |
+| `file.export_3mf` | Export 3MF |
+| `file.insert_step` | Insert STEP |
+| `file.insert_mesh` | Insert Mesh |
+| `sketch.insert_svg` | Insert SVG |
+| `sketch.create` | Create Sketch |
+| `sketch.line` | Line |
+| `sketch.text` | Text |
+| `render.start` | Render Image |
+| `render.status` | Render Progress |
+| `render.export` | Export Render Image |
+| `file.open_in_easyprint` | Open with EasyPrint |
+| `file.send_to_slicer` | Send to Slicer |
+| `edit.undo` | Undo |
+
+## texturecraft
+
+From the headless list of `texturecraft-cli` 0.4.0 (`.stepnotch/research/texturecraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `project.new` | New project from a built-in mesh |
+| `project.sample` | Open sample project |
+| `file.new` | New project from a mesh file |
+| `file.open` | Open... |
+| `file.save` | Save |
+| `file.saveAs` | Save as... |
+| `file.close` | Close |
+| `file.exportTextures` | Export textures |
+| `file.exportMesh` | Export Mesh... |
+| `resource.import` | Import resources |
+| `material.load` | Add smart material from file |
+| `material.link.cook` | Re-cook MaterialCraft material |
+| `export.preset.remove` | Remove a user export preset |
+| `layer.add.fill` | Add fill layer |
+| `layer.add.paint` | Add paint layer |
+| `bake.run` | Bake mesh maps |
+| `text.fonts` | List fonts |
+| `edit.undo` | Undo |
+| `layer.add.image` | Add fill layer from image |
+
+## materialcraft
+
+From the headless list of `materialcraft-cli` 0.2.0 (`.stepnotch/research/materialcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | Graph... |
+| `file.newPackage` | Empty package |
+| `file.open` | Open... |
+| `file.save` | Save |
+| `file.saveAs` | Save as... |
+| `file.export` | Export outputs... |
+| `file.importBitmap` | Import bitmap... |
+| `file.exportMaterial` | Export material... |
+| `file.sendToTextureCraft` | Send to TextureCraft |
+| `graph.node.add` | Add node |
+| `graph.node.param` | Set parameter |
+| `graph.connect` | Connect |
+| `graph.delete` | Delete graph |
+| `graph.preset.save` | Save preset |
+| `graph.preset.delete` | Delete preset |
+| `graph.cook` | Compute graph |
+| `view.3d.loadMesh` | Load mesh... |
+| `edit.undo` | Undo |
+| `session.inspect` | Inspect |
+| `library.list` | Library |

@@ -37,7 +37,13 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The built-in skills: name and files (path in the skill's folder → text).
 pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
-    ("craftcrew-basics", &[("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md"))]),
+    (
+        "craftcrew-basics",
+        &[
+            ("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/craftcrew-basics/reference.md")),
+        ],
+    ),
     (
         "brand-kit",
         &[("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")), ("reference.md", include_str!("../../../skills/brand-kit/reference.md"))],
@@ -138,6 +144,55 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/music-for-video/reference.md")),
         ],
     ),
+    (
+        "pitch-deck",
+        &[
+            ("SKILL.md", include_str!("../../../skills/pitch-deck/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/pitch-deck/reference.md")),
+        ],
+    ),
+    (
+        "business-documents",
+        &[
+            ("SKILL.md", include_str!("../../../skills/business-documents/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/business-documents/reference.md")),
+        ],
+    ),
+    (
+        "data-report",
+        &[
+            ("SKILL.md", include_str!("../../../skills/data-report/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/data-report/reference.md")),
+        ],
+    ),
+    (
+        "pdf-delivery",
+        &[
+            ("SKILL.md", include_str!("../../../skills/pdf-delivery/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/pdf-delivery/reference.md")),
+        ],
+    ),
+    (
+        "product-3d",
+        &[
+            ("SKILL.md", include_str!("../../../skills/product-3d/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/product-3d/reference.md")),
+        ],
+    ),
+    (
+        "technical-drawing",
+        &[
+            ("SKILL.md", include_str!("../../../skills/technical-drawing/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/technical-drawing/reference.md")),
+        ],
+    ),
+    (
+        "delivery-handoff",
+        &[
+            ("SKILL.md", include_str!("../../../skills/delivery-handoff/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/delivery-handoff/reference.md")),
+        ],
+    ),
 ];
 
 /// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
@@ -157,6 +212,11 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("ui-screens", &["typography"]),
     ("ux-review", &["typography"]),
     ("creative-review", &["typography"]),
+    ("pitch-deck", &["typography"]),
+    ("business-documents", &["typography"]),
+    ("data-report", &["typography"]),
+    ("product-3d", &["typography"]),
+    ("technical-drawing", &["typography"]),
 ];
 
 /// The companions of `name` ([`COMPANIONS`]).

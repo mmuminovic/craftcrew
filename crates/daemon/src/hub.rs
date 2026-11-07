@@ -108,7 +108,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn call(&mut self, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String> {
-        if self.task.headless {
+        if self.headless_app(app) {
             return self.headless_call(app, method, &params);
         }
         crate::app_calls::channel_call(self.d, app, method, params, read)
@@ -119,7 +119,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn screenshot(&mut self, app: CraftApp, out: &Path) -> Result<Value, String> {
-        if self.task.headless {
+        if self.headless_app(app) {
             return self.headless_shot(app, out);
         }
         crate::app_calls::shoot(self.d, app, out, false)
@@ -138,7 +138,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn official_tools(&mut self, app: CraftApp) -> Official {
-        if self.task.headless {
+        if self.headless_app(app) {
             return match self.session_tools(app) {
                 Ok(tools) => Official::Tools(tools),
                 Err(e) => Official::Unavailable(e),
@@ -149,7 +149,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
-        if self.task.headless {
+        if self.headless_app(app) {
             let root = self.root()?;
             return crate::official::headless_call(self.d, &self.task.id, app, &root, tool, arguments);
         }

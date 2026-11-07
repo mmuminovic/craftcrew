@@ -42,7 +42,7 @@ pub const LINUX_PLATFORM: craftcrew_proto::ipc::Platform =
 pub use releases::{
     make_fake_portable_release, make_fake_release, make_fake_release_with_broken_cli, release_at, release_fixture, write_releases, write_sums,
 };
-pub use spawn::{FakeCraft, FakeCraftConfig, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
+pub use spawn::{FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
 
 /// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec
 /// --json` print (`success`, `mcp-tools`, `max-turns` / `error`, `limit`), for `FAKE_FIXTURE`.

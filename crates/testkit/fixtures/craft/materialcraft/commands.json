@@ -1,0 +1,184 @@
+[
+  {
+    "id": "file.new",
+    "label": "Graph...",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": "Ctrl+N",
+    "params": "{name?, kind? (material|function), template? (see graph.templates), size? (px, power of two)} adds a new graph to the package and opens it",
+    "enabled": true
+  },
+  {
+    "id": "file.newPackage",
+    "label": "Empty package",
+    "menu": [
+      "File",
+      "New"
+    ],
+    "shortcut": null,
+    "params": "{name?} replaces the session with an empty package",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+O",
+    "params": "{path} opens an SBS package; returns `warnings` and `path` (null when unsupported content requires Save As)",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+S",
+    "params": "{path?} saves native SBS to the current file or `path`",
+    "enabled": true
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save as...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+Shift+S",
+    "params": "{path} saves the package under a new name",
+    "enabled": true
+  },
+  {
+    "id": "file.export",
+    "label": "Export outputs...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Ctrl+Shift+E",
+    "params": "{dir, format? (png|jpg|tga|tif|bmp|webp|exr|hdr), pattern? ($(graph)_$(identifier)), depth? (8|16|32), size? (px of the larger side, rounded down to a power of two, 16..8192; default the graph's size, keeping its proportions), graph?} cooks the graph at full size and writes every output",
+    "enabled": true
+  },
+  {
+    "id": "file.importBitmap",
+    "label": "Import bitmap...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path, name?} embeds an image file as a resource; returns its name",
+    "enabled": true
+  },
+  {
+    "id": "file.exportMaterial",
+    "label": "Export material...",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path, graph?, size? (px, power of two), values? {input: value}, inputs? {identifier: image path}} cooks the graph and writes a portable .mcmat material (maps, exposed inputs, source package) for TextureCraft",
+    "enabled": true
+  },
+  {
+    "id": "file.sendToTextureCraft",
+    "label": "Send to TextureCraft",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{graph?} exports the graph as a portable material into TextureCraft's library folder (Documents/TextureCraft/library), where its shelf lists it",
+    "enabled": true
+  },
+  {
+    "id": "graph.node.add",
+    "label": "Add node",
+    "menu": [],
+    "shortcut": null,
+    "params": "{def (see library.list), at? [x, y], snapToGrid? bool, params? {id: value}, connectFrom? {node, port?} wires that output into the new node's first input, label?}",
+    "enabled": true
+  },
+  {
+    "id": "graph.node.param",
+    "label": "Set parameter",
+    "menu": [],
+    "shortcut": null,
+    "params": "{id?, param, value} (numbers, [x, y], \"#rrggbb\", enum index, typed {t, v})",
+    "enabled": false
+  },
+  {
+    "id": "graph.connect",
+    "label": "Connect",
+    "menu": [],
+    "shortcut": null,
+    "params": "{from, fromPort? (output), to, toPort? (first compatible input), detach? {to, toPort}}",
+    "enabled": true
+  },
+  {
+    "id": "graph.delete",
+    "label": "Delete graph",
+    "menu": [],
+    "shortcut": null,
+    "params": "{graph?}",
+    "enabled": true
+  },
+  {
+    "id": "graph.preset.save",
+    "label": "Save preset",
+    "menu": [],
+    "shortcut": null,
+    "params": "{name} stores the current input values as a preset (replacing one of that name)",
+    "enabled": true
+  },
+  {
+    "id": "graph.preset.delete",
+    "label": "Delete preset",
+    "menu": [],
+    "shortcut": null,
+    "params": "{name}",
+    "enabled": true
+  },
+  {
+    "id": "graph.cook",
+    "label": "Compute graph",
+    "menu": [],
+    "shortcut": null,
+    "params": "{full?: bool} cooks now; returns per-node timings and errors",
+    "enabled": true
+  },
+  {
+    "id": "view.3d.loadMesh",
+    "label": "Load mesh...",
+    "menu": [],
+    "shortcut": null,
+    "params": "{path} shows an OBJ, glTF or GLB mesh in the 3D view (scene \"custom\")",
+    "enabled": true
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "shortcut": "Ctrl+Z",
+    "params": "{}",
+    "enabled": false
+  },
+  {
+    "id": "session.inspect",
+    "label": "Inspect",
+    "menu": [],
+    "shortcut": null,
+    "params": "{graph?} the package, the open graph (nodes, wires, parameters, errors, timings), views and history",
+    "enabled": true
+  },
+  {
+    "id": "library.list",
+    "label": "Library",
+    "menu": [],
+    "shortcut": null,
+    "params": "{filter?, category?} every node definition: id, label, category, inputs, outputs, parameters",
+    "enabled": true
+  }
+]

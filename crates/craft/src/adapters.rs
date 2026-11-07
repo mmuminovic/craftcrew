@@ -19,6 +19,14 @@
 //! | FilmCraft | `file.newProject` | `file.open` | `file.exportFrame` (a frame), `file.exportMedia` (video, audio) | `file.import` | `file.saveAs` |
 //! | FigCraft | `file.new` | `file.open` | `file.export {path, format}` (the selection, else the page) | `file.import` | `file.saveAs` |
 //! | SoundCraft | `session.new` | `session.open` | `file.bounce_mix {path, format}` (wav, aiff, flac; the whole mix) | `file.import_audio` (a new track) | `session.save_as` (`.scraft`) |
+//! | GridCraft | `file.new` | `file.open` | `file.exportPdf {path, sheets: "all"}`, `file.exportCsv` (the active sheet), `file.exportHtml`, `file.saveAs` to `.tsv`/`.json` (no image export) | `insert.picture` (PNG, JPEG), `data.getData` (CSV, TSV, JSON: a table on a new sheet) | `file.saveAs` (`.xlsx`) |
+//! | WordCraft | `file.new {template: "blank"}` | `file.open` | `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` to docx/odt/rtf/html/md/txt (a copy) | `insert.picture` (no SVG), `insert.textFromFile` (text) | `file.saveAs` (`.docx`) |
+//! | PdfCraft | — | — | — | — | — (used only headless: an agent opens, combines and exports with its tools in the task folder) |
+//! | CADCraft | `new {metric: true}` | `open` (DXF, DWG, SVG) | `exportpdf {paper: "A4", fit: true}`, `export {format}` (svg, png, dxf, dwg) | `import` (DXF, DWG), `imageattach` (PNG, JPEG, BMP, TIFF) | `saveas` (`.dxf`) |
+//! | SolidCraft | `file.new {name}` | `doc.open` (`.sc`, STEP, IGES, meshes, DXF, SVG) | `file.export {path, format}` (stl, step, 3mf, obj) | `file.insert_step` (STEP, IGES), `file.insert_mesh` (STL, OBJ, 3MF, glTF), `sketch.insert_svg` (SVG) | `file.save_as` (`.sc`) |
+//! | TextureCraft | `project.new` | `file.open` (`.tcraft`) | `file.exportMesh {path, format}` (glb, usdz, obj, usda, usdc), `file.exportTextures {dir, format}` (png, tga, exr: a folder of maps) | `resource.import` (an image as a resource) | `file.saveAs` (`.tcraft`) |
+//! | MaterialCraft | `file.newPackage` + `file.new {template: "pbr"}` | `file.open` (`.sbs`) | `file.export {dir, format}` (png, jpg, tga, exr: one map per output), `file.exportMaterial` (`.mcmat`) | `file.importBitmap` (an image or SVG as a resource) | `file.saveAs` (`.sbs`) |
+//! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -130,6 +138,18 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::FilmCraft, &[]),
     (CraftApp::FigCraft, &[]),
     (CraftApp::SoundCraft, &[]),
+    // `app.open` / `app.save` / `app.export` exist, but the commands do the same with a path.
+    (CraftApp::DeckCraft, &[]),
+    // `app.open` / `app.save` exist; the commands take the same paths.
+    (CraftApp::GridCraft, &[]),
+    (CraftApp::WordCraft, &[]),
+    (CraftApp::PdfCraft, &[]),
+    // `app.open` exists; the commands take the same paths.
+    (CraftApp::CADCraft, &[]),
+    (CraftApp::SolidCraft, &[]),
+    // The `command.run` channel has no `app.*` methods.
+    (CraftApp::TextureCraft, &[]),
+    (CraftApp::MaterialCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -177,7 +197,7 @@ fn with_ext(path: &Path, ext: &str) -> PathBuf {
     path.with_extension(ext)
 }
 
-// ---- the eight apps ---------------------------------------------------------------------------
+// ---- the apps ----------------------------------------------------------------------------------
 
 struct VectorCraft;
 
@@ -486,6 +506,329 @@ impl CraftAdapter for SoundCraft {
     }
 }
 
+struct DeckCraft;
+
+/// What DeckCraft inserts as a movie or a sound (`deckcraft/apps/deckcraft/src/main.rs@v0.16.0:117-122`).
+const DECK_VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm", "mkv", "wmv"];
+const DECK_AUDIO: &[&str] = &["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "caf", "wma", "mka"];
+const DECK_DECKS: &[&str] = &["pptx", "deckcraft", "potx", "ppsx"];
+
+impl CraftAdapter for DeckCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::DeckCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["pdf", "pptx", "png", "jpeg", "gif", "deckcraft"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // Slides are measured in points: 1920 × 1080 px is 960 × 540 pt (16:9).
+        let size = json!([f64::from(d.width) / 2.0, f64::from(d.height) / 2.0]);
+        Plan::Calls(vec![Call::command("file.new", json!({"size": size})), Call::command("file.properties", json!({"title": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        let target = with_ext(path, if format == "jpeg" { "jpg" } else { format });
+        // An image of every slide (`<name>1.png`, `<name>2.png`, …); the deck keeps its own path.
+        let params = match format {
+            "png" | "jpeg" => json!({"path": p(&target), "format": format, "all": true}),
+            _ => json!({"path": p(&target), "format": format}),
+        };
+        Plan::Calls(vec![Call::command("file.export", params)])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let command = if DECK_VIDEO.contains(&ext.as_str()) {
+            "insert.video"
+        } else if DECK_AUDIO.contains(&ext.as_str()) {
+            "insert.audio"
+        } else if DECK_DECKS.contains(&ext.as_str()) {
+            // The other deck's slides, after the current one.
+            "slide.reuse"
+        } else {
+            "insert.picture"
+        };
+        Plan::Calls(vec![Call::command(command, json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        // Never `.pdf`: saving to it would move the deck's path there.
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "deckcraft"))}))])
+    }
+}
+
+struct GridCraft;
+
+impl CraftAdapter for GridCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::GridCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No command renders a sheet or a chart as an image.
+        &["pdf", "csv", "html", "tsv", "json", "xlsx"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        let target = p(&with_ext(path, format));
+        let call = match format {
+            "pdf" => Call::command("file.exportPdf", json!({"path": target, "sheets": "all"})),
+            "csv" => Call::command("file.exportCsv", json!({"path": target})),
+            "html" => Call::command("file.exportHtml", json!({"path": target})),
+            // A copy in that format; the workbook keeps its own file only for `.xlsx`/`.json`.
+            "tsv" | "json" | "xlsx" => Call::command("file.saveAs", json!({"path": target})),
+            _ => return unsupported_format(self.app(), format, self.export_formats()),
+        };
+        Plan::Calls(vec![call])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        match ext.as_str() {
+            "png" | "jpg" | "jpeg" => Plan::Calls(vec![Call::command("insert.picture", json!({"path": p(path)}))]),
+            // Rows of data become a table on a new sheet.
+            "csv" | "tsv" | "json" | "txt" => Plan::Calls(vec![Call::command("data.getData", json!({"path": p(path)}))]),
+            other => Plan::Unsupported(format!("GridCraft places only PNG and JPEG pictures and reads CSV, TSV or JSON data, not \"{other}\"")),
+        }
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "xlsx"))}))])
+    }
+}
+
+struct WordCraft;
+
+impl CraftAdapter for WordCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::WordCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No EPUB, PPTX, XLSX, SVG or JPEG.
+        &["pdf", "png", "docx", "odt", "rtf", "html", "md", "txt"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({"template": "blank"}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        let target = p(&with_ext(path, format));
+        let call = match format {
+            "pdf" => Call::command("file.exportPdf", json!({"path": target})),
+            // The first page; a page is `page: n`.
+            "png" => Call::command("file.exportPng", json!({"path": target, "page": 1})),
+            // A copy in that format; the document keeps its own file unless it is native.
+            "docx" | "odt" | "rtf" | "html" | "md" | "txt" => Call::command("file.saveAs", json!({"path": target})),
+            _ => return unsupported_format(self.app(), format, self.export_formats()),
+        };
+        Plan::Calls(vec![call])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        match ext.as_str() {
+            "svg" => Plan::Unsupported("WordCraft does not place SVG; export a PNG first".into()),
+            "txt" | "md" | "rtf" | "docx" | "odt" | "html" => Plan::Calls(vec![Call::command("insert.textFromFile", json!({"path": p(path)}))]),
+            _ => Plan::Calls(vec![Call::command("insert.picture", json!({"path": p(path)}))]),
+        }
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "docx"))}))])
+    }
+}
+
+struct PdfCraft;
+
+/// Why PdfCraft has no transfers without AI: its window's channel has only `ui.*`, and every save
+/// or export there opens the system's file panel; everything happens headless, in a task.
+const PDF_HEADLESS: &str = "PdfCraft works without its window: an agent opens, combines and exports PDFs with its tools in the task folder (export a PDF from the other app there first)";
+
+impl CraftAdapter for PdfCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::PdfCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn open(&self, _: &Path) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn export(&self, _: &Path, _: &str) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn import_or_place(&self, _: &Path) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+    fn save_as(&self, _: &Path) -> Plan {
+        Plan::Unsupported(PDF_HEADLESS.into())
+    }
+}
+
+struct CADCraft;
+
+impl CraftAdapter for CADCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::CADCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No JPEG.
+        &["pdf", "svg", "png", "dxf", "dwg"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        // Without `metric` a new drawing is in inches.
+        Plan::Calls(vec![Call::command("new", json!({"metric": true}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        let target = p(&with_ext(path, format));
+        let call = match format {
+            "pdf" => Call::command("exportpdf", json!({"path": target, "paper": "A4", "fit": true})),
+            // The drawing keeps its own name.
+            _ => Call::command("export", json!({"path": target, "format": format})),
+        };
+        Plan::Calls(vec![call])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        match ext.as_str() {
+            // Another drawing's objects, merged in.
+            "dxf" | "dwg" => Plan::Calls(vec![Call::command("import", json!({"path": p(path)}))]),
+            // A linked raster image: the drawing keeps a link to the file.
+            "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" => Plan::Calls(vec![Call::command("imageattach", json!({"path": p(path)}))]),
+            other => Plan::Unsupported(format!("CADCraft imports DXF and DWG drawings and attaches PNG, JPEG, BMP or TIFF images, not \"{other}\"")),
+        }
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("saveas", json!({"path": p(&with_ext(path, "dxf"))}))])
+    }
+}
+
+struct SolidCraft;
+
+impl CraftAdapter for SolidCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::SolidCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No PDF or SVG; pictures come from `render.*` or the screenshot.
+        &["stl", "step", "3mf", "obj"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // Replaces the active design (a new tab only in the window's own menu).
+        Plan::Calls(vec![Call::command("file.new", json!({"name": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("doc.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        Plan::Calls(vec![Call::command("file.export", json!({"path": p(&with_ext(path, format)), "format": format}))])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let command = match ext.as_str() {
+            "step" | "stp" | "igs" | "iges" | "fcstd" | "3dm" => "file.insert_step",
+            "stl" | "obj" | "3mf" | "ply" | "glb" | "gltf" => "file.insert_mesh",
+            // Into a sketch.
+            "svg" => "sketch.insert_svg",
+            other => return Plan::Unsupported(format!("SolidCraft inserts STEP/IGES, meshes (STL, OBJ, 3MF, glTF) and SVG, not \"{other}\"")),
+        };
+        Plan::Calls(vec![Call::command(command, json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.save_as", json!({"path": p(&with_ext(path, "sc"))}))])
+    }
+}
+
+struct TextureCraft;
+
+impl CraftAdapter for TextureCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::TextureCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["glb", "usdz", "obj", "usda", "usdc", "png", "tga", "exr"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("project.new", json!({}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        match format {
+            "glb" | "usdz" | "obj" | "usda" | "usdc" => {
+                Plan::Calls(vec![Call::command("file.exportMesh", json!({"path": p(&with_ext(path, format)), "format": format}))])
+            }
+            // The maps of every texture set, into a folder named after `path`.
+            "png" | "tga" | "exr" => {
+                Plan::Calls(vec![Call::command("file.exportTextures", json!({"dir": p(&path.with_extension("")), "format": format}))])
+            }
+            _ => unsupported_format(self.app(), format, self.export_formats()),
+        }
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("resource.import", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "tcraft"))}))])
+    }
+}
+
+struct MaterialCraft;
+
+impl CraftAdapter for MaterialCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::MaterialCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["png", "jpg", "tga", "exr", "mcmat"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // A new package (it replaces the open one) with one PBR material graph.
+        Plan::Calls(vec![
+            Call::command("file.newPackage", json!({"name": d.name})),
+            Call::command("file.new", json!({"name": d.name, "template": "pbr"})),
+        ])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        match format {
+            // One file per output node, into a folder named after `path`.
+            "png" | "jpg" | "tga" | "exr" => {
+                Plan::Calls(vec![Call::command("file.export", json!({"dir": p(&path.with_extension("")), "format": format}))])
+            }
+            // A portable material TextureCraft opens.
+            "mcmat" => Plan::Calls(vec![Call::command("file.exportMaterial", json!({"path": p(&with_ext(path, "mcmat"))}))]),
+            _ => unsupported_format(self.app(), format, self.export_formats()),
+        }
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.importBitmap", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "sbs"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -497,6 +840,14 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::FilmCraft => &FilmCraft,
         CraftApp::FigCraft => &FigCraft,
         CraftApp::SoundCraft => &SoundCraft,
+        CraftApp::DeckCraft => &DeckCraft,
+        CraftApp::GridCraft => &GridCraft,
+        CraftApp::WordCraft => &WordCraft,
+        CraftApp::PdfCraft => &PdfCraft,
+        CraftApp::CADCraft => &CADCraft,
+        CraftApp::SolidCraft => &SolidCraft,
+        CraftApp::TextureCraft => &TextureCraft,
+        CraftApp::MaterialCraft => &MaterialCraft,
     }
 }
 

@@ -3,7 +3,7 @@
 ## 1. What CraftCrew is for
 
 CraftCrew is one place from which you get work done in the official **ArtCraft apps** —
-VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft and SoundCraft — by AI agents.
+VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft and MaterialCraft — by AI agents.
 
 You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
 PNG"), pick the apps, and CraftCrew starts **Claude Code**, **Codex** or **Gemini** for you. The agent works
@@ -182,7 +182,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | Screen | What it is for |
 |---|---|
 | **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat, and the files of the session's folder are listed on the right. **Rename**, **Open folder**, **Delete** (the files stay). |
-| **Apps** | All eight apps: installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
+| **Apps** | Every app, in groups (Images & design, Video & audio, Documents, 3D & CAD): installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
@@ -421,6 +421,19 @@ through CraftCrew's tools in the apps.
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
     the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
+  - `pitch-deck` — a presentation in DeckCraft from a storyline: brand theme and fonts, real charts,
+    notes, every slide looked at; `.deckcraft`, `.pptx`, `.pdf` and a PNG per slide;
+  - `business-documents` — a proposal, brief, case study, one-pager, report or letter in WordCraft with
+    styles, contents, page numbers and tables; `.docx` and `.pdf`;
+  - `data-report` — data to a checked GridCraft workbook (formulas, control totals, formats, a chart per
+    question); `.xlsx`, `.csv`, `.pdf`; charts for decks are made in DeckCraft or WordCraft;
+  - `pdf-delivery` — the final PDF in PdfCraft (headless): combined in order, bookmarks, labels, document
+    info, fonts and pages checked, an email copy;
+  - `product-3d` — a product in SolidCraft, its material in MaterialCraft, labels in TextureCraft, renders
+    finished in PhotoCraft; PNG shots, GLB/USDZ, STEP/STL when it is made;
+  - `technical-drawing` — plans, parts and dielines in CADCraft at 1:1 in mm with layers, dimensions and a
+    title block; PDF and DXF;
+  - `delivery-handoff` — the client's delivery folder: sorted, named, a contact sheet, a README, a last check;
   - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
@@ -501,6 +514,10 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `logo-everywhere` | The active VectorCraft document as SVG, PDF and PNG in several sizes, then a preview in PhotoCraft. Without AI. |
 | `better-of-two` | Claude and Codex each do the same task in headless sessions; a judge compares and suggests the better one; you pick. |
 | `resize-for-platforms` | One visual re-laid out in FigCraft for every social format you list (feed, reels, stories, TikTok, thumbnails…), inside the safe zones; one file per format. Follows the `social-formats` skill. |
+| `pitch-deck` | A deck from a brief in DeckCraft (`.pptx`, `.pdf`), then the final PDF with bookmarks and an email copy in PdfCraft. |
+| `report-pack` | Data (`--var data=…`) to a checked GridCraft workbook, a DeckCraft deck with charts of the same numbers, and one combined PDF in PdfCraft. |
+| `proposal-pdf` | A proposal written and laid out in WordCraft (`.docx`, `.pdf`), finished in PdfCraft. |
+| `product-render` | A product modelled in SolidCraft, its material in MaterialCraft, labelled in TextureCraft, renders finished in PhotoCraft. |
 | `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
 
 ```sh

@@ -20,6 +20,14 @@
 //!   token file. PhotoCraft also reads `PHOTOCRAFT_CONTROL_TOKEN_FILE`. FilmCraft with
 //!   `FILMCRAFT_CONTROL_TOKEN` wants that token in every request, as 0.13+ does (without it, it
 //!   takes requests as earlier versions do), and its `mcp --bridge` sends it.
+//! - `FAKE_AUTH` gives the channel another app's way with tokens (for apps that have it, and for
+//!   tests of a way no app has yet): `first-env:<VAR>` (`auth {token}` first, the token from `VAR`,
+//!   GridCraft), `every:<field>:<VAR>` (the token from `VAR` in every request's `field`),
+//!   `app-file:<field>:<path>[:keeps-id]` (the fake makes a token and writes it to `path`, `{port}`
+//!   replaced, as CADCraft and WordCraft do; `keeps-id`: a refusal keeps the request's `id`).
+//! - `FAKE_DIALECT=command-run`: the channel of TextureCraft and MaterialCraft (`command.run {id,
+//!   params}`, `command.list`, no `engine.*` and no `app.quit`; `ui.screenshot` only answers
+//!   `{width, height, png}`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an
@@ -51,7 +59,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 8] = [
+const FIXTURES: [(CraftApp, &str); 16] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -60,11 +68,19 @@ const FIXTURES: [(CraftApp, &str); 8] = [
     (CraftApp::FilmCraft, include_str!("../../fixtures/craft/filmcraft/commands.json")),
     (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/commands.json")),
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/commands.json")),
+    (CraftApp::DeckCraft, include_str!("../../fixtures/craft/deckcraft/commands.json")),
+    (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/commands.json")),
+    (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/commands.json")),
+    (CraftApp::PdfCraft, include_str!("../../fixtures/craft/pdfcraft/commands.json")),
+    (CraftApp::CADCraft, include_str!("../../fixtures/craft/cadcraft/commands.json")),
+    (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/commands.json")),
+    (CraftApp::TextureCraft, include_str!("../../fixtures/craft/texturecraft/commands.json")),
+    (CraftApp::MaterialCraft, include_str!("../../fixtures/craft/materialcraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 8] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 16] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -73,6 +89,14 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 8] = [
     (CraftApp::FilmCraft, include_str!("../../fixtures/craft/filmcraft/headless-commands.json")),
     (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/headless-commands.json")),
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/headless-commands.json")),
+    (CraftApp::DeckCraft, include_str!("../../fixtures/craft/deckcraft/headless-commands.json")),
+    (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/headless-commands.json")),
+    (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/headless-commands.json")),
+    (CraftApp::PdfCraft, include_str!("../../fixtures/craft/pdfcraft/headless-commands.json")),
+    (CraftApp::CADCraft, include_str!("../../fixtures/craft/cadcraft/headless-commands.json")),
+    (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/headless-commands.json")),
+    (CraftApp::TextureCraft, include_str!("../../fixtures/craft/texturecraft/headless-commands.json")),
+    (CraftApp::MaterialCraft, include_str!("../../fixtures/craft/materialcraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -96,6 +120,14 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
+        CraftApp::MaterialCraft => "0.2.0",
+        CraftApp::TextureCraft => "0.4.0",
+        CraftApp::SolidCraft => "0.30.1",
+        CraftApp::CADCraft => "0.18.0",
+        CraftApp::PdfCraft => "0.19.0",
+        CraftApp::WordCraft => "0.16.0",
+        CraftApp::GridCraft => "0.17.0",
+        CraftApp::DeckCraft => "0.16.0",
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => "0.6.0",
     }
 }
@@ -108,8 +140,13 @@ pub struct Profile {
     pub max_line: usize,
     /// `max_line` counts the newline (PhotoCraft) or not (the others).
     pub max_line_includes_newline: bool,
-    /// The first request must be `auth` even without a token file (PhotoCraft).
+    /// The first request must be `auth` even without a token file (PhotoCraft, GridCraft).
     pub token_by_default: bool,
+    /// The `auth` token comes from this variable when it is set (GridCraft); the app has no
+    /// token-file flag.
+    pub token_env: Option<&'static str>,
+    /// The app makes its own token on every start and writes it to a file (WordCraft).
+    pub own_token: Option<OwnToken>,
     /// A line that is not a request gets an error but the connection stays open (PhotoCraft).
     pub bad_json_keeps_open: bool,
     /// The method `app.quit` asks about a changed document instead of quitting (VectorCraft,
@@ -121,6 +158,8 @@ pub struct Profile {
     /// An idle connection is closed with an error line without `id` (LightCraft 0.12+); the
     /// others close it without a word.
     pub idle_close_says: bool,
+    /// The `command.run` channel (TextureCraft, MaterialCraft; `FAKE_DIALECT=command-run` for any).
+    pub command_run: bool,
 }
 
 impl Profile {
@@ -130,17 +169,86 @@ impl Profile {
             app,
             max_line: if photocraft { 1 << 20 } else { 4 << 20 },
             max_line_includes_newline: photocraft,
-            token_by_default: photocraft,
+            token_by_default: photocraft || matches!(app, CraftApp::GridCraft | CraftApp::TextureCraft | CraftApp::MaterialCraft),
+            token_env: match app {
+                CraftApp::GridCraft => Some("GRIDCRAFT_CONTROL_TOKEN"),
+                CraftApp::TextureCraft => Some("TEXTURECRAFT_CONTROL_TOKEN"),
+                CraftApp::MaterialCraft => Some("MATERIALCRAFT_CONTROL_TOKEN"),
+                _ => None,
+            },
+            own_token: match app {
+                CraftApp::WordCraft => Some(OwnToken {
+                    field: "key",
+                    dir_env: "WORDCRAFT_PROFILE_DIR",
+                    home_dir: "Library/Application Support/WordCraft",
+                    name: "control-key.local-{port}",
+                    keeps_id: false,
+                }),
+                CraftApp::CADCraft => Some(OwnToken {
+                    field: "token",
+                    dir_env: "XDG_RUNTIME_DIR",
+                    home_dir: ".cache",
+                    name: "cadcraft-control-{port}.token",
+                    keeps_id: true,
+                }),
+                _ => None,
+            },
             bad_json_keeps_open: photocraft,
             quit_method_asks: matches!(app, CraftApp::VectorCraft | CraftApp::LightCraft | CraftApp::EffectCraft),
             jobs: photocraft,
             idle_close_says: app == CraftApp::LightCraft,
+            command_run: matches!(app, CraftApp::TextureCraft | CraftApp::MaterialCraft),
         }
+    }
+}
+
+/// Where an app that makes its own token writes it: `<dir_env>` when set, else
+/// `$HOME/<home_dir>`, then `name` with `{port}`; it goes in every request's `field`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnToken {
+    pub field: &'static str,
+    pub dir_env: &'static str,
+    pub home_dir: &'static str,
+    pub name: &'static str,
+    /// A refusal keeps the request's `id` (CADCraft).
+    pub keeps_id: bool,
+}
+
+/// A way with tokens from `FAKE_AUTH` (see the module's doc).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FakeAuth {
+    FirstEnv(String),
+    Every { field: String, token: String },
+    AppFile { field: String, path: PathBuf, keeps_id: bool },
+}
+
+/// `FAKE_AUTH`, with `env` for the variable it names.
+pub fn fake_auth(spec: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> Result<Option<FakeAuth>, String> {
+    let Some(spec) = spec.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(None) };
+    let from = |var: &str| env(var).filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("FAKE_AUTH: {var} is not set"));
+    let parts: Vec<&str> = spec.splitn(4, ':').collect();
+    match parts.as_slice() {
+        ["first-env", var] => Ok(Some(FakeAuth::FirstEnv(from(var)?))),
+        ["every", field, var] => Ok(Some(FakeAuth::Every { field: (*field).to_owned(), token: from(var)? })),
+        ["app-file", field, path] => Ok(Some(FakeAuth::AppFile { field: (*field).to_owned(), path: PathBuf::from(path), keeps_id: false })),
+        ["app-file", field, path, "keeps-id"] => {
+            Ok(Some(FakeAuth::AppFile { field: (*field).to_owned(), path: PathBuf::from(path), keeps_id: true }))
+        }
+        _ => Err(format!("FAKE_AUTH: cannot read {spec:?}")),
     }
 }
 
 /// FilmCraft's token, sent in every request.
 pub const REQUEST_TOKEN_ENV: &str = "FILMCRAFT_CONTROL_TOKEN";
+
+/// Where an app that wants CraftCrew's token in every request reads it (FilmCraft, SolidCraft).
+pub fn request_token_env(app: CraftApp) -> Option<&'static str> {
+    match app {
+        CraftApp::FilmCraft => Some(REQUEST_TOKEN_ENV),
+        CraftApp::SolidCraft => Some("SOLIDCRAFT_CONTROL_TOKEN"),
+        _ => None,
+    }
+}
 
 /// `n` random bytes as lowercase hex (control tokens are 32 bytes = 64 hex digits).
 pub fn random_hex(n: usize) -> String {
@@ -378,7 +486,9 @@ pub fn main() -> ExitCode {
         }
         Command::Serve { app, port, token_file, version, args } => {
             let profile = Profile::of(app);
+            let from_env = profile.token_env.and_then(|var| std::env::var(var).ok()).filter(|v| !v.trim().is_empty());
             let token = match (&token_file, profile.token_by_default) {
+                _ if from_env.is_some() => from_env,
                 (Some(path), _) => match load_or_create_token(app, path) {
                     Ok(t) => Some(t),
                     Err(e) => {
@@ -393,16 +503,51 @@ pub fn main() -> ExitCode {
                 }
                 (None, false) => None,
             };
-            let request_token = match std::env::var(REQUEST_TOKEN_ENV).ok().filter(|v| !v.is_empty()) {
-                Some(v) if app == CraftApp::FilmCraft => match valid_token(&v) {
+            let request_token = match request_token_env(app).and_then(|var| std::env::var(var).ok()).filter(|v| !v.is_empty()) {
+                // SolidCraft takes any token of 32 characters or more.
+                Some(v) if app == CraftApp::SolidCraft => Some(v),
+                Some(v) => match valid_token(&v) {
                     Some(_) => Some(v),
                     None => {
                         eprintln!("The control server is disabled: {REQUEST_TOKEN_ENV} must contain 64 random hex characters");
                         return ExitCode::from(2);
                     }
                 },
-                _ => None,
+                None => None,
             };
+            let mut request_field = "token".to_owned();
+            let mut token_out = None;
+            let mut refusal_keeps_id = false;
+            let (mut token, mut request_token) = (token, request_token);
+            match fake_auth(std::env::var("FAKE_AUTH").ok().as_deref(), &|var| std::env::var(var).ok()) {
+                Ok(None) => {
+                    if let Some(own) = profile.own_token {
+                        let env = |var: &str| std::env::var(var).ok().filter(|v| !v.trim().is_empty());
+                        let dir = env(own.dir_env).map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(own.home_dir)));
+                        if let Some(dir) = dir {
+                            request_field = own.field.to_owned();
+                            request_token = Some(random_hex(32));
+                            token_out = Some(dir.join(own.name));
+                            refusal_keeps_id = own.keeps_id;
+                        }
+                    }
+                }
+                Ok(Some(FakeAuth::FirstEnv(value))) => token = Some(value),
+                Ok(Some(FakeAuth::Every { field, token: value })) => {
+                    request_field = field;
+                    request_token = Some(value);
+                }
+                Ok(Some(FakeAuth::AppFile { field, path, keeps_id })) => {
+                    request_field = field;
+                    request_token = Some(random_hex(32));
+                    token_out = Some(path);
+                    refusal_keeps_id = keeps_id;
+                }
+                Err(e) => {
+                    eprintln!("{app}: {e}");
+                    return ExitCode::from(2);
+                }
+            }
             let idle = std::env::var("FAKE_IDLE_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_IDLE_MS);
             // A bundle's list only for the app it is named after (not `--app` given by hand).
             let commands = exe.as_deref().filter(|e| app_from_exe(e) == Some(app)).and_then(commands_from_bundle);
@@ -412,6 +557,10 @@ pub fn main() -> ExitCode {
                 port,
                 token,
                 request_token,
+                request_field,
+                token_out,
+                refusal_keeps_id,
+                command_run: profile.command_run || std::env::var("FAKE_DIALECT").is_ok_and(|v| v == "command-run"),
                 version,
                 idle: (idle > 0).then(|| Duration::from_millis(idle)),
                 log: std::env::var_os("FAKE_CRAFT_LOG").filter(|v| !v.is_empty()).map(PathBuf::from),
@@ -518,7 +667,15 @@ mod tests {
         assert_eq!((pc.max_line, pc.max_line_includes_newline, pc.token_by_default, pc.bad_json_keeps_open), (1 << 20, true, true, true));
         for app in CraftApp::ALL.iter().filter(|a| **a != CraftApp::PhotoCraft) {
             let p = Profile::of(*app);
-            assert_eq!((p.max_line, p.token_by_default, p.bad_json_keeps_open), (4 << 20, false, false), "{app}");
+            // GridCraft and TextureCraft always want `auth` first, the token from their environment.
+            let env_token = match app {
+                CraftApp::GridCraft => Some("GRIDCRAFT_CONTROL_TOKEN"),
+                CraftApp::TextureCraft => Some("TEXTURECRAFT_CONTROL_TOKEN"),
+                CraftApp::MaterialCraft => Some("MATERIALCRAFT_CONTROL_TOKEN"),
+                _ => None,
+            };
+            assert_eq!((p.max_line, p.token_by_default, p.bad_json_keeps_open), (4 << 20, env_token.is_some(), false), "{app}");
+            assert_eq!(p.token_env, env_token, "{app}");
         }
     }
 
@@ -536,6 +693,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fake_auth_specs() {
+        let env = |k: &str| (k == "T").then(|| "abc".to_owned());
+        assert_eq!(fake_auth(None, &env), Ok(None));
+        assert_eq!(fake_auth(Some("first-env:T"), &env), Ok(Some(FakeAuth::FirstEnv("abc".into()))));
+        assert_eq!(fake_auth(Some("every:key:T"), &env), Ok(Some(FakeAuth::Every { field: "key".into(), token: "abc".into() })));
+        assert_eq!(
+            fake_auth(Some("app-file:token:/t/x-{port}:keeps-id"), &env),
+            Ok(Some(FakeAuth::AppFile { field: "token".into(), path: "/t/x-{port}".into(), keeps_id: true }))
+        );
+        assert!(fake_auth(Some("first-env:NOPE"), &env).is_err());
+        assert!(fake_auth(Some("sideways"), &env).is_err());
     }
 
     #[test]

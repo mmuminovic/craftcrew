@@ -1,0 +1,224 @@
+[
+  {
+    "enabled": true,
+    "id": "file.new",
+    "label": "New Workbook",
+    "menu": [
+      "File"
+    ],
+    "params": "{sample?: \"budget\"|\"sales\"|\"grades\"}",
+    "shortcut": "Cmd+N",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.open",
+    "label": "Open…",
+    "menu": [
+      "File"
+    ],
+    "params": "{path} | {name, base64}, plus {password} for a password-protected workbook and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt, json)",
+    "shortcut": "Cmd+O",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "params": "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension)",
+    "shortcut": "Cmd+S",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.saveAs",
+    "label": "Save As…",
+    "menu": [
+      "File"
+    ],
+    "params": "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet)",
+    "shortcut": "Cmd+Shift+S",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.exportPdf",
+    "label": "Export as PDF",
+    "menu": [
+      "File",
+      "Export"
+    ],
+    "params": "{path?, sheets?: active|all, range?: \"A1:F40\" (active sheet), fitToPage?: bool} → {pages, bytes, path} or {pages, bytes, base64} when no path. Honours each sheet's Page Setup.",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.exportCsv",
+    "label": "Export as CSV",
+    "menu": [
+      "File",
+      "Export"
+    ],
+    "params": "{path, sheet?, values?: bool} → {path, bytes}: writes the cells as displayed, like Excel's Save As CSV; `values: true` writes raw values instead (full-precision numbers, ISO 8601 dates and times, TRUE/FALSE)",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.exportHtml",
+    "label": "Save as Web Page",
+    "menu": [
+      "File",
+      "Export"
+    ],
+    "params": "{path}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.close",
+    "label": "Close",
+    "menu": [
+      "File"
+    ],
+    "params": "{force?: bool, document?: bool} (closes the active window, or with `document` the workbook and all its windows; the workbook closes with its last window)",
+    "shortcut": "Cmd+W",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "window.close",
+    "label": "Close Window",
+    "menu": [
+      "Window"
+    ],
+    "params": "{window?, doc?, force?: bool} → {closed, document}: closes a window (the active one by default); its workbook closes with its last window, asking first when it has unsaved changes unless `force`",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "insert.picture",
+    "label": "Picture",
+    "menu": [
+      "Insert",
+      "Illustrations"
+    ],
+    "params": "{path? | base64?: \"...\", mime?, at?: \"B2\", width?, height?, alt?, mode?: moveOnly|moveAndSize|absolute, placement?: cell|overCells}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "data.getData",
+    "label": "Get Data",
+    "menu": [
+      "Data",
+      "Get & Transform Data"
+    ],
+    "params": "{path | text} (CSV/TSV/JSON array of objects) → new sheet table",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "insert.chart",
+    "label": "Insert Chart",
+    "menu": [
+      "Insert",
+      "Charts"
+    ],
+    "params": "{range?, type?: column|bar|line|pie|doughnut|area|scatter|bubble|radar|combo|histogram|waterfall|funnel|treemap|sunburst|boxWhisker|stock, subtype?: clustered|stacked|stacked100|markers, title?, at?: \"H2\", width?, height?}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "cell.set",
+    "label": "Enter Cell",
+    "menu": [],
+    "params": "{cell?: \"B2\", input: \"text, number or =formula\", sheet?, array?: bool}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "range.setValues",
+    "label": "Set Values",
+    "menu": [],
+    "params": "{range?: \"A1\", values: [[...]] (rows of numbers/strings/bools/null; strings starting with = are formulas), parse?: bool (default true: a string goes through typed input, so \"05.04.2026\" becomes a date and \"2.500\" a number, by en-US rules; false stores every other string as the text it is, so a dd.mm.yyyy date or a thousands separator survives, a leading ' is kept and an empty string clears the cell)} → {cells, convertedCount, converted: [{cell, input, stored}] (up to 20 of the strings typed input read as a number, date, time, boolean or error, so a script can notice)}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "home.fontName",
+    "label": "Font",
+    "menu": [
+      "Home",
+      "Font"
+    ],
+    "params": "{range?, name: \"Calibri\"}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "disabled_reason": "nothing to undo",
+    "enabled": false,
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "params": "{steps?: 1}",
+    "shortcut": "Cmd+Z",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "macro.run",
+    "label": "Run Macro",
+    "menu": [],
+    "params": "{name, inputs?: {Input: \"B2:D9\"} | \"B2:D9\", output?: \"F2\" (instead of the macro's output anchor), onConflict?: ask|fail|overwrite|shiftDown|shiftRight, overwrite?: bool, approve?: bool, timeLimit?: seconds} runs as one undo step; any error rolls it all back → {macro, ran, inputs, stopped?, shifted?}",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "automate.runScript",
+    "label": "Run Script",
+    "menu": [],
+    "params": "{name, trusted?: bool (runs a script from an untrusted workbook this once)} — refuses scripts in a workbook opened from a file until it is trusted, and steps that reach outside the workbook (file.*, link.*, any `path` param)",
+    "shortcut": null,
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "file.print",
+    "label": "Print…",
+    "menu": [
+      "File"
+    ],
+    "params": "{path?, sheets?: active|all, range?, fitToPage?: bool} → {pages, bytes, base64} — the PDF the UI hands to the system print dialog",
+    "shortcut": "Cmd+P",
+    "shortcut_mac": null
+  },
+  {
+    "enabled": true,
+    "id": "home.deleteSheet",
+    "label": "Delete Sheet",
+    "menu": [
+      "Home",
+      "Cells",
+      "Delete"
+    ],
+    "params": "{sheet?}",
+    "shortcut": null,
+    "shortcut_mac": null
+  }
+]

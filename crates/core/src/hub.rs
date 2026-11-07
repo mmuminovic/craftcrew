@@ -67,6 +67,11 @@ pub trait HubBackend {
     fn headless(&self) -> bool {
         false
     }
+    /// `app` is used headless in this task: the whole task is, or the app is one agents use only
+    /// through its CLI ([`CraftApp::works_headless`]). Its window is never started for it.
+    fn headless_app(&self, app: CraftApp) -> bool {
+        self.headless() || app.works_headless()
+    }
     /// Speak `req` with the task's narrator into `<out_dir>/<name>.wav` (and `.srt`), never over
     /// a file, and write it to the audit. An error is already what the agent should tell the user.
     fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String>;
@@ -168,8 +173,8 @@ pub struct HubTask {
     pub narrator: Option<Narrator>,
 }
 
-pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, \
-EffectCraft, FilmCraft, FigCraft, SoundCraft) through their control channels. Only the apps of this task are available (see apps_list). \
+pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps through their control channels \
+(or, for an app that works without its window, its headless command line). Only the apps of this task are available (see apps_list). \
 Before working in an app, call app_commands to learn what its installed version can do (ids; then with a filter for \
 parameters); then run commands with \
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
@@ -347,8 +352,22 @@ impl Hub {
             if matches!(call, HubCall::Transfer(_)) {
                 return Err("This task works in headless sessions, without the apps' windows: `transfer` moves documents between windows. Export and open files in the task folder instead.".into());
             }
+        } else if let HubCall::Transfer(t) = &call
+            && let Some(app) = [t.from, Some(t.to)].into_iter().flatten().find(|a| backend.headless_app(*a))
+        {
+            return Err(format!(
+                "{name} works without its window, in its {app}-cli: `transfer` moves documents between windows. Export the file into the task folder and open it with {name}'s tools (or the other way round).",
+                name = app.display_name()
+            ));
         } else if let Some(app) = call.app() {
-            self.ready(backend, app)?;
+            if backend.headless_app(app) {
+                let status = backend.app_status(app)?;
+                if !status.installed {
+                    return Err(format!("{} is not installed on this computer.", app.display_name()));
+                }
+            } else {
+                self.ready(backend, app)?;
+            }
         }
         match call {
             HubCall::AppsList => {
@@ -357,6 +376,9 @@ impl Hub {
                     .apps
                     .iter()
                     .map(|app| match backend.app_status(*app) {
+                        Ok(s) if backend.headless_app(*app) => json!({"app": app, "installed": s.installed, "version": s.version,
+                            "headless": true, "window": "not used: work through its commands and official tools; files stay in the task folder",
+                            "mode": backend.mode(*app), "official_mcp": backend.official_tools(*app).describe(*app)}),
                         Ok(s) => json!({"app": app, "installed": s.installed, "version": s.version, "running": s.running,
                             "channel": s.state == AppState::RunningWithChannel, "mode": backend.mode(*app),
                             "official_mcp": backend.official_tools(*app).describe(*app)}),
@@ -1076,6 +1098,93 @@ mod tests {
         fn narration_voices(&mut self, _: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String> {
             Ok(self.voices.iter().filter(|v| language.is_none_or(|l| v.locale.as_deref().is_some_and(|x| x.starts_with(l)))).cloned().collect())
         }
+    }
+
+    /// A backend where VectorCraft is used headless: it records what was asked of it.
+    struct HeadlessVector {
+        started: Vec<CraftApp>,
+        calls: Vec<(CraftApp, String)>,
+    }
+
+    impl HubBackend for HeadlessVector {
+        fn mode(&self, _: CraftApp) -> PermissionMode {
+            PermissionMode::Standard
+        }
+        fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
+            Ok(AppStatus {
+                app,
+                state: AppState::NotRunning,
+                installed: true,
+                path: Some("/Applications/X.app".into()),
+                version: Some("1.0.0".into()),
+                running: false,
+                pid: None,
+                control_port: None,
+                channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
+                cli_version: Some("1.0.0".into()),
+                problem: None,
+                started_by_craftcrew: false,
+                source: craftcrew_proto::AppSource::Release,
+                commit: None,
+            })
+        }
+        fn start_app(&mut self, app: CraftApp) -> Result<(), String> {
+            self.started.push(app);
+            Ok(())
+        }
+        fn call(&mut self, app: CraftApp, method: &str, _: Value, _: bool) -> Result<Value, String> {
+            self.calls.push((app, method.to_owned()));
+            Ok(json!({"documents": []}))
+        }
+        fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+            Err("no list here".into())
+        }
+        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+            Err("no window".into())
+        }
+        fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            Err("no approvals here".into())
+        }
+        fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no restarts here".into())
+        }
+        fn event(&mut self, _: AgentEvent) {}
+        fn official_tools(&mut self, _: CraftApp) -> Official {
+            Official::Tools(vec![])
+        }
+        fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+            Err("no official tools here".into())
+        }
+        fn headless_app(&self, app: CraftApp) -> bool {
+            app == CraftApp::VectorCraft
+        }
+        fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+            Err("no narrator".into())
+        }
+        fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn an_app_used_headless_is_never_started() {
+        let hub = Hub::new(task(&[CraftApp::VectorCraft, CraftApp::PhotoCraft], Path::new("/w/tasks/t")));
+        let mut backend = HeadlessVector { started: vec![], calls: vec![] };
+        let r = hub.call(&mut backend, "app_inspect", &json!({"app": "vectorcraft"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert_eq!(backend.calls, [(CraftApp::VectorCraft, "ui.inspect".to_owned())]);
+        assert!(backend.started.is_empty(), "its window is not started");
+        // The other app is made ready as always.
+        hub.call(&mut backend, "app_inspect", &json!({"app": "photocraft"}));
+        assert_eq!(backend.started, [CraftApp::PhotoCraft]);
+
+        let list: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "apps_list", &json!({})))).unwrap();
+        assert_eq!(list["apps"][0]["headless"], true);
+        assert!(list["apps"][0].get("running").is_none(), "{list}");
+        assert!(list["apps"][1].get("headless").is_none(), "{list}");
+
+        let r = hub.call(&mut backend, "transfer", &json!({"from_app": "photocraft", "to_app": "vectorcraft", "format": "png", "as": "open"}));
+        assert!(r.is_error && text_of(&r).contains("VectorCraft works without its window"), "{}", text_of(&r));
     }
 
     fn text_of(r: &ToolResult) -> String {

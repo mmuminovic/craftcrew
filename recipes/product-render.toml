@@ -1,0 +1,77 @@
+#:schema ./schema.json
+# A product in 3D and its pictures (skill `product-3d`): SolidCraft models it from the measures
+# (or opens the user's CAD file), MaterialCraft makes its material at the same time, TextureCraft
+# paints it and puts the label on, and PhotoCraft finishes the renders for the formats. Each step
+# is an agent in one app; files go from step to step through the task folders.
+#
+#   craftcrew recipe run product-render --var product="A 330 ml aluminium can, 66 mm wide, 115 mm tall" \
+#       --var label=/Users/name/CraftCrew/exchange/acme-can-label.png --var shots="hero and three-quarter, 2000x2000 on white"
+
+name = "Product render"
+description = "A product modelled in SolidCraft, its material in MaterialCraft, painted and labelled in TextureCraft, renders finished in PhotoCraft."
+
+[vars.product]
+description = "The product, its real measures in mm and its materials (or the path of the user's STEP/STL file)"
+
+[vars.label]
+description = "The label or logo art (absolute path of a PNG or SVG), or none"
+default = "none"
+
+[vars.shots]
+description = "The pictures needed: shots, sizes, background"
+default = "hero and three-quarter, 2000x2000 on white"
+
+[vars.project]
+description = "A short project name for the file names"
+default = "product"
+
+[[steps]]
+id = "model"
+kind = "agent"
+apps = ["solidcraft"]
+mode = "single"
+permission = "standard"
+prompt = """
+Use the `product-3d` skill, the model step. The product: {{vars.product}}. Model it in SolidCraft at \
+its real size in mm (or open the user's file if a path is given), check the measures, save \
+{{vars.project}}_model_v1.sc and export {{vars.project}}_model_v1.obj into this task's folder \
+(workspace_info). Never use open_in_easyprint, send_to_slicer or the agent chat. At the end: the \
+measures you checked and the files."""
+
+[[steps]]
+id = "material"
+kind = "agent"
+apps = ["materialcraft"]
+mode = "single"
+permission = "standard"
+prompt = """
+Use the `product-3d` skill, the material step. The product: {{vars.product}}. Make its main surface \
+material as a PBR graph in MaterialCraft and export {{vars.project}}_material_v1.mcmat into this \
+task's folder. At the end: the material and its main values (colour, roughness, metallic) and the file."""
+
+[[steps]]
+id = "texture"
+kind = "agent"
+apps = ["texturecraft"]
+mode = "single"
+permission = "standard"
+needs = ["model", "material"]
+prompt = """
+Use the `product-3d` skill, the paint and label step. The model: {{steps.model.files}}. The material: \
+{{steps.material.files}}. The label: {{vars.label}}. In TextureCraft make a project from the model's \
+mesh, load the material, put the label on as a decal (right face, right way up, not stretched), save \
+{{vars.project}}_textured_v1.tcraft, export {{vars.project}}_v1.glb, and render the shots \
+({{vars.shots}}) as PNGs into this task's folder. At the end: the files and how each shot looks."""
+
+[[steps]]
+id = "finish"
+kind = "agent"
+apps = ["photocraft"]
+mode = "single"
+permission = "standard"
+needs = ["texture"]
+prompt = """
+Use the `product-3d` skill, the finish step. The renders: {{steps.texture.files}}. In PhotoCraft give \
+each the background and a soft contact shadow, crop to {{vars.shots}}, and export \
+{{vars.project}}_render_<shot>_<w>x<h>.png into this task's folder. Keep the renders as they are. \
+At the end: the files with their sizes."""

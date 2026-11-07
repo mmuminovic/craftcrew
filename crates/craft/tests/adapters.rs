@@ -1,4 +1,4 @@
-//! The transfer adapters of all eight apps, row by row, against `fake-craft`: each action checked
+//! The transfer adapters of every app, row by row, against `fake-craft`: each action checked
 //! against the fake's `engine.commands` (the app's fixture), carried out on its channel, and what
 //! the fake received and wrote.
 
@@ -14,7 +14,7 @@ use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
-use CraftApp::{DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
+use CraftApp::*;
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
 
 /// What a row expects: the requests in order (an engine command's id, or a method's name) and the
@@ -82,6 +82,71 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (SoundCraft, Export, "mp3", "promo-music", Unsupported("does not export the format \"mp3\"")),
     (SoundCraft, ImportOrPlace, "", "voice.wav", Does(&["file.import_audio"], None)),
     (SoundCraft, SaveAs, "", "promo-music", Does(&["session.save_as"], Some("promo-music.scraft"))),
+    (DeckCraft, NewDoc, "", "pitch", Does(&["file.new", "file.properties"], None)),
+    (DeckCraft, Open, "", "pitch.pptx", Does(&["file.open"], None)),
+    (DeckCraft, Export, "pdf", "pitch", Does(&["file.export"], Some("pitch.pdf"))),
+    (DeckCraft, Export, "pptx", "pitch", Does(&["file.export"], Some("pitch.pptx"))),
+    // One image per slide: `pitch1.png`, `pitch2.png`, … in the real app.
+    (DeckCraft, Export, "png", "pitch", Does(&["file.export"], None)),
+    (DeckCraft, Export, "svg", "pitch", Unsupported("does not export the format \"svg\"")),
+    (DeckCraft, ImportOrPlace, "", "logo.png", Does(&["insert.picture"], None)),
+    (DeckCraft, ImportOrPlace, "", "promo.mp4", Does(&["insert.video"], None)),
+    (DeckCraft, ImportOrPlace, "", "old-deck.pptx", Does(&["slide.reuse"], None)),
+    (DeckCraft, SaveAs, "", "pitch", Does(&["file.saveAs"], Some("pitch.deckcraft"))),
+    (GridCraft, NewDoc, "", "budget", Does(&["file.new"], None)),
+    (GridCraft, Open, "", "budget.xlsx", Does(&["file.open"], None)),
+    (GridCraft, Export, "pdf", "budget", Does(&["file.exportPdf"], Some("budget.pdf"))),
+    (GridCraft, Export, "csv", "budget", Does(&["file.exportCsv"], Some("budget.csv"))),
+    (GridCraft, Export, "png", "budget", Unsupported("does not export the format \"png\"")),
+    (GridCraft, ImportOrPlace, "", "logo.png", Does(&["insert.picture"], None)),
+    (GridCraft, ImportOrPlace, "", "sales.csv", Does(&["data.getData"], None)),
+    (GridCraft, ImportOrPlace, "", "logo.svg", Unsupported("places only PNG and JPEG")),
+    (GridCraft, SaveAs, "", "budget", Does(&["file.saveAs"], Some("budget.xlsx"))),
+    (WordCraft, NewDoc, "", "proposal", Does(&["file.new"], None)),
+    (WordCraft, Open, "", "proposal.docx", Does(&["file.open"], None)),
+    (WordCraft, Export, "pdf", "proposal", Does(&["file.exportPdf"], Some("proposal.pdf"))),
+    (WordCraft, Export, "png", "proposal", Does(&["file.exportPng"], Some("proposal.png"))),
+    (WordCraft, Export, "epub", "proposal", Unsupported("does not export the format \"epub\"")),
+    (WordCraft, ImportOrPlace, "", "photo.jpg", Does(&["insert.picture"], None)),
+    (WordCraft, ImportOrPlace, "", "notes.md", Does(&["insert.textFromFile"], None)),
+    (WordCraft, ImportOrPlace, "", "logo.svg", Unsupported("does not place SVG")),
+    (WordCraft, SaveAs, "", "proposal", Does(&["file.saveAs"], Some("proposal.docx"))),
+    // Only headless, in a task: no transfer through its window.
+    (PdfCraft, NewDoc, "", "brochure", Unsupported("works without its window")),
+    (PdfCraft, Open, "", "brochure.pdf", Unsupported("works without its window")),
+    (PdfCraft, Export, "png", "brochure", Unsupported("works without its window")),
+    (PdfCraft, ImportOrPlace, "", "cover.pdf", Unsupported("works without its window")),
+    (PdfCraft, SaveAs, "", "brochure", Unsupported("works without its window")),
+    (CADCraft, NewDoc, "", "booth", Does(&["new"], None)),
+    (CADCraft, Open, "", "booth.dxf", Does(&["open"], None)),
+    (CADCraft, Export, "pdf", "booth", Does(&["exportpdf"], Some("booth.pdf"))),
+    (CADCraft, Export, "svg", "booth", Does(&["export"], Some("booth.svg"))),
+    (CADCraft, Export, "jpeg", "booth", Unsupported("does not export the format \"jpeg\"")),
+    (CADCraft, ImportOrPlace, "", "plan.dwg", Does(&["import"], None)),
+    (CADCraft, ImportOrPlace, "", "photo.jpg", Does(&["imageattach"], None)),
+    (CADCraft, SaveAs, "", "booth", Does(&["saveas"], Some("booth.dxf"))),
+    (SolidCraft, NewDoc, "", "bottle", Does(&["file.new"], None)),
+    (SolidCraft, Open, "", "bottle.step", Does(&["doc.open"], None)),
+    (SolidCraft, Export, "stl", "bottle", Does(&["file.export"], Some("bottle.stl"))),
+    (SolidCraft, Export, "pdf", "bottle", Unsupported("does not export the format \"pdf\"")),
+    (SolidCraft, ImportOrPlace, "", "cap.step", Does(&["file.insert_step"], None)),
+    (SolidCraft, ImportOrPlace, "", "label.svg", Does(&["sketch.insert_svg"], None)),
+    (SolidCraft, ImportOrPlace, "", "photo.png", Unsupported("inserts STEP/IGES")),
+    (SolidCraft, SaveAs, "", "bottle", Does(&["file.save_as"], Some("bottle.sc"))),
+    (TextureCraft, NewDoc, "", "bottle", Does(&["project.new"], None)),
+    (TextureCraft, Open, "", "bottle.tcraft", Does(&["file.open"], None)),
+    (TextureCraft, Export, "glb", "bottle", Does(&["file.exportMesh"], Some("bottle.glb"))),
+    (TextureCraft, Export, "png", "bottle", Does(&["file.exportTextures"], None)),
+    (TextureCraft, Export, "pdf", "bottle", Unsupported("does not export the format \"pdf\"")),
+    (TextureCraft, ImportOrPlace, "", "label.png", Does(&["resource.import"], None)),
+    (TextureCraft, SaveAs, "", "bottle", Does(&["file.saveAs"], Some("bottle.tcraft"))),
+    (MaterialCraft, NewDoc, "", "brushed-steel", Does(&["file.newPackage", "file.new"], None)),
+    (MaterialCraft, Open, "", "brushed-steel.sbs", Does(&["file.open"], None)),
+    (MaterialCraft, Export, "png", "brushed-steel", Does(&["file.export"], None)),
+    (MaterialCraft, Export, "mcmat", "brushed-steel", Does(&["file.exportMaterial"], Some("brushed-steel.mcmat"))),
+    (MaterialCraft, Export, "svg", "brushed-steel", Unsupported("does not export the format \"svg\"")),
+    (MaterialCraft, ImportOrPlace, "", "scratches.png", Does(&["file.importBitmap"], None)),
+    (MaterialCraft, SaveAs, "", "brushed-steel", Does(&["file.saveAs"], Some("brushed-steel.sbs"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).
@@ -91,6 +156,8 @@ fn ran(fake: &craftcrew_testkit::FakeCraft) -> Vec<String> {
         .iter()
         .filter_map(|r| match r["method"].as_str()? {
             "engine.execute" => r["params"]["command"].as_str().map(str::to_owned),
+            // The `command.run` channel (TextureCraft, MaterialCraft).
+            "command.run" => r["params"]["id"].as_str().map(str::to_owned),
             m @ ("app.open" | "app.save" | "app.export") => Some(m.to_owned()),
             _ => None,
         })

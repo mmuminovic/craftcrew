@@ -205,8 +205,8 @@ fn what_each_kind_needs_and_allows() {
     assert_eq!(
         messages(&c.errors),
         [
-            "line 3, column 6: The step id `a b` may only have letters, digits, `_` and `-`",
-            "line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft, soundcraft)",
+            "line 3, column 6: The step id `a b` may only have letters, digits, `_` and `-`".to_owned(),
+            format!("line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: {})", craftcrew_proto::CraftApp::NAMES.join(", ")),
         ]
     );
     let twice = "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n";
@@ -360,4 +360,48 @@ fn the_marketing_recipes_follow_their_skills() {
     assert!(prompt.contains("do not change it") && prompt.contains("{{vars.app}}"), "{prompt}");
     assert_eq!(r.vars["file"].default, None);
     assert_eq!(r.vars["app"].default.as_deref(), Some("filmcraft"));
+}
+
+/// A step as a delivery recipe should have it: its id, the skill its prompt names, its `needs`.
+type ExpectedStep = (&'static str, &'static str, &'static [&'static str]);
+
+#[test]
+fn the_delivery_recipes_follow_their_skills() {
+    let cases: [(&str, &[ExpectedStep]); 4] = [
+        (include_str!("../../../recipes/pitch-deck.toml"), &[("deck", "pitch-deck", &[]), ("pdf", "pdf-delivery", &["deck"])]),
+        (
+            include_str!("../../../recipes/report-pack.toml"),
+            &[("numbers", "data-report", &[]), ("deck", "pitch-deck", &["numbers"]), ("pdf", "pdf-delivery", &["numbers", "deck"])],
+        ),
+        (include_str!("../../../recipes/proposal-pdf.toml"), &[("write", "business-documents", &[]), ("pdf", "pdf-delivery", &["write"])]),
+        (
+            include_str!("../../../recipes/product-render.toml"),
+            &[
+                ("model", "product-3d", &[]),
+                ("material", "product-3d", &[]),
+                ("texture", "product-3d", &["model", "material"]),
+                ("finish", "product-3d", &["texture"]),
+            ],
+        ),
+    ];
+    for (source, steps) in cases {
+        let (r, _) = load(source, None).unwrap();
+        let c = check(source, None);
+        assert!(c.errors.is_empty(), "{}: {:?}", r.name, messages(&c.errors));
+        assert_eq!(r.steps.len(), steps.len(), "{}", r.name);
+        for (step, (id, skill, needs)) in r.steps.iter().zip(steps) {
+            assert_eq!(
+                (step.id.as_str(), step.kind, step.permission),
+                (*id, StepKind::Agent, Some(craftcrew_proto::PermissionMode::Standard)),
+                "{}",
+                r.name
+            );
+            let prompt = step.prompt.as_deref().unwrap();
+            assert!(prompt.contains(&format!("`{skill}` skill")), "{}/{id}: {prompt}", r.name);
+            assert_eq!(step.needs, needs.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>(), "{}/{id}", r.name);
+        }
+    }
+    // The 3D product never reaches outside on its own.
+    let (r, _) = load(include_str!("../../../recipes/product-render.toml"), None).unwrap();
+    assert!(r.steps[0].prompt.as_deref().unwrap().contains("Never use open_in_easyprint"));
 }

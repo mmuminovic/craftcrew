@@ -1,6 +1,6 @@
 # Official ArtCraft apps
 
-How each of the eight official ArtCraft apps is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
+How each ArtCraft app CraftCrew drives is packaged, launched with the control channel, isolated from the user's profile, and driven through the channel and through `<app>-cli mcp`. App launching, the control channel client, the permission policy, the CraftCrew MCP hub, file transfer and `fake-craft` are all built from this document.
 
 ## How to read the sources
 
@@ -21,6 +21,14 @@ How each of the eight official ArtCraft apps is packaged, launched with the cont
 | FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | `v0.12.0` = `274c4cf8`, 2026-10-23 00:35 ([release](https://github.com/storytold/filmcraft/releases/tag/v0.12.0)) | 0.12.0 |
 | FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | `v0.10.0` = `80f91632`, 2026-10-22 20:44 ([release](https://github.com/storytold/figcraft/releases/tag/v0.10.0)) | 0.10.0 |
 | SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1 |
+| DeckCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `a3e2254d`, 2026-11-06 20:21 ([release](https://github.com/storytold/deckcraft/releases/tag/v0.16.0)) | not installed |
+| GridCraft | — (added 2026-11-07 from the tag) | — | `v0.17.0` = `a6a6a49a`, 2026-11-06 20:21 ([release](https://github.com/storytold/gridcraft/releases/tag/v0.17.0)) | not installed |
+| WordCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `02a802cb`, 2026-11-06 20:22 ([release](https://github.com/storytold/wordcraft/releases/tag/v0.16.0)) | not installed |
+| PdfCraft | — (added 2026-11-07 from the tag) | — | `v0.19.0` = `8c572792`, 2026-11-06 20:21 ([release](https://github.com/storytold/pdfcraft/releases/tag/v0.19.0)) | not installed |
+| CADCraft | — (added 2026-11-07 from the tag) | — | `v0.18.0` = `32238e83`, 2026-11-06 20:21 ([release](https://github.com/storytold/cadcraft/releases/tag/v0.18.0)) | not installed |
+| SolidCraft | — (added 2026-11-07 from the tag; a community app) | — | `v0.30.1`, 2026-11-02 17:21 ([release](https://github.com/tangency-labs/solidcraft/releases/tag/v0.30.1)) | **0.30.1** (`/Applications/SolidCraft.app`, read with `plutil`, not launched) |
+| TextureCraft | — (added 2026-11-07 from the tag) | — | `v0.4.0` = `16e9d215`, 2026-11-06 20:22 ([release](https://github.com/storytold/texturecraft/releases/tag/v0.4.0)) | **0.4.0** (`/Applications/TextureCraft.app`, read with `plutil`, not launched) |
+| MaterialCraft | — (added 2026-11-07 from the tag) | — | `v0.2.0` = `a1bbd4a8`, 2026-11-06 20:21 ([release](https://github.com/storytold/materialcraft/releases/tag/v0.2.0)) | not installed |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -28,6 +36,8 @@ How each of the eight official ArtCraft apps is packaged, launched with the cont
 The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched (also not for the refresh of 2026-10-24: only their `<app>-cli` ran, headless).
 
 ## Summary table
+
+Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its **owner**, the GitHub account of its repository and releases (`storytold` for the official apps), and its **group** (`CraftApp::group()` in `craftcrew-proto`), which the Apps screen and the app picker show: Images & design (VectorCraft, PhotoCraft, LightCraft, FigCraft), Video & audio (EffectCraft, FilmCraft, SoundCraft), Documents (DesignCraft) and 3D & CAD.
 
 | app | control channel | default port | token | automation roots | isolated profile | `<app>-cli mcp` | sources |
 |---|---|---|---|---|---|---|---|
@@ -39,6 +49,14 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | FilmCraft | `--control <port>` / `FILMCRAFT_CONTROL_PORT` | **none**; `9876` in the documentation | none up to 0.12; **since 0.13.0 required**: `FILMCRAFT_CONTROL_TOKEN` (env only, 64 hex), sent as a top-level `token` in **every** request (§ FilmCraft › Control channel) | **none** | `FILMCRAFT_DATA_DIR` (fully) or `--data-dir` (without models) | headless; `--bridge ADDR`. **No** `--connect` | `filmcraft/apps/filmcraft/src/args.rs:8-9`, `:16-17`, `:155-156`; `filmcraft/docs/control-protocol.md:16-17`; `filmcraft/docs/agents.md:17-19`; `filmcraft/crates/engine/src/transcript.rs:34`; `filmcraft/apps/filmcraft-cli/src/main.rs:466-480` |
 | FigCraft | `--control <port>` / `FIGCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation, **same as VectorCraft** (CraftCrew uses 7982) | none | **none** (0.6.0); **since 0.7.0** `--automation-read-root` / `--automation-write-root`, flags only, on the window and the channel (`figcraft/docs/control-protocol.md@v0.10.0:60-84`) | none (settings in `Application Support/FigCraft`) | headless; `--attach PORT\|HOST:PORT`. **No** `--connect` or `--bridge` | `figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`; `figcraft/docs/control-protocol.md:6-8`; `figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft/src/services.rs:26-30` |
 | SoundCraft | `--control <port>` (`0` picks a free one, printed as `SOUNDCRAFT_CONTROL_PORT=…`) / `SOUNDCRAFT_CONTROL_PORT` | **none**; `7801` in the documentation | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`); **the app's channel has none** | `SOUNDCRAFT_CONFIG_DIR` (settings, Autosave, Presets, logs); `SOUNDCRAFT_NO_PREFS` | headless; `--connect PORT\|HOST:PORT` (roots refused with it) | `soundcraft/apps/soundcraft/src/main.rs:215-222`; `soundcraft/docs/control-protocol.md`; `soundcraft/docs/mcp.md`; `soundcraft/apps/soundcraft-cli/src/main.rs:11-16`, `:408-417` |
+| DeckCraft | `--control PORT` (two arguments only) / `DECKCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's), `7990` in the README (CraftCrew's own); CraftCrew uses **7984** | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, flags only) | **none** (settings in `Application Support/DeckCraft`; `HOME` isolates it); `DECKCRAFT_NO_PREFS`, `DECKCRAFT_NO_RECOVERY`, `DECKCRAFT_NO_AUDIO` | headless; `--connect PORT\|HOST:PORT` (fails at once when the app does not listen) | `deckcraft/apps/deckcraft/src/main.rs@v0.16.0:7`, `:84`, `:98`, `:175-193`; `deckcraft/crates/mcp/src/lib.rs@v0.16.0:28-34`; `deckcraft/docs/mcp.md@v0.16.0:25-70`; `deckcraft/apps/deckcraft-cli/src/main.rs@v0.16.0:690-718` |
+| GridCraft | `--control <port>` / `GRIDCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7985** | **yes, always**: `auth {token}` first on every connection; the token only from `GRIDCRAFT_CONTROL_TOKEN` (or `--control-token`, which `ps` shows), else the app writes its own to `~/.cache/gridcraft/control-<port>.token`. **No token-file flag** (`TokenStyle::AuthFirstEnv`) | **none** (not even in headless `mcp`; only the macro sandbox) | **none** (`HOME` isolates it); `GRIDCRAFT_NO_PREFS` | headless (not confined); `--connect PORT\|HOST:PORT` (needs the app and the token at start; retries a failed call once) | `gridcraft/apps/gridcraft/src/main.rs@v0.17.0:270-312`; `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:57-126`; `gridcraft/crates/mcp/src/control_auth.rs@v0.17.0:56-140`; `gridcraft/crates/mcp/src/backend.rs@v0.17.0:20-46` |
+| WordCraft | `--control <port>` / `WORDCRAFT_CONTROL_PORT` (a bad port exits 2) | **none**; `7981` in the documentation (DesignCraft's here); CraftCrew uses **7986** | **yes, made by the app**: a new key on every start in `<profile>/control-key.local-<port>`, sent as a top-level `key` in every request (`TokenStyle::AppFile`) | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, each once, flags only) | `WORDCRAFT_PROFILE_DIR` (prefs, logs, key files, recovery, fonts, templates); `WORDCRAFT_NO_PREFS` | headless; `--connect HOST:PORT` (host required; reads the key file or `WORDCRAFT_CONTROL_KEY`) | `wordcraft/docs/control-protocol.md@v0.16.0:3-51`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:455-491`; `wordcraft/crates/control-key/src/lib.rs@v0.16.0:7-50`; `wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640` |
+| PdfCraft | **not a port**: `--control <file>`; the app picks a random loopback port and writes `{port, token, pid}` there; **JSON-RPC 2.0**, only `ui.*`. **CraftCrew does not use it**: agents work headless (`CraftApp::works_headless`) | — (the catalog's 7991 is never used) | the control file's token, `auth` first | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, `--root`; flags only) | **none** (`HOME` isolates it) | **headless only** (no `--connect`): that is how CraftCrew uses it | `pdfcraft/apps/pdfcraft/src/main.rs@v0.19.0:19-22`, `:434-437`, `:495-561`; `pdfcraft/docs/mcp.md@v0.19.0:3-9` |
+| CADCraft | `--control PORT` / `CADCRAFT_CONTROL_PORT` (an unknown option exits 2) | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7983** | **yes, made by the app**: a new token on every start in `$XDG_RUNTIME_DIR` or `~/.cache/cadcraft-control-<port>.token`, a top-level `token` in every request (`TokenStyle::AppFile`) | **none**, not even in headless `mcp` | `CADCRAFT_CONFIG_DIR` (empty: no autosave and no update check); window state only under `HOME` | headless; `--connect HOST:PORT` (host required; reads the token file) | `cadcraft/apps/cadcraft/src/launch_args.rs@v0.18.0:1-103`; `cadcraft/crates/mcp/src/control_token.rs@v0.18.0:14-128`; `cadcraft/apps/cadcraft/src/env.rs@v0.18.0:11-73`; `cadcraft/docs/mcp.md@v0.18.0:16-27` |
+| SolidCraft | `--control PORT` / `SOLIDCRAFT_CONTROL_PORT`; without them it listens on **27878–27893** by itself | `7878` in the documentation (PhotoCraft's); CraftCrew uses **7989** | **yes, always**: `SOLIDCRAFT_CONTROL_TOKEN` (≥ 32 characters) or its own per launch; a top-level `token` in every request (`TokenStyle::EveryRequest`) | none at launch; per request `allow_paths`; headless `mcp` `--allow-path DIR` | `SOLIDCRAFT_SETTINGS_DIR` (absolute), `SOLIDCRAFT_RECOVERY_DIR`, `SOLIDCRAFT_CONTROL_DIR`; `SOLIDCRAFT_UPDATE_CHECK=0` | **bridges to a running app by itself unless `--headless`**; `--connect HOST:PORT` | `solidcraft/apps/solidcraft/src/main.rs@v0.30.1:730-733`, `:898-941`; `solidcraft/crates/engine/src/control_auth.rs@v0.30.1:12-138`; `solidcraft/apps/solidcraft-cli/src/main.rs@v0.30.1:703-770`; `solidcraft/docs/mcp.md@v0.30.1:18-152` |
+| TextureCraft | **only** `--control <port>` (**no env**: no channel from the Dock); the **`command.run` dialect** | **none**; `7878` in the documentation (PhotoCraft's); CraftCrew uses **7987** | **yes**: `auth {token}` first within 10 s, the token from `TEXTURECRAFT_CONTROL_TOKEN` (else the app writes its own to `$TMPDIR`) (`TokenStyle::AuthFirstEnv`) | only in headless `mcp` (`--read-root`, `--write-root` = `--automation-*`) | **none**: `TEXTURECRAFT_NO_PREFS` + `HOME` (data in `~/Documents/TextureCraft`) | headless; `--bridge <port>` (+ `--token`) | `texturecraft/apps/texturecraft/src/main.rs@v0.4.0`; `texturecraft/docs/control-protocol.md@v0.4.0:67-106`; `texturecraft/apps/texturecraft-cli/src/main.rs@v0.4.0:41-99` |
+| MaterialCraft | **only** `--control <port>` (two arguments; `--control=PORT` refused; **no env**); the **`command.run` dialect** | **none**; `7878` in the README (PhotoCraft's); CraftCrew uses **7988** | **yes**: `auth {token}` first, the token from `MATERIALCRAFT_CONTROL_TOKEN` (else the app writes its own to `$TMPDIR`) (`TokenStyle::AuthFirstEnv`) | only in headless `mcp` (`--read-root`, `--write-root` = `--automation-*`) | **none**: `MATERIALCRAFT_NO_PREFS` + `HOME` | headless; `--bridge <port>` — **the port alone** (`McpAddr::Port`); bridged, no file tools | `materialcraft/docs/control-protocol.md@v0.2.0`; `materialcraft/apps/materialcraft-cli/src/main.rs@v0.2.0:120-127`; `materialcraft/crates/automation/src/server/material_craft_mcp.rs@v0.2.0:97-108` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -57,6 +75,14 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | FilmCraft | `FilmCraft.app` → `Contents/MacOS/FilmCraft` | `ai.storyteller.filmcraft` | `filmcraft-<v>-macos-universal.dmg` | `filmcraft-cli-<v>-macos-universal.zip` | `filmcraft/packaging/macos/Info.plist.in:13-16`; `filmcraft/packaging/macos/package.sh:4-5`, `:43-44`; `filmcraft/docs/releasing.md:26`, `:47` |
 | FigCraft | `FigCraft.app` → `Contents/MacOS/FigCraft` | `ai.storyteller.figcraft` | `figcraft-<v>-macos-universal.dmg` | `figcraft-cli-<v>-macos-universal.zip` | `figcraft/packaging/macos/Info.plist.in`; `figcraft/docs/releasing.md` |
 | SoundCraft | `SoundCraft.app` → `Contents/MacOS/SoundCraft` | `ai.storyteller.soundcraft` | `soundcraft-<v>-macos-universal.dmg` | `soundcraft-cli-<v>-macos-universal.zip` | `soundcraft/packaging/macos/Info.plist.in:13-16`; `soundcraft/README.md` › Downloads |
+| DeckCraft | `DeckCraft.app` → `Contents/MacOS/DeckCraft` | `ai.storyteller.deckcraft` | `deckcraft-<v>-macos-universal.dmg` | `deckcraft-cli-<v>-macos-universal.zip` | `deckcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `deckcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:42-44` |
+| GridCraft | `GridCraft.app` → `Contents/MacOS/GridCraft` | `ai.storyteller.gridcraft` | `gridcraft-<v>-macos-universal.dmg` | `gridcraft-cli-<v>-macos-universal.zip` | `gridcraft/packaging/macos/Info.plist.in@v0.17.0:37-40`; `gridcraft/packaging/macos/package.sh@v0.17.0:5`, `:44`, `:116-118` |
+| WordCraft | `WordCraft.app` → `Contents/MacOS/WordCraft` | `ai.storyteller.wordcraft` | `wordcraft-<v>-macos-universal.dmg` | `wordcraft-cli-<v>-macos-universal.zip` | `wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:44`, `:151` |
+| PdfCraft | `PdfCraft.app` → `Contents/MacOS/PdfCraft` | `ai.storyteller.pdfcraft` | `pdfcraft-<v>-macos-universal.dmg` | `pdfcraft-cli-<v>-macos-universal.zip` | `pdfcraft/packaging/macos/package.sh@v0.19.0:42`, `:154` |
+| CADCraft | `CADCraft.app` → `Contents/MacOS/CADCraft` | `ai.storyteller.cadcraft` | `cadcraft-<v>-macos-universal.dmg` | `cadcraft-cli-<v>-macos-universal.zip` | `cadcraft/packaging/macos/Info.plist.in@v0.18.0:13-16`; `cadcraft/packaging/macos/package.sh@v0.18.0:5`, `:42-44` |
+| SolidCraft | `SolidCraft.app` → `Contents/MacOS/SolidCraft` (+ `Contents/MacOS/solidcraft-cli`) | `io.tangencylabs.solidcraft` (was `ai.storyteller.solidcraft`, `ai.storyteller.solvecraft`) | `solidcraft-<v>-macos-universal.dmg` (also an unversioned `solidcraft-macos-universal.dmg`) | `solidcraft-cli-<v>-macos-universal.zip` | `solidcraft/packaging/macos/package.sh@v0.30.1:4-7`, `:157-174`; `solidcraft/docs/compatibility.md@v0.30.1:132-141` |
+| TextureCraft | `TextureCraft.app` → `Contents/MacOS/TextureCraft` | `ai.storyteller.texturecraft` | `texturecraft-<v>-macos-universal.dmg` | `texturecraft-cli-<v>-macos-universal.zip` | `/Applications/TextureCraft.app/Contents/Info.plist` (0.4.0); `texturecraft/packaging/macos/package.sh@v0.4.0` |
+| MaterialCraft | `MaterialCraft.app` → `Contents/MacOS/MaterialCraft` | `ai.storyteller.materialcraft` | `materialcraft-<v>-macos-universal.dmg` | `materialcraft-cli-<v>-macos-universal.zip` | `materialcraft/packaging/macos/package.sh@v0.2.0` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -95,6 +121,14 @@ The installed apps were only read: `plutil -p` on `Info.plist` and a listing of 
 | FilmCraft | 16 | not closed | 60 s; the request may run later | 4 MiB | `filmcraft/apps/filmcraft/src/control_server.rs:19-23`, `:71-79`, `:77` |
 | FigCraft | **8** (more are closed at once); at most 8 requests queued | **closed after 60 s** without reading or writing | 60 s, then a timeout error; a request still queued is dropped | 32 MiB | `figcraft/docs/control-protocol.md:24-38`; `figcraft/apps/figcraft/src/control_server.rs`; the same in 0.10.0 (`figcraft/apps/figcraft/src/control_server.rs@v0.10.0:15-18`) |
 | SoundCraft | 16 | not closed | 90 s, then `timeout`; the request is not cancelled | 64 MiB of base64 + 1 MiB | `soundcraft/apps/soundcraft/src/control_server.rs@v0.12.1:16-24`, `:58-61`, `:126` (0.12.1; added 2026-10-24) |
+| DeckCraft | 16 (the 17th: `busy: too many control connections`, no `id`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; a request still queued is never run, a started one may still finish | 256 MiB in the code (the documentation says 16 MiB) | `deckcraft/apps/deckcraft/src/control_server.rs@v0.16.0:29-48`, `:245`, `:276-289` (added 2026-11-07) |
+| GridCraft | no cap once authenticated; at most 16 waiting to authenticate (10 s, a 4 KiB first line) | not closed after `auth` | 60 s; a request not started is never run, a started one may finish | 64 MiB | `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:23-29`, `:88-126`, `:187-272` (added 2026-11-07) |
+| WordCraft | no cap (a thread per connection) | a connection with no authorised request within **30 s** is closed; after that never | 60 s, then `timeout`; the request stays queued and still runs | 1 MiB (`line too long`, closed) | `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:18-22`, `:106-115`, `:178-245` (added 2026-11-07) |
+| PdfCraft | at most 8 waiting to authenticate; then unlimited | not closed after `auth` (10 s before it) | 30 s (`-32002`) | 4 KiB before `auth`, unlimited after | `pdfcraft/crates/ui-egui/src/app/control/transport.rs@v0.19.0` (the window's channel; CraftCrew does not use it; added 2026-11-07) |
+| CADCraft | 16 (the 17th: `too many control connections`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; the reply says whether it ran (`not-run` / `may-have-run`) | 256 MiB | `cadcraft/apps/cadcraft/src/control_server.rs@v0.18.0:41-52`, `:115-120`, `:286-315` (added 2026-11-07) |
+| SolidCraft | 16 (the 17th: `too many connections`) | 5 s to send the token, then never closed | 60 s (3600 s for `engine.batch`), then `running: true` + `timeout`; the request goes on (`control.pending`) | 16 MiB | `solidcraft/apps/solidcraft/src/control_server.rs@v0.30.1:19-28`, `:136-140`, `:692-711` (added 2026-11-07) |
+| TextureCraft | 16 | **closed after 10 min** (10 s before `auth`) | 120 s (a bake runs synchronously) | 8 MiB | `texturecraft/apps/texturecraft/src/control_server.rs@v0.4.0` (added 2026-11-07) |
+| MaterialCraft | 16 | **closed after 600 s** (10 s before `auth`) | 120 s | 8 MiB | `materialcraft/apps/materialcraft/src/control_server.rs@v0.2.0` (added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -144,6 +178,8 @@ FigCraft (not in the table): `engine.commands`, `engine.execute`, `ui.menu.invok
 
 Sources are in each app's "Methods" table.
 
+**The `command.run` channel** (`Dialect::CommandRun` in the catalog; TextureCraft and MaterialCraft): the same envelope, but commands run as `command.run {id, params}` and are listed with `command.list {filter?}`; there is no `engine.*`, no `app.quit`/`app.open`/`app.save`/`app.export`, and `ui.screenshot` takes no params and answers `{width, height, png}` (base64). CraftCrew's hub, adapters and policy still say `engine.execute` / `engine.commands`; the control client renames them on the wire (`crates/craft/src/control.rs::wire`), the screenshot is written from the base64, and the reply deadline is 125 s because these apps wait up to 120 s themselves (a bake).
+
 **Difference between `engine.execute` and `ui.menu.invoke`.** `engine.execute` runs a command programmatically, in most apps without a dialog and without asking about unsaved changes. `ui.menu.invoke` works like a menu click and may open a dialog. Exceptions:
 - LightCraft: `ui.menu.invoke` is just an alias of `engine.execute` (`lightcraft/crates/ui-egui/src/control.rs:177-183`).
 - FilmCraft: both methods go through `menus::invoke`, so a command **without parameters** opens a dialog (`filmcraft/crates/ui-egui/src/control.rs:103-106`).
@@ -169,6 +205,14 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | FilmCraft | method `app.quit` (**does not ask**); command `app.quit` asks | `file.closeProject {force:true}`, `file.closeAllProjects {force:true}`; without a check `file.open`, `file.newProject`, `file.openDemoProject`, `file.import {replace:true}`, `file.revert` | `file.save`, `file.saveAs`, `file.exportMedia`, `file.exportFrame {path}` | `media.makeOffline {deleteFiles:true}`, `mediaCache.clean`, `file.discardRecovery`, `presets.delete`, `export.presets.delete`, `graphics.template.remove`, `lut.remove`, `transcript.delete` | no plug-ins; `graphics.template.install`, `transcript.downloadModel`, `tts.downloadVoices` |
 | FigCraft | `app.quit` (**does not ask**: closes every window) | `file.close {force:true}`; `file.revert` | `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}`, `variable.export {path}`, `codeConnect.export {path}`, `component.playground {path}` (without a path they return the data and write nothing) | `plugin.remove` | `plugin.import`, `plugin.run`, `plugin.event`, `widget.insert`, `plugins.runLast`, `plugin.directory.install`; **reaches outside**: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `collab.removePerson`, `library.publishToServer`, `plugin.directory.publish`; `collab.registerLinks` (system links), `app.preferences`, `pref.autoSave`, `pref.publishServer` |
 | SoundCraft | `app.quit` (asks to save a changed session in the app; not verified. **Checked for 0.12.1:** the method does not ask and drops unsaved changes; quitting through macOS asks) | `session.close`, `session.revert`, `session.new`/`session.open` over a changed session (ask in the app) | `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`; `session.save*` only with `replace: true` | no command | `clap:`/`vst3:`/`au:` plug-ins in `mix.insert`/`mix.instrument` (native code); **microphone**: `mix.record_arm`, `mix.input_monitor`, `transport.record` |
+| DeckCraft | `app.quit` (**does not ask**; `{save: true}` opens a Save panel for an untitled deck) | `file.close` (doesn't ask), `file.revert` | every `file.save {path}` / `saveAs` / `saveTemplate` / `export`, `app.save`, `app.export`, `ui.screenshot`/`ui.render {path}` (no `overwrite` flag; `file.save` to `.pdf` moves the deck's path there) | `file.recovery.discard` | no plug-ins; `font.add` loads a font file; **reaches outside**: `app.print` (opens the system PDF viewer), `app.checkUpdates`, a link clicked in a running show opens the browser |
+| GridCraft | `app.quit` (**does not ask**, no recovery copy) | `file.close {force: true}`, `window.close {force: true}` | `file.save {path}`, `file.saveAs`, `file.exportPdf`/`Csv`/`Html`, `file.print {path}`, `app.save {path}`, `ui.screenshot {path}` (no `overwrite` anywhere) | no command | macros and scripts: `macro.run`, `macro.debug`, `control.press`, `automate.runScript`, `automate.trustScripts` (declarative, sandboxed; VBA is never run); **reaches outside**: `ui.printSubmit` (a real printer, no dialog), `app.checkForUpdates` |
+| WordCraft | `app.quit {force: true}` (without `force` it **refuses** while something is unsaved) | `file.close {force: true}`, `file.closeDocument {force: true}` | `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (no `overwrite` flag) | `file.rename` (renames on disk), `font.remove` | no plug-ins; macros are recorded command lists; `font.add` installs a font; **reaches outside**: `proof.installPack` (downloads), `ui.checkForUpdates`, `ui.printSubmit` |
+| PdfCraft (headless tools / registry ids) | the window's `ui.quit` asks (CraftCrew never starts it) | `doc_close {discard_changes: true}` (`file.close`) | `doc_save {path}` replaces any file there (`file.save`), every export (`export.*`), `doc_combine {out}` (`page.combine`), `doc_print {path}` | none; content removed for good once saved: `redact_apply` (`redact.apply`), `doc_remove_hidden` (`protect.remove_hidden`, `redact.sanitize`), `doc_unprotect` (`protect.remove`) | JavaScript: `js_run` (`tools.js_console`), `js_set_document_script` (`tools.document_js`); **reaches outside**: `doc_print` (a printer), `sign_document` with the system keychain (`sign.digital`), `help.check_updates` |
+| CADCraft | `app.quit` (**does not ask**); `engine.execute {command: "ui.quit"}` asks | `close`, `closeall` from a request (don't ask) | `qsave`, `saveas` (keeps `.bak`), `export`, `exportpdf`, `plot`, `publish`, `pdfbook`, `wblock`, `tableexport`, `ui.render`/`ui.screenshot {path}` (no `overwrite` flag) | `drawingrecovery {action: "discard"}` | **AutoLISP**: `lisp`, `appload`, `script`, `cmdline.script`, `reinit` (read and write any file); `ui.updates.check` |
+| SolidCraft | `app.quit {force: true}` (without `force` it asks) | `ui.documents {action: "close", force: true}` / `{answer: "dont_save"}`, `file.new` (replaces the active design), `doc.recover {discard: true}` | `file.save_as` (keeps `.bak`), `file.save {path}`, every `file.export*`, `file.save_mesh`, `sketch.export_dxf`, `parameters.export`, `motion.export_animation` | `doc.recovery_discard`, `diagnostics.crash_reports.clear` | no plug-ins run; **reaches outside**: `file.open_in_easyprint` (**uploads the model to Printables**), `file.send_to_slicer` / `file.save_mesh {slicer}` (open another program), `ui.agent_chat` (AI agents or an AI service) |
+| TextureCraft | no quit method; `ui.menu.invoke {id: "ui.quit"}` asks | through `command.run`: `file.close`, `file.open`, `file.new`, `project.new`, `project.sample` replace the project **without asking** | `file.save`, `file.saveAs`, `file.saveCopy`, `file.exportTextures`, `file.exportMesh`, `material.save`, `brush.preset.save` (silent) | `export.preset.remove` | no plug-ins; **runs another program**: `material.link.*` and a `.mcraft` `material.load` start `materialcraft-cli` |
+| MaterialCraft | no quit method; `ui.menu.invoke {id: "ui.quit"}` asks | through `command.run`: `file.newPackage` and `file.open` replace the package **without asking** | `file.save`, `file.saveAs`, `file.export {dir}` (every output), `file.exportMaterial` (silent) | no command | no plug-ins; `file.sendToTextureCraft` writes into TextureCraft's library (`~/Documents/TextureCraft/library`), outside any chosen folder |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -242,6 +286,17 @@ On Linux and Windows there are no `.app` bundles. CraftCrew unpacks the official
 
 ## How CraftCrew launches and quits apps
 
+### What the catalog can say about an app (`crates/craft/src/catalog.rs`)
+
+The apps added after the first eight do not all fit the first ways, so the catalog says, per app:
+
+- **Token** (`TokenStyle`): `AuthFirst` — CraftCrew's token file with `--control-token-file`, `auth {token}` first (PhotoCraft); `AuthFirstEnv` — CraftCrew's token itself in `token_env` (for the app and its CLI), `auth {token}` first, for an app with no token-file flag, which would open the flag's path as a document; `EveryRequest` — CraftCrew's token in `token_env`, a top-level `token` in every request (FilmCraft 0.13+); `AppFile` — **the app makes its own token on every start** and writes it to a file CraftCrew only reads: the first folder of a list (an env variable such as `XDG_RUNTIME_DIR`, or a path under `HOME`) and a name with `{port}`; every request carries it in the app's field (`token`, `key`). CraftCrew reads it again while waiting for a freshly started channel, and `apps.new_token` refuses (a restart makes a new one). A token refusal that keeps the request's `id` (`unauthorized: …`) is still a refusal, never an app error: the request was not taken.
+- **Port**: `port_env` may be `None`; such an app gets its channel only from `--control <port>` when CraftCrew starts it, and `craftcrew apps always-on` says it cannot (`ManageError::NoPortEnv`).
+- **MCP address** (`McpAddr`): `127.0.0.1:<port>` or the port alone, for a flag that takes only one of them.
+- **Launch environment** (`launch_env`): variables CraftCrew sets when it starts the app (for example no update check).
+- **Quit**: besides the method `app.quit`, `Quit::Command(<id>)` (`engine.execute`, FilmCraft `app.quit`) and `Quit::Menu(<id>)` (`ui.menu.invoke {id}`, for an app without a quit method).
+- `--control` always goes as two arguments: several apps take `--control=<port>` (or any unknown argument) as a file to open, and some exit on an unknown one.
+
 This is what `craftcrew apps start|stop|restart|always-on` does (`crates/craft/src/manage.rs`).
 
 ### Launching
@@ -279,6 +334,14 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | FilmCraft | `engine.execute {"command": "app.quit"}` | method `app.quit` quits without asking, and the menu command asks (`quit.save`/`quit.dontSave`/`quit.cancel`) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:216-219` |
 | FigCraft | macOS (`osascript … quit`) | method `app.quit` closes every window **without asking** about unsaved changes; closing a window asks when a file has unsaved changes | `figcraft/docs/control-protocol.md` (`app.quit`, Windows) |
 | SoundCraft | macOS (`osascript … quit`) | whether the channel's `app.quit` asks is not verified (`ask_to_save` covers it in the UI); macOS's quit goes through the window. **Checked for 0.12.1:** the method does not ask (`soundcraft/crates/ui-egui/src/control.rs@v0.12.1:235-237`; `soundcraft/apps/soundcraft/src/main.rs@v0.12.1:59-62`), so macOS is the right way | `soundcraft/crates/ui-egui/src/control.rs:235-238`; `soundcraft/crates/ui-egui/src/dialogs.rs:155-170` |
+| DeckCraft | macOS (`osascript … quit`) | method `app.quit` quits **without asking**; macOS's quit closes the window, which shows Save / Don't Save / Cancel for a changed deck | `deckcraft/crates/ui-egui/src/control.rs@v0.16.0:367-375`; `deckcraft/crates/ui-egui/src/body.rs@v0.16.0:288-318` |
+| GridCraft | method `app.quit` if no workbook is modified (`ui.inspect` → `documents[].dirty`), otherwise macOS | the method closes without asking and loses unsaved work; macOS's quit asks about each unsaved workbook | `gridcraft/crates/ui-egui/src/control.rs@v0.17.0:494-499`; `gridcraft/apps/gridcraft/src/apple_events.rs@v0.17.0:48-54`; `gridcraft/crates/ui-egui/src/app/quit.rs@v0.17.0:6-52` |
+| WordCraft | method `app.quit` if no document is modified (it refuses otherwise), else macOS | macOS's quit asks Save / Don't Save / Cancel for each document; the method with `force: true` would drop them | `wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:123-134`, `:395-403`; `wordcraft/apps/wordcraft/src/apple_events.rs@v0.16.0:37-61` |
+| PdfCraft | not started by CraftCrew; opened by the user: macOS (`osascript … quit`) | `ui.quit` and macOS's quit both ask Save / Don't save / Cancel | `pdfcraft/crates/ui-egui/src/app/control/requests.rs@v0.19.0:9-92` |
+| CADCraft | `engine.execute {"command": "ui.quit"}` | the method `app.quit` quits without asking; the menu command `ui.quit` (⌘Q) and macOS's quit go through the close prompt | `cadcraft/crates/ui-egui/src/control.rs@v0.18.0:220`, `:524-530`; `cadcraft/crates/ui-egui/src/menus.rs@v0.18.0:139`, `:541-544`; `cadcraft/crates/ui-egui/src/closing.rs@v0.18.0:67-80` |
+| SolidCraft | method `app.quit` | asks about unsaved designs (`{quitting: false, asking: true}`); `force: true` would not | `solidcraft/crates/ui-egui/src/control.rs@v0.30.1:1319-1330`; `solidcraft/crates/ui-egui/src/documents.rs@v0.30.1:638-663` |
+| TextureCraft | `ui.menu.invoke {"id": "ui.quit"}` | there is no quit method; the menu item asks to save changed work | `texturecraft/crates/ui-egui/src/menus.rs@v0.4.0:136-141` |
+| MaterialCraft | `ui.menu.invoke {"id": "ui.quit"}` | there is no quit method; the menu item shows Save / Discard / Cancel in the window for a changed package | `materialcraft/crates/ui-egui/src/menus.rs@v0.2.0:154` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -369,7 +432,8 @@ This is what `craftcrew app <app> commands|diff` does (`crates/craft/src/capabil
 - **The app provides the list.** CraftCrew reads it:
   - **after install:** after a successful `craftcrew install|update|rollback|install-cli` or a build from source, if nothing is stored for the installed version yet, its `<app>-cli` (from the same release) runs headless: `<app>-cli mcp` with the arguments of § `<app>-cli mcp` (VectorCraft `--headless`, else it looks for the app on 7979), `tools/list`, then the command list (the table below). Its `HOME`, the profile variables (`*_CONFIG_DIR`, `FILMCRAFT_DATA_DIR`), XDG and AppData folders and the automation roots point into `~/.craftcrew/cache/headless-probe/<app>-<version>/`, which is deleted afterwards. The running app and the user's profile are not touched. Each step may take 20 s (initialize, `tools/list`, the list), and the process is ended in any case. A failure is a warning of the install ("the command list of VectorCraft 0.16.0 was not read: …; it is read when the app first runs with its channel"), never a failed install. The probe runs inside the install (under the apps lock), which takes a few seconds longer;
   - after `craftcrew apps start|restart`, and after an install that started the app again. There CraftCrew also checks the channel (connection, PhotoCraft `auth`, `ui.inspect`): `channel_check` in the result and in the audit record (`"ok"` or the error; a failure is a warning);
-  - on every new connection to the app, if the list for the installed version is not saved yet, or only the headless one is. That way an update is noticed even when the app was reopened outside CraftCrew.
+  - on every new connection to the app, if the list for the installed version is not saved yet, or only the headless one is. That way an update is noticed even when the app was reopened outside CraftCrew;
+  - **on demand, headless:** `craftcrew app <app> commands --headless` (`app.commands {headless: true}`) runs the same probe for the installed version now, without the window. Use it for an app installed outside CraftCrew that has never run with the channel. It is stored unless the app's own list is (an `app` list is kept, and the answer is the CLI's list). Only the installed version can be read; `--refresh` and `--headless` don't go together.
 - **Headless list per app** (`capabilities::headless_list`; the releases of 2026-10-24, CLI / window counts):
 
   | app | how | shape |
@@ -446,6 +510,7 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
   - `readOnlyHint` or a tool from the read list (`command_list`, `doc_inspect`, `render_preview`, `ui_inspect`, `ui_screenshot`, …) makes it read;
   - everything else is an edit. The CLIs mark almost everything as `destructive` (including `ui_click`), so `destructiveHint` alone does not mean risky;
   - `command_run`/`run_command`/`invoke_menu` are decided as the command they run, `command_batch` step by step, `ui_control` as a channel method.
+- **An app used only headless** (`CraftApp::works_headless()`): its official tools come from the task's own headless session (`<app>-cli mcp` with automation roots on the task folder, one process per task, ended with the task), never from a server shared through its window, and `app_execute` / `app_inspect` go to the session's tools too (`crates/daemon/src/hub.rs::headless_call`). See `docs/ARCHITECTURE.md` › Apps used only headless.
 - **Verified 2026-10-12:** the real `vectorcraft-cli` 0.9.0 provides 32 tools (same as the table above), all are in the hub's `tools/list`, and `doc_inspect` reaches the app.
 
 ## How CraftCrew checks official releases
@@ -453,9 +518,9 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
 This is what `craftcrew updates [--refresh] [--json]` does (`crates/craft/src/releases.rs`, `crates/daemon/src/updates.rs`).
 
 - **Query:** `curl -fsSL --max-time 20 -H "User-Agent: craftcrew" <updates.release_url>`, with the system `curl` (no TLS crates).
-  - The default `release_url` is `https://api.github.com/repos/storytold/{app}/releases/latest`; `{app}` is the app name.
+  - The default `release_url` is `https://api.github.com/repos/{owner}/{app}/releases/latest`; `{owner}` is the app's GitHub account (`CatalogEntry::owner`: `storytold` for the official apps, the community app's own one otherwise) and `{app}` the app name. A `release_url` written before `{owner}` existed (`…/repos/storytold/{app}/…`) is read with the app's own account for a community app (`crates/craft/src/releases.rs::release_url`); `release_tag_url` works the same way.
   - Tests use local `file://` fixtures instead (`crates/testkit/fixtures/releases/`, real responses from 2026-10-11, trimmed).
-  - All eight apps are checked at the same time (`CraftApp::ALL`; six when this was first written, before FigCraft and SoundCraft).
+  - Every app is checked at the same time (`CraftApp::ALL`; six when this was first written).
 - **From the response:**
   - it reads `tag_name` (the version is the tag without `v`), `name`, `published_at`, `html_url` and `assets[].name`/`browser_download_url`/`size`;
   - files are recognized by exact name, ignoring case, for the platform CraftCrew runs on (§ Packages and releases): on macOS `<app>-<v>-macos-universal.dmg` and `<app>-cli-<v>-macos-universal.zip`, on Linux and Windows the portable package; always `SHA256SUMS.txt`;
@@ -573,7 +638,7 @@ The same commands, the same order (download and check, plan, confirmation, regul
 
 For developers: instead of an official package, CraftCrew builds an app from its git repository at a release's tag and puts it where a portable install goes (`crates/craft/src/source.rs`). On with `apps.<app>.source = "git"` (then `craftcrew install` and `update` build), or once with `craftcrew build <app> [--ref <tag>] [--yes]`.
 
-- **Settings** (`[apps.<app>]`): `source = "release" | "git"` (anything else is refused), `repo` (default `https://github.com/storytold/<app>`), `git_ref` (the tag; empty: `v<version>` of the latest release). `craftcrew build --ref` wins over `git_ref`.
+- **Settings** (`[apps.<app>]`): `source = "release" | "git"` (anything else is refused), `repo` (default `https://github.com/<owner>/<app>`), `git_ref` (the tag; empty: `v<version>` of the latest release). `craftcrew build --ref` wins over `git_ref`.
 - **The clone** is CraftCrew's own, `~/.craftcrew/src/<app>` (`git clone --filter=blob:none <repo>`, later `git fetch --tags --force origin`). A developer's checkout (`~/Desktop/experiments/*craft`) is never touched.
 - **The tag, not `HEAD`:** `git checkout --detach <tag>`, because the control protocol is documented per version (this file). A tag that is not there: "<repo> has no v9.9.9; the newest tags: v1.1.0, v1.0.0".
 - **The build:** `cargo build --release --locked -p <app> -p <app>-cli` in the clone, with `CARGO_TARGET_DIR=~/.craftcrew/src/<app>/target`. Every repository has `apps/<app>` and `apps/<app>-cli` as its default members (e.g. `vectorcraft/Cargo.toml:4`, `photocraft/Cargo.toml:4`). The output of git and cargo goes to `~/.craftcrew/logs/build/<app>-<version>.log`; the steps (clone or fetch, checkout, build, copy) go to the Updates screen and the CLI.
@@ -599,6 +664,14 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | FilmCraft 0.12 | `fonts.list {system?}` → `{family, styles}` | no command; a `.fcgt` template with embedded fonts (per process) | `graphics.fonts.used` → `missing: true` | `file.replaceFonts {from, to}` (does **not** check `to`) | drawn in **Inter**; PostScript names don't resolve |
 | FigCraft 0.10 | `text.fonts` → families; `{family}` → styles; `{family, axes: true}` / `features: true` (an unknown family answers for Inter) | `text.loadFont {path\|data}` (this session only); `text.rescanFonts` | `text.missingFonts` (families only; also opens a window in the app); `figcraft-cli info` | **no command**: `select.sameFont` + `text.style`, or the text style | drawn in **Inter Regular**; a missing style in the nearest one, silently |
 | SoundCraft 0.12.1 | **no font list on the channel**: no text, no fonts | not possible | not applicable | not applicable | the score SVG uses a generic `serif` |
+| DeckCraft 0.16 | **no list of installed fonts**; `font.used` → the deck's families; `font.rescan` → counts only | `font.add {data}` (base64 TTF/OTF/TTC, this session only) | `file.open` → `missingFonts` | `font.replace {from, to}` | Office names are substituted (Calibri → Carlito, Arial → Liberation Sans, Aptos/Segoe → Inter, …) |
+| GridCraft 0.17 | **no font list** on the channel (the window's font box scans installed fonts) | no command | no command | no command | `home.fontName` takes any name; **PDF export uses only the 14 standard PDF fonts** (not embedded) |
+| WordCraft 0.16 | `font.list {all: true}` → every installed family (1956 on this Mac); `font.list {}` → the added ones | `font.add {path\|data}` (into the user font folder: permanent) | `font.missing` → `{shownAs, metricCompatible}` | no command; `format.font` / `styles.modify` | drawn with a substitute (`font.missing` says which) |
+| PdfCraft 0.19 | no font list; new text only in the 3 standard families | not possible | `doc_inspect` / `fonts` reports what the PDF embeds | not possible | **new text only in Western European characters** (WinAnsi): `ć`, `š` and the like are refused |
+| CADCraft 0.18 | **no font list**; text styles: `style.list` | system fonts are scanned at start; SHX read too | **not reported**: `style {font}` with a missing font succeeds with `trueType: false` | `style {name, font}` | drawn with FONTALT or the single-stroke `CADCraft Stroke` |
+| SolidCraft 0.30 | **no font list** (only the window's picker) | `SOLIDCRAFT_FONT_DIRS`, or a `.ttf`/`.otf` path as the font | `sketch.text` with an unknown family **fails** (`unknown font …`) | — | — (text becomes sketch curves) |
+| TextureCraft 0.4 | `text.fonts {}` → `{builtIn, installed: [{family, styles}]}` | no command (system font folders, scanned) | an unknown family is an error (`no font family …`) | — | — (text becomes an image resource) |
+| MaterialCraft 0.2 | **no font list**: only a built-in single-stroke font in the `text` node | not possible | a `fontdata` reference is an error | — | — |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -665,6 +738,39 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 ### SoundCraft 0.12.1
 - **No text, no fonts:** none of the 480 commands and none of the 17 MCP tools is about fonts (checked with `soundcraft-cli commands`). The only text output, the Print Score SVG (`file.print_score`), uses a fixed generic `serif` (`soundcraft/crates/engine/src/score.rs@v0.12.1:348-361`).
 
+### DeckCraft 0.16.0
+- **Setting:** `format.font {family}`, `format.size {size}`, `format.fontDialog {family, size, bold, italic, …}` on the selection; theme fonts `design.fonts {major, minor}`; text with `text.set`, `text.insert`, `slide.new {layout, title, body}` (`deckcraft-cli commands` 0.16.0, 2026-11-07).
+- **Bundled:** Inter, Lato, Montserrat, Poppins, Nunito Sans, Open Sans, Roboto, Source Sans 3, Source Serif 4, Merriweather, Playfair Display, Carlito, Caladea, Liberation Sans/Serif/Mono, the Noto Sans scripts and CJK faces (licences in the CLI zip); Office fonts map to them (`deckcraft/crates/fonts/src/fontdb.rs@v0.16.0:32-55`).
+
+### GridCraft 0.17.0
+- **Setting:** `home.fontName {range?, name}`, `home.fontSize`, `home.fontColor`, `home.bold`/`italic`/…, `home.formatCells {style: {font…}}`, theme fonts `pageLayout.themeFonts {major, minor}`; MCP `format_range {fontName, fontSize}` (`gridcraft-cli commands --json` 0.17.0, 2026-11-07).
+- **No font list** among the 385 commands; the window's font box scans the installed fonts or offers a fixed list (Aptos, Arial, Calibri, Cambria, Consolas, Courier New, Georgia, Helvetica, Segoe UI, …) (`gridcraft/crates/ui-egui/src/fonts.rs@v0.17.0:1-11`; `gridcraft/crates/ui-egui/src/ribbon/home.rs@v0.17.0:587`).
+- **PDF:** `file.exportPdf` draws with the PDF base-14 fonts (Helvetica, Times, Courier, Symbol), not embedded: brand fonts do not survive in a GridCraft PDF.
+
+### WordCraft 0.16.0
+- **List:** `font.list {all: true}` → `{families, folder, fonts}` (1956 families on this Mac, hidden `.`-prefixed ones included; checked with `wordcraft-cli run`); `font.missing` → the fonts the view substitutes, with `shownAs` and `metricCompatible`.
+- **Setting:** `format.font {name}`, `format.size`, `format.set {props: {font, size, bold, color, …}}`, and styles: `styles.modify {style, chr?, para?}`, `para.style {style}` (`wordcraft/docs/mcp.md@v0.16.0:196-273`).
+- **Adding:** `font.add {path|data}` installs into the user font folder (in the profile); `font.remove {family}` deletes it.
+
+### PdfCraft 0.19.0
+- **New text:** `page_add_text {doc, page, text, at|rect, font: helvetica|times|courier, size, bold, italic, color, align}` and `doc_header_footer {font: Helvetica|Times|Courier}`: only the three standard families, and only **WinAnsi** (Western European) characters — `the standard fonts can't draw "ć" (U+0107)` (checked with `pdfcraft-cli mcp`, 2026-11-07).
+- **Existing text:** edited in the PDF's own embedded fonts where they cover the characters; otherwise make the text in the source app (WordCraft, DesignCraft, DeckCraft) and export the PDF again.
+
+### CADCraft 0.18.0
+- **Text** goes through a text style: `style {name, font?, height?, widthFactor?, oblique?, current?}`, `style.list`, `style.current`; `text {at, text, height?}`, `mtext {at, text, height?, width?, style?}`, `table`, dimensions. The default `Standard` style uses the single-stroke `CADCraft Stroke` (checked with `cadcraft-cli mcp`, 2026-11-07).
+- **No font list**, and **a missing font is accepted silently**: `style {font: "NoSuchFontXYZ"}` succeeded with `trueType: false`, and text then draws with FONTALT or the stroke font. Check `trueType` in the `style` reply (`cadcraft/README.md@v0.18.0:145-170`).
+
+### SolidCraft 0.30.1
+- **Text:** `sketch.text {text, at, height?, font?, bold?, italic?, align?, letter_spacing?, path?}` turns text into sketch curves to extrude or cut; `font` is an installed family, a full name or a `.ttf`/`.otf` path; the default is the built-in Liberation Sans (`solidcraft/crates/sketch/src/fonts.rs@v0.30.1:1-14`).
+- **No font list**; an unknown family fails clearly: `unknown font NoSuchFont123: not an installed font family, and not a .ttf/.otf file path` (checked with `solidcraft-cli mcp`, 2026-11-07).
+
+### TextureCraft 0.4.0
+- **List:** `text.fonts {}` → `{builtIn: ["Ubuntu Light", "Hack"], installed: [{family, styles}]}` (377 families on this Mac; it scans `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`) (`texturecraft/crates/engine/src/text_cmds.rs@v0.4.0:12`; `texturecraft/crates/formats/src/fonts.rs@v0.4.0:19-49`; checked with `texturecraft-cli run builtin:cube text.fonts`).
+- **Text on a model:** `resource.text {text, font?, style?, size?, color?, name?}` draws it into an image resource, then `layer.add.decal {image}` puts it on the surface (or `tool.brush {alpha: {image}}` stamps it); a wrong family errors.
+
+### MaterialCraft 0.2.0
+- **Text** is a graph node: `graph.node.add {def: "text", params: {text, fontsize (0..1), position, alignment, color_mode}}`, edited with `graph.node.param {param: "text"}`; only a **built-in single-stroke font** (A–Z, a–z, 0–9, punctuation), and a font reference (`fontdata`) is an explicit error (`materialcraft-cli nodes`, def `text`, checked 2026-11-07).
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -676,6 +782,14 @@ Short lines a skill can take as they are (the sources are above).
 - **FilmCraft:** `fonts.list`; pass `font` + `fontStyle` (or `font_style`). After setting, `graphics.fonts.used` must have no `missing: true`. No PostScript names. Captions draw SemiBold and need `burnCaptions: true` to show their font. Check `to` before `file.replaceFonts`.
 - **FigCraft:** `text.fonts` / `text.fonts {family}`; an unknown family is accepted silently. After `file.open` and after setting, `text.missingFonts` (families only). Weight via `fontWeight` or `fontStyle`; axes via `text.setVariations`. A font that isn't installed: `text.loadFont {path}`; deterministic renders: `--no-system-fonts`.
 - **SoundCraft:** no fonts; make text elsewhere.
+- **DeckCraft:** no list of installed fonts: use a bundled family (Inter, Montserrat, Poppins, Lato, Open Sans, Roboto, Source Sans 3/Serif 4, Merriweather, Playfair Display) or one the user gives (`font.add`, this session only). After `file.open`, `missingFonts` must be empty; `font.used` shows what the deck uses. Set fonts with `format.font` or the theme's `design.fonts`.
+- **GridCraft:** no font list; `home.fontName` takes any name, so use a font that is installed. Its PDF uses only Helvetica/Times/Courier: for a branded report, put the numbers in DeckCraft, WordCraft or DesignCraft and make the PDF there.
+- **WordCraft:** `font.list {all: true}` for the installed families; set them in the styles (`styles.modify` on Heading 1–3 and Normal) rather than by hand, with `format.font` only for exceptions. After setting, `font.missing` must be empty. `font.add` installs for good: only with the user's font file and approval.
+- **PdfCraft:** never write brand text in PdfCraft: new text is only Helvetica/Times/Courier and only Western European characters. Put text in the source document (WordCraft, DesignCraft, DeckCraft, VectorCraft) and use PdfCraft to combine, order, protect and check.
+- **CADCraft:** text uses a text style: make one with `style {name, font}` and check that its reply says `trueType: true` (a missing font is accepted silently and drawn as a stroke font). Prefer a plain sans (Helvetica, Arial, Inter) for drawings; heights in drawing units.
+- **SolidCraft:** `sketch.text {font}` takes an installed family or a font file path and fails on an unknown one; embossed or engraved lettering needs a sturdy face (Liberation Sans, Helvetica, Arial Black) and a height that survives printing (≥ 3 mm).
+- **TextureCraft:** list with `text.fonts`, draw text with `resource.text {font, style}` into an image resource, and put it on the model with `layer.add.decal`. For a logo, import the brand's PNG with `resource.import` instead of setting type.
+- **MaterialCraft:** no fonts: its `text` node draws a built-in stroke font for engravings and markings only. A brand mark goes in as an image (`file.importBitmap`, SVG or PNG) on a `bitmap`/`svg` node.
 
 ## VectorCraft
 
@@ -2380,9 +2494,450 @@ Installed now: 0.12.1 (`soundcraft/Cargo.toml@v0.12.1:7`; `/Applications/SoundCr
 - **Installed release, checked 2026-10-24:** [`v0.12.1`](https://github.com/storytold/soundcraft/releases/tag/v0.12.1) (2026-10-22) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - `soundcraft-<v>-macos-universal.dmg`, `soundcraft-cli-<v>-macos-universal.zip`, `SHA256SUMS.txt`; Windows `.msi`/portable, Linux AppImage/deb/rpm/Flatpak/tar.gz, FreeBSD, `soundcraft-web-<v>.zip` (`soundcraft/README.md` › Downloads).
 
+## DeckCraft
+
+Repo `storytold/deckcraft`, release `v0.16.0` = `a3e2254d` (2026-11-06), read from a shallow clone at the tag and checked with `deckcraft-cli` 0.16.0 headless (`HOME` in a scratch folder; 2026-11-07). Presentations and slide shows, a clean-room PowerPoint: themes, layouts, shapes, pictures, tables, charts, SmartArt, transitions, animations; opens and saves `.pptx`; **alpha** (`deckcraft/README.md@v0.16.0`). Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `DeckCraft.app` → `Contents/MacOS/DeckCraft`, bundle id `ai.storyteller.deckcraft`; `deckcraft-cli` is a separate zip (`deckcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `deckcraft/packaging/macos/package.sh@v0.16.0:5`, `:170-181`).
+- **No profile variable:** settings (`ui.json`, `prefs.json`, `logs/`), `Recovery/` and `Dictionaries/user.dic` are in `~/Library/Application Support/DeckCraft`; only another `HOME` isolates them (the catalog's `DECKCRAFT_CONFIG_DIR` is read by nothing, as FigCraft's). `DECKCRAFT_NO_PREFS`, `DECKCRAFT_NO_RECOVERY` (no AutoRecover) and `DECKCRAFT_NO_AUDIO` (silent media) help automation (`deckcraft/apps/deckcraft/src/main.rs@v0.16.0:84`, `:98`, `:139-141`, `:299-306`).
+- At start it checks for updates over the network and reopens AutoRecover files unless `DECKCRAFT_NO_RECOVERY` is set (`main.rs@v0.16.0:297-306`).
+
+### Control channel
+
+- `--control PORT` (only as two arguments) or `DECKCRAFT_CONTROL_PORT`; no token, no automation roots. **Every unknown argument is opened as a file**, so `--control=7984` gives no channel (`main.rs@v0.16.0:175-193`). CraftCrew uses port **7984**: the documentation's 7979 is VectorCraft's and the README's 7990 is CraftCrew's own control port.
+- Methods (`deckcraft/crates/ui-egui/src/control.rs@v0.16.0:140-377`): `engine.execute` = `ui.menu.invoke` = `command` (`{command | id, params}`), `engine.commands` (331 engine + 52 UI commands, the UI ones `"ui": true`), `document.inspect`, `ui.inspect` (`documents[{title, dirty, path}]`), `ui.pointer`, `ui.key`, `ui.text`, `ui.ime`, `ui.tool.select`, `ui.move`/`ui.click`/`ui.drag`, `ui.set`, `ui.dialog.open`/`close`, `ui.screenshot {path?}` (no `focus`; base64 without a path), `ui.render {slide?, scale?, path?}`, `ui.resize`, `ui.focus`, `show.start`/`show.end`, `app.open`, `app.save`, `app.export`, `app.quit {save?}`. Coordinates are slide points (16:9 = 960 × 540).
+- Unknown keys in a command's `params` are ignored (checked with `deckcraft-cli run --cmd 'slide.new={"title":"x","bogusKey":1}'`).
+- A line that is not a request gets one error without `id` and the connection is closed; idle connections are closed after 10 minutes (`deckcraft/apps/deckcraft/src/control_server.rs@v0.16.0:178-204`, `:245`).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {theme?, template?, size?: [w, h] pt, blank?}` (a new tab) |
+| open | `file.open {path}` → `{document, slides, missingFonts, damagedMedia, lostSlides}`: `.deckcraft`, `.pptx`/`.potx`/`.ppsx`; `.txt`/`.md`/`.rtf` as an untitled outline |
+| save | `file.save {path?, format?: deckcraft\|pptx}`, `file.saveAs {path}`, `file.saveTemplate {path}`; the format follows the extension, anything unknown is `.deckcraft`. **Without `path` a native Save panel opens and blocks the channel until the 60 s timeout** |
+| export | `file.export {path, format?: pdf\|pptx\|png\|jpeg\|gif\|outline\|rtf\|deckcraft, …}`; images: `slide?`, `all?` (`<name>1.png`, `<name>2.png`…), `scale?`, `transparentBackground?`; PDF: `layout?: slides\|notes\|handouts`, `perPage?`, `paper?`, `dpi?`, `slides?`; GIF: `width?`, `secondsPerSlide?`. **No DOCX, XLSX, SVG or video** |
+| insert | `insert.picture {path\|data}` (PNG, JPEG, GIF, WebP, BMP, TIFF, SVG), `insert.video` / `insert.audio {path}`, `slide.reuse {path, slides?}` (slides of another deck), `slide.fromOutline {text}`, `insert.chart`, `insert.table`, `insert.textBox` |
+| CraftCrew's transfers | new `file.new {size}` + `file.properties {title}`; open `file.open`; export `file.export {path, format}` (pdf, pptx, png/jpeg of every slide, gif, deckcraft); import by extension `insert.picture` / `insert.video` / `insert.audio` / `slide.reuse`; save as `file.saveAs` (`.deckcraft`) |
+
+### Risky actions
+
+- **Quitting:** the method `app.quit` drops unsaved changes and never asks; quitting through macOS asks (`Quit::Os`; `deckcraft/crates/ui-egui/src/control.rs@v0.16.0:367-375`).
+- **Discarding:** `file.close` (no prompt), `file.revert`.
+- **Writing over files** (no `overwrite` flag; atomic temp file and rename, `deckcraft/crates/engine/src/io.rs@v0.16.0:33-63`): `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.export`, `file.recovery.save`, `app.save`, `app.export`, `ui.screenshot`/`ui.render {path}`. `file.save` with a `.pdf`/`.gif`/`.txt` path moves the deck's own path to that file.
+- **Deleting files:** `file.recovery.discard` (AutoRecover files).
+- **Code:** no plug-ins or scripts; `shape.action {action: "program"}` only stores a PowerPoint action that the show never runs. `font.add` loads an untrusted font file.
+- **Reaching outside:** `app.print` writes a PDF and opens it in the system viewer; `app.checkUpdates`; a link clicked in a running show (`show.start` + `ui.click`/`ui.key`) opens the browser.
+- **Settings:** `app.preferences`, `view.gridOptions`, `text.autocorrect`, `app.qat`, `review.addToDictionary`.
+- **Dialogs that block the channel:** `file.save`/`saveAs` without a path and every `app.*Dialog` command.
+
+### `deckcraft-cli mcp`
+
+- `deckcraft-cli mcp [--connect PORT|HOST:PORT] [--sample] [--automation-read-root DIR]… [--automation-write-root DIR]…`; headless by default (an engine with no deck: `new_presentation` or `open_presentation` first). Roots with `--connect` are an error; `--connect` fails at once when nothing listens (`deckcraft/apps/deckcraft-cli/src/main.rs@v0.16.0:690-718`; `deckcraft/docs/mcp.md@v0.16.0:10-70`).
+- 25 tools, the same headless and connected: `list_commands`, `run_command`, `batch`, `new_presentation`, `open_presentation`, `save_presentation`, `export`, `render_slide`, `insert_picture`, `set_text`, `add_text_box`, … (checked with `tools/list`, 2026-11-07).
+- The headless list is the `list_commands` tool: a JSON array of 331 commands (`deckcraft-cli commands` has no `--json`).
+
+### Releases
+
+- `v0.16.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz, the Windows `x64`/`x86`/`arm64` MSI and portable zip, FreeBSD and `deckcraft-web-0.16.0.zip` (`api.github.com/repos/storytold/deckcraft/releases`, 2026-11-07).
+
+### Notes
+
+- `docs/control-protocol.md@v0.16.0:35` lists `slide.actions` as a method; it is an engine command.
+- Not checked in a running app: the window's 52 extra UI commands, macOS's quit dialog, how much AutoRecover keeps after `app.quit`.
+
+## GridCraft
+
+Repo `storytold/gridcraft`, release `v0.17.0` = `a6a6a49a` (2026-11-06), read from a shallow clone at the tag and checked with `gridcraft-cli` 0.17.0 headless (`HOME` in a scratch folder; 2026-11-07). Spreadsheets, a clean-room Excel: 500+ functions, dynamic arrays, tables, charts, PivotTables, Solver, macros; xlsx/csv/ods/xlsb (`gridcraft/README.md@v0.17.0:98-105`). Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `GridCraft.app` → `Contents/MacOS/GridCraft`, bundle id `ai.storyteller.gridcraft`; `gridcraft-cli` is a separate zip (`gridcraft/packaging/macos/Info.plist.in@v0.17.0:37-40`; `gridcraft/packaging/macos/package.sh@v0.17.0:172-179`).
+- **No profile variable:** settings (`ui.json`) and `logs/` are in `~/Library/Application Support/GridCraft`; only another `HOME` moves them. `GRIDCRAFT_NO_PREFS` reads and writes no preferences (`gridcraft/apps/gridcraft/src/main.rs@v0.17.0:80-97`, `:298-312`).
+- A background update check runs at every start; no variable turns it off (`main.rs@v0.17.0:320`).
+
+### Control channel
+
+- `--control <port>` / `GRIDCRAFT_CONTROL_PORT`. **Every other argument is opened as a file** (`--control=PORT` too) (`main.rs@v0.17.0:270-296`). CraftCrew uses **7985** (the documentation's 7979 is VectorCraft's).
+- **Token, always:** the first line of every connection is `{"id":…,"method":"auth","params":{"token":…}}` → `{"authenticated": true}`; anything else, a wrong token, no line within 10 s or a first line over 4 KiB gets `{"ok":false,"error":"authentication required"}` without `id`, and the connection closes. The token comes only from `GRIDCRAFT_CONTROL_TOKEN` (at least 16 characters; then no file is written) or `--control-token`; otherwise the app writes its own to `$XDG_RUNTIME_DIR/gridcraft/` or `~/.cache/gridcraft/control-<port>.token`. **There is no token-file flag**, so CraftCrew gives its token in the environment, to the app and to `gridcraft-cli` (`TokenStyle::AuthFirstEnv`; `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:57-73`, `:113-126`; `gridcraft/crates/mcp/src/control_auth.rs@v0.17.0:15-21`, `:56-140`).
+- Methods (`gridcraft/crates/ui-egui/src/control.rs@v0.17.0:246-505`): `auth`, `engine.execute` (= `command` = `ui.menu.invoke`, the same path, not a menu click; `window?`, `doc?`), `engine.commands {search?}` (+ 18 UI-only commands), `engine.journal`, `document.inspect`, `sheet.read`, `cell.get`, `selection.stats`, `window.list` (`dirty` per window), `ui.inspect` (`documents[{title, dirty}]`), `ui.ribbon`, `ui.set`, `ui.dialog*`, `ui.object.select`, `ui.edit.*`, `ui.key`, `ui.text`, `ui.click`/`move`/`drag`, `ui.cell.click`/`drag`, `ui.resize`, `ui.focus`, `ui.screenshot {path?}` (no `focus`; works on a hidden window), `app.open {path}`, `app.save {path?}`, `app.quit`, and any command id as a method.
+- Unknown keys in a command's `params` are ignored (checked: `home.bold {"range":"A1:B1","bogus":1}` ran).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {sample?: budget\|sales\|grades}` (a new workbook window) |
+| open | `file.open {path}` or `{name, base64}` (+ `password?`): xlsx, xlsm, xls, xlsb and ods (data only), csv, tsv, txt, json, html |
+| save | `file.save {path?}` (xlsx; csv/tsv/json/html/pdf by extension; only xlsx and json become the document's file), `file.saveAs {path}`. **Without a path the system's Save panel opens and blocks the channel** |
+| export | `file.exportPdf {path?, sheets?: active\|all, range?, fitToPage?}` (follows Page Setup), `file.exportCsv {path, sheet?, values?}`, `file.exportHtml {path}`, `file.print {path?}` (a PDF). **No PNG/JPEG/SVG of a sheet or a chart** |
+| import | `insert.picture {path, at?, width?, height?}` (PNG, JPEG), `data.getData {path}` (CSV/TSV/JSON → a table on a new sheet), `data.fromTextCsv` |
+| CraftCrew's transfers | new `file.new`; open `file.open`; export `file.exportPdf {sheets: "all"}`, `file.exportCsv`, `file.exportHtml`, `file.saveAs` (tsv, json, xlsx); import `insert.picture` (PNG, JPEG) or `data.getData` (CSV, TSV, JSON); save as `file.saveAs` (`.xlsx`) |
+
+### Risky actions
+
+- **Quitting:** the method `app.quit` loses unsaved work without a recovery copy; macOS's quit asks (`Quit::MethodIfClean`).
+- **Discarding:** `file.close {force: true}`, `window.close {force: true}` (without `force` a changed workbook answers `{closed: false, dirty: true}` and the Save Changes dialog opens in the window) (`gridcraft/crates/engine/src/cmd/file.rs@v0.17.0:166-182`).
+- **Writing over files:** no `overwrite` flag anywhere; every write replaces the file (atomic temp file and rename, `gridcraft/crates/engine/src/io.rs@v0.17.0:937-970`): `file.save {path}`, `file.saveAs`, `file.exportPdf`, `file.exportCsv`, `file.exportHtml`, `file.print {path}`, `app.save {path}`, `ui.screenshot {path}`. A second `file.saveAs` over a workbook replaced it (checked).
+- **Deleting files:** no command. Inside the book: `home.deleteSheet`, `home.deleteRows`/`Columns`, `formulas.calculationOptions {precisionAsDisplayed: true}` (rounds every constant for good) are edits.
+- **Macros and scripts:** `macro.run`, `macro.debug`, `control.press`, `automate.runScript`, `automate.trustScripts` — declarative command lists in a file sandbox (file steps need the macro's `permissions` and `approve: true`); VBA in `.xlsm` is kept and never run; Python cells never run in this build (`gridcraft/docs/macros.md@v0.17.0:5-11`, `:109-123`, `:372`).
+- **Reaching outside:** `ui.printSubmit` sends a PDF to a real printer without a dialog; `app.checkForUpdates`; `link.open` with http/https/mailto is refused unless the user clicks (`gridcraft/crates/engine/src/links.rs@v0.17.0:20-28`).
+- **Passwords:** `review.protectSheet`, `review.protectWorkbook`, `file.open {password}`.
+
+### `gridcraft-cli mcp`
+
+- `gridcraft-cli mcp [--connect PORT|HOST:PORT] [--in FILE | --sample NAME]`; **no roots and no file sandbox headless**: a headless session reads and writes wherever the user can, so CraftCrew's policy checks the paths itself.
+- `--connect` needs the app running and the token at start (`GRIDCRAFT_CONTROL_TOKEN`), has a 30 s socket timeout, and **retries a failed call once on a new connection**: a slow command may run twice (`gridcraft/crates/mcp/src/backend.rs@v0.17.0:20-46`, `:112-125`).
+- 22 tools: `execute_command`, `list_commands`, `inspect_workbook`, `read_range`, `write_range`, `set_cell`, `get_cell`, `evaluate_formula`, `format_range`, `insert_chart`, `create_table`, `sort_range`, `filter`, `open_workbook`, `save_workbook`, `new_workbook`, `undo`, `redo`, `screenshot` (connected only), `list_functions`, `list_windows`, `select` (`gridcraft/docs/mcp.md@v0.17.0:40-59`; checked with `tools/list`).
+- Headless list: tool `list_commands` → 385 commands (`gridcraft-cli commands --json` gives the same ids).
+
+### Releases
+
+- `v0.17.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz, the Windows `x64`/`x86`/`arm64` MSI and portable zip, FreeBSD and `gridcraft-web-0.17.0.zip` (`api.github.com/repos/storytold/gridcraft/releases`, 2026-11-07).
+
+### Notes
+
+- Charts: `insert.chart {range, type, title?}` makes them in the workbook, but nothing exports one as an image; for a deck or a document, make the chart there from the same numbers.
+- Not checked in a running app: the window's 18 UI-only commands and macOS's quit dialog.
+
+## WordCraft
+
+Repo `storytold/wordcraft`, release `v0.16.0` = `02a802cb` (2026-11-06), read from a shallow clone at the tag and checked with `wordcraft-cli` 0.16.0 headless (`HOME` and `WORDCRAFT_PROFILE_DIR` in a scratch folder; 2026-11-07). A word processor, a clean-room Word: ribbon, styles, tables, track changes, references, mail merge; reads and writes `.docx` (`wordcraft/README.md@v0.16.0:16-23`). Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `WordCraft.app` → `Contents/MacOS/WordCraft`, bundle id `ai.storyteller.wordcraft`; `wordcraft-cli` is a separate zip (`wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:223-230`).
+- `WORDCRAFT_PROFILE_DIR` holds the whole profile: `ui.json`, logs, the control key files, `recovery/`, user `fonts/`, `Templates/`, the user dictionary; default `~/Library/Application Support/WordCraft`. `WORDCRAFT_NO_PREFS` reads and writes no preferences (the key file is still written); `WORDCRAFT_REGION=en-US` fixes paper and units. The suite font store and the macOS dictionaries folder are outside the profile (`wordcraft/crates/control-key/src/lib.rs@v0.16.0:10-14`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:203-249`, `:580-597`).
+
+### Control channel
+
+- `--control <port>` / `WORDCRAFT_CONTROL_PORT`; a missing or bad port exits with 2. **An unknown argument is opened as a file** (`--control=PORT` too) (`main.rs@v0.16.0:455-491`). CraftCrew uses **7986** (the documentation's 7981 is DesignCraft's here).
+- **The key:** on every start the app writes a new 256-bit key to `<profile>/control-key.local-<port>` (0600, removed when the window closes) and wants it as a top-level `"key"` in every request, or once per connection as `{"method": "auth", "key": …}`; a missing or wrong key gets `unauthorized` and the connection closes. CraftCrew reads that file for the port it started the app on (`TokenStyle::AppFile`, field `key`) (`wordcraft/docs/control-protocol.md@v0.16.0:17-51`; `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:39-99`, `:205-236`).
+- Methods (`wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:226-414`): `auth`, `engine.execute` (= `command`; `doc?`), `engine.commands {search?}` (`[{id, label, location, shortcut, params, enabled}]`, `location` with ` › `), `document.inspect`, `ui.inspect` (`documents[{id, title, path, dirty, active}]`), `ui.click`, `ui.clickText`, `ui.move`, `ui.drag`, `ui.press`/`ui.release`, `ui.wheel`, `ui.key`, `ui.text`, `ui.screenshot {path?}` (no `focus`; base64 `png` without a path), `ui.render {path?, page?, scale?}`, `ui.parity`, `ui.resize`, `ui.focus`, `app.quit {force?}`; any other name runs as a command id.
+- `file.new` and `file.open` open another document in its own window; `ui.*` act on the active one.
+- Unknown keys in a command's `params` are ignored (checked: `format.bold {"nonsense": 1}` ran).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {template?: blank\|sample\|letter\|resume\|report}` (a new window), `file.newFromTemplate {path}` |
+| open | `file.open {path, password?}`: docx, docm, dotx, doc (read only), Word XML, rtf, odt, html, mht, md, tex, txt |
+| save | `file.save {path?}` (**without `path` on an untitled document the Save As dialog opens**), `file.saveAs {path}` — native `.docx`; md/txt/html/tex/pdf/png are copies (the document keeps its path) |
+| export | `file.exportPdf {path}`, `file.printPdf {path, pagesPerSheet?, pages?, …}`, `file.exportPng {path, page?, scale?}`, `file.saveAs` to odt/rtf/html/md/tex/txt. **No EPUB, PPTX, XLSX, SVG or JPEG** |
+| import | `insert.picture {path\|data, width?, alt?}` (PNG, JPEG, GIF, WebP, BMP, TIFF, WMF, EMF; **no SVG**), `insert.textFromFile {path}`, `insert.chart`, `insert.table` |
+| CraftCrew's transfers | new `file.new {template: "blank"}`; open `file.open`; export `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` (docx, odt, rtf, html, md, txt); import `insert.picture` or `insert.textFromFile` (text files); save as `file.saveAs` (`.docx`) |
+
+### Risky actions
+
+- **Quitting:** `app.quit {force: true}` drops every unsaved document; without `force` the method refuses while one is unsaved (`Quit::MethodIfClean`: the method only when nothing is changed, else macOS's quit, which asks for each document) (`handler.rs@v0.16.0:123-134`, `:395-403`).
+- **Discarding:** `file.close {force: true}`, `file.closeDocument {force: true}`.
+- **Writing over files:** no `overwrite`/`replace` flag; saves replace atomically: `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (checked: a second `save_document` overwrote silently) (`wordcraft/crates/engine/src/io.rs@v0.16.0:817-848`).
+- **Files on disk:** `file.rename {name}` renames the document's file; `font.remove` deletes a user font.
+- **Code:** no plug-ins; `tools.macros` / `tools.recordMacro` are recorded command lists. `font.add {path|data}` installs a font for good.
+- **Reaching outside:** `proof.installPack` (downloads a dictionary, only when the person allowed downloads), `ui.checkForUpdates`, `ui.printSubmit`; the app checks for updates at start.
+- **Settings:** `file.options`, `file.setAuthor`, `review.language`, `tools.autocorrect`, `tools.customizeKeyboard`.
+
+### `wordcraft-cli mcp`
+
+- `wordcraft-cli mcp [--connect HOST:PORT | --author NAME] [--automation-read-root DIR] [--automation-write-root DIR]`; headless by default (one blank document); roots or `--author` with `--connect` are errors. `--connect` wants the host (`--connect 7981` exits 1) and reads the key from `WORDCRAFT_CONTROL_KEY` or the profile's key file, so it needs the app's `WORDCRAFT_PROFILE_DIR` (`wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640`; `wordcraft/crates/mcp/src/backend.rs@v0.16.0:45-62`).
+- After a transport failure the bridge sends the request once more on a new connection (`backend.rs@v0.16.0:200-260`).
+- 17 tools, headless and connected: `list_commands`, `execute`, `batch`, `new_document`, `open_document`, `save_document`, `type_text`, … (checked with `tools/list`). Headless list: `wordcraft-cli commands --json` or tool `list_commands` → 656 commands.
+
+### Releases
+
+- `v0.16.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz, the Windows `x64`/`x86`/`arm64` MSI and portable zip, FreeBSD and `wordcraft-web-0.16.0.zip` (`api.github.com/repos/storytold/wordcraft/releases`, 2026-11-07).
+
+### Notes
+
+- The running app's `engine.commands` is the 656 headless commands plus 4 print commands; most window-only `ui.*` commands are not listed, so a comparison of versions does not see them.
+- Not checked in a running app: the key flow, the quit refusal, whether the update check at start shows a window.
+
+## PdfCraft
+
+Repo `storytold/pdfcraft` (formerly PrintCraft, renamed 2026-10-07), release `v0.19.0` = `8c572792` (2026-11-06), read from a shallow clone at the tag and checked with `pdfcraft-cli` 0.19.0 headless (`HOME` in a scratch folder; 2026-11-07). The PDF workbench: read, organize, combine, split, secure, comment, fill and author forms, redact, sign, OCR, export (`pdfcraft/README.md@v0.19.0:18-20`). Not installed; the app was not launched.
+
+**CraftCrew uses PdfCraft only headless** (`CraftApp::works_headless`, `docs/ARCHITECTURE.md` › Apps used only headless): on the window's channel only `ui.open {path}` takes a path, and Save As, export and combine open the system's file panel, which no request can fill (`pdfcraft/crates/ui-egui/src/editing/save.rs@v0.19.0:56-67`; `pdfcraft/crates/ui-egui/src/commands.rs@v0.19.0:189-252`). Every task's agent gets a session of `pdfcraft-cli mcp` held to the task folder; the user opens the finished PDF.
+
+### Package (macOS)
+
+- `PdfCraft.app` → `Contents/MacOS/PdfCraft`, bundle id `ai.storyteller.pdfcraft`; `pdfcraft-cli` is a separate zip (`pdfcraft/packaging/macos/package.sh@v0.19.0:42`, `:154`). On first launch the app moves PrintCraft's old folders (`pdfcraft/apps/pdfcraft/src/main.rs@v0.19.0:86-137`).
+- No profile variable: settings, recovery and logs follow `HOME` (a `portable.txt` beside the executable gives `PdfCraftData/`).
+- The CLI zip has no OCR models: `ocr_status` reports OCR unavailable unless `PDFCRAFT_MODELS` points at the app's models.
+
+### The window's channel (not used by CraftCrew)
+
+- `--control <file>`: the app binds a random loopback port and writes `{port, token, pid}` (0600) to the file; if it cannot, it does not start. **JSON-RPC 2.0** (`{"jsonrpc":"2.0","id","method","params"}` → `result` or `error {code, message}`), `auth {token}` first, 30 s reply deadline (`main.rs@v0.19.0:19-22`, `:495-561`; `pdfcraft/crates/ui-egui/src/app/control/transport.rs@v0.19.0:216-298`).
+- Methods: `auth`, `ui.state`, `ui.inspect`, `ui.click`, `ui.focus`, `ui.resize`, `ui.quit` (asks), `ui.move`, `ui.drag`, `ui.type`, `ui.key`, `ui.command {id}` (as the menu would: dialogs and file panels), `ui.commands`, `ui.panel`, `ui.dock.reset`, `ui.set` (also persistent preferences), `ui.open {path}`, `ui.screenshot` (`pdfcraft/crates/ui-egui/src/app/control/requests.rs@v0.19.0:9-92`).
+- An unknown `--option` swallows the next argument as its value (`pdfcraft/apps/pdfcraft/src/startup.rs@v0.19.0:42-45`).
+
+### Document work (headless tools; registry ids for `command_run`)
+
+| action | tool (registry id) |
+|---|---|
+| new | `doc_create {from: blank\|images\|text, …}` (`create.multiple` for several) |
+| open | `doc_open {path, password?}` (`file.open`) |
+| save | `doc_save {doc, path?}` (`file.save`): without a path it rewrites the source in place; **any existing file at `path` is replaced, whatever its extension** |
+| combine and pages | `doc_combine {paths, out?}` (`page.combine`: PDF + PNG/JPEG/TIFF/GIF/BMP/JPEG 2000 + text), `page_insert_file {doc, path, at}` (`page.insert`), `page_delete`, `page_rotate`, `page_extract`, `doc_split` |
+| export | `doc_export_images {doc, folder, format: png\|jpeg\|tiff, dpi, pages?}` (`export.image`), `doc_export_office {doc, path}` → docx, pptx (a slide per page), html, rtf, md (`export.docx`, …; **xlsx refused**), `doc_export_text`, `doc_export_all_images`, `page_render` / `render_preview` (PNG) |
+| place | `page_add_image {doc, page, path, rect?}` (`edit.image`), `page_add_text` (standard fonts only, see Fonts) |
+| check | `doc_inspect`, `doc_check`/`audit`, `ocr_status`, `fonts` |
+| CraftCrew's transfers | none through the window: `transfer` to or from PdfCraft is refused; the agent exports a PDF from the other app into the task folder and opens it with `doc_open` (or saves with `doc_save` and opens it in the other app) |
+
+Only 73 of the 216 registry commands have a headless tool; one without (`file.save_as`) answers `command "file.save_as" has no headless tool; see command_list` (`pdfcraft/crates/automation/src/conventions.rs@v0.19.0:11-24`).
+
+### Risky actions
+
+- **Writing over files** (no `overwrite` flag; atomic temp file and rename over the target, `pdfcraft/crates/automation/src/paths.rs@v0.19.0:151-185`): `doc_save {path}` (`file.save`), every `doc_export_*` (`export.*`), `doc_combine {out}` (`page.combine`), `measure_export` (`measure.export`), `doc_print {path}`, `sign_document {out}`, `doc_reduce`, `doc_optimize`, `doc_split`, `page_extract`. `doc_batch` and `doc_create_multiple {mode: "separate"}` refuse existing files.
+- **Content removed for good once saved:** `redact_apply` (`redact.apply`), `doc_remove_hidden` (`protect.remove_hidden`, `redact.sanitize`), `doc_flatten`, `doc_unprotect` (`protect.remove`), deleting pages, fields, comments, links, bookmarks, attachments.
+- **Discarding:** `doc_close {discard_changes: true}` (`file.close`); without it an unsaved document is refused.
+- **Deleting files:** none; sources are never deleted (`pdfcraft/docs/cli-batch.md@v0.19.0:45-47`).
+- **Code:** `js_run` (`tools.js_console`, sandboxed Acrobat JavaScript), `js_set_document_script` (`tools.document_js`: runs when the PDF opens), `form_set_script`, `form_set_actions`, `action_run` (Action Wizard sequences); no plug-ins.
+- **Reaching outside:** `doc_print {printer}` and `print.dialog`; `sign_document` / `sign_keychain_ids` with the system keychain (`sign.digital`); `sign_trust` changes the trusted certificates; `help.check_updates`; the window checks for updates at start.
+- **Passwords:** `doc_protect` (`protect.password`), `doc_open {password}`.
+
+### `pdfcraft-cli mcp`
+
+- `pdfcraft-cli mcp [--root DIR] [--compact] [--automation-read-root DIR] [--automation-write-root DIR]`: JSON lines on stdio, opens no port, **headless only** — no `--connect`, `--bridge` or `--attach` (`pdfcraft/docs/mcp.md@v0.19.0:3-9`). A path outside a root is refused (`automation path rejected: outside the write root …`).
+- 195 tools (190 task tools + `command_list`, `command_run`, `command_batch`, `doc_inspect`, `render_preview`); unknown argument keys are `-32602`; in `command_run` unknown param keys are dropped with a warning (checked with `tools/list`).
+- Headless list: tool `command_list` → `{"commands": [{id, label, menu (a string or null), shortcut, enabled, tool, params}]}`, 216 commands (`pdfcraft/crates/automation/src/pages.rs@v0.19.0:290-320`).
+
+### Releases
+
+- `v0.19.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz (and a separate `pdfcraft-cli` tar.gz), the Windows MSI and portable zips, FreeBSD (`api.github.com/repos/storytold/pdfcraft/releases`, 2026-11-07).
+
+### Notes
+
+- `docs/architecture.md@v0.19.0:89-91` still says 184 commands / 141 tools.
+- Not checked in a running app: the window's channel, macOS's quit with unsaved edits.
+
+## CADCraft
+
+Repo `storytold/cadcraft`, release `v0.18.0` = `32238e83` (2026-11-06), read from a shallow clone at the tag and checked with `cadcraft-cli` 0.18.0 headless (`HOME` and `CADCRAFT_CONFIG_DIR` in a scratch folder; 2026-11-07). 2D CAD and drafting with AutoCAD-style commands, aliases and a command line; reads and writes DXF and DWG; runs AutoLISP and `.scr` scripts. Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `CADCraft.app` (“CAD” in capitals) → `Contents/MacOS/CADCraft`, bundle id `ai.storyteller.cadcraft`; `cadcraft-cli` is a separate zip (`cadcraft/packaging/macos/Info.plist.in@v0.18.0:13-16`; `cadcraft/packaging/macos/package.sh@v0.18.0:173-180`).
+- `CADCRAFT_CONFIG_DIR` is the settings folder (workspace, logs, autosave, plotters, LISP `support/`); empty means none, which also turns off autosave and the update check. The window state and Options are kept under the app id and follow only `HOME` (`cadcraft/apps/cadcraft/src/env.rs@v0.18.0:11-30`, `:69-73`; `cadcraft/apps/cadcraft/src/main.rs@v0.18.0:132-136`, `:376-387`).
+
+### Control channel
+
+- `--control PORT` / `CADCRAFT_CONTROL_PORT`; an unknown or repeated option or a bad port exits with 2 (`cadcraft/apps/cadcraft/src/launch_args.rs@v0.18.0:1-103`). CraftCrew uses **7983** (the documentation's 7979 is VectorCraft's).
+- **The token:** on every start the app makes a 256-bit token and writes it (0600) to `cadcraft-control-<port>.token` in `$XDG_RUNTIME_DIR`, else `~/.cache`; no variable sets it. Every request carries it as a top-level `token`; a missing or wrong one gets `unauthorized: missing or invalid control token` **with the request's `id`** and `state: not-run`, and the connection closes. CraftCrew reads the file for its port (`TokenStyle::AppFile`) and treats that refusal as "not sent" (`cadcraft/crates/mcp/src/control_token.rs@v0.18.0:14-36`, `:61-66`; `cadcraft/apps/cadcraft/src/control_server.rs@v0.18.0:62-75`, `:295-306`).
+- Methods (`cadcraft/crates/ui-egui/src/control.rs@v0.18.0:196-530`): `cmdline.input`, `cmdline.script`, `cmdline.key`, `cmdline.state`, `engine.execute` (= `command`; never a dialog), `engine.commands` (+ 59 UI commands), `drawing.inspect` (= `document.inspect`), `ui.inspect` (`session.documents[{…, dirty}]`, `closePrompt`), `ui.elements`, `ui.menu.list`/`invoke`, `ui.pointer`, `ui.click`/`move`/`drag`, `ui.key`/`text`, `ui.set`, `ui.resize`, `ui.focus`, `ui.screenshot {path?}` (no `focus`), `ui.render {path?, width?, height?, background?, plot_style?}`, `app.open`, `app.save`, `app.quit`, `control.methods`, `ping`.
+- Unknown keys in a command's `params` are ignored (checked: `circle {…, "bogus": 1}` ran).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `new {metric?, template?}` (alias `qnew`) — **imperial unless `metric: true`**; a new tab |
+| open | `open {path}` or `{data, name}`: DXF, DWG, SVG/SVGZ (a new tab) |
+| save | `qsave {path?}` (a path the first time), `saveas {path, version?, binary?}` — `.dxf` (R2018 ASCII by default), `.dwg`, `.dwt` |
+| export | `export {path?, format?: dxf\|dwg\|svg\|png\|pdf}` (PNG is model space at 2400 × 1600), `exportpdf {path?, layout?, paper?, landscape?, fit?, scale?, …}`, `plot {device: "CADCraft PDF"\|"CADCraft PNG"\|"CADCraft SVG"}` (no physical printer), `publish`, `pdfbook`; sized PNG: `ui.render {width, height, background: "white"}`. **No JPEG** |
+| import | `import {path}` (DXF/DWG objects merged), `insert {name, file, at}` (a block), `xattach` (a live xref), `imageattach {path}` (a linked PNG/JPEG/BMP/TIFF) |
+| CraftCrew's transfers | new `new {metric: true}`; open `open`; export `exportpdf {paper: "A4", fit: true}` or `export {format}` (svg, png, dxf, dwg); import `import` (DXF, DWG) or `imageattach` (images); save as `saveas` (`.dxf`) |
+
+### Risky actions
+
+- **Quitting:** the method `app.quit` drops unsaved drawings; `engine.execute {"command": "ui.quit"}` and macOS's quit ask (`Quit::Command("ui.quit")`).
+- **Discarding:** `close` and `closeall` from a request do not ask (checked: `closeall` dropped a changed drawing); `bclose {save: false}`, `refclose {option: "discard"}`; `laydel` deletes layers and their objects.
+- **Writing over files** (no `overwrite` flag, silent): `qsave`, `saveas` (keeps `<file>.bak`), `export`, `exportpdf`, `plot`, `publish`, `pdfbook`, `wblock`, `layout.saveas`, `tableexport`, `dataextraction`, `ui.render`/`ui.screenshot {path}` (`cadcraft/crates/engine/src/cmd/file.rs@v0.18.0:620-642`).
+- **Deleting files:** `drawingrecovery {action: "discard"}` (an autosave file); `plottermanager`/`stylesmanager {action: "delete"}` (settings files; not checked).
+- **Code:** `lisp {code}`, `appload`, `script`, `cmdline.script`, `reinit` — AutoLISP's `open`/`write-line` read and write any file, and `acad.lsp`/`acaddoc.lsp` in `<config>/support` run at start (`cadcraft/docs/autolisp.md@v0.18.0:8-42`, `:73-74`). No native plug-ins.
+- **Reaching outside:** `ui.updates.check` (and the update check at start when there is a settings folder); `xattach`/`imageattach` keep links to outside files.
+- **Settings:** `options`, `setvar`, `ui.set`, `ui.theme`, `ui.language`, `ui.saveformat`, `ui.saveversion`, `plottermanager`, `stylesmanager`, `aliasedit`.
+- **No automation roots** anywhere: CraftCrew's policy is what checks the paths (`docs/APPS.md` › How the permission policy looks at parameters).
+
+### `cadcraft-cli mcp`
+
+- `cadcraft-cli mcp [--connect HOST:PORT] [--lazy] [--launch]` (+ `--config-dir`, `--fontalt`, `--fontfallback`); an unknown argument exits 2; headless by default (one untitled imperial drawing); a bare port after `--connect` is a usage error; an unreachable `--connect` fails at start (`cadcraft/docs/mcp.md@v0.18.0:16-27`).
+- 12 tools headless — `command_line`, `script`, `execute`, `list_commands`, `inspect_drawing`, `query_entities`, `render`, `find_text`, `new_drawing`, `open`, `save`, `cancel` — and with `--connect` also `screenshot`, `ui_inspect`, `ui_click` (`cadcraft/crates/mcp/src/tools.rs@v0.18.0:11-44`, `:137-141`).
+- Headless list: tool `list_commands` = `cadcraft-cli commands` (a JSON array, no `--json`): 457 commands.
+
+### Releases
+
+- `v0.18.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux tar.gz, the Windows MSI and portable zip (`api.github.com/repos/storytold/cadcraft/releases`, 2026-11-07).
+
+### Notes
+
+- `docs/control-protocol.md@v0.18.0:5` says a bare `--control` keeps the variable's port; the parser makes it a usage error (`launch_args.rs@v0.18.0:98`).
+- Not checked in a running app: the 59 UI commands, the close prompt, what `plottermanager`/`stylesmanager` `delete` removes.
+
+## SolidCraft
+
+**A community app**: published by Tangency Labs at `github.com/tangency-labs/solidcraft` (not storytold; `storytold/solidcraft` is 404, the old `bherbruck/solidcraft` redirects), listed in ArtCraft Launcher's suite as a community app (`storytold/craft-launcher` `crates/core/src/catalog.rs`). Release `v0.30.1` (2026-11-02), read from a shallow clone at the tag and checked with the installed `/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli` 0.30.1 headless (`HOME` and the profile folders in a scratch folder; the app was not launched; 2026-11-07). Parametric 3D CAD: constrained sketches, a feature timeline (extrude, revolve, sweep, loft, fillet, shell, holes, threads, patterns), parameters, assemblies with joints and motion studies, sheet metal, STEP/IGES/mesh I/O and a product render workspace; "early but usable for simple parts" (`solidcraft/docs/capabilities.md@v0.30.1:5-73`).
+
+### Package (macOS)
+
+- `SolidCraft.app` → `Contents/MacOS/SolidCraft`, bundle id **`io.tangencylabs.solidcraft`** (earlier `ai.storyteller.solidcraft`, before 0.8 `ai.storyteller.solvecraft`; CraftCrew accepts those as the same app, `catalog::former_bundle_ids`). Signed by its own developer (Developer ID `G5QA5U5X2S`), not ArtCraft's team.
+- **The CLI is in the bundle** (`Contents/MacOS/solidcraft-cli`, the app's version) and also in `solidcraft-cli-<v>-macos-universal.zip` (with a `solvecraft-cli` alias); CraftCrew uses the bundled one first (`CatalogEntry::cli_in_bundle`) (`solidcraft/packaging/macos/package.sh@v0.30.1:159-174`).
+- `SOLIDCRAFT_SETTINGS_DIR` (absolute, else the app refuses to start), `SOLIDCRAFT_RECOVERY_DIR`, `SOLIDCRAFT_CONTROL_DIR`, `SOLIDCRAFT_CRASH_DIR`; `SOLIDCRAFT_UPDATE_CHECK=0` and `SOLIDCRAFT_MANAGED_BY=CraftCrew` are set when CraftCrew starts it (`launch_env`). The data folder (`plugins/`, agent chat, `ai-apps-connected.json`) follows `HOME` (`solidcraft/apps/solidcraft/src/startup.rs@v0.30.1:18-42`).
+- **Side effects:** even with `--control`, the macOS app symlinks `solidcraft-cli` into `/opt/homebrew/bin` or `/usr/local/bin` when that folder is writable; without `--control` it also adds itself to the user's AI client configs and starts its agent chat — CraftCrew always starts it with `--control` (`solidcraft/apps/solidcraft/src/main.rs@v0.30.1:198-213`; `solidcraft/crates/ui-egui/src/cli_link.rs@v0.30.1:1-46`).
+
+### Control channel
+
+- `--control PORT` / `SOLIDCRAFT_CONTROL_PORT` (falls back to `SOLVECRAFT_CONTROL_PORT`); without either it listens anyway on 27878–27893 when the preference `agent_control` is on. **Any unknown argument is opened as a file** (`--control=PORT` too). CraftCrew uses **7989** (the documentation's 7878 is PhotoCraft's) (`main.rs@v0.30.1:904-941`; `solidcraft/crates/engine/src/control_auth.rs@v0.30.1:18-41`).
+- **Token, always:** `SOLIDCRAFT_CONTROL_TOKEN` (≥ 32 characters) or a random one per launch, written to `<control dir>/<port>.token`; the first request of each connection carries a top-level `token` (CraftCrew sends it in every request: `TokenStyle::EveryRequest`); a bad one gets `unauthorized: …` without `id` and the connection closes; 5 s to send it (`control_auth.rs@v0.30.1:12`, `:121-138`; `solidcraft/apps/solidcraft/src/control_server.rs@v0.30.1:25-28`, `:603-617`).
+- Methods: `control.pending`, `control.running`, `control.capabilities`, `control.subscribe`; `engine.execute {command, params, param_check?, allow_paths?}` (= `command`; never a dialog), `engine.batch` (≤ 10000, rollback by default), `engine.commands`; `ui.inspect`, `ui.set`, `ui.view`, `ui.camera`, `ui.click`/`move`/`drag`/`scroll`, `ui.key`, `ui.text`, `ui.menu`, `ui.screenshot {path?}` (no `focus`; never raises the window), `ui.render`, `ui.documents`, `ui.window`, `app.quit {force?}` (`solidcraft/crates/ui-egui/src/control.rs@v0.30.1:601-1331`).
+- A request with `allow_paths: [dirs]` may touch only those folders; without it the channel is unrestricted (`solidcraft/docs/control-protocol.md@v0.30.1:169-178`).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {name?}` — **replaces the active design** (no prompt) |
+| open | `doc.open {path, up?, names?, read_only?}`: `.sc`; DXF/SVG → a new design with a sketch; STEP, IGES, FCStd, 3DM, 3MF, STL, OBJ, glTF → a new design with the file as a component |
+| save | `file.save {path?, overwrite?}` (`.sc`; a `.step`/`.stl` name is refused: export it), `file.save_as {path}` (**replaces silently, keeping `<file>.bak`**) |
+| export | `file.export {path, format?: stl\|stla\|obj\|step\|3mf\|3mf-tagged\|urdf\|json, bodies?, quality?}` (+ `file.export_step`/`_stl`/`_3mf`/`_obj`); 2D: `sketch.export_dxf`, `file.export_view_dxf`, `sheet.export_dxf`; pictures: `render.start` → `render.status` → `render.export {path, overwrite?}`, MCP `screenshot`, `ui.render`; animation: `motion.export_animation` (GIF). **No PDF or SVG** |
+| insert | `file.insert_step {path}` (STEP, IGES, FCStd, 3DM), `file.insert_mesh {path}` (3MF, STL, OBJ, PLY, glTF), `sketch.insert_svg {path, at?, scale?}`, `sketch.insert_dxf` |
+| CraftCrew's transfers | new `file.new {name}`; open `doc.open`; export `file.export {format}` (stl, step, 3mf, obj); import `file.insert_step` / `file.insert_mesh` / `sketch.insert_svg` by extension; save as `file.save_as` (`.sc`) |
+
+### Risky actions
+
+- **Quitting:** `app.quit {force: true}`; without `force` it asks (`Quit::Method`).
+- **Discarding:** `ui.documents {action: "close", force: true}`, `ui.documents {answer: "dont_save"}` (keeps no recovery copy), `file.new` (replaces the active design), `doc.recover {discard: true}`, `edit.restore_checkpoint`.
+- **Writing over files:** `file.save_as` (keeps `.bak`), `file.save {path}` / `{overwrite: true}`, every `file.export*`, `file.save_mesh`, `sketch.export_dxf`, `file.export_view_dxf`, `sheet.export_dxf`, `parameters.export`, `motion.export_animation`; `render.export` and `library.export` refuse an existing file unless `overwrite`.
+- **Deleting files:** `doc.recovery_discard`, `diagnostics.crash_reports.clear`.
+- **Reaching outside:** `file.open_in_easyprint {consent: true}` **uploads the model to Printables**; `file.send_to_slicer` and `file.save_mesh {slicer}` **open another program**; `ui.agent_chat` starts AI agents (`claude`, `codex`) or calls an AI service — always an approval, never something an agent does on its own.
+- **Code:** no plug-in runs in 0.30.1 (Preferences › Plugins only lists them); `engine.script` runs command lists.
+- **Settings:** `ui.prefs` (incl. `agent_control`, `connect_ai_apps`, `check_updates`), `ui.shortcut`, `settings.profile.save`/`apply`/`import`/`rename`, `settings.profile.delete`.
+
+### `solidcraft-cli mcp`
+
+- `solidcraft-cli mcp [--headless] [--in FILE] [--connect 127.0.0.1:PORT [--token T]] [--allow-path DIR]… [--allow-any-path] [--param-check off|warn|strict]`. **Without `--headless` it bridges to the app named in `control/current.port`**, so CraftCrew's headless sessions pass `--headless --allow-path <task folder>`; `--connect` wants `HOST:PORT` (`solidcraft/apps/solidcraft-cli/src/main.rs@v0.30.1:703-770`).
+- Headless file scope: design folders under home, the recovery folder, a private scratch folder and the `--allow-path` folders; anything else is refused (`outside the folders this agent may use …`, checked).
+- 21 tools, the same headless and bridged: `list_commands`, `describe_command`, `execute`, `batch`, `inspect_design`, `measure`, `body_topology`, `set_parameter`, `check_parameters`, `screenshot`, `compare_picture`, `export`, `crash_reports`, `running`, `pending`, `undo`, `redo`, `new_design`, `open`, `save`, `skill_reference` (checked with `tools/list`). Its instructions tell agents to read `skill_reference {"skill": "solidcraft-modeling"}` first and to check every stage with `measure`.
+- Headless list: tool `list_commands` → 570 commands.
+
+### Releases
+
+- `api.github.com/repos/tangency-labs/solidcraft/releases/latest` gives `v0.30.1` (the `v0.40.0-rc.*` releases are prereleases and skipped). Stable release names are `v<v>` without the app's name. v0.30.1 has 49 assets: `SHA256SUMS.txt` (no `.asc`), the macOS DMG (also unversioned) and CLI zip, Linux `x86_64`/`aarch64` tar.gz (no riscv64), Windows `x64`/`x86`/`arm64` MSI and portable zip (not signed on Windows) (checked 2026-11-07).
+
+### Notes
+
+- CraftCrew reads its releases from `{owner}` = `tangency-labs` (`CatalogEntry::owner`, `docs/APPS.md` › How CraftCrew checks official releases).
+- Not checked in a running app: the quit prompt, `file.new` replacing the active tab, the 5 s token window.
+
+## TextureCraft
+
+Repo `storytold/texturecraft`, release `v0.4.0` = `16e9d215` (2026-11-06), read from a shallow clone at the tag and checked with `texturecraft-cli` 0.4.0 headless (`HOME` in a scratch folder; 2026-11-07). Installed here: `/Applications/TextureCraft.app` 0.4.0 (the same commit; read with `plutil`, not launched). 3D texture painting, Substance-Painter-style: paint every PBR channel on a mesh, layers with masks, filters, generators and smart materials, bake mesh maps, a path-traced Rendering mode, export texture sets with engine presets and the mesh as OBJ/GLB/USD (`texturecraft/docs/features.md@v0.4.0:5-115`).
+
+### Package (macOS)
+
+- `TextureCraft.app` → `Contents/MacOS/TextureCraft`, bundle id `ai.storyteller.texturecraft`; `texturecraft-cli` is a separate zip.
+- No profile variable: `TEXTURECRAFT_NO_PREFS` keeps the UI settings out, but the data folder (autosaves, libraries, presets, templates) is `~/Documents/TextureCraft`; only another `HOME` isolates it.
+
+### Control channel
+
+- **Only the flag** `--control <port>`: there is no environment variable, so the app cannot get a channel when it is opened from the Dock (`CatalogEntry::port_env: None`, `craftcrew apps always-on` refuses). An unknown option exits with 2. CraftCrew uses **7987** (the documentation's 7878 is PhotoCraft's).
+- **Token:** `auth {token}` is the first request of every connection, within 10 s and one try; the token comes from `TEXTURECRAFT_CONTROL_TOKEN`, else the app writes a fresh one to `$TMPDIR/texturecraft-control-<port>.token`. CraftCrew gives its own in the environment (`TokenStyle::AuthFirstEnv`).
+- **The `command.run` dialect** (`Dialect::CommandRun`, `docs/APPS.md` › Common protocol): `command.run {id, params}` and `command.list {filter?}` instead of `engine.*`; the other methods are `auth`, `ping`, `session.inspect` (`modified`, mesh, texture sets, layers, …), `ui.inspect`, `ui.menu.list`, `ui.menu.invoke {id}` (a click: may open a file dialog or the unsaved prompt), `ui.set`, `viewport.screenshot {view?}`, `ui.screenshot` (no params; `{width, height, png}`), `ui.resize`, `debug.*`. No `app.quit`/`open`/`save`/`export` (`texturecraft/docs/control-protocol.md@v0.4.0:67-106`; `texturecraft/crates/ui-egui/src/control.rs@v0.4.0:75-157`).
+- Unknown keys in a command's `params` are ignored (checked: `layer.add.fill {"color": "#336699", "bogus": 1}`).
+- Idle connections are closed after 10 minutes; a bake over the channel runs synchronously with a 120 s deadline (CraftCrew waits 125 s).
+
+### Document commands (through `command.run`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `project.new {mesh?: material_ball\|sphere\|cube\|…, resolution?, name?, template?}`; from a mesh file `file.new {mesh: <path>, resolution?}` — both replace the session |
+| open | `file.open {path}` (`.tcraft` or a mesh: glb, gltf, fbx, dae, usd, abc, obj, ply, stl) — replaces the session **without asking** |
+| save | `file.save {path?}`, `file.saveAs {path}`, `file.saveCopy {path}` (`.tcraft`, one file with mesh, layers, maps and images) |
+| export | `file.exportTextures {dir, preset?, format?: png\|jpg\|tga\|tif\|bmp\|webp\|exr\|hdr, bitDepth?, size?, normalFormat?, materialX?}` (a folder of maps), `file.exportMesh {path, format?: obj\|glb\|usda\|usdc\|usdz}` (textured); no image command: pictures come from `viewport.screenshot` or headless `viewport_render` |
+| import | `resource.import {path}` (png, jpg, tga, tif, bmp, webp, exr, hdr) then `layer.add.image` / `layer.add.decal` / `tool.stencil`; `material.load {path}` (`.tcmat`, `.mcmat`, `.mcraft`) |
+| CraftCrew's transfers | new `project.new`; open `file.open`; export `file.exportMesh {format}` (glb, usdz, obj, usda, usdc) or `file.exportTextures {dir, format}` (png, tga, exr); import `resource.import`; save as `file.saveAs` (`.tcraft`) |
+
+Through `texturecraft-cli mcp`'s `command_run`, every `file.*` command with a path is refused (`… with host paths is disabled for automation`): headless, the workspace tools (`project_open`, `project_save`, `mesh_import`, `textures_export`, `mesh_export`) take paths **relative to the roots, with forward slashes**; absolute paths are refused (`texturecraft/crates/automation/src/workspace.rs@v0.4.0:129-149`).
+
+### Risky actions
+
+- **Quitting:** no method; the menu item `ui.quit` (`ui.menu.invoke {"id": "ui.quit"}`) asks when the project changed (`Quit::Menu("ui.quit")`).
+- **Discarding without a question** (`command.run` skips the window's `ask_to_save`, `texturecraft/crates/ui-egui/src/menus.rs@v0.4.0:136-141`): `file.close`, `file.open`, `file.new`, `project.new`, `project.sample`; `session.inspect` → `modified` says whether there is unsaved work.
+- **Writing over files** (no `overwrite` flag, atomic replace): `file.save`, `file.saveAs`, `file.saveCopy`, `file.exportTextures`, `file.exportMesh` (with its `.mtl` and maps), `material.save`, `material.link.saveSource`, `brush.preset.save`; in the data folder `project.template.save`, `export.preset.save`.
+- **Deleting files:** `export.preset.remove` (the user preset's JSON).
+- **Another program:** `material.link.set`, `material.link.preset`, `material.link.cook` and `material.load` of a `.mcraft` run `materialcraft-cli run …` (`$MATERIALCRAFT_CLI`, beside the executable or on `PATH`) (`texturecraft/crates/engine/src/link_cmds.rs@v0.4.0:207-262`).
+- **Reaching outside:** the help menu items open the browser.
+- **Dialogs:** file dialogs through `ui.menu.invoke` stall the channel until a person closes them; only commands with paths are used.
+
+### `texturecraft-cli mcp`
+
+- `mcp [--bridge <port>] [--token <token>] [--read-root <dir>] [--write-root <dir>]` (`--automation-*` aliases; one value each). Headless by default (the material ball at 1024); without roots no file access. `--bridge <port>` forwards to the app (path tools refused there); a dropped connection is retried once, so a command may be sent twice (`texturecraft/apps/texturecraft-cli/src/main.rs@v0.4.0:41-99`; `texturecraft/crates/automation/src/bridge.rs@v0.4.0:54-77`).
+- 22 tools: `bake`, `bake_mesh_add`, `command_batch`, `command_list`, `command_run`, `material_load`, `material_save`, `mesh_export`, `mesh_import`, `mesh_reimport`, `paint_stroke`, `project_new`, `project_open`, `project_save`, `resource_import`, `session_inspect`, `textures_export`, `ui_inspect`, `ui_menu_invoke`, `ui_screenshot`, `viewport_render`, `viewport_screenshot` (checked with `tools/list`).
+- Headless list: tool `command_list` → 172 commands (`texturecraft-cli commands` prints only a table).
+
+### Releases
+
+- `v0.4.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux tar.gz and the Windows MSI and portable zip (`api.github.com/repos/storytold/texturecraft/releases`, 2026-11-07).
+
+### Notes
+
+- Not checked in a running app: the channel itself and screenshots of a minimized window.
+
+## MaterialCraft
+
+Repo `storytold/materialcraft`, release `v0.2.0` = `a1bbd4a8` (2026-11-06), read from a shallow clone at the tag and checked with `materialcraft-cli` 0.2.0 headless (`HOME` in a scratch folder; 2026-11-07). A node-based procedural material designer (Substance-Designer-style): packages of graphs whose output nodes carry a usage (base color, normal, roughness, metallic, height, AO), cooked into PBR maps. Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `MaterialCraft.app` → `Contents/MacOS/MaterialCraft`, bundle id `ai.storyteller.materialcraft`; `materialcraft-cli` is a separate zip.
+- No profile variable: `MATERIALCRAFT_NO_PREFS=1` keeps the preferences out; autosave goes to `~/Documents/MaterialCraft/autosave` and "Send to TextureCraft" writes to `~/Documents/TextureCraft/library`; only another `HOME` isolates them.
+
+### Control channel
+
+- **Only the flag** `--control <port>`, as two arguments (`--control=PORT` is refused); no environment variable, so no channel from the Dock. An unknown option exits with 2. CraftCrew uses **7988** (the README's 7878 is PhotoCraft's).
+- **Token:** `auth {token}` first on every connection; the token from `MATERIALCRAFT_CONTROL_TOKEN`, else the app writes `$TMPDIR/materialcraft-control-<port>.token` (owner-only). CraftCrew gives its own to the app and to `materialcraft-cli` (`TokenStyle::AuthFirstEnv`).
+- **The `command.run` dialect** (`Dialect::CommandRun`): `command.run {id, params}`, `command.list {filter?}`, `ping`, `session.inspect`, `ui.inspect`, `ui.menu.list`, `ui.menu.invoke`, `ui.set`, `ui.input`, `view.screenshot {view: "3d"|"2d"}`, `ui.screenshot` (no params, base64), `ui.resize`. No `engine.*`, no `app.*` methods (`materialcraft/docs/control-protocol.md@v0.2.0`).
+- Unknown keys in a command's `params` are ignored. Idle connections are closed after 600 s (10 s before `auth`); the reply deadline is 120 s.
+
+### Document commands (through `command.run`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.newPackage {name?}` (replaces the session, **no prompt**), then `file.new {name?, kind?: material\|function, template?: empty\|pbr\|atomics, size?}` (adds a graph) |
+| open | `file.open {path}` (`.sbs`, or a `.mcmat`'s source) — replaces the session **without asking**; `path` comes back null when the content needs Save As |
+| save | `file.save {path?}`, `file.saveAs {path}` (`.sbs`; atomic; **overwrites silently**) |
+| export | `file.export {dir, format?: png\|jpg\|tga\|tif\|bmp\|webp\|exr\|hdr, pattern?, depth?, size?, graph?}` → one file per connected output (`$(graph)_$(identifier)`); `file.exportMaterial {path, graph?, size?}` → a portable `.mcmat` (maps + `material.json` + source); no render to a file on the channel (headless `view_render`, or `materialcraft-cli render`) |
+| import | `file.importBitmap {path, name?}` (PNG, JPEG, TGA, TIFF, BMP, WEBP, EXR, HDR and **SVG**, ≤ 8192 px) then `graph.node.add {def: "bitmap", params: {resource}}` |
+| CraftCrew's transfers | new `file.newPackage` + `file.new {template: "pbr"}`; open `file.open`; export `file.export {dir, format}` (png, jpg, tga, exr) or `file.exportMaterial` (`.mcmat`, which TextureCraft's `material.load` takes); import `file.importBitmap`; save as `file.saveAs` (`.sbs`) |
+
+Headless, through `materialcraft-cli mcp`, every `file.*` command with a path is refused by `command_run`; the workspace tools `graph_new`, `package_open`, `package_save`, `outputs_export`, `material_export`, `bitmap_import`, `view_render` take **paths relative to the roots** (absolute, `..` and backslashes refused) (`materialcraft/crates/automation/src/workspace.rs@v0.2.0:92-144`; checked end to end: `graph_new pbr` → `package_save` → `outputs_export` (6 PNGs) → `material_export` → `view_render`).
+
+### Risky actions
+
+- **Quitting:** no method; the menu item `ui.quit` (`ui.menu.invoke {"id": "ui.quit"}`) asks when modified (`Quit::Menu("ui.quit")`).
+- **Discarding without a question** (engine commands never ask): `file.newPackage`, `file.open`; `graph.delete` removes a graph (undoable).
+- **Writing over files** (no `overwrite` flag): `file.save`/`file.saveAs`, `file.export` (every output), `file.exportMaterial`; `file.sendToTextureCraft` writes `~/Documents/TextureCraft/library/<graph>.mcmat`, outside any chosen folder.
+- **Reading files:** `file.open`, `file.importBitmap`, `graph.input.bind {path}`, `view.3d.loadMesh {path}`.
+- **Settings:** `ui.set {prefs}`, `graph.preset.save`, `graph.preset.delete`.
+- **Reaching outside:** the help menu opens the browser; `file.sendToTextureCraft` hands a file to another app.
+- **Dialogs:** `ui.menu.invoke` of `file.open`, `file.save`, `file.saveAs`, `file.exportMaterial`, `file.importBitmap` opens a native dialog that blocks the channel (`materialcraft/crates/ui-egui/src/windows.rs@v0.2.0:520-560`).
+
+### `materialcraft-cli mcp`
+
+- `mcp [--bridge <port>] [--token <t>] [--read-root <dir>] [--write-root <dir>]`; headless without roots means **no file access**. `--bridge` takes **a bare port** (`--bridge 127.0.0.1:<port>` fails); bridged, every file tool answers "works in headless mode only", so CraftCrew's own transfers use the raw channel. The bridge retries once after a transport failure (`materialcraft/crates/automation/src/bridge.rs@v0.2.0:35-75`).
+- 20 tools: `session_inspect`, `command_list`, `command_run`, `command_batch`, `library_list`, `graph_new`, `node_add`, `node_connect`, `node_param`; headless only `package_open`, `package_save`, `bitmap_import`, `outputs_export`, `material_export`, `view_render`; bridged only `view_screenshot`, `ui_screenshot`, `ui_inspect`, `ui_menu_invoke`, `ui_input` (checked with `tools/list`).
+- Headless list: tool `command_list` → 86 commands (`materialcraft-cli commands` prints the same JSON; `--json` is an error).
+
+### Releases
+
+- `v0.2.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux tar.gz and the Windows MSI and portable zip (`api.github.com/repos/storytold/materialcraft/releases`, 2026-11-07).
+
+### Notes
+
+- With TextureCraft: export a `.mcmat` (`file.exportMaterial`) and load it there with `material.load`, or the maps folder for any other renderer.
+- Not checked in a running app: the channel, the in-window quit dialog, `osascript quit`.
+
 ## Verification
 
 - The repos were only read with tools that don't change files (`cat`, `sed -n`, `grep`, `git grep`, `git log`, `git ls-files`). In no repo was `cargo` or a build run, no branches were made and no file was changed.
 - The installed apps in `/Applications` were only read (`plutil -p … Info.plist`, `ls Contents/MacOS`) and were not launched.
 - `git -C ~/Desktop/experiments/<app> status --porcelain` is empty for all six repos before and after writing the document (vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft).
 - **Refresh of 2026-10-24:** the local repos were at most read (to compare with the tags) and not changed (`git status --porcelain` still empty, HEADs as in the table at the top). The new state came from GitHub: files at the tags through `raw.githubusercontent.com` and source archives from `codeload.github.com`, release notes and asset lists through `api.github.com/repos/storytold/<app>/releases`. Only the installed `<app>-cli` ran (`--help`, `commands`, headless `mcp` `tools/list` and the command list), with `HOME` and the profile variables in a scratch folder and VectorCraft with `--headless`; no app was launched.
+- **The newer apps, 2026-11-07** (DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft):
+  - **Sources.** Each repo was read only from a shallow clone at its release tag (`git clone --depth 1 --branch v<version> https://github.com/<owner>/<app>`) in a scratch folder, deleted afterwards. Release notes and asset lists came from `api.github.com/repos/<owner>/<app>/releases`. No `cargo` or build ran in a clone, and nothing was pushed or branched. The local `~/Desktop/experiments/` checkouts were not used: they are no longer on this machine.
+  - **CLIs.** Only the official `<app>-cli` ran, headless (`--help`, `commands`, `mcp` `tools/list` and the command-list tool), with `HOME` and the profile variables in a scratch folder. Every CLI came from its release zip, except SolidCraft's, which is in `/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli`. SolidCraft always ran with `--headless`, so it never looked for a running app.
+  - **No app was launched.** Of these apps, only SolidCraft 0.30.1 and TextureCraft 0.4.0 are installed here, in `/Applications`. Both were only read (`plutil -extract CFBundleShortVersionString`, `ls Contents/MacOS`). The other six are not installed, and nothing was installed into `/Applications`.
+  - **Through CraftCrew.** `craftcrew app solidcraft commands --headless` read SolidCraft's list with CraftCrew's own probe (`crates/daemon/src/probe.rs`): 570 commands and 21 official tools. For TextureCraft, `craftcrew install-cli texturecraft --yes` installed the release's CLI zip into a scratch `CRAFTCREW_HOME`, and `craftcrew app texturecraft commands --headless` read 172 commands and 22 tools. Both runs used a scratch `HOME` and are recorded in `docs/SMOKE.md` (2026-11-07). The counts match the ones above.
+  - **Still to check.** The running apps (channel, token, transfers, the quit prompt) are listed as manual steps in `docs/SMOKE.md` › The newer apps (by hand, not run yet).

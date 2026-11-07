@@ -12,6 +12,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ("better-of-two.toml", include_str!("../../../recipes/better-of-two.toml")),
     ("resize-for-platforms.toml", include_str!("../../../recipes/resize-for-platforms.toml")),
     ("creative-audit.toml", include_str!("../../../recipes/creative-audit.toml")),
+    ("pitch-deck.toml", include_str!("../../../recipes/pitch-deck.toml")),
+    ("report-pack.toml", include_str!("../../../recipes/report-pack.toml")),
+    ("proposal-pdf.toml", include_str!("../../../recipes/proposal-pdf.toml")),
+    ("product-render.toml", include_str!("../../../recipes/product-render.toml")),
 ];
 
 /// Where a recipe comes from.

@@ -1,0 +1,50 @@
+#:schema ./schema.json
+# A presentation from a brief: an agent builds the deck in DeckCraft following the skill
+# `pitch-deck` (storyline first, brand theme, real charts, notes) and exports it as .deckcraft,
+# .pptx and .pdf; a second agent makes the final PDF in PdfCraft (skill `pdf-delivery`):
+# bookmarks, title, links, an email copy. PdfCraft works without its window and reads the
+# deck's PDF from the first step's folder.
+#
+#   craftcrew recipe run pitch-deck --var brief="Seed pitch for Acme, 12 slides, ask: 1.5 M EUR" \
+#       --var material=/Users/name/CraftCrew/exchange/acme
+
+name = "Pitch deck"
+description = "A deck from a brief in DeckCraft (pptx + pdf), then the final PDF with bookmarks and an email copy in PdfCraft."
+
+[vars.brief]
+description = "What the deck is for: audience, the decision it asks for, length, the key facts"
+
+[vars.material]
+description = "A folder with the brand, logos, numbers and pictures to use (absolute path), or none"
+default = "none given: ask for nothing, mark missing facts as [TBD]"
+
+[vars.project]
+description = "A short project name for the file names"
+default = "deck"
+
+[[steps]]
+id = "deck"
+kind = "agent"
+apps = ["deckcraft"]
+mode = "single"
+permission = "standard"
+prompt = """
+Use the `pitch-deck` skill. Brief: {{vars.brief}}. Material: {{vars.material}} (use only facts and \
+numbers from it; mark anything missing as [TBD]). Write the storyline in deck.md first, then build \
+the deck in DeckCraft, look at every slide, and export into this task's folder (workspace_info): \
+{{vars.project}}_deck_v1.deckcraft, {{vars.project}}_deck_v1.pptx and {{vars.project}}_deck_v1.pdf. \
+At the end: the storyline (slide number and message), the files, and the [TBD] items."""
+
+[[steps]]
+id = "pdf"
+kind = "agent"
+apps = ["pdfcraft"]
+mode = "single"
+permission = "standard"
+needs = ["deck"]
+prompt = """
+Use the `pdf-delivery` skill. The deck's files are: {{steps.deck.files}}. Open its PDF in PdfCraft, \
+add a bookmark per section (the deck's storyline: {{steps.deck.output}}), set Title and Author, \
+make web addresses clickable, check every page, and save into this task's folder \
+{{vars.project}}_deck_final_v1.pdf and a smaller {{vars.project}}_deck_final_v1_email.pdf. Do not change \
+the deck's own files. At the end: the files with their sizes and what you checked."""

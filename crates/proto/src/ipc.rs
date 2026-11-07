@@ -1078,7 +1078,7 @@ pub struct AgentSignIn {
 pub struct DoctorReport {
     /// Claude Code, Codex and Gemini.
     pub agents: Vec<AgentStatus>,
-    /// All eight apps, as `apps.list`.
+    /// Every app, as `apps.list`.
     pub apps: Vec<AppStatus>,
     /// From the cache only, as `updates.list` last saw them (nothing is asked here).
     pub updates: Vec<AppUpdate>,

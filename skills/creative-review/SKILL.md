@@ -1,6 +1,6 @@
 ---
 name: creative-review
-description: A marketing audit of a finished image, ad or video - hook, message, readability, typography, safe zones, pacing, captions, brand and call to action, each scored 1-5 with concrete fixes - written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative, or asks what could be done better.
+description: A marketing audit of a finished image, ad or video - hook, message, readability, typography, safe zones, pacing, captions, brand and call to action - or of a finished deck, document, spreadsheet, drawing or 3D render - structure, facts, layout, typography, charts, brand, measures and hand-over - each scored 1-5 with concrete fixes, written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative or a deliverable, or asks what could be done better.
 ---
 
 # Creative review
@@ -22,6 +22,10 @@ Do not change the original while you review it.
      `format` and `time`; EffectCraft: move the time (find the command with `app_commands`, filter
      `"time frame"`) and `comp.saveFrameAs` with `path`. Look at each frame. Note where cuts fall,
      when the product, the brand and the CTA first appear, how long text stays on screen.
+   - **Deck, document, spreadsheet, drawing, 3D render:** look at every slide or page (DeckCraft
+     `file.render`, WordCraft `file.exportPng {page}`, PdfCraft `page_render`, GridCraft and
+     CADCraft `app_screenshot`), the renders side by side; use the criteria D1–D9 of the reference
+     instead of the feed criteria.
    Check every command and its parameters with `app_commands` first.
 3. **Fonts.** When the file is CraftCrew's (a project in the session's folder) and opens in its
    app, run that app's missing-fonts check (skill `typography` › Per app, from `docs/APPS.md` ›

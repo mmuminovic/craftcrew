@@ -280,7 +280,8 @@ pub(crate) fn shoot(d: &Daemon, app: CraftApp, target: &Path, focus: bool) -> Re
     };
     // Still the empty reservation: the app answered with the PNG itself.
     if std::fs::metadata(target).map_or(true, |m| m.len() == 0) {
-        let data = ["base64", "pngBase64", "dataBase64"].iter().find_map(|k| reply.get(*k).and_then(Value::as_str));
+        // TextureCraft and MaterialCraft take no path and answer `{width, height, png}`.
+        let data = ["base64", "pngBase64", "dataBase64", "png"].iter().find_map(|k| reply.get(*k).and_then(Value::as_str));
         let bytes = data.and_then(base64_decode).ok_or_else(|| format!("{} did not take a screenshot: {reply}", app.display_name()))?;
         std::fs::write(target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     }

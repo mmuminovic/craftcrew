@@ -37,26 +37,34 @@ EffectCraft  —          0.8.0   2026-10-11  yes  yes      yes         availabl
 FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed
 FigCraft     —          0.6.0   2026-10-14  yes  yes      yes         available, not installed
 SoundCraft   —          0.7.0   2026-10-14  yes  yes      yes         available, not installed
+DeckCraft    —          0.16.0  2026-11-06  yes  yes      yes         available, not installed
+GridCraft    —          0.17.0  2026-11-06  yes  yes      yes         available, not installed
+WordCraft    —          0.16.0  2026-11-06  yes  yes      yes         available, not installed
+PdfCraft     —          0.19.0  2026-11-06  yes  yes      yes         available, not installed
+CADCraft     —          0.18.0  2026-11-06  yes  yes      yes         available, not installed
+SolidCraft   —          0.30.1  2026-11-02  yes  yes      yes         available, not installed
+TextureCraft —          0.4.0   2026-11-06  yes  yes      yes         available, not installed
+MaterialCraft —          0.2.0   2026-11-06  yes  yes      yes         available, not installed
 
 Just checked.
 ";
-    assert_eq!(s.ok(&["updates"]), expected);
+    assert_eq!(common::narrow(&s.ok(&["updates"])), expected);
     let log = s.curl_log();
-    assert_eq!(requests(&s), 8, "{log}");
+    assert_eq!(requests(&s), CraftApp::ALL.len(), "{log}");
     let vc = format!("-fsSL --max-time 20 -H User-Agent: craftcrew file://{}/vectorcraft.json", releases.display());
     assert!(log.lines().any(|l| l == vc), "{log}");
 
     // Cached: GitHub is not asked again within `check_every_hours`.
-    let again = s.ok(&["updates"]);
-    assert_eq!(requests(&s), 8);
+    let again = common::narrow(&s.ok(&["updates"]));
+    assert_eq!(requests(&s), CraftApp::ALL.len());
     let (table, footer) = again.rsplit_once("\n\n").unwrap();
     assert_eq!(format!("{table}\n\n"), expected.rsplit_once("Just checked").unwrap().0);
     assert!(footer.starts_with("From the cache, checked 20") && footer.ends_with(" UTC; `craftcrew updates --refresh` checks now.\n"), "{footer}");
     s.ok(&["updates", "--refresh"]);
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 
     let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
-    assert_eq!(json.len(), 8);
+    assert_eq!(json.len(), CraftApp::ALL.len());
     let lc = &json[2];
     assert_eq!((lc["app"].as_str(), lc["installed"].as_str(), lc["state"].as_str()), (Some("lightcraft"), None, Some("available")));
     assert_eq!(lc["latest"]["tag"], "v0.6.0");
@@ -76,7 +84,7 @@ fn the_portable_package_elsewhere() {
     // installed in `~/.craftcrew/apps`.
     let out = s.command(&["updates"]).env("CRAFTCREW_PLATFORM", "linux-riscv64").output().unwrap();
     assert!(out.status.success(), "{out:?}");
-    let text = String::from_utf8(out.stdout).unwrap();
+    let text = common::narrow(&String::from_utf8(out.stdout).unwrap());
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "app          installed  latest  released    package  CLI  SHA256SUMS  state", "{text}");
     assert_eq!(lines[1], "VectorCraft  —          0.9.0   2026-10-11  no       no   yes         available, not installed", "{text}");
@@ -91,7 +99,7 @@ fn the_portable_package_elsewhere() {
     let out = s.command(&["updates", "--refresh", "--json"]).env("CRAFTCREW_PLATFORM", "linux-x86_64").output().unwrap();
     let json: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json[1]["latest"]["portable"]["name"], "photocraft-0.7.0-linux-x86_64.tar.gz");
-    let text = s.ok(&["updates"]);
+    let text = common::narrow(&s.ok(&["updates"]));
     assert!(text.starts_with("app          installed  latest  released    package  CLI         SHA256SUMS  state\n"), "{text}");
     assert!(text.contains("PhotoCraft   —          0.7.0   2026-10-11  yes      in package  yes         available, not installed\n"), "{text}");
     assert!(!text.contains("no package"), "{text}");
@@ -103,12 +111,12 @@ fn a_stale_cache_is_checked_again() {
     s.ok(&["updates"]);
     s.ok(&["config", "set", "updates.check_every_hours", "1"]);
     s.ok(&["updates"]);
-    assert_eq!(requests(&s), 8, "checked less than an hour ago");
+    assert_eq!(requests(&s), CraftApp::ALL.len(), "checked less than an hour ago");
     // Two hours later.
     let db = Db::open(s.home().join("craftcrew.db")).unwrap();
     db.with(|c| Ok(c.execute("UPDATE releases SET checked_at = checked_at - 7200000, attempted_at = attempted_at - 7200000", [])?)).unwrap();
     assert!(s.ok(&["updates"]).ends_with("Just checked.\n"));
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 }
 
 #[test]
@@ -122,20 +130,20 @@ fn a_new_release_and_a_failed_check() {
         _ => release_fixture(app),
     })
     .unwrap();
-    let out = s.ok(&["updates", "--refresh"]);
+    let out = common::narrow(&s.ok(&["updates", "--refresh"]));
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      0.10.0  2026-10-11  yes  yes      yes         update available");
     assert_eq!(lines[6], "FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed", "the last release known");
-    let error = lines[10];
+    let error = lines[CraftApp::ALL.len() + 2];
     let film =
         format!("FilmCraft: the check failed: cannot read file://{}/filmcraft.json; showing the last known release (checked 20", releases.display());
     assert!(error.starts_with(&film) && error.ends_with(" UTC)"), "{out}");
-    assert_eq!(lines.len(), 11, "no `Just checked` after a failure: {out}");
-    assert_eq!(requests(&s), 16);
+    assert_eq!(lines.len(), CraftApp::ALL.len() + 3, "no `Just checked` after a failure: {out}");
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 
     // After a failure GitHub is not asked again for a while; the rest is cached anyway.
     let out = s.ok(&["updates"]);
-    assert_eq!(requests(&s), 16);
+    assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
     assert!(out.contains("FilmCraft: the check failed"), "{out}");
     let json: Vec<Value> = serde_json::from_str(&s.ok(&["updates", "--json"])).unwrap();
     assert_eq!(json[0]["state"], "update_available");
@@ -149,10 +157,10 @@ fn nothing_known_yet_and_no_network() {
     make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
     let missing = s.tmp.path().join("missing");
     s.ok(&["config", "set", "updates.release_url", &format!("file://{}/{{app}}.json", missing.display())]);
-    let out = s.ok(&["updates"]);
+    let out = common::narrow(&s.ok(&["updates"]));
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      ?       ?         ?    ?        ?           unknown");
     assert_eq!(lines[6], "FilmCraft    —          ?       ?         ?    ?        ?           unknown");
-    assert_eq!(lines[10], format!("VectorCraft: the check failed: cannot read file://{}/vectorcraft.json", missing.display()));
-    assert_eq!(lines.len(), 18);
+    assert_eq!(lines[CraftApp::ALL.len() + 2], format!("VectorCraft: the check failed: cannot read file://{}/vectorcraft.json", missing.display()));
+    assert_eq!(lines.len(), 2 * CraftApp::ALL.len() + 2);
 }

@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/texturecraft/releases/436927474",
+  "html_url": "https://github.com/storytold/texturecraft/releases/tag/v0.4.0",
+  "tag_name": "v0.4.0",
+  "name": "TextureCraft v0.4.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:32:18Z",
+  "published_at": "2026-11-06T20:22:12Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5381,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "texturecraft-0.4.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 40798624,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/texturecraft-0.4.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "texturecraft-0.4.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 60329417,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/texturecraft-0.4.0-macos-universal.dmg"
+    },
+    {
+      "name": "texturecraft-0.4.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 33566720,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/texturecraft-0.4.0-windows-x64.msi"
+    },
+    {
+      "name": "texturecraft-cli-0.4.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 16922301,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/texturecraft-cli-0.4.0-macos-universal.zip"
+    },
+    {
+      "name": "texturecraft-0.4.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 39178900,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/texturecraft-0.4.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "texturecraft-0.4.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 40994557,
+      "browser_download_url": "https://github.com/storytold/texturecraft/releases/download/v0.4.0/texturecraft-0.4.0-windows-x64-portable.zip"
+    }
+  ]
+}

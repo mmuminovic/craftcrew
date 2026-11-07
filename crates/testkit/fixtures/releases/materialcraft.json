@@ -1,0 +1,54 @@
+{
+  "url": "https://api.github.com/repos/storytold/materialcraft/releases/436924945",
+  "html_url": "https://github.com/storytold/materialcraft/releases/tag/v0.2.0",
+  "tag_name": "v0.2.0",
+  "name": "MaterialCraft v0.2.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-06T19:31:52Z",
+  "published_at": "2026-11-06T20:21:54Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "size": 5430,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/SHA256SUMS.txt"
+    },
+    {
+      "name": "materialcraft-0.2.0-linux-x86_64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 17680614,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/materialcraft-0.2.0-linux-x86_64.tar.gz"
+    },
+    {
+      "name": "materialcraft-0.2.0-macos-universal.dmg",
+      "content_type": "application/x-apple-diskimage",
+      "size": 21523974,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/materialcraft-0.2.0-macos-universal.dmg"
+    },
+    {
+      "name": "materialcraft-0.2.0-windows-x64.msi",
+      "content_type": "application/x-msi",
+      "size": 12894208,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/materialcraft-0.2.0-windows-x64.msi"
+    },
+    {
+      "name": "materialcraft-cli-0.2.0-macos-universal.zip",
+      "content_type": "application/zip",
+      "size": 9652904,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/materialcraft-cli-0.2.0-macos-universal.zip"
+    },
+    {
+      "name": "materialcraft-0.2.0-linux-aarch64.tar.gz",
+      "content_type": "application/x-gtar",
+      "size": 16453824,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/materialcraft-0.2.0-linux-aarch64.tar.gz"
+    },
+    {
+      "name": "materialcraft-0.2.0-windows-x64-portable.zip",
+      "content_type": "application/zip",
+      "size": 16995604,
+      "browser_download_url": "https://github.com/storytold/materialcraft/releases/download/v0.2.0/materialcraft-0.2.0-windows-x64-portable.zip"
+    }
+  ]
+}

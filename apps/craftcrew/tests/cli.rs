@@ -16,7 +16,7 @@ fn help_is_in_english() {
     let out = Command::new(BIN).env("HOME", "/nonexistent-craftcrew-test").arg("--help").output().unwrap();
     assert!(out.status.success(), "{out:?}");
     let help = String::from_utf8(out.stdout).unwrap();
-    for text in ["drive the official ArtCraft apps", "Usage: craftcrew", "Commands:", "Options:", "Show help", "Show version"] {
+    for text in ["drive the ArtCraft apps", "Usage: craftcrew", "Commands:", "Options:", "Show help", "Show version"] {
         assert!(help.contains(text), "missing {text:?} in:\n{help}");
     }
 }
