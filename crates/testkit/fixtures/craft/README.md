@@ -189,3 +189,30 @@ From the headless list of `deckcraft-cli` 0.16.0 (`.stepnotch/research/deckcraft
 | `file.saveTemplate` | Save as Template… |
 | `file.recovery.discard` | Discard Recovered Presentations |
 | `font.add` | Add Font |
+
+## gridcraft
+
+From the headless list of `gridcraft-cli` 0.17.0 (`.stepnotch/research/gridcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New Workbook |
+| `file.open` | Open… |
+| `file.save` | Save |
+| `file.saveAs` | Save As… |
+| `file.exportPdf` | Export as PDF |
+| `file.exportCsv` | Export as CSV |
+| `file.exportHtml` | Save as Web Page |
+| `file.close` | Close |
+| `window.close` | Close Window |
+| `insert.picture` | Picture |
+| `data.getData` | Get Data |
+| `insert.chart` | Insert Chart |
+| `cell.set` | Enter Cell |
+| `range.setValues` | Set Values |
+| `home.fontName` | Font |
+| `edit.undo` | Undo |
+| `macro.run` | Run Macro |
+| `automate.runScript` | Run Script |
+| `file.print` | Print… |
+| `home.deleteSheet` | Delete Sheet |

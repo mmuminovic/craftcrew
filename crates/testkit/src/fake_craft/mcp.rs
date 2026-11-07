@@ -103,6 +103,7 @@ fn headless_tools(app: CraftApp) -> Value {
     let path = || json!({"type": "string"});
     let list = |name: &str| json!({"name": name, "description": "The app's commands.", "inputSchema": object(json!({"filter": {"type": "string"}}), &[]), "annotations": {"readOnlyHint": true}});
     let mut tools = match app {
+        CraftApp::GridCraft => vec![list("list_commands")],
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => vec![list("command_list")],
         CraftApp::EffectCraft => vec![list("list_commands"), list("command_list")],
         CraftApp::DesignCraft | CraftApp::FigCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => vec![list("list_commands")],

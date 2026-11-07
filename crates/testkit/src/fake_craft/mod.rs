@@ -59,7 +59,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 9] = [
+const FIXTURES: [(CraftApp, &str); 10] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -69,11 +69,12 @@ const FIXTURES: [(CraftApp, &str); 9] = [
     (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/commands.json")),
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/commands.json")),
     (CraftApp::DeckCraft, include_str!("../../fixtures/craft/deckcraft/commands.json")),
+    (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 9] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 10] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -83,6 +84,7 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 9] = [
     (CraftApp::FigCraft, include_str!("../../fixtures/craft/figcraft/headless-commands.json")),
     (CraftApp::SoundCraft, include_str!("../../fixtures/craft/soundcraft/headless-commands.json")),
     (CraftApp::DeckCraft, include_str!("../../fixtures/craft/deckcraft/headless-commands.json")),
+    (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -106,6 +108,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
+        CraftApp::GridCraft => "0.17.0",
         CraftApp::DeckCraft => "0.16.0",
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => "0.6.0",
     }
@@ -119,8 +122,11 @@ pub struct Profile {
     pub max_line: usize,
     /// `max_line` counts the newline (PhotoCraft) or not (the others).
     pub max_line_includes_newline: bool,
-    /// The first request must be `auth` even without a token file (PhotoCraft).
+    /// The first request must be `auth` even without a token file (PhotoCraft, GridCraft).
     pub token_by_default: bool,
+    /// The `auth` token comes from this variable when it is set (GridCraft); the app has no
+    /// token-file flag.
+    pub token_env: Option<&'static str>,
     /// A line that is not a request gets an error but the connection stays open (PhotoCraft).
     pub bad_json_keeps_open: bool,
     /// The method `app.quit` asks about a changed document instead of quitting (VectorCraft,
@@ -141,7 +147,11 @@ impl Profile {
             app,
             max_line: if photocraft { 1 << 20 } else { 4 << 20 },
             max_line_includes_newline: photocraft,
-            token_by_default: photocraft,
+            token_by_default: photocraft || app == CraftApp::GridCraft,
+            token_env: match app {
+                CraftApp::GridCraft => Some("GRIDCRAFT_CONTROL_TOKEN"),
+                _ => None,
+            },
             bad_json_keeps_open: photocraft,
             quit_method_asks: matches!(app, CraftApp::VectorCraft | CraftApp::LightCraft | CraftApp::EffectCraft),
             jobs: photocraft,
@@ -413,7 +423,9 @@ pub fn main() -> ExitCode {
         }
         Command::Serve { app, port, token_file, version, args } => {
             let profile = Profile::of(app);
+            let from_env = profile.token_env.and_then(|var| std::env::var(var).ok()).filter(|v| !v.trim().is_empty());
             let token = match (&token_file, profile.token_by_default) {
+                _ if from_env.is_some() => from_env,
                 (Some(path), _) => match load_or_create_token(app, path) {
                     Ok(t) => Some(t),
                     Err(e) => {
@@ -579,7 +591,10 @@ mod tests {
         assert_eq!((pc.max_line, pc.max_line_includes_newline, pc.token_by_default, pc.bad_json_keeps_open), (1 << 20, true, true, true));
         for app in CraftApp::ALL.iter().filter(|a| **a != CraftApp::PhotoCraft) {
             let p = Profile::of(*app);
-            assert_eq!((p.max_line, p.token_by_default, p.bad_json_keeps_open), (4 << 20, false, false), "{app}");
+            // GridCraft always wants `auth` first, its token from `GRIDCRAFT_CONTROL_TOKEN`.
+            let grid = *app == CraftApp::GridCraft;
+            assert_eq!((p.max_line, p.token_by_default, p.bad_json_keeps_open), (4 << 20, grid, false), "{app}");
+            assert_eq!(p.token_env, grid.then_some("GRIDCRAFT_CONTROL_TOKEN"), "{app}");
         }
     }
 

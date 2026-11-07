@@ -192,6 +192,7 @@ named_enum! {
         FigCraft = "figcraft",
         SoundCraft = "soundcraft",
         DeckCraft = "deckcraft",
+        GridCraft = "gridcraft",
     }
 }
 
@@ -209,6 +210,7 @@ impl CraftApp {
             Self::FigCraft => "FigCraft",
             Self::SoundCraft => "SoundCraft",
             Self::DeckCraft => "DeckCraft",
+            Self::GridCraft => "GridCraft",
         }
     }
 
@@ -226,7 +228,8 @@ impl CraftApp {
             | Self::FilmCraft
             | Self::FigCraft
             | Self::SoundCraft
-            | Self::DeckCraft => false,
+            | Self::DeckCraft
+            | Self::GridCraft => false,
         }
     }
 
@@ -235,7 +238,7 @@ impl CraftApp {
         match self {
             Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
             Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
-            Self::DesignCraft | Self::DeckCraft => AppGroup::Documents,
+            Self::DesignCraft | Self::DeckCraft | Self::GridCraft => AppGroup::Documents,
         }
     }
 }
@@ -604,7 +607,18 @@ mod tests {
         round_trips(PermissionSource::ALL, &["explicit", "recipe_step", "app_default", "global"]);
         round_trips(
             CraftApp::ALL,
-            &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft", "figcraft", "soundcraft", "deckcraft"],
+            &[
+                "vectorcraft",
+                "photocraft",
+                "lightcraft",
+                "designcraft",
+                "effectcraft",
+                "filmcraft",
+                "figcraft",
+                "soundcraft",
+                "deckcraft",
+                "gridcraft",
+            ],
         );
         round_trips(RunMode::ALL, &["per_app", "single"]);
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);

@@ -38,6 +38,7 @@ FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         availabl
 FigCraft     —          0.6.0   2026-10-14  yes  yes      yes         available, not installed
 SoundCraft   —          0.7.0   2026-10-14  yes  yes      yes         available, not installed
 DeckCraft    —          0.16.0  2026-11-06  yes  yes      yes         available, not installed
+GridCraft    —          0.17.0  2026-11-06  yes  yes      yes         available, not installed
 
 Just checked.
 ";

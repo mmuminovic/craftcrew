@@ -19,6 +19,7 @@
 //! | FilmCraft | `file.newProject` | `file.open` | `file.exportFrame` (a frame), `file.exportMedia` (video, audio) | `file.import` | `file.saveAs` |
 //! | FigCraft | `file.new` | `file.open` | `file.export {path, format}` (the selection, else the page) | `file.import` | `file.saveAs` |
 //! | SoundCraft | `session.new` | `session.open` | `file.bounce_mix {path, format}` (wav, aiff, flac; the whole mix) | `file.import_audio` (a new track) | `session.save_as` (`.scraft`) |
+//! | GridCraft | `file.new` | `file.open` | `file.exportPdf {path, sheets: "all"}`, `file.exportCsv` (the active sheet), `file.exportHtml`, `file.saveAs` to `.tsv`/`.json` (no image export) | `insert.picture` (PNG, JPEG), `data.getData` (CSV, TSV, JSON: a table on a new sheet) | `file.saveAs` (`.xlsx`) |
 //! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
@@ -133,6 +134,8 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::SoundCraft, &[]),
     // `app.open` / `app.save` / `app.export` exist, but the commands do the same with a path.
     (CraftApp::DeckCraft, &[]),
+    // `app.open` / `app.save` exist; the commands take the same paths.
+    (CraftApp::GridCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -543,6 +546,48 @@ impl CraftAdapter for DeckCraft {
     }
 }
 
+struct GridCraft;
+
+impl CraftAdapter for GridCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::GridCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        // No command renders a sheet or a chart as an image.
+        &["pdf", "csv", "html", "tsv", "json", "xlsx"]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Calls(vec![Call::command("file.new", json!({}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        let target = p(&with_ext(path, format));
+        let call = match format {
+            "pdf" => Call::command("file.exportPdf", json!({"path": target, "sheets": "all"})),
+            "csv" => Call::command("file.exportCsv", json!({"path": target})),
+            "html" => Call::command("file.exportHtml", json!({"path": target})),
+            // A copy in that format; the workbook keeps its own file only for `.xlsx`/`.json`.
+            "tsv" | "json" | "xlsx" => Call::command("file.saveAs", json!({"path": target})),
+            _ => return unsupported_format(self.app(), format, self.export_formats()),
+        };
+        Plan::Calls(vec![call])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        match ext.as_str() {
+            "png" | "jpg" | "jpeg" => Plan::Calls(vec![Call::command("insert.picture", json!({"path": p(path)}))]),
+            // Rows of data become a table on a new sheet.
+            "csv" | "tsv" | "json" | "txt" => Plan::Calls(vec![Call::command("data.getData", json!({"path": p(path)}))]),
+            other => Plan::Unsupported(format!("GridCraft places only PNG and JPEG pictures and reads CSV, TSV or JSON data, not \"{other}\"")),
+        }
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "xlsx"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -555,6 +600,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::FigCraft => &FigCraft,
         CraftApp::SoundCraft => &SoundCraft,
         CraftApp::DeckCraft => &DeckCraft,
+        CraftApp::GridCraft => &GridCraft,
     }
 }
 

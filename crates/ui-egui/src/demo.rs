@@ -234,6 +234,7 @@ pub fn state() -> UiState {
         app(FilmCraft, AppState::NotInstalled, None, 9876),
         app(FigCraft, AppState::NotInstalled, None, 7982),
         app(SoundCraft, AppState::NotInstalled, None, 7801),
+        app(GridCraft, AppState::NotInstalled, None, 7985),
         app(DeckCraft, AppState::NotInstalled, None, 7984),
     ];
     s.updates = vec![
@@ -245,6 +246,7 @@ pub fn state() -> UiState {
         update(FilmCraft, None, "0.6.0"),
         update(FigCraft, None, "0.6.0"),
         update(SoundCraft, None, "0.7.0"),
+        update(GridCraft, None, "0.17.0"),
         update(DeckCraft, None, "0.16.0"),
     ];
     if let Some(vc) = s.updates.first_mut() {

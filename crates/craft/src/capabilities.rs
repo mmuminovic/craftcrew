@@ -509,6 +509,26 @@ const DECKCRAFT: &[Documented] = &[
     r("font.add", Code, "loads a font file into the app"),
 ];
 
+/// `docs/APPS.md` › GridCraft › Risky actions.
+const GRIDCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "does not ask: unsaved work is lost, with no recovery copy"),
+    r("file.close", Discard, "with `force: true` drops unsaved changes"),
+    r("window.close", Discard, "with `force: true` drops unsaved changes"),
+    r("file.save", Overwrite, "with `path` writes there without asking"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.exportPdf", Overwrite, "with `path` overwrites"),
+    r("file.exportCsv", Overwrite, "overwrites"),
+    r("file.exportHtml", Overwrite, "overwrites"),
+    r("file.print", Overwrite, "with `path` writes a PDF there"),
+    r("macro.run", Code, "runs a macro: its approved file steps too"),
+    r("macro.debug", Code, "runs a macro step by step"),
+    r("control.press", Code, "runs the button's macro"),
+    r("automate.runScript", Code, "runs a script"),
+    r("automate.trustScripts", Code, "trusts the workbook's scripts"),
+    r("ui.printSubmit", Outside, "prints on a real printer, without a dialog"),
+    r("app.checkForUpdates", Outside, "reaches the network"),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -521,6 +541,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::FigCraft => FIGCRAFT,
         CraftApp::SoundCraft => SOUNDCRAFT,
         CraftApp::DeckCraft => DECKCRAFT,
+        CraftApp::GridCraft => GRIDCRAFT,
     }
 }
 
@@ -554,6 +575,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::GridCraft => HeadlessList::Tool("list_commands"),
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => HeadlessList::Tool("command_list"),
         CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => HeadlessList::Tool("list_commands"),
         CraftApp::FigCraft => HeadlessList::Cli(&["commands", "--json"]),
@@ -843,6 +865,10 @@ mod tests {
         assert_eq!(kind(DeckCraft, "file.close"), (CommandKind::Risky, Some(Discard)));
         assert_eq!(kind(DeckCraft, "file.recovery.discard"), (CommandKind::Risky, Some(Files)));
         assert_eq!(kind(DeckCraft, "slide.new"), (CommandKind::Modify, None));
+        assert_eq!(kind(GridCraft, "macro.run"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(GridCraft, "file.exportPdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(GridCraft, "app.quit"), (CommandKind::Risky, Some(Quit)));
+        assert_eq!(kind(GridCraft, "cell.set"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

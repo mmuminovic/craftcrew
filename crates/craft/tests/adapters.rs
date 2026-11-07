@@ -14,7 +14,7 @@ use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
-use CraftApp::{DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
+use CraftApp::{DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, GridCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
 
 /// What a row expects: the requests in order (an engine command's id, or a method's name) and the
@@ -93,6 +93,15 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (DeckCraft, ImportOrPlace, "", "promo.mp4", Does(&["insert.video"], None)),
     (DeckCraft, ImportOrPlace, "", "old-deck.pptx", Does(&["slide.reuse"], None)),
     (DeckCraft, SaveAs, "", "pitch", Does(&["file.saveAs"], Some("pitch.deckcraft"))),
+    (GridCraft, NewDoc, "", "budget", Does(&["file.new"], None)),
+    (GridCraft, Open, "", "budget.xlsx", Does(&["file.open"], None)),
+    (GridCraft, Export, "pdf", "budget", Does(&["file.exportPdf"], Some("budget.pdf"))),
+    (GridCraft, Export, "csv", "budget", Does(&["file.exportCsv"], Some("budget.csv"))),
+    (GridCraft, Export, "png", "budget", Unsupported("does not export the format \"png\"")),
+    (GridCraft, ImportOrPlace, "", "logo.png", Does(&["insert.picture"], None)),
+    (GridCraft, ImportOrPlace, "", "sales.csv", Does(&["data.getData"], None)),
+    (GridCraft, ImportOrPlace, "", "logo.svg", Unsupported("places only PNG and JPEG")),
+    (GridCraft, SaveAs, "", "budget", Does(&["file.saveAs"], Some("budget.xlsx"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

@@ -122,7 +122,7 @@ fn choices_and_reasons_not_to_send() {
     open_apps(&mut h);
     h.get_by_role_and_label(Role::CheckBox, "VectorCraft");
     h.get_by_role_and_label(Role::CheckBox, "PhotoCraft");
-    for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft", "SoundCraft", "DeckCraft"] {
+    for app in ["LightCraft", "DesignCraft", "EffectCraft", "FilmCraft", "FigCraft", "SoundCraft", "DeckCraft", "GridCraft"] {
         h.get_by_role_and_label(Role::Button, &format!("{app} · install"));
     }
     h.get_by_role_and_label(Role::Button, "Done").click();

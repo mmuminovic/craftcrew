@@ -196,7 +196,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 9] = [
+pub const CATALOG: [CatalogEntry; 10] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -440,6 +440,36 @@ pub const CATALOG: [CatalogEntry; 9] = [
         // Idle connections are closed after 10 minutes.
         closes_idle: true,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::GridCraft,
+        bundle: "GridCraft.app",
+        bundle_id: "ai.storyteller.gridcraft",
+        executable: "GridCraft",
+        cli: "gridcraft-cli",
+        port_env: Some("GRIDCRAFT_CONTROL_PORT"),
+        // The documentation uses 7979, VectorCraft's.
+        default_port: 7985,
+        documented_port: 7979,
+        // `auth {token}` first, the token only from its environment: a `--control-token-file` would
+        // be opened as a workbook.
+        token: Some(TokenStyle::AuthFirstEnv),
+        token_file_env: None,
+        token_env: Some("GRIDCRAFT_CONTROL_TOKEN"),
+        automation_roots: false,
+        automation_root_env: None,
+        // No variable of its own (settings in `Application Support/GridCraft`): `HOME` holds it.
+        profile_env: "GRIDCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        launch_env: &[],
+        // The method `app.quit` drops unsaved work; macOS's quit asks.
+        quit: Quit::MethodIfClean,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
+    },
 ];
 
 /// The catalog entry of `app`.
@@ -492,11 +522,21 @@ mod tests {
 
     #[test]
     fn quitting_never_drops_unsaved_work_silently() {
-        let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
-        assert_eq!(
-            q,
-            [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command("app.quit"), Quit::Os, Quit::Os, Quit::Os]
-        );
+        use CraftApp::*;
+        let quits: Vec<(CraftApp, Quit)> = CATALOG.iter().map(|e| (e.app, e.quit)).collect();
+        let expected = [
+            (VectorCraft, Quit::Method),
+            (PhotoCraft, Quit::Os),
+            (LightCraft, Quit::Method),
+            (DesignCraft, Quit::MethodIfClean),
+            (EffectCraft, Quit::Method),
+            (FilmCraft, Quit::Command("app.quit")),
+            (FigCraft, Quit::Os),
+            (SoundCraft, Quit::Os),
+            (DeckCraft, Quit::Os),
+            (GridCraft, Quit::MethodIfClean),
+        ];
+        assert_eq!(quits, expected);
     }
 
     #[test]
@@ -527,7 +567,14 @@ mod tests {
     #[test]
     fn photocraft_and_filmcraft_want_a_token() {
         let with_token: Vec<(CraftApp, TokenStyle)> = CATALOG.iter().filter_map(|e| e.token.map(|t| (e.app, t))).collect();
-        assert_eq!(with_token, [(CraftApp::PhotoCraft, TokenStyle::AuthFirst), (CraftApp::FilmCraft, TokenStyle::EveryRequest)]);
+        assert_eq!(
+            with_token,
+            [
+                (CraftApp::PhotoCraft, TokenStyle::AuthFirst),
+                (CraftApp::FilmCraft, TokenStyle::EveryRequest),
+                (CraftApp::GridCraft, TokenStyle::AuthFirstEnv)
+            ]
+        );
         let roots: Vec<CraftApp> = CATALOG.iter().filter(|e| e.automation_roots).map(|e| e.app).collect();
         assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::FigCraft]);
     }

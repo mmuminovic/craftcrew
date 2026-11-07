@@ -59,7 +59,8 @@
               "filmcraft",
               "figcraft",
               "soundcraft",
-              "deckcraft"
+              "deckcraft",
+              "gridcraft"
             ]
           },
           "uniqueItems": true
@@ -114,7 +115,8 @@
                 "filmcraft",
                 "figcraft",
                 "soundcraft",
-                "deckcraft"
+                "deckcraft",
+                "gridcraft"
               ]
             },
             {
@@ -139,7 +141,8 @@
                   "filmcraft",
                   "figcraft",
                   "soundcraft",
-                  "deckcraft"
+                  "deckcraft",
+                  "gridcraft"
                 ]
               },
               {
@@ -203,7 +206,8 @@
                 "filmcraft",
                 "figcraft",
                 "soundcraft",
-                "deckcraft"
+                "deckcraft",
+                "gridcraft"
               ]
             },
             {
@@ -289,7 +293,8 @@
                 "filmcraft",
                 "figcraft",
                 "soundcraft",
-                "deckcraft"
+                "deckcraft",
+                "gridcraft"
               ]
             },
             {
