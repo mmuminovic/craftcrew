@@ -2,24 +2,33 @@
 schema_version: 1
 id: bdf530b5-c9c1-4feb-ad58-8437ccc770ac
 slug: skill-pdf-delivery
-title: "Skill pdf-delivery (PdfCraft)"
+title: Skill pdf-delivery (PdfCraft)
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 095b3549942a84f57f9fd7fe64fa371e90bbc4b3
+git_base: 095b3549942a84f57f9fd7fe64fa371e90bbc4b3
 acceptance:
-  - "`skills/pdf-delivery/SKILL.md` + `reference.md`: završni PDF u PdfCraft-u (headless): spajanje (`doc_combine`, `page_insert_file`), redoslijed i rotacija stranica, bookmarks, metapodaci (naslov, autor), brojevi stranica/zaglavlja ako postoje, smanjenje veličine, zaštita lozinkom samo na zahtjev, `doc_save` u novu verziju"
-  - "Provjera prije predaje: broj stranica, render stranica u PNG (`doc_export_images`/`page_render`) i pregled, fontovi ugrađeni, linkovi; ograničenje novog teksta (samo zapadnoevropski znakovi u Helvetici/Times/Courier) i zaobilazni put (tekst u izvornoj aplikaciji)"
-  - "U `BUILTIN`"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/pdf-delivery/SKILL.md` + `reference.md`: završni PDF u PdfCraft-u
+    (headless): spajanje (`doc_combine`, `page_insert_file`), redoslijed i
+    rotacija stranica, bookmarks, metapodaci (naslov, autor), brojevi
+    stranica/zaglavlja ako postoje, smanjenje veličine, zaštita lozinkom samo na
+    zahtjev, `doc_save` u novu verziju
+  - >-
+    Provjera prije predaje: broj stranica, render stranica u PNG
+    (`doc_export_images`/`page_render`) i pregled, fontovi ugrađeni, linkovi;
+    ograničenje novog teksta (samo zapadnoevropski znakovi u
+    Helvetici/Times/Courier) i zaobilazni put (tekst u izvornoj aplikaciji)
+  - U `BUILTIN`
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
