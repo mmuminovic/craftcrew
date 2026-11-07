@@ -117,6 +117,14 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (PdfCraft, Export, "png", "brochure", Unsupported("works without its window")),
     (PdfCraft, ImportOrPlace, "", "cover.pdf", Unsupported("works without its window")),
     (PdfCraft, SaveAs, "", "brochure", Unsupported("works without its window")),
+    (CADCraft, NewDoc, "", "booth", Does(&["new"], None)),
+    (CADCraft, Open, "", "booth.dxf", Does(&["open"], None)),
+    (CADCraft, Export, "pdf", "booth", Does(&["exportpdf"], Some("booth.pdf"))),
+    (CADCraft, Export, "svg", "booth", Does(&["export"], Some("booth.svg"))),
+    (CADCraft, Export, "jpeg", "booth", Unsupported("does not export the format \"jpeg\"")),
+    (CADCraft, ImportOrPlace, "", "plan.dwg", Does(&["import"], None)),
+    (CADCraft, ImportOrPlace, "", "photo.jpg", Does(&["imageattach"], None)),
+    (CADCraft, SaveAs, "", "booth", Does(&["saveas"], Some("booth.dxf"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

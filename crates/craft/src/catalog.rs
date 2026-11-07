@@ -196,7 +196,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 12] = [
+pub const CATALOG: [CatalogEntry; 13] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -538,6 +538,42 @@ pub const CATALOG: [CatalogEntry; 12] = [
         screenshot_focus: false,
         closes_idle: false,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::CADCraft,
+        bundle: "CADCraft.app",
+        bundle_id: "ai.storyteller.cadcraft",
+        executable: "CADCraft",
+        cli: "cadcraft-cli",
+        port_env: Some("CADCRAFT_CONTROL_PORT"),
+        // The documentation uses 7979, VectorCraft's.
+        default_port: 7983,
+        documented_port: 7979,
+        // The app makes its own token on every start and writes it to `$XDG_RUNTIME_DIR` (else
+        // `~/.cache`); every request carries it as `token`. A refusal keeps the request's `id`.
+        token: Some(TokenStyle::AppFile(AppToken {
+            field: "token",
+            dirs: &[TokenDir::Env("XDG_RUNTIME_DIR"), TokenDir::Home(".cache")],
+            name: "cadcraft-control-{port}.token",
+        })),
+        token_file_env: None,
+        token_env: None,
+        // No roots anywhere (not even headless): CraftCrew's policy checks the paths.
+        automation_roots: false,
+        automation_root_env: None,
+        profile_env: "CADCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+        // `--connect` wants `HOST:PORT`; a bare port is a usage error.
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        launch_env: &[],
+        // The method `app.quit` drops unsaved work; the menu command `ui.quit` asks.
+        quit: Quit::Command("ui.quit"),
+        jobs: false,
+        screenshot_focus: false,
+        // Idle connections are closed after 10 minutes.
+        closes_idle: true,
+    },
 ];
 
 /// The catalog entry of `app`.
@@ -605,6 +641,7 @@ mod tests {
             (GridCraft, Quit::MethodIfClean),
             (WordCraft, Quit::MethodIfClean),
             (PdfCraft, Quit::Os),
+            (CADCraft, Quit::Command("ui.quit")),
         ];
         assert_eq!(quits, expected);
     }
@@ -649,7 +686,7 @@ mod tests {
         // The apps that make their own token, and the request field it goes in.
         let own: Vec<(CraftApp, Option<&str>)> =
             with_token.iter().filter(|(_, t)| !t.craftcrew_makes()).map(|(a, t)| (*a, t.request_field())).collect();
-        assert_eq!(own, [(CraftApp::WordCraft, Some("key"))]);
+        assert_eq!(own, [(CraftApp::WordCraft, Some("key")), (CraftApp::CADCraft, Some("token"))]);
         let roots: Vec<CraftApp> = CATALOG.iter().filter(|e| e.automation_roots).map(|e| e.app).collect();
         assert_eq!(roots, [CraftApp::VectorCraft, CraftApp::PhotoCraft, CraftApp::FigCraft]);
     }

@@ -755,6 +755,7 @@ pub fn app_letters(app: CraftApp) -> &'static str {
         CraftApp::GridCraft => "Gr",
         CraftApp::WordCraft => "Wd",
         CraftApp::PdfCraft => "Pd",
+        CraftApp::CADCraft => "Cd",
     }
 }
 

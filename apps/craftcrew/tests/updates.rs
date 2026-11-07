@@ -41,6 +41,7 @@ DeckCraft    —          0.16.0  2026-11-06  yes  yes      yes         availabl
 GridCraft    —          0.17.0  2026-11-06  yes  yes      yes         available, not installed
 WordCraft    —          0.16.0  2026-11-06  yes  yes      yes         available, not installed
 PdfCraft     —          0.19.0  2026-11-06  yes  yes      yes         available, not installed
+CADCraft     —          0.18.0  2026-11-06  yes  yes      yes         available, not installed
 
 Just checked.
 ";

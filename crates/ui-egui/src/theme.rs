@@ -98,6 +98,7 @@ pub fn app_color(app: CraftApp) -> Color32 {
         CraftApp::GridCraft => Color32::from_rgb(0x4a, 0xde, 0x80),
         CraftApp::WordCraft => Color32::from_rgb(0x81, 0x8c, 0xf8),
         CraftApp::PdfCraft => Color32::from_rgb(0xef, 0x44, 0x44),
+        CraftApp::CADCraft => Color32::from_rgb(0x94, 0xa3, 0xb8),
     }
 }
 

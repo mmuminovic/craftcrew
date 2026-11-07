@@ -568,6 +568,33 @@ const PDFCRAFT: &[Documented] = &[
     r("help.check_updates", Outside, "reaches the network"),
 ];
 
+/// `docs/APPS.md` › CADCraft › Risky actions.
+const CADCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "does not ask: unsaved drawings are lost"),
+    r("close", Discard, "from a request it does not ask"),
+    r("closeall", Discard, "from a request it does not ask"),
+    r("drawingrecovery", Files, "with `action: \"discard\"` deletes an autosave file"),
+    r("qsave", Overwrite, "writes over the file"),
+    r("saveas", Overwrite, "writes over the file (keeps a `.bak`)"),
+    r("export", Overwrite, "writes over the file"),
+    r("exportpdf", Overwrite, "writes over the file"),
+    r("plot", Overwrite, "writes the plot file"),
+    r("publish", Overwrite, "writes a PDF per sheet"),
+    r("pdfbook", Overwrite, ""),
+    r("wblock", Overwrite, ""),
+    r("tableexport", Overwrite, ""),
+    r("lisp", Code, "runs AutoLISP, which reads and writes any file"),
+    r("appload", Code, "loads AutoLISP"),
+    r("script", Code, "runs a script of commands"),
+    r("cmdline.script", Code, "runs a script of commands"),
+    r("reinit", Code, "runs the startup AutoLISP again"),
+    r("ui.updates.check", Outside, "reaches the network"),
+    r("options", Profile, ""),
+    r("setvar", Profile, "profile variables are kept"),
+    r("plottermanager", Profile, "changes plotter settings files"),
+    r("stylesmanager", Profile, "changes plot style files"),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -583,6 +610,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::GridCraft => GRIDCRAFT,
         CraftApp::WordCraft => WORDCRAFT,
         CraftApp::PdfCraft => PDFCRAFT,
+        CraftApp::CADCraft => CADCRAFT,
     }
 }
 
@@ -616,6 +644,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::CADCraft => HeadlessList::Tool("list_commands"),
         CraftApp::PdfCraft => HeadlessList::Tool("command_list"),
         CraftApp::WordCraft => HeadlessList::Tool("list_commands"),
         CraftApp::GridCraft => HeadlessList::Tool("list_commands"),
@@ -927,6 +956,10 @@ mod tests {
         assert_eq!(kind(PdfCraft, "redact.apply"), (CommandKind::Risky, Some(Discard)));
         assert_eq!(kind(PdfCraft, "tools.js_console"), (CommandKind::Risky, Some(Code)));
         assert_eq!(kind(PdfCraft, "page.rotate"), (CommandKind::Modify, None));
+        assert_eq!(kind(CADCraft, "lisp"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(CADCraft, "closeall"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(CADCraft, "exportpdf"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(CADCraft, "line"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

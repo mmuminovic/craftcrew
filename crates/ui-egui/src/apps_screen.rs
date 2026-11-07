@@ -54,6 +54,7 @@ pub const fn mark(app: CraftApp) -> &'static str {
         CraftApp::GridCraft => "Gr",
         CraftApp::WordCraft => "Wd",
         CraftApp::PdfCraft => "Pd",
+        CraftApp::CADCraft => "Cd",
     }
 }
 

@@ -1,0 +1,215 @@
+[
+  {
+    "id": "new",
+    "label": "New Drawing...",
+    "menu": [
+      "File",
+      "New Drawing..."
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{metric?: bool (default MEASUREINIT), template?: path to a .dwt/.dxf template (\".\" for none; default QNEWTEMPLATE)}",
+    "enabled": true
+  },
+  {
+    "id": "open",
+    "label": "Open...",
+    "menu": [
+      "File",
+      "Open..."
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{path} | {data: base64, name} → {index, entities?, warnings: what reading left out}",
+    "enabled": true
+  },
+  {
+    "id": "qsave",
+    "label": "Save",
+    "menu": [
+      "File",
+      "Save"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{path?}",
+    "enabled": true
+  },
+  {
+    "id": "saveas",
+    "label": "Save As...",
+    "menu": [
+      "File",
+      "Save As..."
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{path, version?: 2000|2004|2007|2010|2013|2018, binary?: bool, portableFonts?: bool (Windows fonts for Linux ones, in this file)}",
+    "enabled": true
+  },
+  {
+    "id": "export",
+    "label": "Export...",
+    "menu": [
+      "File",
+      "Export..."
+    ],
+    "shortcut": null,
+    "params": "{path? (else returns base64 `data`), format?: dxf|dwg|svg|png|pdf (default: the path's extension)} → {format, bytes, path? | data}",
+    "enabled": true
+  },
+  {
+    "id": "exportpdf",
+    "label": "Export to PDF...",
+    "menu": [
+      "File",
+      "Export to PDF..."
+    ],
+    "shortcut": null,
+    "params": "{path? (else returns base64 `data`), layout?, device? (its papers; the output stays PDF), paper?, landscape?, fit?, scale?, center?: bool (Model, default true), offset?: [x,y] mm (Model, when center is false; each within ±100000), lineweights?, plotTransparency?, plotArea?, window?} (as PLOT)",
+    "enabled": true
+  },
+  {
+    "id": "plot",
+    "label": "Print...",
+    "menu": [
+      "File",
+      "Print..."
+    ],
+    "shortcut": "Cmd+P",
+    "params": "{path? (else returns base64 `data`), layout?: current|\"Model\", device?: \"CADCraft PDF\"|\"CADCraft PNG\"|\"CADCraft SVG\" | a plotter from PLOTTERMANAGER | \"None\" (default: a layout's page setup device; Model, or \"None\": no device, PDF; a device sets the output format and the papers), paper?: the device's paper (default: a layout keeps its page setup's; Model takes the device's default), landscape?, fit?: bool, scale?: number | \"1:50\", center?: bool (Model, default true), offset?: [x,y] mm (Model, when center is false; each within ±100000), lineweights?: bool, plotTransparency?: bool (default: the page setup's; PLOTTRANSPARENCYOVERRIDE 0/2 overrides it), plotArea?: extents|display|limits|window (Model) | layout, window?: [[x1,y1],[x2,y2]]} (typed or from the menu: the Plot dialog)",
+    "enabled": true
+  },
+  {
+    "id": "publish",
+    "label": "Batch Publish...",
+    "menu": [
+      "File",
+      "Batch Publish..."
+    ],
+    "shortcut": null,
+    "params": "{path?: \"NAME.pdf\" (writes NAME-<sheet>.pdf per sheet; else returns base64 `data` per sheet), layouts?: [name | \"Model\"] (default: Model if it has objects, then every layout in tab order)} → {sheets: [{layout, bytes, path? | data}]}",
+    "enabled": true
+  },
+  {
+    "id": "import",
+    "label": "Import...",
+    "menu": [
+      "File",
+      "Import..."
+    ],
+    "shortcut": null,
+    "params": "{path | data: base64, name?: \"x.dwg\"} (DXF or DWG), at?: [x,y] (default 0,0), scale?: (default 1) → {imported, handles, layers, styles, blocks}",
+    "enabled": true
+  },
+  {
+    "id": "insert",
+    "label": "Block...",
+    "menu": [
+      "Insert",
+      "Block..."
+    ],
+    "shortcut": null,
+    "params": "{name (\"*NAME\": exploded), file?: DXF/DWG path (defines or redefines block `name`, default the file name, from its model space; base point $INSBASE), at: [x,y], scale?: number | [x, y], rotation? (degrees), basePoint?: [x,y] (block coordinates), attribs?: {TAG: value}, explode?: bool}",
+    "enabled": true
+  },
+  {
+    "id": "imageattach",
+    "label": "Raster Image Reference...",
+    "menu": [],
+    "shortcut": null,
+    "params": "{path: PNG/JPEG/BMP/TIFF file (saved as given; a relative path is relative to this drawing's folder), data?: base64 file contents (instead of reading `path`), at?: [x,y] lower-left corner (default 0,0), scale?: number (default 1: the image is one drawing unit wide), width?: width in drawing units (instead of `scale`), rotation? (degrees), name? (default: the file name)} → {name, handle, path, pixels: [w, h], size: [w, h]}",
+    "enabled": true
+  },
+  {
+    "id": "close",
+    "label": "Close",
+    "menu": [
+      "File",
+      "Close"
+    ],
+    "shortcut": "Cmd+W",
+    "params": "{index?}",
+    "enabled": true
+  },
+  {
+    "id": "closeall",
+    "label": "Close All",
+    "menu": [
+      "File",
+      "Close All"
+    ],
+    "shortcut": null,
+    "params": "",
+    "enabled": true
+  },
+  {
+    "id": "line",
+    "label": "Line",
+    "menu": [
+      "Draw",
+      "Line"
+    ],
+    "shortcut": null,
+    "params": "{points: [[x,y],...], closed?: bool}",
+    "enabled": true
+  },
+  {
+    "id": "circle",
+    "label": "Circle",
+    "menu": [
+      "Draw",
+      "Circle",
+      "Center, Radius"
+    ],
+    "shortcut": null,
+    "params": "{center, radius} | {center, diameter} | {p1, p2} | {p1, p2, p3}",
+    "enabled": true
+  },
+  {
+    "id": "text",
+    "label": "Single Line Text",
+    "menu": [
+      "Draw",
+      "Text",
+      "Single Line Text"
+    ],
+    "shortcut": null,
+    "params": "{at, text, height?, rotation? (degrees), justify?: L|C|R|M|TL|TC|TR|ML|MC|MR|BL|BC|BR}",
+    "enabled": true
+  },
+  {
+    "id": "undo",
+    "label": "Undo",
+    "menu": [],
+    "shortcut": null,
+    "params": "{count?: n} | {mode: mark|begin|end} | {mode: back, confirm?: bool (no mark: undo everything; default true)} | {mode: auto, on: bool} | {mode: control, control: all|none|one|combine|layer, on?: bool (combine/layer)}",
+    "enabled": true
+  },
+  {
+    "id": "lisp",
+    "label": "Evaluate LISP",
+    "menu": [],
+    "shortcut": null,
+    "params": "{code: LISP source, inputs?: [answers to get… calls: numbers, strings, [x,y] points]} → {value (printed as prin1), output: lines printed, error?}",
+    "enabled": true
+  },
+  {
+    "id": "appload",
+    "label": "Load Application...",
+    "menu": [
+      "Tools",
+      "Load Application..."
+    ],
+    "shortcut": null,
+    "params": "{path: .lsp file} | {name, data: base64 | text} → {value?, commands: [commands the file defined], error?}",
+    "enabled": true
+  },
+  {
+    "id": "script",
+    "label": "Run Script...",
+    "menu": [
+      "Tools",
+      "Run Script..."
+    ],
+    "shortcut": null,
+    "params": "{path: script (.scr) file} | {data: base64} → {lines}",
+    "enabled": true
+  }
+]

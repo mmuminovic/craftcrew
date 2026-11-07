@@ -45,7 +45,8 @@ fn craftcrew_apps_lists_every_app() {
          DeckCraft    not installed\n\
          GridCraft    not installed\n\
          WordCraft    not installed\n\
-         PdfCraft     not installed\n",
+         PdfCraft     not installed\n\
+         CADCraft     not installed\n",
         vc = vc.display(),
         pc = pc.display(),
         pid = running.id(),

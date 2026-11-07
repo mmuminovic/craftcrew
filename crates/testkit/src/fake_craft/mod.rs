@@ -59,7 +59,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 12] = [
+const FIXTURES: [(CraftApp, &str); 13] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -72,11 +72,12 @@ const FIXTURES: [(CraftApp, &str); 12] = [
     (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/commands.json")),
     (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/commands.json")),
     (CraftApp::PdfCraft, include_str!("../../fixtures/craft/pdfcraft/commands.json")),
+    (CraftApp::CADCraft, include_str!("../../fixtures/craft/cadcraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 12] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 13] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -89,6 +90,7 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 12] = [
     (CraftApp::GridCraft, include_str!("../../fixtures/craft/gridcraft/headless-commands.json")),
     (CraftApp::WordCraft, include_str!("../../fixtures/craft/wordcraft/headless-commands.json")),
     (CraftApp::PdfCraft, include_str!("../../fixtures/craft/pdfcraft/headless-commands.json")),
+    (CraftApp::CADCraft, include_str!("../../fixtures/craft/cadcraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -112,6 +114,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::PhotoCraft => "0.7.0",
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
+        CraftApp::CADCraft => "0.18.0",
         CraftApp::PdfCraft => "0.19.0",
         CraftApp::WordCraft => "0.16.0",
         CraftApp::GridCraft => "0.17.0",
@@ -167,6 +170,13 @@ impl Profile {
                     home_dir: "Library/Application Support/WordCraft",
                     name: "control-key.local-{port}",
                     keeps_id: false,
+                }),
+                CraftApp::CADCraft => Some(OwnToken {
+                    field: "token",
+                    dir_env: "XDG_RUNTIME_DIR",
+                    home_dir: ".cache",
+                    name: "cadcraft-control-{port}.token",
+                    keeps_id: true,
                 }),
                 _ => None,
             },

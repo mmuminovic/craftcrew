@@ -25,6 +25,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | GridCraft | — (added 2026-11-07 from the tag) | — | `v0.17.0` = `a6a6a49a`, 2026-11-06 20:21 ([release](https://github.com/storytold/gridcraft/releases/tag/v0.17.0)) | not installed |
 | WordCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `02a802cb`, 2026-11-06 20:22 ([release](https://github.com/storytold/wordcraft/releases/tag/v0.16.0)) | not installed |
 | PdfCraft | — (added 2026-11-07 from the tag) | — | `v0.19.0` = `8c572792`, 2026-11-06 20:21 ([release](https://github.com/storytold/pdfcraft/releases/tag/v0.19.0)) | not installed |
+| CADCraft | — (added 2026-11-07 from the tag) | — | `v0.18.0` = `32238e83`, 2026-11-06 20:21 ([release](https://github.com/storytold/cadcraft/releases/tag/v0.18.0)) | not installed |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -49,6 +50,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | GridCraft | `--control <port>` / `GRIDCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7985** | **yes, always**: `auth {token}` first on every connection; the token only from `GRIDCRAFT_CONTROL_TOKEN` (or `--control-token`, which `ps` shows), else the app writes its own to `~/.cache/gridcraft/control-<port>.token`. **No token-file flag** (`TokenStyle::AuthFirstEnv`) | **none** (not even in headless `mcp`; only the macro sandbox) | **none** (`HOME` isolates it); `GRIDCRAFT_NO_PREFS` | headless (not confined); `--connect PORT\|HOST:PORT` (needs the app and the token at start; retries a failed call once) | `gridcraft/apps/gridcraft/src/main.rs@v0.17.0:270-312`; `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:57-126`; `gridcraft/crates/mcp/src/control_auth.rs@v0.17.0:56-140`; `gridcraft/crates/mcp/src/backend.rs@v0.17.0:20-46` |
 | WordCraft | `--control <port>` / `WORDCRAFT_CONTROL_PORT` (a bad port exits 2) | **none**; `7981` in the documentation (DesignCraft's here); CraftCrew uses **7986** | **yes, made by the app**: a new key on every start in `<profile>/control-key.local-<port>`, sent as a top-level `key` in every request (`TokenStyle::AppFile`) | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, each once, flags only) | `WORDCRAFT_PROFILE_DIR` (prefs, logs, key files, recovery, fonts, templates); `WORDCRAFT_NO_PREFS` | headless; `--connect HOST:PORT` (host required; reads the key file or `WORDCRAFT_CONTROL_KEY`) | `wordcraft/docs/control-protocol.md@v0.16.0:3-51`; `wordcraft/apps/wordcraft/src/main.rs@v0.16.0:455-491`; `wordcraft/crates/control-key/src/lib.rs@v0.16.0:7-50`; `wordcraft/apps/wordcraft-cli/src/main.rs@v0.16.0:603-640` |
 | PdfCraft | **not a port**: `--control <file>`; the app picks a random loopback port and writes `{port, token, pid}` there; **JSON-RPC 2.0**, only `ui.*`. **CraftCrew does not use it**: agents work headless (`CraftApp::works_headless`) | — (the catalog's 7991 is never used) | the control file's token, `auth` first | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, `--root`; flags only) | **none** (`HOME` isolates it) | **headless only** (no `--connect`): that is how CraftCrew uses it | `pdfcraft/apps/pdfcraft/src/main.rs@v0.19.0:19-22`, `:434-437`, `:495-561`; `pdfcraft/docs/mcp.md@v0.19.0:3-9` |
+| CADCraft | `--control PORT` / `CADCRAFT_CONTROL_PORT` (an unknown option exits 2) | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7983** | **yes, made by the app**: a new token on every start in `$XDG_RUNTIME_DIR` or `~/.cache/cadcraft-control-<port>.token`, a top-level `token` in every request (`TokenStyle::AppFile`) | **none**, not even in headless `mcp` | `CADCRAFT_CONFIG_DIR` (empty: no autosave and no update check); window state only under `HOME` | headless; `--connect HOST:PORT` (host required; reads the token file) | `cadcraft/apps/cadcraft/src/launch_args.rs@v0.18.0:1-103`; `cadcraft/crates/mcp/src/control_token.rs@v0.18.0:14-128`; `cadcraft/apps/cadcraft/src/env.rs@v0.18.0:11-73`; `cadcraft/docs/mcp.md@v0.18.0:16-27` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -71,6 +73,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | GridCraft | `GridCraft.app` → `Contents/MacOS/GridCraft` | `ai.storyteller.gridcraft` | `gridcraft-<v>-macos-universal.dmg` | `gridcraft-cli-<v>-macos-universal.zip` | `gridcraft/packaging/macos/Info.plist.in@v0.17.0:37-40`; `gridcraft/packaging/macos/package.sh@v0.17.0:5`, `:44`, `:116-118` |
 | WordCraft | `WordCraft.app` → `Contents/MacOS/WordCraft` | `ai.storyteller.wordcraft` | `wordcraft-<v>-macos-universal.dmg` | `wordcraft-cli-<v>-macos-universal.zip` | `wordcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `wordcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:44`, `:151` |
 | PdfCraft | `PdfCraft.app` → `Contents/MacOS/PdfCraft` | `ai.storyteller.pdfcraft` | `pdfcraft-<v>-macos-universal.dmg` | `pdfcraft-cli-<v>-macos-universal.zip` | `pdfcraft/packaging/macos/package.sh@v0.19.0:42`, `:154` |
+| CADCraft | `CADCraft.app` → `Contents/MacOS/CADCraft` | `ai.storyteller.cadcraft` | `cadcraft-<v>-macos-universal.dmg` | `cadcraft-cli-<v>-macos-universal.zip` | `cadcraft/packaging/macos/Info.plist.in@v0.18.0:13-16`; `cadcraft/packaging/macos/package.sh@v0.18.0:5`, `:42-44` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -113,6 +116,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | GridCraft | no cap once authenticated; at most 16 waiting to authenticate (10 s, a 4 KiB first line) | not closed after `auth` | 60 s; a request not started is never run, a started one may finish | 64 MiB | `gridcraft/apps/gridcraft/src/control_server.rs@v0.17.0:23-29`, `:88-126`, `:187-272` (added 2026-11-07) |
 | WordCraft | no cap (a thread per connection) | a connection with no authorised request within **30 s** is closed; after that never | 60 s, then `timeout`; the request stays queued and still runs | 1 MiB (`line too long`, closed) | `wordcraft/apps/wordcraft/src/control_server.rs@v0.16.0:18-22`, `:106-115`, `:178-245` (added 2026-11-07) |
 | PdfCraft | at most 8 waiting to authenticate; then unlimited | not closed after `auth` (10 s before it) | 30 s (`-32002`) | 4 KiB before `auth`, unlimited after | `pdfcraft/crates/ui-egui/src/app/control/transport.rs@v0.19.0` (the window's channel; CraftCrew does not use it; added 2026-11-07) |
+| CADCraft | 16 (the 17th: `too many control connections`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; the reply says whether it ran (`not-run` / `may-have-run`) | 256 MiB | `cadcraft/apps/cadcraft/src/control_server.rs@v0.18.0:41-52`, `:115-120`, `:286-315` (added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -193,6 +197,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | GridCraft | `app.quit` (**does not ask**, no recovery copy) | `file.close {force: true}`, `window.close {force: true}` | `file.save {path}`, `file.saveAs`, `file.exportPdf`/`Csv`/`Html`, `file.print {path}`, `app.save {path}`, `ui.screenshot {path}` (no `overwrite` anywhere) | no command | macros and scripts: `macro.run`, `macro.debug`, `control.press`, `automate.runScript`, `automate.trustScripts` (declarative, sandboxed; VBA is never run); **reaches outside**: `ui.printSubmit` (a real printer, no dialog), `app.checkForUpdates` |
 | WordCraft | `app.quit {force: true}` (without `force` it **refuses** while something is unsaved) | `file.close {force: true}`, `file.closeDocument {force: true}` | `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.exportPdf`, `file.exportPng`, `file.printPdf` (no `overwrite` flag) | `file.rename` (renames on disk), `font.remove` | no plug-ins; macros are recorded command lists; `font.add` installs a font; **reaches outside**: `proof.installPack` (downloads), `ui.checkForUpdates`, `ui.printSubmit` |
 | PdfCraft (headless tools / registry ids) | the window's `ui.quit` asks (CraftCrew never starts it) | `doc_close {discard_changes: true}` (`file.close`) | `doc_save {path}` replaces any file there (`file.save`), every export (`export.*`), `doc_combine {out}` (`page.combine`), `doc_print {path}` | none; content removed for good once saved: `redact_apply` (`redact.apply`), `doc_remove_hidden` (`protect.remove_hidden`, `redact.sanitize`), `doc_unprotect` (`protect.remove`) | JavaScript: `js_run` (`tools.js_console`), `js_set_document_script` (`tools.document_js`); **reaches outside**: `doc_print` (a printer), `sign_document` with the system keychain (`sign.digital`), `help.check_updates` |
+| CADCraft | `app.quit` (**does not ask**); `engine.execute {command: "ui.quit"}` asks | `close`, `closeall` from a request (don't ask) | `qsave`, `saveas` (keeps `.bak`), `export`, `exportpdf`, `plot`, `publish`, `pdfbook`, `wblock`, `tableexport`, `ui.render`/`ui.screenshot {path}` (no `overwrite` flag) | `drawingrecovery {action: "discard"}` | **AutoLISP**: `lisp`, `appload`, `script`, `cmdline.script`, `reinit` (read and write any file); `ui.updates.check` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -318,6 +323,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | GridCraft | method `app.quit` if no workbook is modified (`ui.inspect` → `documents[].dirty`), otherwise macOS | the method closes without asking and loses unsaved work; macOS's quit asks about each unsaved workbook | `gridcraft/crates/ui-egui/src/control.rs@v0.17.0:494-499`; `gridcraft/apps/gridcraft/src/apple_events.rs@v0.17.0:48-54`; `gridcraft/crates/ui-egui/src/app/quit.rs@v0.17.0:6-52` |
 | WordCraft | method `app.quit` if no document is modified (it refuses otherwise), else macOS | macOS's quit asks Save / Don't Save / Cancel for each document; the method with `force: true` would drop them | `wordcraft/crates/ui-egui/src/control/handler.rs@v0.16.0:123-134`, `:395-403`; `wordcraft/apps/wordcraft/src/apple_events.rs@v0.16.0:37-61` |
 | PdfCraft | not started by CraftCrew; opened by the user: macOS (`osascript … quit`) | `ui.quit` and macOS's quit both ask Save / Don't save / Cancel | `pdfcraft/crates/ui-egui/src/app/control/requests.rs@v0.19.0:9-92` |
+| CADCraft | `engine.execute {"command": "ui.quit"}` | the method `app.quit` quits without asking; the menu command `ui.quit` (⌘Q) and macOS's quit go through the close prompt | `cadcraft/crates/ui-egui/src/control.rs@v0.18.0:220`, `:524-530`; `cadcraft/crates/ui-egui/src/menus.rs@v0.18.0:139`, `:541-544`; `cadcraft/crates/ui-egui/src/closing.rs@v0.18.0:67-80` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -643,6 +649,7 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | GridCraft 0.17 | **no font list** on the channel (the window's font box scans installed fonts) | no command | no command | no command | `home.fontName` takes any name; **PDF export uses only the 14 standard PDF fonts** (not embedded) |
 | WordCraft 0.16 | `font.list {all: true}` → every installed family (1956 on this Mac); `font.list {}` → the added ones | `font.add {path\|data}` (into the user font folder: permanent) | `font.missing` → `{shownAs, metricCompatible}` | no command; `format.font` / `styles.modify` | drawn with a substitute (`font.missing` says which) |
 | PdfCraft 0.19 | no font list; new text only in the 3 standard families | not possible | `doc_inspect` / `fonts` reports what the PDF embeds | not possible | **new text only in Western European characters** (WinAnsi): `ć`, `š` and the like are refused |
+| CADCraft 0.18 | **no font list**; text styles: `style.list` | system fonts are scanned at start; SHX read too | **not reported**: `style {font}` with a missing font succeeds with `trueType: false` | `style {name, font}` | drawn with FONTALT or the single-stroke `CADCraft Stroke` |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -727,6 +734,10 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 - **New text:** `page_add_text {doc, page, text, at|rect, font: helvetica|times|courier, size, bold, italic, color, align}` and `doc_header_footer {font: Helvetica|Times|Courier}`: only the three standard families, and only **WinAnsi** (Western European) characters — `the standard fonts can't draw "ć" (U+0107)` (checked with `pdfcraft-cli mcp`, 2026-11-07).
 - **Existing text:** edited in the PDF's own embedded fonts where they cover the characters; otherwise make the text in the source app (WordCraft, DesignCraft, DeckCraft) and export the PDF again.
 
+### CADCraft 0.18.0
+- **Text** goes through a text style: `style {name, font?, height?, widthFactor?, oblique?, current?}`, `style.list`, `style.current`; `text {at, text, height?}`, `mtext {at, text, height?, width?, style?}`, `table`, dimensions. The default `Standard` style uses the single-stroke `CADCraft Stroke` (checked with `cadcraft-cli mcp`, 2026-11-07).
+- **No font list**, and **a missing font is accepted silently**: `style {font: "NoSuchFontXYZ"}` succeeded with `trueType: false`, and text then draws with FONTALT or the stroke font. Check `trueType` in the `style` reply (`cadcraft/README.md@v0.18.0:145-170`).
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -742,6 +753,7 @@ Short lines a skill can take as they are (the sources are above).
 - **GridCraft:** no font list; `home.fontName` takes any name, so use a font that is installed. Its PDF uses only Helvetica/Times/Courier: for a branded report, put the numbers in DeckCraft, WordCraft or DesignCraft and make the PDF there.
 - **WordCraft:** `font.list {all: true}` for the installed families; set them in the styles (`styles.modify` on Heading 1–3 and Normal) rather than by hand, with `format.font` only for exceptions. After setting, `font.missing` must be empty. `font.add` installs for good: only with the user's font file and approval.
 - **PdfCraft:** never write brand text in PdfCraft: new text is only Helvetica/Times/Courier and only Western European characters. Put text in the source document (WordCraft, DesignCraft, DeckCraft, VectorCraft) and use PdfCraft to combine, order, protect and check.
+- **CADCraft:** text uses a text style: make one with `style {name, font}` and check that its reply says `trueType: true` (a missing font is accepted silently and drawn as a stroke font). Prefer a plain sans (Helvetica, Arial, Inter) for drawings; heights in drawing units.
 
 ## VectorCraft
 
@@ -2664,6 +2676,59 @@ Only 73 of the 216 registry commands have a headless tool; one without (`file.sa
 
 - `docs/architecture.md@v0.19.0:89-91` still says 184 commands / 141 tools.
 - Not checked in a running app: the window's channel, macOS's quit with unsaved edits.
+
+## CADCraft
+
+Repo `storytold/cadcraft`, release `v0.18.0` = `32238e83` (2026-11-06), read from a shallow clone at the tag and checked with `cadcraft-cli` 0.18.0 headless (`HOME` and `CADCRAFT_CONFIG_DIR` in a scratch folder; 2026-11-07). 2D CAD and drafting with AutoCAD-style commands, aliases and a command line; reads and writes DXF and DWG; runs AutoLISP and `.scr` scripts. Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `CADCraft.app` (“CAD” in capitals) → `Contents/MacOS/CADCraft`, bundle id `ai.storyteller.cadcraft`; `cadcraft-cli` is a separate zip (`cadcraft/packaging/macos/Info.plist.in@v0.18.0:13-16`; `cadcraft/packaging/macos/package.sh@v0.18.0:173-180`).
+- `CADCRAFT_CONFIG_DIR` is the settings folder (workspace, logs, autosave, plotters, LISP `support/`); empty means none, which also turns off autosave and the update check. The window state and Options are kept under the app id and follow only `HOME` (`cadcraft/apps/cadcraft/src/env.rs@v0.18.0:11-30`, `:69-73`; `cadcraft/apps/cadcraft/src/main.rs@v0.18.0:132-136`, `:376-387`).
+
+### Control channel
+
+- `--control PORT` / `CADCRAFT_CONTROL_PORT`; an unknown or repeated option or a bad port exits with 2 (`cadcraft/apps/cadcraft/src/launch_args.rs@v0.18.0:1-103`). CraftCrew uses **7983** (the documentation's 7979 is VectorCraft's).
+- **The token:** on every start the app makes a 256-bit token and writes it (0600) to `cadcraft-control-<port>.token` in `$XDG_RUNTIME_DIR`, else `~/.cache`; no variable sets it. Every request carries it as a top-level `token`; a missing or wrong one gets `unauthorized: missing or invalid control token` **with the request's `id`** and `state: not-run`, and the connection closes. CraftCrew reads the file for its port (`TokenStyle::AppFile`) and treats that refusal as "not sent" (`cadcraft/crates/mcp/src/control_token.rs@v0.18.0:14-36`, `:61-66`; `cadcraft/apps/cadcraft/src/control_server.rs@v0.18.0:62-75`, `:295-306`).
+- Methods (`cadcraft/crates/ui-egui/src/control.rs@v0.18.0:196-530`): `cmdline.input`, `cmdline.script`, `cmdline.key`, `cmdline.state`, `engine.execute` (= `command`; never a dialog), `engine.commands` (+ 59 UI commands), `drawing.inspect` (= `document.inspect`), `ui.inspect` (`session.documents[{…, dirty}]`, `closePrompt`), `ui.elements`, `ui.menu.list`/`invoke`, `ui.pointer`, `ui.click`/`move`/`drag`, `ui.key`/`text`, `ui.set`, `ui.resize`, `ui.focus`, `ui.screenshot {path?}` (no `focus`), `ui.render {path?, width?, height?, background?, plot_style?}`, `app.open`, `app.save`, `app.quit`, `control.methods`, `ping`.
+- Unknown keys in a command's `params` are ignored (checked: `circle {…, "bogus": 1}` ran).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `new {metric?, template?}` (alias `qnew`) — **imperial unless `metric: true`**; a new tab |
+| open | `open {path}` or `{data, name}`: DXF, DWG, SVG/SVGZ (a new tab) |
+| save | `qsave {path?}` (a path the first time), `saveas {path, version?, binary?}` — `.dxf` (R2018 ASCII by default), `.dwg`, `.dwt` |
+| export | `export {path?, format?: dxf\|dwg\|svg\|png\|pdf}` (PNG is model space at 2400 × 1600), `exportpdf {path?, layout?, paper?, landscape?, fit?, scale?, …}`, `plot {device: "CADCraft PDF"\|"CADCraft PNG"\|"CADCraft SVG"}` (no physical printer), `publish`, `pdfbook`; sized PNG: `ui.render {width, height, background: "white"}`. **No JPEG** |
+| import | `import {path}` (DXF/DWG objects merged), `insert {name, file, at}` (a block), `xattach` (a live xref), `imageattach {path}` (a linked PNG/JPEG/BMP/TIFF) |
+| CraftCrew's transfers | new `new {metric: true}`; open `open`; export `exportpdf {paper: "A4", fit: true}` or `export {format}` (svg, png, dxf, dwg); import `import` (DXF, DWG) or `imageattach` (images); save as `saveas` (`.dxf`) |
+
+### Risky actions
+
+- **Quitting:** the method `app.quit` drops unsaved drawings; `engine.execute {"command": "ui.quit"}` and macOS's quit ask (`Quit::Command("ui.quit")`).
+- **Discarding:** `close` and `closeall` from a request do not ask (checked: `closeall` dropped a changed drawing); `bclose {save: false}`, `refclose {option: "discard"}`; `laydel` deletes layers and their objects.
+- **Writing over files** (no `overwrite` flag, silent): `qsave`, `saveas` (keeps `<file>.bak`), `export`, `exportpdf`, `plot`, `publish`, `pdfbook`, `wblock`, `layout.saveas`, `tableexport`, `dataextraction`, `ui.render`/`ui.screenshot {path}` (`cadcraft/crates/engine/src/cmd/file.rs@v0.18.0:620-642`).
+- **Deleting files:** `drawingrecovery {action: "discard"}` (an autosave file); `plottermanager`/`stylesmanager {action: "delete"}` (settings files; not checked).
+- **Code:** `lisp {code}`, `appload`, `script`, `cmdline.script`, `reinit` — AutoLISP's `open`/`write-line` read and write any file, and `acad.lsp`/`acaddoc.lsp` in `<config>/support` run at start (`cadcraft/docs/autolisp.md@v0.18.0:8-42`, `:73-74`). No native plug-ins.
+- **Reaching outside:** `ui.updates.check` (and the update check at start when there is a settings folder); `xattach`/`imageattach` keep links to outside files.
+- **Settings:** `options`, `setvar`, `ui.set`, `ui.theme`, `ui.language`, `ui.saveformat`, `ui.saveversion`, `plottermanager`, `stylesmanager`, `aliasedit`.
+- **No automation roots** anywhere: CraftCrew's policy is what checks the paths (`docs/APPS.md` › How the permission policy looks at parameters).
+
+### `cadcraft-cli mcp`
+
+- `cadcraft-cli mcp [--connect HOST:PORT] [--lazy] [--launch]` (+ `--config-dir`, `--fontalt`, `--fontfallback`); an unknown argument exits 2; headless by default (one untitled imperial drawing); a bare port after `--connect` is a usage error; an unreachable `--connect` fails at start (`cadcraft/docs/mcp.md@v0.18.0:16-27`).
+- 12 tools headless — `command_line`, `script`, `execute`, `list_commands`, `inspect_drawing`, `query_entities`, `render`, `find_text`, `new_drawing`, `open`, `save`, `cancel` — and with `--connect` also `screenshot`, `ui_inspect`, `ui_click` (`cadcraft/crates/mcp/src/tools.rs@v0.18.0:11-44`, `:137-141`).
+- Headless list: tool `list_commands` = `cadcraft-cli commands` (a JSON array, no `--json`): 457 commands.
+
+### Releases
+
+- `v0.18.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux tar.gz, the Windows MSI and portable zip (`api.github.com/repos/storytold/cadcraft/releases`, 2026-11-07).
+
+### Notes
+
+- `docs/control-protocol.md@v0.18.0:5` says a bare `--control` keeps the variable's port; the parser makes it a usage error (`launch_args.rs@v0.18.0:98`).
+- Not checked in a running app: the 59 UI commands, the close prompt, what `plottermanager`/`stylesmanager` `delete` removes.
 
 ## Verification
 

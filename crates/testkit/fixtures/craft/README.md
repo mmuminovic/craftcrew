@@ -268,3 +268,30 @@ From the headless list of `pdfcraft-cli` 0.19.0 (`.stepnotch/research/pdfcraft/c
 | `print.dialog` | Print… |
 | `help.check_updates` | Check for updates… |
 | `measure.export` | Export measurements as CSV |
+
+## cadcraft
+
+From the headless list of `cadcraft-cli` 0.18.0 (`.stepnotch/research/cadcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `new` | New Drawing... |
+| `open` | Open... |
+| `qsave` | Save |
+| `saveas` | Save As... |
+| `export` | Export... |
+| `exportpdf` | Export to PDF... |
+| `plot` | Print... |
+| `publish` | Batch Publish... |
+| `import` | Import... |
+| `insert` | Block... |
+| `imageattach` | Raster Image Reference... |
+| `close` | Close |
+| `closeall` | Close All |
+| `line` | Line |
+| `circle` | Circle |
+| `text` | Single Line Text |
+| `undo` | Undo |
+| `lisp` | Evaluate LISP |
+| `appload` | Load Application... |
+| `script` | Run Script... |
