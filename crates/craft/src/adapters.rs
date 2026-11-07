@@ -25,6 +25,7 @@
 //! | CADCraft | `new {metric: true}` | `open` (DXF, DWG, SVG) | `exportpdf {paper: "A4", fit: true}`, `export {format}` (svg, png, dxf, dwg) | `import` (DXF, DWG), `imageattach` (PNG, JPEG, BMP, TIFF) | `saveas` (`.dxf`) |
 //! | SolidCraft | `file.new {name}` | `doc.open` (`.sc`, STEP, IGES, meshes, DXF, SVG) | `file.export {path, format}` (stl, step, 3mf, obj) | `file.insert_step` (STEP, IGES), `file.insert_mesh` (STL, OBJ, 3MF, glTF), `sketch.insert_svg` (SVG) | `file.save_as` (`.sc`) |
 //! | TextureCraft | `project.new` | `file.open` (`.tcraft`) | `file.exportMesh {path, format}` (glb, usdz, obj, usda, usdc), `file.exportTextures {dir, format}` (png, tga, exr: a folder of maps) | `resource.import` (an image as a resource) | `file.saveAs` (`.tcraft`) |
+//! | MaterialCraft | `file.newPackage` + `file.new {template: "pbr"}` | `file.open` (`.sbs`) | `file.export {dir, format}` (png, jpg, tga, exr: one map per output), `file.exportMaterial` (`.mcmat`) | `file.importBitmap` (an image or SVG as a resource) | `file.saveAs` (`.sbs`) |
 //! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
@@ -148,6 +149,7 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::SolidCraft, &[]),
     // The `command.run` channel has no `app.*` methods.
     (CraftApp::TextureCraft, &[]),
+    (CraftApp::MaterialCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -789,6 +791,44 @@ impl CraftAdapter for TextureCraft {
     }
 }
 
+struct MaterialCraft;
+
+impl CraftAdapter for MaterialCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::MaterialCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["png", "jpg", "tga", "exr", "mcmat"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // A new package (it replaces the open one) with one PBR material graph.
+        Plan::Calls(vec![
+            Call::command("file.newPackage", json!({"name": d.name})),
+            Call::command("file.new", json!({"name": d.name, "template": "pbr"})),
+        ])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        match format {
+            // One file per output node, into a folder named after `path`.
+            "png" | "jpg" | "tga" | "exr" => {
+                Plan::Calls(vec![Call::command("file.export", json!({"dir": p(&path.with_extension("")), "format": format}))])
+            }
+            // A portable material TextureCraft opens.
+            "mcmat" => Plan::Calls(vec![Call::command("file.exportMaterial", json!({"path": p(&with_ext(path, "mcmat"))}))]),
+            _ => unsupported_format(self.app(), format, self.export_formats()),
+        }
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.importBitmap", json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "sbs"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -807,6 +847,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::CADCraft => &CADCraft,
         CraftApp::SolidCraft => &SolidCraft,
         CraftApp::TextureCraft => &TextureCraft,
+        CraftApp::MaterialCraft => &MaterialCraft,
     }
 }
 

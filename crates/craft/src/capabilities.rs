@@ -644,6 +644,20 @@ const TEXTURECRAFT: &[Documented] = &[
     r("material.load", Code, "a `.mcraft` material runs materialcraft-cli"),
 ];
 
+/// `docs/APPS.md` › MaterialCraft › Risky actions.
+const MATERIALCRAFT: &[Documented] = &[
+    r("ui.quit", Quit, "through `ui.menu.invoke`; asks about unsaved work"),
+    r("file.newPackage", Discard, "replaces the package without asking"),
+    r("file.open", Discard, "replaces the package without asking"),
+    r("file.save", Overwrite, "writes over the file"),
+    r("file.saveAs", Overwrite, "writes over the file"),
+    r("file.export", Overwrite, "writes over the maps in `dir`"),
+    r("file.exportMaterial", Overwrite, "writes over the file"),
+    r("file.sendToTextureCraft", Outside, "writes into TextureCraft's library, outside the task folder"),
+    r("graph.preset.save", Profile, ""),
+    r("graph.preset.delete", Profile, ""),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -662,6 +676,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::CADCraft => CADCRAFT,
         CraftApp::SolidCraft => SOLIDCRAFT,
         CraftApp::TextureCraft => TEXTURECRAFT,
+        CraftApp::MaterialCraft => MATERIALCRAFT,
     }
 }
 
@@ -695,6 +710,7 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        CraftApp::MaterialCraft => HeadlessList::Tool("command_list"),
         CraftApp::TextureCraft => HeadlessList::Tool("command_list"),
         CraftApp::SolidCraft => HeadlessList::Tool("list_commands"),
         CraftApp::CADCraft => HeadlessList::Tool("list_commands"),
@@ -1021,6 +1037,10 @@ mod tests {
         assert_eq!(kind(TextureCraft, "file.exportTextures"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(TextureCraft, "material.link.cook"), (CommandKind::Risky, Some(Code)), "runs materialcraft-cli");
         assert_eq!(kind(TextureCraft, "layer.add.fill"), (CommandKind::Modify, None));
+        assert_eq!(kind(MaterialCraft, "file.newPackage"), (CommandKind::Risky, Some(Discard)), "it does not ask");
+        assert_eq!(kind(MaterialCraft, "file.export"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(MaterialCraft, "file.sendToTextureCraft"), (CommandKind::Risky, Some(Outside)));
+        assert_eq!(kind(MaterialCraft, "graph.node.add"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

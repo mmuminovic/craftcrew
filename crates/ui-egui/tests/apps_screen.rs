@@ -191,6 +191,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
             status("filmcraft", "not_installed", None, 9876),
             status("figcraft", "not_installed", None, 7982),
             status("soundcraft", "not_installed", None, 7801),
+            status("materialcraft", "not_installed", None, 7988),
             status("texturecraft", "not_installed", None, 7987),
             status("solidcraft", "not_installed", None, 7989),
             status("cadcraft", "not_installed", None, 7983),

@@ -199,7 +199,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 15] = [
+pub const CATALOG: [CatalogEntry; 16] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -657,6 +657,40 @@ pub const CATALOG: [CatalogEntry; 15] = [
         // Idle connections are closed after 10 minutes (10 s before `auth`).
         closes_idle: true,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::MaterialCraft,
+        bundle: "MaterialCraft.app",
+        bundle_id: "ai.storyteller.materialcraft",
+        executable: "MaterialCraft",
+        cli: "materialcraft-cli",
+        cli_in_bundle: false,
+        // Only the flag `--control <port>` (two arguments; `--control=PORT` is refused).
+        port_env: None,
+        // The README uses 7878, PhotoCraft's.
+        default_port: 7988,
+        documented_port: 7878,
+        // `auth {token}` first, the token from its environment.
+        token: Some(TokenStyle::AuthFirstEnv),
+        token_file_env: None,
+        token_env: Some("MATERIALCRAFT_CONTROL_TOKEN"),
+        // Only the headless `materialcraft-cli mcp` takes roots.
+        automation_roots: false,
+        automation_root_env: None,
+        // No variable of its own (`MATERIALCRAFT_NO_PREFS`; autosave in `~/Documents/MaterialCraft`): `HOME`.
+        profile_env: "MATERIALCRAFT_CONFIG_DIR",
+        mcp: McpMode::Bridge,
+        // `--bridge` takes the port alone: `127.0.0.1:<port>` fails.
+        mcp_addr: McpAddr::Port,
+        dialect: Dialect::CommandRun,
+        launch_env: &[],
+        // No quit method; the menu item asks about unsaved work.
+        quit: Quit::Menu("ui.quit"),
+        jobs: false,
+        screenshot_focus: false,
+        // Idle connections are closed after 600 s (10 s before `auth`).
+        closes_idle: true,
+    },
 ];
 
 /// Bundle ids an older install of `app` may still have: the same program under an earlier name.
@@ -736,6 +770,7 @@ mod tests {
             (CADCraft, Quit::Command("ui.quit")),
             (SolidCraft, Quit::Method),
             (TextureCraft, Quit::Menu("ui.quit")),
+            (MaterialCraft, Quit::Menu("ui.quit")),
         ];
         assert_eq!(quits, expected);
     }
@@ -777,6 +812,7 @@ mod tests {
                 (CraftApp::GridCraft, TokenStyle::AuthFirstEnv),
                 (CraftApp::SolidCraft, TokenStyle::EveryRequest),
                 (CraftApp::TextureCraft, TokenStyle::AuthFirstEnv),
+                (CraftApp::MaterialCraft, TokenStyle::AuthFirstEnv),
             ]
         );
         // The apps that make their own token, and the request field it goes in.

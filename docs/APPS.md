@@ -28,6 +28,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | CADCraft | — (added 2026-11-07 from the tag) | — | `v0.18.0` = `32238e83`, 2026-11-06 20:21 ([release](https://github.com/storytold/cadcraft/releases/tag/v0.18.0)) | not installed |
 | SolidCraft | — (added 2026-11-07 from the tag; a community app) | — | `v0.30.1`, 2026-11-02 17:21 ([release](https://github.com/tangency-labs/solidcraft/releases/tag/v0.30.1)) | **0.30.1** (`/Applications/SolidCraft.app`, read with `plutil`, not launched) |
 | TextureCraft | — (added 2026-11-07 from the tag) | — | `v0.4.0` = `16e9d215`, 2026-11-06 20:22 ([release](https://github.com/storytold/texturecraft/releases/tag/v0.4.0)) | **0.4.0** (`/Applications/TextureCraft.app`, read with `plutil`, not launched) |
+| MaterialCraft | — (added 2026-11-07 from the tag) | — | `v0.2.0` = `a1bbd4a8`, 2026-11-06 20:21 ([release](https://github.com/storytold/materialcraft/releases/tag/v0.2.0)) | not installed |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -55,6 +56,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | CADCraft | `--control PORT` / `CADCRAFT_CONTROL_PORT` (an unknown option exits 2) | **none**; `7979` in the documentation (VectorCraft's); CraftCrew uses **7983** | **yes, made by the app**: a new token on every start in `$XDG_RUNTIME_DIR` or `~/.cache/cadcraft-control-<port>.token`, a top-level `token` in every request (`TokenStyle::AppFile`) | **none**, not even in headless `mcp` | `CADCRAFT_CONFIG_DIR` (empty: no autosave and no update check); window state only under `HOME` | headless; `--connect HOST:PORT` (host required; reads the token file) | `cadcraft/apps/cadcraft/src/launch_args.rs@v0.18.0:1-103`; `cadcraft/crates/mcp/src/control_token.rs@v0.18.0:14-128`; `cadcraft/apps/cadcraft/src/env.rs@v0.18.0:11-73`; `cadcraft/docs/mcp.md@v0.18.0:16-27` |
 | SolidCraft | `--control PORT` / `SOLIDCRAFT_CONTROL_PORT`; without them it listens on **27878–27893** by itself | `7878` in the documentation (PhotoCraft's); CraftCrew uses **7989** | **yes, always**: `SOLIDCRAFT_CONTROL_TOKEN` (≥ 32 characters) or its own per launch; a top-level `token` in every request (`TokenStyle::EveryRequest`) | none at launch; per request `allow_paths`; headless `mcp` `--allow-path DIR` | `SOLIDCRAFT_SETTINGS_DIR` (absolute), `SOLIDCRAFT_RECOVERY_DIR`, `SOLIDCRAFT_CONTROL_DIR`; `SOLIDCRAFT_UPDATE_CHECK=0` | **bridges to a running app by itself unless `--headless`**; `--connect HOST:PORT` | `solidcraft/apps/solidcraft/src/main.rs@v0.30.1:730-733`, `:898-941`; `solidcraft/crates/engine/src/control_auth.rs@v0.30.1:12-138`; `solidcraft/apps/solidcraft-cli/src/main.rs@v0.30.1:703-770`; `solidcraft/docs/mcp.md@v0.30.1:18-152` |
 | TextureCraft | **only** `--control <port>` (**no env**: no channel from the Dock); the **`command.run` dialect** | **none**; `7878` in the documentation (PhotoCraft's); CraftCrew uses **7987** | **yes**: `auth {token}` first within 10 s, the token from `TEXTURECRAFT_CONTROL_TOKEN` (else the app writes its own to `$TMPDIR`) (`TokenStyle::AuthFirstEnv`) | only in headless `mcp` (`--read-root`, `--write-root` = `--automation-*`) | **none**: `TEXTURECRAFT_NO_PREFS` + `HOME` (data in `~/Documents/TextureCraft`) | headless; `--bridge <port>` (+ `--token`) | `texturecraft/apps/texturecraft/src/main.rs@v0.4.0`; `texturecraft/docs/control-protocol.md@v0.4.0:67-106`; `texturecraft/apps/texturecraft-cli/src/main.rs@v0.4.0:41-99` |
+| MaterialCraft | **only** `--control <port>` (two arguments; `--control=PORT` refused; **no env**); the **`command.run` dialect** | **none**; `7878` in the README (PhotoCraft's); CraftCrew uses **7988** | **yes**: `auth {token}` first, the token from `MATERIALCRAFT_CONTROL_TOKEN` (else the app writes its own to `$TMPDIR`) (`TokenStyle::AuthFirstEnv`) | only in headless `mcp` (`--read-root`, `--write-root` = `--automation-*`) | **none**: `MATERIALCRAFT_NO_PREFS` + `HOME` | headless; `--bridge <port>` — **the port alone** (`McpAddr::Port`); bridged, no file tools | `materialcraft/docs/control-protocol.md@v0.2.0`; `materialcraft/apps/materialcraft-cli/src/main.rs@v0.2.0:120-127`; `materialcraft/crates/automation/src/server/material_craft_mcp.rs@v0.2.0:97-108` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -80,6 +82,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | CADCraft | `CADCraft.app` → `Contents/MacOS/CADCraft` | `ai.storyteller.cadcraft` | `cadcraft-<v>-macos-universal.dmg` | `cadcraft-cli-<v>-macos-universal.zip` | `cadcraft/packaging/macos/Info.plist.in@v0.18.0:13-16`; `cadcraft/packaging/macos/package.sh@v0.18.0:5`, `:42-44` |
 | SolidCraft | `SolidCraft.app` → `Contents/MacOS/SolidCraft` (+ `Contents/MacOS/solidcraft-cli`) | `io.tangencylabs.solidcraft` (was `ai.storyteller.solidcraft`, `ai.storyteller.solvecraft`) | `solidcraft-<v>-macos-universal.dmg` (also an unversioned `solidcraft-macos-universal.dmg`) | `solidcraft-cli-<v>-macos-universal.zip` | `solidcraft/packaging/macos/package.sh@v0.30.1:4-7`, `:157-174`; `solidcraft/docs/compatibility.md@v0.30.1:132-141` |
 | TextureCraft | `TextureCraft.app` → `Contents/MacOS/TextureCraft` | `ai.storyteller.texturecraft` | `texturecraft-<v>-macos-universal.dmg` | `texturecraft-cli-<v>-macos-universal.zip` | `/Applications/TextureCraft.app/Contents/Info.plist` (0.4.0); `texturecraft/packaging/macos/package.sh@v0.4.0` |
+| MaterialCraft | `MaterialCraft.app` → `Contents/MacOS/MaterialCraft` | `ai.storyteller.materialcraft` | `materialcraft-<v>-macos-universal.dmg` | `materialcraft-cli-<v>-macos-universal.zip` | `materialcraft/packaging/macos/package.sh@v0.2.0` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -125,6 +128,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | CADCraft | 16 (the 17th: `too many control connections`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; the reply says whether it ran (`not-run` / `may-have-run`) | 256 MiB | `cadcraft/apps/cadcraft/src/control_server.rs@v0.18.0:41-52`, `:115-120`, `:286-315` (added 2026-11-07) |
 | SolidCraft | 16 (the 17th: `too many connections`) | 5 s to send the token, then never closed | 60 s (3600 s for `engine.batch`), then `running: true` + `timeout`; the request goes on (`control.pending`) | 16 MiB | `solidcraft/apps/solidcraft/src/control_server.rs@v0.30.1:19-28`, `:136-140`, `:692-711` (added 2026-11-07) |
 | TextureCraft | 16 | **closed after 10 min** (10 s before `auth`) | 120 s (a bake runs synchronously) | 8 MiB | `texturecraft/apps/texturecraft/src/control_server.rs@v0.4.0` (added 2026-11-07) |
+| MaterialCraft | 16 | **closed after 600 s** (10 s before `auth`) | 120 s | 8 MiB | `materialcraft/apps/materialcraft/src/control_server.rs@v0.2.0` (added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -208,6 +212,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | CADCraft | `app.quit` (**does not ask**); `engine.execute {command: "ui.quit"}` asks | `close`, `closeall` from a request (don't ask) | `qsave`, `saveas` (keeps `.bak`), `export`, `exportpdf`, `plot`, `publish`, `pdfbook`, `wblock`, `tableexport`, `ui.render`/`ui.screenshot {path}` (no `overwrite` flag) | `drawingrecovery {action: "discard"}` | **AutoLISP**: `lisp`, `appload`, `script`, `cmdline.script`, `reinit` (read and write any file); `ui.updates.check` |
 | SolidCraft | `app.quit {force: true}` (without `force` it asks) | `ui.documents {action: "close", force: true}` / `{answer: "dont_save"}`, `file.new` (replaces the active design), `doc.recover {discard: true}` | `file.save_as` (keeps `.bak`), `file.save {path}`, every `file.export*`, `file.save_mesh`, `sketch.export_dxf`, `parameters.export`, `motion.export_animation` | `doc.recovery_discard`, `diagnostics.crash_reports.clear` | no plug-ins run; **reaches outside**: `file.open_in_easyprint` (**uploads the model to Printables**), `file.send_to_slicer` / `file.save_mesh {slicer}` (open another program), `ui.agent_chat` (AI agents or an AI service) |
 | TextureCraft | no quit method; `ui.menu.invoke {id: "ui.quit"}` asks | through `command.run`: `file.close`, `file.open`, `file.new`, `project.new`, `project.sample` replace the project **without asking** | `file.save`, `file.saveAs`, `file.saveCopy`, `file.exportTextures`, `file.exportMesh`, `material.save`, `brush.preset.save` (silent) | `export.preset.remove` | no plug-ins; **runs another program**: `material.link.*` and a `.mcraft` `material.load` start `materialcraft-cli` |
+| MaterialCraft | no quit method; `ui.menu.invoke {id: "ui.quit"}` asks | through `command.run`: `file.newPackage` and `file.open` replace the package **without asking** | `file.save`, `file.saveAs`, `file.export {dir}` (every output), `file.exportMaterial` (silent) | no command | no plug-ins; `file.sendToTextureCraft` writes into TextureCraft's library (`~/Documents/TextureCraft/library`), outside any chosen folder |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -336,6 +341,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | CADCraft | `engine.execute {"command": "ui.quit"}` | the method `app.quit` quits without asking; the menu command `ui.quit` (⌘Q) and macOS's quit go through the close prompt | `cadcraft/crates/ui-egui/src/control.rs@v0.18.0:220`, `:524-530`; `cadcraft/crates/ui-egui/src/menus.rs@v0.18.0:139`, `:541-544`; `cadcraft/crates/ui-egui/src/closing.rs@v0.18.0:67-80` |
 | SolidCraft | method `app.quit` | asks about unsaved designs (`{quitting: false, asking: true}`); `force: true` would not | `solidcraft/crates/ui-egui/src/control.rs@v0.30.1:1319-1330`; `solidcraft/crates/ui-egui/src/documents.rs@v0.30.1:638-663` |
 | TextureCraft | `ui.menu.invoke {"id": "ui.quit"}` | there is no quit method; the menu item asks to save changed work | `texturecraft/crates/ui-egui/src/menus.rs@v0.4.0:136-141` |
+| MaterialCraft | `ui.menu.invoke {"id": "ui.quit"}` | there is no quit method; the menu item shows Save / Discard / Cancel in the window for a changed package | `materialcraft/crates/ui-egui/src/menus.rs@v0.2.0:154` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -664,6 +670,7 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | CADCraft 0.18 | **no font list**; text styles: `style.list` | system fonts are scanned at start; SHX read too | **not reported**: `style {font}` with a missing font succeeds with `trueType: false` | `style {name, font}` | drawn with FONTALT or the single-stroke `CADCraft Stroke` |
 | SolidCraft 0.30 | **no font list** (only the window's picker) | `SOLIDCRAFT_FONT_DIRS`, or a `.ttf`/`.otf` path as the font | `sketch.text` with an unknown family **fails** (`unknown font …`) | — | — (text becomes sketch curves) |
 | TextureCraft 0.4 | `text.fonts {}` → `{builtIn, installed: [{family, styles}]}` | no command (system font folders, scanned) | an unknown family is an error (`no font family …`) | — | — (text becomes an image resource) |
+| MaterialCraft 0.2 | **no font list**: only a built-in single-stroke font in the `text` node | not possible | a `fontdata` reference is an error | — | — |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -760,6 +767,9 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 - **List:** `text.fonts {}` → `{builtIn: ["Ubuntu Light", "Hack"], installed: [{family, styles}]}` (377 families on this Mac; it scans `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`) (`texturecraft/crates/engine/src/text_cmds.rs@v0.4.0:12`; `texturecraft/crates/formats/src/fonts.rs@v0.4.0:19-49`; checked with `texturecraft-cli run builtin:cube text.fonts`).
 - **Text on a model:** `resource.text {text, font?, style?, size?, color?, name?}` draws it into an image resource, then `layer.add.decal {image}` puts it on the surface (or `tool.brush {alpha: {image}}` stamps it); a wrong family errors.
 
+### MaterialCraft 0.2.0
+- **Text** is a graph node: `graph.node.add {def: "text", params: {text, fontsize (0..1), position, alignment, color_mode}}`, edited with `graph.node.param {param: "text"}`; only a **built-in single-stroke font** (A–Z, a–z, 0–9, punctuation), and a font reference (`fontdata`) is an explicit error (`materialcraft-cli nodes`, def `text`, checked 2026-11-07).
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -778,6 +788,7 @@ Short lines a skill can take as they are (the sources are above).
 - **CADCraft:** text uses a text style: make one with `style {name, font}` and check that its reply says `trueType: true` (a missing font is accepted silently and drawn as a stroke font). Prefer a plain sans (Helvetica, Arial, Inter) for drawings; heights in drawing units.
 - **SolidCraft:** `sketch.text {font}` takes an installed family or a font file path and fails on an unknown one; embossed or engraved lettering needs a sturdy face (Liberation Sans, Helvetica, Arial Black) and a height that survives printing (≥ 3 mm).
 - **TextureCraft:** list with `text.fonts`, draw text with `resource.text {font, style}` into an image resource, and put it on the model with `layer.add.decal`. For a logo, import the brand's PNG with `resource.import` instead of setting type.
+- **MaterialCraft:** no fonts: its `text` node draws a built-in stroke font for engravings and markings only. A brand mark goes in as an image (`file.importBitmap`, SVG or PNG) on a `bitmap`/`svg` node.
 
 ## VectorCraft
 
@@ -2862,6 +2873,60 @@ Through `texturecraft-cli mcp`'s `command_run`, every `file.*` command with a pa
 ### Notes
 
 - Not checked in a running app: the channel itself and screenshots of a minimized window.
+
+## MaterialCraft
+
+Repo `storytold/materialcraft`, release `v0.2.0` = `a1bbd4a8` (2026-11-06), read from a shallow clone at the tag and checked with `materialcraft-cli` 0.2.0 headless (`HOME` in a scratch folder; 2026-11-07). A node-based procedural material designer (Substance-Designer-style): packages of graphs whose output nodes carry a usage (base color, normal, roughness, metallic, height, AO), cooked into PBR maps. Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `MaterialCraft.app` → `Contents/MacOS/MaterialCraft`, bundle id `ai.storyteller.materialcraft`; `materialcraft-cli` is a separate zip.
+- No profile variable: `MATERIALCRAFT_NO_PREFS=1` keeps the preferences out; autosave goes to `~/Documents/MaterialCraft/autosave` and "Send to TextureCraft" writes to `~/Documents/TextureCraft/library`; only another `HOME` isolates them.
+
+### Control channel
+
+- **Only the flag** `--control <port>`, as two arguments (`--control=PORT` is refused); no environment variable, so no channel from the Dock. An unknown option exits with 2. CraftCrew uses **7988** (the README's 7878 is PhotoCraft's).
+- **Token:** `auth {token}` first on every connection; the token from `MATERIALCRAFT_CONTROL_TOKEN`, else the app writes `$TMPDIR/materialcraft-control-<port>.token` (owner-only). CraftCrew gives its own to the app and to `materialcraft-cli` (`TokenStyle::AuthFirstEnv`).
+- **The `command.run` dialect** (`Dialect::CommandRun`): `command.run {id, params}`, `command.list {filter?}`, `ping`, `session.inspect`, `ui.inspect`, `ui.menu.list`, `ui.menu.invoke`, `ui.set`, `ui.input`, `view.screenshot {view: "3d"|"2d"}`, `ui.screenshot` (no params, base64), `ui.resize`. No `engine.*`, no `app.*` methods (`materialcraft/docs/control-protocol.md@v0.2.0`).
+- Unknown keys in a command's `params` are ignored. Idle connections are closed after 600 s (10 s before `auth`); the reply deadline is 120 s.
+
+### Document commands (through `command.run`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.newPackage {name?}` (replaces the session, **no prompt**), then `file.new {name?, kind?: material\|function, template?: empty\|pbr\|atomics, size?}` (adds a graph) |
+| open | `file.open {path}` (`.sbs`, or a `.mcmat`'s source) — replaces the session **without asking**; `path` comes back null when the content needs Save As |
+| save | `file.save {path?}`, `file.saveAs {path}` (`.sbs`; atomic; **overwrites silently**) |
+| export | `file.export {dir, format?: png\|jpg\|tga\|tif\|bmp\|webp\|exr\|hdr, pattern?, depth?, size?, graph?}` → one file per connected output (`$(graph)_$(identifier)`); `file.exportMaterial {path, graph?, size?}` → a portable `.mcmat` (maps + `material.json` + source); no render to a file on the channel (headless `view_render`, or `materialcraft-cli render`) |
+| import | `file.importBitmap {path, name?}` (PNG, JPEG, TGA, TIFF, BMP, WEBP, EXR, HDR and **SVG**, ≤ 8192 px) then `graph.node.add {def: "bitmap", params: {resource}}` |
+| CraftCrew's transfers | new `file.newPackage` + `file.new {template: "pbr"}`; open `file.open`; export `file.export {dir, format}` (png, jpg, tga, exr) or `file.exportMaterial` (`.mcmat`, which TextureCraft's `material.load` takes); import `file.importBitmap`; save as `file.saveAs` (`.sbs`) |
+
+Headless, through `materialcraft-cli mcp`, every `file.*` command with a path is refused by `command_run`; the workspace tools `graph_new`, `package_open`, `package_save`, `outputs_export`, `material_export`, `bitmap_import`, `view_render` take **paths relative to the roots** (absolute, `..` and backslashes refused) (`materialcraft/crates/automation/src/workspace.rs@v0.2.0:92-144`; checked end to end: `graph_new pbr` → `package_save` → `outputs_export` (6 PNGs) → `material_export` → `view_render`).
+
+### Risky actions
+
+- **Quitting:** no method; the menu item `ui.quit` (`ui.menu.invoke {"id": "ui.quit"}`) asks when modified (`Quit::Menu("ui.quit")`).
+- **Discarding without a question** (engine commands never ask): `file.newPackage`, `file.open`; `graph.delete` removes a graph (undoable).
+- **Writing over files** (no `overwrite` flag): `file.save`/`file.saveAs`, `file.export` (every output), `file.exportMaterial`; `file.sendToTextureCraft` writes `~/Documents/TextureCraft/library/<graph>.mcmat`, outside any chosen folder.
+- **Reading files:** `file.open`, `file.importBitmap`, `graph.input.bind {path}`, `view.3d.loadMesh {path}`.
+- **Settings:** `ui.set {prefs}`, `graph.preset.save`, `graph.preset.delete`.
+- **Reaching outside:** the help menu opens the browser; `file.sendToTextureCraft` hands a file to another app.
+- **Dialogs:** `ui.menu.invoke` of `file.open`, `file.save`, `file.saveAs`, `file.exportMaterial`, `file.importBitmap` opens a native dialog that blocks the channel (`materialcraft/crates/ui-egui/src/windows.rs@v0.2.0:520-560`).
+
+### `materialcraft-cli mcp`
+
+- `mcp [--bridge <port>] [--token <t>] [--read-root <dir>] [--write-root <dir>]`; headless without roots means **no file access**. `--bridge` takes **a bare port** (`--bridge 127.0.0.1:<port>` fails); bridged, every file tool answers "works in headless mode only", so CraftCrew's own transfers use the raw channel. The bridge retries once after a transport failure (`materialcraft/crates/automation/src/bridge.rs@v0.2.0:35-75`).
+- 20 tools: `session_inspect`, `command_list`, `command_run`, `command_batch`, `library_list`, `graph_new`, `node_add`, `node_connect`, `node_param`; headless only `package_open`, `package_save`, `bitmap_import`, `outputs_export`, `material_export`, `view_render`; bridged only `view_screenshot`, `ui_screenshot`, `ui_inspect`, `ui_menu_invoke`, `ui_input` (checked with `tools/list`).
+- Headless list: tool `command_list` → 86 commands (`materialcraft-cli commands` prints the same JSON; `--json` is an error).
+
+### Releases
+
+- `v0.2.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux tar.gz and the Windows MSI and portable zip (`api.github.com/repos/storytold/materialcraft/releases`, 2026-11-07).
+
+### Notes
+
+- With TextureCraft: export a `.mcmat` (`file.exportMaterial`) and load it there with `material.load`, or the maps folder for any other renderer.
+- Not checked in a running app: the channel, the in-window quit dialog, `osascript quit`.
 
 ## Verification
 

@@ -198,6 +198,7 @@ named_enum! {
         CADCraft = "cadcraft",
         SolidCraft = "solidcraft",
         TextureCraft = "texturecraft",
+        MaterialCraft = "materialcraft",
     }
 }
 
@@ -221,6 +222,7 @@ impl CraftApp {
             Self::CADCraft => "CADCraft",
             Self::SolidCraft => "SolidCraft",
             Self::TextureCraft => "TextureCraft",
+            Self::MaterialCraft => "MaterialCraft",
         }
     }
 
@@ -242,7 +244,8 @@ impl CraftApp {
             | Self::WordCraft
             | Self::CADCraft
             | Self::SolidCraft
-            | Self::TextureCraft => false,
+            | Self::TextureCraft
+            | Self::MaterialCraft => false,
             Self::PdfCraft => true,
         }
     }
@@ -253,7 +256,7 @@ impl CraftApp {
             Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
             Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
             Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft | Self::PdfCraft => AppGroup::Documents,
-            Self::CADCraft | Self::SolidCraft | Self::TextureCraft => AppGroup::ThreeD,
+            Self::CADCraft | Self::SolidCraft | Self::TextureCraft | Self::MaterialCraft => AppGroup::ThreeD,
         }
     }
 }

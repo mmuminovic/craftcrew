@@ -2,7 +2,7 @@
 
 CraftCrew is a local program, written in **Rust**, from which the user drives the **official
 ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft,
-SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft)
+SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft)
 installed from DMGs. The user writes a prompt, and **Claude Code** and **Codex**, through the
 user's monthly subscription, work directly in the apps: they run commands, click, take
 screenshots, transfer files from one app to another and run recipes (combinations across
@@ -812,7 +812,7 @@ daemon --stop` waits for that. Tests shorten the times with `CRAFTCREW_IDLE_QUIT
 pub enum AgentKind { Claude, Codex, Gemini }   // "claude" | "codex" | "gemini" (CLI `agy`); is_extra(): Gemini
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
-pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft }   // group(), works_headless()
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft }   // group(), works_headless()
 pub enum TtsProvider { Edge, ElevenLabs }   // tts.rs, with TtsVoice, TtsLanguage, Narrator, WordTiming
 
 // ipc.rs: where CraftCrew runs, which picks the package of an official release

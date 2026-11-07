@@ -348,3 +348,30 @@ From the headless list of `texturecraft-cli` 0.4.0 (`.stepnotch/research/texture
 | `text.fonts` | List fonts |
 | `edit.undo` | Undo |
 | `layer.add.image` | Add fill layer from image |
+
+## materialcraft
+
+From the headless list of `materialcraft-cli` 0.2.0 (`.stepnotch/research/materialcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | Graph... |
+| `file.newPackage` | Empty package |
+| `file.open` | Open... |
+| `file.save` | Save |
+| `file.saveAs` | Save as... |
+| `file.export` | Export outputs... |
+| `file.importBitmap` | Import bitmap... |
+| `file.exportMaterial` | Export material... |
+| `file.sendToTextureCraft` | Send to TextureCraft |
+| `graph.node.add` | Add node |
+| `graph.node.param` | Set parameter |
+| `graph.connect` | Connect |
+| `graph.delete` | Delete graph |
+| `graph.preset.save` | Save preset |
+| `graph.preset.delete` | Delete preset |
+| `graph.cook` | Compute graph |
+| `view.3d.loadMesh` | Load mesh... |
+| `edit.undo` | Undo |
+| `session.inspect` | Inspect |
+| `library.list` | Library |

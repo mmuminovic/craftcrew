@@ -44,6 +44,7 @@ PdfCraft     —          0.19.0  2026-11-06  yes  yes      yes         availabl
 CADCraft     —          0.18.0  2026-11-06  yes  yes      yes         available, not installed
 SolidCraft   —          0.30.1  2026-11-02  yes  yes      yes         available, not installed
 TextureCraft —          0.4.0   2026-11-06  yes  yes      yes         available, not installed
+MaterialCraft —          0.2.0   2026-11-06  yes  yes      yes         available, not installed
 
 Just checked.
 ";

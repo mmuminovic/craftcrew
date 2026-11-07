@@ -65,7 +65,8 @@
               "pdfcraft",
               "cadcraft",
               "solidcraft",
-              "texturecraft"
+              "texturecraft",
+              "materialcraft"
             ]
           },
           "uniqueItems": true
@@ -126,7 +127,8 @@
                 "pdfcraft",
                 "cadcraft",
                 "solidcraft",
-                "texturecraft"
+                "texturecraft",
+                "materialcraft"
               ]
             },
             {
@@ -157,7 +159,8 @@
                   "pdfcraft",
                   "cadcraft",
                   "solidcraft",
-                  "texturecraft"
+                  "texturecraft",
+                  "materialcraft"
                 ]
               },
               {
@@ -227,7 +230,8 @@
                 "pdfcraft",
                 "cadcraft",
                 "solidcraft",
-                "texturecraft"
+                "texturecraft",
+                "materialcraft"
               ]
             },
             {
@@ -319,7 +323,8 @@
                 "pdfcraft",
                 "cadcraft",
                 "solidcraft",
-                "texturecraft"
+                "texturecraft",
+                "materialcraft"
               ]
             },
             {

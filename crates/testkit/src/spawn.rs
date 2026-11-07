@@ -111,7 +111,10 @@ impl FakeCraftConfig {
             version: default_version(app).to_owned(),
             idle_ms: None,
             // SolidCraft always wants one; FilmCraft only from 0.13 (`token(true)`).
-            token: matches!(app, CraftApp::PhotoCraft | CraftApp::GridCraft | CraftApp::SolidCraft | CraftApp::TextureCraft),
+            token: matches!(
+                app,
+                CraftApp::PhotoCraft | CraftApp::GridCraft | CraftApp::SolidCraft | CraftApp::TextureCraft | CraftApp::MaterialCraft
+            ),
             args: Vec::new(),
             auth: None,
             command_run: false,
@@ -161,6 +164,7 @@ impl FakeCraftConfig {
             .env_remove("GRIDCRAFT_CONTROL_TOKEN")
             .env_remove("SOLIDCRAFT_CONTROL_TOKEN")
             .env_remove("TEXTURECRAFT_CONTROL_TOKEN")
+            .env_remove("MATERIALCRAFT_CONTROL_TOKEN")
             .env_remove("MATERIALCRAFT_CONTROL_TOKEN")
             .env_remove("FAKE_AUTH")
             .env_remove("FAKE_DIALECT");

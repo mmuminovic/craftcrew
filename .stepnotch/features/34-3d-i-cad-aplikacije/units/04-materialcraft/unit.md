@@ -2,20 +2,40 @@
 schema_version: 1
 id: b6187787-763f-47b2-8e41-2629c477e11a
 slug: materialcraft
-title: "MaterialCraft u CraftCrew-u"
+title: MaterialCraft u CraftCrew-u
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 2
+unit_base: 00baedb98119ef7308911863745428ccc21c92de
+git_base: 00baedb98119ef7308911863745428ccc21c92de
 acceptance:
-  - "`CraftApp::MaterialCraft` (`materialcraft`, „MaterialCraft“, grupa ThreeD) u proto i svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`)"
-  - "Katalog: vrijednosti iz „Details“ ovog unita (provjerene u `.stepnotch/research/materialcraft/facts.md` § 2), uključujući port, token, MCP i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za MaterialCraft"
-  - "Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje, sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku"
-  - "Rizične komande MaterialCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko fajla, brisanje, kod/makroi, sve što izlazi van računara) su u `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`"
-  - "Fixture-i: `crates/testkit/fixtures/craft/materialcraft/commands.json` (iz stvarnog spiska 0.2.0), headless lista, release `crates/testkit/fixtures/releases/materialcraft.json`; `fake-craft` glumi MaterialCraft uključujući njegov token/dijalekt"
-  - "`docs/APPS.md` poglavlje `## MaterialCraft` sa izvorima; README, GUIDE i ARCHITECTURE nabrajaju MaterialCraft"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `CraftApp::MaterialCraft` (`materialcraft`, „MaterialCraft“, grupa ThreeD) u
+    proto i svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI
+    pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i
+    `recipes/schema.json`)
+  - >-
+    Katalog: vrijednosti iz „Details“ ovog unita (provjerene u
+    `.stepnotch/research/materialcraft/facts.md` § 2), uključujući port, token,
+    MCP i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za
+    MaterialCraft
+  - >-
+    Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje,
+    sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda
+    koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku
+  - >-
+    Rizične komande MaterialCraft-a (gašenje, zatvaranje bez čuvanja, pisanje
+    preko fajla, brisanje, kod/makroi, sve što izlazi van računara) su u
+    `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`
+  - >-
+    Fixture-i: `crates/testkit/fixtures/craft/materialcraft/commands.json` (iz
+    stvarnog spiska 0.2.0), headless lista, release
+    `crates/testkit/fixtures/releases/materialcraft.json`; `fake-craft` glumi
+    MaterialCraft uključujući njegov token/dijalekt
+  - >-
+    `docs/APPS.md` poglavlje `## MaterialCraft` sa izvorima; README, GUIDE i
+    ARCHITECTURE nabrajaju MaterialCraft
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - apps
@@ -23,7 +43,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

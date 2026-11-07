@@ -140,6 +140,13 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (TextureCraft, Export, "pdf", "bottle", Unsupported("does not export the format \"pdf\"")),
     (TextureCraft, ImportOrPlace, "", "label.png", Does(&["resource.import"], None)),
     (TextureCraft, SaveAs, "", "bottle", Does(&["file.saveAs"], Some("bottle.tcraft"))),
+    (MaterialCraft, NewDoc, "", "brushed-steel", Does(&["file.newPackage", "file.new"], None)),
+    (MaterialCraft, Open, "", "brushed-steel.sbs", Does(&["file.open"], None)),
+    (MaterialCraft, Export, "png", "brushed-steel", Does(&["file.export"], None)),
+    (MaterialCraft, Export, "mcmat", "brushed-steel", Does(&["file.exportMaterial"], Some("brushed-steel.mcmat"))),
+    (MaterialCraft, Export, "svg", "brushed-steel", Unsupported("does not export the format \"svg\"")),
+    (MaterialCraft, ImportOrPlace, "", "scratches.png", Does(&["file.importBitmap"], None)),
+    (MaterialCraft, SaveAs, "", "brushed-steel", Does(&["file.saveAs"], Some("brushed-steel.sbs"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).
