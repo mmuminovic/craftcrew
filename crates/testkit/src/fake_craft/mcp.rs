@@ -105,7 +105,7 @@ fn headless_tools(app: CraftApp) -> Value {
     let mut tools = match app {
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => vec![list("command_list")],
         CraftApp::EffectCraft => vec![list("list_commands"), list("command_list")],
-        CraftApp::DesignCraft | CraftApp::FigCraft | CraftApp::SoundCraft => vec![list("list_commands")],
+        CraftApp::DesignCraft | CraftApp::FigCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => vec![list("list_commands")],
     };
     let Value::Array(rest) = json!([
         {"name": "command_run", "description": "Run one command by id.", "inputSchema": object(json!({"id": {"type": "string"}, "params": {"type": "object"}}), &["id"]), "annotations": {"destructiveHint": true}},

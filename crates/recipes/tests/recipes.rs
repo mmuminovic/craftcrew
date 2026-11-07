@@ -205,8 +205,8 @@ fn what_each_kind_needs_and_allows() {
     assert_eq!(
         messages(&c.errors),
         [
-            "line 3, column 6: The step id `a b` may only have letters, digits, `_` and `-`",
-            "line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft, soundcraft)",
+            "line 3, column 6: The step id `a b` may only have letters, digits, `_` and `-`".to_owned(),
+            format!("line 5, column 7: Unknown app `vektorkraft` in step `a b` (allowed: {})", craftcrew_proto::CraftApp::NAMES.join(", ")),
         ]
     );
     let twice = "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"x\"\n";

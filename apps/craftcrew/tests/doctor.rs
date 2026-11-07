@@ -39,7 +39,7 @@ fn everything_on_the_subscription() {
     let out = s.ok(&["doctor"]);
     assert!(out.contains("\nUpdates\n  LightCraft   0.6.0 available, not installed  (`craftcrew install lightcraft`)\n"), "{out}");
     assert!(out.contains("  The installed apps are on the latest version.\n  From the cache, checked "), "{out}");
-    assert_eq!(s.curl_log().lines().count(), 8, "doctor reads the cache only");
+    assert_eq!(s.curl_log().lines().count(), CraftApp::ALL.len(), "doctor reads the cache only");
 
     // The agents were asked their version and login, Codex always with the ChatGPT login.
     let calls = s.agent_calls();

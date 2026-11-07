@@ -430,9 +430,9 @@ effort = ""
 model = ""
 effort = ""
 
-# Per-app settings: [apps.vectorcraft], [apps.photocraft], [apps.lightcraft],
-# [apps.designcraft], [apps.effectcraft], [apps.filmcraft], [apps.figcraft],
-# [apps.soundcraft]. Everything is optional, for example:
+# Per-app settings: [apps.<app>] with the app's name in lowercase ([apps.vectorcraft],
+# [apps.photocraft], [apps.deckcraft], …; `craftcrew apps` lists them). Everything is optional,
+# for example:
 #
 # [apps.photocraft]
 # path = "/Volumes/Tools/PhotoCraft.app"   # bundle outside the app_dirs folders

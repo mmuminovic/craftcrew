@@ -94,6 +94,7 @@ pub fn app_color(app: CraftApp) -> Color32 {
         CraftApp::FilmCraft => Color32::from_rgb(0xfb, 0x71, 0x85),
         CraftApp::FigCraft => Color32::from_rgb(0xa3, 0xe6, 0x35),
         CraftApp::SoundCraft => Color32::from_rgb(0xfa, 0xcc, 0x15),
+        CraftApp::DeckCraft => Color32::from_rgb(0xfd, 0xba, 0x74),
     }
 }
 

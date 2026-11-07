@@ -111,8 +111,8 @@ fn apps_after_help() -> String {
 
 const HELP_TEMPLATE: &str = "{about-with-newline}\nUsage: {usage}\n\n{all-args}{after-help}";
 
-/// CraftCrew: drive the official ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft,
-/// EffectCraft, FilmCraft, FigCraft, SoundCraft) with Claude Code and Codex, on your monthly subscription.
+/// CraftCrew: drive the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, DeckCraft and the others:
+/// `craftcrew apps`) with Claude Code and Codex, on your monthly subscription.
 #[derive(Debug, Parser)]
 #[command(
     name = "craftcrew",

@@ -41,7 +41,8 @@ fn craftcrew_apps_lists_every_app() {
          EffectCraft  not installed\n\
          FilmCraft    not installed\n\
          FigCraft     not installed\n\
-         SoundCraft   not installed\n",
+         SoundCraft   not installed\n\
+         DeckCraft    not installed\n",
         vc = vc.display(),
         pc = pc.display(),
         pid = running.id(),

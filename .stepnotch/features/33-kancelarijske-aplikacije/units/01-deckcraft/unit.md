@@ -2,20 +2,40 @@
 schema_version: 1
 id: 52a5b3c8-98a9-4f55-a19f-ad87376431a4
 slug: deckcraft
-title: "DeckCraft u CraftCrew-u"
+title: DeckCraft u CraftCrew-u
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: fd4d78d68f6030e733f9149a96ea5f67561ad052
+git_base: fd4d78d68f6030e733f9149a96ea5f67561ad052
 acceptance:
-  - "`CraftApp::DeckCraft` (`deckcraft`, „DeckCraft“, grupa Documents) u proto i svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć, CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i `recipes/schema.json`)"
-  - "Katalog: vrijednosti iz „Details“ ovog unita (provjerene u `.stepnotch/research/deckcraft/facts.md` § 2), uključujući port, token, MCP i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za DeckCraft"
-  - "Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje, sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku"
-  - "Rizične komande DeckCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko fajla, brisanje, kod/makroi, sve što izlazi van računara) su u `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`"
-  - "Fixture-i: `crates/testkit/fixtures/craft/deckcraft/commands.json` (iz stvarnog spiska 0.16.0), headless lista, release `crates/testkit/fixtures/releases/deckcraft.json`; `fake-craft` glumi DeckCraft uključujući njegov token/dijalekt"
-  - "`docs/APPS.md` poglavlje `## DeckCraft` sa izvorima; README, GUIDE i ARCHITECTURE nabrajaju DeckCraft"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `CraftApp::DeckCraft` (`deckcraft`, „DeckCraft“, grupa Documents) u proto i
+    svuda gdje se aplikacije nabrajaju (UI slova i boja, demo, CLI pomoć,
+    CraftCrew MCP `APPS`, tekst huba, šablon konfiguracije, recepti i
+    `recipes/schema.json`)
+  - >-
+    Katalog: vrijednosti iz „Details“ ovog unita (provjerene u
+    `.stepnotch/research/deckcraft/facts.md` § 2), uključujući port, token, MCP
+    i gašenje; `docs/APPS.md` › Summary table i ostale tabele imaju red za
+    DeckCraft
+  - >-
+    Adapter za prenos bez AI-ja (novi dokument, otvaranje, izvoz, uvoz/umetanje,
+    sačuvaj kao) sa komandama iz „Details“; test protiv `fake-craft`; komanda
+    koje nema u instaliranoj verziji daje `Plan::Unsupported`, ne grešku
+  - >-
+    Rizične komande DeckCraft-a (gašenje, zatvaranje bez čuvanja, pisanje preko
+    fajla, brisanje, kod/makroi, sve što izlazi van računara) su u
+    `capabilities.rs` i u `docs/APPS.md` › Risky actions; testovi `kind()`
+  - >-
+    Fixture-i: `crates/testkit/fixtures/craft/deckcraft/commands.json` (iz
+    stvarnog spiska 0.16.0), headless lista, release
+    `crates/testkit/fixtures/releases/deckcraft.json`; `fake-craft` glumi
+    DeckCraft uključujući njegov token/dijalekt
+  - >-
+    `docs/APPS.md` poglavlje `## DeckCraft` sa izvorima; README, GUIDE i
+    ARCHITECTURE nabrajaju DeckCraft
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - apps
@@ -23,7 +43,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

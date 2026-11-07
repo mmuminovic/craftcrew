@@ -14,7 +14,7 @@ use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
 use serde_json::Value;
 
-use CraftApp::{DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
+use CraftApp::{DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft, LightCraft, PhotoCraft, SoundCraft, VectorCraft};
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
 
 /// What a row expects: the requests in order (an engine command's id, or a method's name) and the
@@ -82,6 +82,17 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (SoundCraft, Export, "mp3", "promo-music", Unsupported("does not export the format \"mp3\"")),
     (SoundCraft, ImportOrPlace, "", "voice.wav", Does(&["file.import_audio"], None)),
     (SoundCraft, SaveAs, "", "promo-music", Does(&["session.save_as"], Some("promo-music.scraft"))),
+    (DeckCraft, NewDoc, "", "pitch", Does(&["file.new", "file.properties"], None)),
+    (DeckCraft, Open, "", "pitch.pptx", Does(&["file.open"], None)),
+    (DeckCraft, Export, "pdf", "pitch", Does(&["file.export"], Some("pitch.pdf"))),
+    (DeckCraft, Export, "pptx", "pitch", Does(&["file.export"], Some("pitch.pptx"))),
+    // One image per slide: `pitch1.png`, `pitch2.png`, … in the real app.
+    (DeckCraft, Export, "png", "pitch", Does(&["file.export"], None)),
+    (DeckCraft, Export, "svg", "pitch", Unsupported("does not export the format \"svg\"")),
+    (DeckCraft, ImportOrPlace, "", "logo.png", Does(&["insert.picture"], None)),
+    (DeckCraft, ImportOrPlace, "", "promo.mp4", Does(&["insert.video"], None)),
+    (DeckCraft, ImportOrPlace, "", "old-deck.pptx", Does(&["slide.reuse"], None)),
+    (DeckCraft, SaveAs, "", "pitch", Does(&["file.saveAs"], Some("pitch.deckcraft"))),
 ];
 
 /// The requests the fake ran: engine commands by id, methods by name (not the reads).

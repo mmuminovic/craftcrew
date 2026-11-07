@@ -310,7 +310,7 @@ fn app_value() -> Value {
 }
 
 fn app_schema(_: &mut SchemaGenerator) -> Schema {
-    let mut schema = json_schema!({"description": "vectorcraft, photocraft, lightcraft, designcraft, effectcraft, filmcraft, figcraft, soundcraft, or a template ({{app}})."});
+    let mut schema = json_schema!({"description": format!("{}, or a template ({{{{app}}}}).", CraftApp::NAMES.join(", "))});
     if let (Some(map), Value::Object(any)) = (schema.as_object_mut(), app_value()) {
         map.extend(any);
     }

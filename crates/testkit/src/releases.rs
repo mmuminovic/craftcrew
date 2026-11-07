@@ -26,6 +26,7 @@ const FIXTURES: &[(CraftApp, &str)] = &[
     (CraftApp::FilmCraft, include_str!("../fixtures/releases/filmcraft.json")),
     (CraftApp::FigCraft, include_str!("../fixtures/releases/figcraft.json")),
     (CraftApp::SoundCraft, include_str!("../fixtures/releases/soundcraft.json")),
+    (CraftApp::DeckCraft, include_str!("../fixtures/releases/deckcraft.json")),
 ];
 
 /// The release fixture of `app`.
@@ -81,7 +82,7 @@ fn profile_env(app: CraftApp) -> &'static str {
         CraftApp::DesignCraft => "DESIGNCRAFT_CONFIG_DIR",
         CraftApp::EffectCraft => "EFFECTCRAFT_CONFIG_DIR",
         CraftApp::FilmCraft => "FILMCRAFT_DATA_DIR",
-        CraftApp::FigCraft => "HOME",
+        CraftApp::FigCraft | CraftApp::DeckCraft => "HOME",
         CraftApp::SoundCraft => "SOUNDCRAFT_CONFIG_DIR",
     }
 }

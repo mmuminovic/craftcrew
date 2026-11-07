@@ -1,0 +1,205 @@
+[
+  {
+    "id": "file.new",
+    "label": "New Presentation",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+N",
+    "params": "{theme?: name, template?: starter name, size?: [w,h] pt, blank?: bool}",
+    "enabled": true
+  },
+  {
+    "id": "file.open",
+    "label": "Open…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+O",
+    "params": "{path}",
+    "enabled": true
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+S",
+    "params": "{path?, format?: deckcraft|pptx}",
+    "enabled": false
+  },
+  {
+    "id": "file.saveAs",
+    "label": "Save As…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+Shift+S",
+    "params": "{path, format?}",
+    "enabled": false
+  },
+  {
+    "id": "file.export",
+    "label": "Export…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path, format?: png|jpeg|pptx|deckcraft|outline|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide",
+    "enabled": false
+  },
+  {
+    "id": "file.close",
+    "label": "Close",
+    "menu": [
+      "File"
+    ],
+    "shortcut": "Cmd+W",
+    "params": "{}",
+    "enabled": false
+  },
+  {
+    "id": "file.revert",
+    "label": "Revert",
+    "menu": [],
+    "shortcut": null,
+    "params": "{}",
+    "enabled": false
+  },
+  {
+    "id": "file.properties",
+    "label": "Properties",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{title?, subject?, author?, keywords?, comments?, category?, company?} → properties",
+    "enabled": false
+  },
+  {
+    "id": "insert.picture",
+    "label": "Picture from File…",
+    "menu": [
+      "Insert",
+      "Images",
+      "Pictures"
+    ],
+    "shortcut": null,
+    "params": "{path? | data: base64, name?, rect?: [x,y,w,h]}",
+    "enabled": false
+  },
+  {
+    "id": "insert.video",
+    "label": "Video from File…",
+    "menu": [
+      "Insert",
+      "Media",
+      "Video"
+    ],
+    "shortcut": null,
+    "params": "{path? | data: base64, name?, rect?}",
+    "enabled": false
+  },
+  {
+    "id": "insert.audio",
+    "label": "Audio from File…",
+    "menu": [
+      "Insert",
+      "Media",
+      "Audio"
+    ],
+    "shortcut": null,
+    "params": "{path? | data: base64, name?, rect?}",
+    "enabled": false
+  },
+  {
+    "id": "slide.reuse",
+    "label": "Reuse Slides…",
+    "menu": [
+      "Home",
+      "Slides",
+      "New Slide"
+    ],
+    "shortcut": null,
+    "params": "{path? | data: base64, name?, slides?: [index] (0-based, default all), keepFormatting?: bool (default false: use the destination theme), at?: index (default after the current slide)}",
+    "enabled": false
+  },
+  {
+    "id": "slide.new",
+    "label": "New Slide",
+    "menu": [
+      "Home",
+      "Slides"
+    ],
+    "shortcut": "Cmd+Shift+N",
+    "params": "{layout?: layout name or kind (title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption), at?: index, title?: text, body?: text}",
+    "enabled": false
+  },
+  {
+    "id": "insert.textBox",
+    "label": "Text Box",
+    "menu": [
+      "Insert",
+      "Text"
+    ],
+    "shortcut": null,
+    "params": "{rect?: [x,y,w,h], text?: string}",
+    "enabled": false
+  },
+  {
+    "id": "insert.chart",
+    "label": "Chart…",
+    "menu": [
+      "Insert",
+      "Illustrations"
+    ],
+    "shortcut": null,
+    "params": "{type?: column|bar|line|pie|doughnut|area|scatter|stackedColumn|…, rect?, categories?: [..], series?: [{name, values}]}",
+    "enabled": false
+  },
+  {
+    "id": "text.insert",
+    "label": "Type Text",
+    "menu": [],
+    "shortcut": null,
+    "params": "{text} (\\n = new paragraph, \\u000b = line break)",
+    "enabled": false
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": [
+      "Edit"
+    ],
+    "shortcut": "Cmd+Z",
+    "params": "{}",
+    "enabled": false
+  },
+  {
+    "id": "file.saveTemplate",
+    "label": "Save as Template…",
+    "menu": [
+      "File"
+    ],
+    "shortcut": null,
+    "params": "{path}",
+    "enabled": false
+  },
+  {
+    "id": "file.recovery.discard",
+    "label": "Discard Recovered Presentations",
+    "menu": [],
+    "shortcut": null,
+    "params": "{uid?: one entry (else all)}",
+    "enabled": true
+  },
+  {
+    "id": "font.add",
+    "label": "Add Font",
+    "menu": [],
+    "shortcut": null,
+    "params": "{data: base64 TTF/OTF/TTC} → {faces} added for this session",
+    "enabled": true
+  }
+]

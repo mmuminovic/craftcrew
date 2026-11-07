@@ -19,6 +19,7 @@
 //! | FilmCraft | `file.newProject` | `file.open` | `file.exportFrame` (a frame), `file.exportMedia` (video, audio) | `file.import` | `file.saveAs` |
 //! | FigCraft | `file.new` | `file.open` | `file.export {path, format}` (the selection, else the page) | `file.import` | `file.saveAs` |
 //! | SoundCraft | `session.new` | `session.open` | `file.bounce_mix {path, format}` (wav, aiff, flac; the whole mix) | `file.import_audio` (a new track) | `session.save_as` (`.scraft`) |
+//! | DeckCraft | `file.new {size}` (points) | `file.open` | `file.export {path, format}` (pdf, pptx, png and jpeg of every slide, gif) | `insert.picture` / `insert.video` / `insert.audio` by extension, `slide.reuse` for a deck | `file.saveAs` (`.deckcraft`) |
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -130,6 +131,8 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     (CraftApp::FilmCraft, &[]),
     (CraftApp::FigCraft, &[]),
     (CraftApp::SoundCraft, &[]),
+    // `app.open` / `app.save` / `app.export` exist, but the commands do the same with a path.
+    (CraftApp::DeckCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -486,6 +489,60 @@ impl CraftAdapter for SoundCraft {
     }
 }
 
+struct DeckCraft;
+
+/// What DeckCraft inserts as a movie or a sound (`deckcraft/apps/deckcraft/src/main.rs@v0.16.0:117-122`).
+const DECK_VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm", "mkv", "wmv"];
+const DECK_AUDIO: &[&str] = &["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "caf", "wma", "mka"];
+const DECK_DECKS: &[&str] = &["pptx", "deckcraft", "potx", "ppsx"];
+
+impl CraftAdapter for DeckCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::DeckCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &["pdf", "pptx", "png", "jpeg", "gif", "deckcraft"]
+    }
+    fn new_doc(&self, d: &NewDoc) -> Plan {
+        // Slides are measured in points: 1920 × 1080 px is 960 × 540 pt (16:9).
+        let size = json!([f64::from(d.width) / 2.0, f64::from(d.height) / 2.0]);
+        Plan::Calls(vec![Call::command("file.new", json!({"size": size})), Call::command("file.properties", json!({"title": d.name}))])
+    }
+    fn open(&self, path: &Path) -> Plan {
+        Plan::Calls(vec![Call::command("file.open", json!({"path": p(path)}))])
+    }
+    fn export(&self, path: &Path, format: &str) -> Plan {
+        if !self.export_formats().contains(&format) {
+            return unsupported_format(self.app(), format, self.export_formats());
+        }
+        let target = with_ext(path, if format == "jpeg" { "jpg" } else { format });
+        // An image of every slide (`<name>1.png`, `<name>2.png`, …); the deck keeps its own path.
+        let params = match format {
+            "png" | "jpeg" => json!({"path": p(&target), "format": format, "all": true}),
+            _ => json!({"path": p(&target), "format": format}),
+        };
+        Plan::Calls(vec![Call::command("file.export", params)])
+    }
+    fn import_or_place(&self, path: &Path) -> Plan {
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let command = if DECK_VIDEO.contains(&ext.as_str()) {
+            "insert.video"
+        } else if DECK_AUDIO.contains(&ext.as_str()) {
+            "insert.audio"
+        } else if DECK_DECKS.contains(&ext.as_str()) {
+            // The other deck's slides, after the current one.
+            "slide.reuse"
+        } else {
+            "insert.picture"
+        };
+        Plan::Calls(vec![Call::command(command, json!({"path": p(path)}))])
+    }
+    fn save_as(&self, path: &Path) -> Plan {
+        // Never `.pdf`: saving to it would move the deck's path there.
+        Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(&with_ext(path, "deckcraft"))}))])
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -497,6 +554,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::FilmCraft => &FilmCraft,
         CraftApp::FigCraft => &FigCraft,
         CraftApp::SoundCraft => &SoundCraft,
+        CraftApp::DeckCraft => &DeckCraft,
     }
 }
 

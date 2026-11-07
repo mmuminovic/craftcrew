@@ -37,6 +37,7 @@ EffectCraft  —          0.8.0   2026-10-11  yes  yes      yes         availabl
 FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed
 FigCraft     —          0.6.0   2026-10-14  yes  yes      yes         available, not installed
 SoundCraft   —          0.7.0   2026-10-14  yes  yes      yes         available, not installed
+DeckCraft    —          0.16.0  2026-11-06  yes  yes      yes         available, not installed
 
 Just checked.
 ";
@@ -103,7 +104,7 @@ fn a_stale_cache_is_checked_again() {
     s.ok(&["updates"]);
     s.ok(&["config", "set", "updates.check_every_hours", "1"]);
     s.ok(&["updates"]);
-    assert_eq!(requests(&s), 8, "checked less than an hour ago");
+    assert_eq!(requests(&s), CraftApp::ALL.len(), "checked less than an hour ago");
     // Two hours later.
     let db = Db::open(s.home().join("craftcrew.db")).unwrap();
     db.with(|c| Ok(c.execute("UPDATE releases SET checked_at = checked_at - 7200000, attempted_at = attempted_at - 7200000", [])?)).unwrap();
@@ -126,11 +127,11 @@ fn a_new_release_and_a_failed_check() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      0.10.0  2026-10-11  yes  yes      yes         update available");
     assert_eq!(lines[6], "FilmCraft    —          0.6.0   2026-10-11  yes  yes      yes         available, not installed", "the last release known");
-    let error = lines[10];
+    let error = lines[CraftApp::ALL.len() + 2];
     let film =
         format!("FilmCraft: the check failed: cannot read file://{}/filmcraft.json; showing the last known release (checked 20", releases.display());
     assert!(error.starts_with(&film) && error.ends_with(" UTC)"), "{out}");
-    assert_eq!(lines.len(), 11, "no `Just checked` after a failure: {out}");
+    assert_eq!(lines.len(), CraftApp::ALL.len() + 3, "no `Just checked` after a failure: {out}");
     assert_eq!(requests(&s), 2 * CraftApp::ALL.len());
 
     // After a failure GitHub is not asked again for a while; the rest is cached anyway.
@@ -153,6 +154,6 @@ fn nothing_known_yet_and_no_network() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[1], "VectorCraft  0.9.0      ?       ?         ?    ?        ?           unknown");
     assert_eq!(lines[6], "FilmCraft    —          ?       ?         ?    ?        ?           unknown");
-    assert_eq!(lines[10], format!("VectorCraft: the check failed: cannot read file://{}/vectorcraft.json", missing.display()));
-    assert_eq!(lines.len(), 18);
+    assert_eq!(lines[CraftApp::ALL.len() + 2], format!("VectorCraft: the check failed: cannot read file://{}/vectorcraft.json", missing.display()));
+    assert_eq!(lines.len(), 2 * CraftApp::ALL.len() + 2);
 }

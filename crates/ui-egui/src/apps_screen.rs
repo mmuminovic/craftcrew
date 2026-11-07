@@ -50,6 +50,7 @@ pub const fn mark(app: CraftApp) -> &'static str {
         CraftApp::FilmCraft => "Fm",
         CraftApp::FigCraft => "Fg",
         CraftApp::SoundCraft => "Sd",
+        CraftApp::DeckCraft => "Dk",
     }
 }
 

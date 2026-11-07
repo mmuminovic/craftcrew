@@ -162,3 +162,30 @@ answers with it as `mcp` (headless) and as `commands --json`.
 | filmcraft 0.12.0 | `command_list` | array, with `defaultShortcut`, `shortcuts` |
 | figcraft 0.10.0 | `figcraft-cli commands --json` | array, `menu` a string or null, `undoable` |
 | soundcraft 0.12.1 | `list_commands` | array, with `disabled_reason` |
+
+## deckcraft
+
+From the headless list of `deckcraft-cli` 0.16.0 (`.stepnotch/research/deckcraft/commands.json`, read 2026-11-07); `headless-commands.json` keeps the CLI's own shape.
+
+| id | label |
+|---|---|
+| `file.new` | New Presentation |
+| `file.open` | Open… |
+| `file.save` | Save |
+| `file.saveAs` | Save As… |
+| `file.export` | Export… |
+| `file.close` | Close |
+| `file.revert` | Revert |
+| `file.properties` | Properties |
+| `insert.picture` | Picture from File… |
+| `insert.video` | Video from File… |
+| `insert.audio` | Audio from File… |
+| `slide.reuse` | Reuse Slides… |
+| `slide.new` | New Slide |
+| `insert.textBox` | Text Box |
+| `insert.chart` | Chart… |
+| `text.insert` | Type Text |
+| `edit.undo` | Undo |
+| `file.saveTemplate` | Save as Template… |
+| `file.recovery.discard` | Discard Recovered Presentations |
+| `font.add` | Add Font |

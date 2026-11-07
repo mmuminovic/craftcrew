@@ -21,6 +21,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | `v0.12.0` = `274c4cf8`, 2026-10-23 00:35 ([release](https://github.com/storytold/filmcraft/releases/tag/v0.12.0)) | 0.12.0 |
 | FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | `v0.10.0` = `80f91632`, 2026-10-22 20:44 ([release](https://github.com/storytold/figcraft/releases/tag/v0.10.0)) | 0.10.0 |
 | SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1 |
+| DeckCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `a3e2254d`, 2026-11-06 20:21 ([release](https://github.com/storytold/deckcraft/releases/tag/v0.16.0)) | not installed |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -41,6 +42,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | FilmCraft | `--control <port>` / `FILMCRAFT_CONTROL_PORT` | **none**; `9876` in the documentation | none up to 0.12; **since 0.13.0 required**: `FILMCRAFT_CONTROL_TOKEN` (env only, 64 hex), sent as a top-level `token` in **every** request (§ FilmCraft › Control channel) | **none** | `FILMCRAFT_DATA_DIR` (fully) or `--data-dir` (without models) | headless; `--bridge ADDR`. **No** `--connect` | `filmcraft/apps/filmcraft/src/args.rs:8-9`, `:16-17`, `:155-156`; `filmcraft/docs/control-protocol.md:16-17`; `filmcraft/docs/agents.md:17-19`; `filmcraft/crates/engine/src/transcript.rs:34`; `filmcraft/apps/filmcraft-cli/src/main.rs:466-480` |
 | FigCraft | `--control <port>` / `FIGCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation, **same as VectorCraft** (CraftCrew uses 7982) | none | **none** (0.6.0); **since 0.7.0** `--automation-read-root` / `--automation-write-root`, flags only, on the window and the channel (`figcraft/docs/control-protocol.md@v0.10.0:60-84`) | none (settings in `Application Support/FigCraft`) | headless; `--attach PORT\|HOST:PORT`. **No** `--connect` or `--bridge` | `figcraft/apps/figcraft/src/args.rs:52`; `figcraft/apps/figcraft/src/main.rs:109`; `figcraft/docs/control-protocol.md:6-8`; `figcraft/docs/mcp.md:17-20`; `figcraft/apps/figcraft/src/services.rs:26-30` |
 | SoundCraft | `--control <port>` (`0` picks a free one, printed as `SOUNDCRAFT_CONTROL_PORT=…`) / `SOUNDCRAFT_CONTROL_PORT` | **none**; `7801` in the documentation | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`); **the app's channel has none** | `SOUNDCRAFT_CONFIG_DIR` (settings, Autosave, Presets, logs); `SOUNDCRAFT_NO_PREFS` | headless; `--connect PORT\|HOST:PORT` (roots refused with it) | `soundcraft/apps/soundcraft/src/main.rs:215-222`; `soundcraft/docs/control-protocol.md`; `soundcraft/docs/mcp.md`; `soundcraft/apps/soundcraft-cli/src/main.rs:11-16`, `:408-417` |
+| DeckCraft | `--control PORT` (two arguments only) / `DECKCRAFT_CONTROL_PORT` | **none**; `7979` in the documentation (VectorCraft's), `7990` in the README (CraftCrew's own); CraftCrew uses **7984** | none | only in headless `mcp` (`--automation-read-root`, `--automation-write-root`, flags only) | **none** (settings in `Application Support/DeckCraft`; `HOME` isolates it); `DECKCRAFT_NO_PREFS`, `DECKCRAFT_NO_RECOVERY`, `DECKCRAFT_NO_AUDIO` | headless; `--connect PORT\|HOST:PORT` (fails at once when the app does not listen) | `deckcraft/apps/deckcraft/src/main.rs@v0.16.0:7`, `:84`, `:98`, `:175-193`; `deckcraft/crates/mcp/src/lib.rs@v0.16.0:28-34`; `deckcraft/docs/mcp.md@v0.16.0:25-70`; `deckcraft/apps/deckcraft-cli/src/main.rs@v0.16.0:690-718` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -59,6 +61,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | FilmCraft | `FilmCraft.app` → `Contents/MacOS/FilmCraft` | `ai.storyteller.filmcraft` | `filmcraft-<v>-macos-universal.dmg` | `filmcraft-cli-<v>-macos-universal.zip` | `filmcraft/packaging/macos/Info.plist.in:13-16`; `filmcraft/packaging/macos/package.sh:4-5`, `:43-44`; `filmcraft/docs/releasing.md:26`, `:47` |
 | FigCraft | `FigCraft.app` → `Contents/MacOS/FigCraft` | `ai.storyteller.figcraft` | `figcraft-<v>-macos-universal.dmg` | `figcraft-cli-<v>-macos-universal.zip` | `figcraft/packaging/macos/Info.plist.in`; `figcraft/docs/releasing.md` |
 | SoundCraft | `SoundCraft.app` → `Contents/MacOS/SoundCraft` | `ai.storyteller.soundcraft` | `soundcraft-<v>-macos-universal.dmg` | `soundcraft-cli-<v>-macos-universal.zip` | `soundcraft/packaging/macos/Info.plist.in:13-16`; `soundcraft/README.md` › Downloads |
+| DeckCraft | `DeckCraft.app` → `Contents/MacOS/DeckCraft` | `ai.storyteller.deckcraft` | `deckcraft-<v>-macos-universal.dmg` | `deckcraft-cli-<v>-macos-universal.zip` | `deckcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `deckcraft/packaging/macos/package.sh@v0.16.0:4-5`, `:42-44` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -97,6 +100,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | FilmCraft | 16 | not closed | 60 s; the request may run later | 4 MiB | `filmcraft/apps/filmcraft/src/control_server.rs:19-23`, `:71-79`, `:77` |
 | FigCraft | **8** (more are closed at once); at most 8 requests queued | **closed after 60 s** without reading or writing | 60 s, then a timeout error; a request still queued is dropped | 32 MiB | `figcraft/docs/control-protocol.md:24-38`; `figcraft/apps/figcraft/src/control_server.rs`; the same in 0.10.0 (`figcraft/apps/figcraft/src/control_server.rs@v0.10.0:15-18`) |
 | SoundCraft | 16 | not closed | 90 s, then `timeout`; the request is not cancelled | 64 MiB of base64 + 1 MiB | `soundcraft/apps/soundcraft/src/control_server.rs@v0.12.1:16-24`, `:58-61`, `:126` (0.12.1; added 2026-10-24) |
+| DeckCraft | 16 (the 17th: `busy: too many control connections`, no `id`); 64 queued | **closed after 10 min** without a byte, silently | 60 s; a request still queued is never run, a started one may still finish | 256 MiB in the code (the documentation says 16 MiB) | `deckcraft/apps/deckcraft/src/control_server.rs@v0.16.0:29-48`, `:245`, `:276-289` (added 2026-11-07) |
 
 **What happens when a limit is exceeded**
 - The seventeenth connection gets an error (`too many control connections`; in PhotoCraft `connection limit reached`) and is closed.
@@ -173,6 +177,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | FilmCraft | method `app.quit` (**does not ask**); command `app.quit` asks | `file.closeProject {force:true}`, `file.closeAllProjects {force:true}`; without a check `file.open`, `file.newProject`, `file.openDemoProject`, `file.import {replace:true}`, `file.revert` | `file.save`, `file.saveAs`, `file.exportMedia`, `file.exportFrame {path}` | `media.makeOffline {deleteFiles:true}`, `mediaCache.clean`, `file.discardRecovery`, `presets.delete`, `export.presets.delete`, `graphics.template.remove`, `lut.remove`, `transcript.delete` | no plug-ins; `graphics.template.install`, `transcript.downloadModel`, `tts.downloadVoices` |
 | FigCraft | `app.quit` (**does not ask**: closes every window) | `file.close {force:true}`; `file.revert` | `file.save {path}`, `file.saveAs`, `file.export {path}`, `file.exportSvg {path}`, `file.exportFramesPdf {path}`, `file.exportLayers {dir}`, `variable.export {path}`, `codeConnect.export {path}`, `component.playground {path}` (without a path they return the data and write nothing) | `plugin.remove` | `plugin.import`, `plugin.run`, `plugin.event`, `widget.insert`, `plugins.runLast`, `plugin.directory.install`; **reaches outside**: `collab.host`, `collab.share`, `collab.publish`, `collab.join`, `collab.removePerson`, `library.publishToServer`, `plugin.directory.publish`; `collab.registerLinks` (system links), `app.preferences`, `pref.autoSave`, `pref.publishServer` |
 | SoundCraft | `app.quit` (asks to save a changed session in the app; not verified. **Checked for 0.12.1:** the method does not ask and drops unsaved changes; quitting through macOS asks) | `session.close`, `session.revert`, `session.new`/`session.open` over a changed session (ask in the app) | `file.bounce_mix`, `file.bounce_stems`, `file.export_*`, `track.save_preset`; `session.save*` only with `replace: true` | no command | `clap:`/`vst3:`/`au:` plug-ins in `mix.insert`/`mix.instrument` (native code); **microphone**: `mix.record_arm`, `mix.input_monitor`, `transport.record` |
+| DeckCraft | `app.quit` (**does not ask**; `{save: true}` opens a Save panel for an untitled deck) | `file.close` (doesn't ask), `file.revert` | every `file.save {path}` / `saveAs` / `saveTemplate` / `export`, `app.save`, `app.export`, `ui.screenshot`/`ui.render {path}` (no `overwrite` flag; `file.save` to `.pdf` moves the deck's path there) | `file.recovery.discard` | no plug-ins; `font.add` loads a font file; **reaches outside**: `app.print` (opens the system PDF viewer), `app.checkUpdates`, a link clicked in a running show opens the browser |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -294,6 +299,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | FilmCraft | `engine.execute {"command": "app.quit"}` | method `app.quit` quits without asking, and the menu command asks (`quit.save`/`quit.dontSave`/`quit.cancel`) | `filmcraft/crates/ui-egui/src/control.rs:463-468`; `filmcraft/crates/ui-egui/src/panels/keyboard.rs:216-219` |
 | FigCraft | macOS (`osascript … quit`) | method `app.quit` closes every window **without asking** about unsaved changes; closing a window asks when a file has unsaved changes | `figcraft/docs/control-protocol.md` (`app.quit`, Windows) |
 | SoundCraft | macOS (`osascript … quit`) | whether the channel's `app.quit` asks is not verified (`ask_to_save` covers it in the UI); macOS's quit goes through the window. **Checked for 0.12.1:** the method does not ask (`soundcraft/crates/ui-egui/src/control.rs@v0.12.1:235-237`; `soundcraft/apps/soundcraft/src/main.rs@v0.12.1:59-62`), so macOS is the right way | `soundcraft/crates/ui-egui/src/control.rs:235-238`; `soundcraft/crates/ui-egui/src/dialogs.rs:155-170` |
+| DeckCraft | macOS (`osascript … quit`) | method `app.quit` quits **without asking**; macOS's quit closes the window, which shows Save / Don't Save / Cancel for a changed deck | `deckcraft/crates/ui-egui/src/control.rs@v0.16.0:367-375`; `deckcraft/crates/ui-egui/src/body.rs@v0.16.0:288-318` |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -615,6 +621,7 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 | FilmCraft 0.12 | `fonts.list {system?}` → `{family, styles}` | no command; a `.fcgt` template with embedded fonts (per process) | `graphics.fonts.used` → `missing: true` | `file.replaceFonts {from, to}` (does **not** check `to`) | drawn in **Inter**; PostScript names don't resolve |
 | FigCraft 0.10 | `text.fonts` → families; `{family}` → styles; `{family, axes: true}` / `features: true` (an unknown family answers for Inter) | `text.loadFont {path\|data}` (this session only); `text.rescanFonts` | `text.missingFonts` (families only; also opens a window in the app); `figcraft-cli info` | **no command**: `select.sameFont` + `text.style`, or the text style | drawn in **Inter Regular**; a missing style in the nearest one, silently |
 | SoundCraft 0.12.1 | **no font list on the channel**: no text, no fonts | not possible | not applicable | not applicable | the score SVG uses a generic `serif` |
+| DeckCraft 0.16 | **no list of installed fonts**; `font.used` → the deck's families; `font.rescan` → counts only | `font.add {data}` (base64 TTF/OTF/TTC, this session only) | `file.open` → `missingFonts` | `font.replace {from, to}` | Office names are substituted (Calibri → Carlito, Arial → Liberation Sans, Aptos/Segoe → Inter, …) |
 
 **Common to all:** setting an unknown family never fails. The name is stored as given and the text draws in the fallback; only the "missing" report shows it (VectorCraft `vectorcraft/crates/engine/src/cmd/typecmd.rs@v0.16.0:774-781`; PhotoCraft `photocraft/crates/engine/src/type_cmds.rs@v0.15.1:801`, `:893`; DesignCraft `designcraft/crates/engine/src/cmd/text.rs@v0.12.0:1519-1527`; EffectCraft `effectcraft/crates/keyframe/src/text_doc.rs@v0.16.0:1028-1031`; FilmCraft `filmcraft/crates/engine/src/graphics.rs@v0.12.0:981-984`; FigCraft `figcraft/crates/engine/src/cmd/props.rs@v0.10.0:970-983`). No document format carries font files except DesignCraft's `Document Fonts/` folder and FilmCraft's `.fcgt` templates. No MCP server has a font tool except EffectCraft's `list_fonts`; elsewhere fonts go through `run_command`/`command_run`/`execute`.
 
@@ -681,6 +688,10 @@ How each app lists fonts, takes new ones, reports the missing ones, replaces the
 ### SoundCraft 0.12.1
 - **No text, no fonts:** none of the 480 commands and none of the 17 MCP tools is about fonts (checked with `soundcraft-cli commands`). The only text output, the Print Score SVG (`file.print_score`), uses a fixed generic `serif` (`soundcraft/crates/engine/src/score.rs@v0.12.1:348-361`).
 
+### DeckCraft 0.16.0
+- **Setting:** `format.font {family}`, `format.size {size}`, `format.fontDialog {family, size, bold, italic, …}` on the selection; theme fonts `design.fonts {major, minor}`; text with `text.set`, `text.insert`, `slide.new {layout, title, body}` (`deckcraft-cli commands` 0.16.0, 2026-11-07).
+- **Bundled:** Inter, Lato, Montserrat, Poppins, Nunito Sans, Open Sans, Roboto, Source Sans 3, Source Serif 4, Merriweather, Playfair Display, Carlito, Caladea, Liberation Sans/Serif/Mono, the Noto Sans scripts and CJK faces (licences in the CLI zip); Office fonts map to them (`deckcraft/crates/fonts/src/fontdb.rs@v0.16.0:32-55`).
+
 ### Font facts for skills
 Short lines a skill can take as they are (the sources are above).
 
@@ -692,6 +703,7 @@ Short lines a skill can take as they are (the sources are above).
 - **FilmCraft:** `fonts.list`; pass `font` + `fontStyle` (or `font_style`). After setting, `graphics.fonts.used` must have no `missing: true`. No PostScript names. Captions draw SemiBold and need `burnCaptions: true` to show their font. Check `to` before `file.replaceFonts`.
 - **FigCraft:** `text.fonts` / `text.fonts {family}`; an unknown family is accepted silently. After `file.open` and after setting, `text.missingFonts` (families only). Weight via `fontWeight` or `fontStyle`; axes via `text.setVariations`. A font that isn't installed: `text.loadFont {path}`; deterministic renders: `--no-system-fonts`.
 - **SoundCraft:** no fonts; make text elsewhere.
+- **DeckCraft:** no list of installed fonts: use a bundled family (Inter, Montserrat, Poppins, Lato, Open Sans, Roboto, Source Sans 3/Serif 4, Merriweather, Playfair Display) or one the user gives (`font.add`, this session only). After `file.open`, `missingFonts` must be empty; `font.used` shows what the deck uses. Set fonts with `format.font` or the theme's `design.fonts`.
 
 ## VectorCraft
 
@@ -2395,6 +2407,60 @@ Installed now: 0.12.1 (`soundcraft/Cargo.toml@v0.12.1:7`; `/Applications/SoundCr
 
 - **Installed release, checked 2026-10-24:** [`v0.12.1`](https://github.com/storytold/soundcraft/releases/tag/v0.12.1) (2026-10-22) has the macOS DMG and CLI zip, `SHA256SUMS.txt`, the Linux `x86_64`/`aarch64`/`riscv64` tar.gz and the Windows MSI and portable zip; no FreeBSD aarch64 (dropped from the releases of 2026-10-21 and 2026-10-22 on, storytold/craft-common-actions#39; § How CraftCrew checks official releases).
 - `soundcraft-<v>-macos-universal.dmg`, `soundcraft-cli-<v>-macos-universal.zip`, `SHA256SUMS.txt`; Windows `.msi`/portable, Linux AppImage/deb/rpm/Flatpak/tar.gz, FreeBSD, `soundcraft-web-<v>.zip` (`soundcraft/README.md` › Downloads).
+
+## DeckCraft
+
+Repo `storytold/deckcraft`, release `v0.16.0` = `a3e2254d` (2026-11-06), read from a shallow clone at the tag and checked with `deckcraft-cli` 0.16.0 headless (`HOME` in a scratch folder; 2026-11-07). Presentations and slide shows, a clean-room PowerPoint: themes, layouts, shapes, pictures, tables, charts, SmartArt, transitions, animations; opens and saves `.pptx`; **alpha** (`deckcraft/README.md@v0.16.0`). Not installed; the app was not launched.
+
+### Package (macOS)
+
+- `DeckCraft.app` → `Contents/MacOS/DeckCraft`, bundle id `ai.storyteller.deckcraft`; `deckcraft-cli` is a separate zip (`deckcraft/packaging/macos/Info.plist.in@v0.16.0:13-16`; `deckcraft/packaging/macos/package.sh@v0.16.0:5`, `:170-181`).
+- **No profile variable:** settings (`ui.json`, `prefs.json`, `logs/`), `Recovery/` and `Dictionaries/user.dic` are in `~/Library/Application Support/DeckCraft`; only another `HOME` isolates them (the catalog's `DECKCRAFT_CONFIG_DIR` is read by nothing, as FigCraft's). `DECKCRAFT_NO_PREFS`, `DECKCRAFT_NO_RECOVERY` (no AutoRecover) and `DECKCRAFT_NO_AUDIO` (silent media) help automation (`deckcraft/apps/deckcraft/src/main.rs@v0.16.0:84`, `:98`, `:139-141`, `:299-306`).
+- At start it checks for updates over the network and reopens AutoRecover files unless `DECKCRAFT_NO_RECOVERY` is set (`main.rs@v0.16.0:297-306`).
+
+### Control channel
+
+- `--control PORT` (only as two arguments) or `DECKCRAFT_CONTROL_PORT`; no token, no automation roots. **Every unknown argument is opened as a file**, so `--control=7984` gives no channel (`main.rs@v0.16.0:175-193`). CraftCrew uses port **7984**: the documentation's 7979 is VectorCraft's and the README's 7990 is CraftCrew's own control port.
+- Methods (`deckcraft/crates/ui-egui/src/control.rs@v0.16.0:140-377`): `engine.execute` = `ui.menu.invoke` = `command` (`{command | id, params}`), `engine.commands` (331 engine + 52 UI commands, the UI ones `"ui": true`), `document.inspect`, `ui.inspect` (`documents[{title, dirty, path}]`), `ui.pointer`, `ui.key`, `ui.text`, `ui.ime`, `ui.tool.select`, `ui.move`/`ui.click`/`ui.drag`, `ui.set`, `ui.dialog.open`/`close`, `ui.screenshot {path?}` (no `focus`; base64 without a path), `ui.render {slide?, scale?, path?}`, `ui.resize`, `ui.focus`, `show.start`/`show.end`, `app.open`, `app.save`, `app.export`, `app.quit {save?}`. Coordinates are slide points (16:9 = 960 × 540).
+- Unknown keys in a command's `params` are ignored (checked with `deckcraft-cli run --cmd 'slide.new={"title":"x","bogusKey":1}'`).
+- A line that is not a request gets one error without `id` and the connection is closed; idle connections are closed after 10 minutes (`deckcraft/apps/deckcraft/src/control_server.rs@v0.16.0:178-204`, `:245`).
+
+### Document commands (through `engine.execute`)
+
+| action | ID and main parameters |
+|---|---|
+| new | `file.new {theme?, template?, size?: [w, h] pt, blank?}` (a new tab) |
+| open | `file.open {path}` → `{document, slides, missingFonts, damagedMedia, lostSlides}`: `.deckcraft`, `.pptx`/`.potx`/`.ppsx`; `.txt`/`.md`/`.rtf` as an untitled outline |
+| save | `file.save {path?, format?: deckcraft\|pptx}`, `file.saveAs {path}`, `file.saveTemplate {path}`; the format follows the extension, anything unknown is `.deckcraft`. **Without `path` a native Save panel opens and blocks the channel until the 60 s timeout** |
+| export | `file.export {path, format?: pdf\|pptx\|png\|jpeg\|gif\|outline\|rtf\|deckcraft, …}`; images: `slide?`, `all?` (`<name>1.png`, `<name>2.png`…), `scale?`, `transparentBackground?`; PDF: `layout?: slides\|notes\|handouts`, `perPage?`, `paper?`, `dpi?`, `slides?`; GIF: `width?`, `secondsPerSlide?`. **No DOCX, XLSX, SVG or video** |
+| insert | `insert.picture {path\|data}` (PNG, JPEG, GIF, WebP, BMP, TIFF, SVG), `insert.video` / `insert.audio {path}`, `slide.reuse {path, slides?}` (slides of another deck), `slide.fromOutline {text}`, `insert.chart`, `insert.table`, `insert.textBox` |
+| CraftCrew's transfers | new `file.new {size}` + `file.properties {title}`; open `file.open`; export `file.export {path, format}` (pdf, pptx, png/jpeg of every slide, gif, deckcraft); import by extension `insert.picture` / `insert.video` / `insert.audio` / `slide.reuse`; save as `file.saveAs` (`.deckcraft`) |
+
+### Risky actions
+
+- **Quitting:** the method `app.quit` drops unsaved changes and never asks; quitting through macOS asks (`Quit::Os`; `deckcraft/crates/ui-egui/src/control.rs@v0.16.0:367-375`).
+- **Discarding:** `file.close` (no prompt), `file.revert`.
+- **Writing over files** (no `overwrite` flag; atomic temp file and rename, `deckcraft/crates/engine/src/io.rs@v0.16.0:33-63`): `file.save {path}`, `file.saveAs`, `file.saveTemplate`, `file.export`, `file.recovery.save`, `app.save`, `app.export`, `ui.screenshot`/`ui.render {path}`. `file.save` with a `.pdf`/`.gif`/`.txt` path moves the deck's own path to that file.
+- **Deleting files:** `file.recovery.discard` (AutoRecover files).
+- **Code:** no plug-ins or scripts; `shape.action {action: "program"}` only stores a PowerPoint action that the show never runs. `font.add` loads an untrusted font file.
+- **Reaching outside:** `app.print` writes a PDF and opens it in the system viewer; `app.checkUpdates`; a link clicked in a running show (`show.start` + `ui.click`/`ui.key`) opens the browser.
+- **Settings:** `app.preferences`, `view.gridOptions`, `text.autocorrect`, `app.qat`, `review.addToDictionary`.
+- **Dialogs that block the channel:** `file.save`/`saveAs` without a path and every `app.*Dialog` command.
+
+### `deckcraft-cli mcp`
+
+- `deckcraft-cli mcp [--connect PORT|HOST:PORT] [--sample] [--automation-read-root DIR]… [--automation-write-root DIR]…`; headless by default (an engine with no deck: `new_presentation` or `open_presentation` first). Roots with `--connect` are an error; `--connect` fails at once when nothing listens (`deckcraft/apps/deckcraft-cli/src/main.rs@v0.16.0:690-718`; `deckcraft/docs/mcp.md@v0.16.0:10-70`).
+- 25 tools, the same headless and connected: `list_commands`, `run_command`, `batch`, `new_presentation`, `open_presentation`, `save_presentation`, `export`, `render_slide`, `insert_picture`, `set_text`, `add_text_box`, … (checked with `tools/list`, 2026-11-07).
+- The headless list is the `list_commands` tool: a JSON array of 331 commands (`deckcraft-cli commands` has no `--json`).
+
+### Releases
+
+- `v0.16.0` (2026-11-06) has the macOS DMG and CLI zip, `SHA256SUMS.txt` (+ `.asc`), the Linux `x86_64`/`aarch64`/`riscv64` tar.gz, the Windows `x64`/`x86`/`arm64` MSI and portable zip, FreeBSD and `deckcraft-web-0.16.0.zip` (`api.github.com/repos/storytold/deckcraft/releases`, 2026-11-07).
+
+### Notes
+
+- `docs/control-protocol.md@v0.16.0:35` lists `slide.actions` as a method; it is an engine command.
+- Not checked in a running app: the window's 52 extra UI commands, macOS's quit dialog, how much AutoRecover keeps after `app.quit`.
 
 ## Verification
 

@@ -21,8 +21,9 @@ const POLL: Duration = Duration::from_millis(400);
 /// Characters of a step's output in `recipe_status`.
 const OUTPUT_CHARS: usize = 2000;
 
-const INSTRUCTIONS: &str = "CraftCrew runs Claude Code, Codex and Gemini agents in the user's official ArtCraft apps (VectorCraft, \
-PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft) on the user's subscription. Hand it work instead of doing it \
+const INSTRUCTIONS: &str = "CraftCrew runs Claude Code, Codex and Gemini agents in the user's ArtCraft apps (images, vectors, \
+photos, interface design, motion graphics, video, sound, layout, documents, slides, spreadsheets, PDFs, 3D and CAD; \
+apps_status lists them) on the user's subscription. Hand it work instead of doing it \
 step by step: run_task with a prompt, the apps and optionally folders with the material to work from (absolute paths; the \
 agent reads them, results go to the task folder). Then follow it with task_status (wait_seconds up to 600) and get the \
 outcome with task_result (final text, files, the last screenshot). A task that waits for approval of a risky action \
@@ -43,7 +44,7 @@ fn object(props: Value, required: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
 
-const APPS: &[&str] = &["vectorcraft", "photocraft", "lightcraft", "designcraft", "effectcraft", "filmcraft", "figcraft", "soundcraft"];
+const APPS: &[&str] = craftcrew_proto::CraftApp::NAMES;
 const MODES: &[&str] = &["read", "standard", "auto", "dangerous"];
 
 fn wait_prop() -> Value {

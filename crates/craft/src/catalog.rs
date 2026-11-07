@@ -196,7 +196,7 @@ pub struct CatalogEntry {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 8] = [
+pub const CATALOG: [CatalogEntry; 9] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -410,6 +410,36 @@ pub const CATALOG: [CatalogEntry; 8] = [
         screenshot_focus: false,
         closes_idle: false,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::DeckCraft,
+        bundle: "DeckCraft.app",
+        bundle_id: "ai.storyteller.deckcraft",
+        executable: "DeckCraft",
+        cli: "deckcraft-cli",
+        port_env: Some("DECKCRAFT_CONTROL_PORT"),
+        // The documentation uses 7979 (VectorCraft's) and the README 7990 (CraftCrew's own).
+        default_port: 7984,
+        documented_port: 7979,
+        token: None,
+        token_file_env: None,
+        token_env: None,
+        // Only the headless `deckcraft-cli mcp` takes roots; the window's channel has none.
+        automation_roots: false,
+        automation_root_env: None,
+        // No variable of its own (settings in `Application Support/DeckCraft`): `HOME` holds it.
+        profile_env: "DECKCRAFT_CONFIG_DIR",
+        mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        launch_env: &[],
+        // The method `app.quit` drops unsaved changes without asking; macOS's quit asks.
+        quit: Quit::Os,
+        jobs: false,
+        screenshot_focus: false,
+        // Idle connections are closed after 10 minutes.
+        closes_idle: true,
+    },
 ];
 
 /// The catalog entry of `app`.
@@ -463,7 +493,10 @@ mod tests {
     #[test]
     fn quitting_never_drops_unsaved_work_silently() {
         let q: Vec<Quit> = CATALOG.iter().map(|e| e.quit).collect();
-        assert_eq!(q, [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command("app.quit"), Quit::Os, Quit::Os]);
+        assert_eq!(
+            q,
+            [Quit::Method, Quit::Os, Quit::Method, Quit::MethodIfClean, Quit::Method, Quit::Command("app.quit"), Quit::Os, Quit::Os, Quit::Os]
+        );
     }
 
     #[test]

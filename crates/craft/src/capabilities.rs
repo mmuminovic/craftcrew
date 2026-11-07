@@ -487,6 +487,28 @@ const SOUNDCRAFT: &[Documented] = &[
     r("transport.record", Outside, "records from the microphone"),
 ];
 
+/// `docs/APPS.md` › DeckCraft › Risky actions.
+const DECKCRAFT: &[Documented] = &[
+    r("app.quit", Quit, "does not ask: unsaved changes are dropped"),
+    r("file.close", Discard, "does not ask about unsaved changes"),
+    r("file.revert", Discard, "drops the changes since the last save"),
+    r("file.recovery.discard", Files, "deletes AutoRecover files"),
+    r("file.save", Overwrite, "with `path` writes there without asking; to `.pdf` it moves the deck's path"),
+    r("file.saveAs", Overwrite, "does not ask"),
+    r("file.saveTemplate", Overwrite, "does not ask"),
+    r("file.export", Overwrite, "writes over the file at `path`"),
+    r("file.recovery.save", Overwrite, ""),
+    r("review.addToDictionary", Profile, "adds to the user's dictionary"),
+    r("app.preferences", Profile, ""),
+    r("view.gridOptions", Profile, "kept in the preferences"),
+    r("text.autocorrect", Profile, "kept in the preferences"),
+    r("app.qat", Profile, "changes the Quick Access Toolbar for good"),
+    r("app.print", Outside, "opens the system PDF viewer"),
+    r("app.checkUpdates", Outside, "reaches the network"),
+    r("show.start", Outside, "a link clicked in the show opens the browser"),
+    r("font.add", Code, "loads a font file into the app"),
+];
+
 /// The commands `docs/APPS.md` names for `app`.
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
@@ -498,6 +520,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::FilmCraft => FILMCRAFT,
         CraftApp::FigCraft => FIGCRAFT,
         CraftApp::SoundCraft => SOUNDCRAFT,
+        CraftApp::DeckCraft => DECKCRAFT,
     }
 }
 
@@ -528,10 +551,11 @@ pub enum HeadlessList {
 /// | FilmCraft 0.12 | tool `command_list` | `[{…, defaultShortcut, shortcuts}]`; 701 |
 /// | FigCraft 0.10 | `figcraft-cli commands --json` | `[{…, undoable}]`, `menu` a string (`"Edit/Select all with same"`) or null; 569 / 569 (its `list_commands` tool answers in prose) |
 /// | SoundCraft 0.12 | tool `list_commands` | `[{…, disabled_reason}]`; 480 (`commands` prints only a text table) |
+/// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
         CraftApp::VectorCraft | CraftApp::PhotoCraft | CraftApp::LightCraft | CraftApp::FilmCraft => HeadlessList::Tool("command_list"),
-        CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft => HeadlessList::Tool("list_commands"),
+        CraftApp::DesignCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => HeadlessList::Tool("list_commands"),
         CraftApp::FigCraft => HeadlessList::Cli(&["commands", "--json"]),
     }
 }
@@ -814,6 +838,11 @@ mod tests {
         assert_eq!(classify(DesignCraft, "file.exportPdf").basis, DOC, "`file.export*`");
         assert_eq!(kind(DesignCraft, "help.about"), (CommandKind::Risky, Some(Outside)));
         assert_eq!(kind(FilmCraft, "media.makeOffline"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(DeckCraft, "app.print"), (CommandKind::Risky, Some(Outside)), "opens the system PDF viewer");
+        assert_eq!(kind(DeckCraft, "file.export"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(DeckCraft, "file.close"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(DeckCraft, "file.recovery.discard"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(DeckCraft, "slide.new"), (CommandKind::Modify, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

@@ -191,7 +191,7 @@ pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
             args.push("--headless".to_owned());
             args.extend(roots());
         }
-        CraftApp::PhotoCraft | CraftApp::EffectCraft | CraftApp::SoundCraft => args.extend(roots()),
+        CraftApp::PhotoCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => args.extend(roots()),
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => {}
     }
     args
