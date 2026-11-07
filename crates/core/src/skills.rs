@@ -144,6 +144,13 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/music-for-video/reference.md")),
         ],
     ),
+    (
+        "pitch-deck",
+        &[
+            ("SKILL.md", include_str!("../../../skills/pitch-deck/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/pitch-deck/reference.md")),
+        ],
+    ),
 ];
 
 /// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
@@ -163,6 +170,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("ui-screens", &["typography"]),
     ("ux-review", &["typography"]),
     ("creative-review", &["typography"]),
+    ("pitch-deck", &["typography"]),
 ];
 
 /// The companions of `name` ([`COMPANIONS`]).

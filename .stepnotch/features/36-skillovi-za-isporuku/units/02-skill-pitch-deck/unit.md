@@ -2,24 +2,33 @@
 schema_version: 1
 id: dfb8e15c-9d15-4350-a06e-e23376e66604
 slug: skill-pitch-deck
-title: "Skill pitch-deck (DeckCraft)"
+title: Skill pitch-deck (DeckCraft)
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 47e735ee2a59d7fd2f4d22f06cf8103a3f71dfcd
+git_base: 47e735ee2a59d7fd2f4d22f06cf8103a3f71dfcd
 acceptance:
-  - "`skills/pitch-deck/SKILL.md` + `reference.md`: od briefa do prezentacije u DeckCraft-u — struktura (problem, rješenje, proizvod, tržište, model, traction, tim, poziv), 1 poruka po slajdu, raspored, slike iz PhotoCraft/VectorCraft/FigCraft, grafikoni (DeckCraft-ov `insert.chart` ili GridCraft podaci), bilješke govornika"
-  - "Predaja: `.deckcraft` + `.pptx` + `.pdf` (i PNG slajdova za društvene mreže po potrebi) sa `file.export`; provjera: `app_screenshot`/`file.render` svakog slajda, nedostajući fontovi iz `file.open` (`missingFonts`), čitljivost (minimalne veličine iz `typography`)"
-  - "U `BUILTIN` i `COMPANIONS` (`typography`)"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/pitch-deck/SKILL.md` + `reference.md`: od briefa do prezentacije u
+    DeckCraft-u — struktura (problem, rješenje, proizvod, tržište, model,
+    traction, tim, poziv), 1 poruka po slajdu, raspored, slike iz
+    PhotoCraft/VectorCraft/FigCraft, grafikoni (DeckCraft-ov `insert.chart` ili
+    GridCraft podaci), bilješke govornika
+  - >-
+    Predaja: `.deckcraft` + `.pptx` + `.pdf` (i PNG slajdova za društvene mreže
+    po potrebi) sa `file.export`; provjera: `app_screenshot`/`file.render`
+    svakog slajda, nedostajući fontovi iz `file.open` (`missingFonts`),
+    čitljivost (minimalne veličine iz `typography`)
+  - U `BUILTIN` i `COMPANIONS` (`typography`)
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
