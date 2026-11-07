@@ -54,7 +54,23 @@ fn the_demo_shows_every_app_like_the_sketch() {
     h.get_by_label("0.9.0");
     h.get_by_label("Running · :7979");
     h.get_by_label("Running · :7878");
-    assert_eq!(h.query_all_by_label("Not installed").count(), CraftApp::ALL.len() - 2);
+    assert_eq!(h.query_all_by_label("Not installed").count(), CraftApp::ALL.len() - 3);
+    // The cards stand in groups, each with its count.
+    for g in craftcrew_proto::AppGroup::ALL {
+        h.get_by_role_and_label(Role::Label, g.label());
+    }
+    h.get_by_label("1 of 5 installed");
+    // PdfCraft works without a window: no Start for it, and its CLI is what counts.
+    h.get_by_label("Ready (headless)");
+    h.get_by_label("Works without a window");
+    // The group filter shows one group.
+    h.get_by_role_and_label(Role::Button, "3D & CAD").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("VectorCraft").is_none(), "Images are hidden");
+    h.get_by_role_and_label(Role::Label, "SolidCraft");
+    h.get_by_label("All groups").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Label, "VectorCraft");
     h.get_by_label("not installed · port :7980");
     // The task in each running app: agent, mode, the last lines of its stream.
     h.get_by_role_and_label(Role::Label, "Claude");

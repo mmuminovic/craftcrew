@@ -122,6 +122,10 @@ fn choices_and_reasons_not_to_send() {
     open_apps(&mut h);
     h.get_by_role_and_label(Role::CheckBox, "VectorCraft");
     h.get_by_role_and_label(Role::CheckBox, "PhotoCraft");
+    // In groups.
+    for g in craftcrew_proto::AppGroup::ALL {
+        h.get_by_label(g.label());
+    }
     // Every other app is not installed here.
     for app in &craftcrew_proto::CraftApp::ALL[2..] {
         h.get_by_role_and_label(Role::Button, &format!("{} · install", app.display_name()));

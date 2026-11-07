@@ -238,7 +238,8 @@ pub fn state() -> UiState {
         app(TextureCraft, AppState::NotInstalled, None, 7987),
         app(SolidCraft, AppState::NotInstalled, None, 7989),
         app(CADCraft, AppState::NotInstalled, None, 7983),
-        app(PdfCraft, AppState::NotInstalled, None, 7991),
+        // Used only headless: installed, with its CLI.
+        AppStatus { cli_version: Some("0.19.0".into()), ..app(PdfCraft, AppState::NotRunning, Some("0.19.0"), 7991) },
         app(WordCraft, AppState::NotInstalled, None, 7986),
         app(GridCraft, AppState::NotInstalled, None, 7985),
         app(DeckCraft, AppState::NotInstalled, None, 7984),
@@ -256,7 +257,7 @@ pub fn state() -> UiState {
         update(TextureCraft, None, "0.4.0"),
         update(SolidCraft, None, "0.30.1"),
         update(CADCraft, None, "0.18.0"),
-        update(PdfCraft, None, "0.19.0"),
+        update(PdfCraft, Some("0.19.0"), "0.19.0"),
         update(WordCraft, None, "0.16.0"),
         update(GridCraft, None, "0.17.0"),
         update(DeckCraft, None, "0.16.0"),

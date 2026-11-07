@@ -2,18 +2,29 @@
 schema_version: 1
 id: 9741fcff-4e48-40a3-acb6-1679931d349d
 slug: ekran-aplikacija-po-grupama
-title: "Ekran Aplikacije i izbor aplikacija po grupama"
+title: Ekran Aplikacije i izbor aplikacija po grupama
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 0a9f3e75084583e3602e152b8ba246127bba60d4
+git_base: 0a9f3e75084583e3602e152b8ba246127bba60d4
 acceptance:
-  - "Ekran Aplikacije prikazuje kartice po grupama (`CraftApp::group()`), sa naslovom grupe i brojem instaliranih/pokrenutih; filter iznad ima i izbor grupe; redoslijed u grupi = redoslijed kataloga"
-  - "Izbor aplikacija u prompt baru (i svuda gdje se biraju aplikacije: sesije, recepti) je grupisan i ostaje upotrebljiv sa 16 aplikacija (bez vodoravnog skrolovanja; pretraga ili grupe)"
-  - "Headless aplikacija (PdfCraft) ima jasnu karticu: „Works without a window“, bez dugmeta Start/Restart, sa stanjem CLI-ja"
-  - "`egui_kittest` testovi pokrivaju grupe i headless karticu; snimak ekrana pravog prozora (`--control 7990`, `ui.screenshot`) je pogledan i opisan u izvještaju"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    Ekran Aplikacije prikazuje kartice po grupama (`CraftApp::group()`), sa
+    naslovom grupe i brojem instaliranih/pokrenutih; filter iznad ima i izbor
+    grupe; redoslijed u grupi = redoslijed kataloga
+  - >-
+    Izbor aplikacija u prompt baru (i svuda gdje se biraju aplikacije: sesije,
+    recepti) je grupisan i ostaje upotrebljiv sa 16 aplikacija (bez vodoravnog
+    skrolovanja; pretraga ili grupe)
+  - >-
+    Headless aplikacija (PdfCraft) ima jasnu karticu: „Works without a window“,
+    bez dugmeta Start/Restart, sa stanjem CLI-ja
+  - >-
+    `egui_kittest` testovi pokrivaju grupe i headless karticu; snimak ekrana
+    pravog prozora (`--control 7990`, `ui.screenshot`) je pogledan i opisan u
+    izvještaju
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - ui
@@ -21,7 +32,7 @@ tags:
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context

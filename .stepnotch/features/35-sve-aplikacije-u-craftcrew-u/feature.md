@@ -2,9 +2,9 @@
 schema_version: 1
 id: c6e272ce-5272-4a95-a056-af82c3a4c459
 slug: sve-aplikacije-u-craftcrew-u
-title: "Sve aplikacije u CraftCrew-u (UI i dokumentacija)"
+title: Sve aplikacije u CraftCrew-u (UI i dokumentacija)
 order: 35
-status: pending
+status: done
 plan: 13-nove-artcraft-aplikacije
 ---
 
