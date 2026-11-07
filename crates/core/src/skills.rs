@@ -37,7 +37,13 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The built-in skills: name and files (path in the skill's folder → text).
 pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
-    ("craftcrew-basics", &[("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md"))]),
+    (
+        "craftcrew-basics",
+        &[
+            ("SKILL.md", include_str!("../../../skills/craftcrew-basics/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/craftcrew-basics/reference.md")),
+        ],
+    ),
     (
         "brand-kit",
         &[("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")), ("reference.md", include_str!("../../../skills/brand-kit/reference.md"))],

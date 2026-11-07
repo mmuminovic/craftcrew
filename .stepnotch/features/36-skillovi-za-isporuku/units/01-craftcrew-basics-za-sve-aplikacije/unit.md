@@ -2,24 +2,35 @@
 schema_version: 1
 id: 70cd6818-a3e3-4983-8994-4478d387154a
 slug: craftcrew-basics-za-sve-aplikacije
-title: "craftcrew-basics: koja aplikacija za šta"
+title: 'craftcrew-basics: koja aplikacija za šta'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 979dcf885c8b5a5a9eea64f0f978e207199fb90b
+git_base: 979dcf885c8b5a5a9eea64f0f978e207199fb90b
 acceptance:
-  - "`skills/craftcrew-basics/SKILL.md` nabraja svih 16 aplikacija u `description` i ima tabelu „which app for which deliverable“ (zadatak → aplikacija → nativni format → izvozni formati), uključujući headless PdfCraft"
-  - "Novi `skills/craftcrew-basics/reference.md`: formati koje svaka aplikacija čita i piše i najkraći put između aplikacija (npr. GridCraft tabela → DeckCraft; DeckCraft → PDF → PdfCraft; SolidCraft → OBJ/GLB → TextureCraft → PNG → PhotoCraft) uz `transfer` gdje adapter postoji"
-  - "Pravila za predaju: verzije `-v1`, nikad pisanje preko fajla, putanje uvijek zadate (komande bez putanje otvaraju dijalog koji blokira kanal), headless aplikacije rade samo u folderu zadatka"
-  - "`cargo xtask ci` prolazi"
+  - >-
+    `skills/craftcrew-basics/SKILL.md` nabraja svih 16 aplikacija u
+    `description` i ima tabelu „which app for which deliverable“ (zadatak →
+    aplikacija → nativni format → izvozni formati), uključujući headless
+    PdfCraft
+  - >-
+    Novi `skills/craftcrew-basics/reference.md`: formati koje svaka aplikacija
+    čita i piše i najkraći put između aplikacija (npr. GridCraft tabela →
+    DeckCraft; DeckCraft → PDF → PdfCraft; SolidCraft → OBJ/GLB → TextureCraft →
+    PNG → PhotoCraft) uz `transfer` gdje adapter postoji
+  - >-
+    Pravila za predaju: verzije `-v1`, nikad pisanje preko fajla, putanje uvijek
+    zadate (komande bez putanje otvaraju dijalog koji blokira kanal), headless
+    aplikacije rade samo u folderu zadatka
+  - '`cargo xtask ci` prolazi'
 priority: normal
 tags:
   - skills
 estimate: null
 depends_on: []
 checks:
-  - "cargo xtask ci"
+  - cargo xtask ci
 ---
 
 ## Context
