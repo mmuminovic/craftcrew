@@ -26,6 +26,13 @@ The video's script (skill `promo-video`) gives the times.
 
 ## 2. The voice
 
+What makes it much better: the exact words the brand uses, how its name is said, and the kind of
+voice the user hears for the brand. When this message may ask and the session has no narrator
+chosen, the voice can be one `choice` question in the quick quiz (two or three voices from
+`narration_voices` described in a few words, e.g. "warm female, calm" / "energetic male"), and
+the pronunciation of an unusual name a `text` question (skill `craftcrew-basics` › Material,
+references and quick questions). Otherwise choose as below.
+
 - The **language** is the one the voice-over is in: what the user asks for ("na engleskom",
   "in Serbian"), otherwise the language they write in. Pass it as `language` on every clip
   (Edge: a locale such as `sr-RS` or `en-US`; ElevenLabs: a code such as `sr` or `en`).

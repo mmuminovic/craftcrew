@@ -330,6 +330,8 @@ mod tests {
                 "Glob",
                 "Grep",
                 "Skill",
+                "WebSearch",
+                "WebFetch",
                 "Edit(//Users/ana/CraftCrew/**)",
                 "Write(//Users/ana/CraftCrew/**)",
                 "mcp__craftcrew",

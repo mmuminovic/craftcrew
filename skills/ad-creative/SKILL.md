@@ -21,8 +21,14 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
    - **warm** — people who know it and need a reason or proof (retargeting, launches to followers).
    Name the audience's **awareness stage** (unaware, problem-aware, solution-aware,
    product-aware). The audience is a person, not a demographic ("a mother of two with no 20
-   minutes for herself", not "women 25–45"). Ask only what is really missing, at most three
-   questions at once; when something is unknown, assume the likeliest and say so.
+   minutes for herself", not "women 25–45"). When something is unknown, assume the likeliest and
+   say so. When this message may ask (your instructions say so) and the answer would change the
+   concepts a lot, put it in the quick quiz instead (skill `craftcrew-basics` › Material,
+   references and quick questions): the goal when it is unclear (cold or warm), the tone when two
+   fit (playful or premium), and as `files` what makes the ads real — product photos, the logo,
+   reviews or customer messages, an ad of theirs or a competitor's they like or hate. Without
+   them, look at the product's own site and public reviews on the web for language and proof
+   (cited in `proof.md` with the link), and free stock only for settings, never for the product.
 2. **Proof sheet.** Read the material for what is true and in whose words: reviews, comments,
    messages from customers, product facts, numbers with their source, earlier ads that worked.
    Write `proof.md` in the session's folder: each item with its source, the exact wording, and
@@ -78,7 +84,8 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
    - the **emotion** (humor, surprise, empathy, curiosity, pride) and why someone would stop
      scrolling in the first second;
    - **campaign potential:** two more executions of the same idea (proof it is not a one-off trick);
-   - **as a video:** one sentence, the opening hook and the ending.
+   - **as a video:** one sentence, the first frame and the opening hook (what is seen, said and
+     on screen), the re-hook that keeps people watching, and the ending.
 8. **Filter** each concept, ✅ / ⚠️ / ❌, and drop or rework what fails:
    1. a clear idea, not just a nice look;
    2. one benefit;
@@ -100,9 +107,12 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
 11. **Hook.**
    - **Image:** the visual and the headline split the work: the headline never just describes the
      picture ("Our app" over a screenshot of the app wastes both).
-   - **Video:** three parts in the first 1–3 s, each doing a different job: what is seen (stops the
-     thumb), what is said (opens the question), the text on screen (carries it with the sound
-     off). Write all three.
+   - **Video:** the hook is most of the ad. Three parts in the first 1–3 s, each doing a different
+     job: what is seen (stops the thumb, moving on frame 1), what is said (opens the question),
+     the text on screen (carries it with the sound off). Write at least five hooks of different
+     types and score them with the skill `promo-video` (its hooks.md: types, scoring, openings that
+     kill a hook); give each video concept its two or three best hooks, to be cut as variants.
+     Never open on a logo, a title card or "Introducing…".
 12. **Copy** for each placement: the headline, the text above or below the image, the CTA, within
    the limits in [copy.md](copy.md). Front-load: what shows before "more" must work alone. Check
    every line against [copy.md](copy.md) › Words that read as generated.
@@ -149,6 +159,8 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
 - [ ] Every line fits its platform's limit (count the characters).
 - [ ] No phrase from the generated-words list; the concepts do not all open the same way.
 - [ ] The product's exact name in every concept.
+- [ ] Every video concept opens on a hook scored against the alternatives (hooks.md of
+      `promo-video`), not on a logo or a title card.
 - [ ] No famous campaign, slogan, mascot or character copied; no real person's face without
       permission (principles are fine, someone else's execution is not).
 
@@ -156,7 +168,8 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
 
 The strategy and the insight, the best 8–10 headlines (the rest is in `concepts.md`), the concepts
 in a table (number, template, angle, headline, filter), which one you recommend (or two to test)
-and why, and what proof material is missing. The "Avoid" list only if the user asks. Offer the
+and why, and what proof material is missing (and which user material — product photos, footage, reviews —
+would make the ads much stronger). The "Avoid" list only if the user asks. Offer the
 next step: the image (`graphic-design`) or the video (`promo-video`).
 
 The strategy sentence, the obvious-ideas list, the headline angles and the concept filter follow

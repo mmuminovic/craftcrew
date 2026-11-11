@@ -357,6 +357,18 @@ it goes on from there.
   Gemini pick the one that fits by themselves, Codex is told where they are. **Skills · N** in the session's header (or above a new session) chooses
   them for this session; the choice counts from the next message, and **Default skills** goes back
   to the ones on in Settings › Skills. Add your own (section 6.8).
+- **Quick questions before it starts.** When a request can go clearly different ways (the look,
+  the hook of a video, the format) or your own material would make the result far better (a photo
+  of the real product, your logo, footage), the agent may answer with a short quiz instead of
+  guessing. Pick an option for each question, or **Not sure: do what you think is best**; for a files
+  question **Add files…** (they go with your answer) or **I don't have it**; then **Send answers**.
+  **Decide for me** leaves every choice to the agent, and you can also just type an answer. It asks
+  once per request, then does the work. Turn it off in Settings › Questions before starting
+  (`[sessions] ask_first`).
+- **References from the web.** Agents may search the web for a template, a mock-up, a stock photo,
+  a sound or a font to start from, and save it with `fetch_file` into the session's
+  `assets/references/`, with where it came from and its license in `SOURCES.md` there. Check the
+  licenses before you publish.
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.

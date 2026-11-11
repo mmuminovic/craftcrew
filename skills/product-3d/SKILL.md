@@ -14,6 +14,15 @@ material, the logo sharp and in the right place, light that shows the shape.
    the label or print, the shots needed and where they go (skill `social-formats` for sizes). The
    brand (skill `brand-kit`): logo as SVG or PNG, colours. A user's CAD or mesh file (STEP, STL,
    OBJ, GLB) is used as it is rather than modelled again.
+   **What makes it true** (shared rules: skill `craftcrew-basics` › Material, references and
+   quick questions): photos of the real product from the front and the side, its measures, the
+   label art as a flat file (PDF, SVG or a large PNG), the logo. When this message may ask and
+   they are missing, ask in the quick quiz: photos and label as `files`, the measures as `text`,
+   and the look as a `choice` when it is open (clean studio white, a lifestyle scene, a dark
+   premium set). Without them: look up the product (or the standard size of its kind: a 330 ml
+   can, a 50 ml dropper bottle) on the web, note the source of every measure, and model from
+   photos of it you only look at; a free HDRI or texture (Poly Haven, CC0) may be downloaded
+   with `fetch_file`. Say which measures are estimated.
 2. **Model in SolidCraft** (`app_commands` with `"sketch solid"` for the parameters; build in few
    steps and check each): `sketch.create {plane}`, profile with `sketch.line`,
    `sketch.circle.center`, `sketch.rectangle.rounded`, `sketch.finish`; then `solid.revolve` (a

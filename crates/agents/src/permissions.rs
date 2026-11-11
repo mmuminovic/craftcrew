@@ -2,9 +2,9 @@
 //!
 //! | Mode | Claude Code | Codex (`exec`) | Codex (`exec resume`) | Gemini (`agy`) |
 //! |---|---|---|---|---|
-//! | `read` | `--permission-mode plan --allowedTools Skill` | `--sandbox read-only` | `-c sandbox_mode="read-only"` | `--mode plan --sandbox` |
-//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Skill Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` | `--mode accept-edits --sandbox` |
-//! | `auto` | `--permission-mode auto --allowedTools Skill` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` | `--mode auto` |
+//! | `read` | `--permission-mode plan --allowedTools Skill WebSearch WebFetch` | `--sandbox read-only` | `-c sandbox_mode="read-only"` | `--mode plan --sandbox` |
+//! | `standard` | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools Read Glob Grep Skill WebSearch WebFetch Edit(//<ws>/**) Write(//<ws>/**) mcp__craftcrew` | `--sandbox workspace-write` | `-c sandbox_mode="workspace-write"` | `--mode accept-edits --sandbox` |
+//! | `auto` | `--permission-mode auto --allowedTools Skill WebSearch WebFetch` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` | `--mode auto` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
 //!
 //! `agy` (flags checked with `agy --help` of agy 1.4.3, which offers `--mode accept-edits|auto|plan`;
@@ -43,8 +43,13 @@ use craftcrew_proto::{AgentKind, PermissionMode};
 /// Claude's tool that loads a skill (`.claude/skills/<name>/SKILL.md`).
 pub const CLAUDE_SKILL_TOOL: &str = "Skill";
 
+/// Claude's tools that search the web and read a page: an agent looks for a reference, a template
+/// or a stock picture (saved with the hub's `fetch_file`, never by Claude itself). Read only, so
+/// allowed in every mode.
+pub const CLAUDE_WEB_TOOLS: &[&str] = &["WebSearch", "WebFetch"];
+
 /// The tools Claude may use in the standard mode besides editing in the workspace.
-pub const CLAUDE_STANDARD_TOOLS: &[&str] = &["Read", "Glob", "Grep", CLAUDE_SKILL_TOOL];
+pub const CLAUDE_STANDARD_TOOLS: &[&str] = &["Read", "Glob", "Grep", CLAUDE_SKILL_TOOL, "WebSearch", "WebFetch"];
 
 /// The CraftCrew MCP server's tools, as Claude names them.
 pub const CRAFTCREW_MCP_TOOLS: &str = "mcp__craftcrew";
@@ -99,8 +104,8 @@ fn gemini_args(mode: PermissionMode) -> Vec<String> {
 fn claude_args(mode: PermissionMode, workspace: &Path) -> Vec<String> {
     let strs = |s: &[&str]| s.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
     match mode {
-        PermissionMode::Read => strs(&["--permission-mode", "plan", "--allowedTools", CLAUDE_SKILL_TOOL]),
-        PermissionMode::Auto => strs(&["--permission-mode", "auto", "--allowedTools", CLAUDE_SKILL_TOOL]),
+        PermissionMode::Read => [strs(&["--permission-mode", "plan", "--allowedTools", CLAUDE_SKILL_TOOL]), strs(CLAUDE_WEB_TOOLS)].concat(),
+        PermissionMode::Auto => [strs(&["--permission-mode", "auto", "--allowedTools", CLAUDE_SKILL_TOOL]), strs(CLAUDE_WEB_TOOLS)].concat(),
         PermissionMode::Dangerous => strs(&["--dangerously-skip-permissions"]),
         PermissionMode::Standard => {
             let mut args = strs(&["--permission-mode", "acceptEdits", "--permission-prompts", "none", "--disallowedTools", "Bash", "--allowedTools"]);
@@ -152,17 +157,19 @@ mod tests {
             "Glob",
             "Grep",
             "Skill",
+            "WebSearch",
+            "WebFetch",
             "Edit(//Users/ana/CraftCrew/**)",
             "Write(//Users/ana/CraftCrew/**)",
             "mcp__craftcrew",
         ];
         let table: &[(AgentKind, PermissionMode, bool, &[&str])] = &[
-            (Claude, Read, false, &["--permission-mode", "plan", "--allowedTools", "Skill"]),
-            (Claude, Read, true, &["--permission-mode", "plan", "--allowedTools", "Skill"]),
+            (Claude, Read, false, &["--permission-mode", "plan", "--allowedTools", "Skill", "WebSearch", "WebFetch"]),
+            (Claude, Read, true, &["--permission-mode", "plan", "--allowedTools", "Skill", "WebSearch", "WebFetch"]),
             (Claude, Standard, false, standard_claude),
             (Claude, Standard, true, standard_claude),
-            (Claude, Auto, false, &["--permission-mode", "auto", "--allowedTools", "Skill"]),
-            (Claude, Auto, true, &["--permission-mode", "auto", "--allowedTools", "Skill"]),
+            (Claude, Auto, false, &["--permission-mode", "auto", "--allowedTools", "Skill", "WebSearch", "WebFetch"]),
+            (Claude, Auto, true, &["--permission-mode", "auto", "--allowedTools", "Skill", "WebSearch", "WebFetch"]),
             (Claude, Dangerous, false, &["--dangerously-skip-permissions"]),
             (Claude, Dangerous, true, &["--dangerously-skip-permissions"]),
             (Codex, Read, false, &["--sandbox", "read-only"]),
@@ -201,7 +208,20 @@ mod tests {
     fn standard_claude_has_no_shell_and_edits_only_the_workspace() {
         let a = args(AgentKind::Claude, PermissionMode::Standard, false);
         let tools: Vec<&str> = a.iter().skip_while(|x| *x != "--allowedTools").skip(1).map(String::as_str).collect();
-        assert_eq!(tools, ["Read", "Glob", "Grep", "Skill", "Edit(//Users/ana/CraftCrew/**)", "Write(//Users/ana/CraftCrew/**)", "mcp__craftcrew"]);
+        assert_eq!(
+            tools,
+            [
+                "Read",
+                "Glob",
+                "Grep",
+                "Skill",
+                "WebSearch",
+                "WebFetch",
+                "Edit(//Users/ana/CraftCrew/**)",
+                "Write(//Users/ana/CraftCrew/**)",
+                "mcp__craftcrew"
+            ]
+        );
         assert_eq!(a.iter().filter(|x| x.contains("Bash")).collect::<Vec<_>>(), ["Bash"]);
         assert_eq!(a.iter().skip_while(|x| *x != "--disallowedTools").nth(1).map(String::as_str), Some("Bash"));
         // A trailing slash makes no difference.

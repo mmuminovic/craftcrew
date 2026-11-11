@@ -1,6 +1,6 @@
 ---
 name: music-for-video
-description: Compose and mix background music for a promo, ad, reel or product video in SoundCraft with its built-in synth, drum synth and sampler - tempo and structure fitted to the cuts, a peak on the key shot or CTA, an ending on the end card - then bounce at about -14 LUFS with stems and 15/30/60 s versions for FilmCraft or EffectCraft. Use it when a video needs music, a soundtrack, a beat or a jingle and none is given, or the user asks to score a video.
+description: Compose and mix background music for a promo, ad, reel or product video in SoundCraft with its built-in synth, drum synth and sampler - tempo and structure fitted to the cuts, a peak on the key shot or CTA, an ending on the end card - with sound design hits (impact on the hook, whooshes on fast cuts, a riser into the reveal) on their own stem, then bounce at about -14 LUFS with stems and 15/30/60 s versions for FilmCraft or EffectCraft. Use it when a video needs music, a soundtrack, a beat or a jingle and none is given, or the user asks to score a video.
 ---
 
 # Music for video
@@ -10,6 +10,15 @@ SoundCraft has **no loops or sample packs**: you compose with its synthesised in
 the `sampler`. Aim for a clean, simple bed that supports the picture — not a song. Say plainly
 that the sound is synthesised; if the user has better sounds (samples, installed CLAP/VST3/AU
 instruments), use them.
+
+**Material that makes it far better** (shared rules: skill `craftcrew-basics` › Material,
+references and quick questions): a track or a **reference track the user likes** (its tempo,
+energy and instruments to match, never copied), the brand's sonic logo or jingle, their own
+samples. When this message may ask, put the reference in the quiz (`files`, or `choice` between
+2–3 styles from the reference when the mood is open). Without them: pick the style yourself, and
+for sound effects or one-shots the synth cannot make well (a real whoosh, a camera shutter, a pop)
+download a CC0 or free-to-use sound (Freesound, Pixabay; `fetch_file` with source and license) and
+load it into the `sampler`.
 
 Check every command and its parameters with `app_commands` for SoundCraft first (or the official
 `soundcraft__…` tools: `execute`, `batch`, `inspect_session`, `bounce_mix`). Positions are samples,
@@ -27,9 +36,19 @@ Check every command and its parameters with `app_commands` for SoundCraft first 
 3. **Tracks:** one instrument track per part (`track.new` with `kind: "instrument"`, `name`,
    `instrument`): Drums (`drum_synth`), Bass, Pad, Keys/Pluck, Lead (`subtractive_synth`); set
    each sound with `mix.instrument` (`params`) from the reference.
-4. **Structure** on the markers: intro (sparse, 1–2 bars) → build (add parts) → peak on the key
-   shot/CTA (everything, fullest) → ending that **stops on the end card** (a hit or a held chord
-   with release, never a fade that runs past the video).
+4. **Structure** on the markers: **energy from the first frame** — the hook gets a hit or the
+   groove already playing at 0.0 s, never a slow intro the video has to wait for (a quiet start
+   only when the hook itself is a silence that breaks) → build (add parts, a re-hook marker gets
+   a fill or a drop-out) → peak on the key shot/CTA (everything, fullest) → ending that **stops
+   on the end card** (a hit or a held chord with release, never a fade that runs past the video).
+
+   **Sound design**, on its own tracks: an **impact** (low drum hit + crash, or a synth hit) on
+   the first frame and on the reveal, a **whoosh** (filtered noise sweeping up or down, 0.2–0.5 s)
+   on every whip, zoom or fast move, a **riser** (noise or a pitch sweep, 1–2 bars) into the
+   reveal or the CTA, a short **pop or click** on kinetic words if the edit is busy with text.
+   Place each on its cut time from the video (markers). They stay under the voice; the music
+   ducks for half a second around a big hit so the hit lands. Recipes: [reference.md](reference.md)
+   › Sound effects.
 5. **Notes:** `midi.new_clip` per part and section (`track`, `start`, `end`), then `midi.note_add`
    (`clip`, `pitch`, `start_ticks`, `length_ticks`, `velocity`) — chords, bass line and drum
    pattern from the reference. Use `batch` for many notes. Check with `midi.notes`.
@@ -48,7 +67,7 @@ Check every command and its parameters with `app_commands` for SoundCraft first 
 8. **Bounce:** `file.bounce_mix` with `path`, `format: "wav"`, `bit_depth: 24` — the reply gives
    peak, true peak and integrated loudness. Target about −14 LUFS and true peak ≤ −1 dBTP; adjust
    the maximizer and bounce again (a new file name). Stems for the editor: `file.bounce_stems`
-   with `dir` (drums, bass, music).
+   with `dir` (drums, bass, music, sfx), so the editor can move a hit if a cut moves.
 9. **Versions:** make 15 / 30 / 60 s from the same session (shorten the build, keep the intro
    hit and the ending), each with its own markers and bounce.
 10. **Save** the session (`session.save_as` with `path`, `.scraft`) in the session's folder.
@@ -67,7 +86,8 @@ finishes the edit.
 ## Checklist
 
 - [ ] Each version exactly its length; the ending lands on the end card.
-- [ ] The peak sits on the key moment/CTA; the first 2 s already have energy (the hook).
+- [ ] The peak sits on the key moment/CTA; the first frame already has energy (a hit on the hook).
+- [ ] Impacts, whooshes and risers sit on the video's cuts and moves, on their own stem.
 - [ ] About −14 LUFS integrated, true peak ≤ −1 dBTP; no clipping.
 - [ ] Under a voice, the music stays clearly below it.
 - [ ] A reference voice-over from `narrate` is muted (not in the bounce).
@@ -75,5 +95,6 @@ finishes the edit.
 
 ## At the end
 
-The files (mixes, stems, session), the style, bpm and key, the loudness of each bounce, and what
-better sounds would improve.
+The files (mixes, stems, session), the style, bpm and key, the loudness of each bounce, the sound
+effects and where they sit, any downloaded sound with its source and license, and what better
+sounds (a reference track, real samples) would improve.

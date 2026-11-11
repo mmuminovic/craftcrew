@@ -18,6 +18,10 @@
 //! [`advance`] takes the message one move further each time one of its tasks ends; the session
 //! stays busy until the answer has ended ([`open_message`]). Cancelling the coordinator cancels the
 //! whole message ([`cancel_message`]).
+//!
+//! The coordinator may instead answer with a quick quiz for the user (a ```craftcrew-questions
+//! block, `craftcrew_proto::questions`): the message then ends there, with no step, and the user's
+//! answers come as the next message, which the coordinator plans in the same conversation.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::PoisonError;
@@ -190,13 +194,25 @@ fn is_open(tasks: &[&Task]) -> bool {
         return true;
     }
     let Some(plan) = tasks.iter().rev().find(|t| role(t) == Some(COORDINATOR)) else { return false };
-    plan.state == TaskState::Done && !tasks.iter().any(|t| role(t) == Some(MERGE) && t.state.is_terminal())
+    // A coordinator that asked the user instead of planning ended the message: the answers come
+    // as the next one.
+    plan.state == TaskState::Done && !asks(plan) && !tasks.iter().any(|t| role(t) == Some(MERGE) && t.state.is_terminal())
+}
+
+/// The coordinator answered with a quick quiz for the user ([`craftcrew_proto::questions`])
+/// instead of a plan.
+pub(crate) fn asks(coordinator: &Task) -> bool {
+    coordinator.final_text.as_deref().and_then(craftcrew_proto::questions::parse).is_some()
 }
 
 /// A coordinator ended with `final_text`: its second plan that is not valid fails the message
 /// (the first gets another chance, [`advance`]). Called before the end is stored.
 pub(crate) fn check_plan(d: &Daemon, task: &Task, state: &mut TaskState, final_text: Option<&str>, error: &mut Option<String>) {
     if role(task) != Some(COORDINATOR) || *state != TaskState::Done {
+        return;
+    }
+    // Questions for the user are an answer, not a plan.
+    if final_text.and_then(craftcrew_proto::questions::parse).is_some() {
         return;
     }
     let Some(batch_id) = task.batch_id.as_deref() else { return };
@@ -247,8 +263,9 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
     let tasks = batch(d, batch_id);
     let coordinators: Vec<&Task> = tasks.iter().filter(|t| role(t) == Some(COORDINATOR)).collect();
     let Some(plan_task) = coordinators.last() else { return Ok(()) };
-    // Planning, failed or cancelled (a cancelled message has its coordinators cancelled): nothing to do.
-    if plan_task.state != TaskState::Done || tasks.iter().any(|t| role(t) == Some(MERGE)) {
+    // Planning, failed or cancelled (a cancelled message has its coordinators cancelled), or it
+    // asked the user (the answers come as the next message): nothing to do.
+    if plan_task.state != TaskState::Done || tasks.iter().any(|t| role(t) == Some(MERGE)) || asks(plan_task) {
         return Ok(());
     }
     let brief = brief(d, batch_id).ok_or("the coordinator has no brief")?;

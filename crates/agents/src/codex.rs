@@ -54,6 +54,9 @@ use crate::limits::detect_limit;
 use crate::permissions::{PermissionArgsOpts, permission_args};
 use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 
+/// Codex's live web search, for `exec` and `exec resume` alike (codex-cli 0.163.0).
+pub const WEB_SEARCH: &str = "web_search=\"live\"";
+
 /// What `craftcrew mcp` needs of the agent's environment to reach the right daemon.
 pub const HUB_ENV_VARS: &[&str] = &["CRAFTCREW_HOME", "CRAFTCREW_WORKSPACE"];
 
@@ -80,6 +83,9 @@ impl AgentAdapter for CodexAdapter {
             }
         }
         args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
+        // Live web search (references, templates, stock pictures; files are saved with the hub's
+        // `fetch_file`). A setting rather than `--search`, which `exec resume` does not take.
+        args.extend(["-c".to_owned(), WEB_SEARCH.to_owned()]);
         if let Some(hub) = &opts.mcp_hub {
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.command={}", toml_string(&hub.craftcrew.display().to_string()))]);
             let list: Vec<String> = hub.args().iter().map(|a| toml_string(a)).collect();
@@ -313,6 +319,8 @@ mod tests {
                 "--sandbox",
                 "workspace-write",
                 "-c",
+                r#"web_search="live""#,
+                "-c",
                 r#"mcp_servers.craftcrew.command="/Applications/CraftCrew.app/Contents/MacOS/craftcrew""#,
                 "-c",
                 r#"mcp_servers.craftcrew.args=["mcp","--task","abc123"]"#,
@@ -343,6 +351,8 @@ mod tests {
                 "--skip-git-repo-check",
                 "-c",
                 "sandbox_mode=\"workspace-write\"",
+                "-c",
+                r#"web_search="live""#,
                 "-c",
                 r#"mcp_servers.craftcrew.command="/Applications/CraftCrew.app/Contents/MacOS/craftcrew""#,
                 "-c",

@@ -1037,6 +1037,20 @@ fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 number(ui, s, "sessions.fresh_after_tokens", 0..=2_000_000, "", actions);
             },
         );
+        setting(
+            ui,
+            "Questions before starting",
+            Some("A quick quiz when the request can go different ways, or a request for your own photos, logo or footage"),
+            false,
+            |ui| {
+                result(ui, s, "sessions.ask_first");
+                let mut on = s.flag("sessions.ask_first").unwrap_or(true);
+                let hint = "When it matters, a session's agent asks a few quick questions (always with \"Not sure: do what you think is best\") or asks for your own material before it works. Off: it always decides itself.";
+                if kit::checkbox(ui, &mut on, "Let the agent ask first when it matters").on_hover_text(hint).changed() {
+                    actions.push(Action::SetConfig("sessions.ask_first".into(), on.to_string()));
+                }
+            },
+        );
         setting(ui, "Agent MCP servers", None, true, |ui| {
             result(ui, s, "isolate_mcp");
             let mut on = s.flag("isolate_mcp").unwrap_or(true);

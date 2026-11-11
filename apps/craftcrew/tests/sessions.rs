@@ -132,6 +132,8 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
         system.contains("message 1 of a session") && system.contains("This message's: `") && system.contains("/vectorcraft/v1` (VectorCraft)"),
         "{system}"
     );
+    // A session's message may ask the user first ([sessions] ask_first).
+    assert!(system.contains("## Questions before you start") && system.contains("```craftcrew-questions"), "{system}");
     assert_eq!(after(&r2["argv"], "--append-system-prompt-file"), None);
     assert!(after(&r2["argv"], "--mcp-config").unwrap().contains(&second.task.id), "the hub of the new message");
 

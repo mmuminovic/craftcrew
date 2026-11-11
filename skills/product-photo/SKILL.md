@@ -9,6 +9,16 @@ The set must look like one shoot: same light, same color, same framing, the prod
 What went wrong before and the exact settings are in [reference.md](reference.md): read it before
 the first export.
 
+## Material
+
+This skill edits the user's own photos; it never makes a product photo from nothing. With no
+photos in the material and this message may ask (your instructions say so), ask for them in the
+quick quiz as a `files` question (`why`: "the set can only show your real product in its true
+color"), together with what decides the look when it is open: white background or a lifestyle
+scene, the channels it is for. A lifestyle background or a prop may come from free stock (skill
+`craftcrew-basics` › Material, references and quick questions); the product never does. Without
+photos: say so, and offer the skill `product-3d` (a 3D packshot from its measures) instead.
+
 ## Rules that hold for every set
 
 - **The product's color is the user's.** When the user tuned a photo looking at the real product,

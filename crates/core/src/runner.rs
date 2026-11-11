@@ -242,6 +242,101 @@ pub fn lane_role(app: CraftApp) -> String {
 pub const FRESH_START: &str =
     "You start a fresh conversation in this session to keep the context small; the journal and the files in the folder are what was done so far.";
 
+/// Added to a session's message when it may ask the user before it starts
+/// (`[sessions] ask_first`): a quick quiz ([`craftcrew_proto::questions`]) instead of a guess.
+pub const ASK_FIRST: &str = r#"
+## Questions before you start
+
+This message is part of a conversation with the user, so you may ask before you work: a quick
+quiz they answer in a few clicks. Ask only when one of these is true, otherwise just do the work:
+
+- The request can be done in two or more clearly different ways (the look, the format, the
+  length, the angle, the hook, the platform, the tone) that the prompt, the material and the
+  session so far do not settle, and choosing wrong would waste the work.
+- The user's own material would make the result far better than anything you can make or find:
+  a photo of their real product, their logo file, a screen recording of their app, their footage,
+  their voice, an ad or a design they like.
+
+How to ask:
+
+- Ask before you open any app or make anything. Look at the material and the session folder
+  first; never ask what you can find out yourself (the files, the apps, the web) or what has a
+  sensible default.
+- 1 to 5 questions (2 or 3 is best). A choice question has 2 to 4 concrete options, each of which
+  would give a good result, the one you recommend first with " (recommended)". A files question
+  says exactly what to send and, in `why`, what it changes. The window adds "Not sure: do what you
+  think is best" to every choice question and "I don't have it" to every files question: do not
+  write those yourself.
+- Your whole answer is then one or two sentences and the block below, nothing after it. Then stop.
+- Ask once per request. When the next message answers, do the work: "not sure" means you choose
+  the best way; a file the user does not have means you do your best without it (a reference from
+  the web may help). If the user said not to ask, or to just do it, do not ask.
+
+The block, exactly in this form:
+
+```craftcrew-questions
+{"intro": "Two quick choices before I start:",
+ "questions": [
+  {"id": "hook", "question": "How should the video open?", "options": ["The result first: the finished room in 1 s (recommended)", "The problem: the messy room, then the fix", "A bold claim on screen: \"10 minutes, 1 tool\""]},
+  {"id": "photo", "kind": "files", "question": "Can you add 2-3 photos of the real product?", "why": "Your actual product instead of a generic one; the ad will look like yours."},
+  {"id": "cta", "kind": "text", "question": "What should the last screen say?"}]}
+```
+
+`kind` is `choice` (the default; add `"multiple": true` when several may be chosen), `files` or
+`text`. Each `id` is short and unique.
+"#;
+
+/// Added to every other task: nobody answers questions while it works.
+pub const NO_QUESTIONS: &str = "
+## No questions
+
+Nobody can answer questions while this task works: do not ask, decide yourself the best way and do
+the whole job. Where a choice mattered, say in your summary which way you went and what the user
+could send (a photo of the product, the logo, footage) for a better next version.
+";
+
+/// Added to a coordinator when the message may ask the user before it is planned.
+pub const COORDINATOR_ASK_FIRST: &str = r#"
+## Questions before you plan
+
+You may ask the user before you plan, when the message can be done in clearly different ways that
+it does not settle (the look, the format, the length, the hook, which apps make what), or when the
+user's own material (a photo of the real product, the logo file, footage, a screen recording, their
+voice) would make the result far better. Then answer instead of the plan with one or two sentences
+and one ```craftcrew-questions block (no ```json block), nothing after it:
+
+```craftcrew-questions
+{"intro": "Two quick choices before the apps start:",
+ "questions": [
+  {"id": "style", "question": "Which look?", "options": ["Clean and minimal (recommended)", "Bold and colorful"]},
+  {"id": "logo", "kind": "files", "question": "Can you add your logo file (SVG or PNG)?", "why": "The real logo instead of a placeholder."}]}
+```
+
+1 to 5 questions (2 or 3 is best); a choice question has 2 to 4 options, the recommended one first;
+`kind` is `choice` (default), `files` or `text`. Do not write a "not sure" option: the window adds
+one. Ask once per request: when the next message answers (or says to just do it), plan, choosing
+the best way where the answer is "not sure". Never ask what has a sensible default; the steps
+cannot ask anything, so whatever only the user can settle is asked here or not at all.
+"#;
+
+/// Added to a coordinator that may not ask.
+pub const COORDINATOR_NO_QUESTIONS: &str = "
+## No questions
+
+Do not ask the user anything: plan the best way yourself. The steps cannot ask either; tell them to
+decide and to name in their result what material from the user would make it better.
+";
+
+/// What the instructions say about asking: [`ASK_FIRST`] or [`NO_QUESTIONS`], or a coordinator's.
+pub fn questions_section(may_ask: bool, coordinator: bool) -> &'static str {
+    match (coordinator, may_ask) {
+        (false, true) => ASK_FIRST,
+        (false, false) => NO_QUESTIONS,
+        (true, true) => COORDINATOR_ASK_FIRST,
+        (true, false) => COORDINATOR_NO_QUESTIONS,
+    }
+}
+
 /// The earlier messages told to an agent that does not have them in its own session, at most.
 pub const SESSION_RECALLED: usize = 12;
 /// The characters kept of each earlier prompt and answer.
@@ -499,6 +594,17 @@ mod tests {
             input: None,
             folders: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_question_sections_teach_the_block_the_window_reads() {
+        for coordinator in [false, true] {
+            let ask = questions_section(true, coordinator);
+            let q = craftcrew_proto::questions::parse(ask).unwrap_or_else(|| panic!("the example must parse: {ask}"));
+            assert!(q.questions.len() >= 2, "{q:?}");
+            assert!(questions_section(false, coordinator).contains("## No questions"));
+        }
+        assert!(ASK_FIRST.contains("Ask once per request"));
     }
 
     #[test]

@@ -18,6 +18,7 @@
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
 //! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the assets folder (a session's `assets/`) |
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
+//! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
@@ -31,6 +32,7 @@ use craftcrew_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState, Said}
 use craftcrew_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, Narrator, PermissionMode, TtsProvider, TtsVoice};
 use serde_json::{Value, json};
 
+use crate::fetch::{FetchArgs, Fetched};
 use crate::policy::{AppCall, Classification, Decision, Policy};
 
 /// What the daemon does for the hub.
@@ -77,6 +79,13 @@ pub trait HubBackend {
     fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String>;
     /// The voices of `provider` (default: the task's narrator, then the settings), of `language`.
     fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String>;
+    /// Download `req.url` into `out_dir` (made if missing) as `<name>.<ext>`, never over a file,
+    /// and note its source in `SOURCES.md` there ([`crate::fetch`]). An error is already what the
+    /// agent should be told.
+    fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
+        let _ = (req, out_dir);
+        Err("Fetching files is not available here.".into())
+    }
 }
 
 /// The arguments of `narrate`, checked.
@@ -185,7 +194,10 @@ richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect
 For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the assets folder; \
 put it under the video yourself. Narrate only when the user asked for a voice-over or narration: never add one on your own. \
 Unless the user chose them, pick the language (the one the voice-over is in) and the voice that fits the video best \
-(narration_voices with that language) yourself, and pass both on every clip.";
+(narration_voices with that language) yourself, and pass both on every clip. \
+When a real reference would make the result much better (a template, a mock-up, a stock photo, a texture, a sound effect, \
+a font), find it on the web and save it with fetch_file into the references folder, then open and edit it in the apps; \
+prefer free-to-use sources and pass the page and the license.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
 /// (a session's coordinator, which only plans) gets none that work in an app.
@@ -238,6 +250,13 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "language": {"type": "string", "description": "Only voices of this language, e.g. bs-BA or bs."},
                    "provider": {"type": "string", "enum": ["edge", "elevenlabs"]}}), &[]),
                "annotations": {"readOnlyHint": true}}),
+        json!({"name": "fetch_file", "description": "Download one file you found on the web (a reference photo, a template, a mock-up, a stock image or video, a texture, a sound effect or music, a font, a PDF) into the references folder (references/ in the assets folder, see workspace_info), never over another file, and note where it came from in SOURCES.md there. Give the file's own address, not the page's (an image's src, a download link). Only images, audio, video, fonts and PDF; at most 200 MB. Prefer free-to-use sources (Unsplash, Pexels, Pixabay, Openverse, Wikimedia Commons, Freesound, Google Fonts) and pass the page and the license. Returns the saved path: open it in the app.",
+               "inputSchema": object(json!({
+                   "url": {"type": "string", "description": "The file's http(s) address."},
+                   "name": {"type": "string", "description": "A file name without extension (letters, digits, - and _); default: from the address. The extension comes from the file itself."},
+                   "source": {"type": "string", "description": "The page the file was found on."},
+                   "license": {"type": "string", "description": "Its license as the page states it (CC0, Unsplash License, CC BY 4.0, …)."}}), &["url"]),
+               "annotations": {"readOnlyHint": false, "openWorldHint": true}}),
         json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
                    "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
@@ -279,13 +298,15 @@ enum HubCall {
         provider: Option<TtsProvider>,
         language: Option<String>,
     },
+    /// Download a file from the web into the references folder.
+    Fetch(FetchArgs),
 }
 
 impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
             // A transfer makes both of its apps ready itself.
-            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } => None,
+            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } | Self::Fetch(_) => None,
             Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -468,6 +489,23 @@ impl Hub {
                 }
                 Ok(json_text(&answer))
             }
+            HubCall::Fetch(args) => {
+                // The strictest mode of the task's apps, as the agent itself gets.
+                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
+                if mode == PermissionMode::Read {
+                    return Err(
+                        "fetch_file writes a file; this task is read only (permission mode \"Read only\"). Tell the user which file you would use."
+                            .into(),
+                    );
+                }
+                let dir = self.task.assets.join(crate::fetch::REFERENCES);
+                let got = backend.fetch_file(&args, &dir)?;
+                backend.event(AgentEvent::FileWritten { path: got.path.display().to_string() });
+                Ok(json_text(&json!({
+                    "path": got.path, "kind": got.kind, "bytes": got.bytes, "sources": dir.join(crate::fetch::SOURCES),
+                    "note": "Open it in the app that edits it; say in your answer what you took from where.",
+                })))
+            }
             HubCall::NarrationVoices { provider, language } => {
                 let voices = backend.narration_voices(provider, language.as_deref())?;
                 let total = voices.len();
@@ -541,6 +579,14 @@ impl Hub {
             "app_inspect" => HubCall::Channel { app: app()?, method: "ui.inspect".into(), params: json!({}) },
             "app_screenshot" => HubCall::Screenshot { app: app()? },
             "narrate" => HubCall::Narrate(self.narrate_args(args)?),
+            "fetch_file" => {
+                let url = need("url")?.trim().to_owned();
+                crate::fetch::check_url(&url)?;
+                let given = text("name");
+                let name = crate::fetch::file_name(given.as_deref(), &url)?;
+                let opt = |key: &str| text(key).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                HubCall::Fetch(FetchArgs { url, name, source: opt("source"), license: opt("license") })
+            }
             "narration_voices" => HubCall::NarrationVoices {
                 provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
                 language: text("language").filter(|l| !l.trim().is_empty()),
@@ -967,10 +1013,12 @@ mod tests {
                 "workspace_info",
                 "narrate",
                 "narration_voices",
+                "fetch_file",
                 "transfer"
             ]
         );
-        assert_eq!(tools[10]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tools[10]["inputSchema"]["required"], json!(["url"]));
+        assert_eq!(tools[11]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tools[8]["inputSchema"]["required"], json!(["text"]));
         assert_eq!(tools[9]["annotations"]["readOnlyHint"], json!(true));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
@@ -1248,6 +1296,99 @@ mod tests {
         let info: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "workspace_info", &json!({})))).unwrap();
         assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/filmcraft/v2"), Some("/w/sessions/s1/assets")));
         assert_eq!(info["results_by_app"], json!({"filmcraft": "/w/sessions/s1/filmcraft/v2"}));
+    }
+
+    #[test]
+    fn fetch_file_saves_into_the_references_and_is_checked_first() {
+        struct Fetching {
+            mode: PermissionMode,
+            asked: Vec<(FetchArgs, PathBuf)>,
+            events: Vec<AgentEvent>,
+        }
+        impl HubBackend for Fetching {
+            fn mode(&self, _: CraftApp) -> PermissionMode {
+                self.mode
+            }
+            fn app_status(&mut self, _: CraftApp) -> Result<AppStatus, String> {
+                Err("no app".into())
+            }
+            fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+                Err("no app".into())
+            }
+            fn call(&mut self, _: CraftApp, _: &str, _: Value, _: bool) -> Result<Value, String> {
+                Err("no app".into())
+            }
+            fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+                Err("no app".into())
+            }
+            fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+                Err("no app".into())
+            }
+            fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+                Err("no".into())
+            }
+            fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn event(&mut self, event: AgentEvent) {
+                self.events.push(event);
+            }
+            fn official_tools(&mut self, _: CraftApp) -> Official {
+                Official::NoCli
+            }
+            fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+                Err("no".into())
+            }
+            fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+                Err("no".into())
+            }
+            fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+                Ok(Vec::new())
+            }
+            fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
+                self.asked.push((req.clone(), out_dir.to_owned()));
+                Ok(Fetched { path: out_dir.join(format!("{}.jpg", req.name)), kind: "image", bytes: 42 })
+            }
+        }
+        let mut t = task(&[CraftApp::PhotoCraft], Path::new("/w/sessions/s"));
+        t.assets = PathBuf::from("/w/sessions/s/assets");
+        let hub = Hub::new(t);
+        let mut backend = Fetching { mode: PermissionMode::Standard, asked: Vec::new(), events: Vec::new() };
+        let r = hub.call(
+            &mut backend,
+            "fetch_file",
+            &json!({"url": "https://images.example.com/p/sneaker.jpg?w=2000", "source": "https://example.com/p", "license": " CC0 "}),
+        );
+        assert!(!r.is_error, "{}", text_of(&r));
+        let (args, dir) = &backend.asked[0];
+        assert_eq!(dir, Path::new("/w/sessions/s/assets/references"));
+        assert_eq!(
+            args,
+            &FetchArgs {
+                url: "https://images.example.com/p/sneaker.jpg?w=2000".into(),
+                name: "sneaker".into(),
+                source: Some("https://example.com/p".into()),
+                license: Some("CC0".into())
+            }
+        );
+        assert!(text_of(&r).contains("/w/sessions/s/assets/references/sneaker.jpg"), "{}", text_of(&r));
+        assert!(backend.events.iter().any(|e| matches!(e, AgentEvent::FileWritten { path } if path.ends_with("sneaker.jpg"))));
+        // Checked before anything is downloaded.
+        for (args, why) in [
+            (json!({}), "needs `url`"),
+            (json!({"url": "http://127.0.0.1:7979/"}), "private network"),
+            (json!({"url": "file:///etc/hosts"}), "not an http(s) address"),
+            (json!({"url": "https://x.com/a.png", "name": "../a"}), "only letters"),
+        ] {
+            let r = hub.call(&mut backend, "fetch_file", &args);
+            assert!(r.is_error && text_of(&r).contains(why), "{args}: {}", text_of(&r));
+        }
+        assert_eq!(backend.asked.len(), 1);
+        // Read only: refused.
+        let mut read = Fetching { mode: PermissionMode::Read, asked: Vec::new(), events: Vec::new() };
+        let r = hub.call(&mut read, "fetch_file", &json!({"url": "https://x.com/a.png"}));
+        assert!(r.is_error && text_of(&r).contains("read only"), "{}", text_of(&r));
+        assert!(read.asked.is_empty());
     }
 
     #[test]

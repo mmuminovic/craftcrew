@@ -15,6 +15,12 @@ say what they accept today: if the user gives other sizes, theirs win; say which
    screen (≤ 6 words, a benefit, not a feature name), optionally a line under it.
 2. **The screens.** Real app screens from the material (screenshots or screen recordings in the
    folders the user gave). Never invent UI the app does not have; if a screen is missing, say so.
+   No screens in the material and this message may ask: ask in the quick quiz as a `files`
+   question (`why`: "store screenshots must show the real app"), with the store listing link as
+   a `text` question (shared rules: skill `craftcrew-basics` › Material, references and quick
+   questions). Without them, the screenshots already on the app's store page or website may be
+   downloaded with `fetch_file` when it is the user's own app; a device frame or a background
+   from free stock is fine, the UI never is.
 3. **Brand.** Colors, fonts and logo from `brand.json` (skill `brand-kit`).
 4. **Fonts**, before any text. Follow the skill `typography`: fonts from
    `brand.json` (the name in `fonts.<role>.apps.<app>`), else a pair from its reference; check

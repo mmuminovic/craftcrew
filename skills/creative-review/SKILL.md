@@ -17,11 +17,21 @@ Do not change the original while you review it.
 2. **Look at it closely.**
    - **Image:** open it (PhotoCraft or FigCraft) and take an `app_screenshot` at full size and one
      zoomed out to about phone size (≈ 375 px wide): what still reads there is what people see.
-   - **Video:** take frames at fixed times into `review/` in the session's folder: 0 s, 1 s, 2 s,
-     3 s, then every 2–3 s, and the last frame. FilmCraft: `file.exportFrame` with `path`,
+   - **Video:** take frames at fixed times into `review/` in the session's folder: 0.0, 0.5, 1.0,
+     1.5, 2.0 and 3.0 s, then every 2–3 s, and the last frame. FilmCraft: `file.exportFrame` with `path`,
      `format` and `time`; EffectCraft: move the time (find the command with `app_commands`, filter
      `"time frame"`) and `comp.saveFrameAs` with `path`. Look at each frame. Note where cuts fall,
      when the product, the brand and the CTA first appear, how long text stays on screen.
+     **The first 3 seconds get the closest look**, because most viewers never see the rest:
+     - *the slideshow test:* the frames 0.0–3.0 s side by side — does each look different from
+       the one before? Is frame 0.0 already the strongest picture, moving, with the hook text
+       readable, or is it black, a logo, a title card or a fade-in?
+     - *the stranger test:* frame 0.0 at phone size — would someone who does not know the product
+       stop scrolling? Muted, is the hook understood from these frames alone?
+     - *the hook score:* name the hook's type and score it with the table of the skill
+       `promo-video` (its hooks.md › Scoring); write it in the Hook row;
+     - in the rest: a re-hook at least every 5 s, every shot moving (a camera move, kinetic text,
+       footage), no title card between parts, no still that only fades, sound hits on the cuts.
    - **Deck, document, spreadsheet, drawing, 3D render:** look at every slide or page (DeckCraft
      `file.render`, WordCraft `file.exportPng {page}`, PdfCraft `page_render`, GridCraft and
      CADCraft `app_screenshot`), the renders side by side; use the criteria D1–D9 of the reference
@@ -38,7 +48,9 @@ Do not change the original while you review it.
    what you saw (name the frame or time).
 5. **The three changes that matter most**, most impact first: what to change, where (time or area),
    how, and why it helps. Concrete: "At 0–2 s show the app screen with the headline 'Never miss a
-   prayer' instead of the logo animation", not "make the hook stronger". A typography fix names
+   prayer' instead of the logo animation", not "make the hook stronger". A video that fails the
+   slideshow test gets its first change in the first 3 s: a new first frame and hook (with the
+   hook type and its three parts written out), or two hook variants to test. A typography fix names
    the font, weight, size and where the panel goes.
 6. **Write `review-<file>.md`** in the session's folder with the template from the reference, and
    keep the frames in `review/`.

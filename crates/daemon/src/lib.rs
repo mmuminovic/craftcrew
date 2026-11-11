@@ -15,6 +15,7 @@ mod approvals;
 mod commands;
 mod crew;
 mod doctor;
+mod fetch;
 mod hub;
 mod install;
 mod methods;

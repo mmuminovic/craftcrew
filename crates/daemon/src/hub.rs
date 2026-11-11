@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use craftcrew_core::config::{Config, load_config};
+use craftcrew_core::fetch::{FetchArgs, Fetched};
 use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, NarrateArgs, Official};
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
@@ -167,6 +168,10 @@ impl HubBackend for DaemonHub<'_> {
     fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String> {
         let provider = provider.or_else(|| self.narrator.as_ref().map(|n| n.provider));
         crate::narration::voices(self.d, provider, language, false)
+    }
+
+    fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
+        crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
 }
 

@@ -13,7 +13,13 @@ over it. One message per slide, stated in the title.
 1. **The brief.** Who sees it (investors, a buyer, the team), where (presented, sent as a PDF),
    the one decision it asks for, the time it has. The brand from `brand.json` (skill
    `brand-kit`); facts, numbers and quotes only from the user's material (skill `ad-creative`,
-   `proof.md`). Missing numbers stay as marked placeholders, never invented.
+   `proof.md`). Missing numbers stay as marked placeholders, never invented. What makes a deck
+   much better (shared rules: skill `craftcrew-basics` › Material, references and quick
+   questions): the real numbers, the logo, the brand template (`.pptx` or `.potx`), product
+   screenshots or photos, a deck of theirs they like. When this message may ask and these are
+   missing, ask in the quick quiz (`files` for the template, numbers and pictures; a `choice` for
+   the audience or the length when the message leaves it open). Pictures for a mood or a section
+   may come from free stock (`fetch_file` with source and license); charts never do.
 2. **The storyline** in `deck.md` in the task or session folder, before any slide: the kind of deck
    from [reference.md](reference.md), then one line per slide — its title written as the
    message ("Churn fell 40% after onboarding v2", not "Churn"), what proves it (a chart, a

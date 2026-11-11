@@ -22,6 +22,13 @@ format of a campaign use the same colors, fonts and logo.
 1. **Look at the material.** The material folders the user gave (listed in your instructions under
    `## Material`) and the session's folder: logos (SVG, PDF, PNG), style guides, earlier work,
    screenshots of the product. A written style guide wins over what you measure.
+   **Missing logo or colors** (shared rules: skill `craftcrew-basics` › Material, references
+   and quick questions): when this message may ask, ask in the quiz for the logo file (SVG or a
+   large PNG) and the style guide as `files`, and as a `text` question the website address; the
+   logo drawn from scratch is never the brand's logo. Without them, read the brand's own website
+   (the address the user gave, or found by searching for the brand's name) for its colors, fonts
+   and tone, download its logo from there with `fetch_file` only when it is the user's own brand,
+   and mark in `brand.json` which values were read from the web and need confirming.
 2. **Logo.** Open each logo in VectorCraft (vector) or PhotoCraft (raster) — check the open command
    with `app_commands` (filter `"open"`). Note which versions exist: full and mark only, for light
    and for dark backgrounds. If only one exists, say so; make a version for the other background

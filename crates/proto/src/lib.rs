@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub mod ipc;
 pub mod process;
+pub mod questions;
 pub mod text;
 
 /// A value that is not one of an enum's names.

@@ -264,11 +264,21 @@ pub struct Sessions {
     pub coordinator_model: String,
     /// The coordinator's effort; empty: the message's own.
     pub coordinator_effort: String,
+    /// A session's agent may ask a quick quiz before it works, when the request can go clearly
+    /// different ways or the user's own material would make it far better
+    /// (`craftcrew_proto::questions`); `false`: it always decides itself.
+    pub ask_first: bool,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
-        Self { default_mode: SessionMode::PerApp, fresh_after_tokens: 150_000, coordinator_model: String::new(), coordinator_effort: String::new() }
+        Self {
+            default_mode: SessionMode::PerApp,
+            fresh_after_tokens: 150_000,
+            coordinator_model: String::new(),
+            coordinator_effort: String::new(),
+            ask_first: true,
+        }
     }
 }
 
@@ -500,6 +510,11 @@ fresh_after_tokens = 150000
 coordinator_model = ""
 # The coordinator's effort, e.g. "low". Empty: the message's own effort.
 coordinator_effort = ""
+# Before it works, a session's agent may ask a quick quiz (a few clicks, always with "Not sure: do
+# what you think is best") when the request can go clearly different ways, or ask for your own
+# material (a product photo, the logo, footage) when it would make the result far better.
+# false: it never asks and decides itself.
+ask_first = true
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -626,6 +641,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),
     ("sessions.coordinator_effort", Kind::Text),
+    ("sessions.ask_first", Kind::Bool),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),

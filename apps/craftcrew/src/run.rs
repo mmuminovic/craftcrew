@@ -278,7 +278,19 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[TaskSumma
     for info in &infos {
         let p = prefix(&info.summary);
         match (&info.final_text, &info.error) {
-            (Some(text), _) => out(BOLD, &format!("{p} {}", text.trim())),
+            // A quick quiz for the user: the questions as a list, answered in the next message.
+            (Some(text), _) => match craftcrew_proto::questions::parse(text) {
+                Some(quiz) => {
+                    let said = craftcrew_proto::questions::without_block(text);
+                    if !said.is_empty() {
+                        out(BOLD, &format!("{p} {said}"));
+                    }
+                    out(BOLD, &format!("{p} The agent asks before it starts:"));
+                    print!("{}", craftcrew_proto::questions::plain_text(&quiz));
+                    out(DIM, &format!("{p} Answer in the next message of the session (e.g. \"1a, 2: not sure\"); add files with --folder."));
+                }
+                None => out(BOLD, &format!("{p} {}", text.trim())),
+            },
             (None, Some(e)) => out(RED, &format!("{p} {e}")),
             (None, None) => {}
         }
