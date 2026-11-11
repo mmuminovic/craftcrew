@@ -41,3 +41,17 @@ A crash (49) on the first beat of each new section and on the peak. Velocity 90�
 - `compressor` on drums: ratio 4, fast attack, medium release, 3–5 dB of gain reduction.
 - Master: `maximizer` last, ceiling −1 dB; raise its threshold/gain until the bounce reads about −14 LUFS.
 - Under a voice-over: music bus 12–18 dB below the voice, or duck it on the voice's sections with volume automation.
+
+## Sound effects (`drum_synth`, `subtractive_synth` or a sample in the `sampler`)
+
+| Effect | How | Length | Where |
+|---|---|---|---|
+| **Impact** | kick (36) + crash (49) at velocity 120, or a low saw note (C1) with fast attack and a 600 ms release through `plate_reverb` | 0.5–1.5 s tail | the first frame, the reveal, the end card |
+| **Whoosh** | white noise, `cutoff` automated 300 → 8000 Hz (up) or down, attack 150 ms, release 200 ms | 0.2–0.5 s, peaking on the cut | whip pans, zooms, fast slides of text |
+| **Riser** | white noise or a saw with pitch and `cutoff` rising over 1–2 bars, volume rising | 1–2 bars | into the reveal or the CTA; stop it dead on the downbeat |
+| **Reverse swell** | a pad chord with a long attack (1500 ms) and no release, ending on the hit | 1 bar | before the hook line or the payoff |
+| **Pop / click** | a short pluck (attack 1, decay 60, sustain 0) high (C6), or a closed hat | < 0.1 s | kinetic words appearing (sparingly) |
+| **Drop-out** | mute everything for a half beat to a beat | 0.25–0.5 s | right before the reveal: the silence is the re-hook |
+
+Put them on a track named `SFX`, levels −10 to −6 dB under the music bus at the peak, and bounce
+them as their own stem.

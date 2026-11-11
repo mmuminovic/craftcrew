@@ -17,12 +17,21 @@ and the spacing for each size.
    audience, the one action.
 2. **The brand.** `brand.json` (skill `brand-kit`): colors, fonts, logo. Without one, choose a
    restrained palette (one dark, one light, one accent) and one sans-serif family, and say so.
-3. **The reading order.** Write it down before drawing, at most three steps:
+3. **The material.** The picture carries most posts, so look first for the real one: the
+   product photo, the app screen, the team, the place (skill `craftcrew-basics` › Material,
+   references and quick questions). When this message may ask and the main picture is missing,
+   ask for it in the quick quiz as a `files` question; when two directions really differ (photo-led
+   or type-led, playful or premium), as a `choice`. Without it: a free stock photo for a setting or
+   a mood (Unsplash, Pexels; `fetch_file` with source and license), retouched and cropped for
+   this layout, or a type-led layout that needs no picture; never a stock photo pretending to be
+   the user's product or team. A layout reference you found is described in
+   `design-direction.md`, not copied.
+4. **The reading order.** Write it down before drawing, at most three steps:
    1. the focal point (the headline *or* the picture, never both at the same size);
    2. the support (one line, or the product);
    3. the action or the sign-off (CTA, logo).
    Everything else is cut or made quieter.
-4. **The direction**, in `design-direction.md` in the session's folder, before any frame:
+5. **The direction**, in `design-direction.md` in the session's folder, before any frame:
    - **from the subject:** what the product's world looks like (its materials, places, objects,
      the words its people use); the distinctive choices come from there, not from "a modern ad";
    - **colors:** 4–6 named HEX values with roles, from `brand.json`;
@@ -125,7 +134,7 @@ Check every command and its parameters with `app_commands` for the installed ver
    session's folder) or zoom out and take an `app_screenshot` at about 375 px wide. Can you read the
    headline and the CTA? Is the focal point still the first thing you see?
 3. **One-second test:** look at the small copy for a moment and write what you saw first, second,
-   third. If it is not the reading order from step 3 above, change sizes or remove elements.
+   third. If it is not the reading order from step 4 above, change sizes or remove elements.
 4. **Squint test:** blur your view (or look at an even smaller copy): only the focal point and the
    big shapes should remain. If everything melts into one gray, the contrast or the hierarchy is
    too weak.
@@ -146,6 +155,8 @@ Check every command and its parameters with `app_commands` for the installed ver
 - [ ] One focal point, at least twice the size of the next element; reading order as planned.
 - [ ] Margins ≥ 80 px and the platform's safe zones; every element on the grid.
 - [ ] Type from the scale; nothing under 28 px on a 1080 frame; one or two families.
+- [ ] The main picture is the user's real one, or free stock with its source and license noted
+      (never standing in for the user's own product).
 - [ ] Contrast checked for every text over its background, and in the grayscale copy.
 - [ ] Generated pictures: no generated text or logo, no generated errors left.
 - [ ] A third of the frame empty; at most six elements.

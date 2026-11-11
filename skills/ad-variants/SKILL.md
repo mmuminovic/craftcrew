@@ -12,7 +12,9 @@ A test only teaches something when each variant differs from the control in **on
 1. **The control.** The master ad (the user's, or one you make first with the skills `ad-creative`,
    `graphic-design` and `social-formats`). It is variant `a`.
 2. **What to test**, one variable per variant, most likely to matter first:
-   1. the **headline / hook** (the promise, the angle: benefit, pain, social proof, curiosity);
+   1. the **headline / hook** (the promise, the angle: benefit, pain, social proof, curiosity); for
+      a video, the first 3 s: the same body with 2–3 hooks of different types from the
+      hooks.md of the skill `promo-video`; the hook is the variable that moves results most;
    2. the **visual** (product shot vs. person using it vs. UI screen);
    3. the **CTA** (wording: "Download free" vs. "Try it today"; not color alone);
    4. the **layout** (text top vs. bottom, big number vs. headline);

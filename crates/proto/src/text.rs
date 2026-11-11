@@ -41,7 +41,7 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
                 id.map_or_else(|| format!("→ {app} {tool}"), |id| format!("→ {app} {tool} {id}"))
             }
             _ => {
-                let what = ["file_path", "path", "pattern", "command"].iter().find_map(|k| input.get(*k).and_then(Value::as_str));
+                let what = ["file_path", "path", "pattern", "command", "url", "query"].iter().find_map(|k| input.get(*k).and_then(Value::as_str));
                 what.map_or_else(|| format!("→ {other}"), |w| format!("→ {other} {w}"))
             }
         },

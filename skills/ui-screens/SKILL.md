@@ -27,6 +27,13 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
 
 1. **Brief** (write it to `brief.md` in the session's folder): the product, who uses it, their
    3–5 main tasks, the platform(s), what success looks like. Assume what is missing and say so.
+   What makes it much better (shared rules: skill `craftcrew-basics` › Material, references and
+   quick questions): screenshots of the current product, the brand, 1–3 sites or apps the user
+   likes. When this message may ask and the direction is open, ask in the quick quiz: those as
+   `files` or `text` (links), and a `choice` for the style when two fit (dense and tool-like, or
+   airy and marketing). Without them, look at 2–3 leading products of the category on the web for
+   patterns (described in `brief.md`, never copied); icons and illustrations only from free
+   libraries whose license allows it (`fetch_file` with source and license).
 2. **Flows and screens:** for each main task, the steps and the screens it passes through; one
    list of screens (`screens.md`). Fewer screens and steps is better.
 3. **Design system:** use the one in the session's folder; if there is none, make it first with

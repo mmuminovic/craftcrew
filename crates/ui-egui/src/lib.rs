@@ -20,6 +20,7 @@ pub mod model_picker;
 pub mod notify;
 pub mod permission_select;
 pub mod prompt_bar;
+pub mod quiz;
 pub mod recipe_run;
 pub mod recipes_screen;
 pub mod sessions_screen;

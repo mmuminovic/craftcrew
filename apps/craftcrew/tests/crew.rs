@@ -87,8 +87,9 @@ fn message(c: &Client, session: &str, batch: &str) -> Vec<TaskInfo> {
         let tasks: Vec<TaskInfo> = info.messages.into_iter().map(|m| m.task).filter(|t| t.batch_id.as_deref() == Some(batch)).collect();
         let open = tasks.iter().any(|t| !t.summary.state.is_terminal() || t.summary.state == TaskState::Limited);
         let answered = tasks.iter().any(|t| t.summary.crew_role.as_deref() == Some("merge"));
-        let plan_over =
-            tasks.iter().rev().find(|t| t.summary.crew_role.as_deref() == Some("coordinator")).is_some_and(|t| t.summary.state != TaskState::Done);
+        let last_plan = tasks.iter().rev().find(|t| t.summary.crew_role.as_deref() == Some("coordinator"));
+        let asked = last_plan.and_then(|t| t.final_text.as_deref()).and_then(craftcrew_proto::questions::parse).is_some();
+        let plan_over = last_plan.is_some_and(|t| t.summary.state != TaskState::Done) || asked;
         if !open && (answered || plan_over) {
             return tasks;
         }
@@ -219,6 +220,48 @@ fn steps_that_do_not_need_each_other_run_at_once() {
     let (a, b) = (&logo.summary, &photo.summary);
     assert!(a.started_at.unwrap() < b.finished_at.unwrap() && b.started_at.unwrap() < a.finished_at.unwrap(), "at the same time: {a:?} {b:?}");
     assert_eq!(tasks.last().unwrap().final_text.as_deref(), Some("Both done."));
+}
+
+#[test]
+fn the_coordinator_may_ask_first_and_plans_with_the_answers() {
+    let quiz = "Two quick choices first.\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"style\", \"question\": \"Which look?\", \"options\": [\"Minimal\", \"Bold\"]}, {\"id\": \"logo\", \"kind\": \"files\", \"question\": \"Your logo file?\"}]}\n```";
+    let steps = json!([{"id": "logo", "app": "vectorcraft", "prompt": "Draw a minimal logo.", "needs": []}]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", quiz, true),
+            claude("coord-1", &plan(steps), true),
+            claude("vector-1", "Logo done.", true),
+            claude("coord-1", "Done.", true),
+        ],
+        10,
+    );
+    let sent = send_both(&c, "A logo and a poster");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None)], "it asked: no step, no answer, no second try");
+    assert_eq!(tasks[0].summary.state, TaskState::Done, "{:?}", tasks[0].error);
+    let questions = craftcrew_proto::questions::parse(tasks[0].final_text.as_deref().unwrap()).unwrap();
+    assert_eq!(questions.questions.len(), 2);
+    // Its instructions said it may ask.
+    let first = run_with(&runs(&s), "A logo and a poster");
+    let system = std::fs::read_to_string(after(&first["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("## Questions before you plan"), "{system}");
+    // The session is free; the answers go on with the coordinator's conversation and get planned.
+    let answers = craftcrew_proto::questions::answers_prompt(
+        &questions,
+        &[("style".into(), craftcrew_proto::questions::Answer::Chosen(vec!["Minimal".into()]))],
+    );
+    let next: SessionSent = c
+        .call("sessions.send", &json!({"id": sent.session.id, "prompt": answers, "apps": ["vectorcraft", "photocraft"], "agent": "claude"}))
+        .unwrap();
+    let tasks = message(&c, &sent.session.id, &next.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("merge", None)]);
+    let answered = run_with(&runs(&s), "My answers to your questions:");
+    assert_eq!(after(&answered["argv"], "--resume").as_deref(), Some("coord-1"));
+    assert!(answered["stdin"].as_str().unwrap().contains("- Your logo file?: I don't have it"), "{answered}");
+    // A step is told it cannot ask.
+    let step_run = run_with(&runs(&s), "This is step `logo` of message 2");
+    let system = std::fs::read_to_string(after(&step_run["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("## No questions") && !system.contains("## Questions before you start"), "{system}");
 }
 
 #[test]

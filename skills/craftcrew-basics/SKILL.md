@@ -1,6 +1,6 @@
 ---
 name: craftcrew-basics
-description: How to work in the ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft) through the CraftCrew tools, and which app makes which deliverable. Use it for any task that opens, edits, exports or moves files in these apps.
+description: How to work in the ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft) through the CraftCrew tools, which app makes which deliverable, and how to get better material (the user's own, a quick question, or a free reference from the web saved with fetch_file). Use it for any task that opens, edits, exports or moves files in these apps.
 ---
 
 # Working through CraftCrew
@@ -54,6 +54,40 @@ What each app reads and writes, and the usual way between apps: [reference.md](r
   that blocks the app until a person closes it.
 - An app that works without its window (PdfCraft) sees only the task folder: export or copy the
   files there first. `transfer` does not reach it; export a file and open it with the app's tools.
+
+## Material, references and quick questions
+
+Real material beats invention: a design built on the user's product photo, logo or footage, or on
+a good reference, is many times better than one drawn from nothing. Before you start, ask
+yourself: what would make this result much better, and is it in the material folders?
+
+1. **The user's own material first**: the folders under `## Material` in your instructions and
+   the session's folder (earlier results, `brand.json`). Use what is there.
+2. **Missing and it matters a lot** (the real product, the logo, the app's screens, footage, a
+   voice the brand uses, an example the user likes): when this message may ask (your
+   instructions say so), ask in the quick quiz as a `files` question with a one-line `why` ("With
+   a photo of the real bottle the ad shows your product, not a generic one"). The same quiz takes
+   a `choice` question when the work can go two or three clearly different ways (a playful or a
+   premium look, a face or a demo). Each skill names what is worth asking for in its domain. Ask
+   only about what changes the result; never about what you can decide or find yourself.
+3. **Not given, or the user said to go on without it:** find a reference, template, mock-up,
+   stock photo, footage, sound or font on the web and work from it rather than from nothing:
+   - search for free-to-use sources: Unsplash, Pexels, Pixabay (photos, video), Openverse and
+     Wikimedia Commons (photos, illustrations, sounds), Freesound (sounds; check each sound's
+     license), Google Fonts (fonts);
+   - read the license on the source page: prefer CC0 or "free for commercial use"; CC BY means
+     the author is credited in the hand-over; no "editorial use only" in an ad;
+   - download with `fetch_file` (`url`, a `name`, `source` = the page it was on, `license`); it
+     goes to the references folder with a line in `SOURCES.md`;
+   - edit it in the apps (crop, retouch, recolor, place into the layout, re-time a clip) so the
+     result is the user's, not the stock file;
+   - a reference you only look at (a layout, a pace, a style) is described in your notes, never
+     copied.
+4. **Never:** a watermarked or preview image, another brand's logo, product or campaign, a real
+   person's face for an ad without a model release, fonts or music without a license that covers
+   the use, or stock standing in for the user's own product as if it were the real thing.
+5. **Say it in the answer:** what came from the user, what from the web (source and license, from
+   `SOURCES.md`), and which material would make the next version better.
 
 ## When something is refused
 

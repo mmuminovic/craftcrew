@@ -156,14 +156,18 @@ release without the zip names no command: the release page has the installer.
 
 | Mode | Agent (Claude / Codex) | Gemini (`agy`) | Apps (CraftCrew MCP hub) |
 |---|---|---|---|
-| `read` — Read only | `--permission-mode plan --allowedTools Skill` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `read` — Read only | `--permission-mode plan --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
 | `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
-| `auto` — Auto | `--permission-mode auto --allowedTools Skill` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
+| `auto` — Auto | `--permission-mode auto --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
 
-- `<list>` for Claude in standard mode: `Read Glob Grep Skill Edit(//<home>/CraftCrew/**)
+- `<list>` for Claude in standard mode: `Read Glob Grep Skill WebSearch WebFetch Edit(//<home>/CraftCrew/**)
   Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
   the skills in the task's folder (§ Skills).
+- **The web, in every mode:** Claude has `WebSearch` and `WebFetch` (read only), Codex gets `-c
+  web_search="live"` (on `exec` and `exec resume`; `--search` is not taken by `resume`), `agy` its own
+  search. An agent finds a reference, a template, a mock-up, stock, a sound or a font there; files are
+  saved only through the hub's `fetch_file` (§ References from the web).
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
@@ -512,6 +516,22 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes.
+- **Questions before starting** (`[sessions] ask_first`, default `true`; Settings › Questions before
+  starting): a session's own message — a lane's or one-agent message, or a crew's coordinator — may
+  answer with a quick quiz instead of working, when the request can go clearly different ways or the
+  user's own material (a product photo, the logo, footage, a voice) would make the result far better.
+  The answer then ends with one ```craftcrew-questions block (JSON `{intro?, questions: [{id, question,
+  kind: choice|files|text, options, multiple?, why?}]}`, 1–5 questions, 2–6 options;
+  `craftcrew_proto::questions`). The instructions say when it may (`runner::ASK_FIRST`,
+  `COORDINATOR_ASK_FIRST`); a plain task, a crew's step and its answer get `## No questions`
+  (decide, and name in the summary what material would help). A coordinator that asked ends the
+  message with no step and no answer (`crew::asks`; not open, not an invalid plan). The window shows
+  the quiz under the session's last message (`ui-egui::quiz`): each choice question with "Not sure: do
+  what you think is best", each files question with "Add files…" (into the composer's material) and
+  "I don't have it", each text question as a field; **Send answers** (or **Decide for me**: all "not
+  sure") puts `questions::answers_prompt` into the composer and sends it as the next message, with the
+  composer's apps, agent, permission and files, so it resumes the same conversation. The CLI prints
+  it with `questions::plain_text`; answering there is a plain next message.
 - **Narrator per session:** `sessions.narrator_json` (migration 12) holds the session's
   `Narrator {provider, voice?, language?}` (`sessions.set_narrator {id, narrator}`, or `narrator`
   with `sessions.send`; null: the settings'). ElevenLabs without its key is refused ("ElevenLabs has
@@ -684,6 +704,21 @@ turns the music down under the voice.
   Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
   fails, the `.mp3` stays and the answer says so) and `<name>.srt` (subtitles from the word timings,
   at most 42 characters and 3.5 s each, broken at sentence ends).
+
+## References from the web
+
+The hub's `fetch_file {url, name?, source?, license?}` (`craftcrew_core::fetch`, the download in
+`craftcrew_daemon::fetch`): an agent that found a reference, template, mock-up, stock photo or video,
+texture, sound or font saves it into `references/` of the assets folder (a session's
+`assets/references/`), to open and edit in the apps. Only `http(s)`, never `localhost`, `*.local` or
+an IP of this computer or a private network (the apps' channels listen there); the system `curl`
+(`--proto =http,https`, at most 5 redirects, 180 s, 200 MB) writes a hidden `.part`; its first bytes
+(the `Content-Type` only for SVG) must be an image, audio, video, font or PDF, or it is removed ("the
+address is a web page…"); then it gets `<name>.<ext>` (never over a file: `-2`, …), a line in
+`SOURCES.md` there (address, page, license) and an audit entry (`fetch_file`). Refused in `read` mode.
+The agent's instructions (`## Material that makes it better`) and the skill `craftcrew-basics` say
+when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
+never watermarked files, other brands' assets or stock passed off as the user's product.
 
 ## Folders
 

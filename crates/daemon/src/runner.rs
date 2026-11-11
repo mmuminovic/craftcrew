@@ -496,6 +496,13 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
+    // Only a session's message itself may ask the user (its coordinator for a crew): a plain task,
+    // a step of a plan and the plan's answer have nobody to answer them.
+    let merging = task.crew_role.as_deref() == Some(crate::crew::MERGE);
+    if !merging {
+        let own_message = task.crew_session.is_some() && matches!(task.crew_role.as_deref(), None | Some(crate::crew::COORDINATOR));
+        text.push_str(craftcrew_core::runner::questions_section(config.sessions.ask_first && own_message, coordinating));
+    }
     // The skills, in the folder: Claude Code finds them there, and Gemini in `.agents/skills`
     // (both are told where they are, as Codex is).
     let skills = if coordinating { Vec::new() } else { selected_skills(d, task, &config) };

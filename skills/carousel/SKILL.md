@@ -28,7 +28,10 @@ make the next swipe worth it.
    Cut any slide that repeats another. A number promised on slide 1 is delivered exactly.
 4. **Slide 1 is the thumbnail.** It must stop the scroll alone, without anyone knowing more slides
    follow: the hook as a bold headline (skill `graphic-design` › Big type), a hint to swipe (an
-   arrow or "→" at the right edge, small).
+   arrow or "→" at the right edge, small). Write 3–5 slide-1 hooks of different types first (a
+   number, a contrarian claim, a result, a curiosity gap, a POV pain; the skill `promo-video`,
+   its hooks.md, has the types and the scoring) and keep the one a stranger would stop for. The
+   last inside slide re-hooks into the CTA ("Save this for…", the payoff of slide 1).
 5. **One template for the inside slides:** one FigCraft component (or one VectorCraft artboard
    style) with the same grid, margins, type scale, title position, slide number or progress dots,
    and logo position. Only the content changes. The first and the last slide may differ from it.
@@ -47,7 +50,7 @@ make the next swipe worth it.
 
 ## Checklist
 
-- [ ] Slide 1 works as a post on its own; a swipe hint is there.
+- [ ] Slide 1 works as a post on its own, with the best of several scored hooks; a swipe hint is there.
 - [ ] One idea per slide; no filler slides; any promised count delivered exactly.
 - [ ] Every inside slide uses the same template; slide numbers or dots in the same place.
 - [ ] Text readable at phone size (nothing under 32 px on 1080 wide).

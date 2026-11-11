@@ -88,6 +88,8 @@ pub struct SessionsState {
     pub list_filter: ListFilter,
     /// The files panel is folded to a strip.
     pub files_collapsed: bool,
+    /// The answers being picked for the quiz of the last message ([`crate::quiz`]).
+    pub quiz: Option<crate::quiz::QuizDraft>,
 }
 
 /// The open session: its messages and the files in its folder.
@@ -161,6 +163,11 @@ pub fn retry_request(session: &str, m: &SessionMessage) -> Value {
         params["folders"] = json!(m.task.folders);
     }
     params
+}
+
+/// The message's answer is a quick quiz for the user ([`crate::quiz`]).
+fn asks(m: &SessionMessage) -> bool {
+    m.task.final_text.as_deref().and_then(craftcrew_proto::questions::parse).is_some()
 }
 
 /// Running, waiting, or limited (it goes on by itself): the next message must wait.
@@ -238,8 +245,17 @@ impl<'a> Crew<'a> {
         if self.tasks().iter().any(|m| busy(m.task.summary.state)) {
             return true;
         }
-        self.coordinators.last().is_some_and(|c| c.task.summary.state == TaskState::Done)
+        self.coordinators.last().is_some_and(|c| c.task.summary.state == TaskState::Done && !asks(c))
             && !self.merge.is_some_and(|m| m.task.summary.state.is_terminal())
+    }
+
+    /// The quick quiz the coordinator answered with instead of a plan (the message ended there).
+    pub fn questions(&self) -> Option<(&'a SessionMessage, craftcrew_proto::questions::Questions)> {
+        let last = self.coordinators.last().copied()?;
+        (last.task.summary.state == TaskState::Done)
+            .then(|| last.task.final_text.as_deref().and_then(craftcrew_proto::questions::parse))
+            .flatten()
+            .map(|q| (last, q))
     }
 
     /// How the message stands: working while open, else its answer's state, else its plan's.
@@ -914,7 +930,14 @@ fn conversation(
         let messages = &view.info.messages;
         let lane = state.sessions.lane;
         let files = view.files.clone();
-        for item in items(messages).iter().filter(|item| shown(item, lane)) {
+        let all = items(messages);
+        let shown_items: Vec<&Item<'_>> = all.iter().filter(|item| shown(item, lane)).collect();
+        // Only the last message's quiz can be answered, and only while nothing works.
+        let can_answer = !view.working() && state.connection.shows_content();
+        let last_shown = shown_items.len().saturating_sub(1);
+        let last_of_all = all.len().saturating_sub(1);
+        for (at, item) in shown_items.into_iter().enumerate() {
+            let answerable = can_answer && at == last_shown && all.get(last_of_all).is_some_and(|l| std::ptr::eq(l, item));
             let first = match item {
                 Item::One(m) => Some(*m),
                 Item::Crew(crew) => crew.first(),
@@ -925,8 +948,8 @@ fn conversation(
                 fresh_divider(ui, &line);
             }
             match item {
-                Item::One(m) => message(ui, state, m, &files, thumbs, markdown, retry, actions),
-                Item::Crew(crew) => crew_message(ui, state, crew, thumbs, markdown, actions),
+                Item::One(m) => message(ui, state, m, &files, thumbs, markdown, retry, answerable, actions),
+                Item::Crew(crew) => crew_message(ui, state, crew, thumbs, markdown, answerable, actions),
             }
             ui.add_space(8.0);
         }
@@ -1116,6 +1139,7 @@ fn message(
     thumbs: &mut Thumbnails,
     markdown: &mut CommonMarkCache,
     can_retry: bool,
+    answerable: bool,
     actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
@@ -1130,9 +1154,17 @@ fn message(
     answer_header(ui, state, task, label, role, task.state, cancel, actions);
     answer_card(ui, |ui| {
         if let Some(text) = &m.task.final_text {
+            // A quick quiz: what the agent says around it, then the questions to answer.
+            let quiz = craftcrew_proto::questions::parse(text);
+            let said = if quiz.is_some() { craftcrew_proto::questions::without_block(text) } else { text.clone() };
             // The viewer names its tables after the `ui`'s id and their place in the text: each
             // answer gets an id of its own, or two answers' tables would share one.
-            ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, text));
+            if !said.is_empty() {
+                ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
+            }
+            if let Some(quiz) = quiz {
+                crate::quiz::show(ui, state, &task.id, &quiz, answerable && task.state == TaskState::Done, actions);
+            }
         } else if busy(task.state) {
             let doing = match task.state {
                 TaskState::Queued => "Waiting to start…",
@@ -1419,6 +1451,7 @@ fn crew_message(
     crew: &Crew<'_>,
     thumbs: &mut Thumbnails,
     markdown: &mut CommonMarkCache,
+    answerable: bool,
     actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
@@ -1440,7 +1473,15 @@ fn crew_message(
     answer_card(ui, |ui| {
         // The plan, with each step's state.
         let planning = crew.coordinators.last().is_some_and(|c| busy(c.task.summary.state));
-        if plan.is_empty() {
+        if let Some((asked, quiz)) = crew.questions() {
+            // It asked before planning: the questions instead of the plan.
+            let text = asked.task.final_text.as_deref().unwrap_or_default();
+            let said = craftcrew_proto::questions::without_block(text);
+            if !said.is_empty() {
+                ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
+            }
+            crate::quiz::show(ui, state, &asked.task.summary.id, &quiz, answerable, actions);
+        } else if plan.is_empty() {
             let text = if planning { "Planning the steps…" } else { "No plan." };
             ui.horizontal(|ui| {
                 if planning {

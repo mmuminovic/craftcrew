@@ -64,7 +64,14 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
-    ("promo-video", &[("SKILL.md", include_str!("../../../skills/promo-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
+    (
+        "promo-video",
+        &[
+            ("SKILL.md", include_str!("../../../skills/promo-video/SKILL.md")),
+            ("hooks.md", include_str!("../../../skills/promo-video/hooks.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
     ("voice-over", &[("SKILL.md", include_str!("../../../skills/voice-over/SKILL.md"))]),
     (
         "app-store-assets",

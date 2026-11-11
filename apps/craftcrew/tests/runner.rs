@@ -124,6 +124,9 @@ fn before_the_agent_starts() {
         text.starts_with("# CraftCrew — instructions for the agent") && text.contains("VectorCraft") && text.contains(&folder.display().to_string()),
         "{text}"
     );
+    // A task on its own has nobody to answer questions; it may look for references on the web.
+    assert!(text.contains("## No questions") && !text.contains("```craftcrew-questions"), "{text}");
+    assert!(text.contains("## Material that makes it better") && text.contains("`fetch_file`"), "{text}");
     let mcp: Value = serde_json::from_str(&std::fs::read_to_string(after(&claude_run["argv"], "--mcp-config").unwrap()).unwrap()).unwrap();
     assert_eq!(mcp["mcpServers"]["craftcrew"]["args"], json!(["mcp", "--task", claude.summary.id]));
     let craftcrew = PathBuf::from(mcp["mcpServers"]["craftcrew"]["command"].as_str().unwrap());

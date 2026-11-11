@@ -672,3 +672,73 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     assert_eq!(h.state().state.session_request().unwrap()["mode"], json!("single"));
     handle.stop();
 }
+
+/// A session whose last message asked a quick quiz before starting.
+#[derive(Clone, Default)]
+struct QuizDaemon {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+const QUIZ: &str = "I can open the video two ways.\n\n```craftcrew-questions\n{\"intro\": \"Two quick choices before I start:\", \"questions\": [\
+    {\"id\": \"hook\", \"question\": \"How should the video open?\", \"options\": [\"The result first (recommended)\", \"The problem first\"]},\
+    {\"id\": \"photo\", \"kind\": \"files\", \"question\": \"Can you add photos of the real product?\", \"why\": \"Your product instead of a generic one.\"}]}\n```";
+
+impl Handler for QuizDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        self.calls.lock().unwrap().push((method.to_owned(), params.clone()));
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" | "approvals.list" | "tasks.events" | "skills.list" => Ok(json!([])),
+            "apps.list" => Ok(apps()),
+            "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "sessions.list" => Ok(json!([summary("s1", "Sneaker promo", 1, "done")])),
+            "sessions.get" => {
+                let mut info = summary("s1", "Sneaker promo", 1, "done");
+                info["messages"] = json!([message("t1", "Make a 15 s promo video for our sneaker", "done", Some(QUIZ))]);
+                Ok(info)
+            }
+            "sessions.send" => Ok(json!({"session": summary("s1", "Sneaker promo", 2, "queued"),
+                "task": {"id": "t2", "kind": "agent", "state": "queued", "apps": ["vectorcraft"], "agent": "claude", "permission": "standard",
+                    "title": "answers", "created_at": 0, "started_at": null, "finished_at": null, "session": "s1"}})),
+            _ => Err(format!("unknown method {method}")),
+        }
+    }
+}
+
+#[test]
+fn a_quiz_before_starting_is_answered_in_a_few_clicks() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let daemon = QuizDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "the list", |a| a.state.sessions.list.is_some() && a.state.prompt.seeded);
+    h.get_by_label("Sneaker promo").click();
+    until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
+    // What the agent said, then the quiz instead of the raw block.
+    h.get_by_label("I can open the video two ways.");
+    h.get_by_label("Two quick choices before I start:");
+    h.get_by_label("1. How should the video open?");
+    h.get_by_label("Your product instead of a generic one.");
+    assert!(h.query_by_label_contains("craftcrew-questions").is_none());
+    // Every choice question has the way out; every files question too.
+    h.get_by_role_and_label(Role::RadioButton, craftcrew_proto::questions::UNSURE);
+    h.get_by_role_and_label(Role::RadioButton, craftcrew_proto::questions::SKIP_FILES);
+    h.get_by_role_and_label(Role::Button, "Add files…");
+    // A long quiz scrolls with the chat (clicked wherever it is).
+    h.get_by_role_and_label(Role::RadioButton, "The problem first").click_accesskit();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Send answers").click_accesskit();
+    let calls = || daemon.calls.lock().unwrap().iter().filter(|(m, _)| m == "sessions.send").map(|(_, p)| p.clone()).collect::<Vec<_>>();
+    until(&mut h, "sent", |_| !calls().is_empty());
+    let sent = calls().remove(0);
+    let prompt = sent["prompt"].as_str().unwrap();
+    assert_eq!(sent["id"], json!("s1"));
+    assert!(prompt.contains("- How should the video open?: The problem first\n"), "{prompt}");
+    assert!(prompt.contains("- Can you add photos of the real product?: I don't have it"), "{prompt}");
+}

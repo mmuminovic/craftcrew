@@ -92,9 +92,13 @@ fn every_tool_against_a_fake_app() {
             "workspace_info",
             "narrate",
             "narration_voices",
+            "fetch_file",
             "transfer"
         ]
     );
+    // fetch_file checks the address before anything is downloaded: never this computer.
+    let local = c.call_tool("fetch_file", json!({"url": "http://127.0.0.1:7979/x.png"})).unwrap();
+    assert!(local.is_error, "{local:?}");
     assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft"]));
 
     let info = json_of(&c.call_tool("workspace_info", json!({})).unwrap());
@@ -147,8 +151,9 @@ fn every_tool_against_a_fake_app() {
     // …and every one is an event of the task, the refused one too.
     let events = events(&s, &task);
     let calls: Vec<&str> = events.iter().filter(|e| e["type"] == "tool_call").filter_map(|e| e["name"].as_str()).collect();
-    assert_eq!(calls.len(), 13, "{calls:?}");
-    assert_eq!(events.iter().filter(|e| e["type"] == "tool_result").count(), 13);
+    assert_eq!(calls.len(), 14, "{calls:?}");
+    assert_eq!(events.iter().filter(|e| e["type"] == "tool_result").count(), 14);
+    assert!(events.iter().any(|e| e["type"] == "tool_result" && e["name"] == "fetch_file" && e["ok"] == false));
     assert!(events.iter().any(|e| e["type"] == "tool_result" && e["name"] == "app_inspect" && e["ok"] == false));
     let shots: Vec<&Value> = events.iter().filter(|e| e["type"] == "screenshot").collect();
     assert_eq!(shots.len(), 2);
