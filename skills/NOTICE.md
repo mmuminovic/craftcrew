@@ -226,3 +226,26 @@ License, Version 2.0:
 
    END OF TERMS AND CONDITIONS
 ```
+
+## Marketing training by practitioners
+
+The skills `marketing-strategy` and `campaign-plan`, and the marketing additions to `ad-creative`
+(the copy voices), `ad-variants`, `creative-review`, `ui-screens` (landing and product pages),
+`data-report` (marketing numbers) and `business-documents` (creator brief, weekly update, sales
+one-pager), are built from what these marketers teach, summarized and rewritten for CraftCrew
+(no text is copied; the methods are theirs):
+
+- Alex Cattoni, "Everything You Need To Know About Marketing in 2027 (Beginner Crash Course)",
+  https://www.youtube.com/watch?v=EUw3E8-w-_Y: the five elements (message, eyeballs, interest,
+  leads, conversion) and how to find the broken one.
+- Joanna Wiebe, "How I'd Learn Marketing FAST in 2026", https://youtu.be/ror5s_7tSY8: performance
+  vs growth, AI as a stress-tester, citation over traffic, owning one thing, owning the ecosystem,
+  not being boring.
+- Simplilearn, "Digital Marketing Full Course 2026 In 24 Hrs", https://youtu.be/qnBhOVH1QQ8:
+  funnel budgets, KPIs and formulas, campaign types and bidding, tracking and UTMs (with the
+  course's outdated tool details corrected).
+- Oren John, "The Most Valuable Marketing Training You'll Ever Watch",
+  https://youtu.be/daCB1kVOtMA: the positioning catalog and shelf test, the brand world, the
+  positioning statement and copy voices, organic pillars, the Meta test loop and unit economics,
+  creators and the modular brief, the product page formula, email flows, campaign stages and the
+  weekly report.

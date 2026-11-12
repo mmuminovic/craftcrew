@@ -31,7 +31,11 @@ A test only teaches something when each variant differs from the control in **on
    › Per app). The font is the same in
    every variant, unless the font is the one thing a variant tests (then `variants.csv` says
    `font` and both names).
-5. **Cheap first. Test an untested angle with a simple static before spending on a polished
+5. **How they will be tested** (say it in the summary): on Meta one concept is one ad set with
+   3–10 ads, and each concept gets about 3–5 × the target cost per sale or lead before it is
+   judged (skill `campaign-plan` › Paid media). Variants of one variable fine-tune a concept that
+   works; a new concept needs genuinely different creative (another creator, angle or style).
+6. **Cheap first. Test an untested angle with a simple static before spending on a polished
    version or a video; make the polished one for the angle that won.
 
 ## Build

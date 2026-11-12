@@ -14,8 +14,9 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
 
 ## Steps
 
-1. **Brief.** From the user's message, `brand.json` (skill `brand-kit`) and the material folders
-   (`workspace_info` lists them): the product, the audience, the offer, the platform and
+1. **Brief.** From the user's message, `brand.json` (skill `brand-kit`), `strategy.md` (skill
+   `marketing-strategy`: the position, the positioning statement and the voice are the core of the
+   brief when it exists) and the material folders (`workspace_info` lists them): the product, the audience, the offer, the platform and
    placement, and the goal:
    - **cold** — reaching people who do not know the product yet;
    - **warm** — people who know it and need a reason or proof (retargeting, launches to followers).
@@ -114,7 +115,8 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
      kill a hook); give each video concept its two or three best hooks, to be cut as variants.
      Never open on a logo, a title card or "Introducing…".
 12. **Copy** for each placement: the headline, the text above or below the image, the CTA, within
-   the limits in [copy.md](copy.md). Front-load: what shows before "more" must work alone. Check
+   the limits in [copy.md](copy.md), in one voice ([copy.md](copy.md) › Voices; the one in
+   `strategy.md` when there is one, and a second voice as a variant worth testing). Front-load: what shows before "more" must work alone. Check
    every line against [copy.md](copy.md) › Words that read as generated.
 13. **Write `concepts.md`** in the session's folder: the strategy, the insight, "Avoid", every
    headline, then one block per concept:

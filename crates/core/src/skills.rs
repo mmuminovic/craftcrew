@@ -49,6 +49,27 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")), ("reference.md", include_str!("../../../skills/brand-kit/reference.md"))],
     ),
     (
+        "marketing-strategy",
+        &[
+            ("SKILL.md", include_str!("../../../skills/marketing-strategy/SKILL.md")),
+            ("positioning.md", include_str!("../../../skills/marketing-strategy/positioning.md")),
+            ("diagnosis.md", include_str!("../../../skills/marketing-strategy/diagnosis.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "campaign-plan",
+        &[
+            ("SKILL.md", include_str!("../../../skills/campaign-plan/SKILL.md")),
+            ("organic.md", include_str!("../../../skills/campaign-plan/organic.md")),
+            ("paid-media.md", include_str!("../../../skills/campaign-plan/paid-media.md")),
+            ("creators.md", include_str!("../../../skills/campaign-plan/creators.md")),
+            ("email-pages.md", include_str!("../../../skills/campaign-plan/email-pages.md")),
+            ("measurement.md", include_str!("../../../skills/campaign-plan/measurement.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
         "social-formats",
         &[
             ("SKILL.md", include_str!("../../../skills/social-formats/SKILL.md")),

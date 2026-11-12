@@ -19,6 +19,14 @@ design mobile first for the product page and checkout.
 - Order confirmation, order tracking, account (orders, addresses, returns), search with
   suggestions and no-results help, empty cart.
 
+**Product page formula** (most products), top to bottom: lifestyle photos and video, with the
+bundle or routine to buy at the top · real examples on people for every option · benefits in the
+user's terms (what it does for them, how it feels and looks) · value points · how to use ·
+ingredients or materials · data (studies, user results) · FAQ for the objections. Apparel: why
+you'll love it and who it's for at the top, "complete the look", a short video per feature, real
+reviews. Expensive goods: impress first (inspiration, process, macro shots, video), then the
+specs and an inquiry CTA. Reviews and photos on people, not only on white.
+
 **Patterns:** prices and totals never surprise; error messages next to the field; keep the cart
 across sessions; back-in-stock alerts; accessibility of swatches (names, not only color).
 

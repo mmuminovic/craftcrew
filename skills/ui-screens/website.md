@@ -15,6 +15,17 @@ Grid: 12 columns on desktop, 8 on tablet, 4 on mobile; gutters 24 / 16.
 with context; forms with as few fields as possible, labels above fields; cookie banner that does
 not cover the CTA on mobile.
 
+**Landing page for ads or social** (a page made for one offer, never the homepage):
+- Its job is to answer every question and objection before the purchase; the ad's promise is on
+  the page in the same words.
+- Lead generation: one page, no navigation, the form above the fold, a sticky CTA ("Request a call
+  back") that stays on screen, only name and phone or email (more as a second step).
+- Long pages for expensive or high-trust offers: a CTA after every section, FAQ as an accordion,
+  how the process works, trust badges, video testimonials over text.
+- A thank-you page with a short video from the person who will call: what happens next.
+- One page first; variants per audience only when the ads spend a lot (a creator campaign's page
+  with their videos, photos that match the age group).
+
 **Common mistakes:** several competing CTAs; text over busy images; tiny gray body text; mobile
 as a squeezed desktop (re-lay out: stacked sections, 16 px+ body, 44 px tap targets); stock
 photos instead of the product.

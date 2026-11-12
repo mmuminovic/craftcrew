@@ -16,6 +16,22 @@
 - An invented exchange in the "two-line exchange" treatment is a dramatization: never present it
   as a real customer.
 
+## Voices
+
+Pick one main voice for a brand and test a second against it; copy that has no voice reads as
+generated.
+
+| Voice | Shape | Example |
+|---|---|---|
+| **Direct response** (Dan Kennedy) | urgent, confrontational, numbers, an exact deadline; often the most effective and the most avoided | "Fuller hair by fall." "Finish this sentence: the worst part of going bald is ___." |
+| **Evidence-led** (Claude Hopkins) | calm and methodical, specific numbers, many results and testimonials (all from `proof.md`) | "8 of 10 users in a 12-week study…" |
+| **Story-led** (John Caples) | opens on a person or a moment; building in public | "An hour before the order, the oven broke." |
+| **Culturally fluent** | rooted in pop culture and the audience's own jokes | only when the brand and its people really live in that culture |
+
+Not boring: ask what would make the line forgettable (generic words, no point of view, no
+tension) and do the opposite; say something a reader could disagree with, in the customer's own
+words. A strong voice never needs an invented claim.
+
 ## Text limits (as of 2026-10; platforms change them)
 
 **Ads**

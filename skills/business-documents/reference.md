@@ -6,6 +6,9 @@
 |---|---|---|
 | **Proposal / offer** | cover · summary (the problem, the proposal, the price, the date) · the situation · what we will do (scope, deliverables) · how and when (phases, timeline table) · team · price (table, what is in and out) · terms · next step and signature | 4–12 pages |
 | **Creative or project brief** | background · objective (one measurable line) · audience · the single message · mandatories (brand, legal) · deliverables (format, size, count) · timeline · budget · approvals | 1–2 pages |
+| **Creator brief** | the two most important messages · audience in one line · content type and freedom · hook ideas (text on screen, what is seen, what is said) · references · mechanism (optional) · a simple outline · assets · variants to deliver (2–3 hooks, 2–3 endings, an organic and an ad CTA) — skill `campaign-plan`, creators.md | 1–2 pages |
+| **Weekly marketing update** | wins · what was done · next week's priorities · blockers (who or what is needed) · numbers (ROAS and CPA week over week, leads, email, organic) | 1 page or an email |
+| **Sales one-pager / FAQ** | the objections from sales calls and their answers · proof (results, testimonials) · a comparison with the alternatives · what the champion forwards to their boss | 1–2 pages |
 | **Case study** | the client and the result in one line · challenge · approach · results (numbers first, a chart) · quote · what's next | 1–3 pages |
 | **One-pager** | headline · three benefits or results · proof (numbers, logos, a quote) · offer · contact | 1 page |
 | **Report** | title page · contents · summary · findings (one section each, with a chart or a table) · recommendations · appendix (method, data) | 5–30 pages |

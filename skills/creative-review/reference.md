@@ -3,7 +3,7 @@
 | # | Criterion | 5 means | Look at |
 |---|---|---|---|
 | 1 | **Hook** (video: first 1–3 s; image: first glance) | a reason to stop scrolling at once: motion on frame 1, a face, a bold claim, a result, the product in use; picture, spoken line and on-screen text each do a different job (none just repeats another); scores ≥ 4 on the hook table in hooks.md of the skill `promo-video`; never a logo, a black frame, a title card or a fade-in first | frames 0.0–3.0 s (every 0.5 s); the thumbnail at phone size |
-| 2 | **Message** | one idea, clear in 3 s, benefit before feature, specific (a number, a moment), in the customer's words | headline, the first line of copy |
+| 2 | **Message** | one idea, clear in 3 s, benefit before feature, specific (a number, a moment), in the customer's words; it takes a position someone could disagree with, fits the brand's position (`strategy.md`, skill `marketing-strategy`) and gives a reason to share or save it | headline, the first line of copy |
 | 3 | **Design** (image, end card) | one focal point at least twice the size of the next element; a clear reading order; elements on a grid with even spacing and margins; a third of the frame empty; nothing from the "never" list of the skill `graphic-design` | full-size and phone-size screenshots, a one-second look |
 | 4 | **Copy** | no generated-sounding phrases (the list in the skill `ad-creative`), within the platform's text limits, every claim backed by real material | the copy, `proof.md` |
 | 5 | **Specificity** (image, end card) | made for this brand: a competitor could not publish it with their logo; not one of the looks in the skill `graphic-design` › Looks generated | the whole piece at phone size |
@@ -47,6 +47,7 @@ only for 3D renders), rounded to one decimal.
 | views to 15 s or 50% | what follows the hook (s 3–15) does not carry its promise | rework s 3–15, not the hook |
 | click-through | the promise, the offer or the CTA is unclear | sharpen one of them |
 | conversion after the click | the landing page does not continue the ad | fix the page or the claim |
+| too early to tell | an ad is judged before about 3–5 × the target cost per result was spent | keep it running; add-to-carts, checkouts or sign-ups without sales point at the page, not the ad |
 
 A strong thumb-stop with weak clicks is a hook that attracts the wrong people.
 

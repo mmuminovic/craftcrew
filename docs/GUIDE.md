@@ -387,6 +387,16 @@ through CraftCrew's tools in the apps.
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
     folder (plus a `brand-sheet.png`), which the other marketing skills follow;
+  - `marketing-strategy` — before anything is designed: which of five elements is broken
+    (message, eyeballs, interest, leads, conversion), one position from a catalog (shelf test),
+    a positioning statement, the copy voice, the brand world (characters, sets, events, plot), the
+    economics of paid ads (break-even ROAS, target CPA) and a pressure test, in `strategy.md`,
+    which `ad-creative` and `campaign-plan` build on;
+  - `campaign-plan` — a campaign, launch or content program: the idea, the stages (teaser,
+    campaign, unveil, sustain) across own and external channels, organic pillars, paid media
+    (platform order, budget by funnel stage, Meta ad sets and a weekly test loop with 3–5 × CPA
+    test budgets), creators with a modular brief, landing page and email/SMS flows, KPIs, UTMs and
+    a weekly report, with an asset list for the production skills, in `campaign-plan.md`;
   - `ad-creative` — what an ad or post says before it is designed: the strategy in one sentence
     with a human insight, the obvious ideas set aside, the awareness stage, 3–5 angles, 15–20
     headlines, concepts with a key visual that pass a filter (the competitor's logo test) and a
@@ -453,7 +463,9 @@ through CraftCrew's tools in the apps.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
-  Impeccable by Paul Bakaus (Apache 2.0). The licenses are in `skills/NOTICE.md`.
+  Impeccable by Paul Bakaus (Apache 2.0). `marketing-strategy`, `campaign-plan` and the marketing
+  parts of other skills are built from the training of Alex Cattoni, Joanna Wiebe, Oren John and
+  Simplilearn's course. The licenses and sources are in `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

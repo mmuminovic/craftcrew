@@ -29,6 +29,26 @@
 3. Spot-check three numbers against the source file by hand (`sheet.read`).
 4. Period and filters stated in the title ("Q3 2026, EU only").
 
+## Marketing numbers
+
+Formulas for a campaign or ads report (write them as formulas, label the denominator):
+
+| Metric | Formula |
+|---|---|
+| CTR | clicks / impressions |
+| Conversion rate | conversions / clicks (or sessions) |
+| CPA, cost per lead | spend / conversions |
+| ROAS | revenue / ad spend |
+| ROI | (revenue − cost) / cost; ROAS 2 is ROI 100 %, not 200 % |
+| Break-even ROAS | price / (price − cost of goods) |
+| CAC | marketing and sales cost / new customers |
+| LTV : CAC | lifetime value / CAC; about 3 : 1 is healthy |
+| Frequency | impressions / reach |
+| Funnel step | each step / the step before (visits → leads → sales, a `funnel` chart) |
+
+Main lines first (leads and sales, cost per result, ROAS), diagnostics (impressions, clicks, CPC)
+below them; week over week with the change in percent.
+
 ## Limits of GridCraft to plan around
 
 - No PNG/JPEG/SVG of a chart or a range — charts for decks and documents are made in DeckCraft or
