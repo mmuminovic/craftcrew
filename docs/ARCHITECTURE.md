@@ -98,6 +98,10 @@ You → craftcrew (window) / craftcrew (terminal)
   `agy` always loads the user's own servers from `~/.gemini/config/mcp_config.json` (where `agy mcp
   add` writes; agy 1.4.3) and has nothing like `--strict-mcp-config`; CraftCrew never changes that
   file, and `craftcrew doctor` names its servers (`DoctorReport.gemini_user_mcp_servers`).
+  **Skills** are kept the same way for Claude (`isolate_skills`, default on): `--setting-sources
+  project,local` leaves out the user's `~/.claude` (their skills, settings, `CLAUDE.md`, plugins),
+  so the agent sees only the skills CraftCrew copied into its working folder and Claude Code's
+  built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it).
 - **Apps start when they are first used.** A task starts no app before its agent runs: the hub
   starts an app with its channel (or asks to restart one opened without it) the first time a tool
   names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
@@ -539,7 +543,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   not empty. A change sends `Push::Session` (`SessionSummary.narrator`). The hub of every message (a
   crew's steps too) gets it as `HubTask.narrator` (read when the hub is made), so `narrate` speaks
   with it; the message's instructions get `## Narrator` (`runner::narrator_section`): the session's
-  narrator, or — when the message has the `voice-over` or `promo-video` skill — the settings' one;
+  narrator, or — when the message has the `voice-over`, `promo-video`, `spec-ad`, `ai-commercial` or `ugc-video` skill — the settings' one;
   otherwise none. It says to narrate only when the user asks for it; the language and voice the
   user chose for the session are kept, the others the agent picks (the language the voice-over is
   in, the voice that fits the video from `narration_voices`), the settings' voice only a fallback.

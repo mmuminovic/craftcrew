@@ -534,12 +534,16 @@ pub(crate) fn task_narrator(d: &Daemon, task: &craftcrew_core::repo::Task) -> Op
     d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()?.narrator
 }
 
+/// Skills whose videos may have a voice-over: with one of them, a message gets the settings'
+/// narrator even when its session chose none.
+const VOICE_SKILLS: &[&str] = &["voice-over", "promo-video", "spec-ad", "ai-commercial", "ugc-video"];
+
 /// The `## Narrator` section of a session message's instructions: the session's narrator, or —
 /// when the message has a skill for voice-overs — the settings' one; otherwise none.
 pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task, skills: &[craftcrew_core::skills::Skill]) -> Option<String> {
     task.crew_session.as_ref()?;
     let chosen = task_narrator(d, task);
-    let voice_skill = skills.iter().any(|s| s.name == "voice-over" || s.name == "promo-video");
+    let voice_skill = skills.iter().any(|s| VOICE_SKILLS.contains(&s.name.as_str()));
     if chosen.is_none() && !voice_skill {
         return None;
     }

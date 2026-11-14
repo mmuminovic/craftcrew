@@ -249,3 +249,45 @@ one-pager), are built from what these marketers teach, summarized and rewritten 
   positioning statement and copy voices, organic pillars, the Meta test loop and unit economics,
   creators and the modular brief, the product page formula, email flows, campaign stages and the
   weekly report.
+
+## superCMO-skills (Apache 2.0)
+
+The skills `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video` and `product-scenes`, and
+`directing.md` of `voice-over`, adapt material from **superCMO-skills**
+(https://github.com/SupercmoHQ/superCMO-skills): the storyboard sheets and their panels, the
+motion prompt and its per-model shapes, the product ad and commercial craft, the UGC modes
+(review, try-on, tutorial, unboxing), the AI presenter, the product photo modes and directing a
+voice read. Changes: rewritten for CraftCrew's apps, without its media client, its generation
+tools or any service; generated pictures and clips come from the user's own tool. Its NOTICE:
+
+```text
+SuperCMO Skills
+Copyright (c) 2026 Kshitiz Kumar
+
+The media client and marketing skills in this
+repository are original work, distributed under the Apache License, Version 2.0.
+```
+
+It is used under the Apache License, Version 2.0 (the text is above, under Anthropic skills and
+Impeccable).
+
+## marketing-videos, product-launch-video and agent-skills (MIT)
+
+- `spec-ad` adapts the method of **marketing-videos** by Sub Level
+  (https://github.com/sub-level/marketing-videos): one continuous camera through a 2.5D world,
+  stations on a beat grid shared by picture and sound, and the formats from one scene; and the
+  review by several critics of **product-launch-video** by Every Media, Inc.
+  (https://github.com/EveryInc/product-launch-video). Rewritten for EffectCraft and SoundCraft.
+- `broll-cutaways` adapts the method of the `broll-overlay` skill of **agent-skills** by NOVO SpA
+  (https://github.com/novoads/agent-skills): cutaways over a base video whose sound runs on, timed
+  to the words, the length kept. Rewritten for FilmCraft, without its program.
+
+They are used under the MIT License (the text is above, under marketingskills), with these
+copyright lines:
+
+```text
+Copyright (c) 2026 Sub Level
+Copyright (c) 2026 Every Media, Inc.
+Copyright (c) 2026 NOVO SpA
+Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
+```

@@ -1,0 +1,140 @@
+---
+name: broll-cutaways
+description: Lay silent b-roll cutaways over a finished base video (a talking head, a UGC ad, a founder clip, a testimonial) in FilmCraft while its sound runs on underneath - the cutaways timed to the words from FilmCraft's transcript or the user's SRT, cut in on the thing being named and never mid-word, the hook and the claims kept on the face, the final length always exactly the base's - with b-roll from the user's footage, free stock or generated clips. Use it when the user asks to add b-roll, cutaways, product shots or overlay clips to a video that is already cut, e.g. "cut away to the product here", "add b-roll to my UGC ad". It never extends, re-cuts or re-voices the base.
+---
+
+# B-roll cutaways
+
+The picture cuts away and comes back; the voice never stops. Cutaways lie **over** the base on a
+track above it: the base's picture and sound stay where they are, and the finished video is
+**exactly as long as the base**, to the frame. Placing a clip after the base, or inserting it
+and pushing the rest along, is the failure this skill exists to prevent: the video gets longer and
+the voice goes silent under the b-roll.
+
+## Before you start
+
+- **A finished, approved base.** The user has watched it and the cut is locked: b-roll is a polish
+  pass. No base yet: say so and stop (skills `promo-video`, `voice-over` make one); never shoot,
+  generate or re-cut the base here.
+- **Its words with timings:** FilmCraft's transcript of the base (step 2), or an `.srt` the user
+  gives (or the voice-over's `.srt` from `narrate`). Every cutaway is placed from these timings,
+  never by ear or by guess.
+- **Captions go on last.** A cutaway covers whatever is burned into the base: if the base already
+  has burned-in captions, ask for the version without them; captions are added after the
+  cutaways, on a caption track above everything (step 6).
+
+## Material: the b-roll
+
+Shared rules: skill `craftcrew-basics` › Material, references and quick questions.
+
+1. **The user's footage first**: the product in hand, in use, details, the place, screen
+   recordings. Ask for it in the quiz when missing and this message may ask (`files`, `why`:
+   "real shots of your product make the cutaways proof, not decoration").
+2. **Free stock for settings and moods** (Pexels, Pixabay video): `fetch_file` with `source` and
+   `license`; no editorial-only clips in an ad; never stock standing in for the product.
+3. **Generated clips** from the user's AI video tool (prompts with the skill `video-prompts`):
+   only after the base is approved, silent, one per window, a little longer than the window. A
+   person in a cutaway is the same person as in the base (attach the base's frames as the
+   reference) or nobody at all: no stranger's hands or skin.
+
+## Steps
+
+Check every command and its parameters with `app_commands` for FilmCraft first (the names below
+are examples; they change between versions), and run them with `app_execute`.
+
+1. **Open and measure the base.** A project (`file.newProject`), `file.import` with `paths`, an
+   empty sequence (`file.newSequence` with `name`), then the base on V1 with its sound on A1 at 0
+   (`timeline.place` with `matchSequence: true`, so the sequence takes its size and rate). `sequence.inspect`: write the
+   base's exact length and frame rate into `cutaways.md`. Lock V1 and A1 (`timeline.setTrack`
+   with `locked: true`) so nothing moves them.
+2. **The words and their times.** `transcript.generate` with `items` (the base) and `language`,
+   then `transcript.inspect`: the words with `start` and `end` in ticks (254 016 000 000 a
+   second; divide). `transcript.search` with `query` finds a word. If it reports no speech
+   model, `transcript.models` lists them; downloading one (`transcript.downloadModel`) may need
+   the user's approval, otherwise use an `.srt`. From an `.srt`: `captions.import` with `path`,
+   then `captions.list` for the timings (whole lines, not words: cut on line boundaries, or at a
+   pause inside a line you can hear). Check a few times against the picture (`file.exportFrame`
+   at a word's start).
+3. **The cut plan, `cutaways.md`, shown to the user before anything is placed.** One row per
+   cutaway: number, start, end, length, **the words it covers, quoted from the transcript**, the
+   shot, the source (file, stock with license, a generated clip to make). A cutaway whose words
+   you cannot quote is a guess: drop it. Rules in › Where to cut away.
+4. **Gather the b-roll** for every row (› Material) and check each clip is at least as long as
+   its window from the in-point you want; a clip too short gets a shorter window or another clip,
+   never a loop, a freeze or a slow-down to fill.
+5. **Place the cutaways** on V2: `timeline.place` with `item`, `track: "V2"`, `time` (`seconds`
+   or `frame`), `sourceIn`, `duration`, `audio: false`, `insert: false`: an overwrite on V2,
+   nothing on V1 or A1 moves. Then for each:
+   - fill the frame (`clip.fillFrame`); a clip of another shape is reframed on its subject
+     (`effects.setParam` with `effect: "motion"`), never stretched, never letterboxed;
+   - match it to the base's look: `lumetri.applyMatch` with `referenceTime` at a frame of the
+     base, or the base's grade preset (`lumetri.applyPreset`);
+   - a still gets a slow push-in (100 → 108 % over the window), so nothing sits frozen;
+   - straight cuts in and out; no dissolves, no sound.
+6. **Captions**, when the video gets them: `transcript.createCaptions` (or `captions.import` of
+   the user's `.srt`), styled with `captions.setStyle` as the skill `promo-video` does (Build ›
+   FilmCraft), the font from the skill `typography`. They run across the cutaways unchanged.
+7. **Check** (› Checklist), then a half-resolution preview: `file.exportMedia` with `path`,
+   `format: "h264"`, `scale: 0.5`, `wait: true` (and `burnCaptions: true` with captions), and a
+   frame at the middle of every cutaway and of every return to the face (`file.exportFrame`).
+   Offer two or three variations to react to (fewer cutaways, a different shot on one claim, a
+   tighter run in the middle). Then the finals at full size, and save the project.
+
+## Where to cut away
+
+- **On the noun being named.** The cutaway starts at the start of the word it shows ("the
+  **serum**", "my **commute**"), or up to 3–4 frames before it so the picture leads the word; it
+  ends at a word's end or in a pause. **Never mid-word**: both cuts fall between words.
+- **It shows what is being said now.** The product named → the product; a problem described → the
+  problem. A shot that illustrates nothing in the sentence is filler: leave the face on.
+- **The hook stays on the face.** The first sentence (at least the first 2–3 s), the face making
+  its claim, is never covered: it is what makes people stay.
+- **Claims, numbers and the verdict on the face**: "I've used it for three months", a price, a
+  result, the recommendation and the CTA. Trust comes from the person saying it. The last beat
+  ends on the face, never on b-roll.
+- **Face, cutaway, face, cutaway.** Never two cutaways back to back; at least about 1 s of face
+  between them. The b-roll may travel between places; the base never moves.
+- **Lengths:** 1–1.5 s for most cutaways, up to about 2.5 s for a demo that needs it, never
+  shorter than about 0.7 s (a flash reads as a mistake). About 4–6 cutaways per 15 s, covering
+  35–50 % of the video. Fewer is fine for a calm piece; say why when you leave this range.
+- **An arc, not a list:** for an ad, roughly problem → product up close → product in use →
+  result, about two product shots for every three context shots.
+- **Keep what the face does**: a laugh, a product held up to the lens, a pointing hand stay on
+  screen; cut away where the face only talks.
+
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `plan` | the base's length, the transcript and `cutaways.md` with every window, the quoted words and the shot | `cutaways.md` | every window quotes its words; the hook and the last beat stay on the face |
+| `material` | a clip for every window: the user's footage, stock with its license, generated clips | a contact sheet of one frame per clip | every clip is at least as long as its window; the product is never stock |
+| `preview` | the cutaways placed and matched on V2, a half-resolution export and a frame per window | the preview MP4 and the frames | the checklist passes; the length equals the base |
+| `finals` | the full-size export (captions burned in when asked), the project saved | one frame per cutaway at full size | the checklist passes again on the final file |
+
+## Checklist
+
+- [ ] The final length equals the base's, to the frame (`sequence.inspect` and the export).
+- [ ] V1 and A1 untouched: same in and out points as at the start; no cutaway carries sound.
+- [ ] Every cut in and out falls between words; every window quotes the words it covers.
+- [ ] The hook, the claims and the last beat are on the face; the face returns between
+      cutaways.
+- [ ] Lengths and count inside the range above, or the reason said.
+- [ ] Every cutaway fills the frame, matches the base's color, nothing stretched or looped.
+- [ ] People in cutaways are the base's person or nobody; stock has its license in `SOURCES.md`.
+- [ ] Captions (if any) above the cutaways, matching the words, in the planned font.
+
+## Names
+
+`<campaign>_broll_<length>s_<w>x<h>.mp4` (the base's name with `_broll` is fine), the preview
+`…_preview.mp4`, the plan `cutaways.md`; new versions `-v2`, never over a file.
+
+## At the end
+
+The table from `cutaways.md` (window, quoted words, shot, source), the base's length and the
+final's, the coverage in percent, which clips came from the user, the web (source, license) and
+the user's AI tool, and what footage would make the next cut better (a real shot of the product
+in use where you had to use stock).
+
+Parts adapted from agent-skills by NOVO SpA (MIT; the license is in NOTICE.md next to this file).

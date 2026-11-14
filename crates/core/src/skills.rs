@@ -93,7 +93,14 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
-    ("voice-over", &[("SKILL.md", include_str!("../../../skills/voice-over/SKILL.md"))]),
+    (
+        "voice-over",
+        &[
+            ("SKILL.md", include_str!("../../../skills/voice-over/SKILL.md")),
+            ("directing.md", include_str!("../../../skills/voice-over/directing.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
     (
         "app-store-assets",
         &[
@@ -221,6 +228,52 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/delivery-handoff/reference.md")),
         ],
     ),
+    (
+        "spec-ad",
+        &[
+            ("SKILL.md", include_str!("../../../skills/spec-ad/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/spec-ad/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    ("storyboard", &[("SKILL.md", include_str!("../../../skills/storyboard/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
+    (
+        "video-prompts",
+        &[
+            ("SKILL.md", include_str!("../../../skills/video-prompts/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/video-prompts/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "ai-commercial",
+        &[
+            ("SKILL.md", include_str!("../../../skills/ai-commercial/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/ai-commercial/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "ugc-video",
+        &[
+            ("SKILL.md", include_str!("../../../skills/ugc-video/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/ugc-video/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "product-scenes",
+        &[
+            ("SKILL.md", include_str!("../../../skills/product-scenes/SKILL.md")),
+            ("modes.md", include_str!("../../../skills/product-scenes/modes.md")),
+            ("craft.md", include_str!("../../../skills/product-scenes/craft.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "broll-cutaways",
+        &[("SKILL.md", include_str!("../../../skills/broll-cutaways/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
 ];
 
 /// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
@@ -245,6 +298,12 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("data-report", &["typography"]),
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
+    ("spec-ad", &["typography"]),
+    ("storyboard", &["typography"]),
+    ("ai-commercial", &["typography", "storyboard", "video-prompts"]),
+    ("ugc-video", &["typography"]),
+    ("product-scenes", &["typography"]),
+    ("broll-cutaways", &["typography"]),
 ];
 
 /// The companions of `name` ([`COMPANIONS`]).
@@ -656,6 +715,12 @@ mod tests {
 
     /// The skills for a bigger result: each has a `## Phases` table.
     const WITH_PHASES: &[&str] = &[
+        "spec-ad",
+        "storyboard",
+        "ai-commercial",
+        "ugc-video",
+        "product-scenes",
+        "broll-cutaways",
         "promo-video",
         "music-for-video",
         "voice-over",

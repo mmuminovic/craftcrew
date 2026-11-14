@@ -23,6 +23,7 @@ The video's script (skill `promo-video`) gives the times.
 - No abbreviations or symbols the voice would read letter by letter ("e.g.", "&", "%" → "for
   example", "and", "percent").
 - **One line of the script = one clip.** A line is a sentence or two that belongs to one shot.
+- Numbers, units, names and punctuation for the voice, pace per format, choosing a voice and fixing a bad take: see [directing.md](directing.md).
 
 ## 2. The voice
 

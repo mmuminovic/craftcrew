@@ -538,13 +538,36 @@ through CraftCrew's tools in the apps.
   - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
-    from the narrator is only a muted reference there, never in the music's bounce.
+    from the narrator is only a muted reference there, never in the music's bounce;
+  - `spec-ad` — a premium spec ad, brand film or product reveal in EffectCraft as one continuous
+    camera move through a 2.5D world: stations on a beat grid that picture and SoundCraft's music
+    and sound effects share, depth of field, motion blur on the fast moves, whooshes on the
+    camera's speed peaks, 16:9, 9:16, 1:1 and 4:5 from one scene, a half-resolution preview first;
+  - `storyboard` — a shot-by-shot `storyboard.md` and numbered storyboard sheets in FigCraft or
+    VectorCraft for approval before anything expensive is made; no clip before its panel is
+    approved;
+  - `video-prompts` — the motion prompt per clip for the AI video tool you bring (such as
+    ArtCraft), in the shape the model reads, 2–3 takes judged, everything logged in `prompts.md`;
+  - `ai-commercial` — a product commercial from generated stills and clips: a look bible, one
+    approved presenter reference, the real product as the reference and its label composited,
+    never generated, stills approved before image-to-video, the edit in FilmCraft;
+  - `ugc-video` — UGC-style ads (review, try-on, tutorial, unboxing) from a real creator's footage
+    or a fictional AI presenter that is never passed off as a real customer;
+  - `product-scenes` — generated product photography in ten modes (studio, hero, lifestyle, flat
+    lay, floating, close-up, on-model, seasonal, infographic, creative) around your real product,
+    its packshot and label composited in PhotoCraft;
+  - `broll-cutaways` — b-roll cutaways over a finished video in FilmCraft, timed to the
+    transcript's words, the sound running on and the length unchanged.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
   Impeccable by Paul Bakaus (Apache 2.0). `marketing-strategy`, `campaign-plan` and the marketing
   parts of other skills are built from the training of Alex Cattoni, Joanna Wiebe, Oren John and
-  Simplilearn's course. The licenses and sources are in `skills/NOTICE.md`.
+  Simplilearn's course. `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video`,
+  `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
+  `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
+  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). The licenses and sources are in
+  `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
@@ -731,6 +754,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `max_turns` | `40` | turns per task |
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
 | `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
+| `isolate_skills` | `true` | Claude Code agents get only CraftCrew's skills (and Claude Code's built-in ones), none of your own from `~/.claude`; your `~/.claude` settings, `CLAUDE.md` and plugins stay out too (`--setting-sources project,local`). Codex and Gemini read no `~/.claude` skills |
 | `concurrency.global` / `per_app` / `claude` / `codex` / `gemini` | 3 / 1 / 2 / 2 / 1 | how many tasks at once |
 | `apps.<app>.default_permission` | — | a mode for one app only |
 | `apps.<app>.automation_read_roots` | your home | where VectorCraft/PhotoCraft may read files |
@@ -780,7 +804,9 @@ craftcrew config set max_turns 100
   environment are removed before an agent starts, and an agent signed in with an API key is
   refused.
 - Agents see only the CraftCrew hub and the apps of their task (unless you turn off
-  `isolate_mcp`; Gemini also sees your own `agy` MCP servers, which `agy` always loads).
+  `isolate_mcp`; Gemini also sees your own `agy` MCP servers, which `agy` always loads), and
+  Claude Code agents only CraftCrew's skills, not your own from `~/.claude` (unless you turn off
+  `isolate_skills`).
 - Apps are never quit by force: they quit normally and ask about unsaved changes.
 - Your material folders and documents are not changed without your approval; results go to
   `~/CraftCrew`.
