@@ -587,6 +587,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.append_system_prompt_file = Some(system_file);
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;
+    opts.isolate_skills = config.isolate_skills;
     opts.read_dirs = read_dirs;
     // A dangerous run is in the audit log before the agent starts, or it does not start.
     if let Err(e) = d.db.with(|c| record_dangerous_run(c, task)) {

@@ -305,7 +305,7 @@ pub fn state() -> UiState {
     s.settings.config = Some(json!({
         "app_dirs": ["/Applications", "~/Applications"], "install_dir": "/Applications",
         "default_agent": "claude", "default_mode": "per_app", "default_permission": "standard", "confirm_dangerous": true,
-        "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true,
+        "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true, "isolate_skills": true,
         "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2},
         "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
         "updates": {"check_every_hours": 6, "keep_old_versions": 2},

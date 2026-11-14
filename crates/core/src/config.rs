@@ -36,6 +36,9 @@ pub struct Config {
     /// Agents get only the CraftCrew MCP hub, none of the user's own MCP servers
     /// (`claude --strict-mcp-config`).
     pub isolate_mcp: bool,
+    /// Claude Code agents get only CraftCrew's skills (and the CLI's built-in ones), none of the
+    /// user's own from `~/.claude` (`claude --setting-sources project,local`).
+    pub isolate_skills: bool,
     pub concurrency: Concurrency,
     /// `[agents.<agent>]`: the model and effort each agent uses when a task does not choose.
     pub agents: Agents,
@@ -62,6 +65,7 @@ impl Default for Config {
             max_turns: 40,
             approval_timeout_s: 300,
             isolate_mcp: true,
+            isolate_skills: true,
             concurrency: Concurrency::default(),
             agents: Agents::default(),
             apps: BTreeMap::new(),
@@ -427,6 +431,9 @@ max_turns = 40
 approval_timeout_s = 300
 # Agents get only the CraftCrew MCP hub, none of your other MCP servers.
 isolate_mcp = true
+# Claude Code agents get only CraftCrew's skills, none of your own from ~/.claude (your
+# ~/.claude settings, CLAUDE.md and plugins stay out too).
+isolate_skills = true
 
 # How many tasks may run at the same time.
 [concurrency]
@@ -627,6 +634,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("max_turns", COUNT),
     ("approval_timeout_s", COUNT),
     ("isolate_mcp", Kind::Bool),
+    ("isolate_skills", Kind::Bool),
     ("concurrency.global", COUNT),
     ("concurrency.per_app", COUNT),
     ("concurrency.claude", COUNT),

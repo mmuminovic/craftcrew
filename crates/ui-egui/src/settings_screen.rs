@@ -1058,6 +1058,15 @@ fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 actions.push(Action::SetConfig("isolate_mcp".into(), on.to_string()));
             }
         });
+        setting(ui, "Agent skills", None, true, |ui| {
+            result(ui, s, "isolate_skills");
+            let mut on = s.flag("isolate_skills").unwrap_or(true);
+            let hint =
+                "Claude Code agents see only CraftCrew's skills. Off: they also get your own skills, settings, CLAUDE.md and plugins from ~/.claude.";
+            if kit::checkbox(ui, &mut on, "Only CraftCrew's skills (without your own from ~/.claude)").on_hover_text(hint).changed() {
+                actions.push(Action::SetConfig("isolate_skills".into(), on.to_string()));
+            }
+        });
     });
 }
 

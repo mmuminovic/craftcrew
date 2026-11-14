@@ -9,6 +9,11 @@
 //!
 //! - The only MCP server is the CraftCrew hub (`craftcrew mcp --task <id>`, [`write_mcp_config`]);
 //!   `--strict-mcp-config` keeps the user's other servers out (`isolate_mcp`).
+//! - `--setting-sources project,local` keeps the user's own `~/.claude` out (`isolate_skills`):
+//!   their skills, settings, CLAUDE.md and plugins. The agent still gets the skills CraftCrew
+//!   copied to `<working folder>/.claude/skills` (project) and the CLI's built-in ones (checked
+//!   with Claude Code 2.1.325: the `system/init` skills drop from 231 to the 19 built-ins plus
+//!   the folder's own).
 //! - A resumed session keeps its system prompt, so `--append-system-prompt-file` goes only with
 //!   a new one.
 //! - `--max-turns` and `--append-system-prompt-file` are hidden from `--help` but accepted by
@@ -86,6 +91,9 @@ impl AgentAdapter for ClaudeAdapter {
         }
         if opts.isolate_mcp {
             args.push("--strict-mcp-config".to_owned());
+        }
+        if opts.isolate_skills {
+            args.extend(["--setting-sources".to_owned(), "project,local".to_owned()]);
         }
         // Last: `--allowedTools` takes every word after it.
         args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
@@ -319,6 +327,8 @@ mod tests {
                 "--max-turns",
                 "40",
                 "--strict-mcp-config",
+                "--setting-sources",
+                "project,local",
                 "--permission-mode",
                 "acceptEdits",
                 "--permission-prompts",
@@ -358,10 +368,12 @@ mod tests {
         o.extra_dirs = vec!["/Volumes/Project".into()];
         o.permission = PermissionMode::Dangerous;
         o.isolate_mcp = false;
+        o.isolate_skills = false;
         let args = ClaudeAdapter.build_command(&o).args;
         assert_eq!(args.get(4..6), Some(&strings(&["--resume", "5f0c2a8e"])[..]));
         assert!(!args.iter().any(|a| a == "--append-system-prompt-file"), "{args:?}");
         assert!(!args.iter().any(|a| a == "--strict-mcp-config"), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--setting-sources"), "{args:?}");
         let pairs: Vec<(&str, &str)> = args.windows(2).filter_map(|w| Some((w.first()?.as_str(), w.get(1)?.as_str()))).collect();
         assert!(pairs.contains(&("--add-dir", "/Users/ana/CraftCrew/exchange")));
         assert!(pairs.contains(&("--add-dir", "/Volumes/Project")));

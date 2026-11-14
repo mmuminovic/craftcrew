@@ -37,6 +37,9 @@ pub struct AgentRunOptions {
     pub instructions: Option<String>,
     /// Use only that configuration, none of the user's own MCP servers (config `isolate_mcp`).
     pub isolate_mcp: bool,
+    /// Load none of the user's own Claude Code settings, skills, CLAUDE.md or plugins (config
+    /// `isolate_skills`): the agent sees the skills CraftCrew put in its folder.
+    pub isolate_skills: bool,
     pub append_system_prompt_file: Option<PathBuf>,
     /// A JSON Schema file the final answer must follow.
     pub output_schema: Option<PathBuf>,
@@ -64,6 +67,7 @@ impl AgentRunOptions {
             mcp_hub: None,
             instructions: None,
             isolate_mcp: true,
+            isolate_skills: true,
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,

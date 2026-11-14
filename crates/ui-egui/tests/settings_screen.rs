@@ -147,7 +147,7 @@ fn every_setting_is_saved_through_the_daemon() {
         asked: Arc::default(),
         config: Arc::new(Mutex::new(json!({
             "default_agent": "claude", "default_mode": "per_app", "default_permission": "standard", "confirm_dangerous": true,
-            "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true,
+            "max_turns": 40, "approval_timeout_s": 300, "isolate_mcp": true, "isolate_skills": true,
             "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2, "gemini": 5},
             "apps": {"photocraft": {"default_permission": "read"}},
             "updates": {"check_every_hours": 6, "keep_old_versions": 2},
