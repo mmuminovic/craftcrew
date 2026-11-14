@@ -92,10 +92,12 @@ pub struct SendParams {
     /// waits for the user's decision ([`crate::phases`]).
     #[serde(default)]
     pub plan_first: bool,
-    /// With `plan_first`: approve the plan and every phase without waiting (the next unit).
+    /// With `plan_first`: approve the plan and every phase that ends well by themselves; `None`:
+    /// `sessions.auto_accept`.
     #[serde(default)]
     pub auto_accept: Option<bool>,
-    /// With `plan_first`: start the next phase without waiting (the next unit).
+    /// With `plan_first`: start the next phase after an approval by itself; `None`:
+    /// `sessions.auto_next`.
     #[serde(default)]
     pub auto_next: Option<bool>,
 }
@@ -377,8 +379,8 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             max_turns: p.max_turns,
             folders,
             parent,
-            auto_accept: p.auto_accept.unwrap_or(false),
-            auto_next: p.auto_next.unwrap_or(false),
+            auto_accept: p.auto_accept.unwrap_or(config.sessions.auto_accept),
+            auto_next: p.auto_next.unwrap_or(config.sessions.auto_next),
         };
         let task = crate::phases::start(d, &config, start)?;
         let session = summary(d, &session(d, &s.id)?)?;

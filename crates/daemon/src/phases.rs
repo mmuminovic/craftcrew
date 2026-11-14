@@ -69,12 +69,15 @@ const REPORT_AT_THE_END: &str = "End your answer with a short summary for the us
 const REPORT_IN_THE_ANSWER: &str = "First plan the steps as your instructions say (one ```json block). The answer you write when the steps \
                                     have ended ends with a short summary for the user and then this block, nothing after it.";
 
+/// The journal's word for an approval by Auto-accept.
+const AUTO_APPROVED: &str = "approved automatically (Auto-accept)";
+
 /// Added to the planner's instructions with Auto-accept.
 pub const AUTO_ACCEPT_NOTE: &str = "
 ## Auto-accept
 
-The user turned Auto-accept on: the plan runs without anyone reviewing it first. Do not ask; decide
-yourself and write what you decided in `assumptions`.
+The user turned Auto-accept on: the plan runs without anyone reviewing it first. Do not ask
+questions; decide yourself and write your assumptions in plan.md (`assumptions` of the block).
 ";
 
 /// What the phases need of the message that made the project (`projects.brief_json`).
@@ -230,10 +233,28 @@ pub(crate) fn merge_note(d: &Daemon, session_id: &str) -> Option<String> {
     })
 }
 
+/// A phase that waits for the user's decision (a stale one only waits to run again).
+fn waits_for_user(state: PhaseState) -> bool {
+    matches!(state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined)
+}
+
+/// The phase that may run next: none while one runs or waits for the user; else the first, in the
+/// plan's order, that has to run (again) and whose phases it builds on are all approved.
+fn next_runnable(plan: &Plan, rows: &[PhaseRow]) -> Option<u32> {
+    if rows.iter().any(|r| r.state == PhaseState::Running || waits_for_user(r.state)) {
+        return None;
+    }
+    let approved = |id: &str| rows.iter().any(|r| r.phase_id == id && r.state == PhaseState::Approved);
+    rows.iter()
+        .filter(|r| matches!(r.state, PhaseState::Pending | PhaseState::Stale))
+        .find(|r| needs_of(plan, &r.phase_id).iter().all(|need| approved(need)))
+        .map(|r| r.n)
+}
+
 /// Why the session refuses a plain message while `p` is open.
 pub(crate) fn busy_message(d: &Daemon, p: &Project) -> String {
     let rows = d.db.with(|c| list_phases(c, &p.id)).unwrap_or_default();
-    let current = rows.iter().find(|r| matches!(r.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined | PhaseState::Stale));
+    let current = rows.iter().find(|r| waits_for_user(r.state));
     match p.state {
         ProjectState::Planning => "the session is working in phases and its plan is being written; wait for it, or cancel the project".into(),
         ProjectState::PlanReview => "the session is working in phases; approve, improve or decline the plan, or cancel the project".into(),
@@ -241,9 +262,9 @@ pub(crate) fn busy_message(d: &Daemon, p: &Project) -> String {
             let n = rows.iter().find(|r| r.state == PhaseState::Running).map_or(0, |r| r.n);
             format!("the session is working in phases (phase {n} is running); wait for it, or cancel the project")
         }
-        _ => match (current, rows.iter().find(|r| r.state == PhaseState::Pending)) {
+        _ => match (current, plan_of(p).ok().and_then(|plan| next_runnable(&plan, &rows))) {
             (Some(r), _) => format!("the session is working in phases; approve, improve or decline phase {}, or cancel the project", r.n),
-            (None, Some(next)) => format!("the session is working in phases; start phase {} (`phases.start_next`), or cancel the project", next.n),
+            (None, Some(next)) => format!("the session is working in phases; start phase {next} (`phases.start_next`), or cancel the project"),
             (None, None) => "the session is working in phases; cancel the project".into(),
         },
     }
@@ -422,8 +443,15 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
                 set_phases(tx, &p.id, &ids)?;
                 update_project(tx, p)
             }))?;
-            log::info!("session {}: the plan has {} phases; it waits for the user", p.session_id, ids.len());
-            Ok(())
+            if !p.auto_accept {
+                log::info!("session {}: the plan has {} phases; it waits for the user", p.session_id, ids.len());
+                return Ok(());
+            }
+            // Auto-accept: approved as by the user, so its first phase starts.
+            log::info!("session {}: the plan has {} phases; approved automatically", p.session_id, ids.len());
+            journal_decision(&s, p.task_id.as_deref(), &format!("Plan (v{})", p.plan_version), AUTO_APPROVED, None, &[]);
+            let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+            run_phase(d, &config, &s, p, 1, None)
         }
         Err(why) if p.plan_tries == 0 => {
             log::info!("session {}: the plan is not valid ({why}); asking once more", p.session_id);
@@ -440,6 +468,7 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
             log::warn!("session {}: the plan is still not valid: {why}", p.session_id);
             p.state = ProjectState::Failed;
             p.error = Some(format!("The plan was not valid twice, so nothing was done: {why}"));
+            p.stopped_reason = p.error.clone();
             db(d.db.with(|c| update_project(c, p)))
         }
     }
@@ -474,14 +503,26 @@ fn phase_ended(d: &Daemon, p: &mut Project) -> Result<(), String> {
     let Some(lead) = message.iter().find(|t| t.id == key) else { return Ok(()) };
     // A crew's answer is its merge; otherwise the task itself.
     let answer = message.iter().rev().find(|t| t.crew_role.as_deref() == Some(crate::crew::MERGE)).unwrap_or(lead);
+    let text = answer.final_text.clone().unwrap_or_default();
+    // What stops an automatic run (Auto-accept) at this phase.
+    let mut stop = None;
     let mut report = if answer.state == TaskState::Done {
-        let text = answer.final_text.clone().unwrap_or_default();
-        parse_report(&text).unwrap_or_else(|_| PhaseReport {
-            summary: cut(&text, SUMMARY_MAX),
-            not_done: vec![NO_REPORT.to_owned()],
-            ..PhaseReport::default()
+        if let Some(q) = craftcrew_proto::questions::parse(&text) {
+            let first = q.questions.first().map_or("", |x| x.question.as_str());
+            stop = Some(format!("phase {} ({}) asked questions: {first}", row.n, row.phase_id));
+        }
+        parse_report(&text).unwrap_or_else(|why| {
+            stop.get_or_insert_with(|| format!("phase {} ({}) has no valid report: {why}", row.n, row.phase_id));
+            PhaseReport { summary: cut(&text, SUMMARY_MAX), not_done: vec![NO_REPORT.to_owned()], ..PhaseReport::default() }
         })
     } else {
+        stop = Some(format!(
+            "phase {} ({}) {}: {}",
+            row.n,
+            row.phase_id,
+            answer.state.label(),
+            cut(answer.error.as_deref().unwrap_or("no answer"), 200)
+        ));
         let why = answer.error.as_deref().unwrap_or("no answer");
         PhaseReport {
             summary: format!("The phase did not finish ({}): {}", answer.state.label(), cut(why, 300)),
@@ -490,6 +531,7 @@ fn phase_ended(d: &Daemon, p: &mut Project) -> Result<(), String> {
         }
     };
     for path in changed_locks(&s.workdir, &rows) {
+        stop.get_or_insert_with(|| format!("phase {} ({}) found a locked file changed: {path}", row.n, row.phase_id));
         report.notes.push(format!("{LOCKED_CHANGED}: {path}"));
     }
     row.state = if answer.state == TaskState::Done { PhaseState::Review } else { PhaseState::Failed };
@@ -501,8 +543,100 @@ fn phase_ended(d: &Daemon, p: &mut Project) -> Result<(), String> {
         update_phase(tx, &row)?;
         update_project(tx, p)
     }))?;
-    log::info!("session {}: phase {} ({}) v{}: {}; it waits for the user", s.id, row.n, row.phase_id, row.iteration, row.state);
-    Ok(())
+    if !p.auto_accept {
+        log::info!("session {}: phase {} ({}) v{}: {}; it waits for the user", s.id, row.n, row.phase_id, row.iteration, row.state);
+        return Ok(());
+    }
+    if let Some(why) = stop {
+        log::info!("session {}: the automatic run stops: {why}", s.id);
+        p.stopped_reason = Some(why);
+        return db(d.db.with(|c| update_project(c, p)));
+    }
+    // Auto-accept: approved as by the user (locked the same way), marked for a later look.
+    let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+    approve(d, &config, &s, p, row, true, None)
+}
+
+/// Approve phase `row` (by the user, or by Auto-accept with `auto`): its files are locked, and the
+/// work goes on as the settings say ([`after_approval`]).
+fn approve(d: &Daemon, config: &Config, s: &Session, p: &mut Project, mut row: PhaseRow, auto: bool, comment: Option<&str>) -> Result<(), String> {
+    let run_label = label(row.n, &row.phase_id, row.iteration);
+    let m = run_message(d, s, &row)?;
+    let locked = lock_files(&s.workdir, m, report_of(&row).as_ref());
+    let paths: Vec<String> = locked.keys().cloned().collect();
+    row.locked_json = Some(serde_json::to_string(&locked).map_err(|e| e.to_string())?);
+    row.state = PhaseState::Approved;
+    row.auto_approved = auto;
+    db(d.db.with(|c| update_phase(c, &row)))?;
+    journal_decision(s, row.task_id.as_deref(), &run_label, if auto { AUTO_APPROVED } else { "approved" }, comment, &paths);
+    log::info!(
+        "session {}: phase {} ({}) approved{} ({} files locked)",
+        s.id,
+        row.n,
+        row.phase_id,
+        if auto { " automatically" } else { "" },
+        paths.len()
+    );
+    after_approval(d, config, s, p)
+}
+
+/// After an approval: done when every phase is approved; with Auto-next the next phase that may
+/// run starts (a stale one again, on the new results); else the project waits for the user.
+fn after_approval(d: &Daemon, config: &Config, s: &Session, p: &mut Project) -> Result<(), String> {
+    let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
+    if !rows.is_empty() && rows.iter().all(|r| r.state == PhaseState::Approved) {
+        p.state = ProjectState::Done;
+        p.stopped_reason = None;
+        log::info!("session {}: every phase is approved; the work in phases is done", s.id);
+        return db(d.db.with(|c| update_project(c, p)));
+    }
+    let plan = plan_of(p)?;
+    match next_runnable(&plan, &rows) {
+        Some(n) if p.auto_next => {
+            let again = rows.get(index(n)).filter(|r| r.state == PhaseState::Stale).map(|r| rebuild(&plan, &rows, r));
+            run_phase(d, config, s, p, n, again)
+        }
+        _ => {
+            p.state = ProjectState::PhaseReview;
+            db(d.db.with(|c| update_project(c, p)))
+        }
+    }
+}
+
+/// A stale phase runs again: the phases it builds on changed.
+fn rebuild(plan: &Plan, rows: &[PhaseRow], row: &PhaseRow) -> Again {
+    let changed: Vec<String> = needs_of(plan, &row.phase_id)
+        .into_iter()
+        .filter_map(|need| rows.iter().find(|r| r.phase_id == need))
+        .map(|r| format!("phase {:02} `{}` (now v{})", r.n, r.phase_id, r.iteration))
+        .collect();
+    Again {
+        comment: format!("It builds on {}, which changed and was approved again.", changed.join(", ")),
+        previous: report_of(row),
+        why: Why::Rebuild,
+    }
+}
+
+/// An approved phase runs again (Improve) or is declined: it and the phases that depend on it are
+/// unlocked, and those become stale (each runs again once it may); the others stay as they are.
+fn reopen(d: &Daemon, p: &Project, rows: &[PhaseRow], k: &PhaseRow) -> Result<Vec<u32>, String> {
+    let plan = plan_of(p)?;
+    let deps = craftcrew_proto::phases::dependents(&plan, &k.phase_id);
+    let mut stale = Vec::new();
+    db(d.db.transaction(|tx| {
+        for r in rows.iter().filter(|r| deps.contains(&r.phase_id)) {
+            let mut r = r.clone();
+            if r.state != PhaseState::Pending {
+                r.state = PhaseState::Stale;
+                stale.push(r.n);
+            }
+            r.locked_json = None;
+            r.auto_approved = false;
+            update_phase(tx, &r)?;
+        }
+        Ok(())
+    }))?;
+    Ok(stale)
 }
 
 /// The report of `row`'s latest run, for people: `phases/NN-<id>/report-v<K>.md`.
@@ -578,17 +712,14 @@ fn info(d: &Daemon, p: &Project) -> ProjectInfo {
                 report: report_of(r),
                 report_file: has_file.then_some(file),
                 locked: locked_of(r).into_keys().collect(),
+                auto_approved: r.auto_approved,
                 updated_at: r.updated_at,
             }
         })
         .collect();
-    let current = rows
-        .iter()
-        .find(|r| matches!(r.state, PhaseState::Running | PhaseState::Review | PhaseState::Failed | PhaseState::Declined | PhaseState::Stale))
-        .map(|r| r.n);
-    let next = (p.state == ProjectState::PhaseReview && current.is_none())
-        .then(|| rows.iter().find(|r| r.state == PhaseState::Pending).map(|r| r.n))
-        .flatten();
+    let current = rows.iter().find(|r| r.state == PhaseState::Running || waits_for_user(r.state)).map(|r| r.n);
+    let next = (p.state == ProjectState::PhaseReview).then(|| plan.as_ref().and_then(|pl| next_runnable(pl, &rows))).flatten();
+    let auto_approved_count = u32::try_from(rows.iter().filter(|r| r.auto_approved && r.state == PhaseState::Approved).count()).unwrap_or(u32::MAX);
     ProjectInfo {
         id: p.id.clone(),
         session: p.session_id.clone(),
@@ -600,6 +731,8 @@ fn info(d: &Daemon, p: &Project) -> ProjectInfo {
         auto_accept: p.auto_accept,
         auto_next: p.auto_next,
         error: p.error.clone(),
+        stopped_reason: p.stopped_reason.clone(),
+        auto_approved_count,
         current,
         next,
         phases,
@@ -619,10 +752,13 @@ pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecis
     let info = {
         let _guard = lock(d);
         let mut p = db(d.db.with(|c| latest_project(c, &s.id)))?.ok_or_else(|| format!("session \"{}\" is not working in phases", s.title))?;
-        if !p.state.is_open() {
+        // A done project's phases can still be reviewed: improved or declined.
+        if !p.state.is_open() && p.state != ProjectState::Done {
             return Err(format!("the work in phases of session \"{}\" is over ({})", s.title, p.state));
         }
         let config = load_config(&d.paths).map_err(|e| e.to_string())?;
+        // The user decides: an automatic run that stopped goes on from here.
+        p.stopped_reason = None;
         match target {
             Target::Plan => decide_plan(d, &config, &s, &mut p, decision, comment)?,
             Target::Phase(n) => decide_phase(d, &config, &s, &mut p, n, decision, comment)?,
@@ -636,7 +772,9 @@ pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecis
 /// A decision in the journal, under the decided task's marker.
 fn journal_decision(s: &Session, task_id: Option<&str>, label: &str, decision: &str, comment: Option<&str>, files: &[String]) {
     let when = crate::methods::local_time(craftcrew_core::db::now_ms());
-    let entry = craftcrew_core::journal::decision_entry(task_id.unwrap_or("-"), label, decision, &when, comment, files);
+    // Auto-accept's own decisions say so; every other is the user's.
+    let decision = if decision == AUTO_APPROVED { decision.to_owned() } else { format!("{decision} by the user") };
+    let entry = craftcrew_core::journal::decision_entry(task_id.unwrap_or("-"), label, &decision, &when, comment, files);
     if let Err(e) = craftcrew_core::journal::append(&s.workdir, &entry) {
         log::warn!("session {}: {}: {e}", s.id, s.workdir.join(craftcrew_core::journal::FILE).display());
     }
@@ -724,54 +862,76 @@ fn decide_phase(
     }
     let mut row = rows.get(index(n)).filter(|r| r.n == n).cloned().ok_or_else(|| format!("there is no phase {n}; the plan has {}", rows.len()))?;
     let name = format!("phase {n} ({})", row.phase_id);
-    match row.state {
-        PhaseState::Approved => return Err(format!("{name} is approved and locked")),
-        PhaseState::Pending => return Err(format!("{name} has not run yet")),
-        PhaseState::Running => return Err(format!("{name} is still working; wait for it or cancel it")),
-        _ => {}
-    }
     let run_label = label(row.n, &row.phase_id, row.iteration);
-    match decision {
-        PhaseDecision::Approve => {
-            match row.state {
-                PhaseState::Failed => return Err(format!("{name} failed; improve it to run it again, or decline it")),
-                PhaseState::Declined => return Err(format!("{name} was declined; improve it to run it again, or cancel the project")),
-                _ => {}
-            }
-            let m = run_message(d, s, &row)?;
-            let locked = lock_files(&s.workdir, m, report_of(&row).as_ref());
-            let paths: Vec<String> = locked.keys().cloned().collect();
-            row.locked_json = Some(serde_json::to_string(&locked).map_err(|e| e.to_string())?);
-            row.state = PhaseState::Approved;
-            let all = rows.iter().all(|r| r.n == row.n || r.state == PhaseState::Approved);
-            p.state = if all { ProjectState::Done } else { ProjectState::PhaseReview };
-            db(d.db.transaction(|tx| {
-                update_phase(tx, &row)?;
-                update_project(tx, p)
-            }))?;
-            journal_decision(s, row.task_id.as_deref(), &run_label, "approved", comment, &paths);
-            log::info!("session {}: {name} approved ({} files locked){}", s.id, paths.len(), if all { "; every phase is done" } else { "" });
-            Ok(())
+    match (row.state, decision) {
+        (PhaseState::Pending, _) => Err(format!("{name} has not run yet")),
+        (PhaseState::Running, _) => Err(format!("{name} is still working; wait for it or cancel it")),
+        // A later look at an approved phase.
+        (PhaseState::Approved, PhaseDecision::Approve) if row.auto_approved => {
+            row.auto_approved = false;
+            db(d.db.with(|c| update_phase(c, &row)))?;
+            journal_decision(s, row.task_id.as_deref(), &run_label, "confirmed", comment, &[]);
+            db(d.db.with(|c| update_project(c, p)))
         }
-        PhaseDecision::Improve => {
-            let start_over = row.state == PhaseState::Declined;
+        (PhaseState::Approved, PhaseDecision::Approve) => Err(format!("{name} is approved already")),
+        (PhaseState::Approved, PhaseDecision::Improve) => {
+            let stale = reopen(d, p, &rows, &row)?;
             journal_decision(s, row.task_id.as_deref(), &run_label, "improve", comment, &[]);
-            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), start_over };
+            log::info!("session {}: {name}, approved, runs again; phases {stale:?} will run again after it", s.id);
+            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), why: Why::Improve };
             run_phase(d, config, s, p, n, Some(again))
         }
-        PhaseDecision::Decline => {
-            if row.state == PhaseState::Declined {
-                return Err(format!("{name} was declined already; improve it to run it again, or cancel the project"));
-            }
-            let m = run_message(d, s, &row)?;
-            let moved = craftcrew_core::layout::decline(&s.workdir, m).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
-            row.state = PhaseState::Declined;
-            db(d.db.with(|c| update_phase(c, &row)))?;
-            journal_decision(s, row.task_id.as_deref(), &run_label, "declined", comment, &moved);
-            log::info!("session {}: {name} declined; {} folders moved to {}", s.id, moved.len(), craftcrew_core::layout::DECLINED);
+        (PhaseState::Approved, PhaseDecision::Decline) => {
+            let stale = reopen(d, p, &rows, &row)?;
+            decline(d, s, p, row, comment)?;
+            log::info!("session {}: {name}, approved, declined; phases {stale:?} wait for it", s.id);
             Ok(())
         }
+        (PhaseState::Stale, PhaseDecision::Improve) => {
+            let plan = plan_of(p)?;
+            if let Some(need) =
+                needs_of(&plan, &row.phase_id).into_iter().find(|need| !rows.iter().any(|r| &r.phase_id == need && r.state == PhaseState::Approved))
+            {
+                return Err(format!("{name} builds on `{need}`, which is not approved yet"));
+            }
+            journal_decision(s, row.task_id.as_deref(), &run_label, "improve", comment, &[]);
+            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), why: Why::Improve };
+            run_phase(d, config, s, p, n, Some(again))
+        }
+        (PhaseState::Stale, _) => Err(format!("{name} has to run again (a phase it builds on changed): start it, or improve it")),
+        (PhaseState::Failed, PhaseDecision::Approve) => Err(format!("{name} failed; improve it to run it again, or decline it")),
+        (PhaseState::Declined, PhaseDecision::Approve) => Err(format!("{name} was declined; improve it to run it again, or cancel the project")),
+        (PhaseState::Declined, PhaseDecision::Decline) => {
+            Err(format!("{name} was declined already; improve it to run it again, or cancel the project"))
+        }
+        (PhaseState::Review, PhaseDecision::Approve) => approve(d, config, s, p, row, false, comment),
+        (_, PhaseDecision::Improve) => {
+            let why = if row.state == PhaseState::Declined { Why::StartOver } else { Why::Improve };
+            journal_decision(s, row.task_id.as_deref(), &run_label, "improve", comment, &[]);
+            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), why };
+            run_phase(d, config, s, p, n, Some(again))
+        }
+        (_, PhaseDecision::Decline) => decline(d, s, p, row, comment),
     }
+}
+
+/// Decline the latest run of `row`: its version folders go to `_declined/`; the project waits for
+/// the user (Improve starts it over).
+fn decline(d: &Daemon, s: &Session, p: &mut Project, mut row: PhaseRow, comment: Option<&str>) -> Result<(), String> {
+    let run_label = label(row.n, &row.phase_id, row.iteration);
+    let m = run_message(d, s, &row)?;
+    let moved = craftcrew_core::layout::decline(&s.workdir, m).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
+    row.state = PhaseState::Declined;
+    row.locked_json = None;
+    row.auto_approved = false;
+    p.state = ProjectState::PhaseReview;
+    db(d.db.transaction(|tx| {
+        update_phase(tx, &row)?;
+        update_project(tx, p)
+    }))?;
+    journal_decision(s, row.task_id.as_deref(), &run_label, "declined", comment, &moved);
+    log::info!("session {}: phase {} declined; {} folders moved to {}", s.id, row.n, moved.len(), craftcrew_core::layout::DECLINED);
+    Ok(())
 }
 
 /// `phases.start_next {session}`: the next phase, once the one before it is approved.
@@ -789,12 +949,39 @@ pub fn start_next(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
             }
             _ => {}
         }
-        if let Some(r) = rows.iter().find(|r| matches!(r.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined | PhaseState::Stale)) {
+        if let Some(r) = rows.iter().find(|r| waits_for_user(r.state)) {
             return Err(format!("decide on phase {} first: approve, improve or decline it", r.n));
         }
-        let next = rows.iter().find(|r| r.state == PhaseState::Pending).ok_or("every phase is approved; the work is done")?.n;
+        let plan = plan_of(&p)?;
+        let next = next_runnable(&plan, &rows).ok_or("every phase is approved; the work is done")?;
+        let again = rows.get(index(next)).filter(|r| r.state == PhaseState::Stale).map(|r| rebuild(&plan, &rows, r));
+        p.stopped_reason = None;
         let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-        run_phase(d, &config, &s, &mut p, next, None)?;
+        run_phase(d, &config, &s, &mut p, next, again)?;
+        info(d, &p)
+    };
+    crate::sessions::push(d, &s.id);
+    Ok(info)
+}
+
+/// `phases.set_auto {session, auto_accept, auto_next}`: the automatic modes of the session's work
+/// in phases from its next decision on (Auto-accept turned off stops at the next report).
+pub fn set_auto(d: &Daemon, session_id: &str, auto_accept: Option<bool>, auto_next: Option<bool>) -> Result<ProjectInfo, String> {
+    let s = session(d, session_id)?;
+    let info = {
+        let _guard = lock(d);
+        let mut p = db(d.db.with(|c| latest_project(c, &s.id)))?.ok_or_else(|| format!("session \"{}\" is not working in phases", s.title))?;
+        if !p.state.is_open() && p.state != ProjectState::Done {
+            return Err(format!("the work in phases of session \"{}\" is over ({})", s.title, p.state));
+        }
+        if let Some(on) = auto_accept {
+            p.auto_accept = on;
+        }
+        if let Some(on) = auto_next {
+            p.auto_next = on;
+        }
+        db(d.db.with(|c| update_project(c, &p)))?;
+        log::info!("session {}: work in phases: auto-accept {}, auto-next {}", s.id, p.auto_accept, p.auto_next);
         info(d, &p)
     };
     crate::sessions::push(d, &s.id);
@@ -825,12 +1012,21 @@ pub fn cancel(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
     Ok(info(d, &p))
 }
 
-/// An Improve of a phase: what the user said, and the run before.
+/// A phase runs again: why, what was said, and the run before.
 struct Again {
     comment: String,
     previous: Option<PhaseReport>,
+    why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// The user asked for changes.
+    Improve,
     /// The run before was declined: from the start.
-    start_over: bool,
+    StartOver,
+    /// A phase it builds on changed.
+    Rebuild,
 }
 
 /// Phase `n` runs (again): a new message of the session with its prompt.
@@ -856,7 +1052,7 @@ fn run_phase(d: &Daemon, config: &Config, s: &Session, p: &mut Project, n: u32, 
     // A fresh conversation (the plan and the reports carry the context), unless it improves the
     // run before, whose conversation knows what was done.
     let fresh = match &again {
-        Some(a) if !a.start_over => None,
+        Some(a) if a.why != Why::StartOver => None,
         _ => config.sessions.phase_fresh.then_some(FRESH_PHASE),
     };
     let parent = earlier.last().map(|t| t.id.clone());
@@ -955,11 +1151,19 @@ fn phase_prompt(
         format!("\n## Locked files\n\nThese belong to the approved phases; do not change them:\n\n{}\n", list.join("\n"))
     };
     let improve = match again {
-        Some(a) if a.start_over => format!(
+        Some(a) if a.why == Why::StartOver => format!(
             "\n## Start over (run v{iteration})\n\nThe user declined the run before; its folders were moved to `_declined/`. Do this phase again \
              from the start. The user said: {}\n",
             a.comment
         ),
+        Some(a) if a.why == Why::Rebuild => {
+            let previous = a.previous.as_ref().map_or_else(|| "(no report)".to_owned(), craftcrew_proto::phases::plain_text_report);
+            format!(
+                "\n## Again, on new results (run v{iteration})\n\n{} Do this phase again from their new results; keep what still fits.\n\nThe \
+                 report of the run before:\n\n{previous}",
+                a.comment
+            )
+        }
         Some(a) => {
             let previous = a.previous.as_ref().map_or_else(|| "(no report)".to_owned(), craftcrew_proto::phases::plain_text_report);
             format!(
@@ -1088,6 +1292,7 @@ mod tests {
             task_id: None,
             report_json: None,
             locked_json: None,
+            auto_approved: false,
             updated_at: 0,
         }
     }
@@ -1118,10 +1323,10 @@ mod tests {
         assert!(text.contains("### Phase 01 `brief` — Brief (approved, v1)\n\nScript done."), "{text}");
         assert!(text.contains("## Locked files") && text.contains("- `assets/script.md`") && text.contains("(listed above)"), "{text}");
         assert!(text.contains("work/previews/phase-02/") && text.contains("```craftcrew-phase"), "{text}");
-        let again = Again { comment: "Slower".into(), previous: None, start_over: false };
+        let again = Again { comment: "Slower".into(), previous: None, why: Why::Improve };
         let improved = phase_prompt(&plan, spec, 2, &rows, 2, &[CraftApp::SoundCraft], Some(&again), false);
         assert!(improved.contains("## The user's changes (run v2)\n\nThe user reviewed the run before and asked: Slower"), "{improved}");
-        let over = Again { start_over: true, ..again };
+        let over = Again { why: Why::StartOver, ..again };
         assert!(phase_prompt(&plan, spec, 2, &rows, 2, &[], Some(&over), false).contains("## Start over (run v2)"));
         assert!(text.contains(REPORT_AT_THE_END));
         assert!(phase_prompt(&plan, spec, 2, &rows, 1, &[], None, true).contains("First plan the steps"));

@@ -31,6 +31,8 @@ pub struct Project {
     pub brief_json: Option<String>,
     /// Why it failed.
     pub error: Option<String>,
+    /// Why an automatic run stopped and waits for the user (migration 18).
+    pub stopped_reason: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -50,6 +52,8 @@ pub struct PhaseRow {
     pub report_json: Option<String>,
     /// Approved: path → SHA-256 of its files (JSON).
     pub locked_json: Option<String>,
+    /// Approved by Auto-accept, not yet looked at by the user (migration 18).
+    pub auto_approved: bool,
     pub updated_at: i64,
 }
 
@@ -66,6 +70,7 @@ fn project_row(row: &Row<'_>) -> rusqlite::Result<Project> {
         plan_tries: row.get("plan_tries")?,
         brief_json: row.get("brief_json")?,
         error: row.get("error")?,
+        stopped_reason: row.get("stopped_reason")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
@@ -81,6 +86,7 @@ fn phase_row(row: &Row<'_>) -> rusqlite::Result<PhaseRow> {
         task_id: row.get("task_id")?,
         report_json: row.get("report_json")?,
         locked_json: row.get("locked_json")?,
+        auto_approved: row.get::<_, i64>("auto_approved")? != 0,
         updated_at: row.get("updated_at")?,
     })
 }
@@ -126,7 +132,7 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), DbError> {
     let changed = conn
         .prepare_cached(
             "UPDATE projects SET task_id = ?2, state = ?3, auto_accept = ?4, auto_next = ?5, plan_json = ?6, plan_version = ?7, \
-             plan_tries = ?8, error = ?9, updated_at = ?10 WHERE id = ?1",
+             plan_tries = ?8, error = ?9, stopped_reason = ?11, updated_at = ?10 WHERE id = ?1",
         )?
         .execute(params![
             p.id,
@@ -138,7 +144,8 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), DbError> {
             p.plan_version,
             p.plan_tries,
             p.error,
-            now_ms()
+            now_ms(),
+            p.stopped_reason
         ])?;
     if changed == 0 { Err(DbError::ProjectNotFound(p.id.clone())) } else { Ok(()) }
 }
@@ -170,10 +177,20 @@ pub fn phase_of_task(conn: &Connection, task_id: &str) -> Result<Option<PhaseRow
 pub fn update_phase(conn: &Connection, p: &PhaseRow) -> Result<(), DbError> {
     let changed = conn
         .prepare_cached(
-            "UPDATE phases SET state = ?3, iteration = ?4, task_id = ?5, report_json = ?6, locked_json = ?7, updated_at = ?8 \
-             WHERE project_id = ?1 AND n = ?2",
+            "UPDATE phases SET state = ?3, iteration = ?4, task_id = ?5, report_json = ?6, locked_json = ?7, updated_at = ?8, \
+             auto_approved = ?9 WHERE project_id = ?1 AND n = ?2",
         )?
-        .execute(params![p.project_id, p.n, p.state.as_str(), p.iteration, p.task_id, p.report_json, p.locked_json, now_ms()])?;
+        .execute(params![
+            p.project_id,
+            p.n,
+            p.state.as_str(),
+            p.iteration,
+            p.task_id,
+            p.report_json,
+            p.locked_json,
+            now_ms(),
+            i64::from(p.auto_approved)
+        ])?;
     if changed == 0 { Err(DbError::ProjectNotFound(p.project_id.clone())) } else { Ok(()) }
 }
 
@@ -210,7 +227,12 @@ mod tests {
             first.iteration = 1;
             first.task_id = Some("t1".into());
             first.report_json = Some("{}".into());
+            first.auto_approved = true;
             update_phase(c, &first)?;
+            assert!(list_phases(c, &p.id)?.first().is_some_and(|x| x.auto_approved));
+            p.stopped_reason = Some("phase 1 failed".into());
+            update_project(c, &p)?;
+            assert_eq!(get_project(c, &p.id)?.and_then(|x| x.stopped_reason).as_deref(), Some("phase 1 failed"));
             assert_eq!(phase_of_task(c, "t1")?.map(|x| (x.n, x.state, x.iteration)), Some((1, PhaseState::Review, 1)));
             // A new plan replaces the phases.
             set_phases(c, &p.id, &["only".into()])?;

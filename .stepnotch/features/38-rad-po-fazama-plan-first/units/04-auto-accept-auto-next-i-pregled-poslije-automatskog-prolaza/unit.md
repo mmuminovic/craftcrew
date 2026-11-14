@@ -4,10 +4,10 @@ id: bd939a70-b823-40c6-9c1f-f37b6c7e3cc4
 slug: auto-accept-auto-next-i-pregled-poslije-automatskog-prolaza
 title: 'Auto-accept, Auto-next i pregled poslije automatskog prolaza'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 7d1c79c5316dde56e69268fac1922179f41648af
+git_base: 7d1c79c5316dde56e69268fac1922179f41648af
 acceptance:
   - >-
     Auto-accept sam odobrava plan i uspješne faze; Auto-next sam pokreće

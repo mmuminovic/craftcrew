@@ -214,6 +214,12 @@ pub struct ProjectInfo {
     /// Why it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why an automatic run (Auto-accept) stopped and waits for the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_reason: Option<String>,
+    /// The phases approved by Auto-accept that the user has not looked at yet.
+    #[serde(default)]
+    pub auto_approved_count: u32,
     /// The phase that runs or waits for the user (its number, from 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<u32>,
@@ -251,6 +257,9 @@ pub struct PhaseInfo {
     /// Approved: the files locked with it, relative to the session's folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locked: Vec<String>,
+    /// Approved by Auto-accept: still the user's to review.
+    #[serde(default)]
+    pub auto_approved: bool,
     pub updated_at: i64,
 }
 

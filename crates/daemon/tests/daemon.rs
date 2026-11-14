@@ -108,6 +108,7 @@ fn hello_status_and_permissions() {
             "phases.cancel",
             "phases.decide",
             "phases.get",
+            "phases.set_auto",
             "phases.start_next",
             "recipes.cancel",
             "recipes.get",

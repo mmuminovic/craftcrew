@@ -403,7 +403,36 @@ phases, each one checked before the next starts. Send the message with **Plan fi
 While the work in phases is open the session takes no other message; **Cancel** (`phases.cancel`)
 closes it. Every plan, phase and decision has its entry in `crew.md` (`## Phase 02 voice (v1) · …`).
 The daemon's methods: `phases.get`, `phases.decide {session, target: "plan" | <n>, decision:
-approve | improve | decline, comment}`, `phases.start_next` and `phases.cancel`.
+approve | improve | decline, comment}`, `phases.start_next`, `phases.set_auto` and `phases.cancel`.
+
+**Auto-accept and Auto-next.** When you don't know exactly what you want yet, let CraftCrew go on
+by itself and review everything at the end:
+
+- **Auto-accept**: the plan and every phase that ends well are approved by themselves (as
+  Approve; locked by hashes the same way).
+- **Auto-next**: after an approval (yours or automatic) the next phase starts by itself; without
+  it, it waits for `phases.start_next`.
+- Both: CraftCrew works from the plan to the last phase without stopping.
+
+New projects take them from `[sessions] auto_accept` and `auto_next` (both `false`); a message can
+choose otherwise (`sessions.send {plan_first, auto_accept, auto_next}`), and `phases.set_auto
+{session, auto_accept, auto_next}` changes them while the work goes on, from the next decision on
+(turning Auto-accept off stops at the next report). With Auto-accept the plan never asks: the agent
+writes its assumptions in `plan.md`.
+
+An automatic run **stops** and waits for you, with the reason (`stopped_reason`), when a phase
+failed or was cancelled, when the agent of a phase asked questions, when a report says a locked
+file changed, when a report is missing or not valid, and when the plan is not valid even after
+its correction. The auto modes never answer an approval: a risky action (closing without saving,
+deleting, …) waits for you as always.
+
+**A later look.** Every phase Auto-accept approved is marked (`auto_approved`; "4 phases approved
+automatically — review them") and stays yours to review, also once the work is done: **Approve**
+confirms it, **Improve** runs it again and then, once it is approved again, every phase that
+builds on it (each as a new run, by the current auto settings), **Decline** moves its folders to
+`_declined/` and leaves the phases that build on it waiting (`stale`) until you improve it. The
+phases that do not build on it stay as they are, and stay locked; only the phase and the ones that
+build on it are unlocked.
 
 ### 6.8 Skills
 
@@ -693,6 +722,8 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
 | `sessions.coordinator_effort` | `""` | the coordinator's effort; empty: the message's own |
+| `sessions.auto_accept` | `false` | work in phases, for new projects: the plan and every phase that ends well are approved by themselves (section 6.7) |
+| `sessions.auto_next` | `false` | work in phases, for new projects: after an approval the next phase starts by itself (section 6.7) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |

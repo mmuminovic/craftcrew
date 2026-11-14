@@ -249,6 +249,16 @@ struct PhasesDecideParams {
     comment: Option<String>,
 }
 
+/// `phases.set_auto {session, auto_accept, auto_next}`: a missing one stays as it is.
+#[derive(Deserialize)]
+struct PhasesAutoParams {
+    session: String,
+    #[serde(default)]
+    auto_accept: Option<bool>,
+    #[serde(default)]
+    auto_next: Option<bool>,
+}
+
 #[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<craftcrew_proto::TaskState>,
@@ -681,6 +691,10 @@ pub fn builtin() -> Registry {
     r.add("phases.start_next", |d, _, p| {
         let PhasesParams { session } = params("phases.start_next", p)?;
         to_value(crate::phases::start_next(d, &session)?)
+    });
+    r.add("phases.set_auto", |d, _, p| {
+        let PhasesAutoParams { session, auto_accept, auto_next } = params("phases.set_auto", p)?;
+        to_value(crate::phases::set_auto(d, &session, auto_accept, auto_next)?)
     });
     r.add("phases.cancel", |d, _, p| {
         let PhasesParams { session } = params("phases.cancel", p)?;

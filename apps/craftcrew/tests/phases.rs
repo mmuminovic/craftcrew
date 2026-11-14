@@ -231,7 +231,7 @@ fn a_plan_then_its_phases_one_by_one() {
     let p = decide(&c, &sid, json!(1), "approve", None).unwrap();
     assert_eq!((p.state, p.next, p.phases.first().map(|ph| ph.state)), (ProjectState::PhaseReview, Some(2), Some(PhaseState::Approved)));
     assert_eq!(p.phases.first().unwrap().locked, ["assets/brief.md"]);
-    assert!(decide(&c, &sid, json!(1), "decline", None).unwrap_err().contains("approved and locked"));
+    assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("approved already"));
     let refused = plain_send(&c, &sid).unwrap_err();
     assert!(refused.contains("start phase 2"), "{refused}");
     // Someone changes a locked file before the next phase.
@@ -476,10 +476,242 @@ fn the_plan_may_ask_first_and_be_improved() {
             &json!({"id": sid, "prompt": "Now a banner", "apps": ["photocraft"], "agent": "claude", "plan_first": true, "auto_accept": true}),
         )
         .unwrap();
-    let p = wait(&c, &auto.session.id, "the auto plan", state_is(ProjectState::PlanReview));
+    // Approved by itself: its first phase starts at once.
+    let p = wait(&c, &auto.session.id, "the auto plan", |p| p.plan.is_some() && p.state != ProjectState::Planning);
     assert!(p.auto_accept && !p.auto_next);
+    assert!(std::fs::read_to_string(folder.join("crew.md")).unwrap().contains("approved automatically (Auto-accept)"));
     let system = system_prompt(&run_with(&runs(&s), "Now a banner"));
     assert!(!system.contains("## Questions before you start") && system.contains("## Auto-accept"), "{system}");
     // The earlier project's plan went aside.
     assert!(std::fs::read_dir(&folder).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("plan-")));
+}
+
+/// `ids` in a straight line: each builds on the one before.
+fn line(ids: &[&str]) -> Value {
+    Value::Array(ids.iter().map(|id| phase(id, &[], &[])).collect())
+}
+
+fn send_auto(c: &Client, auto_accept: Option<bool>, auto_next: Option<bool>) -> SessionSent {
+    let mut params = json!({"prompt": "A fox logo and a poster with it", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "mode": "single",
+        "plan_first": true});
+    if let Some(on) = auto_accept {
+        params["auto_accept"] = json!(on);
+    }
+    if let Some(on) = auto_next {
+        params["auto_next"] = json!(on);
+    }
+    c.call("sessions.send", &params).unwrap()
+}
+
+fn states(p: &ProjectInfo) -> Vec<(PhaseState, u32)> {
+    p.phases.iter().map(|ph| (ph.state, ph.iteration)).collect()
+}
+
+fn stopped_with(text: &'static str) -> impl Fn(&ProjectInfo) -> bool {
+    move |p| p.state == ProjectState::PhaseReview && p.stopped_reason.as_deref().is_some_and(|r| r.contains(text))
+}
+
+#[test]
+fn both_modes_run_to_the_end_and_a_later_look_runs_only_the_dependents_again() {
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(line(&["brief", "voice", "cut", "finals"])), true),
+            claude("w-1", &report("Brief.", &[]), true),
+            claude("w-2", &report("Voice.", &[]), true),
+            claude("w-3", &report("Cut.", &[]), true),
+            claude("w-4", &report("Finals.", &[]), true),
+            claude("w-5", &report("Voice, slower.", &[]), true),
+            claude("w-6", &report("Cut on the new voice.", &[]), true),
+            claude("w-7", &report("Finals on the new cut.", &[]), true),
+        ],
+        20,
+    );
+    let sent = send_auto(&c, Some(true), Some(true));
+    let sid = sent.session.id.clone();
+    let folder = PathBuf::from(&sent.session.workdir);
+    // From the plan to the last phase with no decision.
+    let p = wait(&c, &sid, "the whole run", state_is(ProjectState::Done));
+    assert_eq!(states(&p), [(PhaseState::Approved, 1); 4]);
+    assert!(p.phases.iter().all(|ph| ph.auto_approved) && p.auto_approved_count == 4, "{p:#?}");
+    assert_eq!(p.stopped_reason, None);
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.contains("## Plan (v1) · ") && journal.matches("· approved automatically (Auto-accept)").count() == 5, "{journal}");
+    assert!(!journal.contains("by the user"), "{journal}");
+
+    // A later look: phase 2 improved runs again, then 3 and 4 (they build on it), not 1.
+    let p = decide(&c, &sid, json!(2), "improve", Some("Slower")).unwrap();
+    assert_eq!(p.state, ProjectState::Running);
+    assert_eq!(states(&p), [(PhaseState::Approved, 1), (PhaseState::Running, 2), (PhaseState::Stale, 1), (PhaseState::Stale, 1)]);
+    assert!(p.phases[2].locked.is_empty() && p.phases[3].locked.is_empty(), "the dependents are unlocked");
+    let p = wait(&c, &sid, "the second run", state_is(ProjectState::Done));
+    assert_eq!(states(&p), [(PhaseState::Approved, 1), (PhaseState::Approved, 2), (PhaseState::Approved, 2), (PhaseState::Approved, 2)]);
+    let all = runs(&s);
+    assert_eq!(all.iter().filter(|r| r["stdin"].as_str().is_some_and(|x| x.starts_with("This is phase 1 of 4"))).count(), 1, "phase 1 ran once");
+    let cut = run_with(&all, "## Again, on new results (run v2)");
+    assert!(cut["stdin"].as_str().unwrap().starts_with("This is phase 3 of 4"), "{}", cut["stdin"]);
+
+    // Confirming an automatic approval takes it off the count; a second confirmation is refused.
+    assert_eq!(p.auto_approved_count, 4);
+    let p = decide(&c, &sid, json!(1), "approve", None).unwrap();
+    assert_eq!((p.auto_approved_count, p.phases[0].auto_approved, p.state), (3, false, ProjectState::Done));
+    assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("approved already"));
+
+    // Declining an approved phase: its folders go, the ones after it wait (stale), nothing runs.
+    let p = decide(&c, &sid, json!(2), "decline", None).unwrap();
+    assert_eq!(p.state, ProjectState::PhaseReview);
+    assert_eq!(states(&p), [(PhaseState::Approved, 1), (PhaseState::Declined, 2), (PhaseState::Stale, 2), (PhaseState::Stale, 2)]);
+    let refused = c.call::<_, ProjectInfo>("phases.start_next", &json!({"session": sid})).unwrap_err().to_string();
+    assert!(refused.contains("decide on phase 2 first"), "{refused}");
+    assert!(decide(&c, &sid, json!(3), "approve", None).unwrap_err().contains("has to run again"));
+    assert!(plain_send(&c, &sid).unwrap_err().contains("approve, improve or decline phase 2"));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(runs(&s).len(), 8, "nothing ran on the declined phase");
+}
+
+#[test]
+fn auto_next_waits_for_the_approval_then_starts_by_itself() {
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(line(&["brief", "poster"])), true),
+            claude("w-1", &report("Brief.", &[]), true),
+            claude("w-2", &report("Poster.", &[]), true),
+            claude("spare", &report("Spare.", &[]), true),
+        ],
+        20,
+    );
+    let sent = send_auto(&c, Some(false), Some(true));
+    let sid = sent.session.id.clone();
+    let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    assert!(p.auto_next && !p.auto_accept);
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    assert_eq!((p.phases[0].state, p.stopped_reason.as_deref()), (PhaseState::Review, None), "it waits: no Auto-accept");
+    // The same decision twice at once starts phase 2 once.
+    let socket = s.socket();
+    let both: Vec<_> = (0..2)
+        .map(|_| {
+            let (socket, sid) = (socket.clone(), sid.clone());
+            std::thread::spawn(move || {
+                let c = Client::connect(&socket).unwrap().with_timeout(Duration::from_secs(60));
+                decide(&c, &sid, json!(1), "approve", None)
+            })
+        })
+        .collect();
+    let results: Vec<Result<ProjectInfo, String>> = both.into_iter().map(|t| t.join().unwrap()).collect();
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+    let p = wait(&c, &sid, "phase 2", state_is(ProjectState::PhaseReview));
+    assert_eq!(states(&p), [(PhaseState::Approved, 1), (PhaseState::Review, 1)]);
+    let phase2 = runs(&s).iter().filter(|r| r["stdin"].as_str().is_some_and(|x| x.starts_with("This is phase 2 of 2"))).count();
+    assert_eq!(phase2, 1);
+    let p = decide(&c, &sid, json!(2), "approve", None).unwrap();
+    assert_eq!((p.state, p.auto_approved_count), (ProjectState::Done, 0));
+}
+
+#[test]
+fn auto_accept_from_the_settings_waits_to_start_the_next_until_auto_next_is_on() {
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(line(&["brief", "voice", "finals"])), true),
+            claude("w-1", &report("Brief.", &[]), true),
+            claude("w-2", &report("Voice.", &[]), true),
+            claude("w-3", &report("Finals.", &[]), true),
+        ],
+        20,
+    );
+    s.ok(&["config", "set", "sessions.auto_accept", "true"]);
+    let sent = send_auto(&c, None, None);
+    let sid = sent.session.id.clone();
+    // Approved by itself, then it waits for the next start.
+    let p = wait(&c, &sid, "phase 1", |p| p.state == ProjectState::PhaseReview && p.phases[0].state == PhaseState::Approved);
+    assert!(p.auto_accept && !p.auto_next, "the settings' default");
+    assert_eq!((p.next, p.auto_approved_count, p.phases[1].state), (Some(2), 1, PhaseState::Pending));
+    let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
+    assert!(planner.contains("## Auto-accept") && planner.contains("write your assumptions in plan.md"), "{planner}");
+    assert!(!planner.contains("## Questions before you start"), "{planner}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(project(&c, &sid).phases[1].state, PhaseState::Pending, "no Auto-next: it waits");
+
+    // Auto-next turned on in the middle: from the next start on it goes to the end.
+    let p: ProjectInfo = c.call("phases.set_auto", &json!({"session": sid, "auto_next": true})).unwrap();
+    assert!(p.auto_accept && p.auto_next);
+    let _: ProjectInfo = c.call("phases.start_next", &json!({"session": sid})).unwrap();
+    let p = wait(&c, &sid, "the rest", state_is(ProjectState::Done));
+    assert_eq!((p.auto_approved_count, states(&p)), (3, vec![(PhaseState::Approved, 1); 3]));
+}
+
+#[test]
+fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_file() {
+    let quiz = "Before I go on:\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"tone\", \"question\": \"Which tone?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```";
+    let (_s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(line(&["brief", "poster"])), true),
+            claude("w-1", "the agent stopped", false),
+            claude("w-1", quiz, true),
+            claude("w-1", "Done, no report.", true),
+            claude("w-1", &report("Brief.", &["assets/brief.md"]), true),
+            claude("w-2", &report("Poster.", &[]), true),
+        ],
+        150,
+    );
+    let sent = send_auto(&c, Some(true), Some(true));
+    let sid = sent.session.id.clone();
+    let folder = PathBuf::from(&sent.session.workdir);
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::write(folder.join("assets/brief.md"), "the brief").unwrap();
+
+    let p = wait(&c, &sid, "the failure", stopped_with("failed"));
+    assert_eq!(p.phases[0].state, PhaseState::Failed);
+    decide(&c, &sid, json!(1), "improve", Some("Again")).unwrap();
+    let p = wait(&c, &sid, "the quiz", stopped_with("asked questions: Which tone?"));
+    assert_eq!(p.phases[0].state, PhaseState::Review, "not approved");
+    decide(&c, &sid, json!(1), "improve", Some("Calm; no more questions")).unwrap();
+    let p = wait(&c, &sid, "no report", stopped_with("has no valid report"));
+    assert_eq!(p.phases[0].report.as_ref().unwrap().not_done, ["The agent did not report"]);
+    // A good run: approved by itself and locked; phase 2 starts by itself.
+    decide(&c, &sid, json!(1), "improve", Some("With the report")).unwrap();
+    let p = wait(&c, &sid, "phase 2 running", |p| p.phases.get(1).is_some_and(|ph| ph.state == PhaseState::Running));
+    assert_eq!((p.phases[0].state, p.phases[0].locked.as_slice()), (PhaseState::Approved, &["assets/brief.md".to_owned()][..]));
+    std::fs::write(folder.join("assets/brief.md"), "changed while phase 2 works").unwrap();
+    let p = wait(&c, &sid, "the locked file", stopped_with("locked file changed: assets/brief.md"));
+    assert_eq!(p.phases[1].state, PhaseState::Review, "not approved by itself");
+    assert_eq!(p.phases[1].report.as_ref().unwrap().notes, ["Locked file changed: assets/brief.md"]);
+    // The user's decision goes on.
+    let p = decide(&c, &sid, json!(2), "approve", None).unwrap();
+    assert_eq!((p.state, p.stopped_reason.as_deref(), p.auto_approved_count), (ProjectState::Done, None, 1));
+}
+
+#[test]
+fn auto_modes_never_approve_a_risky_action() {
+    let (s, c) = phases_daemon(&[claude("plan-1", &plan(json!([phase("close", &["vectorcraft"], &[])])), true)], 20);
+    let sent = send_auto(&c, Some(false), Some(false));
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    // The phase's agent closes a document without saving: risky in the standard mode.
+    drop(c);
+    s.craftcrew(&["daemon", "--stop"]);
+    let out = s
+        .command(&["daemon"])
+        .env("FAKE_MCP_CALLS", r#"[{"tool": "app_execute", "arguments": {"app": "vectorcraft", "command": "file.close"}}]"#)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let p: ProjectInfo = c.call("phases.set_auto", &json!({"session": sid, "auto_accept": true, "auto_next": true})).unwrap();
+    assert!(p.auto_accept && p.auto_next);
+    let p = decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let id = p.phases[0].task.clone().unwrap();
+    let started = Instant::now();
+    while task(&c, &id).summary.state != TaskState::WaitingApproval {
+        assert!(started.elapsed() < Duration::from_secs(30), "{:?}", task(&c, &id).summary.state);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    // Still waiting for the user: the auto modes do not decide approvals.
+    assert_eq!(task(&c, &id).summary.state, TaskState::WaitingApproval);
+    let approvals: Vec<Value> = c.call("approvals.list", &json!({})).unwrap();
+    assert!(approvals.iter().any(|a| a["action"] == "file.close" && a["task_id"] == id.as_str()), "{approvals:#?}");
+    let p = project(&c, &sid);
+    assert_eq!((p.state, p.phases[0].state), (ProjectState::Running, PhaseState::Running));
+    let p: ProjectInfo = c.call("phases.cancel", &json!({"session": sid})).unwrap();
+    assert_eq!(p.state, ProjectState::Cancelled);
 }

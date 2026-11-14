@@ -103,8 +103,9 @@ fn lower_first(label: &str) -> String {
     }
 }
 
-/// The user's decision on a plan or a phase of work in phases, as an entry of the journal under
-/// the decided task's marker: `## Phase 01 brief (v1) · approved` with what was said and done.
+/// A decision on a plan or a phase of work in phases (`decision`: "approved by the user",
+/// "approved automatically (Auto-accept)"), as an entry of the journal under the decided task's
+/// marker: `## Phase 01 brief (v1) · <when> · <decision>` with what was said and done.
 pub fn decision_entry(task_id: &str, label: &str, decision: &str, when: &str, comment: Option<&str>, files: &[String]) -> String {
     let said =
         comment.map(str::trim).filter(|c| !c.is_empty()).map_or_else(String::new, |c| format!("\n\n**Comment:** {}", one_line(&cut(c, ASKED_MAX))));
@@ -113,7 +114,7 @@ pub fn decision_entry(task_id: &str, label: &str, decision: &str, when: &str, co
         named.push(format!("… and {} more", files.len() - FILES_MAX));
     }
     let files = if named.is_empty() { "none".to_owned() } else { named.join(", ") };
-    format!("{MARKER_START}{task_id}{MARKER_END}\n## {label} · {when} · {decision} by the user{said}\n\n{FILES_LINE} {files}\n")
+    format!("{MARKER_START}{task_id}{MARKER_END}\n## {label} · {when} · {decision}{said}\n\n{FILES_LINE} {files}\n")
 }
 
 /// Append `entry` to `<folder>/crew.md`, with the journal's header first when there is no journal
@@ -329,7 +330,7 @@ mod tests {
         step.crew_role = Some("step".into());
         step.crew_step = Some("cut".into());
         assert!(entry_labeled("Phase 02 voice (v1)", &step, "now", &[]).contains("## Step cut of phase 02 voice (v1) · now"));
-        let d = decision_entry("ph1", "Phase 02 voice (v1)", "improve", "now", Some("Slower,\nplease"), &[]);
+        let d = decision_entry("ph1", "Phase 02 voice (v1)", "improve by the user", "now", Some("Slower,\nplease"), &[]);
         assert_eq!(
             d,
             "<!-- craftcrew task ph1 -->\n## Phase 02 voice (v1) · now · improve by the user\n\n**Comment:** Slower, please\n\n**Files:** none\n"
