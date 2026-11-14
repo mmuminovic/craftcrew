@@ -27,8 +27,8 @@
   "respectDependencies": true,
   "strictOrder": true,
   "newTasksToBacklog": false,
-  "focusPlan": "13-nove-artcraft-aplikacije",
+  "focusPlan": null,
   "autoCommit": true,
-  "autoPush": true,
+  "autoPush": false,
   "commitMessage": "{{feature}}: {{unit}}"
 }
