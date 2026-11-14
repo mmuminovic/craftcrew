@@ -987,6 +987,7 @@ pub fn fresh_line(messages: &[SessionMessage], i: usize) -> Option<String> {
     let m = messages.get(i)?;
     match m.task.summary.fresh_reason.as_deref()? {
         "user" => Some("New agent conversation, as you asked".into()),
+        "phase" => Some("New agent conversation for this phase".into()),
         _ => {
             let context = m.task.summary.agent.and_then(|agent| last_context(messages.get(..i)?, agent));
             Some(match context {

@@ -301,6 +301,8 @@ pub fn recover(d: &Daemon) {
         }
         // A part of a crew's message: the steps that need it are skipped, the answer comes.
         crate::crew::advance(d, &t.id);
+        // Work in phases: its plan or its phase failed.
+        crate::phases::advance(d, &t.id);
     }
     // A Limited task waits until its agent's limit resets: the time is in its last event.
     let limited = d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(TaskState::Limited), ..TaskFilter::default() })).unwrap_or_default();
@@ -423,6 +425,8 @@ fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, er
     log::info!("task {id}: {state}");
     // A part of a crew's message: the message goes on.
     crate::crew::advance(d, id);
+    // Work in phases: the plan is checked, a phase gets its report.
+    crate::phases::advance(d, id);
     d.runner.wake();
 }
 
@@ -492,7 +496,15 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let max_turns = task.max_turns.unwrap_or(config.max_turns);
     // A crew's coordinator (and its answer) plans, with no app: instructions of its own, no skills.
     let coordinating = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE));
-    let mut text = if coordinating { crate::crew::instructions(d, task) } else { instructions(task, &workspace, max_turns) };
+    // Work in phases: its plan is written with no app, and only the plan may ask the user.
+    let phase_role = crate::phases::role(d, task);
+    let mut text = match &phase_role {
+        _ if coordinating => crate::crew::instructions(d, task),
+        Some(crate::phases::Role::Plan { apps, .. }) => {
+            craftcrew_core::runner::planner_instructions(task, &workspace, apps, &task.workdir.clone().unwrap_or_else(|| dir.clone()))
+        }
+        _ => instructions(task, &workspace, max_turns),
+    };
     if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
@@ -501,13 +513,25 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let merging = task.crew_role.as_deref() == Some(crate::crew::MERGE);
     if !merging {
         let own_message = task.crew_session.is_some() && matches!(task.crew_role.as_deref(), None | Some(crate::crew::COORDINATOR));
-        text.push_str(craftcrew_core::runner::questions_section(config.sessions.ask_first && own_message, coordinating));
+        let may_ask = match &phase_role {
+            Some(crate::phases::Role::Plan { auto_accept, .. }) => !auto_accept,
+            Some(crate::phases::Role::Phase) => false,
+            None => true,
+        };
+        text.push_str(craftcrew_core::runner::questions_section(config.sessions.ask_first && own_message && may_ask, coordinating));
+        if let Some(crate::phases::Role::Plan { auto_accept: true, .. }) = &phase_role {
+            text.push_str(crate::phases::AUTO_ACCEPT_NOTE);
+        }
     }
     // The skills, in the folder: Claude Code finds them there, and Gemini in `.agents/skills`
     // (both are told where they are, as Codex is).
     let skills = if coordinating { Vec::new() } else { selected_skills(d, task, &config) };
     // Who speaks its voice-overs (a coordinator has no tools).
-    if !coordinating && let Some(narrator) = crate::narration::instructions_section(d, task, &skills) {
+    let planning = matches!(phase_role, Some(crate::phases::Role::Plan { .. }));
+    if !coordinating
+        && !planning
+        && let Some(narrator) = crate::narration::instructions_section(d, task, &skills)
+    {
         text.push_str(&narrator);
     }
     match craftcrew_core::skills::install(&dir, &skills) {
@@ -749,6 +773,7 @@ pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
         d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())?;
         push_task(d, id);
         crate::crew::advance(d, id);
+        crate::phases::advance(d, id);
     }
     log::info!("task {id}: cancelling");
     let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;

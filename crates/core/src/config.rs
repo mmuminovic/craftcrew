@@ -268,6 +268,10 @@ pub struct Sessions {
     /// different ways or the user's own material would make it far better
     /// (`craftcrew_proto::questions`); `false`: it always decides itself.
     pub ask_first: bool,
+    /// In work in phases, each phase starts a fresh agent conversation: the plan, the reports of
+    /// the phases it builds on and the journal carry what it needs; `false`: it goes on with the
+    /// lane's conversation.
+    pub phase_fresh: bool,
 }
 
 impl Default for Sessions {
@@ -278,6 +282,7 @@ impl Default for Sessions {
             coordinator_model: String::new(),
             coordinator_effort: String::new(),
             ask_first: true,
+            phase_fresh: true,
         }
     }
 }
@@ -515,6 +520,10 @@ coordinator_effort = ""
 # material (a product photo, the logo, footage) when it would make the result far better.
 # false: it never asks and decides itself.
 ask_first = true
+# Work in phases (a message sent with "Plan first"): each phase starts a fresh agent conversation,
+# since the plan, the reports of the phases it builds on and crew.md carry what it needs.
+# false: a phase goes on with the conversation of the message before it.
+phase_fresh = true
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -642,6 +651,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.coordinator_model", Kind::Text),
     ("sessions.coordinator_effort", Kind::Text),
     ("sessions.ask_first", Kind::Bool),
+    ("sessions.phase_fresh", Kind::Bool),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),

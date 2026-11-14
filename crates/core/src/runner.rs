@@ -33,6 +33,10 @@ pub const AGENT_PROMPT: &str = include_str!("prompts/agent.md");
 pub const COORDINATOR_PROMPT: &str = include_str!("prompts/coordinator.md");
 
 /// The prompt that resumes a task stopped by the usage limit (or the daemon going down).
+/// The instructions of the agent that plans work in phases (`sessions.send {plan_first}`).
+pub const PLANNER_PROMPT: &str = include_str!("prompts/planner.md");
+/// The prompt of one phase of work in phases (`craftcrew_daemon::phases`).
+pub const PHASE_PROMPT: &str = include_str!("prompts/phase.md");
 pub const RESUME_PROMPT: &str = "Continue the task where you left off. At the end write a short summary.";
 
 /// What a prompt is to become.
@@ -452,6 +456,28 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
             .unwrap_or_default();
         let inputs = if inputs.is_empty() { "none".to_owned() } else { inputs.join(", ") };
         text.push_str(&HEADLESS_PROMPT.replace("{task_folder}", &dir.display().to_string()).replace("{inputs}", &inputs));
+    }
+    text
+}
+
+/// The instructions of the agent that plans work in phases: no app; the `apps` the phases may use,
+/// the session's folder, the material.
+pub fn planner_instructions(task: &Task, workspace: &Path, apps: &[CraftApp], folder: &Path) -> String {
+    let names: Vec<&str> = apps.iter().map(|a| a.display_name()).collect();
+    let ids: Vec<&str> = apps.iter().map(|a| a.as_str()).collect();
+    let mut text = PLANNER_PROMPT
+        .replace("{apps}", &names.join(", "))
+        .replace("{app_ids}", &ids.join(", "))
+        .replace("{folder}", &folder.display().to_string())
+        .replace("{min_phases}", &craftcrew_proto::phases::MIN_PHASES.to_string())
+        .replace("{max_phases}", &craftcrew_proto::phases::MAX_PHASES.to_string());
+    let folders = material_folders(task, workspace);
+    if !folders.is_empty() {
+        text.push_str(MATERIAL_PROMPT);
+        for folder in &folders {
+            text.push_str(&format!("\n### `{}`\n\n", folder.display()));
+            text.push_str(&listing(folder, MATERIAL_LISTED));
+        }
     }
     text
 }

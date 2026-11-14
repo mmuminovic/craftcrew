@@ -481,6 +481,66 @@ impl TaskState {
 }
 
 named_enum! {
+    /// Where a session's work in phases is (`phases.get`, `craftcrew_proto::phases`).
+    pub enum ProjectState ("project state") {
+        /// The agent is writing the plan (or the user answers its questions).
+        Planning = "planning",
+        /// The plan waits for the user: approve, improve or decline.
+        PlanReview = "plan_review",
+        /// A phase is working.
+        Running = "running",
+        /// A phase ended (or failed) and waits for the user, or the next phase waits to start.
+        PhaseReview = "phase_review",
+        /// Every phase was approved.
+        Done = "done",
+        /// The user declined the plan.
+        Declined = "declined",
+        /// The user closed it (`phases.cancel`).
+        Cancelled = "cancelled",
+        /// The plan could not be made (an error, or not valid twice).
+        Failed = "failed",
+    }
+}
+
+impl ProjectState {
+    /// Still going: the session's plain messages wait until it is over.
+    pub const fn is_open(self) -> bool {
+        matches!(self, Self::Planning | Self::PlanReview | Self::Running | Self::PhaseReview)
+    }
+}
+
+named_enum! {
+    /// Where one phase of a project is.
+    pub enum PhaseState ("phase state") {
+        /// Not started yet.
+        Pending = "pending",
+        Running = "running",
+        /// Ended with its report; waits for the user's decision.
+        Review = "review",
+        /// Approved: its files are locked.
+        Approved = "approved",
+        /// Declined: its version folders are in `_declined/`.
+        Declined = "declined",
+        /// Its task failed or was cancelled.
+        Failed = "failed",
+        /// A phase it depends on changed after it ran.
+        Stale = "stale",
+    }
+}
+
+named_enum! {
+    /// The user's decision on a plan or a phase (`phases.decide`).
+    pub enum PhaseDecision ("decision") {
+        /// Accept it: the plan's phases start; a phase is locked.
+        Approve = "approve",
+        /// Run it again with the user's comment.
+        Improve = "improve",
+        /// Reject it: a plan ends the project; a phase's folders go to `_declined/`.
+        Decline = "decline",
+    }
+}
+
+named_enum! {
     /// Where a step of a recipe run is.
     pub enum RecipeStepState ("step state") {
         /// Not started: its `needs` are not done yet, or an app it needs is busy.

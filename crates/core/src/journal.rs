@@ -55,6 +55,12 @@ const HEADER: &str = "# Session journal\n\nWritten by CraftCrew after every mess
 /// The entry for message `n` of a session, `task`, that ended (`when`: local time, `files`: the
 /// files it made or changed, relative to the session's folder, sorted).
 pub fn entry(n: usize, task: &Task, when: &str, files: &[String]) -> String {
+    entry_labeled(&format!("Message {n}"), task, when, files)
+}
+
+/// [`entry`] under another name than "Message N": a phase's run (`Phase 02 voice (v1)`) or a plan
+/// (`Plan (v1)`) of work in phases.
+pub fn entry_labeled(label: &str, task: &Task, when: &str, files: &[String]) -> String {
     let agent = match task.agent {
         Some(AgentKind::Claude) => "Claude",
         Some(AgentKind::Codex) => "Codex",
@@ -76,16 +82,38 @@ pub fn entry(n: usize, task: &Task, when: &str, files: &[String]) -> String {
     let files = if named.is_empty() { "none".to_owned() } else { named.join(", ") };
     // A message done by a crew: its plan, each step, its answer.
     let heading = match (task.crew_role.as_deref(), task.crew_step.as_deref()) {
-        (Some("step"), Some(step)) => format!("Step {step} of message {n} · {when} · {agent} · {apps}"),
-        (Some("coordinator"), _) => format!("Message {n} · {when} · {agent} · the plan"),
-        (Some("merge"), _) => format!("Message {n} · {when} · {agent} · the answer"),
-        _ => format!("Message {n} · {when} · {agent} · {apps}"),
+        (Some("step"), Some(step)) => format!("Step {step} of {} · {when} · {agent} · {apps}", lower_first(label)),
+        (Some("coordinator"), _) => format!("{label} · {when} · {agent} · the plan"),
+        (Some("merge"), _) => format!("{label} · {when} · {agent} · the answer"),
+        _ => format!("{label} · {when} · {agent} · {apps}"),
     };
     format!(
         "{MARKER_START}{id}{MARKER_END}\n## {heading} · {state}\n\n**Asked:** {asked}\n\n**Result:** {result}\n\n{FILES_LINE} {files}\n",
         id = task.id,
         state = task.state,
     )
+}
+
+/// "Message 3" → "message 3" (a step's heading names its message in the middle of a line).
+fn lower_first(label: &str) -> String {
+    let mut chars = label.chars();
+    match chars.next() {
+        Some(c) => c.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The user's decision on a plan or a phase of work in phases, as an entry of the journal under
+/// the decided task's marker: `## Phase 01 brief (v1) · approved` with what was said and done.
+pub fn decision_entry(task_id: &str, label: &str, decision: &str, when: &str, comment: Option<&str>, files: &[String]) -> String {
+    let said =
+        comment.map(str::trim).filter(|c| !c.is_empty()).map_or_else(String::new, |c| format!("\n\n**Comment:** {}", one_line(&cut(c, ASKED_MAX))));
+    let mut named: Vec<String> = files.iter().take(FILES_MAX).map(|f| format!("`{f}`")).collect();
+    if files.len() > FILES_MAX {
+        named.push(format!("… and {} more", files.len() - FILES_MAX));
+    }
+    let files = if named.is_empty() { "none".to_owned() } else { named.join(", ") };
+    format!("{MARKER_START}{task_id}{MARKER_END}\n## {label} · {when} · {decision} by the user{said}\n\n{FILES_LINE} {files}\n")
 }
 
 /// Append `entry` to `<folder>/crew.md`, with the journal's header first when there is no journal
@@ -290,6 +318,25 @@ mod tests {
         assert!(entry(3, &step, "now", &[]).contains("\n## Message 3 · now · Claude · the answer · done\n"));
         let cancelled = entry(2, &task("c3", TaskState::Cancelled), "now", &[]);
         assert!(cancelled.contains("· cancelled\n") && cancelled.contains("**Files:** none"), "{cancelled}");
+    }
+
+    #[test]
+    fn a_phase_and_a_decision() {
+        let t = task("ph1", TaskState::Done);
+        let e = entry_labeled("Phase 02 voice (v1)", &t, "now", &[]);
+        assert!(e.starts_with("<!-- craftcrew task ph1 -->\n## Phase 02 voice (v1) · now · Claude · EffectCraft · done\n"), "{e}");
+        let mut step = task("s5", TaskState::Done);
+        step.crew_role = Some("step".into());
+        step.crew_step = Some("cut".into());
+        assert!(entry_labeled("Phase 02 voice (v1)", &step, "now", &[]).contains("## Step cut of phase 02 voice (v1) · now"));
+        let d = decision_entry("ph1", "Phase 02 voice (v1)", "improve", "now", Some("Slower,\nplease"), &[]);
+        assert_eq!(
+            d,
+            "<!-- craftcrew task ph1 -->\n## Phase 02 voice (v1) · now · improve by the user\n\n**Comment:** Slower, please\n\n**Files:** none\n"
+        );
+        // Both are entries of the task.
+        let journal = format!("{HEADER}\n{e}\n{d}");
+        assert_eq!(entries(&journal).iter().filter(|(id, _)| id == "ph1").count(), 2);
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod audit;
 mod capabilities;
 mod events;
 mod history;
+mod projects;
 mod recipes;
 mod releases;
 mod reviews;
@@ -24,6 +25,10 @@ pub use capabilities::{
 };
 pub use events::{Event, count_events, delete_events, insert_event, list_events};
 pub use history::{MAX_PAGE, TaskQuery, search_tasks, task_stats};
+pub use projects::{
+    PhaseRow, Project, get_project, insert_project, latest_project, list_phases, phase_of_task, project_of_plan_task, set_phases, update_phase,
+    update_project,
+};
 pub use recipes::{
     NewRun, RecipeRun, add_step_task, get_run, insert_run, list_runs, list_steps, put_step, reset_unfinished, run_info, runs_in, set_run_state,
     set_step_state,

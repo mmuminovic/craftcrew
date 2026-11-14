@@ -35,6 +35,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (14, include_str!("migrations/014_task_effort.sql")),
     (15, include_str!("migrations/015_capabilities_source.sql")),
     (16, include_str!("migrations/016_command_reviews.sql")),
+    (17, include_str!("migrations/017_phased_work.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +60,8 @@ pub enum DbError {
     NoFreeTaskId,
     #[error("no session \"{0}\"")]
     SessionNotFound(String),
+    #[error("no project \"{0}\"")]
+    ProjectNotFound(String),
 }
 
 /// Unix time in milliseconds, the way every table stores time.
@@ -206,6 +209,8 @@ mod tests {
                     "capabilities",
                     "command_reviews",
                     "events",
+                    "phases",
+                    "projects",
                     "recipe_runs",
                     "recipe_steps",
                     "releases",

@@ -35,6 +35,8 @@ pub const WORK: &str = "work";
 pub const SCREENSHOTS: &str = "screenshots";
 /// CraftCrew's own bookkeeping in the session folder (hidden).
 const STATE: &str = ".craftcrew";
+/// Where declined work goes, nothing deleted: `_declined/<app>/v<K>/`, `_declined/plan-v<K>.md`.
+pub const DECLINED: &str = "_declined";
 
 /// `v<k>`: the folder of an app's version `k`.
 pub fn version_name(k: usize) -> String {
@@ -64,9 +66,21 @@ fn write_map(folder: &Path, app: CraftApp, map: &BTreeMap<usize, usize>) -> std:
     std::fs::write(file, serde_json::to_string_pretty(map).map_err(std::io::Error::other)?)
 }
 
-/// The versions of `app` there are folders for (`<app>/v<K>/`).
+/// The versions of `app` there are folders for (`<app>/v<K>/`, and the declined ones in
+/// `_declined/<app>/v<K>/`, whose numbers stay taken).
 fn versions_on_disk(folder: &Path, app: CraftApp) -> Vec<usize> {
-    let Ok(read) = std::fs::read_dir(app_dir(folder, app)) else { return Vec::new() };
+    let mut out = versions_in(&app_dir(folder, app));
+    out.extend(versions_in(&declined_app_dir(folder, app)));
+    out
+}
+
+/// `<folder>/_declined/<app>/`.
+fn declined_app_dir(folder: &Path, app: CraftApp) -> PathBuf {
+    folder.join(DECLINED).join(app.as_str())
+}
+
+fn versions_in(dir: &Path) -> Vec<usize> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     read.filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_prefix('v')).and_then(|k| k.parse().ok()))
@@ -118,6 +132,10 @@ pub fn tidy(folder: &Path, n: usize, apps: &[CraftApp]) {
         let mut map = read_map(folder, *app);
         let Some(k) = map.get(&n).copied() else { continue };
         let dir = app_dir(folder, *app).join(version_name(k));
+        // A declined version keeps its number: it is in `_declined/`, not gone.
+        if declined_app_dir(folder, *app).join(version_name(k)).exists() {
+            continue;
+        }
         // `remove_dir` removes only an empty folder.
         if std::fs::remove_dir(&dir).is_ok() || !dir.exists() {
             log::info!("{}: empty, removed", dir.display());
@@ -128,6 +146,37 @@ pub fn tidy(folder: &Path, n: usize, apps: &[CraftApp]) {
             let _ = std::fs::remove_dir(app_dir(folder, *app));
         }
     }
+}
+
+/// The versions message `n` has, of every app: `(app, k)`, in the apps' order.
+pub fn versions_of(folder: &Path, n: usize) -> Vec<(CraftApp, usize)> {
+    CraftApp::ALL.iter().filter_map(|app| read_map(folder, *app).get(&n).map(|k| (*app, *k))).collect()
+}
+
+/// Moves the versions of message `n` to `_declined/<app>/v<K>/` (nothing is deleted); they stay
+/// in the map, so their numbers stay taken and the next message gets the one after. Returns the
+/// folders moved, relative to `folder` (`_declined/photocraft/v2`).
+pub fn decline(folder: &Path, n: usize) -> std::io::Result<Vec<String>> {
+    let mut moved = Vec::new();
+    for (app, k) in versions_of(folder, n) {
+        let from = app_dir(folder, app).join(version_name(k));
+        if !from.exists() {
+            continue;
+        }
+        let to_dir = declined_app_dir(folder, app);
+        std::fs::create_dir_all(&to_dir)?;
+        let mut to = to_dir.join(version_name(k));
+        // A folder of that name from before (should not happen): a free name beside it.
+        let mut extra = 2;
+        while to.exists() {
+            to = to_dir.join(format!("{}-{extra}", version_name(k)));
+            extra += 1;
+        }
+        std::fs::rename(&from, &to)?;
+        let _ = std::fs::remove_dir(app_dir(folder, app));
+        moved.push(to.strip_prefix(folder).map_or_else(|_| to.display().to_string(), |p| p.to_string_lossy().replace('\\', "/")));
+    }
+    Ok(moved)
 }
 
 /// Told to the agent of message `n`, which works in `apps`: where each kind of file goes.
@@ -197,6 +246,36 @@ mod tests {
         let d = f.display();
         assert!(text.contains(&format!("This message's: `{d}/photocraft/v2` (PhotoCraft).")), "{text}");
         assert!(text.contains(&format!("`{d}/assets`")) && text.contains(&format!("`{d}/exchange`")), "{text}");
+    }
+
+    #[test]
+    fn a_declined_version_keeps_its_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path();
+        prepare(f, 1, &[CraftApp::PhotoCraft]).unwrap();
+        std::fs::write(f.join("photocraft/v1/poster.png"), b"png").unwrap();
+        tidy(f, 1, &[CraftApp::PhotoCraft]);
+        prepare(f, 2, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]).unwrap();
+        std::fs::write(f.join("photocraft/v2/poster.png"), b"png2").unwrap();
+        std::fs::write(f.join("filmcraft/v1/cut.mp4"), b"mp4").unwrap();
+        tidy(f, 2, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]);
+        assert_eq!(versions_of(f, 2), [(CraftApp::PhotoCraft, 2), (CraftApp::FilmCraft, 1)]);
+
+        let moved = decline(f, 2).unwrap();
+        assert_eq!(moved, ["_declined/photocraft/v2", "_declined/filmcraft/v1"]);
+        assert!(f.join("_declined/photocraft/v2/poster.png").is_file() && f.join("_declined/filmcraft/v1/cut.mp4").is_file());
+        assert!(!f.join("photocraft/v2").exists() && !f.join("filmcraft").exists());
+        assert!(f.join("photocraft/v1/poster.png").is_file(), "the earlier version stays");
+        // Tidied again (another part of the message ends), the moved versions stay in the map.
+        tidy(f, 2, &[CraftApp::PhotoCraft, CraftApp::FilmCraft]);
+        assert_eq!(versions_of(f, 2).len(), 2);
+        // The next message takes the next numbers: no folder collides with the declined ones.
+        assert_eq!(app_results_name(f, 3, CraftApp::PhotoCraft), "photocraft/v3");
+        assert_eq!(app_results_name(f, 3, CraftApp::FilmCraft), "filmcraft/v2");
+        // Even with the map gone, the declined folders count.
+        std::fs::remove_dir_all(f.join(".craftcrew")).unwrap();
+        assert_eq!(app_results_name(f, 3, CraftApp::FilmCraft), "filmcraft/v2");
+        assert_eq!(decline(f, 9).unwrap(), Vec::<String>::new());
     }
 
     #[test]

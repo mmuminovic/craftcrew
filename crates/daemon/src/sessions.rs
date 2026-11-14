@@ -53,6 +53,8 @@ const TITLE_MAX: usize = 60;
 pub const FRESH_CONTEXT: &str = "context";
 /// `tasks.fresh_reason`: the user asked for a fresh conversation.
 pub const FRESH_USER: &str = "user";
+/// `tasks.fresh_reason`: a phase of work in phases starts afresh (`sessions.phase_fresh`).
+pub const FRESH_PHASE: &str = "phase";
 
 /// `sessions.send` params.
 #[derive(Debug, Deserialize)]
@@ -86,11 +88,23 @@ pub struct SendParams {
     /// The session's narrator from this message on (`sessions.set_narrator`).
     #[serde(default)]
     pub narrator: Option<Narrator>,
+    /// Work in phases: the agent writes a plan first, without the apps, and each phase runs and
+    /// waits for the user's decision ([`crate::phases`]).
+    #[serde(default)]
+    pub plan_first: bool,
+    /// With `plan_first`: approve the plan and every phase without waiting (the next unit).
+    #[serde(default)]
+    pub auto_accept: Option<bool>,
+    /// With `plan_first`: start the next phase without waiting (the next unit).
+    #[serde(default)]
+    pub auto_next: Option<bool>,
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
     let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
-    Ok(summary_of(s, &tasks))
+    let mut summary = summary_of(s, &tasks);
+    summary.project = crate::phases::project_info(d, &s.id).map(Box::new);
+    Ok(summary)
 }
 
 fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
@@ -108,6 +122,7 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         mode: s.mode,
         agents: if s.mode == SessionMode::PerApp { lanes(tasks) } else { Vec::new() },
         narrator: s.narrator.clone(),
+        project: None,
     }
 }
 
@@ -138,7 +153,7 @@ fn to_resume(earlier: &[Task], agent: AgentKind, lane: Option<CraftApp>) -> Opti
     earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some() && lane.is_none_or(|app| t.apps == [app]))
 }
 
-fn session(d: &Daemon, id: &str) -> Result<Session, String> {
+pub(crate) fn session(d: &Daemon, id: &str) -> Result<Session, String> {
     d.db.with(|c| get_session(c, id.trim())).map_err(|e| e.to_string())?.ok_or_else(|| format!("no session \"{id}\""))
 }
 
@@ -196,7 +211,9 @@ pub fn get(d: &Daemon, id: &str) -> Result<SessionInfo, String> {
             approvals: pending.iter().filter(|a| a.task_id == t.id).cloned().map(crate::approvals::info).collect(),
         });
     }
-    Ok(SessionInfo { summary: summary_of(&s, &tasks), messages })
+    let mut summary = summary_of(&s, &tasks);
+    summary.project = crate::phases::project_info(d, &s.id).map(Box::new);
+    Ok(SessionInfo { summary, messages })
 }
 
 /// `sessions.rename`.
@@ -300,6 +317,15 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             running.state.label()
         ));
     }
+    // Work in phases that is not over: only its own moves, or the answers to its plan's questions.
+    if let Some(project) = crate::phases::open_project(d, &s.id) {
+        if crate::phases::asking(d, &project) && !p.plan_first {
+            let task = crate::phases::answer_questions(d, &config, &s, &earlier, &project, p.prompt.trim())?;
+            let session = summary(d, &session(d, &s.id)?)?;
+            return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings: Vec::new() });
+        }
+        return Err(crate::phases::busy_message(d, &project));
+    }
     if let Some(list) = &skills {
         d.db.with(|c| set_session_skills(c, &s.id, Some(list))).map_err(|e| e.to_string())?;
     }
@@ -338,6 +364,26 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let folders = crate::runner::material(d, &spec)?;
     std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
     let parent = earlier.last().map(|t| t.id.clone());
+    if p.plan_first {
+        let start = crate::phases::Start {
+            s: &s,
+            earlier: &earlier,
+            agent,
+            apps: apps.clone(),
+            prompt: p.prompt.trim().to_owned(),
+            permission: p.permission,
+            model: p.model.clone(),
+            effort: p.effort.clone(),
+            max_turns: p.max_turns,
+            folders,
+            parent,
+            auto_accept: p.auto_accept.unwrap_or(false),
+            auto_next: p.auto_next.unwrap_or(false),
+        };
+        let task = crate::phases::start(d, &config, start)?;
+        let session = summary(d, &session(d, &s.id)?)?;
+        return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
+    }
     let task = match (mode, p.apps.as_slice()) {
         // An agent per app, one app: its lane.
         (SessionMode::PerApp, [app]) => {
@@ -352,7 +398,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     apps: apps.clone(),
                     prompt: p.prompt.trim().to_owned(),
                     lane: Lane::App(*app),
-                    fresh: p.fresh,
+                    fresh: p.fresh.then_some(FRESH_USER),
                     permission,
                     source: source.as_str().to_owned(),
                     model: p.model.clone(),
@@ -380,7 +426,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     apps: Vec::new(),
                     prompt: p.prompt.trim().to_owned(),
                     lane: Lane::Coordinator,
-                    fresh: p.fresh,
+                    fresh: p.fresh.then_some(FRESH_USER),
                     permission: PermissionMode::Read,
                     source: PermissionSource::Explicit.as_str().to_owned(),
                     model,
@@ -405,7 +451,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     apps: apps.clone(),
                     prompt: p.prompt.trim().to_owned(),
                     lane: Lane::Agent,
-                    fresh: p.fresh,
+                    fresh: p.fresh.then_some(FRESH_USER),
                     permission,
                     source: source.as_str().to_owned(),
                     model: p.model.clone(),
@@ -452,8 +498,9 @@ pub(crate) struct NewMessage<'a> {
     pub apps: Vec<CraftApp>,
     pub prompt: String,
     pub lane: Lane,
-    /// The user asked for a fresh conversation.
-    pub fresh: bool,
+    /// It starts a fresh conversation, and why ([`FRESH_USER`], [`FRESH_PHASE`]); `None`: it goes
+    /// on with its lane's, unless that one has grown too big.
+    pub fresh: Option<&'static str>,
     pub permission: PermissionMode,
     pub source: String,
     /// `None`: the model of the conversation it goes on with.
@@ -484,7 +531,7 @@ pub(crate) fn insert_message(d: &Daemon, config: &Config, m: NewMessage<'_>) -> 
     let context = previous.and_then(|t| t.usage.as_ref()?.get("context_tokens")?.as_u64());
     let limit = config.sessions.fresh_after_tokens;
     let reason = match context {
-        _ if m.fresh => Some(FRESH_USER),
+        _ if m.fresh.is_some() => m.fresh,
         Some(tokens) if limit > 0 && tokens > limit => Some(FRESH_CONTEXT),
         _ => None,
     };
@@ -675,7 +722,11 @@ pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
     task.error.clone_from(&outcome.error);
     let files = task.started_at.map(|since| craftcrew_core::journal::changed_files(&s.workdir, since)).unwrap_or_default();
     let when = crate::methods::local_time(task.created_at);
-    let entry = craftcrew_core::journal::entry(n, &task, &when, &files);
+    // Work in phases: its plan or its phase, by name.
+    let entry = match crate::phases::journal_label(d, &session_id) {
+        Some(label) => craftcrew_core::journal::entry_labeled(&label, &task, &when, &files),
+        None => craftcrew_core::journal::entry(n, &task, &when, &files),
+    };
     match craftcrew_core::journal::append(&s.workdir, &entry) {
         Ok(()) => log::info!("session {session_id}: message {n} ({}) in {}", task.state, craftcrew_core::journal::FILE),
         Err(e) => log::warn!("session {session_id}: {}: {e}", s.workdir.join(craftcrew_core::journal::FILE).display()),

@@ -233,6 +233,22 @@ struct SessionNarratorParams {
     narrator: Option<craftcrew_proto::Narrator>,
 }
 
+/// `phases.get` / `phases.start_next` / `phases.cancel {session}`.
+#[derive(Deserialize)]
+struct PhasesParams {
+    session: String,
+}
+
+/// `phases.decide {session, target, decision, comment}`: `target` is `"plan"` or a phase's number.
+#[derive(Deserialize)]
+struct PhasesDecideParams {
+    session: String,
+    target: Value,
+    decision: craftcrew_proto::PhaseDecision,
+    #[serde(default)]
+    comment: Option<String>,
+}
+
 #[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<craftcrew_proto::TaskState>,
@@ -653,6 +669,23 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
     });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
+    r.add("phases.get", |d, _, p| {
+        let PhasesParams { session } = params("phases.get", p)?;
+        to_value(crate::phases::get(d, &session)?)
+    });
+    r.add("phases.decide", |d, _, p| {
+        let PhasesDecideParams { session, target, decision, comment } = params("phases.decide", p)?;
+        let target = crate::phases::Target::from_value(&target)?;
+        to_value(crate::phases::decide(d, &session, target, decision, comment.as_deref())?)
+    });
+    r.add("phases.start_next", |d, _, p| {
+        let PhasesParams { session } = params("phases.start_next", p)?;
+        to_value(crate::phases::start_next(d, &session)?)
+    });
+    r.add("phases.cancel", |d, _, p| {
+        let PhasesParams { session } = params("phases.cancel", p)?;
+        to_value(crate::phases::cancel(d, &session)?)
+    });
     r.add("sessions.rename", |d, _, p| {
         let SessionParams { id, title } = params("sessions.rename", p)?;
         to_value(crate::sessions::rename(d, &id.ok_or("sessions.rename: missing `id`")?, &title.ok_or("sessions.rename: missing `title`")?)?)

@@ -4,10 +4,10 @@ id: 78b6e8e5-3399-4e7b-87ba-a560b54c5825
 slug: daemon-plan-prvo-faze-jedna-po-jedna-approve-improve-decline
 title: 'Daemon — plan prvo, faze jedna po jedna, Approve / Improve / Decline'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 41fc46192d4d8655350a6b842c62a31cf1b64f66
+git_base: 41fc46192d4d8655350a6b842c62a31cf1b64f66
 acceptance:
   - >-
     Migracija dodaje `projects` i `phases`; `sessions.send` sa `plan_first`

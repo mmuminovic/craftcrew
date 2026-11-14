@@ -21,6 +21,7 @@ mod install;
 mod methods;
 mod narration;
 mod official;
+mod phases;
 mod probe;
 mod recipes;
 mod reviews;
@@ -134,6 +135,8 @@ pub struct Daemon {
     pub apps_lock: Mutex<()>,
     /// A crew's message goes on one step at a time (`crew::advance`), however many end at once.
     crew_lock: Mutex<()>,
+    /// Work in phases goes one move at a time (`phases::advance`, the user's decisions).
+    phases_lock: Mutex<()>,
     /// CraftCrew's own newest release and an update the user asked for (`self_update`).
     self_update: Mutex<self_update::State>,
     /// One control-channel connection per running app; requests to one app go one at a time.
@@ -232,6 +235,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         config_lock: Mutex::new(()),
         apps_lock: Mutex::new(()),
         crew_lock: Mutex::new(()),
+        phases_lock: Mutex::new(()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),

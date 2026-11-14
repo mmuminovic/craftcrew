@@ -332,7 +332,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
                     apps: vec![step.app],
                     prompt,
                     lane: Lane::App(step.app),
-                    fresh: false,
+                    fresh: None,
                     permission,
                     source: source.as_str().to_owned(),
                     model: brief.model.clone(),
@@ -355,7 +355,11 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
         tasks.iter().any(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(step.id.as_str()) && t.state.is_terminal() && !busy(t.state))
     });
     if ended {
-        let prompt = merge_prompt(&s, &steps, first, &tasks);
+        let mut prompt = merge_prompt(&s, &steps, first, &tasks);
+        // A phase of work in phases ends with its report.
+        if let Some(note) = crate::phases::merge_note(d, &s.id) {
+            prompt.push_str(&note);
+        }
         let earlier = session_tasks_of(d, &s)?;
         new_part(d, &config, &s, &earlier, plan_task, MERGE, None, Vec::new(), prompt, Lane::Exact(plan_task.session_id.clone()))?;
     }
@@ -396,7 +400,7 @@ fn new_part(
             apps,
             prompt,
             lane,
-            fresh: false,
+            fresh: None,
             permission: PermissionMode::Read,
             source: PermissionSource::Explicit.as_str().to_owned(),
             model: plan_task.model.clone(),

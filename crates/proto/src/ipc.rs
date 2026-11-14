@@ -15,8 +15,8 @@ use serde_json::Value;
 
 pub use crate::SessionMode;
 use crate::{
-    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, Narrator, PermissionMode, PermissionSource, RecipeStepState,
-    ReviewVerdict, Risk, TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
+    AgentEvent, AgentKind, ApprovalDecision, CommandKind, CraftApp, InstallAction, Narrator, PermissionMode, PermissionSource, PhaseState,
+    ProjectState, RecipeStepState, ReviewVerdict, Risk, TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
 };
 
 /// Bumped when a message changes incompatibly; `hello` refuses a different one.
@@ -183,6 +183,75 @@ pub struct SessionSummary {
     /// The narrator its messages speak with (`sessions.set_narrator`); `None`: the settings'.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub narrator: Option<Narrator>,
+    /// Its work in phases, the latest (`sessions.send {plan_first}`, `phases.get`); `None`: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<Box<ProjectInfo>>,
+}
+
+/// A session's work in phases ("Plan first"): the plan the agent wrote, and its phases, each run
+/// as a message of its own that waits for the user's decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub id: String,
+    pub session: String,
+    pub state: ProjectState,
+    /// The task of the plan's latest version.
+    #[serde(default)]
+    pub plan_task: Option<String>,
+    /// The plan's version: 1, then one more for every Improve of the plan.
+    #[serde(default)]
+    pub plan_version: u32,
+    /// The plan, once it was valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<crate::phases::Plan>,
+    /// The agent asked questions before planning: the session's next message answers them.
+    #[serde(default)]
+    pub asking: bool,
+    #[serde(default)]
+    pub auto_accept: bool,
+    #[serde(default)]
+    pub auto_next: bool,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The phase that runs or waits for the user (its number, from 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<u32>,
+    /// The phase `phases.start_next` would start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<u32>,
+    #[serde(default)]
+    pub phases: Vec<PhaseInfo>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// One phase of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhaseInfo {
+    /// Its number in the plan, from 1.
+    pub n: u32,
+    /// Its id in the plan (`phases/NN-<id>/`).
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    pub state: PhaseState,
+    /// How many times it ran (0: not yet).
+    #[serde(default)]
+    pub iteration: u32,
+    /// The task of its latest run.
+    #[serde(default)]
+    pub task: Option<String>,
+    /// The report of its latest run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<crate::phases::PhaseReport>,
+    /// The report's file, relative to the session's folder (`phases/01-brief/report-v1.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_file: Option<String>,
+    /// Approved: the files locked with it, relative to the session's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked: Vec<String>,
+    pub updated_at: i64,
 }
 
 /// One lane of a `per_app` session: the agent of one app and its own conversation.
@@ -1755,6 +1824,7 @@ mod tests {
                     state: Some(TaskState::Running),
                 }],
                 narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
+                project: None,
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {

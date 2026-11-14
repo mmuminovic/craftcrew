@@ -373,6 +373,38 @@ it goes on from there.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.
 
+#### Working in phases
+
+A big request (a promo video with its voice-over and music, a brand kit, a deck) can be done in
+phases, each one checked before the next starts. Send the message with **Plan first**
+(`sessions.send {plan_first: true}`):
+
+1. **The plan.** The agent reads the request, your material and the skills (their `## Phases`
+   tables) and writes a plan without touching any app: a brief, 1–8 phases (what each delivers,
+   what you review, when it is done, which apps, which phases it builds on), the material that is
+   missing and what it assumed. It is saved as `plan.md` in the session's folder. It may ask a quick
+   quiz first; your next message answers it. A plan that is not valid goes back to the agent once;
+   a second one ends the work with the reason.
+2. **Your decision on the plan:** **Approve** (phase 1 starts), **Improve** with a comment (a new
+   version of the plan; the one before stays in `phases/plan-v<K>.md`) or **Decline** (`plan.md`
+   goes to `_declined/plan-v<K>.md` and the session is free again).
+3. **Each phase** is a message of its own, by default in a fresh agent conversation
+   (`[sessions] phase_fresh`): the plan, the reports of the approved phases it builds on and
+   `crew.md` carry what it needs. It works only in its own apps (in a session with an agent per app:
+   that app's agent, or a crew for several apps) and ends with a report — done, **not done**,
+   files, previews — saved as `phases/NN-<id>/report-v<K>.md`.
+4. **Your decision on a phase:** **Approve** locks it (CraftCrew remembers a hash of every file it
+   made; a later phase that changes one says so in its report: "Locked file changed: …"), then
+   **Start next phase**; **Improve** with a comment runs it again, saving into the next version
+   folders (`<app>/v<K+1>/`); **Decline** moves its version folders to `_declined/<app>/v<K>/`
+   (nothing is deleted) — then Improve starts it over, or cancel the work. A phase whose agent
+   failed or was cancelled waits for Improve or Decline too.
+
+While the work in phases is open the session takes no other message; **Cancel** (`phases.cancel`)
+closes it. Every plan, phase and decision has its entry in `crew.md` (`## Phase 02 voice (v1) · …`).
+The daemon's methods: `phases.get`, `phases.decide {session, target: "plan" | <n>, decision:
+approve | improve | decline, comment}`, `phases.start_next` and `phases.cancel`.
+
 ### 6.8 Skills
 
 A **skill** is a how-to the agent reads before a job it fits: what a good result looks like, the
@@ -661,6 +693,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
 | `sessions.coordinator_effort` | `""` | the coordinator's effort; empty: the message's own |
+| `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
 | `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |
