@@ -4,7 +4,7 @@ id: 0f97a37c-b7dd-42fe-8224-3046134181bb
 slug: rad-po-fazama-plan-first
 title: Rad po fazama (Plan first)
 order: 14
-status: active
+status: done
 created_at: '2026-11-14T13:52:51.230Z'
 goal: >-
   Ideja i format su preuzeti iz AI-StepNotcha (plan → jedinica → izvještaj →

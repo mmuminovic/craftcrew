@@ -58,6 +58,9 @@ fn a_task_handed_over_and_followed() {
         "transfer",
         "list_approvals",
         "decide_approval",
+        "session_send",
+        "session_phases",
+        "decide_phase",
     ] {
         assert!(names.contains(&tool.to_owned()), "{tool} in {names:?}");
     }
@@ -134,5 +137,62 @@ fn recipes_through_mcp() {
     assert_eq!((run["steps"][0]["step"].as_str(), run["steps"][0]["state"].as_str()), (Some("draw"), Some("done")), "{run}");
     let again = json_of(&c.call_tool("recipe_status", json!({"id": run["id"]})).unwrap());
     assert_eq!(again["name"], "Hello");
+    c.close();
+}
+
+#[test]
+fn work_in_phases_through_mcp() {
+    use common::{claude_run, plan_answer, plan_phase, report_answer, sandbox_answering};
+    let phases = json!([plan_phase("logo", &["vectorcraft"]), plan_phase("poster", &["photocraft"])]);
+    let s = sandbox_answering(&[
+        claude_run("plan-1", &plan_answer(phases), true),
+        claude_run("w-1", &report_answer("The logo is drawn.", &["The dark version"], &["vectorcraft/v1/logo.svg"]), true),
+        claude_run("w-2", &report_answer("The poster.", &[], &[]), true),
+    ]);
+    let mut c = StdioClient::start(Path::new(BIN), ["mcp"], &s.env(), Duration::from_secs(120)).unwrap();
+    let tools = c.list_tools().unwrap();
+    let decide = tools.iter().find(|t| t["name"] == "decide_phase").unwrap();
+    assert!(decide["description"].as_str().unwrap().contains("Ask the user before deciding, unless they told you to decide."), "{decide}");
+
+    // The auto modes go with plan_first only.
+    let r = c.call_tool("session_send", json!({"prompt": "A logo", "auto_accept": true})).unwrap();
+    assert!(r.is_error && text(&r).contains("go with plan_first"), "{}", text(&r));
+    // In phases: it stops at the plan.
+    let sent = json_of(
+        &c.call_tool(
+            "session_send",
+            json!({"prompt": "A fox logo and a poster", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "plan_first": true, "wait_seconds": 60}),
+        )
+        .unwrap(),
+    );
+    let session = sent["session"].as_str().unwrap().to_owned();
+    let project = &sent["project"];
+    assert_eq!(project["state"], "plan_review", "{sent}");
+    assert_eq!(project["plan"]["phases"].as_array().unwrap().len(), 2);
+    assert!(project["next"].as_str().unwrap().contains("decide_phase with target \"plan\""), "{project}");
+
+    // Approved; it stops again at phase 1's report, its files as full paths.
+    let p = json_of(&c.call_tool("decide_phase", json!({"session": session, "target": "plan", "decision": "approve", "wait_seconds": 60})).unwrap());
+    assert_eq!(p["state"], "phase_review", "{p}");
+    let report = &p["phases"][0]["report"];
+    assert_eq!(report["not_done"], json!(["The dark version"]));
+    let file = report["files"][0].as_str().unwrap();
+    assert!(file.ends_with(&format!("{session}/vectorcraft/v1/logo.svg")) && Path::new(file).is_absolute(), "{file}");
+    assert!(p["next"].as_str().unwrap().contains("phase 1"), "{p}");
+    let r = c.call_tool("decide_phase", json!({"session": session, "target": 1, "decision": "improve"})).unwrap();
+    assert!(r.is_error && text(&r).contains("improve needs a `comment`"), "{}", text(&r));
+
+    // Approved without Auto-next: `next` starts phase 2.
+    let p = json_of(&c.call_tool("decide_phase", json!({"session": session, "target": "1", "decision": "approve"})).unwrap());
+    assert_eq!((p["state"].as_str(), p["next"].as_str().map(|n| n.contains("\"next\""))), (Some("phase_review"), Some(true)), "{p}");
+    let p = json_of(&c.call_tool("decide_phase", json!({"session": session, "decision": "next", "wait_seconds": 60})).unwrap());
+    assert_eq!((p["state"].as_str(), p["phases"][1]["state"].as_str()), (Some("phase_review"), Some("review")), "{p}");
+    let seen = json_of(&c.call_tool("session_phases", json!({"session": session})).unwrap());
+    assert_eq!(seen["phases"][1]["report"]["summary"], "The poster.");
+    let p = json_of(&c.call_tool("decide_phase", json!({"session": session, "target": 2, "decision": "approve"})).unwrap());
+    assert_eq!(p["state"], "done", "{p}");
+    // A daemon's refusal reaches the model as text.
+    let r = c.call_tool("decide_phase", json!({"session": session, "target": 9, "decision": "approve"})).unwrap();
+    assert!(r.is_error && text(&r).contains("there is no phase 9"), "{}", text(&r));
     c.close();
 }

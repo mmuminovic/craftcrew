@@ -405,6 +405,21 @@ closes it. Every plan, phase and decision has its entry in `crew.md` (`## Phase 
 The daemon's methods: `phases.get`, `phases.decide {session, target: "plan" | <n>, decision:
 approve | improve | decline, comment}`, `phases.start_next`, `phases.set_auto` and `phases.cancel`.
 
+From the terminal:
+
+```sh
+craftcrew session send --plan-first [--auto-accept] [--auto-next] [--wait] "A 15 s promo video with a voice-over"
+craftcrew session phases <id> [--json]          # the plan, each phase, the latest report, why it stopped
+craftcrew session decide <id> plan approve --wait
+craftcrew session decide <id> 2 improve --comment "Slower, warmer voice" --wait
+craftcrew session next <id> [--wait]            # without Auto-next
+craftcrew session auto <id> --accept on --next on
+craftcrew session cancel-project <id>
+```
+
+`--wait` follows the work until it stops at a decision or ends, then prints the report; from your
+own Claude the same is `session_send`, `session_phases` and `decide_phase` (section 9).
+
 **Auto-accept and Auto-next.** When you don't know exactly what you want yet, let CraftCrew go on
 by itself and review everything at the end:
 
@@ -689,9 +704,17 @@ Tools your Claude gets:
 | `list_recipes`, `run_recipe`, `recipe_status` | recipes, including the judge's decision |
 | `transfer` | move a document between apps |
 | `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first) |
+| `session_send` | a message to a session (`session`; none: a new one): `prompt`, `apps`, `folders`, `agent`, `permission`, `plan_first`, `auto_accept`, `auto_next`, `wait_seconds` |
+| `session_phases` | a session's work in phases: state, plan, each phase's latest report (files and previews as full paths), why an automatic run stopped; can wait up to 600 s |
+| `decide_phase` | `approve`, `improve` (with `comment`) or `decline` the plan (`target: "plan"`) or a phase (its number), `next` to start the next phase; your Claude asks you first unless you told it to decide |
 
 Example of what to say to your Claude: *"Use CraftCrew to retouch the photos in
 ~/Pictures/Concert in PhotoCraft and make a contact sheet; wait for it and show me the result."*
+
+Or, for a big job in phases: *"Ask CraftCrew for a 15-second promo video for the app launch with a
+voice-over, plan first; show me the plan and each phase's report, and ask me before you approve
+anything."* Your Claude calls `session_send` with `plan_first`, shows you the plan from
+`session_phases`, and `decide_phase` with your answer for the plan and for every phase.
 
 ## 10. Settings
 

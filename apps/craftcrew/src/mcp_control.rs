@@ -28,7 +28,9 @@ step by step: run_task with a prompt, the apps and optionally folders with the m
 agent reads them, results go to the task folder). Then follow it with task_status (wait_seconds up to 600) and get the \
 outcome with task_result (final text, files, the last screenshot). A task that waits for approval of a risky action \
 shows it in task_status; ask the user, then decide_approval. Recipes are saved multi-step combinations: list_recipes, \
-run_recipe, recipe_status. apps_status says which apps are installed and running.";
+run_recipe, recipe_status. apps_status says which apps are installed and running. A big job can go in phases: \
+session_send with plan_first (the agent writes a plan, then each phase stops with a report), follow with session_phases, \
+and decide_phase for the plan and each phase — ask the user before deciding, unless they told you to decide.";
 
 pub struct Control {
     client: Client,
@@ -99,6 +101,31 @@ pub fn definitions() -> Vec<Value> {
             "inputSchema": object(json!({"from": {"type": "string", "enum": APPS}, "to": {"type": "string", "enum": APPS},
                 "format": {"type": "string", "description": "As the source app names it: png, jpg, svg, pdf, …"},
                 "as": {"type": "string", "enum": ["place", "open"]}, "with_agent": {"type": "boolean"}}), &["from", "to", "format", "as"])}),
+        json!({"name": "session_send", "description": "Send a message to a CraftCrew session (without `session`: a new one). With plan_first the work goes in phases: the agent first writes a plan with no app, then each phase runs and stops with a report (done, not done, files, previews) for a decision (decide_phase). Follow with session_phases.",
+            "inputSchema": object(json!({
+                "prompt": {"type": "string", "description": "What to do, as for a person."},
+                "session": {"type": "string", "description": "The session to go on with; none: a new one."},
+                "apps": {"type": "array", "items": {"type": "string", "enum": APPS}, "description": "The apps the agent may use; none: every installed one."},
+                "folders": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths of folders with the material to work from."},
+                "agent": {"type": "string", "enum": ["claude", "codex", "gemini"], "description": "Default: the user's settings."},
+                "permission": permission,
+                "plan_first": {"type": "boolean", "description": "Work in phases: a plan first, then each phase waits for a decision."},
+                "auto_accept": {"type": "boolean", "description": "With plan_first: the plan and every phase that ends well are approved by themselves. Default: the user's settings."},
+                "auto_next": {"type": "boolean", "description": "With plan_first: after an approval the next phase starts by itself. Default: the user's settings."},
+                "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(), "description": "Wait up to this many seconds for the message to end (with plan_first: for the work to stop at a decision or end)."},
+            }), &["prompt"])}),
+        json!({"name": "session_phases", "description": "A session's work in phases: its state, the plan, every phase with its latest report (files and previews as full paths), why an automatic run stopped, and what is to be decided.",
+            "inputSchema": object(json!({"session": {"type": "string"}, "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(),
+                "description": "Wait up to this many seconds for the work to stop at a decision or end."}}), &["session"]),
+            "annotations": {"readOnlyHint": true}}),
+        json!({"name": "decide_phase", "description": "Decide on the plan or a phase of a session's work in phases: approve, improve (with a comment saying what should change) or decline; an approved phase can still be improved or declined, which runs the phases that build on it again. `next` starts the next phase when Auto-next is off. Ask the user before deciding, unless they told you to decide.",
+            "inputSchema": object(json!({
+                "session": {"type": "string"},
+                "target": {"description": "\"plan\" or a phase's number.", "oneOf": [{"type": "string", "enum": ["plan"]}, {"type": "integer", "minimum": 1}]},
+                "decision": {"type": "string", "enum": ["approve", "improve", "decline", "next"]},
+                "comment": {"type": "string", "description": "What should change; needed with improve."},
+                "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(), "description": "Wait up to this many seconds for the work to stop again at a decision or end."},
+            }), &["session", "decision"])}),
         json!({"name": "list_approvals", "description": "Risky actions waiting for the user's approval.",
             "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "decide_approval", "description": "Answer an approval request, as the user decided: approve, deny, or always (for the rest of that task).",
@@ -363,6 +390,140 @@ impl Control {
         }
     }
 
+    /// A session's work in phases, after waiting up to `wait` for it to stop at a decision or end;
+    /// reports' files and previews as full paths.
+    fn project(&self, session: &str, wait: Duration) -> Result<Value, String> {
+        let started = Instant::now();
+        let p = loop {
+            let p = self.ask("phases.get", json!({"session": session}))?;
+            if p.is_null() {
+                return Err(format!("session {session} is not working in phases (session_send with plan_first starts it)"));
+            }
+            let info: craftcrew_proto::ipc::ProjectInfo = serde_json::from_value(p.clone()).map_err(|e| e.to_string())?;
+            if crate::session_cmd::stopped(&info) || started.elapsed() >= wait {
+                break p;
+            }
+            std::thread::sleep(POLL);
+        };
+        let workdir = self
+            .ask("sessions.list", json!(null))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| s["id"] == session)
+            .and_then(|s| s["workdir"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let mut out = p;
+        if let Some(phases) = out["phases"].as_array_mut() {
+            for ph in phases {
+                for key in ["files", "previews"] {
+                    if let Some(list) = ph["report"][key].as_array_mut() {
+                        for f in list.iter_mut() {
+                            if let Some(rel) = f.as_str() {
+                                *f = json!(Path::new(&workdir).join(rel).display().to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out["workdir"] = json!(workdir);
+        let waiting =
+            out["phases"].as_array().into_iter().flatten().find(|ph| matches!(ph["state"].as_str(), Some("review" | "failed" | "declined")));
+        let hint = match (out["state"].as_str(), waiting) {
+            (Some("plan_review"), _) => Some("Show the user the plan, ask, then decide_phase with target \"plan\".".to_owned()),
+            (Some("phase_review"), Some(ph)) => {
+                Some(format!("Show the user phase {}'s report, ask, then decide_phase with target {}.", ph["n"], ph["n"]))
+            }
+            (Some("phase_review"), None) => Some("decide_phase with decision \"next\" starts the next phase.".to_owned()),
+            (Some("planning" | "running"), _) => Some("Still working: session_phases with wait_seconds to follow.".to_owned()),
+            _ => None,
+        };
+        if let Some(hint) = hint {
+            out["next"] = json!(hint);
+        }
+        Ok(out)
+    }
+
+    fn session_send(&self, args: &Value) -> Result<ToolResult, String> {
+        let prompt = need(args, "prompt")?;
+        let folders: Vec<String> = args
+            .get("folders")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|f| expand(f).display().to_string())
+            .collect();
+        let plan_first = args.get("plan_first").and_then(Value::as_bool).unwrap_or(false);
+        let mut req = json!({"prompt": prompt, "apps": args.get("apps").cloned().unwrap_or_else(|| json!([])), "folders": folders});
+        if let Some(id) = str_arg(args, "session") {
+            req["id"] = json!(id);
+        }
+        for key in ["agent", "permission"] {
+            if let Some(v) = str_arg(args, key) {
+                req[key] = json!(v);
+            }
+        }
+        if plan_first {
+            req["plan_first"] = json!(true);
+            for key in ["auto_accept", "auto_next"] {
+                if let Some(on) = args.get(key).and_then(Value::as_bool) {
+                    req[key] = json!(on);
+                }
+            }
+        } else if args.get("auto_accept").is_some() || args.get("auto_next").is_some() {
+            return Ok(ToolResult::error("auto_accept and auto_next go with plan_first"));
+        }
+        let sent = match self.ask("sessions.send", req) {
+            Ok(sent) => sent,
+            Err(e) => return Ok(ToolResult::error(e)),
+        };
+        let session = sent["session"]["id"].as_str().unwrap_or_default().to_owned();
+        let task = sent["task"]["id"].as_str().unwrap_or_default().to_owned();
+        let wait = wait_of(args);
+        let mut out = json!({"session": session, "task": task, "workdir": sent["session"]["workdir"]});
+        if plan_first {
+            out["project"] = self.project(&session, wait)?;
+        } else {
+            out["message"] = self.wait_task(&task, wait)?.0;
+            out["next"] = json!("session_send with `session` for the next message.");
+        }
+        Ok(text(&out))
+    }
+
+    fn decide_phase(&self, args: &Value) -> Result<ToolResult, String> {
+        let session = need(args, "session")?;
+        let decision = need(args, "decision")?;
+        let wait = wait_of(args);
+        let asked = if decision == "next" {
+            self.ask("phases.start_next", json!({"session": session}))
+        } else {
+            let target = match args.get("target") {
+                Some(Value::String(t)) if t.eq_ignore_ascii_case("plan") => json!("plan"),
+                Some(Value::String(t)) => match t.trim().parse::<u32>() {
+                    Ok(n) => json!(n),
+                    Err(_) => return Ok(ToolResult::error("`target` is \"plan\" or a phase's number")),
+                },
+                Some(Value::Number(n)) => json!(n),
+                _ => return Ok(ToolResult::error("missing `target`: \"plan\" or a phase's number")),
+            };
+            let comment = str_arg(args, "comment");
+            if decision == "improve" && comment.is_none() {
+                return Ok(ToolResult::error("improve needs a `comment`: what should change (ask the user)"));
+            }
+            let mut req = json!({"session": session, "target": target, "decision": decision});
+            if let Some(c) = comment {
+                req["comment"] = json!(c);
+            }
+            self.ask("phases.decide", req)
+        };
+        if let Err(e) = asked {
+            return Ok(ToolResult::error(e));
+        }
+        Ok(text(&self.project(session, wait)?))
+    }
+
     fn approvals(&self) -> Result<ToolResult, String> {
         let list: Vec<Value> = self
             .ask("approvals.list", json!(null))?
@@ -424,6 +585,9 @@ impl Tools for Control {
             "run_recipe" => self.run_recipe(&args),
             "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args))),
             "transfer" => self.transfer(&args),
+            "session_send" => self.session_send(&args),
+            "session_phases" => need(&args, "session").and_then(|id| self.project(id, wait_of(&args))).map(|p| text(&p)),
+            "decide_phase" => self.decide_phase(&args),
             "list_approvals" => self.approvals(),
             "decide_approval" => (|| {
                 let id = args.get("id").and_then(Value::as_i64).ok_or("missing `id`")?;

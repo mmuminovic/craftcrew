@@ -1,11 +1,16 @@
 //! `craftcrew session list | send | mode | agents`: sessions from the terminal, through the daemon
 //! (`sessions.list`, `sessions.send`, `sessions.set_mode`, `sessions.get`). A message is followed
 //! live like `craftcrew run`.
+//! Work in phases: `session send --plan-first [--auto-accept] [--auto-next] [--wait]`, `session phases`,
+//! `session decide`, `session next`, `session auto` and `session cancel-project` (`phases.*`).
 //! `craftcrew skills list` (`skills.list`).
 
+use std::time::{Duration, Instant};
+
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, SkillInfo};
-use craftcrew_proto::{Narrator, SessionMode, TtsProvider};
+use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo};
+use craftcrew_proto::phases::{PhaseReport, plain_text_plan, plain_text_report};
+use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TtsProvider};
 use serde_json::{Value, json};
 
 use crate::run::{follow, prefix, state_label};
@@ -144,8 +149,10 @@ pub fn skills(client: &Client, json: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// `craftcrew session send`: the message, then (unless `detach`) what the agent does.
-pub fn send(client: &Client, params: &Value, detach: bool) -> Result<(), String> {
+/// `craftcrew session send`: the message, then (unless `detach`) what the agent does. With Plan
+/// first, the plan (or with `wait`, the work until it stops at a decision or ends).
+pub fn send(client: &Client, params: &Value, detach: bool, wait: bool) -> Result<(), String> {
+    let plan_first = params.get("plan_first").and_then(Value::as_bool).unwrap_or(false);
     // Before the task exists, so nothing it reports is missed.
     let pushes = if detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
     let sent: SessionSent = client.call("sessions.send", params).map_err(|e| e.to_string())?;
@@ -161,8 +168,256 @@ pub fn send(client: &Client, params: &Value, detach: bool) -> Result<(), String>
         }
         Some(pushes) => {
             follow(client, &pushes, std::slice::from_ref(&sent.task))?;
-            println!("Next message: `craftcrew session send --id {} \"…\"`.", sent.session.id);
-            Ok(())
+            if !plan_first {
+                println!("Next message: `craftcrew session send --id {} \"…\"`.", sent.session.id);
+                return Ok(());
+            }
+            // The plan is checked when its task ends: a moment later.
+            let p = if wait { wait_project(client, &sent.session.id)? } else { settle(client, &sent.session.id)? };
+            print_project(client, &sent.session.id, &p)
         }
     }
+}
+
+/// `craftcrew session phases <SESSION> [--json]`.
+pub fn phases(client: &Client, id: &str, as_json: bool) -> Result<(), String> {
+    let p: Option<ProjectInfo> = client.call("phases.get", &json!({"session": id})).map_err(|e| e.to_string())?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&p).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    match p {
+        Some(p) => print_project(client, id, &p),
+        None => Err(format!("session {id} is not working in phases: `craftcrew session send --id {id} --plan-first \"…\"` starts it")),
+    }
+}
+
+/// `plan` or a phase's number.
+fn target(text: &str) -> Result<Value, String> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case("plan") {
+        return Ok(json!("plan"));
+    }
+    text.parse::<u32>().map(|n| json!(n)).map_err(|_| format!("\"{text}\" is not a target: plan, or a phase's number (1, 2, …)"))
+}
+
+/// `craftcrew session decide <SESSION> plan|<N> approve|improve|decline [--comment] [--wait]`.
+pub fn decide(client: &Client, id: &str, on: &str, decision: &str, comment: Option<&str>, wait: bool) -> Result<(), String> {
+    let target = target(on)?;
+    let decision: PhaseDecision = decision.trim().to_ascii_lowercase().parse().map_err(|e: craftcrew_proto::ParseError| e.to_string())?;
+    let comment = comment.map(str::trim).filter(|c| !c.is_empty());
+    if decision == PhaseDecision::Improve && comment.is_none() {
+        return Err("improve needs --comment: what should change".into());
+    }
+    let mut params = json!({"session": id, "target": target, "decision": decision});
+    if let Some(c) = comment {
+        params["comment"] = json!(c);
+    }
+    let p: ProjectInfo = client.call("phases.decide", &params).map_err(|e| e.to_string())?;
+    let what = if target == json!("plan") { "the plan".to_owned() } else { format!("phase {target}") };
+    println!("{what}: {decision}");
+    finish(client, id, p, wait)
+}
+
+/// `craftcrew session next <SESSION> [--wait]`.
+pub fn next(client: &Client, id: &str, wait: bool) -> Result<(), String> {
+    let p: ProjectInfo = client.call("phases.start_next", &json!({"session": id})).map_err(|e| e.to_string())?;
+    if let Some(n) = p.current {
+        println!("phase {n} started");
+    }
+    finish(client, id, p, wait)
+}
+
+/// After a move: with `wait`, until the work stops at a decision or ends; the work as it stands.
+fn finish(client: &Client, id: &str, p: ProjectInfo, wait: bool) -> Result<(), String> {
+    let p = if wait { wait_project(client, id)? } else { p };
+    print_project(client, id, &p)
+}
+
+/// `on` / `off`.
+fn on_off(text: &str, flag: &str) -> Result<bool, String> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" => Ok(true),
+        "off" | "false" | "no" => Ok(false),
+        other => Err(format!("{flag} takes on or off, not \"{other}\"")),
+    }
+}
+
+/// `craftcrew session auto <SESSION> [--accept on|off] [--next on|off]`.
+pub fn auto(client: &Client, id: &str, accept: Option<&str>, next: Option<&str>) -> Result<(), String> {
+    if accept.is_none() && next.is_none() {
+        return Err("say what to change: --accept on|off and/or --next on|off".into());
+    }
+    let mut params = json!({"session": id});
+    if let Some(a) = accept {
+        params["auto_accept"] = json!(on_off(a, "--accept")?);
+    }
+    if let Some(n) = next {
+        params["auto_next"] = json!(on_off(n, "--next")?);
+    }
+    let p: ProjectInfo = client.call("phases.set_auto", &params).map_err(|e| e.to_string())?;
+    let word = |on: bool| if on { "on" } else { "off" };
+    println!("session {id}: auto-accept {}, auto-next {} (from the next decision on)", word(p.auto_accept), word(p.auto_next));
+    Ok(())
+}
+
+/// `craftcrew session cancel-project <SESSION>`.
+pub fn cancel_project(client: &Client, id: &str) -> Result<(), String> {
+    let p: ProjectInfo = client.call("phases.cancel", &json!({"session": id})).map_err(|e| e.to_string())?;
+    println!("session {id}: the work in phases is {}; the session takes other messages again", p.state);
+    Ok(())
+}
+
+/// How often the work is looked at while waiting.
+const POLL: Duration = Duration::from_millis(400);
+
+/// The work stops for the user: a decision waits, the plan asks, or it is over.
+pub fn stopped(p: &ProjectInfo) -> bool {
+    !matches!(p.state, ProjectState::Planning | ProjectState::Running) || p.asking
+}
+
+fn project_of(client: &Client, id: &str) -> Result<ProjectInfo, String> {
+    let p: Option<ProjectInfo> = client.call("phases.get", &json!({"session": id})).map_err(|e| e.to_string())?;
+    p.ok_or_else(|| format!("session {id} is not working in phases"))
+}
+
+/// The work until it stops ([`stopped`]), with a line for every phase that starts or ends.
+fn wait_project(client: &Client, id: &str) -> Result<ProjectInfo, String> {
+    let mut seen: Vec<(u32, PhaseState, u32)> = Vec::new();
+    let mut said_state = None;
+    loop {
+        let p = project_of(client, id)?;
+        if said_state != Some(p.state) {
+            eprintln!("· {}", project_words(&p));
+            said_state = Some(p.state);
+        }
+        for ph in &p.phases {
+            let now = (ph.n, ph.state, ph.iteration);
+            if ph.iteration > 0 && !seen.contains(&now) {
+                if seen.iter().any(|(n, _, _)| *n == ph.n) || ph.state != PhaseState::Pending {
+                    eprintln!("· phase {} {} (v{}): {}", ph.n, ph.id, ph.iteration, phase_words(ph));
+                }
+                seen.retain(|(n, _, _)| *n != ph.n);
+                seen.push(now);
+            }
+        }
+        if stopped(&p) {
+            return Ok(p);
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// A moment for the plan's check to land after its task ended.
+fn settle(client: &Client, id: &str) -> Result<ProjectInfo, String> {
+    let started = Instant::now();
+    loop {
+        let p = project_of(client, id)?;
+        if p.state != ProjectState::Planning || p.asking || started.elapsed() > Duration::from_secs(10) {
+            return Ok(p);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn phase_words(ph: &PhaseInfo) -> &'static str {
+    match ph.state {
+        PhaseState::Pending => "pending",
+        PhaseState::Running => "running",
+        PhaseState::Review => "waits for your decision",
+        PhaseState::Approved if ph.auto_approved => "approved automatically",
+        PhaseState::Approved => "approved",
+        PhaseState::Declined => "declined",
+        PhaseState::Failed => "failed",
+        PhaseState::Stale => "stale: runs again",
+    }
+}
+
+fn project_words(p: &ProjectInfo) -> String {
+    match p.state {
+        ProjectState::Planning if p.asking => "the plan has questions for you: answer with `craftcrew session send --id <SESSION> \"…\"`".into(),
+        ProjectState::Planning => "writing the plan".into(),
+        ProjectState::PlanReview => "the plan waits for your decision".into(),
+        ProjectState::Running => format!("phase {} is working", p.current.unwrap_or(0)),
+        ProjectState::PhaseReview => {
+            match (p.phases.iter().find(|ph| matches!(ph.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined)), p.next) {
+                (Some(ph), _) => format!("phase {} waits for your decision", ph.n),
+                (None, Some(n)) => format!("phase {n} is ready to start"),
+                _ => "it waits for you".into(),
+            }
+        }
+        ProjectState::Done => "done".into(),
+        ProjectState::Declined => "the plan was declined".into(),
+        ProjectState::Cancelled => "cancelled".into(),
+        ProjectState::Failed => "failed".into(),
+    }
+}
+
+/// The session's folder (for the reports' paths).
+fn workdir(client: &Client, id: &str) -> Option<String> {
+    let list: Vec<SessionSummary> = client.call("sessions.list", &Value::Null).ok()?;
+    list.into_iter().find(|s| s.id == id).map(|s| s.workdir)
+}
+
+/// The work in phases as text: its state, why it stopped, the plan, every phase, the latest report
+/// (its files and previews as full paths) and what to do next.
+fn print_project(client: &Client, id: &str, p: &ProjectInfo) -> Result<(), String> {
+    println!("Work in phases · {} · plan v{} · auto-accept {}, auto-next {}", project_words(p), p.plan_version, on(p.auto_accept), on(p.auto_next));
+    if let Some(reason) = &p.stopped_reason {
+        println!("Stopped: {reason}");
+    }
+    if let Some(error) = &p.error {
+        println!("Error: {error}");
+    }
+    if let Some(plan) = &p.plan {
+        println!();
+        print!("{}", plain_text_plan(plan));
+    }
+    if !p.phases.is_empty() {
+        println!("\nPhases:");
+        for ph in &p.phases {
+            let run = if ph.iteration > 0 { format!(" (v{})", ph.iteration) } else { String::new() };
+            println!("  {}. {:<14} {}{run}", ph.n, ph.id, phase_words(ph));
+        }
+    }
+    // The latest report: the phase that waits, else the one that changed last.
+    let latest = p
+        .phases
+        .iter()
+        .find(|ph| ph.report.is_some() && matches!(ph.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined))
+        .or_else(|| p.phases.iter().filter(|ph| ph.report.is_some()).max_by_key(|ph| ph.updated_at));
+    if let Some(ph) = latest
+        && let Some(report) = &ph.report
+    {
+        let folder = workdir(client, id).unwrap_or_default();
+        let full = |list: &[String]| -> Vec<String> {
+            list.iter().map(|f| if folder.is_empty() { f.clone() } else { std::path::Path::new(&folder).join(f).display().to_string() }).collect()
+        };
+        let shown = PhaseReport { files: full(&report.files), previews: full(&report.previews), ..report.clone() };
+        println!("\nPhase {} ({}) v{} — {}:", ph.n, ph.id, ph.iteration, phase_words(ph));
+        print!("{}", plain_text_report(&shown));
+        if let Some(file) = &ph.report_file {
+            println!("Report: {}", if folder.is_empty() { file.clone() } else { std::path::Path::new(&folder).join(file).display().to_string() });
+        }
+    }
+    println!();
+    match (p.state, p.phases.iter().find(|ph| matches!(ph.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined)), p.next) {
+        (ProjectState::PlanReview, _, _) => println!("Next: `craftcrew session decide {id} plan approve|improve|decline [--comment \"…\"]`"),
+        (ProjectState::PhaseReview, Some(ph), _) => {
+            println!("Next: `craftcrew session decide {id} {} approve|improve|decline [--comment \"…\"]`", ph.n);
+        }
+        (ProjectState::PhaseReview, None, Some(_)) => println!("Next: `craftcrew session next {id}`"),
+        (ProjectState::Done, _, _) if p.auto_approved_count > 0 => println!(
+            "{} phases, {} approved automatically — review them: `craftcrew session decide {id} <N> approve|improve|decline`",
+            p.phases.len(),
+            p.auto_approved_count
+        ),
+        (ProjectState::Running | ProjectState::Planning, _, _) => println!("Follow it: `craftcrew session phases {id}`"),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn on(b: bool) -> &'static str {
+    if b { "on" } else { "off" }
 }

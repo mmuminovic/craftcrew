@@ -435,7 +435,10 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
             let s = session(d, &p.session_id)?;
             write_plan(&s.workdir, &text, &plan)?;
             p.plan_json = Some(serde_json::to_string(&plan).map_err(|e| e.to_string())?);
-            p.state = ProjectState::PlanReview;
+            // With Auto-accept it goes straight on: a reader never sees a plan waiting that is not.
+            if !p.auto_accept {
+                p.state = ProjectState::PlanReview;
+            }
             p.plan_tries = 0;
             p.error = None;
             let ids: Vec<String> = plan.phases.iter().map(|ph| ph.id.clone()).collect();
@@ -538,7 +541,11 @@ fn phase_ended(d: &Daemon, p: &mut Project) -> Result<(), String> {
     let title = plan_of(p).ok().and_then(|plan| plan.phases.get(index(row.n)).map(|ph| ph.title.clone())).unwrap_or_default();
     write_report(&s.workdir, &row, &title, &report)?;
     row.report_json = Some(serde_json::to_string(&report).map_err(|e| e.to_string())?);
-    p.state = ProjectState::PhaseReview;
+    // A phase Auto-accept approves at once does not wait for anyone, not even for a moment.
+    let goes_on = p.auto_accept && stop.is_none() && row.state == PhaseState::Review;
+    if !goes_on {
+        p.state = ProjectState::PhaseReview;
+    }
     db(d.db.transaction(|tx| {
         update_phase(tx, &row)?;
         update_project(tx, p)

@@ -10,6 +10,15 @@
 //! craftcrew open <ID>
 //! craftcrew transfer <FROM> <TO> --format <FORMAT> --as place|open [--name <NAME>] [--with-agent] [--agent claude|codex|gemini] [PERMISSION MODE] [--detach]
 //! craftcrew exchange clean --older-than <DAYS> [--yes] [--json]
+//! craftcrew session list [--json]
+//! craftcrew session send [--id <SESSION>] "<prompt>" [--apps a,b] [--agent claude|codex|gemini] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] …
+//! craftcrew session phases <SESSION> [--json]
+//! craftcrew session decide <SESSION> plan|<N> approve|improve|decline [--comment <TEXT>] [--wait]
+//! craftcrew session next <SESSION> [--wait]
+//! craftcrew session auto <SESSION> [--accept on|off] [--next on|off]
+//! craftcrew session cancel-project <SESSION>
+//! craftcrew session mode <SESSION> single|per-app
+//! craftcrew session agents <SESSION> [--json]
 //! craftcrew recipe list [--json]
 //! craftcrew recipe show <NAME|FILE>
 //! craftcrew recipe run <NAME|FILE> [--var <K=V>]… [PERMISSION MODE] [--dry-run] [--detach]
@@ -1015,7 +1024,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -1068,9 +1077,107 @@ enum SessionCommand {
         /// One agent for every app from this message on
         #[arg(long)]
         single: bool,
+        /// Work in phases: a plan first (no app), then each phase waits for your decision
+        #[arg(long)]
+        plan_first: bool,
+        /// With --plan-first: the plan and every phase that ends well are approved by themselves (default: sessions.auto_accept)
+        #[arg(long)]
+        auto_accept: bool,
+        /// With --plan-first: after an approval the next phase starts by itself (default: sessions.auto_next)
+        #[arg(long)]
+        auto_next: bool,
+        /// With --plan-first: follow the work until it stops at a decision or ends, then print the report
+        #[arg(long, conflicts_with = "detach")]
+        wait: bool,
         /// Just send and print the IDs
         #[arg(long)]
         detach: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Work in phases: the plan, each phase's state, the latest report, why it stopped
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session phases <SESSION> [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Phases {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// As JSON (the daemon's ProjectInfo)
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Approve, improve or decline the plan or a phase (an approved one too, for a later look)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew session decide <SESSION> plan|<N> approve|improve|decline [--comment <TEXT>] [--wait]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = PHASES_HELP
+    )]
+    Decide {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// plan, or a phase's number
+        #[arg(value_name = "TARGET", help_heading = "Arguments")]
+        target: String,
+        /// approve, improve or decline
+        #[arg(value_name = "DECISION", help_heading = "Arguments")]
+        decision: String,
+        /// What should change (needed with improve)
+        #[arg(long, value_name = "TEXT")]
+        comment: Option<String>,
+        /// Follow the work until it stops at a decision or ends, then print the report
+        #[arg(long)]
+        wait: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Start the next phase (without Auto-next it waits for this)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session next <SESSION> [--wait]", disable_help_flag = true, next_help_heading = "Options")]
+    Next {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// Follow the work until it stops at a decision or ends, then print the report
+        #[arg(long)]
+        wait: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Auto-accept and Auto-next of the session's work in phases, from its next decision on
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew session auto <SESSION> [--accept on|off] [--next on|off]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = PHASES_HELP
+    )]
+    Auto {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
+        /// Auto-accept: on or off
+        #[arg(long, value_name = "on|off")]
+        accept: Option<String>,
+        /// Auto-next: on or off
+        #[arg(long, value_name = "on|off")]
+        next: Option<String>,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// End the session's work in phases (a phase still working is cancelled; the files stay)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session cancel-project <SESSION>", disable_help_flag = true, next_help_heading = "Options")]
+    CancelProject {
+        /// The session (`craftcrew session list`)
+        #[arg(value_name = "SESSION", help_heading = "Arguments")]
+        id: String,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -1127,6 +1234,13 @@ enum SessionCommand {
         help: Option<bool>,
     },
 }
+
+const PHASES_HELP: &str = "Auto-accept: the plan and every phase that ends well are approved by themselves (as Approve; locked by hashes the same way).\n\
+                           Auto-next: after an approval (yours or automatic) the next phase starts by itself; without it, it waits for `craftcrew session next`.\n\
+                           Both: CraftCrew works from the plan to the last phase without stopping.\n\n\
+                           Examples:\n  craftcrew session send --plan-first --wait \"A 15 s promo video with a voice-over\"\n  \
+                           craftcrew session decide k3x9q2 plan approve --wait\n  craftcrew session decide k3x9q2 2 improve --comment \"Slower, warmer voice\" --wait\n  \
+                           craftcrew session auto k3x9q2 --accept on --next on";
 
 const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sessions/<SESSION>/ and continues the agent's session of the\n\
                             message before (Claude --resume, Codex exec resume, Gemini --conversation), so it remembers what was said and\n\
@@ -2431,6 +2545,13 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
         SessionCommand::List { json, .. } => session_cmd::list(&daemon()?, json),
         SessionCommand::Mode { id, mode, .. } => session_cmd::set_mode(&daemon()?, &id, &mode),
         SessionCommand::Agents { id, json, .. } => session_cmd::agents(&daemon()?, &id, json),
+        SessionCommand::Phases { id, json, .. } => session_cmd::phases(&daemon()?, &id, json),
+        SessionCommand::Decide { id, target, decision, comment, wait, .. } => {
+            session_cmd::decide(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &id, &target, &decision, comment.as_deref(), wait)
+        }
+        SessionCommand::Next { id, wait, .. } => session_cmd::next(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &id, wait),
+        SessionCommand::Auto { id, accept, next, .. } => session_cmd::auto(&daemon()?, &id, accept.as_deref(), next.as_deref()),
+        SessionCommand::CancelProject { id, .. } => session_cmd::cancel_project(&daemon()?, &id),
         SessionCommand::Narrator { id, provider, voice, language, .. } => session_cmd::set_narrator(&daemon()?, &id, &provider, voice, language),
         SessionCommand::Send {
             id,
@@ -2449,9 +2570,18 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             fresh,
             per_app,
             single,
+            plan_first,
+            auto_accept,
+            auto_next,
+            wait,
             detach,
             ..
         } => {
+            if !plan_first && (auto_accept || auto_next || wait) {
+                return Err(
+                    "--auto-accept, --auto-next and --wait go with --plan-first: `craftcrew session send --plan-first --auto-accept …`".into()
+                );
+            }
             let agent = match agent.as_deref().map(run::parse_agent).transpose()? {
                 Some(run::AgentChoice::One(a)) => Some(a),
                 Some(run::AgentChoice::Both) => return Err("a session talks to one agent: --agent claude, codex or gemini".into()),
@@ -2479,7 +2609,17 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             } else if single {
                 params["mode"] = serde_json::json!(craftcrew_proto::SessionMode::Single);
             }
-            session_cmd::send(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &params, detach)
+            if plan_first {
+                params["plan_first"] = serde_json::json!(true);
+                // Not given: the settings' (`sessions.auto_accept` / `sessions.auto_next`).
+                if auto_accept {
+                    params["auto_accept"] = serde_json::json!(true);
+                }
+                if auto_next {
+                    params["auto_next"] = serde_json::json!(true);
+                }
+            }
+            session_cmd::send(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &params, detach, wait)
         }
     }
 }

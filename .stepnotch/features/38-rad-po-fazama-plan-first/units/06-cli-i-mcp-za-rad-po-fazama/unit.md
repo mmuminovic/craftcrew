@@ -4,10 +4,10 @@ id: 9a396212-3e12-412b-bc99-203f97c9f3e7
 slug: cli-i-mcp-za-rad-po-fazama
 title: CLI i MCP za rad po fazama
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 9ebf1db154c8c0ef2f9326b7f2561e15ba91fafa
+git_base: 9ebf1db154c8c0ef2f9326b7f2561e15ba91fafa
 acceptance:
   - >-
     `craftcrew session send --plan-first [--auto-accept] [--auto-next]` radi;

@@ -187,3 +187,64 @@ pub fn narrow(table: &str) -> String {
     }
     out
 }
+
+/// One run of `claude -p --output-format stream-json` for `FAKE_FIXTURE_DIR_CLAUDE`: its
+/// session, its answer, whether it succeeded (otherwise `text` is its error).
+pub fn claude_run(session: &str, text: &str, ok: bool) -> String {
+    use serde_json::{Value, json};
+    let usage = json!({"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 9000, "output_tokens": 40, "service_tier": "standard"});
+    let lines = [
+        json!({"type": "system", "subtype": "init", "cwd": "/tmp", "session_id": session, "tools": ["Read"], "mcp_servers": [], "model": "claude-opus-5-5",
+            "permissionMode": "default", "apiKeySource": "none", "claude_code_version": "2.1.296", "output_style": "default", "uuid": "0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"}),
+        json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "id": "msg_01Run", "type": "message", "role": "assistant",
+            "content": [{"type": "text", "text": text}], "stop_reason": null, "stop_sequence": null, "usage": usage},
+            "parent_tool_use_id": null, "session_id": session, "uuid": "00000000-0000-4000-8000-000000000001"}),
+        if ok {
+            json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 900, "duration_api_ms": 850, "num_turns": 1, "result": text,
+                "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0, "usage": usage})
+        } else {
+            json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "duration_ms": 900, "duration_api_ms": 850, "num_turns": 1,
+                "session_id": session, "total_cost_usd": 0, "usage": usage, "errors": [text]})
+        },
+    ];
+    lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n") + "\n"
+}
+
+/// A sandbox with VectorCraft and PhotoCraft whose daemon's `claude` answers `runs` one after the
+/// other (`FAKE_FIXTURE_DIR_CLAUDE`).
+pub fn sandbox_answering(runs: &[String]) -> Sandbox {
+    let (s, dir, _) = sandbox_with_apps();
+    craftcrew_testkit::make_fake_app_bundle(&dir, craftcrew_proto::CraftApp::VectorCraft, "0.9.0").unwrap();
+    craftcrew_testkit::make_fake_app_bundle(&dir, craftcrew_proto::CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let fixtures = s.tmp.path().join("answers");
+    fs::create_dir_all(&fixtures).unwrap();
+    for (i, run) in runs.iter().enumerate() {
+        fs::write(fixtures.join(format!("{:02}.jsonl", i + 1)), run).unwrap();
+    }
+    s.craftcrew(&["daemon", "--stop"]);
+    let out = s.command(&["daemon"]).env("FAKE_FIXTURE_DIR_CLAUDE", &fixtures).env("FAKE_DELAY_MS_CLAUDE", "20").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    s
+}
+
+/// A plan answer with `phases` (`craftcrew_proto::phases`).
+pub fn plan_answer(phases: serde_json::Value) -> String {
+    format!(
+        "The plan.\n\n```craftcrew-plan\n{}\n```",
+        serde_json::json!({"brief": "A fox logo and a poster", "phases": phases, "missing": ["The real logo"], "assumptions": ["Orange"]})
+    )
+}
+
+/// A phase in a plan: `id`, its apps.
+pub fn plan_phase(id: &str, apps: &[&str]) -> serde_json::Value {
+    serde_json::json!({"id": id, "title": format!("The {id}"), "deliverable": format!("{id}.png"), "review": "Look at it", "done": ["It is there"],
+        "apps": apps, "preview": format!("{id}.png")})
+}
+
+/// A phase's answer with its report.
+pub fn report_answer(summary: &str, not_done: &[&str], files: &[&str]) -> String {
+    format!(
+        "{summary}\n\n```craftcrew-phase\n{}\n```",
+        serde_json::json!({"summary": summary, "done": ["It is there"], "not_done": not_done, "files": files, "previews": ["work/previews/phase-01/a.png"], "notes": []})
+    )
+}

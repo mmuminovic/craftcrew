@@ -4,7 +4,7 @@ id: 8cc5d94b-523f-4330-9e00-42f9537f9d5a
 slug: rad-po-fazama-plan-first
 title: Rad po fazama (Plan first)
 order: 38
-status: in_progress
+status: done
 plan: 14-rad-po-fazama-plan-first
 ---
 
