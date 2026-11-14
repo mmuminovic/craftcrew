@@ -4,10 +4,10 @@ id: f1a2d826-3aeb-4a7a-a32e-5253acd9e5af
 slug: odjeljak-phases-u-vecim-skillovima
 title: Odjeljak Phases u većim skillovima
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 53edbef4641261e2f45d15c3cd6ef02c63772e56
+git_base: 53edbef4641261e2f45d15c3cd6ef02c63772e56
 acceptance:
   - >-
     `skills/README.md` opisuje `## Phases` (kolone, 3–6 faza, prva bez skupog

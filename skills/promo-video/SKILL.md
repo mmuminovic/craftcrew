@@ -197,6 +197,19 @@ Check every command and its parameters with `app_commands` for the installed ver
 - Sound: music under voice (12–18 dB below it, ducked where the voice speaks), about −14 LUFS
   overall; the video must still work muted.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | `script.md`: the brief, at least 5 hooks with their scores, the first 3 s frame by frame, the beats of each cut, the fonts; no work in the apps | the hooks and their scores, the 0–3 s table, the shot list | the hook (or 2–3 for an ad) is chosen; each cut's shot lengths add up; every shot has a source |
+| `material` | a picture for every shot in the session's folder: footage, screen recordings, stills, key frames for generated clips, stock with its source and license | a contact sheet of one frame per shot | every shot of the script has its picture; the product is never stock |
+| `voice` | the voice-over clips and `vo-script.md` (skill `voice-over`), only when the user asked for one | the clips' lengths against the script, and one line listened to | every line recorded and inside its time |
+| `preview` | the main cut (one hook, one format) rendered at half resolution with a rough sound bed, and its frames at 0.0, 0.5, 1.0, 1.5, 2.0 and 3.0 s | the half-resolution MP4 and the six frames side by side | the slideshow and stranger tests pass on the frames; the length is exact |
+| `fixes` | the review's notes and the checklist's failures fixed in the projects; the music for the locked cut (skill `music-for-video`) | a new half-resolution render of what changed, with its frames | nothing from the review is open; the cut is locked |
+| `finals` | every cut, hook variant and format at full size with burned-in captions, a poster frame per cut, the projects saved | the poster frames and one frame per format | the whole checklist passes; names as in Deliver |
+
 ## Check before you deliver
 
 - [ ] **The slideshow test.** Frames at 0.0, 0.5, 1.0, 1.5, 2.0 and 3.0 s (FilmCraft

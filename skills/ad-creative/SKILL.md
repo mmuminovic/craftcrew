@@ -149,6 +149,17 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
    `social-formats` for the sizes, `carousel` for multi-slide posts, `promo-video` for video,
    `ad-variants` for test versions of one concept.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the brief, `proof.md` and the strategy sentence | the strategy sentence and the proof | one benefit and a human insight; every claim has a source |
+| `ideas` | the "Avoid" list, the angles and 15–20 headlines in `concepts.md` | the best 8–10 headlines | at least three different angles |
+| `concepts` | three concepts that differ, each with its key visual, template, filter and video hook | the concept table with the filter | every concept passed the filter, the competitor's logo test included |
+| `finals` | the copy per placement, `prompts.md` for pictures made elsewhere, the recommendation and the hand-off skill | `concepts.md` and the recommendation | the checklist passes; every line within its limit |
+
 ## Checklist
 
 - [ ] The strategy is one sentence with one benefit and a human insight.

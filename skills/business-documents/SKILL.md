@@ -41,6 +41,17 @@ and the details where the headings say they are.
    is `_v2`. A PDF that must be combined with other files or protected goes through skill
    `pdf-delivery`.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the document, the reader, the decision, the length and paper, the facts there are and the `[TBD]`s; no work in the apps | the brief and the open facts | the decision is named; every unknown listed |
+| `outline` | `document.md`: the headings with one line each | the outline | the summary or the offer comes first |
+| `draft` | the document in WordCraft: styles, cover, contents, tables, pictures, page numbers | a PNG per page (`file.exportPng`) | no widow headings, nothing past the margins, `font.missing` empty |
+| `finals` | `.docx` and `.pdf` (and a PNG preview when asked) | the PDF | the checklist passes |
+
 ## Checklist
 
 - [ ] The first page says what the document is, for whom, and the main answer or offer.

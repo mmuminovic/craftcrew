@@ -109,6 +109,17 @@ names below are examples; they change between versions).
     when saving (PhotoCraft; FigCraft `text.missingFonts {}`), then a zoomed `app_screenshot` of the
     text (`typography`, step 7). A fallback font is an error: fix it before handing over.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the series, their reference photos and the channels, from a contact sheet of the set; no photo edited | the contact sheet with the series and references | every photo is in a series with a reference; questions asked once |
+| `match` | every series matched to its reference (settings, detail, brightness, color), small previews exported | a contact sheet of the matched previews, and an A/B/C sheet when a series splits | the user chose the color where a series split |
+| `retouch` | background, shadow and retouch on layered masters (`.psd`), only when the set needs it | a few masters at 100 % and the set at a glance | no halo, the product unchanged |
+| `finals` | every crop per channel at its exact size, the final JPEGs from LightCraft, a contact sheet of the results | the final contact sheet | step 10 and the checklist pass |
+
 ## Names
 
 `<product>_<channel>_<nn>.<ext>`, e.g. `mug-blue_shop_01.jpg`, `mug-blue_feed_01.jpg`; or the

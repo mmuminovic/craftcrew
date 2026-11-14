@@ -49,6 +49,17 @@ over it. One message per slide, stated in the title.
    own path. A final PDF that combines the deck with other documents goes through skill
    `pdf-delivery`.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the audience, the decision asked for, the time, the numbers there are and the placeholders; no work in the apps | the brief and the missing numbers | the one decision is named |
+| `storyline` | `deck.md`: one line per slide (the title as the message, the proof, the note) | the titles alone, read in order | the titles tell the story; every slide moves the decision |
+| `slides` | the deck in DeckCraft: theme, fonts, slides, real charts, notes | a PNG per slide (`file.render`) | every slide passes the checklist |
+| `finals` | `.deckcraft`, `.pptx` and `.pdf` (and PNGs when asked) | the PDF | the files open again and read; placeholders listed |
+
 ## Checklist
 
 - [ ] Every title states a message; the titles alone tell the story.

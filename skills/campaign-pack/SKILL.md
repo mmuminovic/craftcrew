@@ -63,6 +63,17 @@ Check every command and its parameters with `app_commands` for the installed ver
    then a zoomed look at the text of each deliverable (`typography`, step 7). A fallback font, or
    another font than the rest of the campaign, is an error: fix it before handing over.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `inventory` | the list of pieces (newest versions), what is missing and where each goes; nothing exported | the inventory | every piece has its version and its folder; gaps are named |
+| `fonts` | every piece's project checked for the campaign's fonts, the ones in other fonts fixed | the list of fixes and a zoomed frame of each fixed piece | the same font for the same role everywhere; no fallback font |
+| `exports` | the finals in `deliverables/<platform>/`, the projects in `source/`, a poster per video | the file list per platform | every piece exported under its final name; nothing written over |
+| `finals` | `contact-sheet.pdf` and `README.md` | the contact sheet and the README | every README row has its file; the checklist passes |
+
 ## Checklist
 
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).

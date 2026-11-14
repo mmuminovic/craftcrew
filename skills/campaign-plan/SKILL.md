@@ -80,6 +80,17 @@ KPIs per stage · UTMs · tracking to check before launch · weekly report
 ## Assumptions and missing numbers
 ```
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the SMART goal, the conversion, the idea in one sentence and the position it serves, the assumptions | the goal and the idea | one goal, one idea, the conversion named |
+| `grid` | the stages × channels grid, filled, own and external | the grid | every stage has assets in own and external channels |
+| `channels` | the channels in detail, the budget split and the measurement (KPIs, UTMs, tracking) | the budget split and the KPIs per stage | a paid budget comes with break-even ROAS and target CPA; tracking listed before spend |
+| `finals` | `campaign-plan.md` with the asset list (skill, owner, due date) and, when asked, the calendar or budget sheet | `campaign-plan.md` and the first two weeks of assets | the checklist passes |
+
 ## Checklist
 
 - [ ] The goal is SMART and the conversion is named; KPIs are leads or sales, not reach alone.

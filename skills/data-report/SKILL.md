@@ -42,6 +42,17 @@ one question.
    `<project>_<report>_v1.pdf`. GridCraft's PDF uses only Helvetica, Times and Courier: a branded
    report goes into DeckCraft, WordCraft or DesignCraft and is exported there.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the questions, the reader, the period, the data files and the gaps; no work in the apps | the questions and the gaps | every question has data, or is marked `[missing]` |
+| `data` | the data imported and cleaned in GridCraft, a `Summary` sheet with formulas and control totals | an `app_screenshot` of the `Summary` sheet | `formulas.errorChecking` empty; the control totals match |
+| `charts` | the number formats and a chart per question | an `app_screenshot` of each chart | each chart answers one question; its title says the answer |
+| `finals` | the print set-up, `.xlsx`, `.csv` and `.pdf` | the PDF | the checklist passes |
+
 ## Checklist
 
 - [ ] Every number comes from the user's data or a formula on it; gaps marked `[missing]`.

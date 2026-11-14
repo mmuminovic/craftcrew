@@ -48,6 +48,17 @@ make the next swipe worth it.
    context, the CTA, hashtags within the platform's limits (skill `ad-creative`, copy limits).
    LinkedIn: the post text above the document is written as a post of its own.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | `carousel.md`: the goal, the structure, 3–5 scored slide-1 hooks, every slide's idea and text; no work in the apps | the slide list and the chosen hook | one idea per slide; a promised count delivered exactly |
+| `template` | slide 1 and the inside-slide template in FigCraft | slide 1 and one inside slide at phone size | slide 1 works alone and has a swipe hint |
+| `slides` | every slide built from the template | one `app_screenshot` of the whole row of slides | the same layout everywhere; text readable at phone size |
+| `finals` | the numbered PNGs, the LinkedIn PDF when asked, `caption.md` | the PNGs and the caption's first line | the checklist passes |
+
 ## Checklist
 
 - [ ] Slide 1 works as a post on its own, with the best of several scored hooks; a swipe hint is there.

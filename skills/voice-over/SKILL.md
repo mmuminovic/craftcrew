@@ -83,6 +83,17 @@ names below are examples), and run them with `app_execute`.
   timed from the `.srt`, all in the same `captions` font, style, size, color and outline or band
   as in the skill `promo-video` (`typography` › Captions).
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `script` | `vo-script.md`: line, time in the cut, text, voice and why | the script read against the times | about 2.5 words a second; every line fits its time; numbers and names written as spoken |
+| `one-line` | the first line recorded (`<campaign>_vo_01.wav`) | that clip: the voice and the pronunciation | the voice and the names are right before anything else is recorded |
+| `all-lines` | every line recorded, each `duration_s` checked | the table of lines and durations | every clip fits its time, none faster than +20 % |
+| `placed` | the clips on the voice track, captions from the `.srt`, the music ducked under the voice | a half-resolution export of the cut and an `app_screenshot` of the timeline | the Check list passes |
+
 ## 5. Check
 
 - [ ] Export the cut (or a range) and take an `app_screenshot` of the timeline: every clip at its

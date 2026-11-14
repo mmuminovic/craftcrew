@@ -81,6 +81,17 @@ format of a campaign use the same colors, fonts and logo.
    warning, and in `app_screenshot`, zoomed in, the letter shapes are the fonts you set, not Inter
    or Source Sans 3. Fix and export again until they are.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | what brand material exists (logos, style guide, font files, website) and what is missing; no work in the apps | the list of sources and gaps | every value to come has a source, or is marked as one to confirm |
+| `logo-colors` | the logo versions noted and the colors read with their roles | the colors (role, HEX) and the logo versions | colors read from the files, not guessed; missing versions named |
+| `fonts` | heading, body and captions fonts, looked up in every app the campaign uses, fonts copied to `fonts/` | the font table per app, with fallbacks | every role has the name each app lists, or a fallback that is there |
+| `finals` | `brand.json` with the assumptions marked, and `brand-sheet.png` | the brand sheet | no fallback font on the sheet; the logo on light and dark |
+
 ## Using it
 
 - Colors only from `brand.json`; text in `colors.text` on `colors.background` (or what the guide

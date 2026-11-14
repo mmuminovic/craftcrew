@@ -23,10 +23,18 @@ path to `SKILL.md`) in its instructions and reads the file itself.
   what to do without it; the shared rules (the quick quiz, free references from the web, licenses)
   are in `craftcrew-basics` › Material, references and quick questions, and the agent's
   instructions say when a message may ask.
+- **Phases:** a skill that makes a bigger result (a video, a brand kit, a deck, a set of screens)
+  has a `## Phases` section after its `## Plan` or `## Steps` and before its checklist: a table
+  with the header `| Phase | Deliverable | The user reviews | Done when |` and 3–6 rows. `Phase`
+  is a short kebab-case id; `The user reviews` is what the user looks at (a contact sheet, a
+  half-resolution preview, a PNG per slide…). The first phase is always the brief or plan, with
+  no work in the apps (or only a little); the last is the finals and the delivery. Video skills
+  hand over a cheap preview before the expensive finals. When a session works in phases, the
+  agent builds `plan.md` from this table.
 - App commands are examples from `docs/APPS.md`: the skill tells the agent to check them with
   `app_commands` for the installed version first.
 - Every built-in skill is listed in `crates/core/src/skills.rs` (`BUILTIN`); a test checks its
-  frontmatter and that it names only CraftCrew tools that exist.
+  frontmatter, that it names only CraftCrew tools that exist, and its `## Phases` table.
 - A skill that relies on another names it in `COMPANIONS` there (every visual skill brings
   `typography`): an agent given the one gets the other too, unless `[skills] disabled` names it.
 

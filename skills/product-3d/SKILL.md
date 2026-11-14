@@ -54,6 +54,18 @@ material, the logo sharp and in the right place, light that shows the shape.
 Never use SolidCraft's `file.open_in_easyprint` (it uploads the model to Printables),
 `file.send_to_slicer` or its agent chat unless the user asked for exactly that.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the measures with their sources, the materials, the label art and the shot list; no work in the apps | the measures and the shot list | every measure has a source or is marked as estimated |
+| `model` | the model in SolidCraft (`.sc`) and its mesh | an `app_screenshot` from the front and the side, with the measures | within 1 mm of the brief |
+| `look` | the material (MaterialCraft) and the label (TextureCraft) on the mesh | one quick viewport render of the hero shot | the logo sharp, on the right face, the right way up; the material reads as real |
+| `renders` | every shot rendered with one light, lens and background | the renders side by side at small size | the same light on every shot; nothing floats |
+| `finals` | finished in PhotoCraft, crops per format, GLB / USDZ, the source files | the final PNGs | the checklist passes |
+
 ## Checklist
 
 - [ ] Measures match the brief (height, width, diameter within 1 mm); proportions look right next

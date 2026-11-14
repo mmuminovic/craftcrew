@@ -62,6 +62,18 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
     where another font was planned (skill `typography`, step 7). A fallback font is an error:
     fix the style and export again.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | `brief.md` and `screens.md`: the main tasks, their flows and the list of screens; no work in the apps | the flows and the screen list | every main task has a flow; no screen that could go |
+| `wireframes` | grey wireframes of every screen at its main size, the design system ready (skill `ui-design-system`) | a PNG of each wireframe, in flow order | every flow works end to end |
+| `screens` | high fidelity at the main size from the system's components and text styles | a PNG of each screen at real size | nothing outside the design system |
+| `states-sizes` | every state (empty, loading, error…) and the other sizes, re-laid out | the PNGs of the states and sizes | every state where it can happen; every size re-laid out, not scaled |
+| `finals` | the prototype, the dev hand-off, PNGs, `flows.png`, the `.figcraft` file | `flows.png` and the prototype | the checklist passes; no fallback font |
+
 ## Names
 
 Frames and files: `<product>_<flow>_<nn>-<screen>_<w>x<h>`, e.g.

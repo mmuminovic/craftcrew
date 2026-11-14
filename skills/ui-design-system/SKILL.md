@@ -58,6 +58,17 @@ Check every command and its parameters with `app_commands` for FigCraft (filter 
    a page "Overview" with the palette, type scale and components, exported with `file.export` as
    `design-system.png`.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the platform, the brand's source (`brand.json` or a neutral palette), the fonts checked in FigCraft, the component list | the palette roles, the fonts and the component list | every role has a color; every font is there or has a named stand-in |
+| `foundations` | color variables in Light and Dark, text styles, spacing, radius and shadows | an `app_screenshot` of the palette and the type scale in both modes | AA contrast in both modes; every text style complete |
+| `components` | the components with their variants and states, bound to variables and styles | an `app_screenshot` of every component in Light and Dark | every state there; no raw colors or sizes |
+| `finals` | `design-system.figcraft` and the overview `design-system.png` | the overview | the checklist passes; no fallback font |
+
 ## Using it in screens
 
 Screens use instances of the components (`instance.create`) and only the variables and styles —

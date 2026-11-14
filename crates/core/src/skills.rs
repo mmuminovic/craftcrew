@@ -654,8 +654,84 @@ mod tests {
         assert!(index_text(Path::new("/w"), &given).contains("typography"));
     }
 
-    /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, and
-    /// only CraftCrew tools that exist.
+    /// The skills for a bigger result: each has a `## Phases` table.
+    const WITH_PHASES: &[&str] = &[
+        "promo-video",
+        "music-for-video",
+        "voice-over",
+        "brand-kit",
+        "campaign-plan",
+        "campaign-pack",
+        "pitch-deck",
+        "ui-screens",
+        "ui-design-system",
+        "product-photo",
+        "product-3d",
+        "carousel",
+        "ad-creative",
+        "business-documents",
+        "data-report",
+    ];
+
+    /// A `## Phases` section, when the skill has one, holds a table with the header
+    /// `| Phase | Deliverable | The user reviews | Done when |` and 3 to 6 rows, each phase a
+    /// kebab-case id.
+    fn check_phases(text: &str) -> Result<(), String> {
+        const HEADER: &str = "| Phase | Deliverable | The user reviews | Done when |";
+        let mut lines = text.lines().skip_while(|l| l.trim_end() != "## Phases");
+        if lines.next().is_none() {
+            return Ok(());
+        }
+        let section: Vec<&str> = lines.take_while(|l| !l.starts_with("## ")).collect();
+        let mut table = section.iter().map(|l| l.trim()).skip_while(|l| !l.starts_with('|'));
+        match table.next() {
+            Some(header) if header == HEADER => {}
+            other => return Err(format!("the table's header is {other:?}, not {HEADER:?}")),
+        }
+        if !table.next().is_some_and(|l| l.starts_with("|---")) {
+            return Err("no separator row under the header".into());
+        }
+        let rows: Vec<&str> = table.take_while(|l| l.starts_with('|')).collect();
+        if !(3..=6).contains(&rows.len()) {
+            return Err(format!("{} rows; 3 to 6 phases", rows.len()));
+        }
+        for row in rows {
+            let cells: Vec<&str> = row.trim_matches('|').split('|').map(str::trim).collect();
+            if cells.len() != 4 || cells.iter().any(|c| c.is_empty()) {
+                return Err(format!("row {row:?} needs four filled cells"));
+            }
+            let id = cells.first().map(|c| c.trim_matches('`')).unwrap_or_default();
+            if !craftcrew_proto::phases::is_valid_id(id) {
+                return Err(format!("phase {id:?} is not a kebab-case id"));
+            }
+        }
+        if section.iter().filter(|l| l.trim() == HEADER).count() > 1 {
+            return Err("more than one table".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_phases_table_is_checked() {
+        let table = |rows: usize| {
+            let row = "| `a-b` | d | r | w |\n".repeat(rows);
+            format!("# X\n\n## Phases\n\nIntro.\n\n| Phase | Deliverable | The user reviews | Done when |\n|---|---|---|---|\n{row}\n## Checklist\n")
+        };
+        assert_eq!(check_phases("# X\n\n## Steps\n"), Ok(()), "no section, nothing to check");
+        assert_eq!(check_phases(&table(3)), Ok(()));
+        assert_eq!(check_phases(&table(6)), Ok(()));
+        assert!(check_phases(&table(2)).is_err());
+        assert!(check_phases(&table(7)).is_err());
+        assert!(check_phases("## Phases\n\n| Phase | Output | Review | Done |\n|---|---|---|---|\n").is_err());
+        assert!(check_phases("## Phases\n\nNo table.\n\n## Next\n| Phase | Deliverable | The user reviews | Done when |\n").is_err());
+        let bad_id = table(3).replace("`a-b`", "`Brief One`");
+        assert!(check_phases(&bad_id).unwrap_err().contains("kebab-case"));
+        let empty_cell = table(3).replacen("| r |", "|  |", 1);
+        assert!(check_phases(&empty_cell).is_err());
+    }
+
+    /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, only
+    /// CraftCrew tools that exist, and a valid `## Phases` table where it has one.
     #[test]
     fn every_built_in_skill_is_valid() {
         let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)
@@ -676,6 +752,10 @@ mod tests {
             let (n, description) = parse_frontmatter(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(&n, name);
             assert!(description.len() <= MAX_DESCRIPTION && n.len() <= MAX_NAME);
+            if let Err(e) = check_phases(text) {
+                panic!("{name}: ## Phases: {e}");
+            }
+            assert!(!WITH_PHASES.contains(name) || text.contains("\n## Phases\n"), "{name}: no ## Phases section");
             for (path, body) in *files {
                 assert!(safe_relative(path).is_some(), "{name}: {path}");
                 // `app_…` / `apps_…` in backticks must be a hub tool.

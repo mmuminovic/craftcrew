@@ -379,6 +379,9 @@ A **skill** is a how-to the agent reads before a job it fits: what a good result
 steps, which commands of which app, a checklist. It holds no programs: the agent still works only
 through CraftCrew's tools in the apps.
 
+- A skill for a bigger result (`promo-video`, `brand-kit`, `pitch-deck`, `ui-screens`…) has a
+  `## Phases` table (phase, deliverable, what you review, when it is done): when a session works
+  in phases, the agent builds its plan from it.
 - Before every task CraftCrew copies the skills to the agent's working folder
   (`<task or session folder>/.claude/skills/<name>/`, for Gemini also `.agents/skills/<name>/`).
   Claude Code and Gemini pick one by its description; Codex and Gemini get the list in their

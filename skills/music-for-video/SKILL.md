@@ -72,6 +72,17 @@ Check every command and its parameters with `app_commands` for SoundCraft first 
    hit and the ending), each with its own markers and bounce.
 10. **Save** the session (`session.save_as` with `path`, `.scraft`) in the session's folder.
 
+## Phases
+
+When the session works in phases, the plan takes its phases from this table: each one stops with what the user reviews and waits for their answer. Leave out a phase the job does not need.
+
+| Phase | Deliverable | The user reviews | Done when |
+|---|---|---|---|
+| `brief` | the style, bpm, key and the moments with their times for each version, from the imported video; no notes yet | the style and the list of moments | every moment of the cut has a time; the bpm puts the CTA on a downbeat |
+| `sketch` | the main version's parts and structure on the markers, bounced as a quick mix (`…_sketch.wav`) | the sketch played under the video | energy from the first frame, the peak on the CTA, the ending on the end card |
+| `sound-design` | impacts, whooshes and risers on their own tracks at the cut times; the voice-over as a muted reference | the sketch with the hits, against the video | every hit on its cut; the music makes room for the hits and the voice |
+| `finals` | every version (15 / 30 / 60 s) mixed and bounced, the stems, the session saved | the bounce reports (loudness, true peak) and one listen per version | the checklist passes; each version exactly its length |
+
 ## Names
 
 `<campaign>_music_<length>s_<bpm>bpm.wav`, stems in `<campaign>_stems_<length>s/`, the session
