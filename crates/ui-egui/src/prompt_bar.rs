@@ -68,6 +68,10 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
             "Its last conversation has grown past Settings › Fresh start after (tokens): instead of resuming it, the agent starts a new one with the session's journal (crew.md), so every step reads less.",
         );
     }
+    // Work in phases: why an automatic run stopped.
+    if let Some(project) = state.open_project() {
+        crate::phases_view::stopped_banner(ui, project);
+    }
     let menu_id = egui::Id::new("craftcrew-composer-permission");
     if dangerous && kit::banner(ui, Tone::Danger, Icon::Alert, DANGER_BANNER, Some("Change")) {
         // Opens the composer's permission menu.
@@ -96,6 +100,23 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                     .frame(egui::Frame::NONE),
             );
         });
+        // A big request: work in phases? The line changes the composer's height, which its panel
+        // takes from the frame before: the frame is laid out again when it comes or goes.
+        let suggest = !state.prompt.plan_first && crate::phases_view::big_request(&state.prompt.text, state.prompt_apps().len()) && improves(state).is_none();
+        let shown_id = egui::Id::new("craftcrew-composer-suggest");
+        if ui.data(|d| d.get_temp::<bool>(shown_id)).unwrap_or(false) != suggest {
+            ui.data_mut(|d| d.insert_temp(shown_id, suggest));
+            ui.ctx().request_discard("the composer's height changed");
+        }
+        if suggest {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(kit::text("Big request — work in phases?", font::small(), t.faint));
+                if ui.add(Button::ghost("Use Plan first").small()).on_hover_text(crate::phases_view::PLAN_FIRST_HINT).clicked() {
+                    state.prompt.plan_first = true;
+                }
+            });
+        }
         folders_row(ui, state);
         // How the agent works: model, effort, permission, Fresh start (they wrap on a narrow window).
         ui.horizontal_wrapped(|ui| {
@@ -114,11 +135,14 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 kit::toggle(ui, &mut state.prompt.fresh, "Fresh start").on_hover_text(fresh);
                 ui.label(kit::text("Fresh start", font::body(), t.muted)).on_hover_text(fresh);
             }
+            phase_toggles(ui, state);
         });
         // The main row: the material, the apps, the agent, and "Send" on the right — or under them,
         // right-aligned, when the column is too narrow for both.
         let row = ui.available_width();
-        let room_for_send = row - MAIN_ROW_WIDTH - SEND_WIDTH - 16.0 >= 0.0;
+        // "Improve phase N" is wider than "Send".
+        let send_width = if improves(state).is_some() { SEND_WIDTH + 90.0 } else { SEND_WIDTH };
+        let room_for_send = row - MAIN_ROW_WIDTH - send_width - 16.0 >= 0.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             material_menu(ui, actions);
@@ -142,6 +166,37 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         submit(state, actions);
     }
     confirm(ui.ctx(), state, actions);
+}
+
+/// "Plan first", and with it "Auto-accept" and "Auto-next" (from the settings until changed), each
+/// saying on hover what it does.
+fn phase_toggles(ui: &mut egui::Ui, state: &mut UiState) {
+    let t = TOKENS;
+    use crate::phases_view::{AUTO_ACCEPT_HINT, AUTO_NEXT_HINT, PLAN_FIRST_HINT};
+    ui.add_space(4.0);
+    kit::toggle(ui, &mut state.prompt.plan_first, "Plan first").on_hover_text(PLAN_FIRST_HINT);
+    ui.label(kit::text("Plan first", font::body(), t.muted)).on_hover_text(PLAN_FIRST_HINT);
+    let on = state.prompt.plan_first;
+    let why = "With Plan first only.";
+    let mut accept = state.prompt_auto_accept();
+    let r = ui.add_enabled_ui(on, |ui| kit::toggle(ui, &mut accept, "Auto-accept")).inner;
+    if r.on_hover_text(AUTO_ACCEPT_HINT).on_disabled_hover_text(why).changed() {
+        state.prompt.auto_accept = Some(accept);
+    }
+    ui.label(kit::text("Auto-accept", font::body(), if on { t.muted } else { t.faint })).on_hover_text(AUTO_ACCEPT_HINT);
+    let mut next = state.prompt_auto_next();
+    let r = ui.add_enabled_ui(on, |ui| kit::toggle(ui, &mut next, "Auto-next")).inner;
+    if r.on_hover_text(AUTO_NEXT_HINT).on_disabled_hover_text(why).changed() {
+        state.prompt.auto_next = Some(next);
+    }
+    ui.label(kit::text("Auto-next", font::body(), if on { t.muted } else { t.faint })).on_hover_text(AUTO_NEXT_HINT);
+}
+
+/// What "Send" improves while the open session's work in phases waits for a decision: the
+/// session, the target and the button's words.
+fn improves(state: &UiState) -> Option<(String, crate::phases_view::Target, String)> {
+    let p = state.open_project()?;
+    Some((p.session.clone(), crate::phases_view::waiting(p)?, crate::phases_view::send_label(p)?))
 }
 
 /// About how wide the main row's controls are (the "+", the apps, Claude · Codex · Gemini).
@@ -169,12 +224,22 @@ fn material_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     });
 }
 
-/// "Send", which sets `send` when clicked.
+/// "Send", which sets `send` when clicked; "Improve phase N" while a phase waits for a decision.
 fn send_button(ui: &mut egui::Ui, state: &UiState, dangerous: bool, send: &mut bool) {
     let enabled = !state.prompt.sending && state.connection.shows_content();
-    let label = if state.prompt.sending { "Sending…".to_owned() } else { format!("Send  {SEND_KEYS}") };
-    let button = SendButton { label, sending: state.prompt.sending, dangerous };
-    if ui.add_enabled(enabled, button).on_hover_text(format!("Sends the message to the session ({SEND_KEYS}).")).clicked() {
+    let improve = improves(state).map(|(_, _, label)| label);
+    let label = match (&improve, state.prompt.sending) {
+        (_, true) => "Sending…".to_owned(),
+        (Some(words), false) => words.clone(),
+        (None, false) => format!("Send  {SEND_KEYS}"),
+    };
+    let hint = match &improve {
+        Some(words) => format!("{words}: your text is what should change ({SEND_KEYS})."),
+        None => format!("Sends the message to the session ({SEND_KEYS})."),
+    };
+    let title = improve.unwrap_or_else(|| "Send".to_owned());
+    let button = SendButton { label, title, sending: state.prompt.sending, dangerous };
+    if ui.add_enabled(enabled, button).on_hover_text(hint).clicked() {
         *send = true;
     }
 }
@@ -186,6 +251,8 @@ const DANGER_FILL: Color32 = Color32::from_rgb(0xdc, 0x35, 0x45);
 /// spinner while sending. Its name stays "Send  ⌘ Enter".
 struct SendButton {
     label: String,
+    /// What it shows: "Send", or "Improve phase N".
+    title: String,
     sending: bool,
     dangerous: bool,
 }
@@ -193,7 +260,10 @@ struct SendButton {
 impl egui::Widget for SendButton {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let t = TOKENS;
-        let (rect, response) = ui.allocate_exact_size(vec2(SEND_WIDTH, 36.0), Sense::click());
+        // "Send" has its width; "Improve phase N" as wide as its words and the key caps need.
+        let words = ui.painter().layout_no_wrap(self.title.clone(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
+        let width = SEND_WIDTH.max(words.size().x + 86.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &self.label));
         if ui.is_rect_visible(rect) {
@@ -215,7 +285,7 @@ impl egui::Widget for SendButton {
                 painter.rect_stroke(rect, radius, Stroke::new(1.0, Color32::from_white_alpha(28)), StrokeKind::Inside);
             }
             let color = if enabled || self.sending { Color32::WHITE } else { t.faint };
-            let text = if self.sending { "Sending…" } else { "Send" };
+            let text = if self.sending { "Sending…" } else { self.title.as_str() };
             let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::new(14.0, crate::theme::weight::semibold()), color);
             let caps: Vec<_> = if self.sending {
                 Vec::new()
@@ -588,8 +658,29 @@ fn request(state: &UiState) -> Result<Action, String> {
     state.session_request().map(Action::SendSession)
 }
 
-/// "Send": a reason not to, the dangerous-mode question, or the request.
+/// "Send": a reason not to, the dangerous-mode question, or the request. While a decision of the
+/// session's work in phases waits, it is "Improve" with the text as its comment.
 pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
+    if state.screen == Screen::Sessions
+        && let Some((session, target, _)) = improves(state)
+    {
+        let comment = state.prompt.text.trim().to_owned();
+        if comment.is_empty() {
+            state.prompt.error = Some("Write what should change: it goes as the comment of Improve.".into());
+            return;
+        }
+        state.prompt.error = None;
+        state.prompt.sending = true;
+        state.sessions.phases.busy = true;
+        actions.push(Action::Phases(crate::phases_view::PhasesCall::Decide {
+            session,
+            target,
+            decision: craftcrew_proto::PhaseDecision::Improve,
+            comment: Some(comment),
+            composer: true,
+        }));
+        return;
+    }
     match request(state) {
         Err(e) => state.prompt.error = Some(e),
         Ok(_) if state.prompt_permission().is_dangerous() && state.defaults.confirm_dangerous => {

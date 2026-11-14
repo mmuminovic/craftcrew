@@ -655,21 +655,25 @@ fn sessions(s: &mut UiState) {
     open.agents =
         vec![lane(CraftApp::VectorCraft, 2, "dmo021", 31_800, TaskState::Done), lane(CraftApp::PhotoCraft, 2, "dmo030", 120_400, TaskState::Running)];
     let day = 86_400_000;
+    // A promo video in phases: the plan approved, two phases approved (one by Auto-accept), the
+    // voice-over waits for review.
+    let (phased, phased_messages) = phases_session(&task_of, &message, now());
     s.sessions.list = Some(vec![
+        phased.clone(),
         open.clone(),
         summary("p4m1xa", "Holiday photos, warmer tones", 3, TaskState::Done, day + 3_600_000),
         summary("k2v9rc", "Promo images for the app launch", 12, TaskState::Done, 2 * day),
         summary("w7d4nt", "Logo variants for the bakery", 5, TaskState::Failed, 4 * day),
         summary("b3q8zs", "Storyboard for the 30 s spot", 4, TaskState::Done, 8 * day),
     ]);
-    s.sessions.open = Some(open.id.clone());
-    let mut view =
-        crate::sessions_screen::SessionView::new(SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer] });
+    // The crew's session is on the list; the one in phases is open.
+    let _crew = (open, vec![logo, coordinator, badge, poster, answer, warmer], workdir);
+    s.sessions.open = Some(phased.id.clone());
+    let mut view = crate::sessions_screen::SessionView::new(SessionInfo { summary: phased, messages: phased_messages });
     view.files = vec![
-        FileEntry { name: "badge.png".into(), path: format!("{workdir}/badge.png"), size: 96_000, dir: false },
-        FileEntry { name: "logo.png".into(), path: format!("{workdir}/logo.png"), size: 184_000, dir: false },
-        FileEntry { name: "logo.svg".into(), path: format!("{workdir}/logo.svg"), size: 12_400, dir: false },
-        FileEntry { name: "poster.png".into(), path: format!("{workdir}/poster.png"), size: 2_400_000, dir: false },
+        FileEntry { name: "plan.md".into(), path: format!("{PHASES_FOLDER}/plan.md"), size: 3_100, dir: false },
+        FileEntry { name: "script.md".into(), path: format!("{PHASES_FOLDER}/assets/script.md"), size: 5_800, dir: false },
+        FileEntry { name: "vo_01.wav".into(), path: format!("{PHASES_FOLDER}/assets/vo_01.wav"), size: 412_000, dir: false },
     ];
     s.sessions.view = Some(view);
     let skill = |name: &str, description: &str, enabled: bool| craftcrew_proto::ipc::SkillInfo {
@@ -686,6 +690,89 @@ fn sessions(s: &mut UiState) {
 }
 
 const POSTER: &str = "Poster \"Sarajevo Jazz\": logo in VectorCraft, photo in PhotoCraft, PNG";
+
+/// A demo task: id, apps, part in a crew, step, prompt, state, started how long ago.
+type TaskOf<'a> = &'a dyn Fn(&str, &[CraftApp], Option<&str>, Option<&str>, &str, TaskState, i64) -> TaskInfo;
+/// A demo message: the task with its answer and events.
+type MessageOf<'a> = &'a dyn Fn(TaskInfo, Option<&str>, Vec<AgentEvent>) -> craftcrew_proto::ipc::SessionMessage;
+
+/// The demo's session in phases: its summary (with the project) and its messages.
+fn phases_session(
+    task_of: TaskOf<'_>,
+    message: MessageOf<'_>,
+    t: i64,
+) -> (craftcrew_proto::ipc::SessionSummary, Vec<craftcrew_proto::ipc::SessionMessage>) {
+    use craftcrew_proto::ipc::{ProjectInfo, SessionSummary};
+    use serde_json::Value;
+    let plan = json!({"brief": "A 15-second promo for the app launch, for Reels, with a voice-over.", "phases": [
+        {"id": "brief", "title": "Script and hooks", "deliverable": "script.md: 5 hooks scored, the shot list", "review": "Read the hooks", "done": ["One hook chosen"]},
+        {"id": "material", "title": "Key frames", "deliverable": "A still per shot", "review": "The contact sheet", "done": ["Every shot has a still"], "apps": ["photocraft"]},
+        {"id": "voice", "title": "Voice-over", "deliverable": "The lines recorded, vo-script.md", "review": "Listen to the lines", "done": ["Under 15 s"], "apps": ["filmcraft"]},
+        {"id": "preview", "title": "Rough cut", "deliverable": "A half-resolution render", "review": "Watch the preview", "done": ["The first 3 s pass"], "apps": ["filmcraft"]}],
+        "missing": ["A screen recording of the app"], "assumptions": ["English voice-over"]});
+    let plan_text = format!("Four phases, each with something quick to look at before the finals.\n\n```craftcrew-plan\n{plan}\n```");
+    let report = |summary: &str, not_done: &[&str], files: &[&str], previews: &[&str]| json!({"summary": summary, "done": ["The criteria of the phase"], "not_done": not_done, "files": files, "previews": previews, "notes": []});
+    let brief = report("Five hooks scored; \"The result first\" won. The shot list adds up to 15 s.", &[], &["assets/script.md"], &[]);
+    let material = report("Six key frames, one per shot.", &[], &["photocraft/v1/sheet.png"], &[]);
+    let voice = report(
+        "Four lines recorded with the session's narrator; 14.2 s in all.",
+        &["The last line runs 0.3 s into the end card"],
+        &["assets/vo_01.wav", "assets/vo-script.md"],
+        &[PREVIEW_HOOK, PREVIEW_END],
+    );
+    let answer = |r: &Value| format!("Done.\n\n```craftcrew-phase\n{r}\n```");
+    let prompt = |n: u32, title: &str, id: &str| format!("This is phase {n} of 4 of work in phases the user approved: **{title}** (`{id}`).");
+    let messages = vec![
+        message(
+            task_of("dph010", &[], None, None, "A 15-second promo video for the app launch, with a voice-over.", TaskState::Done, 3_000_000),
+            Some(&plan_text),
+            Vec::new(),
+        ),
+        message(
+            task_of("dph011", &[], None, None, &prompt(1, "Script and hooks", "brief"), TaskState::Done, 2_600_000),
+            Some(&answer(&brief)),
+            Vec::new(),
+        ),
+        message(
+            task_of("dph012", &[CraftApp::PhotoCraft], None, None, &prompt(2, "Key frames", "material"), TaskState::Done, 1_800_000),
+            Some(&answer(&material)),
+            Vec::new(),
+        ),
+        message(
+            task_of("dph013", &[CraftApp::FilmCraft], None, None, &prompt(3, "Voice-over", "voice"), TaskState::Done, 600_000),
+            Some(&answer(&voice)),
+            Vec::new(),
+        ),
+    ];
+    let phase = |n: u32, id: &str, state: &str, task: &str, report: Option<&Value>, auto: bool| {
+        json!({"n": n, "id": id, "title": plan["phases"][(n - 1) as usize]["title"], "state": state, "iteration": u32::from(task != "-"), "task": task,
+            "report": report, "auto_approved": auto, "locked": if state == "approved" { json!(["assets/script.md"]) } else { json!([]) }, "updated_at": t})
+    };
+    let project: Option<ProjectInfo> = serde_json::from_value(json!({
+        "id": "dpr001", "session": "f5ph2s", "state": "phase_review", "plan_task": "dph010", "plan_version": 1, "plan": plan, "asking": false,
+        "auto_accept": false, "auto_next": true, "auto_approved_count": 1, "current": 3,
+        "phases": [phase(1, "brief", "approved", "dph011", Some(&brief), true), phase(2, "material", "approved", "dph012", Some(&material), false),
+            phase(3, "voice", "review", "dph013", Some(&voice), false), phase(4, "preview", "pending", "-", None, false)],
+        "created_at": t - 3_000_000, "updated_at": t
+    }))
+    .ok();
+    let summary = SessionSummary {
+        id: "f5ph2s".into(),
+        title: "Promo video for the launch".into(),
+        workdir: PHASES_FOLDER.into(),
+        created_at: t - 3_100_000,
+        updated_at: t - 500_000,
+        message_count: 4,
+        state: Some(TaskState::Done),
+        agent: Some(AgentKind::Claude),
+        skills: None,
+        mode: craftcrew_proto::SessionMode::Single,
+        agents: Vec::new(),
+        narrator: None,
+        project: project.map(Box::new),
+    };
+    (summary, messages)
+}
 
 /// The demo's recipe runs: "RAW to PDF" as it goes (retouching, in dangerous mode), and
 /// "Better of two" done, with the judge's decision.
@@ -963,8 +1050,18 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// The demo's two screenshots: a logo on a VectorCraft artboard, a stage photo in PhotoCraft.
 pub fn images() -> Vec<(String, ColorImage)> {
-    vec![(VECTORCRAFT_SHOT.into(), vectorcraft()), (PHOTOCRAFT_SHOT.into(), photocraft())]
+    let mut out = vec![(VECTORCRAFT_SHOT.into(), vectorcraft()), (PHOTOCRAFT_SHOT.into(), photocraft())];
+    // The previews of the demo's phase in review.
+    for (name, image) in [(PREVIEW_HOOK, photocraft()), (PREVIEW_END, vectorcraft())] {
+        out.push((format!("{PHASES_FOLDER}/{name}"), image));
+    }
+    out
 }
+
+/// The folder of the demo's session in phases, and its phase in review's previews.
+const PHASES_FOLDER: &str = "~/CraftCrew/sessions/f5ph2s";
+const PREVIEW_HOOK: &str = "work/previews/phase-03/frame-0.5s.png";
+const PREVIEW_END: &str = "work/previews/phase-03/frame-14.0s.png";
 
 fn vectorcraft() -> ColorImage {
     let (bg, ring, text, accent) = (rgb(0x141619), rgb(0xe59d66), rgb(0xe3e6ea), rgb(0x5d9df0));

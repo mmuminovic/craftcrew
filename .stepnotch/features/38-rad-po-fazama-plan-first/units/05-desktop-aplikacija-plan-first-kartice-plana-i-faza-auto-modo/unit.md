@@ -4,10 +4,10 @@ id: 9653efc8-9a15-4739-92cd-f667c1b70ac0
 slug: desktop-aplikacija-plan-first-kartice-plana-i-faza-auto-modo
 title: 'Desktop aplikacija — Plan first, kartice plana i faza, auto modovi'
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 503405c3d8742613aecabe8832f92e3ab3b9a98d
+git_base: 503405c3d8742613aecabe8832f92e3ab3b9a98d
 acceptance:
   - >-
     Prompt bar ima Plan first, Auto-accept i Auto-next s hover značenjem;

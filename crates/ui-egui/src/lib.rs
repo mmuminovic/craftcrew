@@ -19,6 +19,7 @@ pub mod link;
 pub mod model_picker;
 pub mod notify;
 pub mod permission_select;
+pub mod phases_view;
 pub mod prompt_bar;
 pub mod quiz;
 pub mod recipe_run;
@@ -478,6 +479,19 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::SessionSent(Err(self.offline()))),
                 },
+                Action::Phases(call) => {
+                    let (session, composer) = (call.session().to_owned(), call.composer());
+                    match &self.link {
+                        Some(link) => link.call(call.method(), call.params(), move |r| {
+                            Some(LinkEvent::Project {
+                                session,
+                                result: r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())),
+                                composer,
+                            })
+                        }),
+                        None => self.state.apply(LinkEvent::Project { session, result: Err(self.offline()), composer }),
+                    }
+                }
                 Action::RetrySession(params) => match &self.link {
                     Some(link) => link.call("sessions.send", params, |r| {
                         Some(LinkEvent::SessionRetried(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))

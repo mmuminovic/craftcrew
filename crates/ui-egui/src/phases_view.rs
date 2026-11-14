@@ -1,0 +1,700 @@
+//! Work in phases ("Plan first") on the Sessions screen, from `SessionSummary.project` alone (the
+//! daemon keeps the state; every button is a `phases.*` call, [`PhasesCall`]):
+//!
+//! - the phase strip on top of the session: a mark per phase (pending, running, waiting for review,
+//!   approved, approved automatically, declined, failed, stale), a click scrolls to its card; the
+//!   project's Auto-accept and Auto-next (`phases.set_auto`) and "Cancel project"; once done,
+//!   "N phases, M approved automatically — review them";
+//! - the plan's card under the plan's answer: the brief, every phase (its apps, what it delivers and
+//!   what you review), the missing material and the assumptions, with "Approve plan", "Improve" (a
+//!   comment) and "Decline";
+//! - a phase's card under each of its runs: the summary, "Done", "Not done" (marked), the files
+//!   (Show, Transfer to…), the previews (a click enlarges) and the notes, with "Approve", "Improve"
+//!   (a comment is needed) and "Decline" on its latest run — also on an approved one, for a later
+//!   look — and "Start next phase" when the next waits;
+//! - in the composer: why an automatic run stopped, "Send" as "Improve phase N" while a decision
+//!   waits (the text is the comment), and "Big request — work in phases?".
+
+use std::path::Path;
+
+use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo, SessionMessage};
+use craftcrew_proto::phases::{PLAN_FENCE, PhaseReport, Plan, REPORT_FENCE, parse_plan, parse_report};
+use craftcrew_proto::{PhaseDecision, PhaseState, ProjectState};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, vec2};
+use serde_json::{Value, json};
+
+use crate::icons::{self, Icon};
+use crate::kit::{self, Button, Mark, Tone};
+use crate::shell::Action;
+use crate::state::UiState;
+use crate::theme::{TOKENS, font, mix};
+use crate::thumbs::Thumbnails;
+
+/// What the hover of "Plan first" says.
+pub const PLAN_FIRST_HINT: &str = "Plan first: the agent writes a plan of the whole job (plan.md) without touching the apps; you approve, improve or decline it, then the phases run one by one, each stopping with a report for your decision.";
+/// What the hover of "Auto-accept" says.
+pub const AUTO_ACCEPT_HINT: &str =
+    "Auto-accept: the plan and every phase that ends well are approved by themselves (as Approve; locked by hashes the same way).";
+/// What the hover of "Auto-next" says.
+pub const AUTO_NEXT_HINT: &str =
+    "Auto-next: after an approval (yours or automatic) the next phase starts by itself; without it, it waits for Start next phase.";
+/// A prompt longer than this many words is a big request ("work in phases?").
+pub const BIG_WORDS: usize = 40;
+
+/// The Sessions screen's part of work in phases.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhasesUi {
+    /// The comment of an Improve being written.
+    pub improve: Option<ImproveDraft>,
+    /// A `phases.*` call is on its way.
+    pub busy: bool,
+    /// Scroll to this phase's latest card (a click on the strip).
+    pub scroll_to: Option<u32>,
+}
+
+/// "Improve" opened on the plan or a phase, with what should change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImproveDraft {
+    pub target: Target,
+    pub text: String,
+}
+
+/// The plan, or a phase by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Plan,
+    Phase(u32),
+}
+
+impl Target {
+    fn value(self) -> Value {
+        match self {
+            Target::Plan => json!("plan"),
+            Target::Phase(n) => json!(n),
+        }
+    }
+}
+
+/// A `phases.*` call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PhasesCall {
+    /// `phases.decide`; `composer`: the comment is the composer's text.
+    Decide {
+        session: String,
+        target: Target,
+        decision: PhaseDecision,
+        comment: Option<String>,
+        composer: bool,
+    },
+    StartNext {
+        session: String,
+    },
+    Cancel {
+        session: String,
+    },
+    SetAuto {
+        session: String,
+        auto_accept: Option<bool>,
+        auto_next: Option<bool>,
+    },
+}
+
+impl PhasesCall {
+    pub fn method(&self) -> &'static str {
+        match self {
+            PhasesCall::Decide { .. } => "phases.decide",
+            PhasesCall::StartNext { .. } => "phases.start_next",
+            PhasesCall::Cancel { .. } => "phases.cancel",
+            PhasesCall::SetAuto { .. } => "phases.set_auto",
+        }
+    }
+
+    pub fn params(&self) -> Value {
+        match self {
+            PhasesCall::Decide { session, target, decision, comment, .. } => {
+                let mut p = json!({"session": session, "target": target.value(), "decision": decision});
+                if let Some(c) = comment {
+                    p["comment"] = json!(c);
+                }
+                p
+            }
+            PhasesCall::StartNext { session } | PhasesCall::Cancel { session } => json!({"session": session}),
+            PhasesCall::SetAuto { session, auto_accept, auto_next } => {
+                let mut p = json!({"session": session});
+                if let Some(on) = auto_accept {
+                    p["auto_accept"] = json!(on);
+                }
+                if let Some(on) = auto_next {
+                    p["auto_next"] = json!(on);
+                }
+                p
+            }
+        }
+    }
+
+    pub fn session(&self) -> &str {
+        match self {
+            PhasesCall::Decide { session, .. }
+            | PhasesCall::StartNext { session }
+            | PhasesCall::Cancel { session }
+            | PhasesCall::SetAuto { session, .. } => session,
+        }
+    }
+
+    pub fn composer(&self) -> bool {
+        matches!(self, PhasesCall::Decide { composer: true, .. })
+    }
+}
+
+/// What waits for the user's decision: the plan, or the phase whose run ended (or failed, or was
+/// declined).
+pub fn waiting(p: &ProjectInfo) -> Option<Target> {
+    match p.state {
+        ProjectState::PlanReview => Some(Target::Plan),
+        ProjectState::PhaseReview => p
+            .phases
+            .iter()
+            .find(|ph| matches!(ph.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined))
+            .map(|ph| Target::Phase(ph.n)),
+        _ => None,
+    }
+}
+
+/// "Send" while a decision waits: "Improve phase N" (or "Improve the plan").
+pub fn send_label(p: &ProjectInfo) -> Option<String> {
+    match waiting(p)? {
+        Target::Plan => Some("Improve the plan".into()),
+        Target::Phase(n) => Some(format!("Improve phase {n}")),
+    }
+}
+
+/// The composer suggests Plan first for a big request: more than [`BIG_WORDS`] words, or two apps
+/// or more.
+pub fn big_request(text: &str, apps: usize) -> bool {
+    let words = text.split_whitespace().count();
+    words > 0 && (words > BIG_WORDS || apps >= 2)
+}
+
+/// What a message of the session is in its work in phases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// An answer with a plan.
+    Plan,
+    /// Run `run` (from 1) of phase `n`.
+    Phase { n: u32, run: u32 },
+}
+
+/// The phase a prompt is for: "This is phase N of M …".
+fn phase_of_prompt(prompt: &str) -> Option<u32> {
+    let rest = prompt.strip_prefix("This is phase ")?;
+    rest.split_whitespace().next()?.parse().ok()
+}
+
+/// What `m` is among `messages` (oldest first) when the session works in phases.
+pub fn part(messages: &[SessionMessage], m: &SessionMessage) -> Option<Part> {
+    if let Some(n) = phase_of_prompt(&m.task.prompt) {
+        let before = messages
+            .iter()
+            .take_while(|x| !std::ptr::eq(*x, m))
+            .filter(|x| x.task.summary.crew_role.as_deref().is_none_or(|r| r == "coordinator") && phase_of_prompt(&x.task.prompt) == Some(n))
+            .count();
+        return Some(Part::Phase { n, run: u32::try_from(before + 1).unwrap_or(u32::MAX) });
+    }
+    let text = m.task.final_text.as_deref()?;
+    parse_plan(text).is_ok().then_some(Part::Plan)
+}
+
+/// `text` without its last block of `fence` (what the agent said around it), trimmed.
+pub fn without_block(text: &str, fence: &str) -> String {
+    match text.rfind(&format!("```{fence}")) {
+        Some(at) => {
+            let before = text.get(..at).unwrap_or_default().trim_end();
+            let after = text.get(at..).and_then(|rest| rest.get(3..)).and_then(|rest| rest.find("```").and_then(|end| rest.get(end + 3..)));
+            match after.map(str::trim).filter(|a| !a.is_empty()) {
+                Some(a) => format!("{before}\n\n{a}"),
+                None => before.to_owned(),
+            }
+        }
+        None => text.trim().to_owned(),
+    }
+}
+
+/// The plan's text without its block, for the answer above the card.
+pub fn plan_prose(text: &str) -> String {
+    without_block(text, PLAN_FENCE)
+}
+
+/// A phase's answer without its report block.
+pub fn report_prose(text: &str) -> String {
+    without_block(text, REPORT_FENCE)
+}
+
+/// How a phase looks: its tone, mark and words.
+pub fn look(ph: &PhaseInfo) -> (Tone, Icon, &'static str) {
+    match ph.state {
+        PhaseState::Pending => (Tone::Neutral, Icon::Clock, "pending"),
+        PhaseState::Running => (Tone::Info, Icon::Play, "running"),
+        PhaseState::Review => (Tone::Warning, Icon::Eye, "waits for your review"),
+        PhaseState::Approved if ph.auto_approved => (Tone::Accent, Icon::Wand, "approved automatically"),
+        PhaseState::Approved => (Tone::Success, Icon::Check, "approved"),
+        PhaseState::Declined => (Tone::Danger, Icon::X, "declined"),
+        PhaseState::Failed => (Tone::Danger, Icon::XCircle, "failed"),
+        PhaseState::Stale => (Tone::Warning, Icon::Refresh, "stale: runs again"),
+    }
+}
+
+/// The project in a few words, for the strip.
+fn project_words(p: &ProjectInfo) -> String {
+    match p.state {
+        ProjectState::Planning if p.asking => "The plan has questions for you".into(),
+        ProjectState::Planning => "Writing the plan…".into(),
+        ProjectState::PlanReview => "The plan waits for your decision".into(),
+        ProjectState::Running => match p.current {
+            Some(n) => format!("Phase {n} is working…"),
+            None => "Working…".into(),
+        },
+        ProjectState::PhaseReview => match (waiting(p), p.next) {
+            (Some(Target::Phase(n)), _) => format!("Phase {n} waits for your decision"),
+            (_, Some(n)) => format!("Phase {n} is ready to start"),
+            _ => "Waits for you".into(),
+        },
+        ProjectState::Done => "Done".into(),
+        ProjectState::Declined => "The plan was declined".into(),
+        ProjectState::Cancelled => "Cancelled".into(),
+        ProjectState::Failed => "Failed".into(),
+    }
+}
+
+/// "4 phases, 2 approved automatically — review them" once the work is done.
+pub fn done_summary(p: &ProjectInfo) -> Option<String> {
+    if p.state != ProjectState::Done {
+        return None;
+    }
+    let n = p.phases.len();
+    let phases = if n == 1 { "1 phase".to_owned() } else { format!("{n} phases") };
+    Some(match p.auto_approved_count {
+        0 => format!("{phases}, all approved."),
+        m => format!("{phases}, {m} approved automatically — review them"),
+    })
+}
+
+/// The strip on top of a session that works (or worked) in phases.
+pub fn strip(ui: &mut egui::Ui, state: &mut UiState, p: &ProjectInfo, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let busy = state.sessions.phases.busy;
+    Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 8)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                icons::show(ui, Icon::Layers, 16.0, t.accent_hover);
+                ui.label(kit::text("Phases", font::body_strong(), t.text));
+                for ph in &p.phases {
+                    if phase_mark(ui, ph).clicked() {
+                        state.sessions.phases.scroll_to = Some(ph.n);
+                    }
+                }
+                ui.add_space(4.0);
+                ui.label(kit::text(project_words(p), font::small(), t.muted));
+            });
+            // The project's own auto modes and Cancel project, each toggle beside its name.
+            let open = p.state.is_open() || p.state == ProjectState::Done;
+            if open {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(12.0, 6.0);
+                    let mut accept = p.auto_accept;
+                    let changed = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let r = ui.add_enabled_ui(!busy, |ui| kit::toggle(ui, &mut accept, "Auto-accept for this work")).inner;
+                            ui.label(kit::text("Auto-accept", font::small(), t.muted)).on_hover_text(AUTO_ACCEPT_HINT);
+                            r.on_hover_text(AUTO_ACCEPT_HINT).changed()
+                        })
+                        .inner;
+                    if changed {
+                        state.sessions.phases.busy = true;
+                        actions.push(Action::Phases(PhasesCall::SetAuto { session: p.session.clone(), auto_accept: Some(accept), auto_next: None }));
+                    }
+                    let mut next = p.auto_next;
+                    let changed = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let r = ui.add_enabled_ui(!busy, |ui| kit::toggle(ui, &mut next, "Auto-next for this work")).inner;
+                            ui.label(kit::text("Auto-next", font::small(), t.muted)).on_hover_text(AUTO_NEXT_HINT);
+                            r.on_hover_text(AUTO_NEXT_HINT).changed()
+                        })
+                        .inner;
+                    if changed {
+                        state.sessions.phases.busy = true;
+                        actions.push(Action::Phases(PhasesCall::SetAuto { session: p.session.clone(), auto_accept: None, auto_next: Some(next) }));
+                    }
+                    if p.state.is_open() {
+                        let cancel = ui
+                            .add_enabled(!busy, Button::danger("Cancel project").small())
+                            .on_hover_text("Ends the work in phases (a phase still working is cancelled); the files stay and the session takes other messages again.");
+                        if cancel.clicked() {
+                            state.sessions.phases.busy = true;
+                            actions.push(Action::Phases(PhasesCall::Cancel { session: p.session.clone() }));
+                        }
+                    }
+                });
+            }
+            if let Some(error) = &p.error
+                && !p.state.is_open()
+                && p.state != ProjectState::Done
+            {
+                ui.add(egui::Label::new(kit::text(error, font::small(), t.danger)).wrap());
+            }
+            if let Some(summary) = done_summary(p) {
+                ui.horizontal(|ui| {
+                    icons::show(ui, Icon::CheckCircle, 14.0, t.ok);
+                    ui.label(kit::text(&summary, font::small(), t.text));
+                    if let Some(first) = p.phases.iter().find(|ph| ph.auto_approved && ph.state == PhaseState::Approved) {
+                        let link = format!("Review phase {}", first.n);
+                        if ui.add(Button::ghost(link).small()).clicked() {
+                            state.sessions.phases.scroll_to = Some(first.n);
+                        }
+                    }
+                });
+            }
+        },
+    );
+}
+
+/// One phase on the strip: a round mark in its state's tone (a spinner while it runs), named
+/// "Phase N <id>: <state>" for people and tests.
+fn phase_mark(ui: &mut egui::Ui, ph: &PhaseInfo) -> egui::Response {
+    let (tone, icon, words) = look(ph);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+    let name = format!("Phase {} {}: {words}", ph.n, ph.id);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let c = rect.center();
+        painter.circle_filled(c, 12.0, tone.soft(TOKENS.raised));
+        painter.circle_stroke(c, 12.0, Stroke::new(if response.hovered() { 2.0 } else { 1.2 }, tone.color()));
+        match ph.state {
+            PhaseState::Running => {
+                ui.put(Rect::from_center_size(c, Vec2::splat(14.0)), egui::Spinner::new().size(14.0).color(tone.color()));
+            }
+            PhaseState::Pending => {
+                painter.text(c, egui::Align2::CENTER_CENTER, ph.n.to_string(), font::small_strong(), TOKENS.muted);
+            }
+            _ => icons::paint(painter, Rect::from_center_size(c, Vec2::splat(13.0)), icon, tone.color(), 2.0),
+        }
+    }
+    let title = if ph.title.is_empty() { ph.id.clone() } else { ph.title.clone() };
+    response.on_hover_text(format!(
+        "Phase {} · {title}: {words}{}",
+        ph.n,
+        if ph.iteration > 1 { format!(" (run v{})", ph.iteration) } else { String::new() }
+    ))
+}
+
+/// Above the composer: why an automatic run stopped.
+pub fn stopped_banner(ui: &mut egui::Ui, p: &ProjectInfo) {
+    if let Some(reason) = &p.stopped_reason {
+        kit::banner(ui, Tone::Warning, Icon::Alert, format!("The automatic run stopped: {reason}"), None);
+    }
+}
+
+/// The buttons of a decision: Approve (`approve`: its label, none to leave it out), Improve with
+/// its comment, Decline. `enabled`: nothing else is on its way and nothing works.
+fn decision_row(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    session: &str,
+    target: Target,
+    approve: Option<&str>,
+    enabled: bool,
+    actions: &mut Vec<Action>,
+) {
+    let decide = |decision, comment: Option<String>| {
+        Action::Phases(PhasesCall::Decide { session: session.to_owned(), target, decision, comment, composer: false })
+    };
+    let open = state.sessions.phases.improve.as_ref().is_some_and(|d| d.target == target);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+        if let Some(label) = approve
+            && ui.add_enabled(enabled, Button::primary(label).icon(Icon::Check).small()).clicked()
+        {
+            state.sessions.phases.busy = true;
+            actions.push(decide(PhaseDecision::Approve, None));
+        }
+        if ui
+            .add_enabled(enabled && !open, Button::secondary("Improve").icon(Icon::Pencil).small())
+            .on_hover_text("Runs it again with what you say should change.")
+            .clicked()
+        {
+            state.sessions.phases.improve = Some(ImproveDraft { target, text: String::new() });
+        }
+        let decline_hint = match target {
+            Target::Plan => "Declines the plan: plan.md goes to _declined/ and the work ends.",
+            Target::Phase(_) => "Declines this run: its folders go to _declined/ (nothing is deleted); the phases that build on it wait.",
+        };
+        if ui.add_enabled(enabled, Button::danger("Decline").icon(Icon::X).small()).on_hover_text(decline_hint).clicked() {
+            state.sessions.phases.busy = true;
+            actions.push(decide(PhaseDecision::Decline, None));
+        }
+    });
+    if !open {
+        return;
+    }
+    let mut send = false;
+    let mut cancel = false;
+    if let Some(draft) = state.sessions.phases.improve.as_mut() {
+        ui.add(
+            egui::TextEdit::multiline(&mut draft.text)
+                .id_salt(("improve", format!("{target:?}")))
+                .hint_text("What should change?")
+                .desired_rows(2)
+                .desired_width(f32::INFINITY),
+        );
+        let written = !draft.text.trim().is_empty();
+        ui.horizontal(|ui| {
+            let go = ui
+                .add_enabled(enabled && written, Button::primary("Send improvement").small())
+                .on_disabled_hover_text("Write what should change first.");
+            send = go.clicked();
+            cancel = ui.add(Button::ghost("Cancel").small()).clicked();
+        });
+    }
+    if send && let Some(draft) = state.sessions.phases.improve.clone() {
+        state.sessions.phases.busy = true;
+        actions.push(decide(PhaseDecision::Improve, Some(draft.text.trim().to_owned())));
+    }
+    if cancel {
+        state.sessions.phases.improve = None;
+    }
+}
+
+/// A list under a small heading; nothing when empty.
+fn list(ui: &mut egui::Ui, heading: &str, items: &[String]) {
+    let t = TOKENS;
+    if items.is_empty() {
+        return;
+    }
+    ui.label(kit::text(heading, font::small_strong(), t.muted));
+    for item in items {
+        ui.horizontal_top(|ui| {
+            ui.label(kit::text("•", font::body(), t.faint));
+            ui.add(egui::Label::new(kit::text(item, font::body(), t.text)).wrap());
+        });
+    }
+}
+
+/// The plan's card: its brief, phases, missing material and assumptions; the decision when it is
+/// the plan that waits (`current`).
+pub fn plan_card(ui: &mut egui::Ui, state: &mut UiState, p: Option<&ProjectInfo>, plan: &Plan, current: bool, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line_strong)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal(|ui| {
+                icons::show(ui, Icon::Layers, 16.0, t.accent_hover);
+                let n = plan.phases.len();
+                ui.label(kit::text(format!("Plan · {n} {}", if n == 1 { "phase" } else { "phases" }), font::body_strong(), t.text));
+            });
+            if !plan.brief.is_empty() {
+                ui.add(egui::Label::new(kit::text(&plan.brief, font::body(), t.text)).wrap());
+            }
+            for (i, ph) in plan.phases.iter().enumerate() {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 11.0, mix(t.accent, t.bg, 0.25));
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, (i + 1).to_string(), font::small_strong(), t.text);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(kit::text(&ph.title, font::body_strong(), t.text));
+                            if ph.apps.is_empty() {
+                                ui.label(kit::text("· the message's apps", font::small(), t.faint));
+                            }
+                            for app in &ph.apps {
+                                kit::app_tile(ui, *app, 16.0);
+                                ui.label(kit::text(app.display_name(), font::small(), t.muted));
+                            }
+                        });
+                        ui.add(egui::Label::new(kit::text(format!("Delivers: {}", ph.deliverable), font::small(), t.muted)).wrap());
+                        ui.add(egui::Label::new(kit::text(format!("You review: {}", ph.review), font::small(), t.muted)).wrap());
+                    });
+                });
+            }
+            list(ui, "Missing material", &plan.missing);
+            list(ui, "Assumptions", &plan.assumptions);
+            if current && let Some(p) = p {
+                ui.add_space(4.0);
+                let enabled = !state.sessions.phases.busy;
+                decision_row(ui, state, &p.session, Target::Plan, Some("Approve plan"), enabled, actions);
+            }
+        },
+    );
+}
+
+/// A phase run's card: its summary, Done, Not done (marked), files, previews and notes, and on the
+/// phase's latest run its decision.
+#[allow(clippy::too_many_arguments)]
+pub fn phase_card(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    thumbs: &mut Thumbnails,
+    p: &ProjectInfo,
+    workdir: &str,
+    n: u32,
+    run: u32,
+    report: Option<&PhaseReport>,
+    actions: &mut Vec<Action>,
+) {
+    let t = TOKENS;
+    let Some(ph) = p.phases.iter().find(|ph| ph.n == n) else { return };
+    let latest = ph.iteration == run;
+    // The phase's latest report (it has the daemon's notes), else this run's own.
+    let report = if latest { ph.report.as_ref().or(report) } else { report };
+    let frame =
+        Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line_strong)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12));
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let title = if ph.title.is_empty() { ph.id.clone() } else { ph.title.clone() };
+            ui.label(kit::text(format!("Phase {n} · {title} (v{run})"), font::body_strong(), t.text));
+            if latest {
+                let (tone, icon, words) = look(ph);
+                kit::badge_on(ui, tone, Mark::Icon(icon), words, t.raised);
+            } else {
+                kit::badge_on(ui, Tone::Neutral, Mark::None, "an earlier run", t.raised);
+            }
+        });
+        if latest && ph.auto_approved && ph.state == PhaseState::Approved {
+            ui.label(kit::text(
+                "Approved automatically — still yours to review: approve it, improve it or decline it.",
+                font::small(),
+                t.accent_hover,
+            ));
+        }
+        let Some(r) = report else {
+            if ph.state == PhaseState::Running && latest {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                    ui.label(kit::text("Working on this phase…", font::body(), t.muted));
+                });
+            }
+            return;
+        };
+        if !r.summary.is_empty() {
+            ui.add(egui::Label::new(kit::text(&r.summary, font::body(), t.text)).wrap());
+        }
+        list(ui, "Done", &r.done);
+        // What it was meant to do and did not: never missed.
+        let warn = Tone::Warning.color();
+        Frame::NONE
+            .fill(mix(warn, t.bg, 0.12))
+            .stroke(Stroke::new(1.0, mix(warn, t.bg, 0.4)))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if r.not_done.is_empty() {
+                    ui.label(kit::text("Not done: nothing", font::small_strong(), t.muted));
+                } else {
+                    ui.horizontal(|ui| {
+                        icons::show(ui, Icon::Alert, 14.0, warn);
+                        ui.label(kit::text("Not done", font::small_strong(), warn));
+                    });
+                    for item in &r.not_done {
+                        ui.add(egui::Label::new(kit::text(format!("• {item}"), font::body(), t.text)).wrap());
+                    }
+                }
+            });
+        if !r.files.is_empty() {
+            ui.label(kit::text("Files", font::small_strong(), t.muted));
+            for f in &r.files {
+                let path = Path::new(workdir).join(f).display().to_string();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    kit::file_tile(ui, f, false, 20.0);
+                    ui.label(kit::text(f, font::small(), t.text)).on_hover_text(&path);
+                    if ui.add(crate::kit::IconButton::new(Icon::Reveal, "Show in Finder").size(24.0)).clicked() {
+                        actions.push(Action::Reveal(path.clone()));
+                    }
+                    if ui.add(crate::kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0)).clicked() {
+                        crate::transfer_screen::open_with_file(state, &path);
+                    }
+                });
+            }
+        }
+        if !r.previews.is_empty() {
+            ui.label(kit::text("Previews", font::small_strong(), t.muted));
+            ui.horizontal_wrapped(|ui| {
+                for f in &r.previews {
+                    let path = Path::new(workdir).join(f).display().to_string();
+                    crate::sessions_screen::shot(ui, state, thumbs, &path);
+                }
+            });
+        }
+        list(ui, "Notes", &r.notes);
+    });
+    if latest && state.sessions.phases.scroll_to == Some(n) {
+        shown.response.scroll_to_me(Some(Align::TOP));
+        state.sessions.phases.scroll_to = None;
+    }
+    if !latest || !(p.state.is_open() || p.state == ProjectState::Done) {
+        return;
+    }
+    // The decision, on the latest run; an approved phase keeps it for a later look.
+    let enabled = !state.sessions.phases.busy && p.state != ProjectState::Running;
+    let approve = match ph.state {
+        PhaseState::Review => Some("Approve"),
+        PhaseState::Approved if ph.auto_approved => Some("Approve"),
+        _ => None,
+    };
+    match ph.state {
+        PhaseState::Review | PhaseState::Failed | PhaseState::Declined | PhaseState::Approved | PhaseState::Stale => {
+            ui.add_space(2.0);
+            decision_row(ui, state, &p.session, Target::Phase(n), approve, enabled, actions);
+        }
+        _ => {}
+    }
+    // The next phase waits to be started.
+    if ph.state == PhaseState::Approved
+        && !p.auto_next
+        && p.next.is_some_and(|next| p.phases.iter().filter(|x| x.n < next && x.state == PhaseState::Approved).map(|x| x.n).max() == Some(n))
+        && ui.add_enabled(enabled, Button::primary("Start next phase").icon(Icon::Play).small()).clicked()
+    {
+        state.sessions.phases.busy = true;
+        actions.push(Action::Phases(PhasesCall::StartNext { session: p.session.clone() }));
+    }
+}
+
+/// The line that stands for a phase's prompt in the chat (the prompt itself is CraftCrew's).
+pub fn phase_divider(ui: &mut egui::Ui, p: Option<&ProjectInfo>, n: u32, run: u32) {
+    let t = TOKENS;
+    let title = p.and_then(|p| p.phases.iter().find(|ph| ph.n == n)).map(|ph| if ph.title.is_empty() { ph.id.clone() } else { ph.title.clone() });
+    let total = p.map_or(0, |p| p.phases.len());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        icons::show(ui, Icon::Layers, 14.0, t.faint);
+        let mut words = format!("Phase {n} of {total}");
+        if let Some(title) = title {
+            words.push_str(&format!(" · {title}"));
+        }
+        if run > 1 {
+            words.push_str(&format!(" · run v{run}"));
+        }
+        ui.label(kit::text(words, font::small_strong(), t.muted));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, t.line));
+        });
+    });
+}
+
+/// A message's report: its block, if it has one.
+pub fn report_of(m: &SessionMessage) -> Option<PhaseReport> {
+    parse_report(m.task.final_text.as_deref()?).ok()
+}

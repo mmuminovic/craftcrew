@@ -86,6 +86,8 @@ pub enum Action {
     SendSession(serde_json::Value),
     /// "Retry" under a failed message: `sessions.send` with its params; the prompt bar is left as is.
     RetrySession(serde_json::Value),
+    /// Work in phases: a `phases.*` call for a session ([`crate::phases_view`]).
+    Phases(crate::phases_view::PhasesCall),
     /// `sessions.set_skills {id, skills}` (`None`: the default ones).
     SetSessionSkills(String, Option<Vec<String>>),
     /// `updates.self_apply`: update CraftCrew itself (the user clicked "Update and restart").

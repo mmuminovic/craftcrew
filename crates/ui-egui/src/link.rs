@@ -448,6 +448,8 @@ fn defaults(client: &Client) -> Defaults {
         notifications: get("ui.notifications").and_then(|v| v.parse().ok()).unwrap_or(d.notifications),
         fresh_after_tokens: get("sessions.fresh_after_tokens").and_then(|v| v.parse().ok()).unwrap_or(d.fresh_after_tokens),
         session_mode: get("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
+        auto_accept: get("sessions.auto_accept").and_then(|v| v.parse().ok()).unwrap_or(d.auto_accept),
+        auto_next: get("sessions.auto_next").and_then(|v| v.parse().ok()).unwrap_or(d.auto_next),
     }
 }
 

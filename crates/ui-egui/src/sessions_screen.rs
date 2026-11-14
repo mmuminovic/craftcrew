@@ -90,6 +90,8 @@ pub struct SessionsState {
     pub files_collapsed: bool,
     /// The answers being picked for the quiz of the last message ([`crate::quiz`]).
     pub quiz: Option<crate::quiz::QuizDraft>,
+    /// Work in phases: the comment being written, a call on its way ([`crate::phases_view`]).
+    pub phases: crate::phases_view::PhasesUi,
 }
 
 /// The open session: its messages and the files in its folder.
@@ -902,6 +904,11 @@ fn conversation(
     {
         actions.push(Action::SetSessionNarrator(summary.id.clone(), choice));
     }
+    // Work in phases: where each phase is, the project's auto modes.
+    if let Some(project) = summary.project.as_deref() {
+        ui.add_space(4.0);
+        crate::phases_view::strip(ui, state, project, actions);
+    }
     if let Some((ok, text)) = &state.sessions.message {
         ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger }));
     }
@@ -947,9 +954,17 @@ fn conversation(
             {
                 fresh_divider(ui, &line);
             }
+            let project = summary.project.as_deref();
             match item {
-                Item::One(m) => message(ui, state, m, &files, thumbs, markdown, retry, answerable, actions),
-                Item::Crew(crew) => crew_message(ui, state, crew, thumbs, markdown, answerable, actions),
+                Item::One(m) => {
+                    let ctx = Phased { project, part: project.and_then(|_| crate::phases_view::part(messages, m)), workdir: &summary.workdir };
+                    message(ui, state, m, &files, thumbs, markdown, retry, answerable, &ctx, actions);
+                }
+                Item::Crew(crew) => {
+                    let part = project.and(crew.first()).and_then(|m| crate::phases_view::part(messages, m));
+                    let ctx = Phased { project, part, workdir: &summary.workdir };
+                    crew_message(ui, state, crew, thumbs, markdown, answerable, &ctx, actions);
+                }
             }
             ui.add_space(8.0);
         }
@@ -1131,6 +1146,50 @@ fn answer_card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R 
     .inner
 }
 
+/// A message's part in the session's work in phases, if it has one.
+struct Phased<'a> {
+    project: Option<&'a craftcrew_proto::ipc::ProjectInfo>,
+    part: Option<crate::phases_view::Part>,
+    workdir: &'a str,
+}
+
+impl Phased<'_> {
+    /// The user's bubble, or for a phase's run (whose prompt is CraftCrew's) a line naming it.
+    fn bubble(&self, ui: &mut egui::Ui, prompt: &str, at: i64) {
+        match self.part {
+            Some(crate::phases_view::Part::Phase { n, run }) => crate::phases_view::phase_divider(ui, self.project, n, run),
+            _ => user_bubble(ui, prompt, at),
+        }
+    }
+
+    /// What the answer says, without the plan's or the report's block (shown as a card).
+    fn prose(&self, text: &str) -> String {
+        match self.part {
+            Some(crate::phases_view::Part::Plan) => crate::phases_view::plan_prose(text),
+            Some(crate::phases_view::Part::Phase { .. }) => crate::phases_view::report_prose(text),
+            None => text.to_owned(),
+        }
+    }
+
+    /// The plan's or the phase's card under the answer of `task` (`text`: its final text).
+    fn card(&self, ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, task: &str, text: Option<&str>, actions: &mut Vec<Action>) {
+        match self.part {
+            Some(crate::phases_view::Part::Plan) => {
+                let Some(plan) = text.and_then(|t| craftcrew_proto::phases::parse_plan(t).ok()) else { return };
+                let current =
+                    self.project.is_some_and(|p| p.state == craftcrew_proto::ProjectState::PlanReview && p.plan_task.as_deref() == Some(task));
+                crate::phases_view::plan_card(ui, state, self.project, &plan, current, actions);
+            }
+            Some(crate::phases_view::Part::Phase { n, run }) => {
+                let Some(project) = self.project else { return };
+                let report = text.and_then(|t| craftcrew_proto::phases::parse_report(t).ok());
+                crate::phases_view::phase_card(ui, state, thumbs, project, self.workdir, n, run, report.as_ref(), actions);
+            }
+            None => {}
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn message(
     ui: &mut egui::Ui,
@@ -1141,11 +1200,12 @@ fn message(
     markdown: &mut CommonMarkCache,
     can_retry: bool,
     answerable: bool,
+    phased: &Phased<'_>,
     actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
     let task = &m.task.summary;
-    user_bubble(ui, &m.task.prompt, task.created_at);
+    phased.bubble(ui, &m.task.prompt, task.created_at);
     let label = task.agent.map(|agent| crate::state::agent_label(agent, m.task.model.as_deref(), m.task.effort.as_deref()));
     let role = match task.apps.as_slice() {
         [app] => Some(format!("· {} agent", app.display_name())),
@@ -1157,7 +1217,7 @@ fn message(
         if let Some(text) = &m.task.final_text {
             // A quick quiz: what the agent says around it, then the questions to answer.
             let quiz = craftcrew_proto::questions::parse(text);
-            let said = if quiz.is_some() { craftcrew_proto::questions::without_block(text) } else { text.clone() };
+            let said = if quiz.is_some() { craftcrew_proto::questions::without_block(text) } else { phased.prose(text) };
             // The viewer names its tables after the `ui`'s id and their place in the text: each
             // answer gets an id of its own, or two answers' tables would share one.
             if !said.is_empty() {
@@ -1180,6 +1240,7 @@ fn message(
                 ui.label(kit::text(doing, font::body(), t.muted));
             });
         }
+        phased.card(ui, state, thumbs, &task.id, m.task.final_text.as_deref(), actions);
         result_files(ui, m, files, actions);
         if let Some(error) = &m.task.error
             && task.state != TaskState::Done
@@ -1446,6 +1507,7 @@ fn lanes(ui: &mut egui::Ui, state: &mut UiState, summary: &SessionSummary) {
 
 /// A message a crew did, as one: the user's text, the plan with each step's state (its activity
 /// and screenshots folded under it, what it took), the answer, and what the whole message took.
+#[allow(clippy::too_many_arguments)]
 fn crew_message(
     ui: &mut egui::Ui,
     state: &mut UiState,
@@ -1453,13 +1515,14 @@ fn crew_message(
     thumbs: &mut Thumbnails,
     markdown: &mut CommonMarkCache,
     answerable: bool,
+    phased: &Phased<'_>,
     actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
     let Some(first) = crew.first() else { return };
     let task = &first.task.summary;
     let shown_state = crew.state();
-    user_bubble(ui, &first.task.prompt, task.created_at);
+    phased.bubble(ui, &first.task.prompt, task.created_at);
     let plan = crew.plan();
     let label = task.agent.map(|agent| crate::state::agent_label(agent, first.task.model.as_deref(), first.task.effort.as_deref()));
     let apps: Vec<&str> = plan.iter().filter_map(|s| s.app).fold(Vec::new(), |mut v, a| {
@@ -1503,7 +1566,8 @@ fn crew_message(
         // The answer.
         let answer = crew.merge.and_then(|m| m.task.final_text.as_deref());
         if let Some(text) = answer {
-            ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, text));
+            let said = phased.prose(text);
+            ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
         } else if crew.open() && !planning {
             let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
             ui.horizontal(|ui| {
@@ -1518,6 +1582,10 @@ fn crew_message(
             && let Some(error) = &last.task.error
         {
             ui.add(egui::Label::new(kit::text(format!("Error: {error}"), font::body(), t.danger)).wrap());
+        }
+        // A phase done by a crew: its report, from the answer.
+        if phased.part.is_some() && !crew.open() {
+            phased.card(ui, state, thumbs, &task.id, answer, actions);
         }
         if let Some(text) = crew_spent_text(crew) {
             ui.label(kit::text(text, font::caption_regular(), t.faint))
@@ -1569,7 +1637,7 @@ fn plan_step(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, cr
     });
 }
 
-fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
+pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
     let t = TOKENS;
     let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
     let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();

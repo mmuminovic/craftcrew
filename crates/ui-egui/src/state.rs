@@ -237,6 +237,13 @@ pub enum LinkEvent {
     SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
     SessionChanged(Result<(), String>),
+    /// The answer to a `phases.*` call for session `session`: its work in phases as it is now.
+    /// `composer`: the composer's text was its comment (cleared when it went).
+    Project {
+        session: String,
+        result: Result<craftcrew_proto::ipc::ProjectInfo, String>,
+        composer: bool,
+    },
     /// `agents.models {agent}` for `agent`: its catalog, or why the request failed.
     Models(AgentKind, Result<Vec<AgentModels>, String>),
     /// `[agents.<agent>] model` / `effort` (at connect).
@@ -289,6 +296,11 @@ pub struct Defaults {
     pub fresh_after_tokens: u64,
     /// How a new session works (`sessions.default_mode`).
     pub session_mode: craftcrew_proto::SessionMode,
+    /// Work in phases: the plan and every phase that ends well approve themselves
+    /// (`sessions.auto_accept`), the start of "Auto-accept" in the composer.
+    pub auto_accept: bool,
+    /// Work in phases: the next phase starts after an approval (`sessions.auto_next`).
+    pub auto_next: bool,
 }
 
 impl Default for Defaults {
@@ -300,6 +312,8 @@ impl Default for Defaults {
             notifications: false,
             fresh_after_tokens: 150_000,
             session_mode: craftcrew_proto::SessionMode::PerApp,
+            auto_accept: false,
+            auto_next: false,
         }
     }
 }
@@ -577,6 +591,13 @@ pub struct PromptState {
     pub effort: Option<String>,
     /// "Other…" was picked: a field for a full model name (Claude) shows beside the list.
     pub other_model: bool,
+    /// "Plan first": the message is done in phases, a plan first (`plan_first`); off again once
+    /// it is sent.
+    pub plan_first: bool,
+    /// "Auto-accept" with Plan first; `None`: as the settings say (`sessions.auto_accept`).
+    pub auto_accept: Option<bool>,
+    /// "Auto-next" with Plan first; `None`: as the settings say (`sessions.auto_next`).
+    pub auto_next: Option<bool>,
 }
 
 impl PromptState {
@@ -1028,6 +1049,8 @@ impl UiState {
                     notifications: s.flag("ui.notifications").unwrap_or(d.notifications),
                     fresh_after_tokens: s.number("sessions.fresh_after_tokens").unwrap_or(d.fresh_after_tokens),
                     session_mode: s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
+                    auto_accept: s.flag("sessions.auto_accept").unwrap_or(d.auto_accept),
+                    auto_next: s.flag("sessions.auto_next").unwrap_or(d.auto_next),
                 };
             }
             LinkEvent::Tts(event) => self.settings.narrator.apply(event),
@@ -1132,6 +1155,29 @@ impl UiState {
                     self.sessions.message = Some((false, e));
                 }
             }
+            LinkEvent::Project { session, result, composer } => {
+                self.sessions.phases.busy = false;
+                if composer {
+                    self.prompt.sending = false;
+                }
+                match result {
+                    Ok(project) => {
+                        if composer {
+                            self.prompt.text.clear();
+                            self.prompt.error = None;
+                        }
+                        self.sessions.phases.improve = None;
+                        self.sessions.message = None;
+                        if let Some(view) = self.sessions.view.as_mut().filter(|v| v.id() == session) {
+                            view.info.summary.project = Some(Box::new(project));
+                        }
+                        // The new run comes with the session again.
+                        self.sessions.reload = true;
+                    }
+                    Err(e) if composer => self.prompt.error = Some(e),
+                    Err(e) => self.sessions.message = Some((false, e)),
+                }
+            }
             LinkEvent::SessionSent(result) => {
                 self.prompt.sending = false;
                 match result {
@@ -1139,6 +1185,9 @@ impl UiState {
                         self.prompt.text.clear();
                         self.prompt.folders.clear();
                         self.prompt.fresh = false;
+                        self.prompt.plan_first = false;
+                        self.prompt.auto_accept = None;
+                        self.prompt.auto_next = None;
                         self.prompt.error = None;
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
                             self.tasks.insert(0, sent.task.clone());
@@ -1254,6 +1303,22 @@ impl UiState {
         self.prompt.agent.unwrap_or(self.defaults.agent)
     }
 
+    /// "Auto-accept" of the next Plan first message.
+    pub fn prompt_auto_accept(&self) -> bool {
+        self.prompt.auto_accept.unwrap_or(self.defaults.auto_accept)
+    }
+
+    /// "Auto-next" of the next Plan first message.
+    pub fn prompt_auto_next(&self) -> bool {
+        self.prompt.auto_next.unwrap_or(self.defaults.auto_next)
+    }
+
+    /// The open session's work in phases, when it has one.
+    pub fn open_project(&self) -> Option<&craftcrew_proto::ipc::ProjectInfo> {
+        let open = self.sessions.open.as_deref()?;
+        self.sessions.view.as_ref().filter(|v| v.id() == open)?.info.summary.project.as_deref()
+    }
+
     /// `agent`'s catalog, when it has come.
     pub fn catalog(&self, agent: AgentKind) -> Option<&AgentModels> {
         match self.catalogs.get(&agent) {
@@ -1321,6 +1386,12 @@ impl UiState {
         // A new session has no conversation to resume.
         if self.prompt.fresh && self.sessions.open.is_some() {
             params["fresh"] = json!(true);
+        }
+        // Work in phases: a plan first, with the auto modes as chosen.
+        if self.prompt.plan_first {
+            params["plan_first"] = json!(true);
+            params["auto_accept"] = json!(self.prompt_auto_accept());
+            params["auto_next"] = json!(self.prompt_auto_next());
         }
         // A new session's skills and narrator go with its first message.
         if self.sessions.open.is_none()
