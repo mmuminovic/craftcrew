@@ -126,6 +126,14 @@ impl Handler for FakeDaemon {
                 {"name": "brand-kit", "description": "The brand in brand.json.", "builtin": true, "enabled": true},
                 {"name": "promo-video", "description": "A short promo video.", "builtin": true, "enabled": false}
             ])),
+            "templates.list" => Ok(json!([
+                {"id": "spec-hero-reveal", "name": "Hero product reveal (15 s)", "category": "Spec ad",
+                    "description": "One-take 2.5D launch spot for a new product.", "skills": ["spec-ad"], "fields": ["PRODUCT", "BRAND"]},
+                {"id": "ugc-honest-review", "name": "Honest review (30 s)", "category": "UGC video",
+                    "description": "A real creator reviews the product.", "skills": ["ugc-video"]},
+                {"id": "campaign-app-launch", "name": "Mobile app launch", "category": "Full campaigns",
+                    "description": "A whole launch campaign, phase by phase.", "plan_first": true}
+            ])),
             "sessions.set_skills" => {
                 let mut s = summary("s1", "Fox poster", 1, "done");
                 s["skills"] = params["skills"].clone();
@@ -741,4 +749,56 @@ fn a_quiz_before_starting_is_answered_in_a_few_clicks() {
     assert_eq!(sent["id"], json!("s1"));
     assert!(prompt.contains("- How should the video open?: The problem first\n"), "{prompt}");
     assert!(prompt.contains("- Can you add photos of the real product?: I don't have it"), "{prompt}");
+}
+
+#[test]
+fn a_template_shapes_the_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "the list and the templates", |a| a.state.sessions.list.is_some() && a.state.sessions.templates.is_some() && a.state.prompt.seeded);
+
+    // The list by category; a chip narrows it; a click chooses one and closes it. (The popover
+    // takes its place in its first frames.)
+    h.get_by_role_and_label(Role::Button, "Template").click();
+    h.run_steps(4);
+    h.get_by_label("Honest review (30 s)");
+    h.get_by_role_and_label(Role::Button, "UGC video").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Hero product reveal (15 s)").is_none(), "only the UGC templates");
+    h.get_by_label("Honest review (30 s)");
+    h.get_by_role_and_label(Role::Button, "All").click();
+    h.run_steps(2);
+    h.get_by_label("Hero product reveal (15 s)").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.prompt.template.as_deref(), Some("spec-hero-reveal"));
+    assert!(!h.state().state.prompt.plan_first);
+    // The button says it, and a chip above the controls.
+    h.get_by_role_and_label(Role::Button, "Template: Hero product reveal (15 s)");
+    h.get_by_role_and_label(Role::Label, "Template: Hero product reveal (15 s)");
+
+    // Sent with the user's words and the template's id; the next message starts without one.
+    h.state_mut().state.prompt.text = "A spot for our perfume Noor".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
+    until(&mut h, "sent", |_| !daemon.calls("sessions.send").is_empty());
+    let sent = &daemon.calls("sessions.send")[0];
+    assert_eq!((sent["prompt"].clone(), sent["template"].clone()), (json!("A spot for our perfume Noor"), json!("spec-hero-reveal")));
+    until(&mut h, "cleared", |a| a.state.prompt.template.is_none());
+
+    // A template made for phases turns Plan first on.
+    h.get_by_role_and_label(Role::Button, "Template").click();
+    h.run_steps(4);
+    h.get_by_label("Mobile app launch").click();
+    h.run_steps(2);
+    assert!(h.state().state.prompt.plan_first);
+    handle.stop();
 }

@@ -65,6 +65,8 @@ pub struct SessionsState {
     pub retry_dont_ask: bool,
     /// `skills.list`: every skill and whether it is on by default; `None` until loaded.
     pub skills: Option<Vec<SkillInfo>>,
+    /// `templates.list`: the prompt templates the composer offers; `None` until loaded.
+    pub templates: Option<Vec<craftcrew_proto::ipc::TemplateInfo>>,
     /// The skills a new session's agent is to get (sent with its first message); `None`: the
     /// default ones.
     pub new_skills: Option<Vec<String>>,

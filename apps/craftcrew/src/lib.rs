@@ -741,6 +741,25 @@ enum Command {
         #[command(subcommand)]
         action: SkillsCommand,
     },
+    /// Prompt templates: ready briefs a message is shaped into (`session send --template`)
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew templates <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    Templates {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: TemplatesCommand,
+    },
     /// The narrator: speak a text with Edge TTS (free) or ElevenLabs (your key) into a WAV and SRT
     #[command(
         help_template = HELP_TEMPLATE,
@@ -1010,6 +1029,36 @@ enum SkillsCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum TemplatesCommand {
+    /// Every template, built-in and yours (~/.craftcrew/templates), by category
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew templates list [<SEARCH>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    List {
+        /// Only templates whose id, name, category or description contain these words
+        #[arg(value_name = "SEARCH", help_heading = "Arguments")]
+        search: Vec<String>,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// One template with its brief
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew templates show <ID> [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Show {
+        /// The template (`craftcrew templates list`)
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        id: String,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum SessionCommand {
     /// The sessions, the one used last first
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew session list [--json]", disable_help_flag = true, next_help_heading = "Options")]
@@ -1024,7 +1073,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--template <ID>] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -1057,6 +1106,9 @@ enum SessionCommand {
         /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)
         #[arg(long, value_name = "A,B", value_delimiter = ',')]
         skills: Option<Vec<String>>,
+        /// A prompt template (`craftcrew templates list`): the message says what you want, the agent shapes it into the template's brief and gets its skills
+        #[arg(long, value_name = "ID")]
+        template: Option<String>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// The session's narrator from this message on: edge or elevenlabs (`craftcrew session narrator` changes it alone)
@@ -1675,6 +1727,12 @@ where
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Templates { action: TemplatesCommand::List { search, json, .. }, .. }) => {
+            daemon().and_then(|c| session_cmd::templates(&c, &search, json))
+        }
+        Some(Command::Templates { action: TemplatesCommand::Show { id, json, .. }, .. }) => {
+            daemon().and_then(|c| session_cmd::template(&c, &id, json))
+        }
         Some(Command::Agents { action: AgentsCommand::Install { agent, json, .. }, .. }) => {
             agents_cmd::install_targets(&agent).and_then(|agents| daemon().and_then(|c| agents_cmd::install(c, &agents, json)))
         }
@@ -2563,6 +2621,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             effort,
             folders,
             skills,
+            template,
             permission,
             narrator,
             voice,
@@ -2598,6 +2657,9 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             if let Some(skills) = skills {
                 let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
                 params["skills"] = serde_json::json!(skills);
+            }
+            if let Some(template) = template {
+                params["template"] = serde_json::json!(template);
             }
             if let Some(provider) = narrator {
                 params["narrator"] =

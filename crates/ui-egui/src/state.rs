@@ -233,6 +233,8 @@ pub enum LinkEvent {
     SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// `skills.list` (for the Sessions screen).
     Skills(Vec<craftcrew_proto::ipc::SkillInfo>),
+    /// `templates.list` (for the composer).
+    Templates(Vec<craftcrew_proto::ipc::TemplateInfo>),
     /// The answer to "Retry"'s `sessions.send`.
     SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
@@ -598,6 +600,9 @@ pub struct PromptState {
     pub auto_accept: Option<bool>,
     /// "Auto-next" with Plan first; `None`: as the settings say (`sessions.auto_next`).
     pub auto_next: Option<bool>,
+    /// The prompt template the message is shaped into (`template`, its id); off again once it is
+    /// sent.
+    pub template: Option<String>,
 }
 
 impl PromptState {
@@ -1150,6 +1155,7 @@ impl UiState {
             LinkEvent::Sessions(list) => self.sessions.list = Some(list),
             LinkEvent::SessionLoaded(result) => self.sessions.loaded(result),
             LinkEvent::Skills(list) => self.sessions.skills = Some(list),
+            LinkEvent::Templates(list) => self.sessions.templates = Some(list),
             LinkEvent::SessionChanged(result) => {
                 if let Err(e) = result {
                     self.sessions.message = Some((false, e));
@@ -1188,6 +1194,7 @@ impl UiState {
                         self.prompt.plan_first = false;
                         self.prompt.auto_accept = None;
                         self.prompt.auto_next = None;
+                        self.prompt.template = None;
                         self.prompt.error = None;
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
                             self.tasks.insert(0, sent.task.clone());
@@ -1348,6 +1355,12 @@ impl UiState {
         self.prompt.apps.iter().copied().filter(|a| self.app(*a).installed).collect()
     }
 
+    /// The template chosen for the next message, once the list knows it.
+    pub fn prompt_template(&self) -> Option<&craftcrew_proto::ipc::TemplateInfo> {
+        let id = self.prompt.template.as_deref()?;
+        self.sessions.templates.as_ref()?.iter().find(|t| t.id == id)
+    }
+
     /// The `sessions.send` params of the prompt (to the open session, or a new one), or why it
     /// cannot be sent. No app chosen: the agent may use any installed app — but in a session with
     /// an agent per app the apps say which agents get it.
@@ -1403,6 +1416,9 @@ impl UiState {
             && let Some(narrator) = &self.sessions.new_narrator
         {
             params["narrator"] = json!(narrator);
+        }
+        if let Some(template) = &self.prompt.template {
+            params["template"] = json!(template);
         }
         Ok(params)
     }

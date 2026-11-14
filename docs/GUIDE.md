@@ -168,9 +168,12 @@ first message of a new one. The other screens have no prompt.
 3. **App chips** — the installed apps the agent may use (click to toggle); with none chosen it
    may use any installed app. Apps that are not installed show "· install". An app is started
    only when the agent first uses it, so an app the message does not need stays closed.
-4. **Claude / Codex / Gemini** — which agent answers this message.
-5. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
-6. **Send ⌘ Enter**.
+4. **Template** — a ready brief to shape the message into (section 6.9): pick one, then write
+   what you want in your own words. The chosen one shows as a chip above the controls (× takes it
+   off); one made for phases turns **Plan first** on.
+5. **Claude / Codex / Gemini** — which agent answers this message.
+6. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
+7. **Send ⌘ Enter**.
 
 A session is one conversation with **one agent for all** the apps it needs: each message continues
 the agent's own session (section 6.7). So there is no "Agent per app" or "Both" in the bar — those
@@ -584,6 +587,44 @@ through CraftCrew's tools in the apps.
 - A skill you put in a working folder's `.claude/skills/` yourself is never touched; CraftCrew
   replaces only its own copies.
 
+### 6.9 Prompt templates
+
+A template is a ready, detailed brief for one kind of work: a one-take 2.5D spot, a Reels ad, an
+App Store preview, an AI commercial, a UGC review, b-roll over a talking head, product scenes, a
+poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
+whole campaign. CraftCrew has about 220 of them in twelve categories; you can add your own.
+
+- **Use one:** on the Sessions screen, **Template** in the composer opens the list (search it, or
+  pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
+  write what you want in your own words — the product, the brand, the audience, what to stress —
+  and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show
+  <id>`, `craftcrew session send --template <id> "what you want"`.
+- **What the agent gets:** your words as the message, with a short note naming the template; the
+  whole brief is copied to the session folder (`work/templates/<id>.md`). The agent fills every
+  `{{FIELD}}` from your request, the material and `brand.json`, keeps the template's formats,
+  numbers, deliveries and checks unless you ask otherwise, lists what it had to choose itself as
+  ASSUMPTION, and never invents prices, ratings, results or reviews. It writes the copy in the
+  language you wrote in.
+- **Skills:** the template's skills are added to the session's (a session on the default skills
+  keeps them, plus any the template needs that are off). The chat shows a warning when a template
+  names a skill that does not exist.
+- **Phases:** the full campaigns are made for **Plan first**; picking one turns it on.
+- **Your own:** `~/.craftcrew/templates/<id>.md` (sub-folders are fine; a leading `NN-` in the
+  file name only orders them):
+
+  ```markdown
+  ---
+  name: Cafe menu board
+  category: My templates
+  description: Our A3 menu with this week's dishes.
+  skills: graphic-design, typography
+  plan_first: false
+  ---
+  A3 menu for {{CAFE}}: {{DISHES}} with prices from prices.txt …
+  ```
+
+  One with a built-in's id replaces it. The built-in ones are in the repo's `templates/`.
+
 ## 7. Everyday workflows
 
 **Poster from two apps**
@@ -793,6 +834,7 @@ craftcrew config set max_turns 100
 | `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs |
 | `~/.craftcrew/recipes/` | your recipes |
 | `~/.craftcrew/skills/` | your skills (section 6.8) |
+| `~/.craftcrew/templates/` | your prompt templates (section 6.9) |
 | `<task or session folder>/.claude/skills/` | the skills the agent got (CraftCrew's copies) |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |

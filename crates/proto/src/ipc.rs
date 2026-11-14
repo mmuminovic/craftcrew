@@ -154,6 +154,34 @@ pub struct SkillInfo {
     pub enabled: bool,
 }
 
+/// A prompt template (`templates.list`): a ready brief a message is shaped into
+/// (`sessions.send {template}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateInfo {
+    pub id: String,
+    pub name: String,
+    /// The group it is listed in ("Spec ad", "UGC video", …).
+    pub category: String,
+    /// When to pick it.
+    #[serde(default)]
+    pub description: String,
+    /// The skills its agent gets besides the session's.
+    #[serde(default)]
+    pub skills: Vec<String>,
+    /// Big enough for phases: choosing it turns "Plan first" on.
+    #[serde(default)]
+    pub plan_first: bool,
+    /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
+    #[serde(default)]
+    pub builtin: bool,
+    /// The `{{FIELDS}}` the agent fills from the request.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// The brief itself; only `templates.get` sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
 /// A session (`sessions.list`, `sessions.create`): a conversation whose messages all work in one
 /// folder, each continuing the agent's session of the one before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

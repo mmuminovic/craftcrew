@@ -3,12 +3,13 @@
 //! live like `craftcrew run`.
 //! Work in phases: `session send --plan-first [--auto-accept] [--auto-next] [--wait]`, `session phases`,
 //! `session decide`, `session next`, `session auto` and `session cancel-project` (`phases.*`).
-//! `craftcrew skills list` (`skills.list`).
+//! `craftcrew skills list` (`skills.list`), `craftcrew templates list` / `show` (`templates.list`,
+//! `templates.get`).
 
 use std::time::{Duration, Instant};
 
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo};
+use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo, TemplateInfo};
 use craftcrew_proto::phases::{PhaseReport, plain_text_plan, plain_text_report};
 use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TtsProvider};
 use serde_json::{Value, json};
@@ -146,6 +147,66 @@ pub fn skills(client: &Client, json: bool) -> Result<(), String> {
         println!("{mark}  {:<22} {from:<9} {}", s.name, s.description);
     }
     println!("Turn one off: `craftcrew config set skills.disabled <NAME>,<NAME>`; your own go in ~/.craftcrew/skills/<NAME>/SKILL.md.");
+    Ok(())
+}
+
+/// `craftcrew templates list [SEARCH]`: by category, each with its id, name and skills.
+pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), String> {
+    let all: Vec<TemplateInfo> = client.call("templates.list", &Value::Null).map_err(|e| e.to_string())?;
+    let words: Vec<String> = search.iter().flat_map(|s| s.split_whitespace()).map(str::to_lowercase).collect();
+    let shown: Vec<&TemplateInfo> = all
+        .iter()
+        .filter(|t| {
+            let text = format!("{} {} {} {}", t.id, t.name, t.category, t.description).to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        })
+        .collect();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&shown).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    if shown.is_empty() {
+        println!("No templates{}.", if words.is_empty() { "" } else { " match" });
+    }
+    let mut category = None;
+    for t in &shown {
+        if category != Some(&t.category) {
+            if category.is_some() {
+                println!();
+            }
+            println!("{}", t.category);
+            category = Some(&t.category);
+        }
+        let from = if t.builtin { "" } else { "  (yours)" };
+        println!("  {:<34} {}{from}", t.id, t.name);
+    }
+    println!(
+        "\nUse one: `craftcrew session send --template <ID> \"what you want\"`; see it: `craftcrew templates show <ID>`; yours go in ~/.craftcrew/templates/<ID>.md."
+    );
+    Ok(())
+}
+
+/// `craftcrew templates show <ID>`.
+pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
+    let t: TemplateInfo = client.call("templates.get", &serde_json::json!({"id": id})).map_err(|e| e.to_string())?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&t).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    println!("{} · {} ({})", t.name, t.category, t.id);
+    if !t.description.is_empty() {
+        println!("{}", t.description);
+    }
+    if !t.skills.is_empty() {
+        println!("Skills: {}", t.skills.join(", "));
+    }
+    if t.plan_first {
+        println!("Big enough for phases: send it with --plan-first.");
+    }
+    if !t.fields.is_empty() {
+        println!("Fields the agent fills from your request: {}", t.fields.join(", "));
+    }
+    println!("\n{}", t.body.unwrap_or_default());
     Ok(())
 }
 

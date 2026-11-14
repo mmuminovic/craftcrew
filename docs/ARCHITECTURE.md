@@ -599,6 +599,20 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   tall with the rest scrolled, "Hide" folds it); `craftcrew skills list`,
   `craftcrew session send --skills a,b` (`none`: no skills).
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
+- **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
+  Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by
+  `crates/core/build.rs` (`include_str!` of every file, so a new one needs no code); the user's are
+  `~/.craftcrew/templates/**/<id>.md`, one with a built-in's id replacing it. Frontmatter: `name`,
+  `category`, `description`, `skills` (comma-separated), `plan_first`. `templates.list` (no
+  bodies), `templates.get {id}` (with the body); `sessions.send {template}` copies the brief to
+  `<session>/work/templates/<id>.md`, sends the user's words plus a note naming it
+  (`templates::shape`: fill the `{{FIELDS}}` from the request, the material and `brand.json`,
+  choices listed as ASSUMPTION, no invented facts, copy in the request's language) and adds the
+  template's skills to the session's (`None` stays `None` while the defaults already have them; an
+  unknown skill is a warning). The composer's **Template** button (`template_picker`): search,
+  category chips, rows with name and description, details on hover; the chosen one is a chip,
+  cleared after sending; `plan_first` turns Plan first on. CLI: `craftcrew templates list
+  [SEARCH]`, `templates show <id>`, `session send --template <id>`.
 
 ## Material folders
 

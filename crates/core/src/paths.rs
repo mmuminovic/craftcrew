@@ -50,6 +50,8 @@ pub enum Dir {
     Recipes,
     /// `~/.craftcrew/skills/`: the user's skills (`<name>/SKILL.md`); one named like a built-in replaces it.
     Skills,
+    /// `~/.craftcrew/templates/`: the user's prompt templates (`*.md`); one with a built-in's id replaces it.
+    Templates,
     /// `~/CraftCrew/tasks/`: one working folder per task.
     Tasks,
     /// `~/CraftCrew/exchange/`: files moved from one app to another.
@@ -61,8 +63,19 @@ pub enum Dir {
 }
 
 impl Dir {
-    pub const HOME: &[Dir] =
-        &[Dir::Bin, Dir::Apps, Dir::Src, Dir::Tokens, Dir::OldVersions, Dir::Cache, Dir::Logs, Dir::Prompts, Dir::Recipes, Dir::Skills];
+    pub const HOME: &[Dir] = &[
+        Dir::Bin,
+        Dir::Apps,
+        Dir::Src,
+        Dir::Tokens,
+        Dir::OldVersions,
+        Dir::Cache,
+        Dir::Logs,
+        Dir::Prompts,
+        Dir::Recipes,
+        Dir::Skills,
+        Dir::Templates,
+    ];
     pub const WORKSPACE: &[Dir] = &[Dir::Tasks, Dir::Exchange, Dir::Sessions, Dir::Screenshots];
 
     /// Folder name on disk.
@@ -78,6 +91,7 @@ impl Dir {
             Dir::Prompts => "prompts",
             Dir::Recipes => "recipes",
             Dir::Skills => "skills",
+            Dir::Templates => "templates",
             Dir::Tasks => "tasks",
             Dir::Exchange => "exchange",
             Dir::Sessions => "sessions",
@@ -293,8 +307,8 @@ mod tests {
         assert_eq!(p.db_file(), Path::new("/h/craftcrew.db"));
         assert_eq!(p.socket(), Path::new("/h/craftcrew.sock"));
         let home: Vec<PathBuf> = Dir::HOME.iter().map(|d| p.dir(*d)).collect();
-        let expected =
-            ["bin", "apps", "src", "tokens", "old-versions", "cache", "logs", "prompts", "recipes", "skills"].map(|n| Path::new("/h").join(n));
+        let expected = ["bin", "apps", "src", "tokens", "old-versions", "cache", "logs", "prompts", "recipes", "skills", "templates"]
+            .map(|n| Path::new("/h").join(n));
         assert_eq!(home, expected);
         let ws: Vec<PathBuf> = Dir::WORKSPACE.iter().map(|d| p.dir(*d)).collect();
         assert_eq!(ws, ["tasks", "exchange", "sessions", "screenshots"].map(|n| Path::new("/w").join(n)));

@@ -29,6 +29,7 @@ mod runner;
 mod self_update;
 mod sessions;
 mod started;
+mod templates;
 mod transfer;
 mod updates;
 

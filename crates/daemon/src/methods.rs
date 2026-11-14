@@ -204,6 +204,11 @@ struct TaskParams {
     id: String,
 }
 
+#[derive(Deserialize)]
+struct TemplateParams {
+    id: String,
+}
+
 #[derive(Deserialize, Default)]
 struct SessionParams {
     id: Option<String>,
@@ -721,6 +726,11 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::set_narrator(d, &id, narrator)?)
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
+    r.add("templates.list", |d, _, _| to_value(crate::templates::list(d)));
+    r.add("templates.get", |d, _, p| {
+        let TemplateParams { id } = params("templates.get", p)?;
+        to_value(crate::templates::get(d, &id)?)
+    });
     r.add("tasks.get", |d, _, p| {
         let TaskParams { id } = params("tasks.get", p)?;
         let id = crate::runner::resolve(d, &id)?;

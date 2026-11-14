@@ -687,6 +687,67 @@ fn sessions(s: &mut UiState) {
         skill("brand-kit", "The brand's colors, fonts and logo in brand.json, for every file of a campaign.", true),
         skill("promo-video", "A short promo video for social media, from structure to export.", false),
     ]);
+    let template = |id: &str, name: &str, category: &str, description: &str, skills: &[&str], plan_first: bool| craftcrew_proto::ipc::TemplateInfo {
+        id: id.into(),
+        name: name.into(),
+        category: category.into(),
+        description: description.into(),
+        skills: skills.iter().map(|s| (*s).to_owned()).collect(),
+        plan_first,
+        builtin: true,
+        fields: vec!["PRODUCT".into(), "BRAND".into(), "AUDIENCE".into(), "KEY_MESSAGE".into()],
+        body: None,
+    };
+    s.sessions.templates = Some(vec![
+        template(
+            "spec-hero-reveal",
+            "Hero product reveal (15 s, one-take 2.5D)",
+            "Spec ad",
+            "One-take 2.5D launch spot for a new physical product; the product lands mid-spot.",
+            &["spec-ad", "music-for-video"],
+            false,
+        ),
+        template(
+            "spec-fragrance-luxury",
+            "Fragrance luxury film (30 s)",
+            "Spec ad",
+            "A slow, glide-only film for a perfume launch.",
+            &["spec-ad"],
+            false,
+        ),
+        template(
+            "promo-product-in-hand",
+            "Product in hand (Reels/TikTok, 15 s)",
+            "Promo video",
+            "A fast 9:16 ad around the product in hand.",
+            &["promo-video"],
+            false,
+        ),
+        template(
+            "ugc-honest-review",
+            "Honest review (real creator, 30 s)",
+            "UGC video",
+            "A brief and a shot list for a real creator's review.",
+            &["ugc-video"],
+            false,
+        ),
+        template(
+            "print-event-poster",
+            "Event poster (500×700 mm, A3, Instagram)",
+            "Posters & print",
+            "One poster system for print and social.",
+            &["graphic-design"],
+            false,
+        ),
+        template(
+            "campaign-app-launch",
+            "Mobile app launch",
+            "Full campaigns",
+            "A whole launch campaign, from strategy to delivery, phase by phase.",
+            &["campaign-plan"],
+            true,
+        ),
+    ]);
 }
 
 const POSTER: &str = "Poster \"Sarajevo Jazz\": logo in VectorCraft, photo in PhotoCraft, PNG";

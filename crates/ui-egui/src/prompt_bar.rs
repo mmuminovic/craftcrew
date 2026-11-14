@@ -9,6 +9,9 @@
 //! agent who uses the apps it needs, so there is no "Both" here (`craftcrew run` and the recipes
 //! have it).
 //!
+//! Above the model, a prompt template ([`crate::template_picker`]): the message is then shaped
+//! into its brief; the chosen one is a chip above the controls.
+//!
 //! While "Dangerously skip permissions" is chosen a slim red banner above the card says so; with
 //! `confirm_dangerous` on, sending asks first (with "Don't ask again").
 
@@ -57,10 +60,15 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     let shortcut = ui.input_mut(|i| i.consume_shortcut(&SEND));
     let dangerous = state.prompt_permission().is_dangerous();
     // The next message of the open session, or the first of a new one.
-    let hint = if state.sessions.open.is_some() {
-        "Message this session… The agent continues where it left off, in the session's folder."
+    let hint = if let Some(t) = state.prompt_template() {
+        format!(
+            "Describe what you want, in your own words: the agent shapes it into \"{}\". E.g. the product, the brand, the audience, what to stress.",
+            t.name
+        )
+    } else if state.sessions.open.is_some() {
+        "Message this session… The agent continues where it left off, in the session's folder.".to_owned()
     } else {
-        "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\""
+        "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\" Or pick a Template.".to_owned()
     };
     ui.spacing_mut().item_spacing.y = 8.0;
     if let Some(fresh) = crate::sessions_screen::fresh_hint(state) {
@@ -117,10 +125,19 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 }
             });
         }
+        // While a phase waits for a decision the text is Improve's comment: no template then.
+        let improving = improves(state).is_some();
+        if state.prompt.template.is_some() && !improving {
+            crate::template_picker::chip(ui, state);
+        }
         folders_row(ui, state);
-        // How the agent works: model, effort, permission, Fresh start (they wrap on a narrow window).
+        // The template, then how the agent works: model, effort, permission, Fresh start (they
+        // wrap on a narrow window).
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            if !improving {
+                crate::template_picker::button(ui, state);
+            }
             model_and_effort(ui, state, actions);
             let mut permission = state.prompt_permission();
             let changed = ui.push_id("composer-permission", |ui| permission_menu(ui, menu_id, &mut permission)).inner;

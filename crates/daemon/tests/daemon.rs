@@ -142,6 +142,8 @@ fn hello_status_and_permissions() {
             "tasks.list",
             "tasks.resume",
             "tasks.stats",
+            "templates.get",
+            "templates.list",
             "transfer",
             "transfer.options",
             "tts.clear_key",

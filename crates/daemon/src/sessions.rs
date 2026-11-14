@@ -100,6 +100,10 @@ pub struct SendParams {
     /// `sessions.auto_next`.
     #[serde(default)]
     pub auto_next: Option<bool>,
+    /// A prompt template (`templates.list`) the message is shaped into: its brief goes to the
+    /// session folder, a note on it to the message, and its skills to the session's.
+    #[serde(default)]
+    pub template: Option<String>,
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
@@ -300,6 +304,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     // Checked before a new session is made for them.
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let narrator = p.narrator.clone().map(|n| crate::narration::check_narrator(d, n)).transpose()?;
+    let template = p.template.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|id| crate::templates::find(d, id)).transpose()?;
     let existing = p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()).map(|id| session(d, id)).transpose()?;
     // A new session: the message's mode, else `sessions.default_mode`.
     let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or(config.sessions.default_mode);
@@ -328,6 +333,12 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         }
         return Err(crate::phases::busy_message(d, &project));
     }
+    // A template brings its skills.
+    let mut notes = Vec::new();
+    let skills = match &template {
+        Some(t) => crate::templates::skills(d, &config, skills.or_else(|| s.skills.clone()), t, &mut notes),
+        None => skills,
+    };
     if let Some(list) = &skills {
         d.db.with(|c| set_session_skills(c, &s.id, Some(list))).map_err(|e| e.to_string())?;
     }
@@ -340,7 +351,8 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     }
     let agent = p.agent.unwrap_or(config.default_agent);
     // What the CLI does not offer is refused before anything is stored.
-    let warnings = crate::agent_models::check_choice(d, &config, agent, p.model.as_deref(), p.effort.as_deref())?;
+    let mut warnings = crate::agent_models::check_choice(d, &config, agent, p.model.as_deref(), p.effort.as_deref())?;
+    warnings.extend(notes);
     let apps = if p.apps.is_empty() { installed(d)? } else { p.apps.clone() };
     if apps.is_empty() {
         return Err("no ArtCraft app is installed (`craftcrew install <app>`)".into());
@@ -365,6 +377,15 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     };
     let folders = crate::runner::material(d, &spec)?;
     std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
+    // The message: the user's words, and with a template a note on its brief in the folder.
+    let prompt = match &template {
+        Some(t) => {
+            let path = craftcrew_core::templates::write_into(&s.workdir, t).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
+            log::info!("session {}: template {} in {}", s.id, t.id, path.display());
+            craftcrew_core::templates::shape(t, &p.prompt)
+        }
+        None => p.prompt.trim().to_owned(),
+    };
     let parent = earlier.last().map(|t| t.id.clone());
     if p.plan_first {
         let start = crate::phases::Start {
@@ -372,7 +393,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             earlier: &earlier,
             agent,
             apps: apps.clone(),
-            prompt: p.prompt.trim().to_owned(),
+            prompt: prompt.clone(),
             permission: p.permission,
             model: p.model.clone(),
             effort: p.effort.clone(),
@@ -398,7 +419,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     earlier: &earlier,
                     agent,
                     apps: apps.clone(),
-                    prompt: p.prompt.trim().to_owned(),
+                    prompt: prompt.clone(),
                     lane: Lane::App(*app),
                     fresh: p.fresh.then_some(FRESH_USER),
                     permission,
@@ -426,7 +447,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     earlier: &earlier,
                     agent,
                     apps: Vec::new(),
-                    prompt: p.prompt.trim().to_owned(),
+                    prompt: prompt.clone(),
                     lane: Lane::Coordinator,
                     fresh: p.fresh.then_some(FRESH_USER),
                     permission: PermissionMode::Read,
@@ -451,7 +472,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                     earlier: &earlier,
                     agent,
                     apps: apps.clone(),
-                    prompt: p.prompt.trim().to_owned(),
+                    prompt: prompt.clone(),
                     lane: Lane::Agent,
                     fresh: p.fresh.then_some(FRESH_USER),
                     permission,

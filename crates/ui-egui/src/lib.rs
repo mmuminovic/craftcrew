@@ -30,6 +30,7 @@ pub mod shell;
 pub mod state;
 pub mod task_detail;
 pub mod tasks_screen;
+pub mod template_picker;
 pub mod theme;
 pub mod thumbs;
 pub mod transfer_screen;
@@ -828,6 +829,10 @@ impl CraftCrewApp {
             // A daemon without skills has none to offer.
             link.call("skills.list", json!(null), |r| {
                 Some(LinkEvent::Skills(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).unwrap_or_default()))
+            });
+            // A daemon without templates has none to offer.
+            link.call("templates.list", json!(null), |r| {
+                Some(LinkEvent::Templates(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).unwrap_or_default()))
             });
         }
         if sessions.open != self.loaded_session || sessions.reload {
