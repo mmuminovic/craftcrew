@@ -565,7 +565,6 @@ pub fn segmented_sized(ui: &mut Ui, options: &[&str], selected: usize, h: f32) -
 
 /// A toggle switch (34 × 20). `label` names it for the tests.
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
-    let t = TOKENS;
     let (rect, mut response) = ui.allocate_exact_size(vec2(34.0, 20.0), Sense::click());
     let enabled = ui.is_enabled();
     if response.clicked() {
@@ -574,16 +573,62 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     }
     let value = *on;
     response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, value, label));
-    let how_on = ui.ctx().animate_bool_responsive(response.id, *on);
+    paint_switch(ui, rect, response.id, *on, enabled);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A toggle switch with its label beside it, as one widget: the label clicks too, and on a
+/// narrow row the two wrap together. `ui.add_enabled(on, Switch::new(…))` disables it without a
+/// nested `Ui` (one would not wrap).
+pub struct Switch<'a> {
+    on: &'a mut bool,
+    label: &'a str,
+}
+
+impl<'a> Switch<'a> {
+    pub fn new(on: &'a mut bool, label: &'a str) -> Self {
+        Self { on, label }
+    }
+}
+
+impl Widget for Switch<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let t = TOKENS;
+        let galley = ui.painter().layout_no_wrap(self.label.to_owned(), font::body(), Color32::PLACEHOLDER);
+        let (rect, mut response) = ui.allocate_exact_size(vec2(34.0 + 8.0 + galley.size().x, 24.0), Sense::click());
+        let enabled = ui.is_enabled();
+        if response.clicked() {
+            *self.on = !*self.on;
+            response.mark_changed();
+        }
+        let value = *self.on;
+        response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, value, self.label));
+        let knob = Rect::from_min_size(pos2(rect.left(), rect.center().y - 10.0), vec2(34.0, 20.0));
+        paint_switch(ui, knob, response.id, value, enabled);
+        let color = if !enabled {
+            t.faint
+        } else if response.hovered() || value {
+            t.text
+        } else {
+            t.muted
+        };
+        ui.painter().galley(pos2(knob.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, color);
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+/// The switch itself in `rect` (34 × 20), its knob sliding to the right when on.
+fn paint_switch(ui: &Ui, rect: Rect, id: egui::Id, on: bool, enabled: bool) {
+    let t = TOKENS;
+    let how_on = ui.ctx().animate_bool_responsive(id, on);
     let painter = ui.painter();
-    let fill = if *on { t.accent } else { t.hover };
+    let fill = if on { t.accent } else { t.hover };
     painter.rect_filled(rect, CornerRadius::same(10), if enabled { fill } else { t.raised });
-    if !*on {
+    if !on {
         painter.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
     }
     let x = egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, how_on);
-    painter.circle_filled(pos2(x, rect.center().y), 7.0, if *on { Color32::WHITE } else { t.muted });
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    painter.circle_filled(pos2(x, rect.center().y), 7.0, if on { Color32::WHITE } else { t.muted });
 }
 
 /// A checkbox (16 × 16) with its label.

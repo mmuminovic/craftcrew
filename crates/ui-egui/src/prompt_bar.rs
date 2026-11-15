@@ -1,16 +1,15 @@
 //! The composer: the next message of the session open on the Sessions screen (or the first one of
 //! a new session), at the bottom of the chat column; the other screens have none. After the
 //! redesign (`craftcrew-redesign.fig` › `01-sessions`, `09-sessions-composer-app-picker`) it is one
-//! rounded card: the message, the material (files and folders), then one row with "+" (its menu:
-//! "Add files…", "Add folders…"), the apps
-//! (a button whose popover lists them with a check box each, [`app_picker`]), the agent with its
-//! model and effort (`model_picker`; "Default": Settings, else the CLI's), the permission mode
-//! (`PermissionSelect`), "Fresh start", and "Send" (⌘ Enter) → `sessions.send`. A session is one
-//! agent who uses the apps it needs, so there is no "Both" here (`craftcrew run` and the recipes
-//! have it).
-//!
-//! Above the model, a prompt template ([`crate::template_picker`]): the message is then shaped
-//! into its brief; the chosen one is a chip above the controls.
+//! rounded card: the message; the chips (the template chosen, the files and folders); a row of
+//! options — the prompt template ([`crate::template_picker`]: the message is then shaped into its
+//! brief), the permission mode (`PermissionSelect`) and the switches "Fresh start", "Plan first",
+//! "Auto-accept", "Auto-next" (each with its label, wrapping as one); then the main row with "+"
+//! (its menu: "Add files…", "Add folders…"), the apps (a button whose popover lists them with a
+//! check box each, [`app_picker`]), the agent with its model and effort (`model_picker`;
+//! "Default": Settings, else the CLI's), and "Send" (⌘ Enter) → `sessions.send` on the right. A
+//! session is one agent who uses the apps it needs, so there is no "Both" here (`craftcrew run` and
+//! the recipes have it).
 //!
 //! While "Dangerously skip permissions" is chosen a slim red banner above the card says so; with
 //! `confirm_dangerous` on, sending asks first (with "Don't ask again").
@@ -127,50 +126,59 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         }
         // While a phase waits for a decision the text is Improve's comment: no template then.
         let improving = improves(state).is_some();
-        if state.prompt.template.is_some() && !improving {
-            crate::template_picker::chip(ui, state);
-        }
-        folders_row(ui, state);
-        // The template, then how the agent works: model, effort, permission, Fresh start (they
-        // wrap on a narrow window).
+        chips_row(ui, state, !improving);
+        // How the agent works: the template and the permission, then the switches (each switch
+        // wraps with its label on a narrow window).
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             if !improving {
                 crate::template_picker::button(ui, state);
             }
-            model_and_effort(ui, state, actions);
             let mut permission = state.prompt_permission();
             let changed = ui.push_id("composer-permission", |ui| permission_menu(ui, menu_id, &mut permission)).inner;
             if changed {
                 state.prompt.permission = Some(permission);
                 state.prompt.error = None;
             }
+            ui.add_space(6.0);
+            ui.spacing_mut().item_spacing.x = 18.0;
             // Only an open session has a conversation to start afresh.
             if state.sessions.open.is_some() {
                 let fresh = "The next message starts a fresh agent conversation, with the session's journal (crew.md), instead of continuing the last one: a smaller context, so every step reads less.";
-                ui.add_space(4.0);
-                kit::toggle(ui, &mut state.prompt.fresh, "Fresh start").on_hover_text(fresh);
-                ui.label(kit::text("Fresh start", font::body(), t.muted)).on_hover_text(fresh);
+                ui.add(kit::Switch::new(&mut state.prompt.fresh, "Fresh start")).on_hover_text(fresh);
             }
             phase_toggles(ui, state);
         });
-        // The main row: the material, the apps, the agent, and "Send" on the right — or under them,
-        // right-aligned, when the column is too narrow for both.
+        // The main row: the material, the apps, the agent with its model and effort, and "Send" on
+        // the right. On a narrow column the model and effort go to a row of their own (with
+        // "Send"), and "Send" under them when even that is too narrow.
         let row = ui.available_width();
         // "Improve phase N" is wider than "Send".
-        let send_width = if improves(state).is_some() { SEND_WIDTH + 90.0 } else { SEND_WIDTH };
-        let room_for_send = row - MAIN_ROW_WIDTH - send_width - 16.0 >= 0.0;
+        let send_width = if improving { SEND_WIDTH + 90.0 } else { SEND_WIDTH };
+        let models_width = models_width(state);
+        let one_row = row >= MAIN_ROW_WIDTH + 8.0 + models_width + 16.0 + send_width;
+        let room_for_send = one_row || row >= models_width + 16.0 + send_width;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             material_menu(ui, actions);
             app_picker(ui, state);
             agent_switch(ui, state);
-            if room_for_send {
+            if one_row {
+                model_and_effort(ui, state, actions);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| send_button(ui, state, dangerous, &mut send));
             }
         });
-        if !room_for_send {
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| send_button(ui, state, dangerous, &mut send));
+        if !one_row {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                model_and_effort(ui, state, actions);
+                if room_for_send {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| send_button(ui, state, dangerous, &mut send));
+                }
+            });
+            if !room_for_send {
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| send_button(ui, state, dangerous, &mut send));
+            }
         }
     });
     if let Some(error) = &state.prompt.error {
@@ -188,25 +196,20 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
 /// "Plan first", and with it "Auto-accept" and "Auto-next" (from the settings until changed), each
 /// saying on hover what it does.
 fn phase_toggles(ui: &mut egui::Ui, state: &mut UiState) {
-    let t = TOKENS;
     use crate::phases_view::{AUTO_ACCEPT_HINT, AUTO_NEXT_HINT, PLAN_FIRST_HINT};
-    ui.add_space(4.0);
-    kit::toggle(ui, &mut state.prompt.plan_first, "Plan first").on_hover_text(PLAN_FIRST_HINT);
-    ui.label(kit::text("Plan first", font::body(), t.muted)).on_hover_text(PLAN_FIRST_HINT);
+    ui.add(kit::Switch::new(&mut state.prompt.plan_first, "Plan first")).on_hover_text(PLAN_FIRST_HINT);
     let on = state.prompt.plan_first;
     let why = "With Plan first only.";
     let mut accept = state.prompt_auto_accept();
-    let r = ui.add_enabled_ui(on, |ui| kit::toggle(ui, &mut accept, "Auto-accept")).inner;
+    let r = ui.add_enabled(on, kit::Switch::new(&mut accept, "Auto-accept"));
     if r.on_hover_text(AUTO_ACCEPT_HINT).on_disabled_hover_text(why).changed() {
         state.prompt.auto_accept = Some(accept);
     }
-    ui.label(kit::text("Auto-accept", font::body(), if on { t.muted } else { t.faint })).on_hover_text(AUTO_ACCEPT_HINT);
     let mut next = state.prompt_auto_next();
-    let r = ui.add_enabled_ui(on, |ui| kit::toggle(ui, &mut next, "Auto-next")).inner;
+    let r = ui.add_enabled(on, kit::Switch::new(&mut next, "Auto-next"));
     if r.on_hover_text(AUTO_NEXT_HINT).on_disabled_hover_text(why).changed() {
         state.prompt.auto_next = Some(next);
     }
-    ui.label(kit::text("Auto-next", font::body(), if on { t.muted } else { t.faint })).on_hover_text(AUTO_NEXT_HINT);
 }
 
 /// What "Send" improves while the open session's work in phases waits for a decision: the
@@ -218,6 +221,15 @@ fn improves(state: &UiState) -> Option<(String, crate::phases_view::Target, Stri
 
 /// About how wide the main row's controls are (the "+", the apps, Claude · Codex · Gemini).
 const MAIN_ROW_WIDTH: f32 = 380.0;
+
+/// About how wide the model and effort pickers are, with the field of a typed-in model name.
+fn models_width(state: &UiState) -> f32 {
+    let agent = state.prompt_agent();
+    let catalog = state.catalog(agent);
+    let custom = state.prompt.model.as_deref().is_some_and(|m| !crate::model_picker::listed(catalog, m));
+    let typed = agent == AgentKind::Claude && (state.prompt.other_model || custom);
+    2.0 * PICKER_WIDTH + 8.0 + if typed { 178.0 } else { 0.0 }
+}
 /// The Send button's width.
 const SEND_WIDTH: f32 = if cfg!(target_os = "macos") { 112.0 } else { 128.0 };
 
@@ -572,16 +584,20 @@ fn app_row(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus) {
     }
 }
 
-/// The material: the files and folders chosen, each a chip with "×" (or drop them on the
-/// window); "+" in the controls adds more.
-fn folders_row(ui: &mut egui::Ui, state: &mut UiState) {
+/// The chips above the controls: the template chosen (with `template`), then the material — the
+/// files and folders chosen, each with "×" (or drop them on the window); "+" adds more.
+fn chips_row(ui: &mut egui::Ui, state: &mut UiState, template: bool) {
     let t = TOKENS;
-    if state.prompt.folders.is_empty() {
+    let template = template && state.prompt.template.is_some();
+    if state.prompt.folders.is_empty() && !template {
         return;
     }
     let mut remove = None;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        if template {
+            crate::template_picker::chip(ui, state);
+        }
         for (i, folder) in state.prompt.folders.iter().enumerate() {
             let path = std::path::Path::new(folder);
             let name = path.file_name().map_or_else(|| folder.clone(), |n| n.to_string_lossy().into_owned());
