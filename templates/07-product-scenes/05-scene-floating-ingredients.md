@@ -1,66 +1,77 @@
 ---
 name: Floating product with ingredients around it
 category: Product scenes
-description: Energy and lightness for an ad or a launch — the real product hangs mid-air, slightly tilted, with its real ingredients floating around it. Good for cosmetics, food, drinks, tech.
-skills: product-scenes, ad-creative
+description: Energy and lightness for an ad or a launch: the real product hangs in mid-air, slightly tilted, with its real ingredients or companions floating around it, in 4:5 and 9:16. The first message cuts out the product and writes the prompt for the user's own AI image tool; the user generates the scene there, and with their takes the real product is composited in PhotoCraft with its offset shadow.
+skills: product-scenes, ad-creative, social-formats
 plan_first: false
+generator: true
 ---
-Using the product-scenes skill (mode: floating), create a shot in which {{PRODUCT}} ({{BRAND}}) floats in mid-air, slightly tilted, with up to 5 kinds of product-related elements floating around it: {{ELEMENTS}} (e.g. "lemon slices, mint leaves, water droplets" or "coffee beans and shards of dark chocolate"). Nothing holds it up.
+Make one frame in which `{{PRODUCT}}` by `{{BRAND}}` floats in mid-air, slightly tilted, with up to five kinds of `{{COMPANIONS}}` floating around it and nothing holding it up. The scene comes from the user's own AI image tool, from a prompt you write into `prompts.md`; in every final the product is the user's real photo, cut out, tilted to match and composited in PhotoCraft over the generated stand-in. Use the product-scenes skill (mode: floating), ad-creative when the frame becomes an ad's key visual, and social-formats for the sizes and safe zones.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` a photo of the product taken from slightly below (so the base shows) + a front photo. Description of the base (the only product fact that goes into the prompt): {{BASE_DESCRIPTION}} (e.g. "flat, matte, with a recessed ring")
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{COMPANIONS}}` — up to five kinds of elements that are really in the product or go with it (ingredients, a splash, leaves, fabric); only what the material confirms (required; MISSING otherwise, and the frame floats the product alone).
+- `{{BACKGROUND_TONE}}` — one color with a gentle tonal change, in words (optional; default: a tone from the brand palette or from the companions).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompt in (optional; default: a tool-neutral prompt, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — a photo taken from slightly below, so the base shows, and a front photo (required: the front photo at least).
+  - `ingredients.txt` — what the product contains, with its source (for `{{COMPANIONS}}`).
+  - `brand/` — the logo and `brand.json`.
+  - `takes/` — the takes the user generates from `prompts.md` (`F1_a.png`, `F1_b.png` …); empty on the first message.
 
-Brand colors: {{COLORS}}.
+## Deliverables
 
-=== SHOT ===
+1. `brief.md` — the filled brief.
+2. `{{SLUG}}_cutout_<angle>.psd` and a transparent `.png` for every angle used.
+3. `prompts.md` — the product notes, the look, the prompt with its attachments and aspect ratio; once judged, the takes and the chosen one with the reason.
+4. `handoff.md` — what the user generates: the prompt to paste, the images to attach in order, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them.
+5. With the takes: `{{SLUG}}_F1_master.psd` with the real product composited in, layers kept.
+6. Finals: `{{SLUG}}_floating_instagram-feed_1080x1350_01.png`, `{{SLUG}}_floating_instagram-story_1080x1920_01.png`.
+7. `review.md` — the checks below with their results.
 
-- Camera at the product's height or slightly below; the surface underneath and the gap are visible in the frame.
-- The product tilted ~12°, "caught mid-move"; more air below it than above.
-- One soft shadow on the surface, offset from the point below the product; no contact shadow.
-- The elements at different heights and distances, each with its own shadow; one close to the camera, out of focus.
-- Background: a single color, a gentle tonal gradient ({{BACKGROUND_TONE}}); 5000 K key, a back light for the edge.
+## Work plan
 
-=== FORMAT ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there is no photo of the real product, stop here and list what is needed: never let a generated, stock or look-alike product stand in for it.
+2. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3). With a photo from below, the frame shows the base and the prompt states only what the base looks like; without one, the camera sits slightly above the product so the base is not seen, and you invent no base.
+3. Check each companion against `ingredients.txt`: an element the product does not contain or go with is left out.
+4. Write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
+5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+6. Judge the takes (step 5 of the skill) and note the chosen one in `prompts.md`.
+7. Composite the real product in PhotoCraft on a master copy of the take (step 6 of the skill): the cut-out rotated to the stand-in's tilt and lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; one soft shadow painted on the surface from the real silhouette, offset from the point below the product, and no contact shadow; companions in front of the product kept in front; the take's grain on the product.
+8. Lay out both sizes from the master; export.
+9. Review against **Checks**, fix, write `review.md`.
 
-A 4:5 master with background above and below that can be extended to 9:16. Finals 1080×1350 and 1080×1920 (in 9:16 everything important within y 250–1420).
+## Frame
 
-=== TEXT ===
+- **F1.** Camera at the product's height or slightly below; the surface underneath and the gap in frame; the product tilted about 12°, caught mid-move, with more air below it than above.
+- The companions at different heights and distances, each with its own shadow; one close to the camera, out of focus; none touches the product or covers its label.
+- A plain background in `{{BACKGROUND_TONE}}`; a soft key, a rim from behind for the edge.
+- The top quarter stays calm background, for a headline set later.
 
-None in this shot (it is added later in the ad with the ad-creative skill). Keep the top quarter as calm background.
+## Prompts
 
-=== DELIVERY ===
+- Generate at 9:16 and the tool's highest resolution, the product and companions inside the middle band so the 4:5 is cut from it without inventing anything.
+- The prompt states the base only as the photo from below shows it, and names the companions and where each floats; it never describes the product.
+- Image 1 is the cut-out from below (or the front cut-out). The avoid block adds the printing line and "strings, stands or hands holding anything".
 
-1. prompts.md — stop.
-2. A .psd master: the cut-out tilted like the generated one, the offset shadow drawn from the product's real silhouette.
-3. {{PRODUCT}}_floating_instagram-feed_1080x1350_01.png, …_instagram-story_1080x1920_01.png
+## Craft rules
 
-=== CHECK ===
+- Companions tell the truth about the product: nothing it does not contain or go with.
+- The product is the photo: never described in a prompt, its label never spelled out.
+- No text in the generated picture.
+- 9:16: anything added later stays inside x 180–900, y 250–1420.
+- Each size is laid out from the master, never stretched; resampled once.
 
-No element touches the product or covers its label; the product's shadow matches its real shape and tilt; the elements don't look pasted on (each has a shadow and the same light direction). If there is no photo from below, don't invent the base: either ask for the photo or make a version where the base is not visible.
+## Checks
 
-### AI generator prompt
-
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
-
-```text
-Image 1 is a photo of the real product taken from slightly below. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, camera at the product's height looking very slightly up; the product hangs in mid-air in the center, tilted about 12 degrees to the right as if caught mid-turn, its base clearly lifted above a pale stone floor, with more air below it than above. Its underside is flat and matte with a recessed ring.
-Companions: fresh lemon slices, mint leaves and small water droplets float around it at different heights and depths, never touching it: two lemon slices low on the left, mint leaves high on the right, droplets scattered; one lemon slice very close to the lens, large and out of focus in the lower right corner. Each element casts its own soft shadow on the floor.
-Background: a seamless backdrop in soft pale yellow, slightly lighter behind the product and deeper toward the top.
-Light: key light a large soft source from the upper left, 5000 K; a crisp rim from behind right outlines the product and the leaves; gentle fill from the front.
-Shadow: one soft shadow of the product on the floor, offset down and to the right of the point directly below it; no contact shadow.
-Camera: 85 mm lens look, f/5.6, the product and nearby elements sharp, the nearest slice soft.
-Mood: fresh, light, buoyant. Palette: pale yellow, leaf green, white stone.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; strings, stands or hands holding anything.
-```
-
-## Going further
-
-- The elements must really be in the product or go with it: lemon for a product without lemon is a lie in a picture.
-- The photo from slightly below is the most important material for this mode: take it at the edge of a table, phone held low.
-- For video later, the same shot makes a good start frame for image-to-video in your tool.
+- No companion touches the product or covers its label.
+- The product's shadow matches its real silhouette and tilt, offset from the point below it; no contact shadow.
+- Every companion has a shadow in the same direction as the product's.
+- The master's product beside the original photo at the same size: silhouette, label and hue read the same.
+- At 200 %: no halo, nothing of the stand-in left.
+- Every companion found in `ingredients.txt` or the user's words.
+- Both finals at their exact pixel size; each at 360 px wide, where the product reads first.

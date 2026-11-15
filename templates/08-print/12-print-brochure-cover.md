@@ -1,63 +1,71 @@
 ---
 name: Brochure cover (A4 front and back)
 category: Posters & print
-description: Cover for a catalog, client proposal or service brochure, where the cover decides whether it gets opened — front and back as a print spread with spine if perfect-bound, plus PNGs for web and email.
-skills: graphic-design, typography, brand-kit, product-scenes
+description: Cover for a catalogue, proposal or service brochure, where the cover decides whether it gets opened: front and back as one print spread in DesignCraft, with a spine when it is perfect-bound (width from the printer), plus front and back PNGs for web and email. Real photos or a type-led cover.
+skills: graphic-design, typography, brand-kit, pdf-delivery
 plan_first: false
 ---
-Make the covers of the brochure {{BROCHURE_NAME}} ({{BRAND}}) in DesignCraft: the front cover and the back cover (contact, summary), as a print spread, plus PDF pages for online use.
+Make the covers of the brochure `{{BROCHURE_TITLE}}` by `{{BRAND}}` in DesignCraft: the front and the back (summary and contact) as one print spread, with a spine when it is perfect-bound, plus PNGs of the front and the back for web and email. Use graphic-design and typography for the layout, brand-kit for the brand and pdf-delivery for the print PDF.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, brand.json, fonts/
-- `photos/` real photos (product, building, team, projects) — preferred over generated ones
-- `info.txt` title {{HEADLINE}}, subtitle, year/season, page count {{PAGE_COUNT}}, binding type ({{BINDING}}: saddle-stitched or perfect-bound), contact {{PHONE}}, {{URL}}, address
+- `{{BROCHURE_TITLE}}` — the title as it must be printed (required); `{{BRAND}}` (required).
+- `{{SUBTITLE}}`, `{{EDITION}}` — subtitle and year or season (optional; from `info.txt`).
+- `{{SUMMARY}}` — the back cover text, 40–60 words (optional; default: written from the material, no facts it does not state).
+- `{{PAGE_COUNT}}` — pages including the covers (required); `{{BINDING}}` — saddle-stitched or perfect-bound (required).
+- `{{SPINE_WIDTH}}` — the spine width in mm from the printer, for perfect binding (required then; see Print spec).
+- `{{PHONE}}`, `{{ADDRESS}}`, `{{URL}}` — only from `info.txt`.
+- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{BOLD_MOVE}}` — one striking idea, such as the title running across the fold onto the back (optional; default: your choice, ASSUMPTION).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec: bleed, spine, finishes, colour profile (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the title).
+- Material in `{{MATERIAL_FOLDER}}`: `info.txt` — title, subtitle, edition, page count, binding, contact (required); `brand/` — logo, `brand.json`, fonts; `photos/` — real photos of the product, building, team or projects (optional; without them the cover is type-led).
 
-Brand colors: {{COLORS}}. Font: {{FONT}}.
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, the spread's width calculation, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_covers.designcraft` and `_covers_print.pdf` (the spread with bleed, crop and fold marks).
+3. `{{SLUG}}_front.png` and `_back.png` for web and email.
+4. `review.md` — preflight and the checks below with their results.
+5. `handoff.md` — the spine width and paper to confirm, finishes (varnish, foil) if wanted, the printer's proof.
 
-- Cover spread: 420×297 mm (back on the left, front on the right) for saddle stitching; for perfect binding add a spine: width = page count × paper thickness (ask the printer for the exact figure) — {{SPINE_MM}} mm.
-- 3 mm bleed, 10 mm safe zone (15 mm toward the binding on the inside).
-- Images at 300 ppi. CMYK PDF; special finishes (UV varnish, foil) as a separate spot layer if the printer offers them.
+## Work plan
 
-=== FRONT COVER ===
+1. Read the material. Write `brief.md`. For perfect binding without `{{SPINE_WIDTH}}`, write the estimate (below) as ASSUMPTION and put the printer's figure first in `handoff.md`. For saddle stitching, check that `{{PAGE_COUNT}}` is a multiple of 4.
+2. Set up the spread in DesignCraft: back on the left, spine (if any), front on the right.
+3. Design the front, then the back and the spine.
+4. Review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-- One image, full page or the top 2/3; title 48–72 pt, {{FONT}}, in the planned calm zone of the image; subtitle 16–20 pt; year/season 11–12 pt; logo small at top left or at the bottom.
-- Bold move: {{BOLD_MOVE}} (e.g. "the title runs across the fold onto the back cover" or "one close-up detail instead of the whole product").
+## Print spec
 
-=== BACK COVER ===
+- Saddle-stitched: spread 420×297 mm (two A4 pages), no spine.
+- Perfect-bound: spread 420 mm + `{{SPINE_WIDTH}}` wide, 297 mm tall. The printer's figure is the right one, since it depends on their paper and glue. Only as an estimate: inner pages ÷ 2 × the thickness of one sheet, because every sheet carries two pages.
+- Bleed `{{BLEED}}`; safe margin 10 mm from the trim and from each fold.
+- Images at 300 ppi at the size placed. Finishes such as varnish or foil as a separate layer only when the printer offers them.
+- Print PDF from DesignCraft with bleed, crop and fold marks, fonts embedded, PDF/X-4 unless the printer asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-- A short summary (40–60 words, 10–11 pt), contact block, 22×22 mm QR to {{URL}}, logo; the rest calm space or a continuation of the front image.
-- Spine (if any): title and logo, text rotated, at least 2 mm from the spine edges.
+## Front cover
 
-=== DELIVERY ===
+- One image, full page or the top two thirds, or a type-led cover; the title at 48–72 pt in `{{HEADLINE_FONT}}`, in the image's calm zone; the subtitle 16–20 pt; the edition 11–12 pt; the logo small, top left or bottom.
+- One bold move, `{{BOLD_MOVE}}`.
 
-1. prompts.md if the image is generated — stop.
-2. {{BROCHURE_NAME}}_covers.dcraft, _covers_print.pdf (spread with bleed, crop and fold marks), _front.png and _back.png (for web and email).
-3. preflight.md.
+## Back cover and spine
 
-=== CHECK ===
+- `{{SUMMARY}}` at 10–11 pt; the contact block; the QR code at least 25×25 mm (read in the hand, about 0.25 m), with a four-module quiet zone; the logo; the rest calm space or the front image continued.
+- Spine: title and logo, text rotated to read top to bottom (or as the market's convention is, ASSUMPTION), at least 2 mm from each spine fold.
 
-Fold/spine marks in the right place; nothing important in the fold zone. The front cover shrunk to 6 cm tall (an email thumbnail) — the title still legible. Contact details exactly as in info.txt.
+## Craft rules
 
-### AI generator prompt
+- Buildings, projects, products and people only from real photos: a generated building or project is not the user's work.
+- The cover is also the thumbnail of the PDF in an email: the title must survive at thumbnail size.
+- Contact details only from `info.txt`.
 
-*Key art, example for an architecture practice:*
+## Checks
 
-```text
-Vertical 3:4 architectural photograph for a brochure cover.
-Scene: a close, abstract view of a modern concrete and glass building facade at late afternoon: a long board-formed concrete wall meeting a tall window band, a single narrow staircase shadow cutting diagonally across the concrete; a thin line of sky at the very top.
-Composition: the concrete wall fills the left two thirds and the upper half of the frame, smooth and evenly textured, carrying the title later; the window band and the diagonal shadow occupy the lower right third.
-Light: low sun from the right, 4000 K, raking across the concrete so the board texture reads softly; deep cool shadow in the window reflections; no people.
-Camera: 50 mm tilt-shift look, verticals perfectly straight, f/8, everything sharp.
-Mood: calm, precise, confident. Palette: warm grey concrete, deep blue-black glass, a sliver of pale sky, one warm sunlit edge.
-Professional architectural photograph, photorealistic, natural contrast.
-Avoid: any text, letters, numbers, logos, signage or watermarks; people; converging verticals; HDR halos; oversaturated sky; melted or doubled structures; a real, recognizable landmark building.
-```
-
-## Going further
-
-- For buildings, projects and real estate use only real photos: a generated building is not your work.
-- Ask the printer for the paper thickness before the agent sets the spine.
-- The cover is also the PDF thumbnail in an email: make it readable at 6 cm too.
+- The spread's width equals 420 mm plus the spine (perfect-bound) or 420 mm (saddle-stitched), plus bleed; the fold and spine marks where the calculation puts them.
+- Nothing important within 10 mm of a fold or 2 mm of a spine fold.
+- The thumbnail test: render the front cover 200 px tall; the title still reads.
+- Contact details compared with `info.txt` character by character.
+- `preflight.run` and `font.list` clean; in PdfCraft the page size of the spread includes the bleed, every font embedded.

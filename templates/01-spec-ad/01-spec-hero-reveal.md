@@ -1,60 +1,91 @@
 ---
 name: Hero product reveal (15 s, one-take 2.5D)
 category: Spec ad
-description: A new physical product (cosmetics, gadget, drink, packaging) needs one premium launch spot; the camera travels through a layered 2.5D world and the product lands mid-spot.
+description: One premium 15 s launch spot for a physical product: the camera travels through a layered 2.5D world and the product lands mid-spot. Built in EffectCraft and SoundCraft, in four aspect ratios.
 skills: spec-ad, music-for-video, typography, social-formats
 plan_first: false
 ---
-Use the spec-ad skill (with music-for-video, typography and social-formats). Build a 15 s one-take spec ad in EffectCraft for {{PRODUCT}} by {{BRAND}}: one camera travelling through a 2.5D world, with the product revealed in the middle of the spot.
+Build a 15 s one-take spec ad for `{{PRODUCT}}` by `{{BRAND}}` in EffectCraft, with its music in SoundCraft: one camera travels through a 2.5D world without a cut, and the product is revealed in the middle of the spot. Use the spec-ad skill, with music-for-video, typography and social-formats.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` {{PRODUCT}} cut out, PNG with a transparent background (front and 3/4 angle)
-- `brand/` logo.svg (or PNG), fonts {{HEADLINE_FONT}} and {{BODY_FONT}} (.ttf/.otf)
-- `proof.txt` the facts we are allowed to show, each with its source
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{AUDIENCE}}` — who the spot is for (optional; default: from the brand and the product).
+- `{{KEY_MESSAGE}}` — the one thing the spot says, a single idea without "and" (optional; default: the product's main benefit from the material).
+- `{{HOOK}}` — two to four words that open the spot (optional; default: written from the key message).
+- `{{PROBLEM}}` — the tension before the reveal, in at most four words (optional).
+- `{{CTA}}` and `{{URL}}` — the end card's call to action and address (`{{URL}}` only from the material).
+- `{{TONE}}` — three words (optional; default: from the brand); `{{AVOID}}` — what the spot must not look or sound like (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{MUSIC_STYLE}}` — the style of the score (optional; default: a cinematic build that suits the tone).
+- `{{LANGUAGE}}` — of the on-screen text (default: the language of the user's words).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — the product cut out, PNG with transparency, front and three-quarter view (required).
+  - `brand/` — the logo (SVG or PNG) and the fonts (.ttf/.otf).
+  - `proof.txt` — the facts the spot may state, each with its source.
 
-Colors: {{PRIMARY_COLOR}}, {{ACCENT_COLOR}}, dark {{DARK_COLOR}}, light {{LIGHT_COLOR}}.
-If there is no cut-out PNG of the product, stop and ask for one. Never stock imagery in place of my product.
+## Deliverables
 
-=== BRIEF (in spot.md; mark anything you are guessing as ASSUMPTION) ===
+1. `brief.md` — the filled brief, the station table with frame numbers and the cue sheet.
+2. `{{SLUG}}_spec-ad_15s_1920x1080.mp4` and the same spot composed for `_1080x1920`, `_1080x1080` and `_1080x1350`.
+3. `{{SLUG}}_spec-ad_15s_preview_960x540.mp4` — the half-size preview you reviewed before the final render.
+4. A poster PNG per format, taken from the hero frame.
+5. The mix as WAV and its stems; the saved EffectCraft project and SoundCraft session.
+6. `review.md` — the checks below with their results.
 
-Audience: {{AUDIENCE}}. One message: "{{KEY_MESSAGE}}" (no "and"). Tone: {{TONE_1}}, {{TONE_2}}, {{TONE_3}}. Avoid: {{AVOID}}.
-Proof list: only what is in proof.txt. Do not invent numbers, ratings or quotes.
+## Work plan
 
-=== FORMAT ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If the product cut-out is missing, stop here and list what is needed: never use stock or generated imagery in place of the product.
+2. Lay out the stations on the beat grid (below) and derive every frame number from the beats.
+3. Build the 16:9 master in EffectCraft: the 2.5D layers, the camera path, the text.
+4. Score it in SoundCraft on the same grid, with a marker on every station.
+5. Render the preview, review it against **Checks**, fix what fails.
+6. Compose the other three formats each on its own, render all four and the posters, write `review.md`.
 
-Master "{{CAMPAIGN}}_16x9": 1920x1080, 30 fps, exactly 450 frames (15.0 s), 180° shutter, 3D camera with depth of field.
-Tempo 120 BPM = 15 frames per beat, 30 beats in total. Derive every frame number from the beats, never by eye.
+## Format
 
-=== STATIONS (beat grid) ===
+- 1920×1080 master, 30 fps, exactly 450 frames (15.0 s), 180° shutter, a 3D camera with depth of field.
+- 120 BPM = 15 frames per beat, 30 beats.
 
-1) HOOK, 4 beats, f0–59 (0.0–2.0 s): the camera is already moving on f0, slow 300 px push. Text "{{HOOK_WORD_1}}" on f0, "{{HOOK_WORD_2}}" on f15. Near: blurred particles in {{ACCENT_COLOR}}; far: large soft shapes.
-   T1, lateral whip to the right, 2,400 px, f45–75, peak velocity around f60, 1.5° roll and back. Fragments of the product's packaging/material fly through the transition.
-2) TENSION, 6 beats, f60–149 (2.0–5.0 s): "{{PROBLEM_IN_4_WORDS}}", 150 px drift. Near: fragments; far: a dark horizon.
-   T2, push into depth, 3,600 px, f112–157, peak around f135. Near layers fade out before they reach the lens.
-3) REVEAL ★, 10 beats, f150–299 (5.0–10.0 s): a dark space, {{PRODUCT}} lands on f165, a glow behind it, a light sweep across it f195–225. Title "{{PRODUCT_NAME}}" on f180. This is the hero shot (poster).
-4) PROOF, 5 beats, f300–374 (10.0–12.5 s): closer to the product, three facts from the proof list, one per beat (f315, f330, f345): {{FACT_1}} / {{FACT_2}} / {{FACT_3}}.
-5) END CARD, 5 beats, f375–449 (12.5–15.0 s): 300 px pull back, logo on f390, "{{CTA}}" and "{{URL}}" on f405; the camera comes to rest only on f449.
+## Stations
 
-=== LOOK ===
+| # | Station | Beats | Frames | Seconds | What happens |
+|---|---|---|---|---|---|
+| 1 | Hook | 4 | f0–59 | 0.0–2.0 | The camera is already moving on f0 (a slow 300 px push). `{{HOOK}}` in two parts, on f0 and f15. Near: soft particles in `{{ACCENT_COLOR}}`; far: large soft shapes. |
+| 2 | Tension | 6 | f60–149 | 2.0–5.0 | `{{PROBLEM}}`, a 150 px drift. Near: fragments of the product's material; far: a dark horizon. |
+| 3 | Reveal ★ | 10 | f150–299 | 5.0–10.0 | A dark space; `{{PRODUCT}}` lands on f165, a glow behind it, a light sweep across it f195–225, the product's name on f180. The hero frame (the poster). |
+| 4 | Proof | 5 | f300–374 | 10.0–12.5 | Closer on the product: up to three facts from `proof.txt`, one per beat (f315, f330, f345). No fact, no line. |
+| 5 | End card | 5 | f375–449 | 12.5–15.0 | A 300 px pull back; the logo on f390, `{{CTA}}` and `{{URL}}` on f405; the camera comes to rest on f449 only. |
 
-Headlines in {{HEADLINE_FONT}} Bold ~96 px (16:9), tight letter spacing; body text in {{BODY_FONT}} ~40 px. One accent word per station in {{ACCENT_COLOR}}. Background is a 2D gradient ({{DARK_COLOR}} → a shade lighter), no motion blur on it. Grain and a gentle vignette on top. Every frame has a near, a mid and a far layer.
+The beats add up to 30 (4 + 6 + 10 + 5 + 5) and the frames to 450.
 
-=== SOUND (SoundCraft, music-for-video skill) ===
+Transitions:
+- T1 (stations 1→2): a lateral whip to the right, 2,400 px, f45–75, velocity peak near f60, a 1.5° roll and back.
+- T2 (stations 2→3): a push into depth, 3,600 px, f112–157, velocity peak near f135; near layers fade out before they reach the lens.
 
-Same tempo, 120 BPM, with a marker for every station at the same seconds. Style: {{MUSIC_STYLE}} (e.g. cinematic build). A hit on f0; a whoosh whose peak lands on the measured velocity peak of T1 and T2 (2 frames of deviation at most); a riser that ends exactly on f165; half a beat of silence before f165 (f158–164); impact and the full arrangement on f165; a tick for each fact; the last chord rings out to f449. Mix around −14 LUFS, true peak ≤ −1 dBTP.
+## Sound
 
-=== DELIVERY (everything into this task's folder) ===
+- The same 120 BPM grid with a marker at every station.
+- A hit on f0; a whoosh whose peak lands on the measured velocity peak of T1 and of T2 (at most 2 frames off); a riser that ends on f165; half a beat of silence before it (f158–164); the impact and the full arrangement on f165; a tick for each fact; the last chord rings out to f449.
+- Mix to −14 LUFS integrated, true peak at most −1 dBTP.
 
-1. spot.md with the station table and the cue sheet. Show me that first and stop until I approve.
-2. {{CAMPAIGN}}_spec-ad_15s_preview_960x540.mp4 (half resolution, no motion blur, rough mix)
-3. After approval: {{CAMPAIGN}}_spec-ad_15s_1920x1080.mp4, _1080x1920.mp4, _1080x1080.mp4, _1080x1350.mp4 (each format composed on its own: in 9:16 the product sits in the upper third, text in the middle, nothing in the bottom band)
-4. A poster PNG per format from the hero shot, the mix as WAV + stems, the saved EffectCraft project and SoundCraft session, review.md.
+## Craft rules
 
-Check: measure the camera velocity frame by frame through every transition (no frame with velocity 0 before the end, the path never runs backwards). Save frames at every arrival, departure and transition peak and look at them side by side. Before handover, four passes: design, legibility at phone size, rhythm and motion, brand and claims. Finish with a table: format, length, file, poster, measured peaks and whoosh deviation, mix loudness.
+- One idea per spot: the key message, the reveal and the end card all say the same thing.
+- Every frame has a near, a mid and a far layer; the background is a 2D gradient from `{{PRIMARY_COLOR}}` or a dark brand color, with no motion blur on it; grain and a light vignette on top.
+- Headlines in `{{HEADLINE_FONT}}` bold, about 96 px at 16:9, tight tracking; body in `{{BODY_FONT}}`, about 40 px. One accent word per station in `{{ACCENT_COLOR}}`.
+- Text, logo and the product are real assets placed in the app, never generated.
+- Each format is composed, not cropped: in 9:16 the product sits in the upper third, the text in the middle and nothing in the bottom 20 % (the platform's controls).
+- Facts only from `proof.txt`; no ratings, numbers or quotes otherwise.
 
-## Going further
+## Checks
 
-- Add a 3D model of the product (a GLB from the product-3d skill): a product turn in the reveal looks far more expensive than a flat PNG.
-- Change only the camera path and you get a new spot: ask for "a different station order, reveal from above (tilt) instead of a push into depth".
-- Ask for a 6 s bumper from the same world as well (see the 6 s bumper template), but as its own station table.
+- The camera's velocity, measured frame by frame through every transition: never 0 before f449, the path never runs backwards.
+- Frames saved at every arrival, departure and velocity peak, looked at side by side.
+- The whoosh peaks within 2 frames of the measured velocity peaks; the riser ends on f165.
+- Text legible at phone size (render a frame at 360 px wide and read it).
+- Measured loudness and true peak of the mix.
+- Every on-screen fact found in `proof.txt`.
+- `review.md` ends with a table: format, length, file, poster, measured peaks, whoosh offset, loudness.

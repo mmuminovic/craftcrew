@@ -1,71 +1,89 @@
 ---
-name: B2B narrator (SaaS, services, lead gen)
+name: B2B narrator (30 s ad, 60 s demo)
 category: Voice-over & music
-description: Pick for LinkedIn and YouTube B2B ads, a website demo or a video with a proposal: a confident, composed colleague voice with only real numbers. Timed 30 s EN and 60 s BS scripts, 16:9 / 1:1.
-skills: voice-over, promo-video, pitch-deck
+description: A confident, composed colleague's narration for a B2B product or service: a 30 s ad and a 60 s landing-page or demo version, written from the user's material with only real numbers, recorded with CraftCrew's narrator, with captions, placed under the 16:9 or 1:1 cut when there is one.
+skills: voice-over, promo-video
 plan_first: false
 ---
-Record a B2B narration for {{SAAS_PRODUCT}}: a 30 s version in English and a 60 s version in Bosnian.
+Write and record a B2B narration for `{{PRODUCT}}` by `{{BRAND}}` in `{{LANGUAGE}}`, with CraftCrew's narrator: a 30 s ad and a 60 s version for a landing page, an email or a demo, the same proof on a shorter or longer path. When there is a cut (`{{VIDEO}}`), place the clips under it. Use the voice-over skill (and its `directing.md`) and promo-video for the edit.
 
-## Voice
+## Inputs
 
-Confident, composed, no sales excitement; it sounds like an experienced colleague, not an ad. EN ~2.3 words per second, BS ~2.2.
+- `{{PRODUCT}}` — the product or service (required).
+- `{{BRAND}}` — the company (required).
+- `{{AUDIENCE}}` — the role and the team it is for, and the problem they live with (required; from the user's words or the material).
+- `{{BENEFIT}}` — the outcome for that team (optional; default: from the material).
+- `{{CTA}}` and `{{URL}}` — the next step (a demo, a trial, a call) and the address as spoken (`{{URL}}` only from the material).
+- `{{LANGUAGE}}` — of both versions (default: the language of the user's words).
+- `{{VOICE}}` — the narrator voice (optional; default: the session's narrator, else a steady, composed one chosen as in the voice-over skill).
+- `{{VIDEO}}` — the cut, 16:9 or 1:1, in the session folder (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`: `script.md` or `copy.txt` (draft or key points), `proof.txt` (numbers, set-up time, integrations, client results, each with its source and permission to cite), `brand.json` (tone, captions font), `pronunciation.txt` (optional).
 
-Numbers only real ones, from my material: {{NUMBERS_AND_SOURCE}}. If there is no number, the sentence goes without it.
+## Deliverables
 
-## Script EN — 30 s (≈57 words)
+1. `brief.md` — every field filled, ASSUMPTION for every choice, MISSING for every gap.
+2. `vo-script.md` — both scripts as tables: line, role, window, word budget, words used, the text as spoken, the caption text, the source of every number; the voice and why.
+3. `{{SLUG}}_vo_30s_<nn>.wav` and `{{SLUG}}_vo_60s_<nn>.wav` with their `.srt`; `{{SLUG}}_captions_30s.srt` and `_60s.srt`.
+4. With `{{VIDEO}}`: `{{SLUG}}_b2b_30s_<width>x<height>.mp4` and `{{SLUG}}_b2b_60s_<width>x<height>.mp4` with the captions burned in, and a screenshot of each timeline.
+5. `review.md` — the checks below with their results.
 
-| # | Time | Line | Words |
-|---|---|---|---|
-| 01 | 0.0–3.4 s | Your team spends Monday mornings chasing spreadsheets. | 7 |
-| 02 | 3.8–8.2 s | {{PRODUCT}} pulls every order, invoice and stock level into one view. | 11 |
-| 03 | 8.6–13.4 s | {{TRUE_SETUP_TIME — e.g. "Set it up in an afternoon."}} No migration project, no consultants. | up to 6 + 5 |
-| 04 | 13.8–19.6 s | {{TRUE_PROOF_POINT — e.g. "It connects to the accounting tools you already use."}} | up to 12 |
-| 05 | 20.0–25.4 s | Fewer tabs. Fewer mistakes. More time for the work that grows the business. | 13 |
-| 06 | 25.8–29.4 s | Book a demo at {{URL_AS_SPOKEN — e.g. "product dot com"}}. | 4 + URL |
-| — | 29.4–30.0 s | silence | |
+## Work plan
 
-## Script BS — 60 s (≈115 words)
+1. Read the material. Write `brief.md`. If nothing says what `{{PRODUCT}}` does or for whom, stop here and list what is needed.
+2. Write both scripts in `vo-script.md` on the structures below. A line that needs a number or a client result and has none in `proof.txt` is rewritten without it, never with an invented one.
+3. Choose the voice; record the 30 s line 02 and check its `duration_s` and the product's name; fix the text before the rest.
+4. Record every line of both versions, one clip each, same voice and settings; check each `duration_s` against its window and fix as in **Craft rules**.
+5. Write the caption files. With `{{VIDEO}}`: place the clips, captions in the captions font from `brand.json`, duck any music, export, look at a frame at phone size.
+6. Review against **Checks**, write `review.md`.
 
-The lines are shown in English; write and record this version in Bosnian, keeping the timings and word counts.
+## Script — 30 s
 
-| # | Time | Line | Words |
-|---|---|---|---|
-| 01 | 0.0–5.6 s | Monday morning. Three spreadsheets, two emails, and nobody knows the real stock level. | 13 |
-| 02 | 6.0–11.4 s | Sound familiar? Many firms work like this for years. They don't have to. | 13 |
-| 03 | 11.8–17.6 s | {{PRODUCT}} puts orders, invoices and stock on one clear screen, for your team. | 12 |
-| 04 | 18.0–23.8 s | You instantly see what sold, what's late and what to order this week. | 13 |
-| 05 | 24.2–30.0 s | Setup takes {{REAL_TIME — e.g. "one afternoon"}}. No big IT project, and no expensive consultants. | 2 + up to 2 + 8 |
-| 06 | 30.4–36.4 s | {{TRUE_PROOF_1 — e.g. "It connects to the accounting software you already use."}} | up to 13 |
-| 07 | 36.8–42.8 s | {{TRUE_PROOF_2 — only a real number or fact}} | up to 13 |
-| 08 | 43.2–49.6 s | Fewer spreadsheets. Fewer mistakes. And more time for the work that really moves the business. | 15 |
-| 09 | 50.0–55.4 s | Book a demo at {{URL_AS_SPOKEN}}, and see your new Monday. | 9 + URL |
-| — | 55.4–60.0 s | silence, end card | |
+Pace 2.3 words a second, 2.0 for the closing line; budget = seconds × pace, rounded down. Aim for about 52 words.
 
-Every sentence is an example: keep only what is true for your product (no migration, no consultants, setup time) and rewrite the rest.
+| # | Role | Window | Seconds | Word budget |
+|---|---|---|---|---|
+| 01 | The problem the audience lives with, concrete | 0.0–3.4 | 3.4 | 7 |
+| 02 | What `{{PRODUCT}}` does about it | 3.8–8.2 | 4.4 | 10 |
+| 03 | How hard it is to start (set-up, migration), only as the material states | 8.6–13.4 | 4.8 | 11 |
+| 04 | One proof point from `proof.txt` | 13.8–19.6 | 5.8 | 13 |
+| 05 | The outcome for the team (`{{BENEFIT}}`) | 20.0–25.4 | 5.4 | 12 |
+| 06 | `{{CTA}}` and `{{URL}}` as spoken, slower | 25.8–29.4 | 3.6 | 7 |
+| — | Silence | 29.4–30.0 | 0.6 | — |
 
-English and Bosnian are two different voices (each for its own language), but the same character. Send me one sentence of each before the rest.
+The windows (27.4 s), five airs of 0.4 s (2.0 s) and the tail (0.6 s) add up to 30.0 s.
 
-## Pacing rules
+## Script — 60 s
 
-| Format | Words per second | 6 s | 15 s | 30 s | 60 s |
-|---|---|---|---|---|---|
-| Social, advertising | 2.5–3 | ~15 | ~35 | ~70 | — |
-| Product demo | as much as the action allows | — | ~35 | ~70 | ~140 |
-| Explainer, tutorial | 2–2.3 | — | ~30 | ~60 | ~125 |
-| Brand film, premium | 1.8–2.2 | — | ~28 | ~55 | ~110 |
-| Whisper, luxury | ~1.5 | ~8 | ~20 | ~40 | — |
+Aim for about 100 words.
 
-The numbers in the table are an upper limit without pauses; with air between sentences and an end card, expect 15–25 % fewer words.
+| # | Role | Window | Seconds | Word budget |
+|---|---|---|---|---|
+| 01 | The scene of the problem, concrete | 0.0–5.6 | 5.6 | 12 |
+| 02 | Its cost, and that it does not have to be so | 6.0–11.4 | 5.4 | 12 |
+| 03 | What `{{PRODUCT}}` does | 11.8–17.6 | 5.8 | 13 |
+| 04 | What the team sees or gets, day to day | 18.0–23.8 | 5.8 | 13 |
+| 05 | How hard it is to start, only as the material states | 24.2–30.0 | 5.8 | 13 |
+| 06 | Proof one from `proof.txt` | 30.4–36.4 | 6.0 | 13 |
+| 07 | Proof two from `proof.txt` (none, give its time to 04 and 08) | 36.8–42.8 | 6.0 | 13 |
+| 08 | The outcome for the team (`{{BENEFIT}}`) | 43.2–49.6 | 6.4 | 14 |
+| 09 | `{{CTA}}` and `{{URL}}` as spoken, slower | 50.0–55.4 | 5.4 | 10 |
+| — | Silence, end card | 55.4–60.0 | 4.6 | — |
 
-- 0.3–0.5 s of air between sentences and before the end card.
-- One sentence = one clip (WAV + `.srt` for subtitles), placed under the picture in FilmCraft or EffectCraft.
-- Numbers and names written the way they are spoken; the most important word at the end of the sentence.
-- If a sentence does not fit, shorten the text first. The voice is sped up by at most +20 %.
-- The example lines are **templates**: fill everything in `{{...}}` with true data. Do not invent figures, awards, quotes or customer statements. The word count next to each line excludes placeholders.
+The windows (52.2 s), eight airs of 0.4 s (3.2 s) and the end card (4.6 s) add up to 60.0 s.
 
-## Going further
+## Craft rules
 
-- A B2B viewer trusts the concrete ("invoices and stock on one screen") more than a promise ("a revolution in business").
-- Use client logos and quotes only with their written permission. Otherwise leave them out; never invent them.
-- The 60 s version is for the landing page and email, the 30 s for ads. The same proof, a shorter path to it.
+- Confident and composed, an experienced colleague, not an ad: no sales excitement, no superlatives.
+- The concrete beats the promise: say what is on the screen and what changes on Monday, not "a revolution".
+- Numbers, set-up times, integrations and client results only from `proof.txt` with their source; a client's name, logo or quote only with the client's permission stated in the material.
+- The same proof in both versions; the 60 s adds the scene and the second proof, not new claims.
+- A line too long for its window: cut words first; then a faster rate, at most +10 %. The closing line is never the one that gets faster.
+
+## Checks
+
+- Every line within its word budget; every clip's `duration_s` within its window, with the rate used.
+- Every number and named client found in `proof.txt`, with permission for the client.
+- The captions match the spoken words in the real spelling; the address in the captions written as it is typed.
+- With `{{VIDEO}}`: the timeline screenshot shows no clip running into the next one or the end card; a frame at 360 px wide with a caption is legible.
+- `review.md` ends with a table: version, line, words, budget, duration, window, rate, source, file.

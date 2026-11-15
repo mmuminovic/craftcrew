@@ -1,55 +1,68 @@
 ---
 name: Shelf wobbler and shelf talker
 category: Posters & print
-description: Make a product jump off the store shelf (new, on sale, recommended) for a shopper deciding in 2 seconds from 1 m — die-cut Ø 100 mm wobbler and a 297×60 mm shelf talker with the real cut-out.
-skills: graphic-design, typography, product-scenes
+description: Make a product stand out on a store shelf (new, on offer, recommended) for a shopper deciding in 2 seconds from 1 m: a die-cut 100 mm wobbler with its cut path in VectorCraft and a 297×60 mm shelf talker in DesignCraft with the real product cut-out, print PDFs and a mockup on the user's shelf photo.
+skills: graphic-design, typography, brand-kit, product-photo
 plan_first: false
 ---
-Make a wobbler and a shelf talker for {{PRODUCT}} ({{BRAND}}) for the shelves in {{STORES}}. The shopper stands 1 m from the shelf and decides in 2 seconds.
+Make a wobbler and a shelf talker for `{{PRODUCT}}` by `{{BRAND}}` for the shelves of `{{RETAILER}}`. The shopper stands 1 m from the shelf and decides in two seconds, so each piece carries one message. Draw the wobbler and its cut path in VectorCraft, set the shelf talker in DesignCraft, and cut out the real product in PhotoCraft. Use graphic-design and typography for the layout, brand-kit for the brand and product-photo for the cut-out.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` the real cut-out of the product (PNG with a transparent background; if I do not have one, make it from the photo in PhotoCraft)
-- `brand/` logo.svg, fonts/, brand.json
-- `info.txt` message: "New" / sale price {{PRICE}} (old price {{OLD_PRICE}} only if that really was the price in the preceding period) / one benefit (max 4 words); deadline {{DEADLINE}}
+- `{{PRODUCT}}`, `{{BRAND}}` (required); `{{RETAILER}}` — the store or chain (optional).
+- `{{KEY_MESSAGE}}` — one message: "new", the offer price, or one benefit of at most 4 words (required).
+- `{{PRICE}}` and `{{CURRENCY}}` — the price and how it is written in `{{MARKET}}` (only from `info.txt`).
+- `{{OLD_PRICE}}` — a former price only when `info.txt` gives it with the period it was charged; the rules for showing one differ by market and the user confirms them.
+- `{{DEADLINE}}` — when the offer ends (from `info.txt`).
+- `{{MARKET}}` — where it is sold (optional; it decides the price format).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; a heavy weight with tabular figures.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{RETAILER_SPEC}}` — the retailer's rules: rail height, sizes, material (optional; it wins over the defaults below). `{{PRINTER_SPEC}}` — the printer's spec, including the cut-path naming (optional). `{{COLOR_PROFILE}}` — the output profile they name (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — a real photo or a cut-out PNG with transparency (required).
+  - `brand/` — the logo as SVG, `brand.json`, the fonts.
+  - `info.txt` — the message, prices, the former price and its period, the deadline (required).
+  - `shelf/` — a photo of the real shelf, straight on (optional; used for the mockup).
 
-Retailer spec (if any): {{RETAILER_SPEC}} — dimensions of the shelf rail, material.
+## Deliverables
 
-=== WOBBLER ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_wobbler.vectorcraft` and `_wobbler_print.pdf` (with the cut path on its own layer).
+3. `{{SLUG}}_shelftalker_297x60.designcraft` and `_shelftalker_print.pdf`.
+4. `{{SLUG}}_shelf_mockup.png` — both pieces on the shelf photo, or on a plain shelf drawn in the apps when there is none.
+5. `review.md` — the checks below with their results; `handoff.md` — the former-price rules to confirm, the material and rail size to confirm, a printed sample to place on the shelf.
 
-- Circle Ø 100 mm + a 40×20 mm tab (stuck to the rail) — shape and cut contour in VectorCraft, the contour as a separate "CutContour" layer (spot color).
-- 2 mm bleed around the circle, 5 mm safe zone.
-- One message: "NEW" or the price, 36–48 pt Black; a small cut-out of the product or the logo; double-sided (the back identical, or color only).
+## Work plan
 
-=== SHELF TALKER ===
+1. Read the material. Write `brief.md`. If there is no real product photo or no price for a price message, stop before building and list what is needed.
+2. Cut out the product in PhotoCraft (product-photo) at 300 ppi at the size it is placed.
+3. Draw the wobbler and its cut path in VectorCraft; set the shelf talker in DesignCraft.
+4. Place both on the shelf photo in PhotoCraft at true scale (from the rail height or a known product size).
+5. Review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-- 297×60 mm (or per the rail), 3 mm bleed, 4 mm safe zone.
-- Left: the cut-out of the product (real); center: the message at 28–36 pt; right: the price at 40–52 pt with the currency (e.g. "KM"), tabular figures; struck-through old price at 18–22 pt only if it is real.
+## Wobbler
 
-=== DELIVERY ===
+- A 100 mm diameter disc with a 40×20 mm tab that fixes it to the rail; the shape and the cut path drawn in VectorCraft, the cut path on its own layer, named as the printer asks (often a spot colour called `CutContour`).
+- Bleed 2 mm around the disc, safe margin 5 mm.
+- One message at 36–48 pt in the black weight; a small product cut-out or the logo; the back the same or colour only.
 
-1. {{PRODUCT}}_wobbler.vcraft + _wobbler_print.pdf (with CutContour), _shelftalker_297x60.dcraft + _print.pdf
-2. Mockup: both on a photo of the shelf (if I send a shelf photo in shelf/) or on a simple shelf scene.
+## Shelf talker
 
-=== CHECK ===
+- 297×60 mm (or the rail size in `{{RETAILER_SPEC}}`), bleed 3 mm, safe margin 4 mm.
+- Left: the real product cut-out; centre: the message at 28–36 pt; right: `{{PRICE}}` at 40–52 pt in `{{CURRENCY}}` format, tabular figures; `{{OLD_PRICE}}` struck through at 18–22 pt only when it is given.
+- Print PDFs with bleed, fonts embedded or outlined. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-Print at 100% and place it at 1 m — message and price readable within 2 s. The cut contour is a closed curve, with no extra nodes. Prices and deadline from info.txt.
+## Craft rules
 
-### AI generator prompt
+- One message per piece; the price, when shown, is the largest figure.
+- The product is the real cut-out; never a generated or redrawn pack.
+- The colour must stand out against the neighbouring packs: judge it on the shelf photo when there is one.
+- Prices, former price and deadline only from `info.txt`.
 
-*Not needed for the artwork (real product cut-out). For the shelf mockup, if you have no photo:*
+## Checks
 
-```text
-Horizontal 3:2 photograph of a generic supermarket shelf section seen straight on at eye level: three shelves of plain unbranded white and kraft boxes and jars without any labels, evenly spaced; a clean empty gap in the middle of the second shelf; the front edge of each shelf a plain grey price rail with no tags.
-Light: even, cool store lighting from above, 4500 K, soft shadows under each shelf.
-Camera: 35 mm lens look, f/8, everything sharp, verticals straight.
-Mood: neutral retail. Palette: white, kraft brown, light grey.
-Photorealistic, true to life.
-Avoid: any text, letters, numbers, logos, price tags, labels, brand marks or watermarks; people; clutter; colored packaging.
-```
-
-## Going further
-
-- The "old price" is legally sensitive: only the price the product was actually sold at before the sale.
-- The wobbler's color must pop among the neighboring products: send a photo of the shelf.
-- The same system (color, font, shape) for every product on sale builds recognition in the store.
+- The 1 m test: render the wobbler about 345 px across and the shelf talker about 1020 px wide (at roughly one arcminute per pixel, what normal eyesight resolves from 1 m); the message and the price read at a glance.
+- The cut path is one closed curve with no stray nodes, on its own layer, on the edge of the disc and tab with the 2 mm bleed outside it.
+- Every price and the deadline compared with `info.txt`; the former price shown only with its stated period.
+- Sizes measured in the PDFs: 100 mm disc plus tab, 297×60 mm plus bleed.

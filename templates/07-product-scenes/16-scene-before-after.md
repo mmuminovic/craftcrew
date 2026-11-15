@@ -1,84 +1,59 @@
 ---
 name: Before and after — two situations, one change
 category: Product scenes
-description: The product changes a visible situation (mess to order, empty shelf to styled, cold light to warm); identical halves except one change, real photos only when it's a result claim.
-skills: product-scenes, ad-creative, graphic-design
+description: A before/after that shows one visible change the product makes (mess to order, empty to styled, worn to restored), built only from the user's own before and after photos of the same place: aligned, evened out and labelled in PhotoCraft and FigCraft, for the feed, a story and a two-slide carousel. Nothing is generated; it finishes in one message.
+skills: product-photo, graphic-design, typography, social-formats
 plan_first: false
 ---
-Using the product-scenes skill (mode: infographic, before/after), create a before/after for {{PRODUCT}} ({{BRAND}}). The change: {{CHANGE}} (e.g. "a drawer full of cables → the same drawer with an organizer").
+Make a before/after for `{{PRODUCT}}` by `{{BRAND}}` that shows one change: `{{CHANGE}}`. Both halves are the user's real photos of the same place under the same conditions; you align them, even out what the camera did differently, and set the labels, in PhotoCraft, LightCraft and FigCraft. A before/after is proof, so nothing in it is generated and the result is never retouched. Use product-photo for developing and matching the photos, graphic-design and typography for the layout and labels, and social-formats for sizes and safe zones.
 
-=== IMPORTANT: WHAT MAY BE GENERATED ===
+## Inputs
 
-- If the change is a RESULT of the product (cleaning, skin, hair, health, body weight, energy savings), both sides MUST be real photos of the same place under the same conditions, with no retouching of the result. In that case I don't write a single AI prompt; just align, even out the light and set the text. Cosmetics and health are regulated: ask me whether I'm entitled to the claim.
-- If the change is a SITUATION the product makes possible (an orderly drawer, a tidy desk), the scene may be generated, and the product is a real cut-out.
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{CHANGE}}` — the one change, from what to what (required).
+- `{{BEFORE_LABEL}}`, `{{AFTER_LABEL}}` — 2–4 words each, in the buyer's words (optional; default: written from the change).
+- `{{CTA}}` — the call to action (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them. The divider is in `{{ACCENT_COLOR}}` by default.
+- `{{LANGUAGE}}` — of the labels (default: the language of the user's words).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `before_after/` — a real before photo and a real after photo of the same place, taken from the same spot, ideally on a tripod (required).
+  - `claim.txt` — the claim the change stands for, its source, and whether the brand may make it (required when the change is a result on skin, hair, health, body, cleaning power or savings).
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-My case: {{RESULT_OR_SITUATION}}.
+## Deliverables
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+1. `brief.md` — the filled brief.
+2. `{{SLUG}}_beforeafter_master.psd` — both photos as aligned layers, the matching adjustments and the labels, layers kept.
+3. `{{SLUG}}_beforeafter_instagram-feed_1080x1350_01.png` (the halves side by side or stacked), `{{SLUG}}_beforeafter_instagram-story_1080x1920_01.png` (stacked), `{{SLUG}}_beforeafter_carousel_1080x1350_01.png` (before) and `_02.png` (after).
+4. `review.md` — the checks below with their results, and a note on what was adjusted on each photo.
 
-- `product/` the real product (from the angle in the shot)
-- `before_after/` real before and after photos (mandatory for a result)
+## Work plan
 
-Brand colors: {{COLORS}}.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If either real photo is missing, or a result claim has no source in `claim.txt`, stop here and list what is needed: a before or an after is never generated, staged from another place or borrowed.
+2. Develop both photos with product-photo in LightCraft with the same settings; correct only what the camera did differently (exposure, white balance), never the change itself.
+3. In PhotoCraft, bring both photos into one document as layers; align the after to the before at half opacity or in Difference (move, scale, rotate, a small perspective correction on the whole layer); crop both to the area they share.
+4. Lay out the sizes (**Layout**), set the labels and `{{CTA}}` in FigCraft, export.
+5. Review against **Checks**, fix, write `review.md`.
 
-=== SHOT ===
+## Layout
 
-- Both halves identical in everything (camera, angle, light, space, objects) except the one thing being compared.
-- Layout: two halves of 540×1350 side by side, or top/bottom at 1080×675; a clear divider ({{DIVIDER_COLOR}}, 8 px) or an arrow.
-- "Before" slightly cooler and more muted in the grade only if that is how it really is; don't make "before" artificially worse.
+- Feed 1080 × 1350: two halves of 540 × 1350 side by side, or two of 1080 × 675 stacked; an 8 px divider centered on the seam, over the halves.
+- Story 1080 × 1920: two halves of 1080 × 960 stacked; each label 250 px below the top edge of its half (y 250 and y 1210), so both sit in the safe band x 180–900, y 250–1420.
+- Carousel: before on slide 01 with a question, after on slide 02 with the product.
+- `{{BEFORE_LABEL}}` and `{{AFTER_LABEL}}` in `{{LANGUAGE}}`, in the same position on both halves, 56–64 px on 1080 wide, in `{{HEADLINE_FONT}}`; the product's name and `{{CTA}}` in `{{BODY_FONT}}`.
 
-=== TEXT (FigCraft, {{FONT}}) ===
+## Craft rules
 
-On each half a label of 2–4 words in the customer's language ("Where's the charger?" → "Everything in its place"), in the same position on both halves, 56–64 px. Below/above: the product name and {{CTA}}. No numbers I haven't measured.
+- Everything identical except the one change: camera, angle, light, space, objects.
+- The before is not made worse: a cooler or duller grade only when that is how it was.
+- No number, percentage or time on the image that the user has not measured and sourced.
+- Health, cosmetic, cleaning and savings results only as `claim.txt` states them, with its source; no promise of results.
 
-=== DELIVERY ===
+## Checks
 
-1. prompts.md (if it's a situation: 2 prompts with identical text except for one sentence) — stop.
-2. {{PRODUCT}}_beforeafter_master.psd. 3. …_instagram-feed_1080x1350_01.png, …_instagram-story_1080x1920_01.png, …_carousel_01_1080x1350.png and _02_
-4. A note: which half is a real photo, which is generated.
-
-=== CHECK ===
-
-Overlay both halves at 50% opacity — everything except the change must line up (angle, furniture edges, light). If anything else differs, redo it or reject it.
-
-### AI generator prompt
-
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
-
-*"Before" (situation):*
-
-```text
-No product in this frame.
-
-Composition: 4:5 vertical, camera directly above an open wooden desk drawer, lens parallel to the drawer's bottom; the drawer fills the frame with a thin margin of the desk's light oak edge around it.
-Scene: the drawer is crowded with a realistic everyday tangle: several charging cables knotted together, a pair of wired earphones, loose paper clips, two plain pens, a roll of tape, a few coins, a phone charger brick — all generic, without logos or text.
-Light: soft daylight from a window on the left, 5000 K, raking slightly across the drawer so the cables cast soft shadows to the right; no second light.
-Camera: 35 mm lens look, f/8, everything sharp.
-Mood: ordinary mild frustration. Palette: oak, black and white cables, muted metal.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color; brand marks or writing on any object.
-```
-
-*"After" (same camera, one change):*
-
-```text
-Image 1 is a top-down photo of the real product, a drawer organizer. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state. Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, the identical camera position directly above the same open wooden desk drawer, the same framing and the same oak desk edge as in the "before" frame.
-Scene: the product sits inside the drawer, filling it; the same objects as before — charging cables now coiled neatly, the earphones, paper clips, two pens, tape, coins, the charger brick — each resting in its own compartment of the organizer.
-Light: the identical soft daylight from a window on the left, 5000 K, the same shadow direction to the right.
-Camera: 35 mm lens look, f/8, everything sharp.
-Mood: quiet satisfaction. Palette: oak, the product's colors, black and white cables.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; new objects that were not in the "before" frame.
-```
-
-## Going further
-
-- A real before/after photo of the same place is the strongest proof you have: take it with a tripod, or with the phone resting on the same spot.
-- Put the same objects in "after" as in "before": if new ones appear, the customer senses a trick.
-- As a carousel: slide 1 "before" with a question, slide 2 "after" with the product.
+- Both halves at 50 % opacity over each other: everything except the change lines up (edges of furniture, the horizon, the light's direction). If anything else differs, the pair is not usable and `review.md` says why.
+- The before and after files' adjustments listed; none touches the area of the change.
+- Every claim on the image found in `claim.txt` with its source.
+- Every final at its exact pixel size; the labels read at 360 px wide; the fonts check comes back empty.

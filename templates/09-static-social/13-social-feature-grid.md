@@ -1,45 +1,67 @@
 ---
-name: Feature grid — 4–6 real features in one frame
+name: Feature grid — 4 or 6 real features in one frame
 category: Static social ads
-description: The product or app has several real features customers ask about and a warm audience is comparing options; a grid of real screens or detail shots, 2–5 words each.
+description: A grid ad for a warm audience comparing options: 4 or 6 real features, each a cropped real screen or detail photo with a 2–5 word label, in 4:5 and 1:1 with the ad copy. Built in FigCraft from one tile component.
 skills: ad-creative, graphic-design, typography
 plan_first: false
 ---
-Make a feature grid ad for {{PRODUCT}} ({{BRAND}}): 4 or 6 real features in a grid, each with a real image (a product detail or a cropped real app screen) and 2–5 words.
+Make a feature grid ad for `{{PRODUCT}}` by `{{BRAND}}` in FigCraft: 4 or 6 real features in a grid, each a real image (a cropped app screen or a product detail) with a 2–5 word label in the customers' words. Use the skills ad-creative, graphic-design and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `screenshots/` or `product/` real screens / detail photos for each feature
-- `features.txt` the features as customers call them: {{FEATURE_1}}, {{FEATURE_2}}, … (4 or 6)
-- `brand/` logo, brand.json, fonts/
+- `{{PRODUCT}}` — the product or app (required).
+- `{{BRAND}}` — the brand (required).
+- `{{BENEFIT}}` — what the features add up to, for the headline (optional; default: from the material).
+- `{{CTA}}` (optional; default: from the goal); `{{URL}}` (from the material only).
+- `{{LANGUAGE}}` (default: the language of the user's words).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `features.txt` — 4 or 6 features as customers call them, each in the current version of the product (required).
+  - `screenshots/` or `product/` — a real screen or detail photo for each feature (required).
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-=== LAYOUT 1080×1350 ===
+## Deliverables
 
-- Headline at the top (x 80, y 96): 3–6 words, 88–110 px ("Everything for {{BENEFIT}} in one place", or something better and more concrete).
-- Grid 2×2 (tiles 440×440) or 2×3 (440×330), 40 px gap, starting at y 300.
-- Each tile: a cropped real screen or detail (same crop, same size, same treatment: 24 px rounded corners or none — pick one), with the feature name below at 36–40 px Bold, 5 words max.
-- No icons in place of real images; no 01/02/03 numbering (these are not steps).
-- Logo and {{CTA}} at the bottom.
-- 1:1 version: 2×2.
+1. `brief.md` — the features, their images and the grid chosen.
+2. `{{SLUG}}_feature-grid_1080x1350.png` and `{{SLUG}}_feature-grid_1080x1080.png`; the FigCraft file with the tile component.
+3. `ad-copy.md` — primary text and headline with character counts.
+4. `review.md` — the checks with their results.
 
-=== AD COPY ===
+## Work plan
 
-Primary text: which feature gets used most and why, in one sentence; list the others briefly. Headline 40 characters max.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. A feature without a real image is left out; fewer than four left: stop and list what is needed.
+2. Crop each image in PhotoCraft or FigCraft to the one element that shows the feature (a button, a card, a result), all with the same treatment.
+3. Make one tile component in FigCraft (image plus label), then build the 4:5 grid (layout below) and the 1:1.
+4. Write `ad-copy.md`.
+5. Review against **Checks**, fix, export, write `review.md`.
 
-=== DELIVERY ===
+## Layout
 
-{{CAMPAIGN}}_feature-grid_1080x1350.png, _1080x1080.png, ad-copy.md.
+**1080×1350**, margins 80 px (content width 920):
+- Headline y 80–280: 3–6 words, 88–100 px, at most two lines.
+- Grid y 320–1160 (840 px). Every cell is the tile plus its label: the image, 16 px of space, then a label of at most two lines at 36–40 px (an 88 px label box). The cell is 404 px tall; two rows with a 32 px gap make 840.
+  - 4 features, 2 × 2: tiles 440 × 300, 40 px between the columns (440 + 40 + 440 = 920).
+  - 6 features, 3 columns × 2 rows: tiles 280 × 300, 40 px between the columns (3 × 280 + 2 × 40 = 920).
+- Footer y 1190–1270: the logo and `{{CTA}}`.
 
-=== CHECK ===
+**1080×1080**, 2 × 2 only (with six features, the four customers ask about most): headline y 80–180 on one line; grid y 220–920 with tiles 440 × 230 and the same 16 px space, 88 px label box and 32 px row gap (2 × 334 + 32 = 700); footer y 940–1000.
 
-The UI text on every screen is legible at 375 px (if not, crop in tighter). All tiles the same size and aligned. Every feature really exists in the current version of the product.
+## Ad copy
 
-### AI generator prompt
+- Primary text: the feature used most and why, in one sentence; the others named briefly.
+- Headline at most 40 characters.
 
-Not needed (real screens and real detail photos).
+## Craft rules
 
-## Going further
+- Real images only: no icons in place of screens or details.
+- Every tile the same size, the same crop logic and the same corner treatment (one radius or none).
+- No 01/02/03 numbering: the features are not steps.
+- Labels in the customers' words, at most five words.
 
-- Crop each screen to the one element that shows the feature (a button, a card, a result), not the whole screen.
-- 4 features read better than 6 in 1:1; keep 6 for 4:5.
-- The same grid makes an excellent slide 2 of a carousel (template 22).
+## Checks
+
+- UI text in every tile readable on a 375 px wide export; if not, crop tighter.
+- Every tile the same size and aligned to the grid (a zoomed screenshot with the layout grid on).
+- Every feature exists in the current version, as `features.txt` states.
+- Character counts within the limits; the missing-fonts check empty; exact pixel sizes.

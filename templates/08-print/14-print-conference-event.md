@@ -1,59 +1,64 @@
 ---
 name: Conference / professional event system
 category: Posters & print
-description: Conference, meetup, panel or training event — A2 poster, A4 programme from a CSV, speaker cards and a LinkedIn announcement, all in one visual system built from the theme. Confirmed speakers only.
-skills: graphic-design, typography, brand-kit
-plan_first: false
+description: Conference, meetup, panel or training: an A2 poster, an A4 programme from a CSV, a speaker card for each confirmed speaker and a LinkedIn announcement, all in one visual system built from the theme. Planned in three phases (system, print, social) so the user approves the system before everything else is built.
+skills: graphic-design, typography, brand-kit, social-formats
+plan_first: true
 ---
-Make a poster for the conference {{EVENT_NAME}} ({{ORGANIZER}}): {{DATE}}, {{LOCATION}}, theme "{{THEME}}". An A2 poster + an A4 programme + speaker cards for social media, all in the same system.
+Make the print and social system for the conference `{{EVENT_NAME}}` by `{{ORGANIZER}}`, on `{{EVENT_DATE}}` in `{{VENUE}}`, around the theme `{{THEME}}`: one graphic motif drawn in VectorCraft, an A2 poster and an A4 programme in DesignCraft, speaker cards from one FigCraft component and a LinkedIn announcement. Use graphic-design and typography for the layouts, brand-kit for the brand and social-formats for the cards.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, brand.json, fonts/
-- `speakers/` REAL photos of the speakers (with their permission), name, title, organization, talk title — confirmed speakers only
-- `program.csv` time, session title, speaker, room
-- `info.txt` registration fee {{PRICE}} (or free), registration {{URL}}, registration deadline {{DEADLINE}}, partners (only those who have confirmed, logos in partners/)
+- `{{EVENT_NAME}}`, `{{ORGANIZER}}` — as written by the organizer (required).
+- `{{EVENT_DATE}}`, `{{VENUE}}`, `{{CITY}}` — when and where (required; from `info.txt`).
+- `{{THEME}}` — the conference theme (required); `{{MOTIF}}` — the graphic idea drawn from it (optional; default: proposed in phase 1).
+- `{{ADMISSION}}`, `{{URL}}`, `{{DEADLINE}}` — fee or free, registration and its deadline (only from `info.txt`).
+- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{PHOTO_TREATMENT}}` — one treatment for every speaker photo, such as black and white or a duotone in the brand colour (optional; default: chosen in phase 1).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the event name).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `speakers/` — a real photo of each confirmed speaker with their permission, and their name, title, organisation and talk title as they write them (required).
+  - `program.csv` — time, session title, speaker, room (required for the programme).
+  - `info.txt` — fee, registration, deadline, partners who confirmed (required).
+  - `partners/` — logos of confirmed partners only; `brand/` — logo, `brand.json`, fonts.
 
-Brand colors: {{COLORS}}.
+## Deliverables
 
-=== VISUAL SYSTEM ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_motif.vectorcraft` and its SVG.
+3. `{{SLUG}}_poster_A2.designcraft` and `_poster_A2_print.pdf`; `{{SLUG}}_program_A4.designcraft` and `_program_A4_print.pdf` (bleed and crop marks).
+4. `{{SLUG}}_speaker_<speaker-slug>_1080x1350.png` for every speaker, from one FigCraft component.
+5. `{{SLUG}}_linkedin_1200x627.png`.
+6. `review.md` — preflight and the checks with their results; `handoff.md` — the QR code if missing, the printer's proof, what to re-export when a session changes.
 
-One graphic motif derived from the theme (VectorCraft): {{MOTIF}} (e.g. "a network of dots joining up" for a theme about connection). The same motif on the poster, the programme and the cards. No stock photos of people at laptops.
+## Phases
 
-=== FORMATS AND HIERARCHY ===
+1. **System** — delivers `brief.md`, the motif in VectorCraft, the type and colour choices and the A2 poster as a full layout with real speaker photos in the chosen treatment; review: the motif, the hierarchy, the photo treatment, the facts.
+2. **Print** — delivers the final A2 print PDF and the A4 programme built from `program.csv`, with preflight in `review.md`; review: every name, time, room and partner.
+3. **Social and hand-off** — delivers the speaker cards from one component, the LinkedIn image, `review.md` and `handoff.md`; review: each speaker's name, title and crop.
 
-- A2 poster (3 mm bleed, 12 mm safe zone): name 140–180 pt; date + city 70–90 pt; theme 36–44 pt; 3–6 speaker photos (same size, same crop from the shoulders, same treatment: black and white or duotone in the brand color), name 20–24 pt Bold, title 14–16 pt; registration + a 30×30 mm QR; partners in a single row, all the same height.
-- A4 programme (3 mm bleed): table time | session | speaker | room, 10–11 pt, tabular figures for the times.
-- Speaker cards 1080×1350 (FigCraft, a component): photo, name 72 px, talk title 44 px, date and logo.
+## Formats and hierarchy
+
+- A2 poster 420×594 mm, bleed `{{BLEED}}`, safe margin 12 mm: name 140–180 pt; date and city 70–90 pt; theme 36–44 pt; 3–6 speaker photos, the same size, the same crop from the shoulders, the same treatment; name 20–24 pt bold, title 14–16 pt; registration and the QR code, its side at least the scanning distance ÷ 10 (from 0.5 m: 50 mm), four-module quiet zone; partners in one row, all the same height.
+- A4 programme 210×297 mm, bleed `{{BLEED}}`: a table of time, session, speaker and room, 10–11 pt, tabular figures for times; built from `program.csv`, so a change is a re-import.
+- Speaker cards 1080×1350 (FigCraft component): photo, name at 72 px, talk title at 44 px, date and logo; safe zones from social-formats.
 - LinkedIn 1200×627 for the announcement.
+- Print PDFs from DesignCraft with bleed and crop marks, fonts embedded, PDF/X-4 unless the printer asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-=== DELIVERY ===
+## Craft rules
 
-1. The motif and one poster as a sketch — stop so I can approve the system.
-2. {{EVENT_NAME}}_poster_A2.dcraft + _print.pdf, _program_A4_print.pdf, _speaker_<name>_1080x1350.png for every speaker, _linkedin_1200x627.png.
-3. preflight.md.
+- One motif, derived from the theme, on every piece; no stock photos of people at laptops.
+- Confirmed speakers and partners only; each name spelled the way its owner spells it.
+- Speaker photos all in one treatment and one crop, so no speaker looks more important by accident.
+- Facts (fee, deadline, times, rooms) only from the material.
 
-=== CHECK ===
+## Checks
 
-Every name, title and time exactly as in speakers/ and program.csv (each name spelled the way the speaker spells it). Speaker photos at the same size and with the same treatment. A2 preview at 10 cm: name and date legible.
-
-### AI generator prompt
-
-*Optional abstract background (no people):*
-
-```text
-Vertical 3:4 abstract photograph for a conference poster background.
-Scene: a macro view of many thin, taut threads of matte off-white cotton stretched between small brass pins on a deep navy felt board, crossing each other to form an irregular network; seen at a shallow angle so the threads recede into soft focus.
-Composition: the dense crossing point of the network sits in the lower right third; threads thin out toward the upper left, where the navy felt is smooth, calm and nearly empty, carrying the title later.
-Light: a single soft raking light from the right, 5000 K, making the threads glow against the dark felt and casting fine soft shadows; the upper left falls into even deep navy.
-Camera: macro lens look, f/4, the crossing point sharp, the receding threads soft.
-Mood: connection, focus, intelligence. Palette: deep navy, off-white thread, small warm brass highlights.
-Photorealistic, true-to-life materials.
-Avoid: any text, letters, numbers, logos, icons or watermarks; people; glowing digital lines or circuit patterns; lens flares; oversaturation.
-```
-
-## Going further
-
-- Speaker photos are the strongest element: ask the speakers for a high-resolution photo with a light background.
-- Post one speaker card a day in the run-up to the event: same system, a different face.
-- Keep the programme in the CSV: when a session changes, the agent re-exports only the programme.
+- Every name, title, organisation, time and room compared with `speakers/` and `program.csv`; the programme's row count equals the CSV's.
+- Speaker photos measured: the same size and the same head height on the poster and the cards.
+- The distance test: render the A2 poster about 680 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 3 m); the name and the date read.
+- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}`; otherwise `review.md` says "not decoded".
+- `preflight.run` and `font.list` clean; in PdfCraft the page sizes include the bleed and every font is embedded.

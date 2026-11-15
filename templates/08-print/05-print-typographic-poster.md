@@ -1,46 +1,67 @@
 ---
 name: Minimalist typographic poster
 category: Posters & print
-description: When the message is strong enough to carry the poster with no image — a brand manifesto, a founder's quote, a cultural event or a stance. One sentence, set by hand, 500×700 mm, A3 and 1080×1350.
-skills: typography, graphic-design, brand-kit
+description: When one sentence is strong enough to carry the poster with no image: a manifesto, a stance, a real quote or a cultural event. Set by hand in DesignCraft (kerning in VectorCraft when needed) as a 500×700 mm print PDF, A3 and 1080×1350, with three layout sketches compared.
+skills: typography, graphic-design, brand-kit, social-formats
 plan_first: false
 ---
-Make a minimalist typographic poster for {{BRAND}}: the whole poster is one sentence: "{{SENTENCE}}" (mine, or a real quote from the person who said it and agreed to its publication: {{QUOTE_AUTHOR}}). No photo, no illustration. The typography is the image.
+Make a typographic poster for `{{BRAND}}` whose whole content is one sentence, `{{SENTENCE}}`: no photo, no illustration, the typography is the image. Sketch three layouts, build the strongest at 500×700 mm in DesignCraft with A3 and 1080×1350 versions, and kern the display lines by hand (VectorCraft when DesignCraft does not give enough control). Use typography for the setting, graphic-design for the layout, brand-kit for the brand and social-formats for the post.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, fonts/ — one display font with several weights (or one serif + one sans), brand.json
+- `{{BRAND}}` — whose poster it is (required).
+- `{{SENTENCE}}` — the sentence, exactly as it must be printed (required). If it is a quote, `{{QUOTE_AUTHOR}}` — the person who said it, who agreed to its publication (required for a quote; the agreement stated in the material).
+- `{{BOLD_MOVE}}` — the one striking idea, such as the sentence running from the top edge to the bottom, or one line in a second colour because it is the answer (optional; default: chosen in the sketches).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}` — at most two colours plus the paper; `{{HEADLINE_FONT}}` — one display family with several weights; `{{BODY_FONT}}` for the attribution (from `brand/` or `brand.json`).
+- `{{URL}}` — only if the poster needs one (from the material).
+- `{{LANGUAGE}}` — of the sentence (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec, including paper and whether spot colours are offered (optional; it wins over every default below). `{{BLEED}}` — default 5 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand and the first words).
+- Material in `{{MATERIAL_FOLDER}}`: `brand/` — the logo, `brand.json`, the font files (required for the display font).
 
-Brand colors: {{COLORS}} — use at most two colors + the paper.
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_typo_sketch_1.png` to `_3.png` — three layouts (line breaks, alignment, scale), 1000 px tall, and in `brief.md` why the chosen one wins.
+3. `{{SLUG}}_typo_500x700.designcraft`, `_500x700_print.pdf` and `_A3_print.pdf` (bleed and crop marks).
+4. `{{SLUG}}_typo_1080x1350.png` and a trimmed preview PNG.
+5. `review.md` — preflight and the checks below with their results.
+6. `handoff.md` — paper and spot colours to confirm with the printer, the printer's proof.
 
-500×700 mm, 5 mm bleed, 25 mm safe zone (the wide margin is part of the look). A3 and 1080×1350 px, recomposed. Print: if possible, uncoated paper and 1–2 spot colors ({{SPOT_COLORS}}) — ask the printer; otherwise CMYK.
+## Work plan
 
-=== TYPOGRAPHY ===
+1. Write `brief.md`. If the sentence is a quote and the material does not state the author's agreement, stop before building and list it.
+2. Break the sentence into lines three ways and render the three sketches; choose by the Checks below and write why.
+3. Set the chosen layout at 500×700 in DesignCraft; kern the display lines by hand.
+4. Recompose A3 and the 1080×1350 post (the line breaks may change with the shape).
+5. Review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-- The sentence broken into 3–5 lines so that the breaks keep phrases together; no word alone on the last line.
-- Size: the longest line fills ~85% of the safe-zone width (roughly 220–320 pt), leading 0.95–1.05, letter spacing −1% to −2%.
-- Kern capital pairs by hand (VectorCraft if DesignCraft does not give enough control; then convert the text to outlines ONLY for the final PDF and keep an editable version).
-- One bold move: {{BOLD_MOVE}} (e.g. "the sentence starts at the top edge and runs to the bottom", or "one line in a second color because it is the answer") — just one.
-- At the bottom: the quote's author or the logo at 12–16 pt, and {{URL}} if needed, on the same baseline.
+## Print spec
 
-=== DELIVERY ===
+- 500×700 mm, bleed `{{BLEED}}`, safe margin 25 mm (the wide margin is part of the look); A3 297×420 mm, safe margin 15 mm.
+- Uncoated paper and one or two spot colours suit this poster when `{{PRINTER_SPEC}}` offers them and the document's swatches can carry them; otherwise flat brand colours, and `handoff.md` says so.
+- Print PDF from DesignCraft with bleed and crop marks, fonts embedded, PDF/X-4 unless the printer asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
+- If text is converted to outlines for the final PDF, keep an editable copy of the document.
 
-1. Three layout sketches (line breaks, alignment) as PNG — stop so I can choose.
-2. {{BRAND}}_typo_500x700.dcraft, _print.pdf, _A3_print.pdf, _1080x1350.png, preview.
-3. preflight.md (fonts embedded, colors, spot colors if any).
+## Typography
 
-=== CHECK ===
+- 3–5 lines; each break keeps a phrase together; no single word on the last line.
+- The longest line fills about 85 % of the safe width; leading 0.95–1.05; tracking −1 % to −2 % at display size.
+- Capital pairs and figure pairs kerned by eye at full size.
+- One bold move, only one.
+- At the bottom, on one baseline: `{{QUOTE_AUTHOR}}` or the logo at 12–16 pt, and `{{URL}}` when needed.
 
-Preview at 10 cm — the sentence reads in a single glance, the shape of the text is pleasing and without rivers between words. font.list with no missing; compare the shapes of "a", "g", "R" with the font you chose.
+## Craft rules
 
-### AI generator prompt
+- The sentence is printed exactly as given; you change line breaks, never words.
+- A quote carries its author's name, as the author writes it.
+- Two colours and the paper at most; the shape of the text block is the composition.
+- No image, no ornament that competes with the words.
 
-Not needed. The poster is typographic; do not generate an image.
+## Checks
 
-## Going further
-
-- The best sentence is one someone can disagree with: a stance, not a slogan.
-- A spot color on uncoated paper gives the poster a quality CMYK cannot: ask the printer for a price.
-- Make a series of 3 sentences in the same system (see prompt 19).
+- The distance test: render the poster about 480 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 5 m); the sentence reads in one glance.
+- At 100 %: no rivers between words, even word spacing, no awkward kerning pairs.
+- `font.list` with nothing missing; zoom on distinctive letters (a, g, R) and compare them with the chosen font, since a missing font draws in a fallback.
+- `preflight.run` clean; in PdfCraft the page size includes the bleed and every font is embedded.
+- The sentence on the poster compared with `{{SENTENCE}}` character by character, including punctuation.

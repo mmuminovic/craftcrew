@@ -1,88 +1,78 @@
 ---
 name: Lifestyle — the product where it is really used
 category: Product scenes
-description: Sell the outcome and the feeling ("this is my morning with it") for the feed, Pinterest and the newsletter; three lifestyle shots in the buyer's real kind of home.
+description: Three lifestyle frames that sell the outcome and the feeling in the buyer's kind of space (in place, in the hand, the wider picture) for feed, Pinterest and newsletter. The first message cuts out the product and writes prompts for your own AI image tool; with your takes, the real product is composited in PhotoCraft and cropped per channel.
 skills: product-scenes, brand-kit, social-formats
 plan_first: false
+generator: true
 ---
-Using the product-scenes skill (mode: lifestyle), create 3 lifestyle shots of {{PRODUCT}} ({{BRAND}}) in the space where my customer really uses it. Customer: {{CUSTOMER}} (e.g. "a young mum who works from home in a 60 m² flat in Sarajevo"). The space must look like their home: neither richer nor poorer.
+Make three lifestyle frames of `{{PRODUCT}}` by `{{BRAND}}` in the kind of space where `{{AUDIENCE}}` really uses or keeps it, as rich as their own home and no richer or poorer. The scenes come from the user's own AI image tool, from prompts you write into `prompts.md`; in every final the product is the user's real photo, cut out and composited in PhotoCraft over the generated stand-in. Use the product-scenes skill (mode: lifestyle), brand-kit for the colors and logo, and social-formats for the sizes.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` the real product from several angles (front, three-quarter, top-down if I have it)
-- `ref/` 1–3 photos of a space or mood I like (optional; only as a description, not a copy)
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{AUDIENCE}}` — the buyer described as a person (how they live, what they own), not as an age bracket; the props come from this (optional; default: from the brand and the product, as ASSUMPTION).
+- `{{USE}}` — how and where the product is really used or kept, in one or two sentences (optional; default: from the material).
+- `{{SETTING}}` — the room or spot (optional; default: from `{{USE}}`).
+- `{{LOOK}}` — time of day, the light's source and the materials of the space (optional; default: daylight through a window on one side, one temperature for room and product, natural materials tuned to the brand palette).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompts in (optional; default: tool-neutral prompts, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — sharp photos of the real product in its true color from several angles: front, three-quarter, top-down if there is one (required).
+  - `ref/` — one to three photos of a space or a mood the user likes (optional; described in words, never copied).
+  - `brand/` — the logo and `brand.json`.
+  - `takes/` — the takes the user generates from `prompts.md` (`L1_a.png`, `L2_a.png`, `L3_a.png` …); empty on the first message.
 
-Brand colors: {{COLORS}}.
-How the product is really used: {{HOW_ITS_USED}} (e.g. "it stands on the kitchen counter next to the kettle and gets picked up in the morning").
+## Deliverables
 
-=== SHOTS (each one has its own argument) ===
+1. `brief.md` — the filled brief.
+2. `{{SLUG}}_cutout_<angle>.psd` and a transparent `.png` for every angle used.
+3. `prompts.md` — the product notes, the set's look, and per frame its argument, prompt, attachments and aspect ratio; once judged, the takes and the chosen one with the reason.
+4. `handoff.md` — what the user generates: per frame the prompt to paste, the images to attach in order, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them.
+5. With the takes: `{{SLUG}}_L1_master.psd`, `_L2_master.psd`, `_L3_master.psd` with the real product composited in, layers kept.
+6. Finals per frame (`<nn>` = 01, 02, 03): `{{SLUG}}_lifestyle_instagram-feed_1080x1350_<nn>.jpg`, `{{SLUG}}_lifestyle_pinterest_1000x1500_<nn>.jpg`, `{{SLUG}}_lifestyle_square_1080x1080_<nn>.jpg` — sRGB JPEGs from LightCraft.
+7. `{{SLUG}}_lifestyle_contact-sheet.png` — the three frames side by side.
+8. `review.md` — the checks below with their results, and a table: frame, take used, why, what you fixed.
 
-L1 — "This is where it belongs": the product in its place ({{PLACE}}), signs of recent use (crumbs, a mug ring, a folded cloth), no people.
-L2 — "In the hand": a hand doing what people really do with the product (picks it up, opens it only if I say so, passes it on). Only a hand, never a face.
-L3 — "The wider picture": the product small in the frame, but the brightest or the only sharp point; the space and the time of day read clearly.
+## Work plan
 
-=== SET LOOK (the same wording in all three prompts) ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there is no photo of the real product, stop here and list what is needed: never let a generated, stock or look-alike product stand in for it.
+2. Read the product from the photos (product-scenes › Steps, step 2): how a person really holds and uses it, what stays closed. Cut out each angle in PhotoCraft (step 3). Each frame uses an angle there is a real photo of.
+3. Choose the props from `{{AUDIENCE}}` and `{{USE}}`: a few things this person owns, signs of recent use, nothing branded.
+4. Write the look once, then the three prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
+5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+6. Judge the takes (step 5 of the skill), zoomed on hands, fingers and props; note the chosen ones in `prompts.md`.
+7. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the room's light direction and temperature matched on the product with clipped adjustment layers, never its own hue; a contact shadow and a cast shadow that falls from the window like the other objects' shadows; where generated fingers overlap the product, mask those fingers back over the cut-out; the take's grain on the product.
+8. Make the contact sheet; lay out each size from its master; place the logo on the Pinterest versions; export through LightCraft.
+9. Review against **Checks**, fix, write `review.md`.
 
-- Morning, natural light through a window on the left, 5200 K, the same temperature for the space and the product.
-- The space's palette in tune with the brand: {{COLORS}} shifted toward natural materials (wood, linen, ceramics).
-- Camera at the eye height of a seated person; 50 mm look; aperture f/2.8, the background falls into blur.
-- No text in the images; no third-party brands (packaging of other products in the frame without labels).
+## Frames
 
-=== FORMAT ===
+- **L1 — "this is where it belongs".** The product in its place in `{{SETTING}}`, signs of recent use around it, no people; the product on a third, about 30 % of the frame height.
+- **L2 — "in the hand".** One hand doing what people really do with the product (reaching, picking it up, passing it on); only a hand and forearm, never a face; the product keeps its state unless the user asks otherwise.
+- **L3 — "the wider picture".** The product small in the frame but the brightest or only sharp point; the space and the time of day read at once.
 
-Masters in 4:5 and 2:3. Finals: 1080×1350 (feed), 1000×1500 (Pinterest), 1080×1080. Logo only on the Pinterest version, at the bottom, small.
+## Prompts
 
-=== DELIVERY ===
+- The look, the same words in all three: `{{LOOK}}`; camera at the eye height of a seated person; a 50 mm look at a wide aperture, the background falling into blur; one light source that belongs to the scene, with its Kelvin.
+- Each at 2:3 and the tool's highest resolution, the product in the middle band of the frame so the 4:5 and the 1:1 are cut from it without inventing anything.
+- Image 1 is the cut-out of the frame's angle. The avoid block adds the hero/lifestyle line, the printing line, and for L2 the person line; also no labels or brand marks on any prop.
 
-1. prompts.md (3 shots, the same look, attachments) — stop.
-2. Three .psd masters with the real product and a shadow that follows the window.
-3. Finals per channel: {{PRODUCT}}_lifestyle_<channel>_<w>x<h>_<nn>.jpg
-4. A contact sheet of all three shots together.
+## Craft rules
 
-=== CHECK ===
+- Sell the outcome: each frame argues one thing; the three differ in argument, not only in angle.
+- The product is the photo: never described in a prompt, its label never spelled out.
+- No text in the generated pictures; the only mark is the real logo, small at the bottom of the Pinterest versions.
+- No other company's packaging or logo in a frame.
+- Each size is laid out from its master, never stretched; resampled once.
 
-Zoom into hands and fingers (number of fingers, nails, how it is held), objects melting into one another, fake lettering on props. The product's shadow must fall from the window like the shadows of the other objects. On the contact sheet: the same light direction, temperature and camera height in all three.
+## Checks
 
-### AI generator prompt
-
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
-
-*L1, in its place:*
-
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, camera at the eye height of a seated person, slightly angled down; the product on a kitchen counter on the right third, filling about 30% of the frame height.
-Setting: a small, lived-in apartment kitchen; a light oak counter with a few faint water rings; behind it a pale lime-washed wall and a window edge on the left; a ceramic mug with a little coffee left, a folded linen tea towel and a few bread crumbs near the product; a shelf with plain jars far behind, out of focus. Foreground: the blurred corner of a wooden cutting board.
-Light: morning daylight through the window on the left, 5200 K, soft but directional, falling across the counter so the product sits in the brightest pool of light; the right side of the room drops into gentle shade; no second light.
-Shadow: a dark contact shadow under the product and a soft shadow stretching to the right, matching the mug's shadow.
-Camera: 50 mm lens look, f/2.8, sharpest point on the product's front, the wall and shelf falling into soft blur.
-Mood: unhurried weekday morning. Palette: oak, warm white, sage linen, the product's colors as the accent.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject; no labels or brand marks on any jar or prop.
-```
-
-*L2, in the hand:*
-
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, close three-quarter view from slightly above; a relaxed adult hand enters from the right edge and is reaching to pick the product up from the same oak counter, fingers just touching its side; the wrist and the cuff of a soft oatmeal knit sleeve are visible, no face, no body beyond the forearm. The product sits on the center-left, label side toward camera.
-Setting: the same lived-in kitchen, the mug and linen towel softly behind, the window edge glowing on the left.
-Light: the same morning window light from the left, 5200 K, soft, the hand and product sharing one light; gentle shade on the right.
-Shadow: contact shadow under the product, the hand's soft shadow falling right.
-Camera: 50 mm lens look, f/2.8, focus on the product's front edge and the fingertips.
-Mood: an ordinary, real gesture. Palette: oak, warm white, oatmeal knit.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid warped faces or hands, wrong numbers of fingers, skin without pores, lifeless eyes, impossible poses. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject.
-```
-
-## Going further
-
-- A photo of your real space (kitchen, shop, workshop) gives you a scene that is genuinely yours.
-- Describe the customer as a person, not as "women 25–45": that is what the agent picks the props from.
-- If fingers overlap the product, the agent masks the real fingers back over the cut-out: check it zoomed in.
+- Each master's product beside the original photo at the same size: silhouette, label and hue read the same (brightness may follow the room's light).
+- At 200 %: hands and fingers (count them, nails, how the product is held), objects melting into each other, fake lettering on props; no halo, nothing of the stand-in left.
+- The product's shadow falls the same way as the other objects' shadows.
+- On the contact sheet: the same light direction, temperature and camera height in all three.
+- Every final at its exact pixel size, sRGB JPEG; each at 360 px wide, where the product is found at once.
+- The takes and the original photos are unchanged.

@@ -1,79 +1,100 @@
 ---
-name: B2B SaaS lead generation campaign
+name: B2B lead generation campaign
 category: Full campaigns
-description: Pick when B2B software or a service needs demo requests or sign-ups (LinkedIn, Google, email): diagnosis, lead magnet PDF, LinkedIn carousel, 60/30 s explainer, statics, sales deck, variants in 12 phases.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, pitch-deck, carousel, promo-video, voice-over, music-for-video, graphic-design, ad-variants, creative-review, campaign-pack
+description: A lead generation campaign for B2B software or a service, planned first and made phase by phase with a review after each: diagnosis and measurement plan, a lead magnet PDF, a LinkedIn document carousel, statics, a 60/30 s explainer, a sales deck, variants, handoff pack.
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, business-documents, carousel, graphic-design, promo-video, voice-over, music-for-video, pitch-deck, ad-variants, creative-review, campaign-pack
 plan_first: true
-generator: true
 ---
-Run a B2B lead generation campaign for {{PRODUCT}}, in phases.
+Plan and make a lead generation campaign for `{{PRODUCT}}` by `{{BRAND}}`: one message for the buyers in `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a lead magnet worth downloading, a document carousel, statics, an explainer from the real product and a sales deck. Use marketing-strategy and campaign-plan for the diagnosis, the economics and the plan; brand-kit and ad-creative for the system and the messages per role; business-documents in WordCraft for the lead magnet; carousel and graphic-design in FigCraft for the carousel and statics; promo-video in FilmCraft or EffectCraft with voice-over and music-for-video in SoundCraft for the explainer; pitch-deck in DeckCraft for the sales deck; ad-variants for the tests; creative-review and campaign-pack at the end.
 
-Formats: a LinkedIn document (PDF carousel), a 60 s + 30 s explainer, LinkedIn statics in 1:1 and 4:5, a sales deck, a lead magnet PDF.
+## Inputs
 
-## Product
+- `{{PRODUCT}}` — the software or service, and the problem it solves in one sentence (required).
+- `{{BRAND}}` — the company (required).
+- `{{AUDIENCE}}` — the buying companies (industry, size) (required).
+- `{{ROLES}}` — up to two buyer roles to address, each with its own problem (optional; default: the decision maker and the main user, from the material).
+- `{{ALTERNATIVE}}` — what the buyer really uses today instead (optional; default: found in phase 1, often a manual process rather than a competitor).
+- `{{OBJECTIVE}}` — the one business result, with a number and a date (required; if it is missing, phase 1 proposes one marked ASSUMPTION).
+- `{{KPI}}` — the main measure (default: qualified leads, with cost per qualified lead; plain leads are a diagnostic).
+- `{{CONVERSION}}` — what the lead does: a demo request, a trial, a webinar sign-up, a download (required).
+- `{{PRICE}}`, `{{CUSTOMER_VALUE}}`, `{{CLOSE_RATE}}` — the price model, the value of a customer and the share of qualified leads that buy (optional; without them the target cost per lead is MISSING, not guessed).
+- `{{CURRENT_NUMBERS}}` — the funnel numbers the user has (traffic, sign-ups, demos, deals) (optional).
+- `{{LEAD_MAGNET}}` — the lead magnet's subject and kind (a guide, a checklist, a benchmark from the company's own data) (optional; default: proposed in phase 2).
+- `{{KEY_MESSAGE}}` — the one thing the campaign says (optional; default: written in phase 1).
+- `{{CHANNELS}}` — where it runs (optional; default: LinkedIn organic and ads, search, email to new leads, and the landing page).
+- `{{BUDGET}}` — the ad budget (optional; without it the plan uses a test budget marked ASSUMPTION).
+- `{{NARRATION}}` — yes or no for the explainer (default: yes, in `{{LANGUAGE}}`).
+- `{{CTA}}` and `{{URL}}` — the call to action and the landing page (`{{URL}}` only from the material).
+- `{{TONE}}` — three words (optional; default: expert, concrete, calm).
+- `{{MARKET}}` — where it runs (default: from the material); `{{LANGUAGE}}` — of all copy and voice (default: the language of the user's words).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{SLUG}}` — the short name every delivered file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `recordings/` — screen recordings of the real product with demo data (required for the explainer).
+  - `brand/` — the logo and the fonts (required).
+  - `content/` — the expertise the lead magnet is built from: notes, data, documentation, an existing deck (required for the lead magnet).
+  - `proof.txt` — the facts the campaign may state (results with their source, case studies and client names with written permission, integrations, certifications).
 
-- What it solves (one sentence): {{PROBLEM_AND_SOLUTION}}
-- Buyer: {{ROLE — e.g. owner or finance director of a company with 20–200 employees}}, industry {{INDUSTRY}}
-- Price / model: {{PRICE}} · Sales cycle: {{LENGTH}}
-- Real proof we may use: {{numbers with a source, a case study with permission, integrations}}
-- Conversion: {{demo request / webinar sign-up / guide download}}
+## Deliverables
 
-## Material
-
-product screen recordings · the existing deck · logo and brand · {{a case study with the client's permission, or "none"}}
-
-## Rules
-
-No client logos or quotes without written permission. Numbers only from a source; whatever is missing is marked MISSING. Tone: expert, concrete, no hype words.
+1. `brief.md` — every field filled, ASSUMPTION for every choice you made, MISSING for every gap, and the proof sheet.
+2. `strategy.md` — the first weak funnel element (with evidence from `{{CURRENT_NUMBERS}}` when given), the position against `{{ALTERNATIVE}}`, the insight per role, `{{KEY_MESSAGE}}`, and the target cost per qualified lead = customer value × close rate × the share the user may spend on acquisition (MISSING where an input is missing).
+3. `campaign-plan.md` — stages × channels, the lead magnet, the ads, a five-email flow for new leads, the landing page structure, the asset list per channel, and the measurement plan: KPIs down to qualified leads and pipeline, a UTM table for every link, the tracking that must be live before any spend, the weekly report template.
+4. `brand.json` with a chart style (series colors that hold in print and in grey), and `concepts.md` with messages per role.
+5. `{{SLUG}}_lead-magnet.pdf` and `.docx` from WordCraft.
+6. A document carousel of 8 slides as a PDF (1080×1350 pages) and PNGs, with the post text.
+7. Four statics at 1080×1080 and 1080×1350, two per role.
+8. The explainer `{{SLUG}}_explainer_<60|30>s_<w>x<h>.mp4` at 1920×1080 and 1080×1080, a poster PNG each, captions as SRT and burned in, the mix as WAV with stems.
+9. The sales deck, 10–12 slides, as `.pptx`, `.pdf` and a PNG per slide, with speaker notes.
+10. The variants and `variants.csv`.
+11. `review-<file>.md` per final (the deck reviewed on the deck criteria) and `review.md` with the results of **Checks**.
+12. The pack: `deliverables/linkedin/`, `deliverables/web/`, `deliverables/sales/`, `source/`, `contact-sheet.pdf`, `README.md`.
+13. `handoff.md` — what only the user does: the landing page and form, setting up the tracking and the CRM stages, loading the email flow, publishing, reading cost per lead and per qualified lead and when to send the numbers back for an optimisation job, and every MISSING item.
 
 ## Phases
 
-1 diagnosis and position · 2 plan (lead magnet, ads, email flow, landing page) · 3 brand kit · 4 concepts and messages per role · 5 lead magnet PDF · 6 LinkedIn carousel · 7 explainer 60/30 s · 8 static LinkedIn ads · 9 sales deck · 10 variants · 11 review · 12 pack
+1. **Diagnosis and position** — delivers `brief.md` and `strategy.md`: the first weak funnel element with its evidence, the position against what the buyer really uses, the insight per role, one message, the target cost per qualified lead from the economics; review: the alternative is real; the target follows from the numbers or is MISSING.
+2. **Campaign plan** — delivers `campaign-plan.md`: the lead magnet, the ads, the email flow, the landing page structure, the asset list and the measurement plan; review: the KPIs reach qualified leads, not just leads; the tracking is listed before any spend.
+3. **Brand kit and messages per role** — delivers `brand.json` with the chart style and `concepts.md`: per role 3 angles and 10 headlines within the platform limits (skill ad-creative), one concept recommended; review: each role hears its own problem.
+4. **Lead magnet** — delivers the lead magnet PDF and `.docx`, built from `content/`; review: it is useful to someone who never buys; no number without a source.
+5. **Carousel and statics** — delivers the document carousel (problem, three causes, the way out, the CTA to the lead magnet) with its post text, and the four statics; review: the first slide works alone; one message per ad; readable on a phone.
+6. **Explainer** — delivers the 60 and 30 s cuts from the recordings, with a narrator test of the first sentence before the full narration, after you reviewed a half-resolution preview; review: every sentence lands with the action on screen; it works muted.
+7. **Sales deck** — delivers the deck: the problem, its cost, the way out, how it works, proof, pricing, the next step, with speaker notes; review: one message per slide; every chart from real data.
+8. **Variants** — delivers 2 first slides for the carousel, 3 headlines for the static, 2 hooks for the explainer, and `variants.csv`; review: one change per variant, each with its hypothesis.
+9. **Review and fixes** — delivers `review-<file>.md` for every final, every criterion under 4 fixed as a new version, and `review.md`; review: the deck's scores separately from the ads'.
+10. **Handoff pack** — delivers the pack and `handoff.md`; review: the deck and PDFs open without missing fonts; every README row has its file.
 
-Start with phase 1.
+Before a phase ends, run its part of **Checks**. A change asked at a review is a new version (`-v2`); nothing is overwritten or deleted. If the recordings or the content for the lead magnet are missing, phase 1 lists them as MISSING and the phases that need them do not start.
 
-## Rules for every campaign
+## Explainer structure
 
-- **Truth.** Figures, discounts, ratings, awards and quotes are `{{PLACEHOLDERS}}` filled with real data. Whatever is missing is marked MISSING, never invented. No fake reviews.
-- **People.** Real people only with permission. Generated people are fictional, never "customers", and AI content is labelled as the platform requires.
-- **No third-party brands.** No other companies' logos, trademarked promotion names or characters. Name holidays and promotions in your own words.
-- **The user generates the images and video** in their own tool (e.g. ArtCraft), from the prompts the agent writes. The agent judges the takes, composites the real label and logo, edits, does the sound and exports.
-- **Phases.** Stop after every phase. "Approved, continue" is enough. Specific notes ("hook 2 is too weak, take 4") save a round.
-- **When something is off:** "Go back to the previous version and change only X." Make a `-v2` and never delete the old one.
+| Cut | Hook | Problem | How it works | Proof | End card |
+|---|---|---|---|---|---|
+| 60 s | 0–5 s | 5–15 s | 15–45 s | 45–52 s | 52–60 s |
+| 30 s | 0–3 s | 3–8 s | 8–22 s | 22–25 s | 25–30 s |
 
-The chain is always the same, but not every campaign needs every link: strategy → brand kit → concepts → storyboard → photos/stills → video cuts → static ads → carousels → variants → review → handoff pack.
+Narration at most 2.5 words a second of speaking time and none over the end card: about 130 words for 60 s, 60 for 30 s. A calm bed at about 100 BPM, ducked under the voice (skill music-for-video), −14 LUFS integrated, true peak at most −1 dBTP. With no fact in `proof.txt` the proof section goes to how it works.
 
-## Going further
+## Craft rules
 
-- In B2B the lead magnet often sells better than the ads. Put real content into it, not retold marketing.
-- If you have one happy client who agrees to a case study, that is worth more than all the other assets together.
-- Track CPL per role. If one role is half the price, move the budget and make new concepts for it.
+- **One message.** `{{KEY_MESSAGE}}` is one idea; each role hears it through its own problem.
+- **Insight first.** The insight per role is a truth from the material (sales calls, support tickets, the user's words); inferred is ASSUMPTION.
+- **Against the real alternative.** The position is against what the buyer does today, not only against competitors.
+- **The lead magnet gives first.** Real content from `content/`, useful without buying, not retold marketing (skill business-documents).
+- Real UI only, from the recordings, with demo data and no personal or client data on screen.
+- Every asset has a job: a stage, a role, a placement and the KPI it feeds; nothing is made that is not on the asset list.
+- No hype words; concrete numbers with their source; no client logo, name or quote without written permission in `proof.txt`.
+- **Facts** (results, client names, numbers, prices) only from `proof.txt` or the user's words, with their source; missing means MISSING and left out.
+- No other company's logo or trademark beyond integrations the material confirms.
+- **Measurement is planned, not done.** You write the measurement plan; tracking, the CRM, publishing and cost per lead are the user's, in `handoff.md`.
 
-## Follow-up messages
+## Checks
 
-The user sends these short messages one at a time, in this order, each after reviewing and approving the previous phase. Under each is what the user reviews before moving on — check it yourself before you stop.
-
-1. **Phase 1 · Diagnosis and position** — "Phase 1: strategy.md: the first weak element of the funnel (with evidence from my numbers: {{NUMBERS}}), the position against the alternative the buyer really uses (often manual spreadsheets and emails, not a competitor), the economics: target cost per lead from the customer's value."
-   *Review:* is the alternative real; is the target CPL derived from the numbers.
-2. **Phase 2 · Plan** — "Phase 2: campaign-plan.md: lead magnet, LinkedIn ads (document + static + video), an email flow for new leads (5 emails), landing page structure, KPIs (SQLs, not just leads), UTMs."
-   *Review:* KPIs down to the qualified lead; tracking in place before spending.
-3. **Phase 3 · Brand kit** — "Phase 3: brand.json, plus a chart style (series colors) for the deck and the lead magnet."
-   *Review:* chart colors readable in print too.
-4. **Phase 4 · Concepts per role** — "Phase 4: ad-creative: messages for 2 roles ({{ROLE_1}}, {{ROLE_2}}), 3 angles and 10 headlines each, within LinkedIn limits."
-   *Review:* each role hears its own problem, not the same message.
-5. **Phase 5 · Lead magnet** — "Phase 5: the lead magnet "{{TITLE — e.g. Checklist: 12 questions before choosing an ERP}}" as a {{COUNT}}-page PDF in DeckCraft, on brand, with real content I give you or that you write from my material."
-   *Review:* useful even without buying the product; no number without a source.
-6. **Phase 6 · LinkedIn carousel** — "Phase 6: carousel as a LinkedIn PDF, 8 slides, structure "problem → 3 causes → solution → CTA to the lead magnet", plus the post text."
-   *Review:* the first slide works on its own; readable on a phone.
-7. **Phase 7 · Explainer** — "Phase 7: explainer 60 s and 30 s from my screen recordings: storyboard, narration in {{LANGUAGE}} (B2B voice, one sentence first for approval), a calm bed ~100 BPM, ducking, subtitles. 16:9 and 1:1."
-   *Review:* every sentence lands with the action on screen; works without sound.
-8. **Phase 8 · Static ads** — "Phase 8: 4 static LinkedIn ads (1:1 and 4:5): 2 per role, each with one clear proof point or question."
-   *Review:* one message per ad.
-9. **Phase 9 · Sales deck** — "Phase 9: pitch-deck: a 10–12-slide sales deck (problem, cost of the problem, solution, how it works, proof, pricing, next step), speaker notes, .pptx and .pdf."
-   *Review:* one message per slide; charts with real data.
-10. **Phase 10 · Variants** — "Phase 10: ad-variants: the carousel with 2 first slides, the static with 3 headlines, the explainer with 2 hooks. variants.csv."
-    *Review:* one change per variant.
-11. **Phase 11 · Review** — "Phase 11: creative-review of the ads and the deck (the deck criteria separately)."
-    *Review:* the deck on criteria D1–D9.
-12. **Phase 12 · Pack** — "Phase 12: campaign-pack: linkedin/, web/ (landing page graphics), sales/ (deck, lead magnet), README."
-    *Review:* the deck and PDFs open without missing fonts.
+- The target cost per qualified lead recomputed in `strategy.md` with the numbers used, or MISSING.
+- Each explainer cut's length measured: exactly 60 or 30 s; the narration's word count within its window.
+- Loudness and true peak of every mix measured; the voice audible over the bed at every point.
+- Text legible at phone size: each static, carousel slide and explainer frame rendered at 360 px wide and read.
+- The lead magnet and the deck checked page by page: every number traced to the proof sheet or `content/`; every chart's values matched to its data.
+- WordCraft `font.missing` and DeckCraft's missing fonts empty; FigCraft `text.missingFonts` clean; the PDFs open with their fonts embedded.
+- Every headline within the character limits of its placement (skill ad-creative).
+- Every link has a row in the UTM table; every asset in the plan has a file or a MISSING line in the README.

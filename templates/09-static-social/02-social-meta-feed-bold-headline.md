@@ -1,49 +1,71 @@
 ---
 name: Meta / Instagram feed 4:5, bold headline
 category: Static social ads
-description: The message is strong enough to carry the ad without a photo — one sentence on a solid brand color. The cheapest, fastest way to test a new angle.
+description: A typographic feed ad where one sentence on a solid brand color is the whole ad, chosen from 15 headlines across four angles; 4:5 and 1:1 with the ad copy. The cheapest, fastest way to test a new angle; built entirely in FigCraft.
 skills: ad-creative, graphic-design, typography
 plan_first: false
 ---
-Make a 4:5 feed ad for {{BRAND}} using the Bold headline template: one sentence is the whole ad. Pick the sentence from 15 headlines you write from at least 4 angles (pain, outcome, counter-belief, identity, detail), in the language found in proof/.
+Make a 1080×1350 feed ad for `{{BRAND}}` on the Bold headline layout from ad-creative (templates.md): one sentence carries the ad, set large on a solid brand color, with no photo. Write 15 headlines from at least four angles in the customers' own language, choose one, and build it in FigCraft at 4:5 and 1:1. Use the skills ad-creative, graphic-design and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `proof/` reviews, messages, comments, frequent customer questions
-- `brand/` logo, brand.json, fonts/ (a headline font with a strong Bold weight)
+- `{{BRAND}}` — the brand (required).
+- `{{PRODUCT}}` — what is advertised (optional when the ad sells the brand).
+- `{{AUDIENCE}}` — the person the ad is for (optional; default: from the brand and the proof).
+- `{{AWARENESS_STAGE}}` — unaware, problem-aware, solution-aware or product-aware (optional; default: judged from the brief and said in `brief.md`).
+- `{{KEY_MESSAGE}}` — the angle to test, when the user has one (optional).
+- `{{LANGUAGE}}` — of the headline and copy (default: the language of the user's words); `{{MARKET}}` (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; the headline font needs a strong bold weight.
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `proof/` — reviews, messages, comments, frequent questions (the language the headlines come from).
+  - `brand/` — the logo, `brand.json`, the fonts.
+  - `product/` — a real cut-out of the product (optional, shown small).
 
-Customer: {{CUSTOMER}}. Awareness stage: {{AWARENESS_STAGE}} (unaware / problem-aware / solution-aware / product-aware).
+## Deliverables
 
-=== HEADLINES ===
+1. `brief.md` — the filled brief and the awareness stage.
+2. `concepts.md` — the strategy sentence, 15 headlines by angle, the best 8 ranked, the chosen one and why.
+3. `{{SLUG}}_instagram-feed_bold_1080x1350.png` and `{{SLUG}}_instagram-feed_bold_1080x1080.png`; the FigCraft file.
+4. `ad-copy.md` — primary text, headline, description, with character counts.
+5. `review.md` — the checks with their results.
 
-15 headlines in concepts.md, the best 8 shown to me. Rules: concrete, in the customer's words, a sentence someone could disagree with; no "best", no exclamation marks, no generic phrases. Stop so I can choose.
+## Work plan
 
-=== LAYOUT 1080×1350 ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. If the logo is missing, stop and ask for it.
+2. Write `concepts.md` with ad-creative: the strategy sentence, then 15 headlines from at least four angles (pain, outcome, counter-belief, identity, detail), rank the best 8 and choose one; record why.
+3. Set the type with typography: fonts checked in FigCraft, the line breaks chosen by phrase.
+4. Build the 4:5 frame (layout below), then the 1:1 as its own frame with smaller sizes.
+5. Write `ad-copy.md`.
+6. Review against **Checks**, fix, export, write `review.md`.
 
-- The headline takes 50–70% of the frame: 120–150 px, 3–4 lines, line breaks keep phrases together, left-aligned, x 80, y 160.
-- Background: one solid brand color ({{BACKGROUND_COLOR}}) or a dark one with light text; contrast at least 4.5:1.
-- Under the headline (+32 px) one line of support at 44–52 px.
-- Logo and a small product (real cut-out, optional) on the same baseline, y ≈ 1210.
-- No stock photography, no gradient, no words in a different color "for emphasis".
+## Layout
 
-=== AD COPY ===
+- 1080×1350, margins 80 px.
+- Headline at x 80, y 160: 120–150 px, 3–4 lines, left-aligned; it fills roughly half the frame height. Line breaks keep phrases together.
+- One supporting line 32 px under the headline, 44–52 px, `{{BODY_FONT}}`.
+- Background: one solid brand color, or a dark one with light text; contrast at least 4.5:1.
+- Logo and, optionally, the small real cut-out on one baseline near y 1210, inside the bottom margin.
+- 1:1 (1080×1080): the same block, headline 100–120 px, the baseline near y 940.
+- No stock photography, no gradient, no words in another color for emphasis.
 
-The primary text starts differently from the headline (a 125-character hook), headline under the image max 40, description max 30.
+## Ad copy
 
-=== DELIVERY ===
+- Primary text opens differently from the headline: a hook that works in the first 125 characters.
+- Headline under the image at most 40 characters; description at most 30.
 
-concepts.md, {{CAMPAIGN}}_instagram-feed_bold_1080x1350.png, _1080x1080.png, ad-copy.md.
+## Craft rules
 
-=== CHECK ===
+- Concrete, in the customer's words, a sentence someone could disagree with.
+- No "best", no superlatives without proof, no exclamation marks, no generic phrases (ad-creative › copy.md, Words that read as generated).
+- One sentence is the ad: nothing else competes with it.
+- A customer's sentence from a review may be the headline only when it is verbatim and the user has permission; then it is a testimonial and its source goes into `brief.md`.
 
-Squint test: when you blur your eyes, only the headline and the logo remain. No single word alone on the last line. Competitor-logo test: with someone else's logo on it, the sentence must not work.
+## Checks
 
-### AI generator prompt
-
-Not needed (typographic ad).
-
-## Going further
-
-- This template is the cheapest test of an angle: three headlines from three angles = three ads in an hour.
-- Only the winning angle then gets an expensive photo or video.
-- A customer's sentence from a review (with permission) is often the best headline: then it is a testimonial, see the testimonial template (11).
+- Squint test: a blurred copy (PhotoCraft) shows only the headline and the logo.
+- No single word alone on the last line; no line break splits a phrase.
+- Competitor's logo test: with another brand's logo the sentence stops working.
+- Contrast of text on background measured, at least 4.5:1.
+- A 375 px wide export reads in one glance.
+- Every character of the copy counted; the missing-fonts check empty.

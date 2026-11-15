@@ -1,49 +1,60 @@
 ---
 name: Versions of an approved AI spot (hooks, lengths, formats)
 category: AI commercial
-description: You have an approved spot and need hook A/B tests, a 6 s bumper, 1:1 and 4:5, or a seasonal end card without a new concept; 6/15/30 s in 9:16, 4:5, 1:1 and 16:9.
-skills: ai-commercial, promo-video, social-formats, video-prompts, creative-review
+description: For a finished, approved AI commercial in the session folder: three hook versions, a new 6 s bumper, reframes in 9:16, 4:5, 1:1 and 16:9 and an occasion end card, all from the existing takes in one message; where a version needs a new shot, it writes the prompt for you to generate in your own AI image and video tool and lists it in the handoff.
+skills: ai-commercial, promo-video, social-formats, video-prompts, music-for-video, creative-review
 plan_first: false
+generator: true
 ---
-Open the existing project {{PROJECT_FOLDER}} (commercial.md, prompts.md, the FilmCraft and EffectCraft projects, all chosen takes). The spot "{{TITLE}}" is approved and you do not change its body. Make new versions (skill ai-commercial, finals phase; hooks with the promo-video skill).
+Make new versions of the approved AI commercial `{{TITLE}}` in `{{PROJECT_FOLDER}}` without changing its body: three hook versions of the 15 s, a new 6 s bumper, every version composed for 9:16, 4:5, 1:1 and 16:9, and an end card for `{{OCCASION}}` when asked. You open the existing FilmCraft and EffectCraft projects, cut the versions from the chosen takes, and write a prompt into `prompts.md` only where a version cannot be made from them. Use the ai-commercial skill (its finals phase) with promo-video for the hooks, social-formats, video-prompts, music-for-video and creative-review.
 
-=== WHAT IS NEEDED ===
+## Inputs
 
-- 1) Three hook variants for the 15 s: write at least 5 candidates of different types (result first, counter-claim, curiosity gap, pattern interrupt, question), score them, take the best 3. Each hook = a new first 2–3 s, then the same body. A hook may use existing shots or ONE new shot (in that case write a still + motion prompt from the same look bible and product lock, verbatim).
-- 2) 6 s bumper: a new cut from the signature shot + packshot + end card (not a trimmed fifteen).
-- 3) Formats: 9:16, 4:5, 1:1, 16:9; reframe every shot by hand (position and scale), product and faces whole, text inside each format's safe band. Where reframing cuts off the product: ask me for a new still in that ratio (write the prompt with the old still as the reference).
-- 4) Seasonal end card: {{SEASON}} with "{{SEASONAL_OFFER}}" until {{DATE}}; only the end card and the super, the same music.
-- 5) No narration in the new hooks unless the original has it; in that case a new VO for the hook only (the same voice).
+- `{{PROJECT_FOLDER}}` — the folder of the approved spot: `commercial.md`, `prompts.md`, the chosen takes, the FilmCraft and EffectCraft projects, the music session (required).
+- `{{TITLE}}` — the spot's name as in `commercial.md` (required).
+- `{{VERSIONS}}` — which versions are needed: hooks, bumper, formats, occasion end card (optional; default: all except the occasion end card).
+- `{{OCCASION}}`, `{{OFFER}}` and `{{DEADLINE}}` — the occasion end card's occasion, offer and end date, only from the user's material (optional; needed only for that version).
+- `{{CTA}}` — the end card's verb (default: the approved spot's).
+- `{{LANGUAGE}}` — of any new text (default: the approved spot's).
+- `{{SLUG}}` — the short name every file starts with (default: the approved spot's).
 
-=== RULES ===
+## Deliverables
 
-The product lock, the look bible and the presenter reference stay exactly the same. Not a single new claim: the hook uses only facts from commercial.md. Music: the same, cut to the exact lengths (music-for-video versions of 6/15 s), ending on the end card.
+1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap; the hook candidates with their type and score.
+2. `{{SLUG}}_commercial_15s_hookA_1080x1920.mp4`, `_hookB_`, `_hookC_`, each also in `_1080x1350`, `_1080x1080` and `_1920x1080`.
+3. `{{SLUG}}_commercial_6s_1920x1080.mp4` and `_1080x1920.mp4`.
+4. With an occasion end card: `{{SLUG}}_commercial_15s_hookA_<occasion>_1080x1920.mp4` and the other sizes, `<occasion>` a short lowercase name from `{{OCCASION}}`.
+5. A poster PNG with the same name per video; no file written over an older one (a new version takes `-v2`).
+6. `prompts.md` updated with any new still or motion prompt; `handoff.md` — the shots to generate for versions that need one, where to put the takes, and the AI-content labels for upload.
+7. `versions.md` — a table: version, hook (type, text, score), length, format, file, built or waiting for a take.
+8. `review.md` — the checks below with their results.
 
-=== DELIVERY ===
+## Work plan
 
-{{CAMPAIGN}}_commercial_15s_hookA_1080x1920.mp4, hookB, hookC; the same in 4:5, 1:1; {{CAMPAIGN}}_commercial_6s_1920x1080.mp4 and _1080x1920.mp4; seasonal versions _{{SEASON}}_; never over an old file (-v2). Table: version, hook (type, text, score), length, format, file.
+1. Read `{{PROJECT_FOLDER}}`. Write `brief.md`. If the approved projects or the chosen takes are missing, stop here and list what is needed; nothing is rebuilt from scratch.
+2. Hooks (promo-video): write at least five candidates of different types (the result first, a counter-claim, a curiosity gap, a pattern interrupt, a question), score them in `brief.md`, keep three. Each is a new first 2–3 s from the existing shots, then the same body; a hook uses only facts already in `commercial.md`.
+3. A hook that needs one new shot: write its still and motion prompt into `prompts.md` with the look bible, product lock and presenter reference word for word, add it to `handoff.md`, and mark that version "waiting for a take" in `versions.md` instead of building it.
+4. The 6 s bumper: a new cut of the signature shot, the packshot and the end card; never the 15 s trimmed.
+5. Formats: in FilmCraft a sequence per size (`file.newSequence`), every shot repositioned and scaled by hand so the product and faces stay whole and the text sits in each format's safe band (skill social-formats). A shot that cannot be reframed without cutting the product: its new still prompt (the old still as the reference, the new ratio) goes into `prompts.md` and `handoff.md`, and that format waits.
+6. The occasion end card: only the end card and its super change, the same music; the occasion's name and the dates as the user's material states them.
+7. Voice: only when the approved spot has one, a new line for the new hook only, with `narrate` in the same voice, inside the hook's window at 2.5 words per second at most.
+8. Music: the approved score cut to the exact lengths (music-for-video versions of 6 and 15 s), ending on the last frame.
+9. Export every built version, the posters, `versions.md`; run the creative-review skill on hook A in 9:16; review against **Checks**, fix, and write `review.md`.
 
-=== CHECK ===
+## Craft rules
 
-Frames at 0.0 / 0.5 / 1.0 / 2.0 / 3.0 s of every hook variant side by side: do they really differ in the first 2 s? Open every format at 3 frames and check that nothing is cut off; run the creative-review skill on hookA 9:16.
+- The body of the approved spot does not change: the same takes, grade, product lock, look bible and presenter reference.
+- Not one new claim: hooks and end cards use only facts already in `commercial.md`.
+- Hooks differ in their first two seconds, by type, not by wording only.
+- Each format is composed, never stretched or blindly cropped.
+- A version that needs a generated shot waits for the take; no stand-in, no reuse of a mismatched shot.
+- The AI-content labels of the approved spot carry over to every version.
 
-### AI generator prompt
+## Checks
 
-*Key frame, new hook shot (re-framed for 1:1, example):*
-
-```text
-Image 1 = real product photo of {{PRODUCT}} (exact shape, colors, anchors). Image 2 = the approved 9:16 still of shot {{SHOT_NN}}: keep its light, palette, setting and product position, recompose it for a square frame with more space on both sides. Product: {{PRODUCT_LOCK}}. Scene: {{LOOK_BIBLE}}.
-Square 1:1 composition, the product whole and centered slightly low, the same key light direction and grade as Image 2. No text, letters or logos anywhere (label area plain for compositing), no other brands, no reflections.
-```
-
-*Motion, new hook shot (2 s):*
-
-```text
-{{ONE_ACTION_IN_ONE_SENTENCE}}, already underway on the first frame. Camera: one fast but smooth push-in that settles in the last half second. Energetic pace. Audio: {{ONE_OR_TWO_REAL_SOUNDS}}, no music. {{PRODUCT}} keeps its exact shape, size and label area throughout. No on-screen text, subtitles, captions, logo or watermark.
-```
-
-## Going further
-
-- Test hooks, not whole spots: 3 hooks × 1 body is the cheapest test in ads.
-- 1:1 and 4:5 often need a new still for only 1–2 shots; the agent tells you exactly which.
-- Make seasonal versions from the same project so the grade and sound stay the same: the brand looks consistent all year.
+- Frames at 0.0, 0.5, 1.0, 2.0 and 3.0 s of each hook side by side: they differ in the first two seconds.
+- Every format opened at three frames per shot: no product, face or text cut off.
+- Every hook's facts found in `commercial.md`.
+- Exported lengths measured: 15.0 s and 6.0 s; loudness and true peak measured against the approved spot.
+- The creative-review result on hook A in 9:16, with what was fixed.
+- `versions.md` matches the files on disk: every built version exists, every waiting one is in `handoff.md`.

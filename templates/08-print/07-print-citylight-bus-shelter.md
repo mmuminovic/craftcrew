@@ -1,63 +1,73 @@
 ---
 name: Citylight / bus shelter poster
 category: Posters & print
-description: Backlit case at a bus stop or in a pedestrian zone, seen from 1–5 m by day and night — big headline for passers-by, detail for people waiting, QR at phone height, 1185×1750 mm print.
-skills: graphic-design, typography, product-scenes
+description: Backlit poster at a bus stop or in a pedestrian zone, read by passers-by in 2–3 seconds and by people waiting for 20 seconds or more, day and night. The first message lays out the 1185×1750 mm print PDF in DesignCraft with two reading levels and writes the key art prompt for the user's own AI image tool, with the real product composited back in PhotoCraft.
+skills: graphic-design, typography, brand-kit, product-scenes
 plan_first: false
+generator: true
 ---
-Make a citylight poster for {{BRAND}} that works at a bus stop: the pedestrian walking past (2–3 s) and the person waiting (20 s or more). Two reading levels: a big headline for passing, detail for waiting.
+Make a citylight poster for `{{BRAND}}` that works at a bus stop for two people: the one walking past, who gets a big headline in 2–3 seconds, and the one waiting, who reads the detail for 20 seconds or more. Lay it out in DesignCraft at the media owner's size. The image is a real photo from the material, or a scene the user generates in their own AI image tool from your prompt, with the real product put back over the generated stand-in in PhotoCraft (product-scenes). Use graphic-design and typography for the layout and brand-kit for the brand.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, brand.json, fonts/
-- `product/` a real photo of the product (if it is on the poster)
-- `info.txt` headline {{HEADLINE}} (max 6 words), one sentence for people who are waiting, {{CTA}}, {{URL}} or QR (optional)
+- `{{BRAND}}` (required); `{{PRODUCT}}` — when a product is shown.
+- `{{HEADLINE}}` — at most 6 words, for passers-by (optional; default: written from `{{KEY_MESSAGE}}`).
+- `{{KEY_MESSAGE}}` — the one idea (required).
+- `{{WAITING_LINE}}` — one sentence of at most 15 words for people waiting (optional; default: written from the material, no facts the material does not state).
+- `{{CTA}}`, `{{URL}}` — the action and the address (`{{URL}}` only from the material).
+- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the media owner's spec: print size, visible area, material (backlit film or paper), the case's height from the ground (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile they name (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`: `brand/` (logo, `brand.json`, fonts); `product/` — a real product photo when the product is shown (required then); `photos/` — real photos that could carry the poster (optional).
 
-Media spec: {{PRINTER_SPEC}} (exact print size, visible area, material: backlit film or blueback paper).
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `prompts.md` — the key art prompt (below), only when no real photo carries the poster.
+3. `{{SLUG}}_citylight_1185x1750.designcraft` and `_print.pdf` (bleed per the spec), with a marked placeholder until the take is composited.
+4. `{{SLUG}}_citylight_day.png` and `_night.png` previews.
+5. `review.md` — preflight and the checks below with their results.
+6. `handoff.md` — the prompt to run, how many takes, where to save them (`takes/`), what the next message does with them; the QR code if missing; the printer's proof on the backlit material.
 
-- Print 1185×1750 mm (unless the media owner says otherwise); visible area ~1160×1710 mm — everything important at least 40 mm inside the visible area.
-- Work at full size in DesignCraft or at 1:2 scale at 300 ppi (images at ≥150 ppi effective at full size).
-- Backlit: colors look brighter at night; print deep dark areas as rich black per the printer's instructions; avoid large pure-white areas (they glare at night).
+## Work plan
 
-=== HIERARCHY ===
+1. Read the material. Write `brief.md`. If the product is shown and there is no real photo of it, stop before building and list it.
+2. Choose the image: a real photo, or write `prompts.md` for one evening scene that still reads in a lit case.
+3. Lay out the poster in DesignCraft on the hierarchy below; the placeholder has the scene's exact crop.
+4. Render the day and night previews; review against **Checks**, fix, export, write `review.md` and `handoff.md`.
+5. If takes are already in `takes/` (a later message): judge them, composite the real product (product-scenes), place the master and re-export.
 
-1. Image or product: ~55% of the area, upper part.
-2. Headline: cap height 70–100 mm, max 2 lines.
-3. Sentence for people waiting: 28–36 mm letter height (~110 pt), max 15 words.
-4. CTA + {{URL}} or a 70×70 mm QR (at 120–160 cm from the ground, where the phone is), logo bottom right.
+## Print spec
 
-=== DELIVERY ===
+- Print 1185×1750 mm unless `{{PRINTER_SPEC}}` says otherwise. The visible area is smaller than the print: use the media owner's figure; without it, keep everything important 60 mm inside the trim and mark it ASSUMPTION.
+- Images at least 150 ppi effective at full size (1185×1750 mm is 6998×10335 px), or build at 1:2 with images at 300 ppi.
+- Backlit: colours look brighter at night; avoid large pure-white areas (they glare); deep darks as the printer's rich black, asked for in `handoff.md`. The night preview is the render brightened on a near-black surround, to see which areas would glare; it is a judgement aid, not a colour proof.
+- Print PDF from DesignCraft with bleed per the spec, fonts embedded. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-1. prompts.md (if the image is generated) — stop.
-2. {{BRAND}}_citylight_1185x1750.dcraft, _print.pdf (bleed per spec), a night preview (simulation: preview at +15% brightness and saturation) and a day preview.
-3. preflight.md.
+## Hierarchy
 
-=== CHECK ===
+1. Image or product: about 55 % of the area, upper part.
+2. `{{HEADLINE}}`: cap height 70–100 mm, at most two lines.
+3. `{{WAITING_LINE}}`: letter height 28–36 mm.
+4. `{{CTA}}` with `{{URL}}` or the QR code: the QR in the band 120–160 cm above the ground, where a hand holds a phone (from the case's height in the spec; without it, the middle third of the poster, marked ASSUMPTION); its side at least the scanning distance ÷ 10 (from 0.7 m: 70 mm), with a four-module quiet zone, dark on light. Logo bottom right.
 
-Preview at 12 cm tall (passing) and at 40 cm (waiting). Scan the QR from the screen at 1 m (if there is one). Nothing important outside the visible area. If the product is in the image: real cut-out, checked against the original.
+## Key art prompt
 
-### AI generator prompt
+Only when no real photo carries the poster. In `prompts.md`, by the product-scenes rules (the real photo is the reference; the prompt does not describe the product): a vertical frame at the poster's ratio; a scene at blue hour or evening, whose warm practical light makes the product the brightest object; the lower 40 % dark and even for the text, described as part of the scene; light, camera and palette in physical terms from the brand colours; "Avoid: any text, letters, readable signs or posters, logos; melted or doubled shapes; flat flash".
 
-*Evening lifestyle key art (it is also seen at night):*
+## Craft rules
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+- Two reading levels, never more: the headline for passing, one sentence for waiting.
+- The product is the real photo, never redrawn; no text in the generated scene.
+- An evening scene suits a lit case: a warm point of light on the product glows out of the poster.
+- Facts and claims only from the material.
 
-Composition: vertical 2:3 frame; the product stands on a small round café table on a city sidewalk at blue hour, in the upper-middle part of the frame, filling about 30% of the frame height, three-quarter view at table height; behind it, a softly defocused street with warm shop windows and a passing tram's lights as long soft shapes. The lower 40% of the frame is the dark, smooth stone pavement and table base in deep blue shadow, calm, for text later.
-Light: a warm 2800 K practical glow from a café window on the left falls across the table and the product, making it the brightest object; cool 7000 K blue-hour sky light fills the rest of the scene.
-Shadow: a soft contact shadow on the tabletop, a gentle shadow to the right.
-Camera: 50 mm lens look, f/2, the product sharp, the street dissolving into soft glowing shapes.
-Mood: the city slowing down after work. Palette: deep blue, warm amber, the product's colors.
+## Checks
 
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; readable shop signs, street signs or posters in the background.
-```
-
-## Going further
-
-- An evening scene looks best in a lit case: a warm point of light on the product "glows" out of the poster.
-- Put the QR where the hand holding a phone is, not at the bottom or the top.
-- Ask the media owner for an exact photo of the case or a PDF template: frames differ from city to city.
+- The distance tests: render the poster about 600 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 10 m, across the street): the headline reads; then about 4000 px tall (1.5 m, waiting): the waiting line reads.
+- Nothing important outside the visible area or the assumed margin.
+- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}`; otherwise `review.md` says "not decoded" and the scan from the proof goes into `handoff.md`.
+- The product in the image compared with the original photo at 100 %.
+- `preflight.run` and `font.list` clean; in PdfCraft the page size includes the bleed and every font is embedded.

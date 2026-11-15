@@ -1,60 +1,74 @@
 ---
 name: App download poster with QR code
 category: Posters & print
-description: Promote an app in a physical space (mosque, gym, café, school, fair) so people scan and install — real app screen in a phone, one benefit, a tested QR to a smart store link, A3 plus A4 table stand.
-skills: graphic-design, typography, brand-kit, ui-screens
+description: Promote an app in a physical place (a gym, cafe, school, shop, community venue or fair) so people scan and install: the real app screen in a device frame, one benefit, a QR code sized for its scanning distance to one store link. Built in DesignCraft as an A3 poster, an A4 table stand and a story; the QR file comes from the user's own generator.
+skills: graphic-design, typography, brand-kit, app-store-assets, social-formats
 plan_first: false
 ---
-Make a download poster for the app {{APP}} ({{BRAND}}): a real app screen in a phone, one benefit, a QR code that leads to the download. An A3 poster + an A4 for a table stand.
+Make a download poster for the app `{{PRODUCT}}` by `{{BRAND}}`: a real app screen in a plain device frame, one benefit as the headline, and a QR code that opens the download. Build an A3 poster and an A4 table stand in DesignCraft and a 1080×1920 story in FigCraft. Use graphic-design and typography for the layout, brand-kit for the brand, app-store-assets for the device frame and the store badges, social-formats for the story.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `screenshots/` REAL screenshots of the app (e.g. 1206×2622), clean status bar; the most important screen: {{MAIN_SCREEN}}
-- `brand/` app-icon.png, logo, brand.json, fonts/
-- `info.txt` name, one benefit {{BENEFIT}} (e.g. "Prayer times and qibla wherever you are"), free or {{PRICE}}, platforms ({{PLATFORMS}}), download link {{URL}} (one link that sends each phone to the right store), a UTM parameter for this poster
-- `badges/` (optional) the official app store badges as the original files from their marketing pages, unaltered. If there are none: the text "Free on {{PLATFORMS}}" (exactly the platforms where it exists).
+- `{{PRODUCT}}` — the app's name as in the store (required); `{{BRAND}}` (required).
+- `{{BENEFIT}}` — the one thing the app does for the person in this place (required; 3–7 words as a headline).
+- `{{SETTING}}` — where the poster hangs or stands (optional; it sets the scanning distances and the tone).
+- `{{PLATFORMS}}` — the stores where the app really is (required; from the material).
+- `{{PRICE}}` — "free" or the price, only as the store states it.
+- `{{URL}}` — one download link that sends each phone to its store, with a UTM parameter for this poster (required; from the material).
+- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional; see Work plan).
+- `{{RATING_AND_SOURCE}}` — a store rating or download count only with its source and date (optional; never otherwise).
+- `{{MAIN_SCREEN}}` — the screen that shows the benefit at once (optional; default: chosen from `screenshots/`).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the app).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `screenshots/` — real screenshots at the device's native resolution, clean status bar (required).
+  - `brand/` — the app icon, the logo, `brand.json`, the fonts.
+  - `badges/` — the official store badges as the original files from the stores' own marketing pages, unaltered (optional; without them, the words "Free on" or "Available on" with the platforms, as true).
 
-Colors: {{COLORS}}. Font: {{FONT}}.
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, the link and its UTM, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_download_A3.designcraft`, `_A3_print.pdf` and `_A4_print.pdf` (bleed and crop marks).
+3. `{{SLUG}}_download_story_1080x1920.png`.
+4. `qr.md` — the exact link encoded, its UTM, the QR's size on each format and its quiet zone, and whether it was decoded from a render.
+5. `review.md` — preflight and the checks below with their results.
+6. `handoff.md` — the link to encode if `{{QR_FILE}}` is missing; the scan test for the user: a printed proof, scanned on both platforms from the distances in `qr.md`, before the run is printed.
 
-A3 297×420 mm portrait, 3 mm bleed, 10 mm safe zone, 300 ppi (the screenshot in the phone must be sharp: place it at at least 300 ppi at the size it is shown). A4 210×297 mm for the table stand. Story 1080×1920 px.
+## Work plan
 
-=== LAYOUT (A3) ===
+1. Read the material. Write `brief.md`. If there are no real screenshots or no download link, stop before building and list what is needed.
+2. Choose the screen that shows `{{BENEFIT}}` at once (not the home screen) and place it in a plain device frame (app-store-assets), at 300 ppi at the size shown.
+3. Lay out A3 in DesignCraft on the layout below; place `{{QR_FILE}}`, or a marked placeholder of the exact size when it is missing (never draw QR modules by hand).
+4. Recompose the A4 stand and the story, each with its own QR size.
+5. Review against **Checks**, fix, export, write `qr.md`, `review.md` and `handoff.md`.
 
-- Phone with the real screen: ~50% of the height, right or center (PhotoCraft: the screenshot in a generic phone frame with rounded corners, or on the phone screen from a generated scene — the screen is always replaced with the real screenshot).
-- Headline = the benefit, 3–7 words, 72–96 pt.
-- QR code: 50×50 mm on A3 (rule: QR side ≥ scanning distance / 10; 35×35 mm on the A4 stand), dark modules on a light background, 4-module quiet zone, error correction M or Q, vector from VectorCraft; below it, 18–20 pt "Scan to download".
-- App icon 25–30 mm + name, "Free" if true, the store badges (originals) or text.
-- No invented ratings, download counts or "#1" unless they are real store data: {{RATING_AND_SOURCE}}.
+## Print spec
 
-=== DELIVERY ===
+- A3 297×420 mm portrait, A4 210×297 mm for the table stand; bleed `{{BLEED}}`, safe margin 10 mm.
+- The screenshot at least 300 ppi at the size shown, so the interface text is sharp.
+- Print PDFs from DesignCraft with bleed and crop marks, fonts embedded, PDF/X-4 unless the printer asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-1. The phone composite with the real screen (.psd) and prompts.md if the scene is generated — stop.
-2. {{APP}}_download_A3.dcraft, _A3_print.pdf, _A4_print.pdf, _story_1080x1920.png, qr_{{APP}}.svg
-3. qr-test.md: link, UTM, tested on 2 phones (one on each of the two main mobile operating systems) from 1 m and 2 m, from a printed A4 proof.
+## Layout (A3)
 
-=== CHECK ===
+- The device with the real screen: about 50 % of the height, right or centre.
+- `{{BENEFIT}}` as the headline, 72–96 pt.
+- The QR code: its side at least the scanning distance ÷ 10. On the A3 wall poster, read from up to 1 m: at least 100 mm. On the A4 stand, read from about 0.4 m: at least 40 mm. Dark modules on a light background, a four-module quiet zone, as a vector; below it, "Scan to download" at 18–20 pt. A short link keeps the code less dense: the rule holds for short links, a long one needs a larger code.
+- The app icon at 25–30 mm with the name; "Free" only if true; the original badges or the platform words.
+- No ratings, download counts or "#1" unless `{{RATING_AND_SOURCE}}` gives them.
 
-Scan the QR from the screen and from a home test print — it must open the exact link. The screenshot in the phone sharp at 100% (UI text legible). Headline legible on an 8 cm preview.
+## Craft rules
 
-### AI generator prompt
+- The screen is the real app, never a mock-up of features it does not have.
+- One benefit; the poster answers what the app does for the person here and how to get it.
+- Badges only as the stores' original files, unaltered; no other company's marks.
+- The poster has one link; a UTM per place tells the user which poster works.
 
-*Hand holding a phone (the screen is replaced with the real screenshot):*
+## Checks
 
-```text
-Vertical 3:4 photograph for an app poster.
-Scene: a relaxed adult hand holding a generic modern smartphone upright, seen from the front at a slight angle, in a calm home setting at evening; the phone's screen is a plain, uniform dark glass surface, switched off, with a faint reflection only at the top edge; the phone has no logos and no buttons visible on the front.
-Composition: the hand and phone in the right half of the frame, the screen facing the camera squarely enough to be replaced by a flat image later, filling about 45% of the frame height; the left half is a softly out-of-focus warm beige wall, calm and even, carrying the headline later.
-Light: soft warm lamp light from the left, 3200 K; a gentle cool fill from the right, 5500 K, so the hand reads naturally; no light hotspots on the screen.
-Camera: 70 mm lens look, f/4, the phone's edges and the fingers sharp, the background soft.
-Mood: calm, personal, everyday. Palette: warm beige, soft cream, skin tones, the phone in neutral graphite.
-Professional commercial photograph, photorealistic, natural skin texture.
-Avoid: any text, letters, numbers, icons, interface, logos or watermarks on the screen or anywhere else; a recognizable phone brand; warped fingers or wrong numbers of fingers; skin without pores; reflections that cover the screen.
-```
-
-## Going further
-
-- One link that routes smartly to the right store, plus a UTM per location, tells you which poster works.
-- The strongest screen is the one that shows the benefit at once (e.g. the countdown to the next prayer), not the home screen.
-- A test print on A4 and a scan from 2 m before printing the whole run: mandatory.
+- The QR size measured on each format against its scanning distance; quiet zone at least four modules all round.
+- If you can decode the QR from a render, the decoded link equals `{{URL}}` character by character, UTM included; otherwise `qr.md` says "not decoded". Nothing in `qr.md` claims a phone scan that has not happened.
+- The screenshot in the device at 100 %: interface text legible, nothing stretched.
+- The distance test: render the A3 poster about 720 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 2 m); the headline reads.
+- `preflight.run` and `font.list` clean; in PdfCraft the page sizes include the bleed and every font is embedded.

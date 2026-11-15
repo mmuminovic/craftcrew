@@ -1,66 +1,71 @@
 ---
-name: Billboard (OOH) — a 3-second read
+name: Billboard (OOH): a 3-second read
 category: Posters & print
-description: Roadside billboard a driver sees for 2–3 seconds from a distance — one message, at most 7 words, built at 1:10 scale in VectorCraft for a 504×238 cm board.
-skills: ad-creative, graphic-design, typography, product-scenes
+description: Roadside billboard a driver sees for 2–3 seconds from far away: one message, at most 7 words, at most three elements. Built at 1:10 scale in VectorCraft for a 504×238 cm board, with the real product cut out on a flat field in PhotoCraft; three layouts compared, print PDF and previews.
+skills: ad-creative, graphic-design, typography, brand-kit, product-photo
 plan_first: false
 ---
-Make a billboard for {{BRAND}} with ONE message a driver reads in 3 seconds. At most 7 words in total (headline + brand), no address, no sentences, no small print.
+Make a billboard for `{{BRAND}}` with one message a driver reads in three seconds: at most 7 words in total, headline and brand included, no address, no sentences, no small print. Build it at 1:10 scale in VectorCraft, with the real product cut out and set on a flat field in PhotoCraft when it is shown. Use ad-creative for the message, graphic-design and typography for the layout, brand-kit for the brand and product-photo for the cut-out.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo.svg (vector required), brand.json, fonts/ (the font must be legible from a distance: open letterforms, strong weight)
-- `product/` a real photo of the product if it is on the billboard
+- `{{BRAND}}` — the brand (required).
+- `{{KEY_MESSAGE}}` — the one message (required; one idea, no "and").
+- `{{HEADLINE}}` — the words on the board (optional; default: written from the key message, at most 7 words with the brand).
+- `{{REMEMBER}}` — what people should remember: the brand name, or one short name they can search for, not both (optional; default: the brand name).
+- `{{SITE_NOTES}}` — the site: direction of travel, speed, a bend, what is behind the board (optional; it changes the layout and the background colour).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}` — from `brand/` or `brand.json`; the font open and heavy enough to read at distance.
+- `{{LANGUAGE}}` — of the words (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's or media owner's spec: scale, bleed, panel layout and seams (optional; it wins over every default below). `{{COLOR_PROFILE}}` — the output profile they name (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `brand/` — the logo as SVG (required), `brand.json`, the fonts.
+  - `product/` — a real product photo, when the product is on the board.
+  - `site/` — a photo of the site (optional).
 
-Message (just one): {{MESSAGE}}. What people should remember: {{WHAT_TO_REMEMBER}} (the brand name, or one short URL/search name — not both).
-Billboard location: {{LOCATION}} (direction of travel, speed, whether it is on a bend — this affects the layout).
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_billboard_sketch_1.png` to `_3.png` — three layouts, 1000 px wide, and in `brief.md` why the chosen one wins.
+3. `{{SLUG}}_billboard_504x238_1-10.vectorcraft` and `_print.pdf` (1:10, bleed per the spec).
+4. `{{SLUG}}_billboard_preview_2520x1190.png` and `_distance_175px.png` (the distance test).
+5. `review.md` — the checks below with their results.
+6. `handoff.md` — the panel seams to confirm with the media owner, the printer's proof.
 
-- 504×238 cm. Work in VectorCraft at 1:10 scale: artboard 504×238 mm; images at 300 ppi at that size (= 30 ppi at full size, enough for a billboard). If the printer asks for another scale or full size, their spec wins: {{PRINTER_SPEC}}.
-- Bleed and panel assembly (a billboard is pasted up from several sheets) per the printer; no text across a panel seam if you know where the seams are.
-- Safe zone: 10% on every side (the frame and the lighting cover the edges).
+## Work plan
 
-=== LAYOUT ===
+1. Write `brief.md`. If the product is to be shown and there is no real photo, stop before building and list it.
+2. Write the headline (count the words) and sketch three layouts: image-led, headline-led, and one built on `{{SITE_NOTES}}`.
+3. Choose by the distance test; cut out the product in PhotoCraft and set it on the flat field with a short contact shadow.
+4. Build the board at 1:10 in VectorCraft on the layout below.
+5. Review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-- One element dominates: the image OR the headline.
-- Headline: cap height at least 40 cm at full size (40 mm at 1:10), max 2 lines, left or right, never over the product.
-- Product/image: at least 1/3 of the area, a clear silhouette on a contrasting background (it has to read at dusk too).
-- Logo: at least 15% of the billboard height, bottom right (the last point the eye lands on).
-- Max 3 elements in total. Strong contrast, no thin fonts, no gradient behind text.
+## Print spec
 
-=== DELIVERY ===
+- 504×238 cm, built at 1:10 (artboard 504×238 mm); images at 300 ppi at that scale (30 ppi at full size). The media owner's scale, bleed and file format win: `{{PRINTER_SPEC}}`.
+- A board is pasted from several sheets: when the seams are known, no letter crosses one.
+- Safe margin 10 % on every side (the frame and the lights cover the edges).
+- Print PDF with bleed per the spec, fonts embedded or outlined (keep an editable copy). Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-1. Three sketches (different layouts) as small PNGs, 1000 px wide — stop so I can choose.
-2. prompts.md for the image (if it is generated) — stop.
-3. {{BRAND}}_billboard_504x238_1-10.vcraft, _print.pdf (1:10 scale, bleed per spec), preview PNG 2520×1190 px.
-4. A small version at 504×238 px (simulates viewing from 100 m).
+## Layout
 
-=== CHECK ===
+- One element dominates: the image or the headline, never both at the same weight.
+- Headline: cap height at least 40 cm at full size (40 mm at 1:10), at most two lines, never over the product.
+- Product: at least a third of the area, a clear silhouette on a contrasting flat field that reads at dusk too.
+- Logo: at least 15 % of the board's height, bottom right, the last place the eye lands.
+- At most three elements; strong contrast; no thin weights; no gradient behind text.
 
-The 3-second test — open the small preview (504 px wide), look for 3 seconds, close it and write down what you remember. If that is not the message + the brand, remove an element. Word count ≤ 7. Grayscale: the message pops even without color.
+## Craft rules
 
-### AI generator prompt
+- One thought. If it needs explaining, it is not a billboard.
+- A name people can search for works better than a web address with slashes.
+- The product is the real cut-out, never generated or redrawn.
+- No claims, numbers or prices unless the material states them; none is usually best on a billboard.
 
-*Key art with the real product, wide format:*
+## Checks
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: a very wide 2.1:1 horizontal frame for a roadside billboard; the product stands on the right third, large, filling about 75% of the frame height, three-quarter view at the product's height. The left 55% of the frame is a single, flat-feeling field of saturated cobalt blue backdrop with a barely visible soft gradient, calm and uniform, where a two-line headline will be placed.
-Background: a seamless cobalt blue sweep, no texture, no props.
-Light: a large soft key from the front left, 5500 K, strong and bright so the product's silhouette reads instantly against the blue; a crisp white rim from behind right outlining the whole shape.
-Shadow: a short, dark contact shadow only.
-Camera: 100 mm lens look, f/11, everything sharp.
-Mood: bold, simple, instantly readable from far away. Palette: cobalt blue and the product's colors, nothing else.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; props, patterns or busy details.
-```
-
-## Going further
-
-- One thought. If it needs explaining, it is not a billboard, it is a flyer.
-- Send a photo of the location: a dark street, the wall behind it or trees change the choice of background color.
-- A brand name people can search for works better than a URL with slashes.
+- Word count of everything on the board, brand included: 7 or fewer.
+- The distance test: render the board about 175 px wide (at roughly one arcminute per pixel, what normal eyesight resolves from 100 m); write down what reads. If it is not the message and the brand, remove an element.
+- A greyscale render: the message still stands out.
+- Headline cap height measured at 1:10 (at least 40 mm).
+- Nothing important outside the 10 % margin or across a known seam.

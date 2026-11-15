@@ -1,59 +1,71 @@
 ---
 name: Concert poster
 category: Posters & print
-description: Concert, gig, festival or club night poster — the real artist photo in one strong treatment, the artist name as a typographic mark, weekday plus date, prices and where to buy, 500×700 mm, A3 and social.
-skills: graphic-design, typography, brand-kit
+description: Concert, gig, festival or club night poster: the real artist photo in one strong treatment (or a type-led poster), the artist's name as a typographic mark, weekday and date, prices and where to buy. Built in PhotoCraft, VectorCraft and DesignCraft as 500×700 mm and A3 print PDFs and two social formats.
+skills: graphic-design, typography, brand-kit, social-formats
 plan_first: false
 ---
-Make a concert poster for {{ARTIST}}: {{DATE}}, {{LOCATION}}, starts at {{TIME}}, tickets {{PRICE}} at {{URL}} / {{TICKET_OUTLETS}}. The look comes from the sound: {{GENRE_AND_SOUND}} (e.g. "slow, dark, strings and electronics").
+Make a concert poster for `{{ARTIST}}` at `{{VENUE}}` on `{{EVENT_DATE}}`: the artist's real photo treated in PhotoCraft so it looks like their world, their name as a typographic mark drawn in VectorCraft, and the details set in DesignCraft at 500×700 mm, with A3, 1080×1350 and 1080×1920 versions. The look comes from the sound, `{{GENRE_AND_SOUND}}`. Use graphic-design and typography for the layout, brand-kit for the organizer's brand and social-formats for the digital versions.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `artist/` REAL photos of the artist (promo photos with the permission of the photographer and the artist) — the main visual
-- `brand/` logo of the organizer/club, fonts/
-- `info.txt` artist, support act (if confirmed), date, doors and start time, venue, prices (presale / on the day), where to buy, age limit if any
+- `{{ARTIST}}` — spelled exactly as the artist spells it (required).
+- `{{EVENT_DATE}}`, `{{DOORS_TIME}}`, `{{START_TIME}}`, `{{VENUE}}` — from `info.txt` (required).
+- `{{SUPPORT_ACT}}` — only if confirmed in `info.txt`.
+- `{{TICKET_PRICES}}`, `{{TICKET_OUTLETS}}`, `{{URL}}` — prices (presale, on the day) and where to buy, only from `info.txt`.
+- `{{AGE_LIMIT}}` — if any (from `info.txt`).
+- `{{GENRE_AND_SOUND}}` — the music in a few words (required; it sets the treatment and the type).
+- `{{ORGANIZER}}` — the promoter or venue whose logo goes at the bottom (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}` — taken from the artist's photo and the organizer's brand; `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` (optional).
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec (optional; it wins over every default below). `{{BLEED}}` — default 5 mm for 500×700 and 3 mm for A3. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the artist and the date).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `artist/` — real promo photos, used with the permission of the photographer and the artist (optional; without them the poster is type-led).
+  - `info.txt` — artist, support, date, doors and start, venue, prices, outlets, age limit (required).
+  - `brand/` — the organizer's logo, fonts; `sponsors/` — logos of confirmed sponsors only.
 
-Colors: taken from the artist's photo + the organizer's {{COLORS}}.
+## Deliverables
 
-=== LOOK ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. The treated photo as a PhotoCraft master (`.psd`) and a flattened copy; `{{SLUG}}_name-mark.vectorcraft` and SVG.
+3. `{{SLUG}}_concert_500x700.designcraft`, `_500x700_print.pdf` and `_A3_print.pdf` (bleed and crop marks).
+4. `{{SLUG}}_concert_1080x1350.png` and `_1080x1920.png` (the story: name, date and "Tickets" with `{{URL}}`).
+5. A "sold out" or "last tickets" layer, prepared but hidden and not exported.
+6. `review.md` — preflight and the checks below with their results; `handoff.md` — when to switch to the prepared layer, the printer's proof.
 
-- The artist's photo processed in PhotoCraft (duotone, high contrast, grain) so it looks like their world, not like stock.
-- If there is no good photo: generated atmosphere with no faces (stage, lights, crowd from behind), and the artist's name carries the poster.
-- The artist's name as a typographic mark (VectorCraft), 240–320 pt; it may run over the photo as long as it reads.
+## Work plan
 
-=== FORMAT AND HIERARCHY (500×700) ===
+1. Read the material. Write `brief.md`. If the date, venue or ticket details are missing, stop before building and list what is needed.
+2. Treat the photo in PhotoCraft in one strong treatment that fits `{{GENRE_AND_SOUND}}` (duotone, high contrast, grain); without a photo, plan a type-led poster.
+3. Draw the name mark in VectorCraft.
+4. Lay out 500×700 in DesignCraft on the hierarchy below; recompose A3 and the two digital versions.
+5. Review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-5 mm bleed, 20 mm safe zone. 1. Artist name. 2. Date (weekday + date) 90–120 pt. 3. Venue 48–60 pt. 4. Support act 36–44 pt. 5. Doors/start, prices, where to buy 24–30 pt. 6. Organizer's logo, sponsors (confirmed only) in a single row at the bottom.
+## Print spec
 
-A3 and the digital versions recomposed; story version: name + date + "Tickets: {{URL}}".
+- 500×700 mm, bleed `{{BLEED}}`, safe margin 20 mm; A3 297×420 mm, safe margin 10 mm.
+- The photo at least 150 ppi effective at full size (500×700 mm with 5 mm bleed is 3012×4193 px).
+- Print PDFs from DesignCraft with bleed and crop marks, fonts embedded, PDF/X-4 unless the printer asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-=== DELIVERY ===
+## Hierarchy (500×700)
 
-1. The processed photo or prompts.md for the atmosphere — stop.
-2. {{ARTIST}}_concert_500x700.dcraft, _print.pdf, _A3_print.pdf, _1080x1350.png, _1080x1920.png
-3. A "SOLD OUT" or "Last few tickets" version only when it is true (a prepared layer, not exported).
+1. `{{ARTIST}}` as the mark, 240–320 pt equivalent; it may cross the photo as long as it reads.
+2. Weekday and date: 90–120 pt.
+3. Venue: 48–60 pt. 4. `{{SUPPORT_ACT}}`: 36–44 pt.
+5. Doors and start, prices, where to buy, age limit: 24–30 pt.
+6. The organizer's logo and confirmed sponsors in one row at the bottom, all the same height.
 
-=== CHECK ===
+## Craft rules
 
-The artist's name spelled exactly the way they spell it; the weekday matches the date; prices from info.txt. Preview at 8 cm: name and date read.
+- The real photo in one strong treatment beats any generated scene; no generated performer, crowd or stage presented as this concert.
+- People remember the weekday: it is always written with the date.
+- The "sold out" version is used only when it is true; it stays a hidden layer until then.
+- No other company's logo apart from confirmed sponsors' own files; no instrument brands.
 
-### AI generator prompt
+## Checks
 
-*Atmosphere, crowd from behind:*
-
-```text
-Vertical 5:7 concert photograph for a poster.
-Scene: a small club stage seen from the middle of a crowd; the audience in the lower third as dark silhouettes from behind, a few raised hands, no faces visible; the stage empty of performers, filled with a low layer of haze cut by narrow beams of light; a microphone stand in silhouette at center stage.
-Composition: the beams converge at the top center; the upper half of the frame is haze glowing in deep magenta and cold blue, smooth enough to carry the artist's name later; the crowd forms a dark, irregular band along the bottom.
-Light: two back-light sources behind the stage: one deep magenta, one cold 9000 K blue, crossing in the haze; no front light; the crowd stays almost black with thin rim highlights on hair and hands.
-Camera: 35 mm lens look, f/2, slight motion in the haze, fine visible grain.
-Mood: anticipation in the second before the first note. Palette: near-black, deep magenta, cold blue, a little white in the beam cores.
-Photorealistic concert photograph, natural grain.
-Avoid: any text, letters, numbers, logos, screens, banners or watermarks; visible faces; recognizable instrument brands; warped hands; extra fingers; oversaturated neon; lens flare streaks.
-```
-
-## Going further
-
-- A real photo of the artist in one strong treatment (duotone, grain) beats any generated scene.
-- Weekday + date: people remember "Friday", not "the 14th".
-- Prepare a "Tonight" story for the day of the concert right away.
+- The artist's name compared with `info.txt` letter by letter; the weekday computed from the date; every price and time from `info.txt`.
+- The distance test: render the poster about 480 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 5 m); the name and the date read.
+- Text over the photo: contrast at least 4.5:1 measured where it is weakest.
+- `preflight.run` and `font.list` clean; in PdfCraft the page sizes include the bleed and every font is embedded; the hidden layer absent from the export.

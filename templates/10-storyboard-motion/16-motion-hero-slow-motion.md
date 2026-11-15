@@ -1,76 +1,85 @@
 ---
 name: Hero slow-motion
 category: Storyboard & motion
-description: Pick for the climax of an ad: the product in action in slow motion (a shoe on a wet track, a brush in paint, exploding powder). One event per clip. Prompts per video model plus take checks. 4–5 s.
+description: Writes the start-frame and motion prompts for the climax of an ad: the product in one action in slow motion, with water, powder or paint reacting around it (4–5 s), for each of the user's video models, in prompts.md with a handoff. The user generates the frame and clips in their own AI image and video tools; takes already in the folder are reviewed.
 skills: video-prompts, ai-commercial, spec-ad
 plan_first: false
 generator: true
 ---
-Write a hero slow-motion shot of the user's product in action — the climax of the ad. 4–5 s, 16:9 / 9:16.
+Write the prompts for a `{{LENGTH}}` hero slow-motion shot of `{{PRODUCT}}`: a low-angle start frame at the instant before `{{HERO_ACTION}}`, then an image-to-video prompt in which that one action plays out in slow motion while `{{ELEMENT}}` reacts and the camera slides sideways, written for every model in `{{VIDEO_MODEL}}`. Use the video-prompts skill (its `reference.md` for each model's shape), ai-commercial for the hero shot and spec-ad for placing it on the strongest hit.
 
-## Task
+## Inputs
 
-1. Read the request for the user's product and shot. Fill `{{PRODUCT_NAME}}` with the exact product name as one noun phrase (e.g. "the amber glass serum bottle") and use it identically everywhere. Fill every other `{{...}}` from the request or the material folder; ask if something is missing.
-2. Adapt the start frame (key frame) prompt below for the user's image tool, with the user's real product photo as `Image 1` (and the person as `Image 2` where there is one). The aspect ratio (9:16, 16:9…) is chosen in the tool's settings, not in the prompt. The user approves the frame before any video: zoom in on hands, face and label.
-3. Adapt the motion prompt (image-to-video from the approved frame) and write it for each video model the user has, reshaping the neutral form (look → clip → timed beats → audio → closing block) per the model-family table below. It describes only what moves. Remind the user to check their tool's guide: models change fast.
-4. If the tool has a negative prompt field, the avoid list goes there. If it does not, the closing block at the end of the motion prompt already states the clean result you want.
-5. Save everything in prompts.md: tool, model, settings, media order, prompt.
-6. Plan 2–3 takes per clip and change only one thing between takes (verb, camera move, length). When the user drops the takes into the material folder, review them shot by shot against the checks below and pick one take per clip with a one-sentence reason.
+- `{{PRODUCT}}` — the product as one exact noun phrase (its name and what it is), written once and used identically in every prompt (required).
+- `{{HERO_ACTION}}` — the one thing the product does, as it really does it in use (required; one event only).
+- `{{ELEMENT}}` — what reacts around it: water, powder, paint, dust, crumbs (optional; default: from the action).
+- `{{SETTING}}` — the place and light behind it (optional; default: a soft blur in a dawn light).
+- `{{VIDEO_MODEL}}` — the AI video tool and model(s) the user generates with, name and version (required; without it, write the neutral shape and mark the model MISSING).
+- `{{IMAGE_TOOL}}` — the AI image tool for the start frame (optional; default: any tool that takes a reference image).
+- `{{LENGTH}}` — 4 or 5 s (default 5 s).
+- `{{ASPECT_RATIO}}` — 16:9 or 9:16 (default 16:9); a setting in the tool, never prompt text.
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — sharp photos of the real product from the angle of the action, its marks readable (required: Image 1).
+  - `frames/` — an approved start frame, if the user already has one (then no start-frame prompt is written).
+  - `takes/` — the user's takes, when there already are some.
 
-Sound: when the music comes from SoundCraft and the narration from the CraftCrew narrator, the clip needs only ambience and action sounds (or silence). That is why the motion prompts say "no music, no speech".
+## Deliverables
 
-Rules that always apply: no text, logos or subtitles in a generated clip — titles, subtitles and the end card are built in FilmCraft or EffectCraft. The product logo and label are never generated: the real packshot is composited in PhotoCraft or EffectCraft. People in generated shots are fictional: never present them as real customers, never put reviews in their mouths, and label AI content as the platform requires. Every claim, figure and quote is a placeholder filled with true data. One tool and one model for the whole video, so the clips match in light and look.
+1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap.
+2. `prompts.md` — the start-frame prompt with its media; the motion prompt for each model in `{{VIDEO_MODEL}}`; the avoid list; tool, model, settings and media order; takes A–C and the one thing each changes.
+3. `handoff.md` — generate the start frame in `{{IMAGE_TOOL}}` with Image 1 and the prompt; approve it only when the product's shape and marks match the photo; put it in `frames/`; then 2–3 takes per model from that frame, named `{{SLUG}}_hero-slowmo_<model>_take-a.mp4` …, into `takes/`.
+4. `review.md` — only when takes are already in `takes/`: frames every 0.5 s, the verdict per take in one line, the chosen take and why, the exact frame of contact or peak.
 
-## Library entry
+## Work plan
 
-### Start frame
+1. Read the material. Write `brief.md`. If the product photo is missing, stop and list what is needed: never a stock or generated product in its place.
+2. Read the video-prompts skill and, for each model in `{{VIDEO_MODEL}}`, its section of `skills/video-prompts/reference.md`.
+3. Fill the start-frame prompt below (skip it when `frames/` holds an approved frame).
+4. Fill the neutral motion prompt below for `{{LENGTH}}`, then write the result once per model in that model's shape: the same beats, camera and closing block; only the layout and tags change.
+5. Write the avoid list, the take plan and `handoff.md`.
+6. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), judge motion first and look second against **Checks**, choose one take, write `review.md`. Check the commands with `app_commands` first.
+7. Review the prompts against **Checks** and fix them.
+
+## Start frame
 
 ```text
-Low-angle action photograph at ground level: {{PRODUCT_NAME}} from Image 1 {{HERO_STATE — e.g. a running shoe mid-stride, heel just touching a wet asphalt track}}, early-morning blue light with a warm low sun behind, a few water droplets already lifting from the surface. Fast shutter look, crisp product detail, background a soft blur of {{BACKGROUND}}. Product exactly as in Image 1, real size and proportions. No text or logo except the product's own printed marks from Image 1.
+Low-angle action photograph: {{PRODUCT}} from Image 1 at the instant just before {{HERO_ACTION}}, the first traces of {{ELEMENT}} already lifting around it. Fast shutter look, crisp product detail, a strong backlight that makes every particle catch the light, the background a soft blur of {{SETTING}}. The product exactly as in Image 1, at its real size and proportions. No text or logo except the product's own printed marks from Image 1.
 ```
 
-### Motion prompt
+## Motion prompt
+
+Neutral shape for 5 s; for 4 s the beats are 0.0–2.0 and 2.0–4.0 s.
 
 ```text
-Look: dramatic backlight, ultra slow motion with crisp detail; the camera tracks slowly sideways at ground level.
-Clip: in extreme slow motion, {{HERO_ACTION — e.g. the shoe strikes the wet track and pushes off}} while water sprays outward.
-Beat 1 (0.0–2.5 s): in slow motion the heel presses down onto the wet surface and a fan of droplets spreads outward, each drop catching the sun.
-Beat 2 (2.5–5.0 s): the foot rolls forward and pushes off, the sole flexing naturally, droplets hanging in the air as the camera keeps sliding sideways at the same slow speed.
-Audio: a deep, slowed-down thud of the impact and a long, airy splash. No music, no speech.
-Real physics at slow speed: water falls in arcs, the product flexes only where it really bends and keeps its exact shape and marks. No on-screen text, captions, logo or watermark.
+Look: dramatic backlight, ultra slow motion with crisp detail; the camera tracks slowly sideways at product height.
+Clip: in extreme slow motion, {{HERO_ACTION}} while {{ELEMENT}} sprays outward.
+Beat 1 (0.0–2.5 s): in slow motion the action begins and a fan of {{ELEMENT}} spreads outward, each particle catching the light.
+Beat 2 (2.5–5.0 s): the action completes at the same slow speed, {{ELEMENT}} hanging in the air, as the camera keeps sliding sideways.
+Audio: a deep, slowed-down impact and a long, airy rush. No music, no speech.
+Real physics at slow speed: everything falls in arcs, the product flexes only where it really bends and keeps its exact shape and marks. No on-screen text, captions, logo or watermark.
 ```
 
-### Avoid
+## Avoid
+
+For a negative field, where the tool has one; otherwise the closing block above already states the clean result.
 
 ```text
-speed ramp jumps, water flowing upward, product melting, extra feet, extra shoes, shape change, motion stutter, text, watermark
+speed ramp jumps, particles flowing upward, product melting, extra products, shape change, motion stutter, text, watermark
 ```
 
-## Model families
+## Craft rules
 
-Rewrite the neutral shape above for the model family the user works with. This is a summary as of 2026. **Check your tool's guide**: tools often wrap the model in their own fields, and versions change. A faster or smaller variant (`-fast`, `-lite`, `-turbo`, `-mini`) takes its family's shape.
+- One event per clip: an impact, a splash and a turn in the same clip break the slow motion.
+- The action is what the product really does; no performance it does not have.
+- Only the slow part is generated; a speed ramp (normal, slow, normal) is made in the edit.
+- The frame of contact is where the strongest hit of the music goes: note it in `review.md`.
+- Only what moves goes into the motion prompt; the start frame is not described again.
+- Two beats of 2–3 s, the first already underway, adding up to `{{LENGTH}}`; one camera move for the whole clip. One even slow speed for the whole clip.
+- No text, logo or subtitles in the clip; the label is never generated. A label that swims is replaced by the real packshot in the edit.
+- One tool and one model for the whole video; 2–3 takes, one change between takes (the verb, the move, the length).
 
-| Family | Order | Beats | Camera | Sound | References | Watch out |
-|---|---|---|---|---|---|---|
-| **Seedance (2.x)** | subject (2–3 stable traits) → action → scene → light → camera → style → constraints | `Shot 1 (0–3 s):`, few wide ranges | plain words (close-up, slow push-in, fixed shot), one move per shot | speech in `{}`, sound effects in `<>`, music in `（）` | `Image 1`, `Subject 1@Image 1`, at most 4–5 assets | adds subtitles and a logo on its own, so write "keep it subtitle-free, no logo, no watermark"; style tags do nothing |
-| **Kling (3.x)** | like a director's script: the subject in the same words every time → action → camera → environment; 2–5 short sentences | shots, each with its own framing and move | film terms (tracking shot, rack focus, POV) and the relation to the subject | sound on by default; speaker tagged `[Presenter: warm, unhurried]: "..."`, speech in lowercase | start and end frame, `@Element1` | no negative field; when details get lost, simplify the text |
-| **Veo (3.x)** | camera first → subject → action → context → style | `[00:00-00:02]` segments | standard film terms, one move that completes | speech in quotes, `SFX:`, `Ambient noise:`; say explicitly whether there is music | "using the provided image of…" | precise adjectives and adverbs help; contradictions weaken the result |
-| **Wan (2.7+)** | prose, the most important and unchanging first → scene → motion (speed, weight) → camera → light | `Shot 1 [0–3 s] wide shot:` | film terms; a camera that is not written stays still | dialogue naturally in the text; without an audio track it adds its own music, so write what is heard | start/end frames go with the call and are not named in the text | describe the clean state |
-| **Grok Imagine** | short, 30–60 words; the first 20–30 carry the most weight | one action per clip | name the move; without it the shot stays still | a separate `AUDIO:` line, every sound tied to an action, or explicit silence | with a start frame describe only the change, "keep … unchanged" at the end | "no X" is unreliable; change one thing per take |
-| **Gemini (Omni)** | concrete scene, mood, motion, camera, light, sound; do not overdo the detail | natural time words or timecode; "a single continuous shot, no cuts" | everyday film terms | music, effects, dialogue; plain exclusions work ("no dialogue") | the image is the first frame unless you say it is only a reference | strong at editing an existing clip: one change per round, "keep everything else the same" |
+## Checks
 
-A model that is not in the table is written in the shape of the family it most resembles; note that in prompts.md.
-
-## What to check in the takes
-
-- One event only, at one even slow speed — no speed-ramp jumps or stutter.
-- Real physics: water falls in arcs, never upward.
-- The product flexes only where it really bends and keeps its exact shape and marks; it does not melt.
-- No extra feet or extra products; no text or watermark.
-- Note the exact frame of contact (for the strongest hit in the music).
-
-## Going further
-
-- Slow motion is most convincing with a single event. Do not ask for an impact, a splash and a turn in the same clip.
-- The speed ramp (normal → slow → normal) is done in FilmCraft in the edit. Generate only the slow part.
-- This is where the strongest hit in the music goes. Tell the agent the exact frame of contact.
+- Prompts: the beats add up to `{{LENGTH}}`; one moving verb and at most one camera move per beat; `{{PRODUCT}}` written identically everywhere; no aspect ratio in any prompt text; the closing block on every prompt; every model's version has the same beats and camera move.
+- Takes (in `review.md`): one event at one even slow speed, no speed jumps or stutter; real physics, nothing flowing upward; the product flexing only where it really bends and keeping its shape and marks; no extra products, text or watermark; the frame of contact noted.

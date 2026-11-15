@@ -1,85 +1,97 @@
 ---
 name: Mobile app launch campaign
 category: Full campaigns
-description: Pick when a new iOS/Android app or a major new version goes to the stores: the full campaign from strategy to handoff pack in 12 phases — store assets, 6/15/30 s video, statics, carousel, variants.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, promo-video, storyboard, video-prompts, app-store-assets, voice-over, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
+description: A launch campaign for a mobile app or a major new version, planned first and made phase by phase with a review after each: strategy and measurement plan, store assets, 6/15/30 s videos from real screen recordings, statics, carousel, variants, handoff pack.
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, app-store-assets, promo-video, music-for-video, voice-over, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
 plan_first: true
-generator: true
 ---
-Run the complete launch campaign for the app {{APP_NAME}}, from strategy to the handoff pack. Work in phases and stop after each one.
+Plan and make the launch campaign for the app `{{PRODUCT}}` by `{{BRAND}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through the store listings, short videos, statics and a carousel, all built from the app's real screens. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; app-store-assets in FigCraft for the stores; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft (and voice-over only when narration is asked) for the videos; graphic-design, social-formats and carousel for the statics; ad-variants for the tests; creative-review and campaign-pack at the end.
 
-Formats: store screenshots + preview, 6/15/30 s video in 9:16 and 16:9, statics in 1:1/4:5/9:16, a carousel.
+## Inputs
 
-## App
+- `{{PRODUCT}}` — the app's name as it appears in the stores, and what it does in one sentence (required).
+- `{{BRAND}}` — the company or developer behind it (required).
+- `{{FEATURES}}` — up to three real features of the version being launched (required; only these appear in the campaign).
+- `{{PLATFORM}}` — iOS, Android or both (required: it decides the store assets).
+- `{{OBJECTIVE}}` — the one business result, with a number and a date (required; if it is missing, phase 1 proposes one marked ASSUMPTION).
+- `{{KPI}}` — the main measure (default: installs, with cost per install and one first in-app action as the quality measure).
+- `{{AUDIENCE}}` — who it is for and the moment they need it (optional; default: from the material).
+- `{{KEY_MESSAGE}}` — the one thing the campaign says, a single idea (optional; default: written in phase 1).
+- `{{LAUNCH_DATE}}` — the release date (required for the schedule); `{{DEADLINE}}` — when the files are due (optional).
+- `{{CHANNELS}}` — where the campaign runs (optional; default: the stores, the brand's own social accounts, paid social and at least one external channel, chosen in phase 2).
+- `{{BUDGET}}` — the ad budget and its currency (optional; without it the plan uses a test budget marked ASSUMPTION).
+- `{{OFFER}}` — a launch offer, only if there really is one (optional).
+- `{{CTA}}` and `{{URL}}` — the call to action and the store or landing link (`{{URL}}` only from the material).
+- `{{NARRATION}}` — yes or no (default: no; every video works without sound anyway).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{MARKET}}` — where it runs (default: from the material); `{{LANGUAGE}}` — of all copy and voice (default: the language of the user's words).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{SLUG}}` — the short name every delivered file starts with (default: from the app's name).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `recordings/` — screen recordings of the real app at the device's native resolution, with a clean status bar and a demo account (required).
+  - `screenshots/` — current screens of the app (optional; frames from the recordings otherwise).
+  - `brand/` — the app icon, the logo (SVG or PNG) and the fonts.
+  - `proof.txt` — the facts the campaign may state (ratings, user numbers, press, quotes of beta testers who agreed to be quoted), each with its source.
 
-- What it does (one sentence): {{DESCRIPTION}}
-- For whom: {{AUDIENCE}}
-- Platforms: {{iOS / Android / both}} · Price: {{FREE / FREEMIUM / PRICE}}
-- Launch date: {{DATE}}
-- Three main features (real ones): {{F1}}, {{F2}}, {{F3}}
-- Competitors we are compared with: {{COMPETITORS_OR_"research"}}
+## Deliverables
 
-## Material ({{MATERIAL_FOLDER}})
-
-video/ screen recordings ({{RESOLUTION}}, {{FPS}} fps) · screenshots/ · brand/ (icon, fonts, colors) · {{beta reviews, if there are any and if I have permission}}
-
-## Goal and budget
-
-- Goal: {{e.g. 2,000 installs in the first 4 weeks}} · Ad budget: {{AMOUNT_OR_"not sure yet"}}
-- Conversion: install.
-
-## Rules
-
-Do not invent user counts, ratings or quotes. Do not show features the app does not have. Real UI only from my recordings, never generated.
+1. `brief.md` — every field filled, ASSUMPTION for every choice you made, MISSING for every gap, and the proof sheet (each fact with its source).
+2. `strategy.md` — the position, the positioning statement, the audience and its insight, `{{KEY_MESSAGE}}`, the first weak funnel element and the target cost per install from the economics.
+3. `campaign-plan.md` — the stages × channels grid, the channel plan, the asset list per channel (asset, placement, size, stage, skill, due date) and the measurement plan: KPIs per stage, a UTM table for every link, the tracking that must be live before any spend, and the weekly report template.
+4. `brand.json` and `concepts.md` (angles, headlines, three concepts, scored hooks, the recommendation).
+5. Store assets in `deliverables/app-store/` and `deliverables/google-play/` (only the stores in `{{PLATFORM}}`): the screenshot set per required size, the Play feature graphic, and the app preview video when the recordings meet the store's specs (its storyboard in `brief.md` otherwise).
+6. Videos `{{SLUG}}_<channel>-<placement>_<6|15|30>s_<w>x<h>.mp4` at 1080×1920 and 1920×1080, a poster PNG per video, the mix as WAV with stems.
+7. The main static of each tested concept at 1080×1080, 1080×1350 and 1080×1920, and a 6-slide carousel at 1080×1350 with its caption.
+8. The variants and `variants.csv` (file, the one thing changed, hypothesis).
+9. `review-<file>.md` per final and `review.md` with the results of **Checks**.
+10. The pack: `deliverables/<channel>/`, `source/`, `contact-sheet.pdf`, `README.md`.
+11. `handoff.md` — what only the user does: store upload, the publishing schedule by date, setting up the tracking in the measurement plan, reading the numbers and when to send them back for an optimisation job, and every MISSING item.
 
 ## Phases
 
-1 strategy · 2 campaign plan · 3 brand kit · 4 concepts and hooks · 5 storyboard · 6 store assets · 7 key frames and motion prompts · 8 video cuts with voice and music · 9 static ads and carousel · 10 variants · 11 review · 12 pack
+1. **Brief and strategy** — delivers `brief.md` and `strategy.md`: objective and KPI, audience and insight, one position, one message, the first weak funnel element, the target cost per install; review: the objective and the message — one idea, true for the app, understood by a stranger in five seconds.
+2. **Campaign plan** — delivers `campaign-plan.md`: pre-launch (waitlist), launch, first weeks and sustain across own and external channels, the budget per funnel stage with a test budget of 3–5 × the target cost per install per concept, the asset list per channel and the measurement plan; review: the KPI is installs and their quality, not likes; an external channel is in; every channel has its assets.
+3. **Brand kit and concepts** — delivers `brand.json` and `concepts.md`: 3–5 angles, 15–20 headlines, three concepts with a key visual, 5+ scored hooks, one recommended; review: the recommended concept and its hooks; every claim is on the proof sheet.
+4. **Store assets** — delivers the screenshot sets, the feature graphic and the app preview (or its storyboard); review: headlines are benefits, not feature names; the first two screenshots tell the story alone; the UI is real.
+5. **Videos** — delivers the 6, 15 and 30 s cuts of the recommended concept in 9:16 and 16:9 with music (and narration if asked), after you reviewed a half-resolution preview; review: the first second shows the app's main action; every tap lands with the UI's reaction; it works muted.
+6. **Statics and carousel** — delivers the main statics in three ratios and the carousel; review: one focal point per ad, text readable at phone size, the CTA inside the safe zone.
+7. **Variants** — delivers 3 hook variants of the main video, 3 headline variants of the main static and `variants.csv`; review: each variant changes one thing and has a hypothesis.
+8. **Review and fixes** — delivers `review-<file>.md` for every final, every criterion under 4 fixed as a new version, and `review.md`; review: the scores and the before/after of each fix.
+9. **Handoff pack** — delivers the pack and `handoff.md`; review: every README row has its file; the handoff lists everything only the user can do.
 
-Start with phase 1.
+Before a phase ends, run its part of **Checks**. A change asked at a review is a new version (`-v2`); nothing is overwritten or deleted. If the screen recordings are missing, phase 1 lists them as MISSING and no video or store phase starts without them.
 
-## Rules for every campaign
+## Video structure
 
-- **Truth.** Figures, discounts, ratings, awards and quotes are `{{PLACEHOLDERS}}` filled with real data. Whatever is missing is marked MISSING, never invented. No fake reviews.
-- **People.** Real people only with permission. Generated people are fictional, never "customers", and AI content is labelled as the platform requires.
-- **No third-party brands.** No other companies' logos, trademarked promotion names or characters. Name holidays and promotions in your own words.
-- **The user generates the images and video** in their own tool (e.g. ArtCraft), from the prompts the agent writes. The agent judges the takes, composites the real label and logo, edits, does the sound and exports.
-- **Phases.** Stop after every phase. "Approved, continue" is enough. Specific notes ("hook 2 is too weak, take 4") save a round.
-- **When something is off:** "Go back to the previous version and change only X." Make a `-v2` and never delete the old one.
+| Cut | Hook | Middle | Proof | End card |
+|---|---|---|---|---|
+| 6 s | 0.0–4.5 s: the main action in the app, the headline | — | — | 4.5–6.0 s |
+| 15 s | 0.0–2.0 s | 2.0–10.0 s: the main action and its result | 10.0–12.5 s | 12.5–15.0 s |
+| 30 s | 0.0–3.0 s | 3.0–7.0 s: the moment of need; 7.0–22.0 s: the three features, 5 s each | 22.0–26.0 s | 26.0–30.0 s |
 
-The chain is always the same, but not every campaign needs every link: strategy → brand kit → concepts → storyboard → photos/stills → video cuts → static ads → carousels → variants → review → handoff pack.
+With no fact in `proof.txt` the proof section goes to the middle. The end card holds the icon, `{{CTA}}`, the store badges the stores' brand rules allow, and `{{URL}}` when it exists.
 
-## Going further
+## Craft rules
 
-- Record the screens with a clean status bar and a demo account. That is the material for everything: store, video, statics.
-- If you have beta testers who agreed to be quoted, give their exact quotes with name and permission. Otherwise the ads go without quotes.
-- In the first weeks, track CPI per hook and in phase 10 add a new hook in place of the one that is losing.
+- **One message.** `{{KEY_MESSAGE}}` is one idea; the store set, every video and every static say it in their own way.
+- **Insight first.** The insight is a truth about the audience that the material supports (a review, a comment, the user's words); one you infer is ASSUMPTION.
+- **Every asset has a job**: a stage, a placement and the KPI it feeds. An asset not on the list is not made; a listed one not made is MISSING in the README.
+- **Real UI only**, from the recordings and screenshots, never redrawn or generated; no feature the app does not have; no personal data on screen; system dialogs and errors cut out.
+- The hook is the app doing its main thing, never the logo; captions burned in; music at about 120 BPM with a hit on every tap that matters (skill music-for-video), mixed to −14 LUFS integrated, true peak at most −1 dBTP.
+- Store sizes, device frames and the rules for text over the UI come from the skill app-store-assets; social sizes and safe zones from social-formats.
+- One system: the same fonts, colors, end card and CTA wording everywhere; each format composed, not cropped.
+- **Facts** (ratings, user numbers, prices, awards, quotes) only from `proof.txt` or the user's words, with their source; missing means MISSING and left out. No fake reviews.
+- Generated people are fictional, never shown as users, and labelled as the platform requires; real people only with consent, as material. No other company's logo, trademark or character.
+- **Measurement is planned, not done.** You write the measurement plan; setting up tracking, running the ads and reading cost per install are the user's, in `handoff.md`.
 
-## Follow-up messages
+## Checks
 
-The user sends these short messages one at a time, in this order, each after reviewing and approving the previous phase. Under each is what the user reviews before moving on — check it yourself before you stop.
-
-1. **Phase 1 · Strategy** — "Phase 1: create strategy.md. Which of the five elements (message, attention, interest, leads, conversion) is the first weak one, the position, a positioning statement, the 5-second message and the next three steps."
-   *Review:* is the position one thing (not a list) and true for the app; does a stranger understand the message in 5 seconds.
-2. **Phase 2 · Campaign plan** — "Phase 2: campaign-plan.md for the launch. Teaser (waitlist), launch, first week, maintenance. Owned and external channels, budget per funnel stage, KPIs, UTMs and a list of assets with skill and deadline."
-   *Review:* is the KPI installs (not likes); is there an external channel (creators, communities, media); is the test budget 3–5 × the target CPI per concept.
-3. **Phase 3 · Brand kit** — "Phase 3: brand.json from the brand/ folder. Colors with roles, fonts for headlines, body text and subtitles in every app we will use, icon versions."
-   *Review:* HEX colors exact; the subtitle font exists in FilmCraft and EffectCraft.
-4. **Phase 4 · Concepts and hooks** — "Phase 4: ad-creative for the launch. 3–5 angles, 15–20 headlines, 3 concepts with a key visual and 5+ scored hooks for video. Recommend one main concept."
-   *Review:* is the hook in the first 1.5 s the app's main action, not the logo; is every claim from my material.
-5. **Phase 5 · Storyboard** — "Phase 5: storyboard for the 15 s and 30 s cut of the main concept. Screen recordings with exact in/out points, plus 2–3 generated shots of a hand holding a phone (green screen for compositing). Rough sheets in FigCraft."
-   *Review:* the durations add up; one action per panel; no recording with a system dialog or an error.
-6. **Phase 6 · Store assets** — "Phase 6: app-store-assets. A set of {{COUNT}} screenshots for the App Store and Google Play with a device frame and a benefit headline, the Play feature graphic, and a plan for the app preview video from the same storyboard (no marketing text over the UI)."
-   *Review:* headlines are benefits, not feature names; exact sizes per store; no transparency.
-7. **Phase 7 · Key frames and motion prompts** — "Phase 7: prompts for the key frames of the generated panels, then motion prompts for {{TOOL}} / {{MODEL}}. Everything in prompts.md. I will generate and drop the takes into takes/."
-   *Review:* hands and fingers in the key frames zoomed in; the screen is flat green, with no invented UI.
-8. **Phase 8 · Video cuts** — "Phase 8: the takes are in takes/. Judge and pick them, composite my screen recordings into the phones, edit 6, 15 and 30 s. Narration {{YES_OR_NO}} ({{LANGUAGE}}), music in SoundCraft upbeat ~120 BPM, ducking, −14 LUFS. Subtitles in the font from brand.json. First a half-resolution preview."
-   *Review:* frame 0.0 is the strongest image; the video works without sound; the tap in the recording lands exactly with the UI reaction.
-9. **Phase 9 · Static ads and carousel** — "Phase 9: 3 static ads (1:1, 4:5, 9:16) from the main concept and a 6-slide carousel "{{CAROUSEL_TOPIC — e.g. 5 things {{APP_NAME}} does for you}}". Check at phone size."
-   *Review:* one focal point per ad; text readable at 375 px; CTA in the safe zone.
-10. **Phase 10 · Variants** — "Phase 10: ad-variants. From the main video 3 hook variants, from the main static 3 headline variants. Each changes one thing, variants.csv with a hypothesis."
-    *Review:* each variant changes only one thing; names consistent.
-11. **Phase 11 · Review** — "Phase 11: creative-review of all final files. Scores 1–5, specific changes, and fix the changes scored below 4 right away and show before/after."
-    *Review:* the hook score; the "slideshow" test for the first 3 s; no fallback fonts.
-12. **Phase 12 · Pack** — "Phase 12: campaign-pack. deliverables/ per platform (app-store, google-play, instagram, tiktok, youtube), source/, a poster frame per video, a contact sheet and a README listing what is missing."
-    *Review:* every README line has its file; nothing overwritten.
+- Every cut's length measured on the export: exactly 6, 15 or 30 s; the sections at the times in the table.
+- A frame at the hook, at each tap and on the end card, side by side: every tap's UI reaction within 2 frames.
+- Loudness and true peak of every mix measured.
+- Text legible at phone size: a frame of each video and each static rendered at 360 px wide and read.
+- Every vertical file overlaid with the safe zones from social-formats: no text, logo or CTA under the platform's controls.
+- Store files against the app-store-assets reference: exact pixel sizes, PNG or JPG without an alpha channel.
+- The app's missing-fonts check on every project: no fallback font.
+- Every on-screen fact found on the proof sheet; every link in the asset list has a row in the UTM table.
+- Every asset in the plan has a file or a MISSING line in the README.

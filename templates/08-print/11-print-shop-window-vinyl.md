@@ -1,61 +1,69 @@
 ---
 name: Shop window vinyl (cut and printed film)
 category: Posters & print
-description: Seasonal window decoration, new collection, opening or sale applied to the glass — cut-vinyl message readable from the sidewalk, optional printed scene in the lower third, mockup on a photo of your window.
-skills: graphic-design, typography, product-scenes
+description: Window decoration for a season, a new collection, an opening or a sale, applied to the glass: a cut-vinyl message in VectorCraft that reads from the sidewalk, an optional printed band in the lower third from real photos, and a mockup on a photo of the actual window in PhotoCraft, with the files the sign maker needs.
+skills: graphic-design, typography, brand-kit, product-photo
 plan_first: false
 ---
-Make a shop window decoration for {{BRAND}} for {{OCCASION}}: vinyl on a {{GLASS_WIDTH}}×{{GLASS_HEIGHT}} mm pane. It must work from two viewpoints: from the sidewalk at 3–5 m (the message) and up close (the detail). The inside of the shop must still be visible through the glass.
+Make a window decoration for `{{BRAND}}` for `{{OCCASION}}` on a `{{GLASS_WIDTH}}`×`{{GLASS_HEIGHT}}` mm pane. It works from two viewpoints, the sidewalk at 3–5 m (the message) and up close (the detail), and the inside of the shop stays visible through the upper glass. Draw the cut vinyl in VectorCraft, the optional printed band in DesignCraft or PhotoCraft from real photos, and the mockup on the photo of the window in PhotoCraft. Use graphic-design and typography for the layout, brand-kit for the brand and product-photo for the product cut-outs.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo.svg (vector required for cut vinyl), fonts/, brand.json
-- `window/` a photo of the window from outside, straight on, with a tape measure or a known dimension (door, frame) in shot
-- `product/` real photos of the product if it goes on the vinyl
+- `{{BRAND}}` (required); `{{OCCASION}}` — the season, launch, opening or sale the window is for (required; named as the user names it).
+- `{{GLASS_WIDTH}}`, `{{GLASS_HEIGHT}}` — the visible glass in mm, measured (required).
+- `{{KEY_MESSAGE}}` — the message, at most 5 words (required).
+- `{{OFFER}}` and `{{DEADLINE}}` — only when the material states a real offer and its end.
+- `{{OPENING_HOURS}}` — for the door, from the material (optional).
+- `{{MOUNTING}}` — applied from outside or inside (required; inside usually means mirrored files).
+- `{{VINYL_COLOR}}` — the cut vinyl's colour (default: from the brand; one colour).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the sign maker's spec: film, strip width, cut-path naming, bleed (optional; it wins over every default below). `{{COLOR_PROFILE}}` — the output profile they name for the printed part (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand and the occasion).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `window/` — a photo of the window from outside, straight on, in daylight, with a known dimension in shot (required for the mockup).
+  - `brand/` — the logo as SVG (required for cut vinyl), `brand.json`, the fonts.
+  - `product/` — real product photos, when the printed band shows products (optional).
+  - `occasion/` — the occasion's own imagery or motifs from the user, when it needs any (optional).
 
-Message: {{MESSAGE}} (max 5 words). Offer, if it is real: {{DISCOUNT}} until {{DEADLINE}}. Opening hours (for the door): {{OPENING_HOURS}}.
-Mounting: {{OUTSIDE_OR_INSIDE}} — if it is applied from the inside, the print is mirrored (ask the printer for "reverse print").
+## Deliverables
 
-=== TWO LAYERS ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_window_cut.vectorcraft` and `_window_cut.pdf` — vectors and the cut path only.
+3. `{{SLUG}}_window_print.pdf` — the printed band, when there is one (bleed per the spec).
+4. `{{SLUG}}_window_mockup.png` — the design on the window photo.
+5. `mounting.md` — what is mirrored, which side is up, measurements from the floor and the frame, strip order.
+6. `review.md` — the checks below with their results; `handoff.md` — what the sign maker must confirm (mirroring, strip width, cut-path naming) and the opening hours sticker for the door if it is a separate piece.
 
-1. Cut vinyl (VectorCraft): message and logo as vector curves in one color ({{VINYL_COLOR}}, e.g. matte white), no details smaller than 5 mm (they cannot be cut), letters at least 80 mm tall. The cut contour on a separate "CutContour" layer as a spot color.
-2. Printed vinyl (optional): a scene or the product in the lower third of the glass (up to ~100 cm from the floor) so the upper part stays transparent.
+## Work plan
 
-=== FORMAT ===
+1. Read the material. Write `brief.md`. If the glass size, the window photo or the vector logo is missing, stop before building and list what is needed.
+2. Draw the cut-vinyl layer in VectorCraft at full size, the design area the glass minus 10 mm on every side.
+3. Build the printed band, if any, from real photos (product-photo for the cut-outs).
+4. Place the design on the window photo in PhotoCraft in perspective, scaled from the known dimension.
+5. Review against **Checks**, fix, export, mirror when `{{MOUNTING}}` and the spec say so, write `mounting.md`, `review.md` and `handoff.md`.
 
-Dimensions from the actual glass minus 10 mm on every side (the frame). If the glass is wider than 1500 mm, the printer applies it in strips: ask for the strip width, nothing important across a seam. Resolution of the printed part 150 ppi at full size.
+## Two layers
 
-=== DELIVERY ===
+1. Cut vinyl (VectorCraft): the message and the logo as vector outlines in `{{VINYL_COLOR}}`, no detail thinner than 5 mm (it cannot be cut or weeded), letters at least 80 mm tall. The cut path on its own layer, named as the spec asks (often a spot colour called `CutContour`); if the document cannot hold a spot colour, `handoff.md` says so.
+2. Printed band (optional): products or a scene from real photos in the lower third of the glass, up to about 1000 mm from the floor, so the upper glass stays clear; 150 ppi at full size.
 
-1. Mockup: the design placed on the photo of the window (PhotoCraft) — stop so I can approve.
-2. prompts.md for the scene (if it is generated) — stop.
-3. {{BRAND}}_window_cut.vcraft + _cut.pdf (vectors and CutContour only), _window_print.pdf (printed part, bleed per the printer), _mockup.png.
-4. Mounting instructions: what is mirrored, which side is up, measurements from the floor.
+## Print spec
 
-=== CHECK ===
+- The design area is the measured glass minus 10 mm on every side.
+- Glass wider than about 1500 mm is applied in strips: the strip width from the spec; nothing important across a seam.
+- Print PDF for the printed band with bleed per the spec, fonts outlined or embedded (keep an editable copy). Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-On the mockup the message is readable from the sidewalk (shrink to 15 cm wide), and the inside of the shop is still visible. The thinnest cut-vinyl detail ≥ 5 mm. If it is mounted from the inside, the PDF is mirrored.
+## Craft rules
 
-### AI generator prompt
+- The upper glass stays transparent: a shop you can see into invites people in.
+- Motifs of the occasion come from the user's material or the brand's own style; no sacred or traditional symbol you drew yourself, and no other company's characters.
+- One vinyl colour for the cut layer; the printed band carries the colour.
+- Offer and deadline only when the material states them; opening hours on the door as their own small piece.
 
-*Winter scene for the lower third of the glass:*
+## Checks
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: a very wide 4:1 horizontal frame for the lower band of a shop window; the product stands on the right third, three-quarter view at its own height, nestled into a low drift of soft white felt snow; scattered along the band from left to right, small fir sprigs, pine cones and a few undyed wool pompoms, all low, never higher than the product. The top edge of the frame fades into a soft, even pale grey so it can be cut cleanly.
-Light: soft, even winter daylight from the upper left, 6000 K; a gentle warm 3000 K glow from the right as if from the shop inside.
-Shadow: soft contact shadows in the felt snow.
-Camera: 70 mm lens look, f/8, everything sharp.
-Mood: cozy winter shop window. Palette: snow white, fir green, warm wood, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; signs, cards or tags with writing.
-```
-
-## Going further
-
-- A photo of the window from outside, straight on and in daylight, is the most important material: the agent builds the mockup on it.
-- Leave the upper part of the glass transparent: a shop you can see into sells more than covered glass.
-- Opening hours on the door go on as a small piece of cut vinyl, not into the seasonal decoration.
+- The sidewalk test: render the mockup so the glass is `{{GLASS_WIDTH}}` ÷ 1.45 px wide (at roughly one arcminute per pixel, what normal eyesight resolves from 5 m); the message reads and the shop is visible through the upper glass.
+- The thinnest cut detail measured: at least 5 mm; every cut path a closed curve.
+- When mounted inside and the spec asks for it: the export is mirrored, and the mockup (seen from outside) reads correctly.
+- Every word, offer and hour compared with the material.

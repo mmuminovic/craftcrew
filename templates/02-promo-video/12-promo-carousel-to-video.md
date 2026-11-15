@@ -1,36 +1,71 @@
 ---
 name: Carousel to video (12–20 s, 4:5 feed + 9:16)
 category: Promo video
-description: You already have a good carousel (or are making one) and want the same content to work as a video in the feed and in Reels, animated layer by layer, never a slideshow.
-skills: carousel, promo-video, music-for-video
+description: Turns a carousel (the user's, or one made first with the carousel skill) into a 12–20 s video for the feed and for Reels, animated layer by layer in EffectCraft with moving transitions, never a slideshow; music from SoundCraft.
+skills: carousel, promo-video, music-for-video, social-formats, typography
 plan_first: false
 ---
-Use the promo-video skill. Turn the carousel in {{MATERIAL_FOLDER}}/carousel/ ({{SLIDE_COUNT}} slides, 1080x1350) into a {{LENGTH}} s video in EffectCraft. If the carousel doesn't exist yet, first make it with the carousel skill on the topic "{{TOPIC}}" and show it to me.
+Turn the carousel for `{{BRAND}}` into a 12–20 s video in EffectCraft: every slide broken into its layers and animated, every transition a movement, the first slide in motion from frame 1, in 4:5 for the feed and re-laid out in 9:16 for Reels, over music made in SoundCraft. If there is no carousel yet, make it first in FigCraft with the carousel skill on `{{TOPIC}}`. Use the promo-video skill with music-for-video, social-formats and typography.
 
-=== MATERIAL ===
+## Inputs
 
-- `carousel/` slide PNGs + the source file (FigCraft) so elements can be animated separately
-- `brand/` logo, fonts, colors
+- `{{BRAND}}` — the brand (required).
+- `{{TOPIC}}` — the carousel's subject (required only when there is no carousel yet).
+- `{{CTA}}` and `{{URL}}` — the last slide's call to action and address (default: as on the carousel).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or the carousel's file.
+- `{{LANGUAGE}}` — of the text (default: the carousel's).
+- `{{SLUG}}` — the short name every file starts with (default: from the topic).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `carousel/` — the slides as PNGs at 1080×1350 and the FigCraft source file, so the layers can move separately.
+  - `brand/` — the logo and the fonts.
 
-=== RULES ===
+## Deliverables
 
-- Not a "slideshow": every slide is broken into layers (headline, image, icon, number) and each is animated separately; the transition between slides is movement (slide-push with motion blur, a match cut on the same shape, a zoom-through an element), never a fade.
-- The first slide is the hook: in the video it appears from frame 1, already in motion. 5 hook candidates from the carousel with scores; if a later slide makes a better hook, put it first.
-- Each slide 1.5–2.5 s, the key one (payoff) 3 s. A "2/6" counter in the corner as a re-hook.
-- 9:16 version: layers rearranged for the height (not a cropped 4:5), text inside the safe area.
+1. `brief.md` — the filled brief, the hook candidates (slides) with scores, the slide order with each slide's frames and its transition, the length.
+2. `{{SLUG}}_instagram-feed_<length>s_1080x1350.mp4` and `{{SLUG}}_instagram-reel_<length>s_1080x1920.mp4`, `<length>` the length in whole seconds.
+3. When the carousel was made here: its PNGs and FigCraft file.
+4. A half-size preview of the 4:5 cut, a poster PNG per file, the music as WAV, the saved EffectCraft project and SoundCraft session.
+5. `review.md` — the checks below with their results.
 
-=== SOUND ===
+## Work plan
 
-music-for-video 110 BPM, a whoosh on every transition, a pop on numbers.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. No carousel and no `{{TOPIC}}`: stop here and list what is needed.
+2. No carousel yet: make it in FigCraft with the carousel skill, then continue from it.
+3. Separate every slide into layers (headline, image, icon, number): from the FigCraft file, or, with PNGs only, rebuild the text in EffectCraft in the brand's fonts and cut the images out in PhotoCraft.
+4. Score every slide as a hook as the promo-video skill does; if a later slide hooks better, it goes first. Set each slide's length (below) and check that the sum is 12–20 s.
+5. Build the 4:5 composition in EffectCraft; make the music in SoundCraft on the grid; place it.
+6. Render the preview, review against **Checks**, fix. Re-lay out the 9:16 composition for the height, render both, write `review.md`.
 
-=== DELIVERY ===
+## Format
 
-4:5 preview → stop. Final: {{CAMPAIGN}}_instagram-feed_{{LENGTH}}s_1080x1350.mp4 and _instagram-reel_{{LENGTH}}s_1080x1920.mp4, posters, project.
+- 1080×1350 and 1080×1920, 30 fps; the length is the sum of the slides, 360–600 frames (12–20 s).
+- 120 BPM = 15 frames per beat; every slide length is a whole number of beats.
 
-Check: no slide sits without movement for longer than 1.5 s; slideshow test on 6 frames.
+## Timing
 
-## Going further
+- Each slide 45–75 frames (1.5–2.5 s, 3–5 beats); the payoff slide 90 frames (3.0 s, 6 beats); the last slide (CTA) at least 60 frames.
+- With n slides, the length is between 45 × (n − 1) + 90 and 75 × (n − 1) + 90 frames: six slides give 315–465 frames, so six slides at 1.5 s fall short of 12 s and need longer holds. Outside 360–600, change the holds within their range or drop the weakest slide.
+- A "2/6" counter in a corner as a re-hook.
 
-- Send the FigCraft source file, not just PNGs: layer-by-layer animation is far better.
-- Knob: for LinkedIn make a 1:1 version and hold the text longer (+0.5 s per slide).
-- The best carousels for video have a "number" structure (5 mistakes, 3 steps).
+## Sound
+
+- A whoosh on every transition, a pop on numbers, the peak on the last slide; no tail past the last frame.
+- Mix to −14 LUFS integrated, true peak at most −1 dBTP.
+
+## Craft rules
+
+- Never a slideshow: each layer has its own entrance (headline, then image, then number), and the transition between slides is a movement (a push with motion blur, a match cut on a shared shape, a zoom-through an element), never a fade.
+- Something moves in every frame (a slow drift on the image layer) while the text holds still to be read.
+- The first slide is already moving on f0 and its headline is readable by f15.
+- The 9:16 is re-laid out for the height, not a cropped 4:5; text inside the safe band of the skill social-formats.
+- The carousel's words are kept as written; facts only as the carousel or the material states them.
+
+## Checks
+
+- The length is the sum in `brief.md`, 360–600 frames, the same in both exports.
+- Every slide boundary on a beat (frame numbers divisible by 15).
+- The slideshow test on six frames across the video: each looks different, none is a static slide.
+- No fallback font; text readable at phone size; nothing outside the safe band in 9:16.
+- Measured loudness and true peak.
+- `review.md` ends with a table: format, file, frames, slides, poster, loudness.

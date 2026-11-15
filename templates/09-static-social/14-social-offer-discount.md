@@ -1,63 +1,74 @@
 ---
 name: Offer / discount ad (big number and native note)
 category: Static social ads
-description: A real, time-limited offer (seasonal sale, Black Friday, launch price, free shipping); two directions, a big-number offer and a native hand-written note, with clear terms.
-skills: ad-creative, graphic-design, typography, product-scenes
+description: An ad for a real, time-limited offer in two directions, a big-number offer and a native hand-written-style note over a real product photo, each in 4:5, 9:16 and 1:1, plus a last-day version and the ad copy, with the terms visible. Built in FigCraft and PhotoCraft.
+skills: ad-creative, graphic-design, typography, social-formats
 plan_first: false
 ---
-Make an offer ad for {{BRAND}}: {{DISCOUNT}} on {{OFFER_ITEMS}} from {{START_DATE}} to {{DEADLINE}}. The offer is real, the terms are clear and the prices are exact. Show a struck-through price {{OLD_PRICE}} only if the product was actually sold at that price before the sale.
+Make an offer ad for `{{BRAND}}`: `{{OFFER}}` until `{{DEADLINE}}`, in two directions built in FigCraft (photos prepared in PhotoCraft). The offer is real, the terms are clear and every price, date and code is exactly as `offer.txt` states it. Use the skills ad-creative, graphic-design, typography and social-formats.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `offer.txt` the discount, what it applies to, exclusions, deadline, discount code {{PROMO_CODE}} (if any), new price {{PRICE}}
-- `product/` the real product(s) on sale
-- `brand/` logo, brand.json, fonts/
+- `{{BRAND}}` — the brand (required).
+- `{{OFFER}}` — the discount or offer and what it applies to, as `offer.txt` states it (required).
+- `{{DEADLINE}}` — when the offer ends: date, hour and time zone (required).
+- `{{PRODUCT}}` — the product or range on offer (required).
+- `{{OCCASION}}` — the occasion the sale is tied to, if any (optional; see Craft rules).
+- `{{CTA}}` (optional; default: written from the offer and the deadline); `{{URL}}` — the landing page where the offer is live (required; from the material only).
+- `{{LANGUAGE}}` (default: the language of the user's words); `{{MARKET}}` — sets the currency and date format (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; for direction B, a handwriting-style font the brand owns or has licensed.
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `offer.txt` — the discount, what it applies to, exclusions, start and end, the code if any, the new price, and the earlier price with the dates it was charged (required).
+  - `product/` — real photos of the products on offer, cut-outs and one plain photo for direction B (required).
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-=== TWO DIRECTIONS (make both) ===
+## Deliverables
 
-A — Big offer: the discount at 300–400 px in Black weight on a solid accent color, below it "on {{OFFER_ITEMS}}" at 56–64 px, "until {{DEADLINE}}" at 44 px, the real product (cut-out) bottom right, logo.
-B — Note: an unpolished "note" (in a handwriting-style font I own, or plain text on a paper backing) over a real photo of the product: "{{DISCOUNT}} until {{DEADLINE}}. {{PROMO_CODE}}" — it looks native, as if written by a person.
+1. `brief.md` and `proof.md` (every number, date and code with its line in `offer.txt`).
+2. `{{SLUG}}_offer-A_1080x1350.png`, `_offer-A_1080x1920.png`, `_offer-A_1080x1080.png`, and the same three for `offer-B`.
+3. `{{SLUG}}_offer-lastday_1080x1350.png` and `_1080x1920.png` — the last-day version.
+4. `ad-copy.md` — primary text, headline and description with character counts; the FigCraft file.
+5. `handoff.md` — when each file runs, and that the last-day version runs only on the real last day.
+6. `review.md` — the checks with their results.
 
-=== LAYOUT ===
+## Work plan
 
-- 4:5 master, 9:16 with all text within y 250–1420, 1:1.
-- Terms (exclusions) at 28–32 px, visible, not hidden in fine print.
-- CTA: "{{CTA}}" (e.g. "Grab it by Sunday"), 44–48 px, button in the accent color.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. Missing terms, deadline or product photos: stop and list what is needed.
+2. Write `proof.md`: each number, date and code with its source line. Decide "up to" wording when the discount does not apply to everything.
+3. Build direction A at 4:5 (below), then 9:16 and 1:1 as their own frames.
+4. Prepare the product photo for direction B in PhotoCraft (exposure only), build B in FigCraft in the same three formats.
+5. Make the last-day version of the stronger direction (the deadline line becomes "last day" in `{{LANGUAGE}}` with the closing hour).
+6. Write `ad-copy.md` and `handoff.md`. Review against **Checks**, fix, export, write `review.md`.
 
-=== AD COPY ===
+## Directions
 
-Primary text: the offer and the deadline in the first sentence, the code (if there is one), the terms briefly. Headline 40 characters max ("{{DISCOUNT}} until {{DEADLINE}}"). Description 30 max.
+**A — Big offer:** the discount at 300–400 px in a black weight on a solid `{{ACCENT_COLOR}}`; below it what it applies to at 56–64 px and the deadline at 44 px; the real product cut-out bottom right; the logo.
 
-=== DELIVERY ===
+**B — Note:** a plain note shape (paper color, a slight rotation, a soft shadow) drawn in FigCraft over the real product photo, with the offer, the deadline and the code set in the handwriting-style font, so it looks like a person wrote it. The note is designed, never a generated image with text.
 
-{{CAMPAIGN}}_offer-A_1080x1350.png, _offer-B_1080x1350.png, _1080x1920, _1080x1080 for both, ad-copy.md; plus a "Last day" version (prepared now, exported only on the actual last day).
+## Layout
 
-=== CHECK ===
+- Margins 80 px. Terms and exclusions at 28–32 px, visible, never hidden.
+- CTA 44–48 px on a button in `{{ACCENT_COLOR}}`.
+- 9:16: every text, the product and the CTA inside y 250–1420; 1:1 re-laid out, not cropped.
 
-Compare every number, date and code with offer.txt. Use "Up to X%" if the discount does not apply to everything. The offer in the ad = the offer on the landing page {{URL}}.
+## Ad copy
 
-### AI generator prompt
+- Primary text: the offer and the deadline in the first sentence, then the code if there is one, then the terms briefly.
+- Headline at most 40 characters; description at most 30.
 
-*Direction B, backing for the "note":*
+## Craft rules
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+- A struck-through earlier price only when `offer.txt` shows the product really sold at that price before the offer.
+- No false urgency: the deadline is the real end, and stock warnings only when the material states them.
+- An occasion: confirm its dates from an official source the user gives, use the community's own name and terms for it, use no sacred text, script or symbol unless it comes from a verified source the user gives, and never use worship as a prop.
+- The offer in the ad is the offer on `{{URL}}`.
 
-Composition: 4:5 vertical, camera directly overhead; the product lies on the lower right of a worn wooden workbench; in the upper left, a single blank square sticky note in pale yellow lies flat on the wood, slightly rotated, completely empty, with a faint curl at one corner; a plain pencil beside it.
-Light: soft daylight from the upper left, 5200 K, short soft shadows to the lower right; the sticky note evenly lit.
-Shadow: contact shadows under the product, the note's curled corner and the pencil.
-Camera: 35 mm lens look, f/8, everything sharp.
-Mood: casual, personal, honest. Palette: warm wood, pale yellow, graphite, the product's colors.
+## Checks
 
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; any writing or marks on the sticky note.
-```
-
-The note's text is set afterwards in FigCraft, never generated in the image.
-
-## Going further
-
-- An offer only works in a short window: for an always-on ad, use a benefit or proof, not a discount.
-- Direction B (the unpolished note) often beats the polished A during a sale period: test them against each other.
-- Prepare the "Last day" version in advance, but export it only if it really is the last day.
+- Every number, date, code and price compared with `offer.txt`; the day of the week checked against the date.
+- "Up to" used wherever the discount does not apply to everything.
+- Terms readable on a 375 px wide export.
+- In 9:16, nothing important outside y 250–1420.
+- Character counts within the limits; the missing-fonts check empty; exact pixel sizes.

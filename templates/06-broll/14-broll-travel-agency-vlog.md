@@ -1,52 +1,69 @@
 ---
-name: Travel agency owner on location – selfie vlog + tour (40 s)
+name: Owner on location – selfie vlog with real tour footage (9:16)
 category: B-roll
-description: Travel agencies, tour operators and hotels where the owner records a selfie on location; cutaways only from real footage of that tour, never stock or generated places; 9:16.
-skills: broll-cutaways, typography, video-prompts
+description: A travel agency, tour operator or hotel owner records a selfie on location; lays cutaways in FilmCraft only from real footage of that trip or stay (the hotel, the places, the food), never stock or generated places, with the price and what is and is not included on the face; the length unchanged.
+skills: broll-cutaways, typography, social-formats
 plan_first: false
 ---
-Add cutaways (skill broll-cutaways) over the selfie video by the owner of the agency {{BRAND}}, recorded in {{DESTINATION}}. The destination is shown ONLY with our footage from this tour; stock or generated shots must never stand in for the place we are selling.
+Lay cutaways over the finished selfie video `{{BASE_VIDEO}}`, in which `{{SPEAKER}}` of `{{BRAND}}` presents `{{PRODUCT}}` from `{{DESTINATION}}`, in FilmCraft: every place named is shown with the business's own footage of this trip, while the voice runs on; the price, the dates and what is and is not included stay on the face. Stock or generated shots never stand in for the place being sold. The length stays the base's to the frame. Use the broll-cutaways skill for the method, typography for the captions and labels and social-formats for the safe band.
 
-=== BASE AND MATERIAL ===
+## Inputs
 
-base/destinacija_selfie_40s.mp4 (no captions; wind noise cleaned) · tura/ footage from the tour (hotel, beach, excursion, food; travelers only with their consent or from behind/far away) · facts.md: dates, price from {{PRICE}}, what is included, CTA.
+- `{{BASE_VIDEO}}` — the finished, approved selfie video without burned-in captions, wind noise already cleaned (required). Its size, frame rate and length are read from the file.
+- `{{TRANSCRIPT}}` — an `.srt` of the base (optional; default: FilmCraft's transcript).
+- `{{SPEAKER}}` — the owner or guide (required).
+- `{{BRAND}}` — the agency, operator or hotel (required).
+- `{{PRODUCT}}` — the trip, tour or stay being sold (required).
+- `{{DESTINATION}}` — the place, as the material names it (required).
+- `{{LANGUAGE}}` — of the speech, captions and labels (default: detected from the base).
+- `{{BODY_FONT}}` — the captions and labels font (default: from `brand/`).
+- `{{SLUG}}` — the short name every file starts with (default: from the trip).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `trip/` — the business's footage from this trip or stay (the hotel, the beach or old town, excursions, food), with `trip/consents.txt` for any traveler who is recognizable (required).
+  - `facts.md` — dates, price, what is included and what is not, contact, exactly as they must read (required).
+  - `brand/` — the fonts and the logo.
 
-=== WHERE THE CUTAWAYS GO ===
+## Deliverables
 
-- Hook on the face (him on location is proof in itself).
-- "our hotel" → footage of the hotel from this tour.
-- "the beach/old town/excursion" → that footage.
-- "breakfast/dinner" → footage of food from the tour.
-- Price, dates, what is and is not included → face + text.
-- The last sentence and the CTA on the face.
+1. `brief.md` — the filled brief, ASSUMPTION and MISSING lines.
+2. `cutaways.md` — the base's measured size, frame rate and length; one row per cutaway (start, end, length, quoted words, place, file, consent for any traveler); the coverage sum.
+3. `{{SLUG}}_broll_<length>s_<w>x<h>.mp4` with captions and labels burned in; `<length>` the base's length in whole seconds.
+4. A half-resolution preview; the saved FilmCraft project.
+5. `review.md` — the checks below with their results.
+6. `handoff.md` — the places without footage and what to film on the next trip; consents to collect from travelers at the start of a tour.
 
-6–8 cutaways, 40–50 %. Travelers in cutaways only with consent; otherwise a shot with no faces.
+## Work plan
 
-=== PLACEMENT ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the base, `trip/` or `facts.md` is missing, stop here and list what is needed.
+2. Open and measure the base in FilmCraft as the broll-cutaways skill does; write its size, frame rate and length into `cutaways.md`; lock V1 and A1.
+3. Get the words with their times; check three against the picture.
+4. Plan every window in `cutaways.md` (below), each quoting its words.
+5. Pick a clip from `trip/` for every window; a place without footage gets no cutaway.
+6. Place the cutaways on V2 as the skill does, silent, color matched to the base only; add the price and inclusion labels from `facts.md` on the face; captions last.
+7. Render the preview and a frame from the middle of every cutaway; review against **Checks**, fix, render the final, write `review.md` and `handoff.md`.
 
-Tour footage is not graded more dramatically than reality: matching to the base only. Captions last; the noise is cleaned in the base, the cutaways have no sound.
+## Where the cutaways go
 
-=== DELIVERY, CHECK ===
+- The hook on the face: the owner on location is proof in itself.
+- The hotel, a beach, an old town, an excursion named: footage of exactly that from this trip.
+- Meals named: footage of the food from this trip.
+- Price, dates and what is and is not included on the face, with the labels from `facts.md`.
+- The last sentence and the call to action on the face.
+- Coverage 40–50 %, cutaways of 1.5–2.5 s; the count follows from the measured length: coverage × length ÷ average cutaway length (45 % of 40 s with 2 s cutaways is 9).
 
-destinacija_broll_40s_1080x1920.mp4, preview, cutaways.md (source and consent), SOURCES.md.
+## Craft rules
 
-Check: every destination shot from our tour; no stock/generated shot of the place; price and "not included" on the face; exactly 40 s.
+- Only this trip's footage; no stock, no generated places, no footage from another season or property passed off as this one.
+- No grading more dramatic than the place looked: match the base only.
+- Recognizable travelers only as `trip/consents.txt` allows; otherwise shots from behind or far away.
+- "Not included" is said and shown as clearly as "included".
+- The base never moves; the final is the base's length to the frame.
+- Captions and labels inside the safe band of the skill social-formats, unchanged across the cutaways.
 
-### AI generator prompt
+## Checks
 
-*(only a neutral transition that does not show the destination)*
-
-*Key frame, transition "packing":*
-```text
-Look matched to the base: bright warm daylight, natural colors, phone-video grain. Top-down close-up of an open canvas travel bag on a bed with folded linen shirts, sunglasses and a straw hat, no documents or tickets. Vertical 9:16. No people, no hands, no text, tickets, passports or logos anywhere, no reflections.
-```
-*Motion, transition (2 s, silent):*
-```text
-A light breeze from an off-screen window lifts the brim of the hat slightly. Camera: top-down handheld feel, one quick smooth push-in. Upbeat pace. Audio: none, silent clip. No on-screen text, subtitles, captions, logo or watermark.
-```
-
-## Going further
-
-- On every tour, film 20 short shots (5 s, steady): that is the b-roll for next season.
-- Ask travelers for consent to be filmed at the start of the tour, in writing, in one sentence.
-- "What's not included" on the face reduces false expectations and complaints.
+- The final's length equals the base's to the frame; V1 and A1 unchanged; no cutaway carries sound.
+- Every cutaway traced to a file in `trip/`; every recognizable traveler to `trip/consents.txt`.
+- Price, dates and inclusions compared with `facts.md` and on the face.
+- Every cut between words; the coverage sum inside 40–50 %, or the reason stated; no fallback font.
+- `review.md` ends with the table: window, quoted words, place, file, and the coverage in %.

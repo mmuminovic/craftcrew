@@ -1,67 +1,75 @@
 ---
 name: Double-sided A5 flyer
 category: Posters & print
-description: Flyer handed out, left on the counter or slipped into a parcel — the front grabs attention with one message, the back carries reasons, prices, contact and a tracked QR. A5 with 3 mm bleed.
-skills: ad-creative, graphic-design, typography, product-scenes
+description: Flyer handed out, left on a counter or slipped into a parcel: the front grabs attention with one message, the back carries the reasons, prices, contact and a QR to a tracked link. Built in DesignCraft as a two-page A5 print PDF with bleed, plus front and back PNGs for online; real photos or a type-led front.
+skills: ad-creative, graphic-design, typography, brand-kit
 plan_first: false
 ---
-Make a double-sided A5 flyer for {{BRAND}} — the front attracts and carries one message, the back gives everything people need to act.
+Make a double-sided A5 flyer for `{{BRAND}}` in DesignCraft: the front attracts and carries one message, the back gives everything people need to act. Use ad-creative for the message and the reasons, graphic-design and typography for the layout, brand-kit for the brand.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, brand.json, fonts/
-- `photos/` real photos (product, premises, team) — preferred over generated ones
-- `info.txt` offer {{OFFER}} (real), 3 reasons why (real), prices {{PRICE}}, address {{LOCATION}}, opening hours, {{PHONE}}, {{URL}}, social accounts, offer deadline {{DEADLINE}}
+- `{{BRAND}}` (required); `{{PRODUCT}}` — what is advertised (required).
+- `{{KEY_MESSAGE}}` — the front's one message (required); `{{HEADLINE}}` — 3–7 words (optional; default: written from it).
+- `{{OFFER}}` and `{{DEADLINE}}` — only when `info.txt` states a real offer and its end date.
+- `{{REASONS}}` — three reasons to act, each true by the material (optional; default: from `info.txt`).
+- `{{PRICE_LIST}}`, `{{ADDRESS}}`, `{{OPENING_HOURS}}`, `{{PHONE}}`, `{{URL}}` — only from `info.txt`.
+- `{{QR_FILE}}` — a vector QR code (SVG or PDF) made by the user for the tracked link (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec, including the paper (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `info.txt` — offer, reasons, prices, address, hours, phone, web address, social accounts, each as it must be printed (required).
+  - `brand/` — the logo, `brand.json`, the fonts.
+  - `photos/` — real photos of the product, the premises or the team (optional; without them the front is type-led).
 
-Brand colors: {{COLORS}}. Font: {{FONT}}.
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_flyer_A5.designcraft` and `_flyer_A5_print.pdf` (two pages, bleed and crop marks).
+3. `{{SLUG}}_flyer_front.png` and `_flyer_back.png` for online use.
+4. `review.md` — preflight and the checks below with their results.
+5. `handoff.md` — the tracked link to encode in the QR (when `{{QR_FILE}}` is missing), the paper to confirm, a printed proof to read at arm's length and to scan.
 
-A5 148×210 mm portrait, 3 mm bleed, 5 mm safe zone (text 8 mm from the trim), images at 300 ppi. CMYK PDF, 2 pages in one file. Paper: {{PAPER}} (e.g. 170 gsm matte coated) — ask the printer.
+## Work plan
 
-=== FRONT ===
+1. Read the material. Write `brief.md`. If `info.txt` is missing or lacks the contact details, stop before building and list what is needed.
+2. Write the tracked link: `{{URL}}` with `utm_source=flyer` (and `utm_campaign` from `{{SLUG}}`), written out in `brief.md`.
+3. Build the front, then the back, in one A5 document in DesignCraft on the layouts below.
+4. Review against **Checks**, fix, export the PDF and PNGs, write `review.md` and `handoff.md`.
 
-- Key visual (photo or generated scene) ~60% of the page.
-- Headline of 3–7 words: 36–48 pt, {{FONT}} Bold. Subheadline 14–16 pt.
-- The offer, if there is one: prominent, 24–30 pt, with the deadline "until {{DEADLINE}}".
-- Logo small.
+## Print spec
 
-=== BACK ===
+- A5 148×210 mm portrait, two pages, bleed `{{BLEED}}`; everything important 5 mm inside the trim, text 8 mm.
+- Images at 300 ppi at the size placed.
+- Print PDF from DesignCraft with bleed and crop marks, fonts embedded, PDF/X-4 unless `{{PRINTER_SPEC}}` asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-- 3 reasons (icons in one style from VectorCraft, or no icons, never emoji), reason title 14 pt Bold + 1–2 lines at 10–11 pt.
-- Price list/offer in a simple table (tabular figures), 10–12 pt.
-- Contact block: address, opening hours, {{PHONE}}, {{URL}}; a 25×25 mm QR to {{URL}} with a UTM parameter (e.g. ?utm_source=flyer).
-- Smallest text 8 pt (legal notes).
+## Front
 
-=== DELIVERY ===
+- Key visual (a real photo, or type-led) about 60 % of the page.
+- `{{HEADLINE}}` at 36–48 pt, `{{HEADLINE_FONT}}` bold; a subheadline at 14–16 pt.
+- `{{OFFER}}` when there is one, 24–30 pt, with its deadline.
+- The logo small.
 
-1. prompts.md if a generated image is needed — stop.
-2. {{BRAND}}_flyer_A5.dcraft, _flyer_A5_print.pdf (2 pages, bleed, crop marks), _front.png and _back.png for online.
-3. preflight.md.
+## Back
 
-=== CHECK ===
+- Three reasons: a title at 14 pt bold and 1–2 lines at 10–11 pt each; icons in one style drawn in VectorCraft, or none; never emoji.
+- `{{PRICE_LIST}}` in a simple table, 10–12 pt, tabular figures.
+- Contact block: address, hours, phone, web address; the QR code at least 25×25 mm (scanned from hand height, about 0.25 m), with a four-module quiet zone, dark on light.
+- Smallest text 8 pt (legal notes only).
 
-Print it at home on A4 at 100% and hold it at arm's length — the headline reads immediately, 10 pt text without strain. Scan the QR from the printout. Every price, phone number and opening hour exactly as in info.txt.
+## Craft rules
 
-### AI generator prompt
+- One message on the front; the back answers "why", "how much" and "where".
+- A flyer that goes home needs a reason to be kept: a price list, a schedule or a real offer.
+- Photos only real ones of this business; a generic photo is never shown as the user's product or premises.
+- Every fact from `info.txt`; a missing one is left out and listed as MISSING.
 
-*Key art, example for a bakery:*
+## Checks
 
-```text
-Vertical 3:4 photograph for the front of a flyer.
-Scene: a wooden bakery counter early in the morning; a large round loaf of crusty sourdough bread, freshly cut, with two thick slices leaning against it, on a floured linen cloth; a ceramic dish of butter and a small knife beside it; behind, softly out of focus, shelves of loaves and a warm-lit window with steam on the glass.
-Composition: the bread on the lower half, slightly left of center; the upper third of the frame is the softly blurred warm wall and window glow, calm and bright enough to carry a dark headline.
-Light: early morning window light from the right, 4500 K, raking across the crust so it reads crisp; a faint warm bounce from the counter; deep warm shadows on the left.
-Camera: 50 mm lens look, f/2.8, the cut face of the bread sharp, the background soft.
-Mood: warm, honest, freshly made. Palette: golden crust brown, flour white, oak, a little sage linen.
-Professional food photograph, photorealistic, true-to-life texture.
-Avoid: any text, letters, numbers, logos, signs, price tags or watermarks; plastic-looking crust; melted or doubled shapes; oversaturated colors; flat flash lighting; hands.
-```
-
-Note: generated bread is not your bread. For the menu and the price list, use real photos of your own products; a generated scene may only be atmosphere, or a stand-in until you shoot the real ones.
-
-## Going further
-
-- A flyer that goes home needs a reason to be kept: a coupon, a schedule, a price list.
-- The UTM on the QR tells you how many people came specifically through the flyer.
-- The front also works as a 1080×1350 Instagram post: have the agent make that too.
+- The arm's-length test: render each page about 1200 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 0.6 m); the headline reads at once, the 10 pt body without strain.
+- A 100 % crop of the 8 pt and 10 pt text at 300 ppi: sharp, not too light against its background.
+- Every price, phone number, address and opening hour compared with `info.txt` character by character.
+- The QR code: if you can decode it from a render, the decoded link equals the tracked link; otherwise `review.md` says "not decoded".
+- `preflight.run` and `font.list` clean; in PdfCraft two pages, each with the bleed, every font embedded.

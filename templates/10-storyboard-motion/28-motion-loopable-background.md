@@ -1,80 +1,86 @@
 ---
 name: Loopable background (seamless loop)
 category: Storyboard & motion
-description: Pick when you need a seamless looping background for text, an end card, a web hero, in-store screens or stories: slow satin waves in brand colors. Prompts per video model plus take checks. 4–8 s.
+description: Writes the frame and motion prompts for a seamless looping background in the brand's colors (4–8 s), for text, an end card, a web hero, in-store screens or stories, for each of the user's video models, in prompts.md with a handoff. The user generates the frame and clips in their own AI image and video tools; takes already in the folder are reviewed.
 skills: video-prompts, social-formats, graphic-design
 plan_first: false
 generator: true
 ---
-Write a loopable background for the user: a backdrop for text, an end card, a web hero, digital screens in a shop, or stories. 4–8 s loop, 9:16 / 16:9.
+Write the prompts for a `{{LENGTH}}` seamless loop of `{{MOTIF}}` in `{{PRIMARY_COLOR}}` and `{{ACCENT_COLOR}}`: one frame used as both the start and the end frame, then an image-to-video prompt in which the motion runs at one slow speed and returns exactly to the first arrangement, written for every model in `{{VIDEO_MODEL}}`. Use the video-prompts skill (its `reference.md` for each model's shape and which models take an end frame), social-formats for the formats and graphic-design for the text area.
 
-## Task
+## Inputs
 
-1. Read the request for the user's product and shot. Fill `{{PRODUCT_NAME}}` with the exact product name as one noun phrase (e.g. "the amber glass serum bottle") and use it identically everywhere. Fill every other `{{...}}` from the request or the material folder; ask if something is missing.
-2. Adapt the start frame (key frame) prompt below for the user's image tool, with the user's real product photo as `Image 1` (and the person as `Image 2` where there is one). The aspect ratio (9:16, 16:9…) is chosen in the tool's settings, not in the prompt. The user approves the frame before any video: zoom in on hands, face and label.
-3. Adapt the motion prompt (image-to-video from the approved frame) and write it for each video model the user has, reshaping the neutral form (look → clip → timed beats → audio → closing block) per the model-family table below. It describes only what moves. Remind the user to check their tool's guide: models change fast.
-4. If the tool has a negative prompt field, the avoid list goes there. If it does not, the closing block at the end of the motion prompt already states the clean result you want.
-5. Save everything in prompts.md: tool, model, settings, media order, prompt.
-6. Plan 2–3 takes per clip and change only one thing between takes (verb, camera move, length). When the user drops the takes into the material folder, review them shot by shot against the checks below and pick one take per clip with a one-sentence reason.
+- `{{PRIMARY_COLOR}}` and `{{ACCENT_COLOR}}` — the brand's colors as exact HEX values, from `brand/` or `brand.json` (required; never guessed).
+- `{{MOTIF}}` — what moves (optional; default: soft, flowing satin-like waves).
+- `{{TEXT_AREA}}` — where text will sit on the loop (optional; default: the center).
+- `{{BRAND}}` — the brand (optional; for the brief).
+- `{{VIDEO_MODEL}}` — the AI video tool and model(s) the user generates with, name and version (required; without it, write the neutral shape and mark the model MISSING).
+- `{{IMAGE_TOOL}}` — the AI image tool for the start frame (optional; default: any tool that takes a reference image).
+- `{{LENGTH}}` — 4, 6 or 8 s (default 6 s).
+- `{{ASPECT_RATIO}}` — 9:16 or 16:9 (default 16:9); a setting in the tool, never prompt text.
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `brand/` — `brand.json` or the brand guide with the HEX colors (required).
+  - `frames/` — an approved start frame, if the user already has one (then no start-frame prompt is written).
+  - `takes/` — the user's takes, when there already are some.
 
-Sound: when the music comes from SoundCraft and the narration from the CraftCrew narrator, the clip needs only ambience and action sounds (or silence). That is why the motion prompts say "no music, no speech".
+## Deliverables
 
-Rules that always apply: no text, logos or subtitles in a generated clip — titles, subtitles and the end card are built in FilmCraft or EffectCraft. The product logo and label are never generated: the real packshot is composited in PhotoCraft or EffectCraft. People in generated shots are fictional: never present them as real customers, never put reviews in their mouths, and label AI content as the platform requires. Every claim, figure and quote is a placeholder filled with true data. One tool and one model for the whole video, so the clips match in light and look.
+1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap.
+2. `prompts.md` — the frame prompt (start and end frame); the motion prompt for each model in `{{VIDEO_MODEL}}`; the avoid list; tool, model, settings and media order; takes A–C and the one thing each changes.
+3. `handoff.md` — generate the frame in `{{IMAGE_TOOL}}` with the prompt; approve it only when the colors match the brand and the text area is calm; put it in `frames/` and pass it as both the start and the end frame; then 2–3 takes per model from that frame, named `{{SLUG}}_loop_<model>_take-a.mp4` …, into `takes/`.
+4. `review.md` — only when takes are already in `takes/`: frames every 0.5 s, the verdict per take in one line, the chosen take and why, and whether the last frame joins the first without a jump.
 
-## Library entry
+## Work plan
 
-### Start frame
+1. Read the material. Write `brief.md`. Without the brand's HEX colors, stop and list them: the colors are never guessed.
+2. Read the video-prompts skill and, for each model in `{{VIDEO_MODEL}}`, its section of `skills/video-prompts/reference.md`.
+3. Fill the frame prompt below (skip it when `frames/` holds an approved frame).
+4. Fill the neutral motion prompt below for `{{LENGTH}}`, then write the result once per model in that model's shape: the same beats, camera and closing block; only the layout and tags change.
+5. Write the avoid list, the take plan and `handoff.md`.
+6. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), judge motion first and look second against **Checks**, choose one take, write `review.md`. Check the commands with `app_commands` first.
+7. Review the prompts against **Checks** and fix them.
 
-The same image is used as both the start frame and the end frame.
+## Frame
+
+The same image is the start frame and the end frame.
 
 ```text
-Abstract background of soft, flowing satin-like waves in {{BRAND_COLOR_1}} and {{BRAND_COLOR_2}}, gentle diagonal folds from bottom left to top right, a subtle sheen along each crest, smooth gradients with no hard edges. Calm, premium, minimal. The central area evenly toned and quiet so text can sit on it. No objects, no text, no logos.
+Abstract background of {{MOTIF}} in {{PRIMARY_COLOR}} and {{ACCENT_COLOR}}, gentle diagonal folds from bottom left to top right, a subtle sheen along each crest, smooth gradients with no hard edges. Calm, premium, minimal. The {{TEXT_AREA}} evenly toned and quiet so text can sit on it. No objects, no text, no logos.
 ```
 
-### Motion prompt
+## Motion prompt
 
-With the same image as start and end frame:
+Neutral shape for 6 s, with the same image as start and end frame; for 4 s the beats are 0.0–2.0 and 2.0–4.0 s; for 8 s, 0.0–3.0, 3.0–6.0 and a last beat 6.0–8.0 s in which the folds settle back.
 
 ```text
 Look: soft, even light; a fixed camera.
-Clip: a seamless loop of the satin waves rolling slowly and returning exactly to where they began.
-Beat 1 (0.0–3.0 s): the waves roll slowly and continuously toward the top right, the sheen gliding along each crest.
+Clip: a seamless loop of {{MOTIF}} rolling slowly and returning exactly to where it began.
+Beat 1 (0.0–3.0 s): the folds roll slowly and continuously toward the top right, the sheen gliding along each crest.
 Beat 2 (3.0–6.0 s): the same slow rolling continues at the same speed and the folds settle back into exactly the arrangement of the first frame.
 Audio: silence.
-One constant, slow speed from start to end with no acceleration; colors stay exactly {{BRAND_COLOR_1}} and {{BRAND_COLOR_2}}. The last frame matches the first frame. No on-screen text, captions, logo or watermark.
+One constant, slow speed from start to end with no acceleration; the colors stay exactly {{PRIMARY_COLOR}} and {{ACCENT_COLOR}}. The last frame matches the first frame. No on-screen text, captions, logo or watermark.
 ```
 
-### Avoid
+## Avoid
+
+For a negative field, where the tool has one; otherwise the closing block above already states the clean result.
 
 ```text
 speed change, color shift, hard edges, objects appearing, banding, flicker, text, watermark
 ```
 
-## Model families
+## Craft rules
 
-Rewrite the neutral shape above for the model family the user works with. This is a summary as of 2026. **Check your tool's guide**: tools often wrap the model in their own fields, and versions change. A faster or smaller variant (`-fast`, `-lite`, `-turbo`, `-mini`) takes its family's shape.
+- A true loop needs a model that takes a start and an end frame; without one, the loop is made in the edit by crossfading the last second over the first, and `handoff.md` says so.
+- Models shift the tone slightly: the colors are written as exact HEX values and compared on the exported frames.
+- The background is never more interesting than the text on it: slow motion and low contrast in the text area.
+- Only what moves goes into the motion prompt; the start frame is not described again.
+- Beats of 2–3 s adding up to `{{LENGTH}}`, the last one returning to the first frame; the camera fixed for the whole clip.
+- No text, logo or subtitles in the clip: text is set in the edit.
+- One tool and one model for the whole video; 2–3 takes, one change between takes (the verb, the move, the length).
 
-| Family | Order | Beats | Camera | Sound | References | Watch out |
-|---|---|---|---|---|---|---|
-| **Seedance (2.x)** | subject (2–3 stable traits) → action → scene → light → camera → style → constraints | `Shot 1 (0–3 s):`, few wide ranges | plain words (close-up, slow push-in, fixed shot), one move per shot | speech in `{}`, sound effects in `<>`, music in `（）` | `Image 1`, `Subject 1@Image 1`, at most 4–5 assets | adds subtitles and a logo on its own, so write "keep it subtitle-free, no logo, no watermark"; style tags do nothing |
-| **Kling (3.x)** | like a director's script: the subject in the same words every time → action → camera → environment; 2–5 short sentences | shots, each with its own framing and move | film terms (tracking shot, rack focus, POV) and the relation to the subject | sound on by default; speaker tagged `[Presenter: warm, unhurried]: "..."`, speech in lowercase | start and end frame, `@Element1` | no negative field; when details get lost, simplify the text |
-| **Veo (3.x)** | camera first → subject → action → context → style | `[00:00-00:02]` segments | standard film terms, one move that completes | speech in quotes, `SFX:`, `Ambient noise:`; say explicitly whether there is music | "using the provided image of…" | precise adjectives and adverbs help; contradictions weaken the result |
-| **Wan (2.7+)** | prose, the most important and unchanging first → scene → motion (speed, weight) → camera → light | `Shot 1 [0–3 s] wide shot:` | film terms; a camera that is not written stays still | dialogue naturally in the text; without an audio track it adds its own music, so write what is heard | start/end frames go with the call and are not named in the text | describe the clean state |
-| **Grok Imagine** | short, 30–60 words; the first 20–30 carry the most weight | one action per clip | name the move; without it the shot stays still | a separate `AUDIO:` line, every sound tied to an action, or explicit silence | with a start frame describe only the change, "keep … unchanged" at the end | "no X" is unreliable; change one thing per take |
-| **Gemini (Omni)** | concrete scene, mood, motion, camera, light, sound; do not overdo the detail | natural time words or timecode; "a single continuous shot, no cuts" | everyday film terms | music, effects, dialogue; plain exclusions work ("no dialogue") | the image is the first frame unless you say it is only a reference | strong at editing an existing clip: one change per round, "keep everything else the same" |
+## Checks
 
-A model that is not in the table is written in the shape of the family it most resembles; note that in prompts.md.
-
-## What to check in the takes
-
-- One constant slow speed from start to end, with no acceleration.
-- The colors stay exactly the brand HEX values — check them on the export.
-- No hard edges, banding, objects or flicker.
-- The last frame matches the first frame, so the loop is seamless.
-- The central area stays calm and low-contrast enough for text.
-
-## Going further
-
-- The loop works only if your model accepts both a start and an end frame. If it does not, ask CraftCrew to build a crossfade loop in EffectCraft (the last 1 s over the first 1 s).
-- Write the exact HEX colors from `brand.json`, and check the color on the export, because models shift the tone slightly.
-- The background must never be more interesting than the text on it. Slow motion and low contrast are the goal.
+- Prompts: the beats add up to `{{LENGTH}}`; one moving verb and at most one camera move per beat; the colors written as their exact values; no aspect ratio in any prompt text; the closing block on every prompt; every model's version has the same beats and camera move.
+- Takes (in `review.md`): one constant slow speed with no acceleration; the colors compared with the brand's HEX values on exported frames (a swatch frame beside them in FigCraft); no hard edges, banding, objects or flicker; the last frame joining the first without a jump; the text area calm and low in contrast.

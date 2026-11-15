@@ -1,62 +1,75 @@
 ---
 name: Color variants — the same scene for every color
 category: Product scenes
-description: The product comes in 3–6 colors or scents and you need identical shots for the variant picker, a grid post and a carousel; one scene, real color of every variant from the photo.
-skills: product-photo, product-scenes, graphic-design
+description: A product in 3–6 colors or finishes: one identical scene with only the product changing, for the variant picker, a grid post and a carousel, each color the real one from your photos. The first message matches the photos, cuts out every variant and writes one scene prompt for your own AI image tool; with the take, each variant is composited in PhotoCraft.
+skills: product-photo, product-scenes, graphic-design, typography
 plan_first: false
+generator: true
 ---
-Create a color variant set for {{PRODUCT}} ({{BRAND}}): colors {{COLOR_LIST}}. Every variant in an identical scene; ONLY the product differs. Each product's color is the color of my photo, never the generator's.
+Make a color-variant set for `{{PRODUCT}}` by `{{BRAND}}` in `{{VARIANTS}}`: every variant in one identical scene, where only the product differs. The scene is generated once in the user's own AI image tool, from a prompt you write into `prompts.md`; each variant is the user's real photo, matched in LightCraft, cut out and composited in PhotoCraft into the same spot, at the same size, with the same shadow, so every color is the photo's, never the generator's. Use product-photo for matching the colors and the final JPEGs, the product-scenes skill (mode: studio) for the scene, graphic-design for the grid and typography for the names.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `colors/` a real photo of every color, the same angle, the same light (the same session if possible). If the colors look different than in real life, first use the product-photo skill: match each one to the real product (I confirm the color by looking at the product).
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{VARIANTS}}` — three to six colors or finishes, named exactly as in the shop (required).
+- `{{NEUTRAL_BACKGROUND}}` — a background that does not change how the colors read, in words (optional; default: a warm or cool light grey with no tint).
+- `{{BODY_FONT}}`, `{{PRIMARY_COLOR}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{LANGUAGE}}` — of the names (default: the shop's language).
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompt in (optional; default: a tool-neutral prompt, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `colors/` — a real photo of every variant from the same angle in the same light, ideally one session on a tripod (required).
+  - `brand/` — `brand.json`, the fonts.
+  - `takes/` — the takes the user generates from `prompts.md` (`CV1_a.png`, `CV1_b.png` …); empty on the first message.
 
-Brand colors: {{COLORS}}.
+## Deliverables
 
-=== SCENE (one, generated once) ===
+1. `brief.md` — the filled brief.
+2. `{{SLUG}}_cutout_<variant>.psd` and a transparent `.png` per variant, after matching.
+3. `prompts.md` — the product notes, the scene's prompt with its attachment and aspect ratio; once judged, the takes and the chosen one with the reason.
+4. `handoff.md` — what the user generates: the prompt to paste, the image to attach, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them; and that the user confirms each matched color by looking at the real product.
+5. With the take: `{{SLUG}}_scene_master.psd` with one layer group per variant and one shared shadow layer.
+6. Finals: `{{SLUG}}_color-<variant>_2000x2000.jpg` per variant (JPEG from LightCraft), `{{SLUG}}_colors-grid_1080x1350.png`, `{{SLUG}}_carousel-<nn>_1080x1350.png` per variant.
+7. `colors.md` — per variant: name, the HEX sampled from the matched photo, the HEX on the final, the difference.
+8. `review.md` — the checks below with their results.
 
-- Generate ONE empty scene with a stand-in product (reference = the most neutral color), then composite the real cut-out of every color into it in the same spot, at the same size, with the same shadow.
-- A neutral background so it doesn't change how the product's color reads: {{NEUTRAL_BACKGROUND}} (e.g. "warm light grey, no tint").
-- Soft light, 5500 K, the same contact shadow copied as a layer onto every variant.
+## Work plan
 
-=== FORMATS ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If a variant has no real photo, stop here and list it: a color is never recolored from another variant or generated.
+2. Match the series with product-photo in LightCraft: one reference photo with true color, its settings copied to the others; note in `handoff.md` which colors the user should confirm against the real product.
+3. Cut out every variant in PhotoCraft (product-scenes › Steps, step 3).
+4. Write the scene's prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks), with the most neutral variant as the reference. Write `handoff.md`.
+5. The rest needs the take. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds it.
+6. Judge the takes (step 5 of the skill): neutral light with no color cast; note the chosen one in `prompts.md`.
+7. Composite in PhotoCraft on a master copy of the take (step 6 of the skill): remove the stand-in with content-aware fill to an empty scene; build one contact and one cast shadow from the real silhouette on their own layer; place each variant's cut-out in the same position and size in its own group; match brightness and the light's direction with clipped adjustment layers shared by all groups, never a variant's hue.
+8. Export each variant at 2000 × 2000 through LightCraft; lay out the grid and the carousel (**Formats**).
+9. Review against **Checks**, fix, write `colors.md` and `review.md`.
 
-1. Per color: 2000×2000 (shop, variant picker).
-2. Grid 1080×1350: all colors in one frame (2×2 or 2×3), the same scale, the same shadows, the color name under each ({{FONT}}, 36 px).
-3. Carousel 1080×1350: one slide per color, the color name in the same position on every slide.
+## Prompts
 
-=== DELIVERY ===
+- One scene, id CV1. Square at the tool's highest resolution; the product centered at about 60 % of the frame height on a simple plinth or surface; `{{NEUTRAL_BACKGROUND}}`; a large soft key with a soft fill at about 1:2, 5500 K, neutral white balance.
+- Image 1 is the cut-out of the most neutral variant. The avoid block adds the printing line and "colored light, tinted shadows or colored reflections".
 
-1. prompts.md (1 scene) — stop.
-2. {{PRODUCT}}_scene_master.psd with a layer group per color.
-3. {{PRODUCT}}_color-<color>_2000x2000.jpg for every color; {{PRODUCT}}_colors-grid_1080x1350.png; {{PRODUCT}}_carousel-<nn>_1080x1350.png
-4. A color table: name, HEX sampled from my photo, HEX on the final (they must be the same ±2).
+## Formats
 
-=== CHECK ===
+- Per variant: 2000 × 2000 for the shop and the variant picker.
+- Grid 1080 × 1350, every variant at the same scale with the same shadow and its name below in `{{BODY_FONT}}` at 36 px:
+  - 3–4 variants, 2 × 2: cells 465 × 465 with a 50 px name band under each, 30 px gutters; 60 px side margins (60 + 465 + 30 + 465 + 60 = 1080) and 145 px top and bottom (145 + 515 + 30 + 515 + 145 = 1350).
+  - 5–6 variants, 2 × 3: cells 340 × 340 with a 50 px name band, 30 px gutters; 185 px side margins (185 + 340 + 30 + 340 + 185 = 1080) and 60 px top and bottom (60 + 390 + 30 + 390 + 30 + 390 + 60 = 1350).
+  - An odd count leaves the last cell for the product's name or the logo.
+- Carousel 1080 × 1350: one slide per variant, the name in the same place on every slide.
 
-All variants side by side — the same position (±2 px), the same size, the same shadow. Sample the product's color on the final and on the original photo: the same.
+## Craft rules
 
-### AI generator prompt
+- Only the product changes between variants: same position, size, shadow, light.
+- Each color is the photo's; the scene is neutral so it does not shift how a color reads.
+- The names exactly as the shop shows them.
+- The product is the photo: never described in a prompt, its label never spelled out.
 
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
+## Checks
 
-```text
-Image 1 is a photo of the real product in its most neutral color. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: square frame, three-quarter view, camera slightly above the product's middle; the product centered, filling about 60% of the frame height, on a low rectangular plinth of pale travertine stone whose top edge runs horizontally just below the frame's middle.
-Background: a seamless warm light grey wall, completely neutral in hue, a gentle falloff from lighter behind the product to slightly darker at the corners.
-Light: a large soft key from the front left at about 45 degrees, 5500 K; a soft white fill from the right at about 1:2; a faint rim from behind right to separate the edge.
-Shadow: a crisp contact shadow on the travertine and a soft, short shadow falling right and back.
-Camera: 90 mm lens look, f/11, everything sharp, neutral white balance, no color cast anywhere in the scene.
-Mood: calm, even, honest about color. Palette: neutral warm light grey and pale travertine only, so the product's color is the only color.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; colored light, tinted shadows or colored reflections.
-```
-
-## Going further
-
-- Shoot all colors in one session, on a tripod: the composite then swaps only one layer.
-- Write the color name the way it appears in the shop: the customer looks for "Olive", not "green 2".
-- The grid with all colors makes a great first carousel slide or Pinterest pin (1000×1500).
+- All variants side by side: the same position (±2 px), size and shadow.
+- `colors.md`: the HEX on each final within ±2 per channel (0–255) of its matched photo.
+- At 200 %: no halo, nothing of the stand-in left.
+- The grid's cells and margins measured as above; every final at its exact pixel size; the names read at 375 px wide; the fonts check comes back empty.

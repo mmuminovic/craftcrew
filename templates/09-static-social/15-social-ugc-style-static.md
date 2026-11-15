@@ -1,65 +1,64 @@
 ---
 name: UGC-style static (looks like a phone post)
 category: Static social ads
-description: You want an ad that feels native in the feed, like a story or post from a real person; real phone photos, story-style text, and an honest voice (real customer with consent, team, or brand).
-skills: ad-creative, graphic-design, typography
+description: A static ad that feels native in the feed, like a story or post from a real person: a real phone photo with story-style text, in an honest voice (a consenting customer, the team, or the brand), in 4:5 and 9:16 with the copy and a disclosure note. Built in PhotoCraft and FigCraft.
+skills: ad-creative, graphic-design, typography, social-formats
 plan_first: false
 ---
-Make a UGC-style static ad for {{PRODUCT}} ({{BRAND}}): it looks like a phone photo with text over it, as in a story. Honestly: this is the voice of the brand or of a real person who has given permission, never an invented "customer".
+Make a UGC-style static ad for `{{PRODUCT}}` by `{{BRAND}}`: a real phone photo with text over it, as in a story or post. The voice is honest: a real customer who gave permission, someone from the team, or the brand itself, never an invented customer. Prepare the photo in PhotoCraft and set the text in FigCraft. Use the skills ad-creative, graphic-design, typography and social-formats.
 
-=== WHO IS SPEAKING (pick one and fill it in) ===
+## Inputs
 
-{{VOICE}}:
-a) a real customer — their photo and their words, with written permission to use them in an ad (customer/);
-b) someone from the team or the founder — a real photo, first person ("I packed 40 orders today and…");
-c) no person — a phone photo of the product in a real setting, text in the brand's first person.
-A generated person presented as a customer is not allowed.
+- `{{PRODUCT}}` — what is advertised (required).
+- `{{BRAND}}` — the brand (required).
+- `{{SPEAKER}}` — who speaks (required): a real customer with written permission to be used in an ad; a named person from the team; or the brand, with no person shown.
+- `{{KEY_MESSAGE}}` — the one moment or thing the post says (optional; default: from the speaker's own words in the material).
+- `{{LANGUAGE}}` (default: the language of the user's words); `{{TONE}}` (optional; default: conversational).
+- `{{BODY_FONT}}` — a plain sans close to a phone's story text (from `brand/` or a font installed in the apps; never named after a phone's system font).
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `phone/` — real photos shot on a phone: vertical, natural light, imperfect (required).
+  - `customer/` — for a customer: their photo, their words and the written permission (required in that case).
+  - `product/` — the real product; `brand/` — the logo and fonts.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Deliverables
 
-- `phone/` REAL photos shot on a phone (vertical, natural light, imperfect) — the best option
-- `customer/` (for a) the customer's photo and text + permission
-- `product/` the real product
-- `brand/` fonts/ (a sans that resembles the story system font; never a phone's system font by name, because the apps do not offer it)
+1. `brief.md` — the speaker, the photo chosen, the text blocks.
+2. `{{SLUG}}_ugc_1080x1350.png` and `{{SLUG}}_ugc_1080x1920.png`; the PhotoCraft and FigCraft files.
+3. `ad-copy.md` — primary text and headline with character counts.
+4. `disclosure.md` — who speaks, the permission and where it is recorded, and whether it is a paid partnership (then the platform's paid-partnership label is set when it is published).
+5. `review.md` — the checks with their results.
 
-=== LOOK ===
+## Work plan
 
-- Photo: vertical, slightly uneven framing, natural light, no studio look; light editing only to match exposure.
-- Text as in a story: 1–3 short blocks, 48–60 px, white text on a semi-transparent black bar or black on a white bar, left aligned; first person, conversational.
-- No logo in the corner, or a very small one; no CTA button on the image (the CTA lives in the ad).
-- 9:16: text within y 250–1420.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. No real phone photo, or a customer speaker without written permission: stop and list what is needed. Never a generated person or a generated "phone photo" in place of one.
+2. Choose the photo and crop it for 4:5 and 9:16 in PhotoCraft; edit lightly, exposure only.
+3. Write the text: 1–3 short blocks in the speaker's first person; for a customer, only their own words.
+4. Set the text in FigCraft (look below), 4:5 then 9:16.
+5. Write `ad-copy.md` and `disclosure.md`. Review against **Checks**, fix, export, write `review.md`.
 
-=== COPY ===
+## Look
 
-Primary text in the first person, like a message to a friend; the hook in the first 125 characters; one concrete moment. Headline 40 characters max.
+- The photo vertical, framing slightly uneven, natural light, no studio polish.
+- Text as in a story: 1–3 short blocks at 48–60 px, white on a semi-transparent black bar or black on a white bar, left-aligned.
+- No logo, or a very small one; no CTA button in the image (the platform's button carries it).
+- 9:16: every text block inside y 250–1420.
 
-=== DELIVERY ===
+## Ad copy
 
-{{CAMPAIGN}}_ugc_1080x1350.png, _ugc_1080x1920.png, ad-copy.md, disclosure.md (who is speaking, the permission, whether it is a paid partnership — if it is, the platform's "paid partnership" label).
+- Primary text in the first person, like a message to a friend; the hook in the first 125 characters; one concrete moment.
+- Headline at most 40 characters.
 
-=== CHECK ===
+## Craft rules
 
-Does the ad look like a post rather than a banner? The speaker is real and the permission is on record. Text legible at 375 px.
+- It looks like a post, not a banner: one photo, plain text, no layout grid showing.
+- A customer's words are quoted, never rewritten; the team's and the brand's words are theirs.
+- No generated person shown as a customer, user or expert.
+- No claims beyond what the speaker said and the material supports.
 
-### AI generator prompt
+## Checks
 
-*Option c) no person, a "phone" photo:*
-
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 9:16 vertical, a casual handheld phone snapshot looking down at a car's passenger seat: the product lies on the seat next to a crumpled paper shopping bag without any print, a set of keys and sunglasses; the frame is slightly tilted, the product a little off center on the lower half.
-Light: bright midday daylight through the car window from the upper right, 5800 K, a bit harsh, with a soft window-frame shadow across the seat.
-Camera: smartphone wide lens look, about 26 mm, everything mostly sharp, slight natural noise, ordinary phone processing, no studio polish.
-Mood: real, spontaneous, "just got it". Palette: grey fabric seat, kraft paper, the product's colors.
-
-Professional commercial product photograph made to look like a natural phone snapshot, true to life, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; car brand logos; people.
-```
-
-## Going further
-
-- The best UGC is real UGC: ask 3 happy customers for a photo and permission in exchange for a gift.
-- A phone photo from your real day (packing, the workshop, the office) cannot be faked, and it works.
-- A paid partnership is always labelled on the platform.
+- Side by side with a plain banner of the same message: this one reads as a post (no logo lockup, no button, no polished layout).
+- The speaker is real and the permission is on record in `disclosure.md`.
+- Text readable on a 375 px wide export; in 9:16 nothing important outside y 250–1420.
+- Character counts within the limits; the missing-fonts check empty; exact pixel sizes.

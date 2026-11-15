@@ -1,64 +1,68 @@
 ---
 name: Roll-up banner (850×2000 mm)
 category: Posters & print
-description: Roll-up for a fair, conference, opening or point of sale, beside a table or at an entrance — logo above heads, message at eye level, QR low, nothing important in the cassette zone.
+description: Roll-up for a fair, conference, opening or point of sale, beside a table or at an entrance: logo above heads, message at eye level, QR at chest height, nothing important in the cassette zone. Built in DesignCraft from real photos, with a print PDF, a preview and a scale mockup next to a person's silhouette.
 skills: graphic-design, typography, brand-kit
 plan_first: false
 ---
-Make a roll-up banner for {{BRAND}} for {{OCCASION}} (fair / conference / point of sale). It is seen from 2–5 m by someone walking past; it must say who we are and what we offer in 3 seconds, and give detail up close.
+Make a roll-up banner for `{{BRAND}}` for `{{SETTING}}`, seen from 2–5 m by someone walking past: in three seconds it says who this is and what they offer, and up close it gives the detail. Build it in DesignCraft by height zones from the floor. Use graphic-design and typography for the layout and brand-kit for the brand.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo.svg, brand.json, fonts/
-- `photos/` real photos of the product/service/team
-- `info.txt` what we offer in one sentence {{MESSAGE}}, 3 things we offer, {{URL}}, {{PHONE}}, stand number (if any)
+- `{{BRAND}}` (required); `{{SETTING}}` — where it stands: a fair stand, a conference, a shop, an entrance (required).
+- `{{KEY_MESSAGE}}` — what is offered, in one sentence (required).
+- `{{OFFER_POINTS}}` — up to three short things offered (optional; from `info.txt`).
+- `{{URL}}`, `{{PHONE}}`, `{{STAND_NUMBER}}` — only from `info.txt`.
+- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{PRINTER_SPEC}}` — the printer's spec: size, how much goes into the cassette and under the top rail, bleed (optional; it wins over every default below). `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`: `brand/` — the logo as SVG (required), `brand.json`, the fonts; `photos/` — real photos of the product, service or team (optional); `info.txt` — the message, the points, contact and stand number.
 
-Stand: {{WIDTH}}×{{HEIGHT}} mm; printer's spec: {{PRINTER_SPEC}} (how many mm go into the cassette at the bottom, how many under the top rail).
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_rollup_zones.png` — the zone sketch at 1:10.
+3. `{{SLUG}}_rollup_850x2000.designcraft` and `_print.pdf` (bleed per the printer; the cassette zone marked on a non-printing layer).
+4. `{{SLUG}}_rollup_preview.png` and `_rollup_mockup.png` — the banner next to a 175 cm silhouette (preview only).
+5. `review.md` — preflight and the checks below with their results.
+6. `handoff.md` — the cassette and rail measurements to confirm, the printer's proof, the QR code if missing.
 
-- Standard 850×2000 mm: the bottom ~100–150 mm goes into the cassette or sits behind the table (background only, no text); the top ~30 mm is under the rail.
-- Work at 1:2 scale at 300 ppi or full size at 150 ppi.
-- Side safe zone 30 mm.
+## Work plan
 
-=== ZONES BY HEIGHT (from the floor) ===
+1. Read the material. Write `brief.md`. If there is no logo file, stop before building and list it.
+2. Draw the zone sketch from the table below, adjusted to the printer's cassette and rail figures.
+3. Build the banner in DesignCraft at 1:2 with images at 300 ppi, or at full size with images at 150 ppi.
+4. Draw the mockup with a simple 175 cm silhouette; review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-- 1700–1950 mm: logo, large (at least 60% of the width), visible above people's heads.
-- 1200–1700 mm (eye level): the message {{MESSAGE}}, cap height 60–90 mm, max 2–3 lines.
-- 700–1200 mm: image (product or scene) and/or 3 short items (letter height 30–40 mm).
-- 300–700 mm: {{URL}} / QR 120×120 mm / stand number. Below 300 mm: background only (hidden by tables and legs).
-- One strong background color, no small text and no paragraphs.
+## Print spec
 
-=== DELIVERY ===
+- 850×2000 mm unless `{{PRINTER_SPEC}}` says otherwise. The bottom 100–150 mm goes into the cassette or sits behind the table: background only. The top 30 mm is under the rail.
+- Side safe margin 30 mm; bleed per the printer.
+- Print PDF from DesignCraft with bleed, fonts embedded, PDF/X-4 unless the printer asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
 
-1. Zone sketch at 1:10 as PNG — stop.
-2. {{BRAND}}_rollup_850x2000.dcraft, _print.pdf (bleed per the printer, the cassette zone marked on a separate layer that is NOT printed), preview.
-3. Mockup preview: the banner next to the silhouette of a 175 cm tall person (a preview-only layer).
+## Zones by height (from the floor)
 
-=== CHECK ===
+| Height | What goes there |
+|---|---|
+| 1700–1950 mm | The logo, large (at least 60 % of the width), seen above heads. |
+| 1200–1700 mm | `{{KEY_MESSAGE}}` at eye level, cap height 60–90 mm, at most 2–3 lines. |
+| 800–1200 mm | A real photo and/or `{{OFFER_POINTS}}` (letter height 30–40 mm); the QR code at chest height, its side at least the scanning distance ÷ 10 (from 1 m: 100 mm), four-module quiet zone, dark on light. |
+| 300–800 mm | `{{URL}}`, `{{STAND_NUMBER}}`, or background. |
+| below 300 mm | Background only: tables and legs hide it. |
 
-On the mockup the message must be at eye level; nothing important below 300 mm. Preview at 15 cm tall — logo and message legible. QR test from 1.5 m.
+## Craft rules
 
-### AI generator prompt
+- One strong background colour; no small text, no paragraphs.
+- The logo at the top is how people find the stand: it is the largest element after the message.
+- Photos only real ones; a scene's background blends into the banner colour without a hard edge.
+- Facts and contact details only from `info.txt`.
 
-*Vertical scene for the middle band (700–1200 mm):*
+## Checks
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: a horizontal 4:3 frame that will be cropped into a tall banner; the product stands centered on a low pale ash-wood block, three-quarter view at the product's height, filling about 60% of the frame height. Behind, a seamless soft mint-green backdrop with a gentle gradient that continues evenly to every edge, so the image can blend into a solid mint banner background above and below.
-Light: a large soft key from the upper left, 5500 K; a soft white fill from the right; a subtle rim from behind.
-Shadow: a crisp contact shadow on the wood block, a soft shadow falling right.
-Camera: 90 mm lens look, f/11, everything sharp.
-Mood: fresh, friendly, approachable. Palette: soft mint, pale ash wood, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; vignetting or dark corners.
-```
-
-## Going further
-
-- The scene's background has to melt into the banner color: that is why the prompt asks for an even background right to the edges.
-- If you have two roll-ups side by side, design them as a pair (see prompt 19, series).
-- The logo at the top is the most important element at a fair: people look for the stand by it.
+- On the mockup: the message at the silhouette's eye level, the logo above its head, nothing important below 300 mm or under the rail.
+- The distance test: render the banner about 1380 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 5 m); the logo and the message read.
+- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}`; otherwise `review.md` says "not decoded".
+- Contact details and stand number compared with `info.txt`.
+- `preflight.run` and `font.list` clean; in PdfCraft the page size matches the printer's figure with bleed, every font embedded.

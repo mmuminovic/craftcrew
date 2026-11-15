@@ -1,83 +1,84 @@
 ---
 name: Launch set — teaser, reveal, hero, available now
 category: Product scenes
-description: Launching a new product and need a run of posts that builds tension and reveals it, from a real silhouette at D-7 through a detail and the hero to the product in life.
-skills: product-scenes, ad-creative, carousel
+description: Four launch posts that build tension and reveal a new product: a real silhouette, a detail, the hero on launch day and the product in life, in 4:5 and 9:16 with captions. The first message cuts out the product and writes prompts for your own AI image tool; with your takes, it composites in PhotoCraft and sets the text in FigCraft.
+skills: product-scenes, ad-creative, social-formats, typography
 plan_first: false
+generator: true
 ---
-Create a launch set for the new product {{PRODUCT}} ({{BRAND}}), launch date {{LAUNCH_DATE}}: 4 shots posted in order that build tension. First lay out the sequence in prompts.md: what stops the scroll, what carries the middle, what stays last.
+Make a launch set for the new product `{{PRODUCT}}` by `{{BRAND}}`, launching on `{{LAUNCH_DATE}}`: four frames posted in order, one set whose light grows from a rim to full light. The scenes come from the user's own AI image tool, from prompts you write into `prompts.md`; in every final the product is the user's real photo, cut out and composited in PhotoCraft (the teaser's silhouette is the real cut-out filled dark), and every word is set in FigCraft. Use the product-scenes skill (modes: hero, close-up, lifestyle), ad-creative for the sequence and captions, social-formats for sizes and safe zones, and typography for the type.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` the real product: front, three-quarter, detail; side profile (for the silhouette)
-- `brand/` logo, brand.json, fonts
+- `{{PRODUCT}}` — the product's launch name (required).
+- `{{BRAND}}` — the brand (required).
+- `{{LAUNCH_DATE}}` — the launch day, as the user gives it (required).
+- `{{NEW_FEATURE}}` — what is really new, with its source (required).
+- `{{PRICE}}` — the launch price, only from the material (optional; MISSING leaves it off).
+- `{{URL}}` — where to buy, only from the material (optional).
+- `{{CTA}}` — the call to action (optional; default: from the offer and the URL).
+- `{{BACKGROUND_TONE}}` — the dark tone of the set in words (optional; default: a deep tone from the brand palette).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{LANGUAGE}}` — of the text and captions (default: the language of the user's words).
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompts in (optional; default: tool-neutral prompts, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — sharp photos of the real product in its true color: side profile (for the silhouette), front, three-quarter, and a close-up of what is new (required).
+  - `proof.txt` — the facts the posts may state, each with its source.
+  - `brand/` — the logo, `brand.json`, the fonts.
+  - `takes/` — the takes the user generates from `prompts.md` (`L1_a.png` … `L4_d.png`); empty on the first message.
 
-What is new (for real): {{WHATS_NEW}}. Launch price: {{PRICE}}. Where to buy: {{URL}}.
+## Deliverables
 
-=== SEQUENCE ===
+1. `brief.md` — the filled brief, with the sequence: what stops the scroll, what carries the middle, what stays last.
+2. `{{SLUG}}_cutout_<angle>.psd` and transparent `.png`s.
+3. `prompts.md` — the product notes, the set's look, and per frame its prompt, attachments and aspect ratio; once judged, the takes and the chosen ones with the reason.
+4. `handoff.md` — what the user generates: per frame the prompt to paste, the images to attach in order, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them; and the posting days counted from `{{LAUNCH_DATE}}`.
+5. With the takes: `{{SLUG}}_L<n>_master.psd` for the four frames, layers kept.
+6. Finals: `{{SLUG}}_launch_L<n>_instagram-feed_1080x1350.png` and `{{SLUG}}_launch_L<n>_instagram-story_1080x1920.png` for each frame.
+7. `captions.md` — one caption per post in `{{LANGUAGE}}`, its first line the hook in at most 125 characters.
+8. `review.md` — the checks below with their results.
 
-D-7 SILHOUETTE — the product only as a dark shape with a thin bright edge (back light), recognisable by its shape, no detail. The silhouette must be REAL: the agent builds it from my cut-out (filled dark) with an edge of light, not from a generated shape. Text: "{{LAUNCH_DATE}}".
-D-3 DETAIL — one close-up detail that reveals what is new, the rest in darkness. Text: one sentence about what's new.
-D-0 HERO — the whole product, full light, headline zone. Text: name, {{PRICE}}, {{CTA}}.
-D+3 IN LIFE — lifestyle with a hand, "already with the first customers" ONLY if that is true; otherwise "available at {{URL}}".
+## Work plan
 
-=== LOOK ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there is no photo of the real product, or no side profile for the silhouette, stop here and list what is needed: never let a generated, stock or look-alike product or shape stand in for it.
+2. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3).
+3. Write the set's look once, then the four prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`, then `captions.md`.
+4. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md` and the captions; the same steps run when the user adds them.
+5. Judge the takes (step 5 of the skill): the same set and camera across the four; note the chosen ones in `prompts.md`.
+6. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the real cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; contact and cast shadows from the real silhouette. For L1, fill the side-profile cut-out dark and paint the rim along its real edge, matching the take's rim light.
+7. Set the text in FigCraft (**Sequence**); lay out both sizes from each master; export.
+8. Review against **Checks**, fix, write `review.md`.
 
-The same set for all 4: dark background {{DARK_TONE}}, the same surface, the key light from the same direction; the light grows from shot to shot (from an edge to full light). The camera at the same height and focal length in D-7 and D-0.
+## Sequence
 
-=== FORMAT AND TEXT ===
+| Frame | Posted | Shows | Text |
+|---|---|---|---|
+| L1 silhouette | 7 days before | the product only as a dark shape with a thin bright rim, recognisable by its outline | `{{LAUNCH_DATE}}`, large |
+| L2 detail | 3 days before | one close-up of `{{NEW_FEATURE}}`, the rest in darkness | one sentence about what is new |
+| L3 hero | launch day | the whole product in full light, a headline zone | the name, `{{PRICE}}`, `{{CTA}}` |
+| L4 in life | 3 days after | a hand using it | "available at" `{{URL}}`; "already with its first customers" only when the material says so |
 
-Every shot in 1080×1350 and 1080×1920. Text in FigCraft, {{FONT}}: the date at 220–300 px on D-7 (a big number), headline 110–140 px on D-0. Invent nothing (no "revolutionary", no "world first" without proof).
+- The light grows from frame to frame, from a rim to full light; the same `{{BACKGROUND_TONE}}`, surface and key direction throughout; L1 and L3 at the same camera height and focal length.
+- Text sizes on 1080 × 1350: the date on L1 at 220–300 px, the headline on L3 at 110–140 px. 9:16: inside x 180–900, y 250–1420.
 
-=== DELIVERY ===
+## Prompts
 
-1. prompts.md (sequence + 4 prompts) — stop.
-2. 4 .psd masters. 3. {{PRODUCT}}_launch_<D-7|D-3|D-0|D+3>_<channel>_<w>x<h>.png
-4. A suggested post caption for each day (the first line is the hook, up to 125 characters).
+- Each at 9:16 and the tool's highest resolution, the product inside the middle band so the 4:5 is cut from it.
+- The look, the same words in all four: the dark backdrop, the surface, the rim light behind the product, the camera height and lens; each frame adds only its key (none for L1, a narrow side key for L2, a large soft front key for L3, the lifestyle setting for L4).
+- Image 1 is the cut-out of the frame's angle (L1 the side profile, L2 the close-up). The avoid block adds the printing line; L1 "smoke, haze or lens flares"; L4 the person line.
 
-=== CHECK ===
+## Craft rules
 
-Line all 4 shots up in a row — the light grows, the set stays the same. The D-7 silhouette next to the cut-out: an identical outline. D-0 next to the original photo: the same color and label.
+- Each post must stand alone and still pull to the next one.
+- Nothing invented: no "revolutionary", "world first" or customer claim without its source in `proof.txt`.
+- The silhouette is the real outline, never a generated shape.
+- The product is the photo: never described in a prompt, its label never spelled out.
 
-### AI generator prompt
+## Checks
 
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
-
-*D-7, silhouette:*
-
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, side profile at the product's height; the product stands in the center on a dark slate surface, filling about 55% of the frame height. The scene is almost black.
-Background: a deep charcoal-blue void, a faint soft glow on the wall directly behind the product, so the product reads as a dark shape against it.
-Light: no front light. A narrow strip light directly behind the product, slightly to the left, 6000 K, draws a thin bright rim along the product's left edge and top; a second, dimmer rim from behind right on the right edge. The face of the product stays in deep shadow.
-Shadow: a faint reflection of the rim on the slate in front of the base.
-Camera: 100 mm lens look, f/8, the edge sharp.
-Mood: secret, tense, about to be revealed. Palette: near-black charcoal blue, one cold white edge light.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; smoke, haze or lens flares.
-```
-
-*D-0, hero (same set, full light):*
-
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, three-quarter view at the product's height; the product on the right third on the same dark slate surface, filling about 60% of the frame height; the upper-left area is the same deep charcoal-blue wall, softly lit and calm, carrying a headline later.
-Light: the same strip light behind left, 6000 K, now joined by a large soft key from the front right, 5500 K, revealing the whole product with the brightest values on its front; the rim still separates its left edge.
-Shadow: a crisp contact shadow, a soft reflection on the slate.
-Camera: 100 mm lens look, f/8, the whole product sharp.
-Mood: arrival, confidence. Palette: charcoal blue, slate grey, the product's colors fully saturated.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one.
-```
-
-## Going further
-
-- Send a side profile of the product: the silhouette is strongest when the shape is unique.
-- Use the D-0 shot as the launch poster too (Posters & print template `print-product-launch-poster`).
-- If you have a waitlist, give D-3 the CTA "Sign up" with {{URL}}.
+- The four frames in a row: the light grows, the set stays the same.
+- L1's silhouette over the side-profile cut-out in Difference: the outlines match.
+- L3 beside the original photo at the same size: silhouette, color and label read the same; no halo.
+- Every fact, price and address found in `proof.txt` or the user's words.
+- Every final at its exact pixel size, each looked at 360 px wide; every caption's first line counted at 125 characters or fewer.

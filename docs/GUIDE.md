@@ -652,11 +652,15 @@ whole campaign. CraftCrew has about 220 of them in twelve categories; you can ad
   (`work/templates/<id>.md`), and every agent that works on the message is told of it when it
   runs: the one agent, or a crew's coordinator and each app's agent, or the planner and each
   phase. The agent fills every `{{FIELD}}` from your request, the material and `brand.json`,
-  keeps the template's structure, sizes, formats, deliveries and checks unless you ask otherwise,
-  replaces the brief's example product, names and copy with yours, lists what it had to choose
+  keeps the template's structure, sizes, formats, order of work and checks unless you ask
+  otherwise, lists what it had to choose
   itself as ASSUMPTION, and never invents what can be checked in the real world (prices, ratings,
   results, reviews, dates, addresses, phone numbers, web addresses). It writes the copy in the
   language you wrote in.
+- **Generic by design.** A template fixes the format and the craft (lengths, sizes, structure,
+  safe zones, loudness, checks), never one job's content: the product, brand, market, language,
+  occasion and every line of copy are fields filled from your words and material. Each lists its
+  inputs, what it delivers, the order of work and the checks the agent runs before it hands over.
 - **Templates that need your AI tool.** CraftCrew makes no picture, video or music from a prompt:
   its agents work in the ArtCraft apps. A template whose brief hands prompts to an AI image,
   video or music tool says so in the list (hover it in the window; `*` in `craftcrew templates
@@ -683,8 +687,9 @@ whole campaign. CraftCrew has about 220 of them in twelve categories; you can ad
   A3 menu for {{CAFE}}: {{DISHES}} with prices from prices.txt …
   ```
 
-  One with a built-in's id replaces it. The built-in ones are in the repo's `templates/`. Add
-  `generator: true` when your brief hands prompts to an AI tool.
+  One with a built-in's id replaces it. The built-in ones are in the repo's `templates/`, whose
+  README has the rules they follow (a good start for your own). Add `generator: true` when your
+  brief hands prompts to an AI tool.
 
 ## 7. Everyday workflows
 

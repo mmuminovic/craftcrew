@@ -1,58 +1,78 @@
 ---
 name: Size comparison — how big it really is
 category: Product scenes
-description: Customers ask "how big is it" or return the product because they expected another size; dimension lines on a real photo, plus a scale-exact comparison with a familiar object.
+description: Answers how big it is: dimension lines on the real photo, plus a scale-exact comparison with a familiar object, best from your own photo. The first message finishes the dimension image; without a real comparison photo it also writes a prompt for your own AI image tool, and with the take the product is scaled into it in PhotoCraft by calculation.
 skills: product-scenes, product-photo, typography
 plan_first: false
+generator: true
 ---
-Create a size comparison image for {{PRODUCT}} ({{BRAND}}). Real measurements: {{DIMENSIONS}} (H × W × D in cm). The scale in the image must be exact; the generator doesn't know sizes, so you calculate the scale.
+Make a size comparison for `{{PRODUCT}}` by `{{BRAND}}` from its real measurements, `{{DIMENSIONS}}`. V1 sets dimension lines on the real photo in FigCraft; V2 shows the product beside `{{KNOWN_OBJECT}}`, from the user's own photo when there is one, otherwise in a scene from the user's own AI image tool, from a prompt you write into `prompts.md`, with the real cut-out scaled into it in PhotoCraft. The generator does not know sizes: you calculate the scale. Use product-photo for the real photo on a clean background, the product-scenes skill (mode: infographic) for V2, and typography for the numbers.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` the real product front (orthographic, as little perspective as possible) and three-quarter
-- `scale/` BEST: my own real photo of the product in the hand or next to an object of known size (an A4 sheet, a standard mug, a phone without a logo). If I have one, use it and generate nothing.
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{DIMENSIONS}}` — height × width × depth with the unit, from `info.txt` (required).
+- `{{MARKET}}` — where it sells; it decides the units (metric, imperial or both) and which familiar object the buyer knows (optional; default: from the user's words).
+- `{{KNOWN_OBJECT}}` — an object of standard, known size that the buyer knows, with its exact size and source (optional; default: a standard paper sheet of the market: A4, 21 × 29.7 cm, or US Letter, 8.5 × 11 in). Never a hand: hands differ.
+- `{{HEADLINE}}` — for V1 (optional; default: "Actual size" in `{{LANGUAGE}}`).
+- `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has it.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompt in (optional; default: a tool-neutral prompt, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — the real product straight on, with as little perspective as possible (a long lens from a distance), and from above when it lies flat (required).
+  - `info.txt` — the measurements with their source (required).
+  - `scale/` — the user's own photo of the product beside an object of known size, both in the same plane (optional, and best: with it, nothing is generated).
+  - `takes/` — the takes the user generates from `prompts.md` (`V2_a.png`, `V2_b.png` …); empty on the first message.
 
-=== TWO VARIANTS ===
+## Deliverables
 
-V1 DIMENSION LINES (always): a real photo on a clean background + dimension lines with the measurements in cm (and inches if I sell outside the region), set in FigCraft. Lines 3 px, arrows at the ends, numbers in {{FONT}} 52 px on 2000×2000, tabular figures.
-V2 NEXT TO A FAMILIAR OBJECT (only if there is no real photo): a generated scene with an object of known size ({{KNOWN_OBJECT}}, e.g. "a standard A4 sheet, 21 × 29.7 cm") in the SAME plane as the product. The agent measures the object in pixels, calculates px/cm and scales the real cut-out exactly to my measurements. Hands are NOT used for scale (hands differ).
+1. `brief.md` — the filled brief.
+2. Finished in the first message: `{{SLUG}}_scale_dimensions_2000x2000.png` and `{{SLUG}}_scale_dimensions_1080x1350.png` (V1).
+3. From `scale/`, in the first message; otherwise with the take: `{{SLUG}}_scale_compare_2000x2000.png` and `{{SLUG}}_scale_compare_1080x1350.png` (V2), and `{{SLUG}}_V2_master.psd`.
+4. Only without `scale/`: `prompts.md` with the V2 prompt, its attachment and aspect ratio, and `handoff.md` — the prompt to paste, the image to attach, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them.
+5. `scale-check.md` — the known object's measured size in px, the px per cm it gives, the product's height in px, and the height in cm that comes back.
+6. `review.md` — the checks below with their results.
 
-=== TEXT ===
+## Work plan
 
-V1: the headline "Actual size" or {{HEADLINE}} + dimension lines. V2: a short label with the product's and the object's measurements ("A4 sheet · 21 × 29.7 cm"). No "compact", "huge" and similar words without a number.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. Without real measurements or a real straight-on photo, stop here and list what is needed.
+2. V1: put the straight-on photo on a clean background with product-photo; set the dimension lines and numbers in FigCraft (**V1**); export both sizes.
+3. V2 with a `scale/` photo: develop it, set the label, measure the known object, check the product's size against `{{DIMENSIONS}}` (**V2**), export. Nothing is generated; the job ends here.
+4. V2 without one: cut out the product in PhotoCraft (product-scenes › Steps, step 3), write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks), and write `handoff.md`. If `takes/` holds none yet, the job ends here; the next steps run when the user adds them.
+5. Judge the takes: the known object complete, flat-on, in the product's plane, its sides in the true ratio (an A4 or Letter sheet 1.414 or 1.294 : 1, within 1 %); otherwise reject.
+6. Composite in PhotoCraft on a master copy of the take (step 6 of the skill): measure the known object's long side in px, derive px per cm, scale the real cut-out so its height in px is its real height × px per cm; place it over the stand-in in the same plane; the stand-in's remains filled; the light matched with clipped adjustment layers, never the hue; contact and cast shadows like the object's.
+7. Set the V2 label, export both sizes, write `scale-check.md`.
+8. Review against **Checks**, fix, write `review.md`.
 
-=== DELIVERY ===
+## V1
 
-1. For V2, prompts.md — stop.
-2. {{PRODUCT}}_scale_dimensions_2000x2000.png (V1), {{PRODUCT}}_scale_compare_2000x2000.png (V2), both also in 1080×1350.
-3. scale-check.md: px/cm from the known object, the product's height in px, the calculated height in cm.
+- The real photo on a clean background, the product centered with room for the lines.
+- Lines 3 px with arrows at both ends; numbers in `{{BODY_FONT}}` at 52 px on 2000 × 2000, tabular figures; the unit after every number, both units when `{{MARKET}}` uses both.
+- `{{HEADLINE}}` at the top.
 
-=== CHECK ===
+## V2
 
-The calculated size of the product in the image deviates by at most ±3% from the real size. The perspective of the known object and of the product is the same (the same plane, the same camera angle); if not, V2 is rejected and only V1 remains.
+- The known object and the product in the same plane and the same camera angle, side by side, not overlapping.
+- A short label with both measurements, such as the object's name and size and the product's height.
+- No "compact", "huge" or similar word without a number.
 
-### AI generator prompt
+## Prompts
 
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
+- Square at the tool's highest resolution; camera straight on (or directly overhead for a flat product), lens parallel to the plane, no perspective distortion at the edges; the known object complete with all its corners, a clear gap to the product; one large soft key, the same short shadow under both; a plain surface.
+- Image 1 is the straight-on cut-out. The avoid block adds the printing line, "any writing, lines or marks on the paper", "hands", "rulers with numbers".
 
-*V2, next to an A4 sheet:*
+## Craft rules
 
-```text
-Image 1 is a straight-on photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+- The user's own comparison photo always beats a generated one.
+- Dimension lines never lie: V1 is made in every case.
+- Every number comes from `info.txt`; units converted exactly (1 in = 2.54 cm) and rounded once.
 
-Composition: square frame, camera directly overhead, lens parallel to a desk surface; the product lies flat on the right half; on the left half, a single blank standard A4 sheet of white paper lies flat in exactly the same plane, its long edge parallel to the frame's side, fully visible with all four corners. Product and sheet do not overlap; a clear gap between them.
-Surface: smooth medium-grey matte desk surface, even, no texture pattern.
-Light: one large soft source from the top of the frame, 5500 K, giving both objects the same short soft shadow toward the bottom; even brightness across the whole frame.
-Camera: 50 mm lens look, f/11, everything sharp, no perspective distortion at the edges.
-Mood: factual, clear. Palette: mid grey, paper white, the product's colors.
+## Checks
 
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; any writing, lines or marks on the paper; hands; rulers with numbers.
-```
-
-## Going further
-
-- Most convincing of all: photograph the product yourself next to an A4 sheet or in your hand with your phone, and skip generation.
-- Dimension lines are always exact and never lie: make V1 a mandatory image in every listing.
-- If the product comes in several sizes, make one image with all sizes at the same scale.
+- `scale-check.md`: the product's height in the image, back in cm, within ±3 % of the real height.
+- The known object and the product share one plane and one camera angle; otherwise V2 is dropped and only V1 ships.
+- The V2 master's product beside the original photo at the same size: silhouette, label and hue read the same.
+- Every number on V1 and V2 found in `info.txt`.
+- Every final at its exact pixel size; the numbers read at 375 px wide.

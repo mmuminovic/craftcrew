@@ -1,44 +1,68 @@
 ---
 name: Old way vs. us (no competitor named)
 category: Static social ads
-description: The audience already uses some solution (a spreadsheet, paper, "how it's always been done") and needs to see the difference — two columns of verifiable facts, no competitor named or shown.
+description: A comparison ad for an audience that already uses another way of doing the job: two columns of verifiable differences, the old way against the product, with no competitor named or shown; 4:5 and 1:1 with the ad copy. Built in FigCraft.
 skills: ad-creative, graphic-design, typography
 plan_first: false
 ---
-Make an ad using the Us vs. them template for {{PRODUCT}} ({{BRAND}}). On the left "the old way" ({{OLD_WAY}}, e.g. "a manual spreadsheet on the computer", "a paper prayer-times calendar", "an ordinary cream"), on the right us. I do NOT name any competing company or product, and I do not show anyone else's logos or packaging.
+Make an Us vs. them ad for `{{PRODUCT}}` by `{{BRAND}}` at 1080×1350 and 1080×1080 in FigCraft. The left column is the way the audience does it today (`{{OLD_WAY}}`), the right column is the product; each row is one verifiable difference. No competing company or product is named, and no one else's logo or packaging is shown. Use the skills ad-creative, graphic-design and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `facts.txt` 3–5 real, verifiable differences (each with a source: specification, measurement, price list)
-- `product/` the real product or screen
-- `brand/` logo, brand.json, fonts/
+- `{{PRODUCT}}` — what is advertised (required).
+- `{{BRAND}}` — the brand (required).
+- `{{OLD_WAY}}` — the generic way the job is done today, never a named product or company (required).
+- `{{AUDIENCE}}` (optional); `{{CTA}}` (optional; default: from the goal); `{{URL}}` (from the material only).
+- `{{LANGUAGE}}` (default: the language of the user's words).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `facts.txt` — 3–5 real differences, each with its source (a specification, a measurement, a price list) (required).
+  - `product/` — the real product cut-out or screen.
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-=== LAYOUT 1080×1350 ===
+## Deliverables
 
-- Headline at the top (y 96–300): 4–7 words, 90–110 px.
-- Two columns (0–540 and 540–1080): on the left "{{OLD_WAY}}" in grey, muted; on the right {{BRAND}} in the brand color, with the logo above the column.
-- 3–5 rows, each one difference in 3–6 words (36–44 px), ✕ in grey on the left, ✓ in the accent color on the right (icons from one set, never emoji).
-- Rows aligned in height across both columns. Product small, bottom right or above the right column.
-- 1:1 version: 3 rows instead of 5.
+1. `brief.md` and `proof.md` (each difference with its source).
+2. `{{SLUG}}_us-vs-old_1080x1350.png` and `{{SLUG}}_us-vs-old_1080x1080.png`; the FigCraft file.
+3. `ad-copy.md` — primary text and headline with character counts.
+4. `review.md` — the checks with their results.
 
-=== AD COPY ===
+## Work plan
 
-Primary text: one sentence about how this is usually done (without mocking the customer), then the difference that matters most, then the CTA. Headline max 40.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. Fewer than three sourced differences: stop and list what is needed.
+2. Write `proof.md`: each difference as a pair of 3–6 word lines (old way, product), with its source. Drop any row the old way wins or ties.
+3. Build the 4:5 frame (layout below), then the 1:1 with the three strongest rows.
+4. Write `ad-copy.md`.
+5. Review against **Checks**, fix, export, write `review.md`.
 
-=== DELIVERY ===
+## Layout
 
-proof.md (each difference + source), {{CAMPAIGN}}_us-vs-old_1080x1350.png, _1080x1080.png, ad-copy.md.
+**1080×1350**, margins 80 px:
+- Headline y 80–300: 4–7 words, 90–110 px.
+- Column heads y 330–430: left x 80–520 "`{{OLD_WAY}}`" in grey; right x 560–1000 the logo and `{{BRAND}}` in the brand color.
+- Rows from y 450: 3–5 rows, each 130 px tall (five rows end at y 1100); 36–44 px text, a cross in grey on the left, a check in `{{ACCENT_COLOR}}` on the right, icons from one set, never emoji.
+- Each row's two cells share one baseline across the columns.
+- Footer y 1150–1270: the small product and the CTA.
 
-=== CHECK ===
+**1080×1080**, the three strongest rows: headline y 80–240, column heads y 260–340, rows y 360–870 (170 px each), footer y 900–1000.
 
-Every difference must be a fact that can be verified (not "better" or "easier" without a number or measure). The left column does not resemble any specific competing product. The rows read in pairs at 375 px.
+## Ad copy
 
-### AI generator prompt
+- Primary text: one sentence on how it is usually done, without mocking the reader, then the difference that matters most, then the CTA.
+- Headline at most 40 characters.
 
-Not needed (typographic layout with the real product).
+## Craft rules
 
-## Going further
+- Every difference is a fact with a number or a measure, never "better" or "easier" alone.
+- The left column looks like no specific competing product: generic shapes, no packaging, no lookalike colors.
+- Be fair: a row the old way wins is left out, never twisted.
+- The difference the customer feels (time, money, effort) goes first.
 
-- The strongest difference is the one the customer feels (time, money, nerves), not a technical one.
-- Make "the old way" something the customer really uses today: ask in a survey or read the comments.
-- Be fair: if the old way wins at something (e.g. it is free), leave that row out.
+## Checks
+
+- Every row traced to a source in `proof.md`.
+- No company, product or logo other than `{{BRAND}}` named or shown.
+- A 375 px wide export: the rows read in pairs.
+- The rows line up across the columns (a zoomed screenshot with the layout grid on).
+- Character counts within the limits; the missing-fonts check empty.

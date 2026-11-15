@@ -317,8 +317,9 @@ pub fn note(t: &Template, who: NoteFor) -> String {
         NoteFor::Planner => "It is a brief with {{FIELDS}}, and the message is a job: plan the phases from the brief's own phases or parts, merging neighbours when it has more than a plan may have. You only plan: every phase's agent is told of the brief and does its part of it.\n",
     });
     text.push_str(
-        "- The brief's product, brand, file names and sample copy are one job's examples: replace them with this job's, never carry them \
-         over. Its structure, sizes, formats, deliveries and checks hold unless the user's words change them.\n\
+        "- Everything of one job in the brief (product, brand, market, language, occasion, copy, file names) is a field: fill it for this \
+         job, and treat any concrete example you find as an example, never as content. Its structure, sizes, formats, deliveries, order \
+         of work and checks hold unless the user's words change them.\n\
          - A field the user leaves open gets a sensible choice: list those as ASSUMPTION at the start of your answer. Never invent what \
          can be checked in the real world (prices, discounts, ratings, numbers, results, quotes, reviews, dates, deadlines, addresses, \
          phone numbers, web addresses, people's names): it comes from the user's words or the material, or it is left out, and you say \
@@ -426,9 +427,131 @@ mod tests {
         }
         // Voice-overs are spoken by CraftCrew's own narrator: no tool of the user's is needed.
         assert!(all.iter().filter(|t| t.id.starts_with("voice-")).all(|t| !t.generator));
-        assert!(all.iter().filter(|t| t.generator).count() > 100);
+        // The list says so too: the description names the AI tool the user generates with.
+        for t in all.iter().filter(|t| t.generator) {
+            assert!(t.description.contains("AI"), "{} hands prompts to an AI tool but its description does not say so", t.id);
+        }
+        assert!(all.iter().any(|t| t.generator) && all.iter().any(|t| !t.generator));
         // Work made for phases fits a plan.
         assert!(all.iter().any(|t| t.plan_first));
+    }
+
+    /// The `## ` headings of a brief, in order.
+    fn headings(body: &str) -> Vec<&str> {
+        body.lines().filter_map(|l| l.strip_prefix("## ")).map(str::trim).collect()
+    }
+
+    /// Whether `word` is in `text` as a whole word (lowercase ASCII).
+    fn has_word(text: &str, word: &str) -> bool {
+        text.match_indices(word).any(|(i, _)| {
+            let before = text[..i].chars().next_back().is_none_or(|c| !c.is_ascii_alphabetic());
+            let after = text[i + word.len()..].chars().next().is_none_or(|c| !c.is_ascii_alphabetic());
+            before && after
+        })
+    }
+
+    #[test]
+    fn every_builtin_template_is_generic_and_follows_the_shape() {
+        // templates/README.md › Writing a template.
+        const ORDER: [&[&str]; 5] = [&["Inputs"], &["Deliverables"], &["Work plan", "Phases"], &["Craft rules"], &["Checks"]];
+        // One job's content, found in the library before: occasions, places, example products.
+        const FIXED: [&str; 30] = [
+            "ramadan",
+            "ramazan",
+            "eid",
+            "bajram",
+            "iftar",
+            "suhoor",
+            "mevlud",
+            "jamaat",
+            "sadaqa",
+            "vaktija",
+            "quran",
+            "adhan",
+            "christmas",
+            "easter",
+            "diwali",
+            "hanukkah",
+            "halloween",
+            "valentine",
+            "black friday",
+            "cyber monday",
+            "sarajevo",
+            "bosnia",
+            "bosnian",
+            "km",
+            "slusalice",
+            "krema",
+            "osnivac",
+            "tegla",
+            "ciscenje",
+            "mnamaz",
+        ];
+        let mut problems = Vec::new();
+        for t in builtin() {
+            let id = &t.id;
+            // Fields: UPPER_SNAKE only, no hints inside the braces.
+            let mut rest = t.body.as_str();
+            while let Some(start) = rest.find("{{") {
+                let Some(len) = rest[start..].find("}}") else {
+                    problems.push(format!("{id}: an unclosed {{{{"));
+                    break;
+                };
+                let name = &rest[start + 2..start + len];
+                if name.is_empty() || !name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') {
+                    problems.push(format!("{id}: the field {{{{{name}}}}} is not UPPER_SNAKE"));
+                }
+                rest = &rest[start + len + 2..];
+            }
+            // The sections, in order; nothing addressed to the user.
+            let heads = headings(&t.body);
+            let mut last = 0;
+            for want in ORDER {
+                match heads.iter().position(|h| want.contains(h)) {
+                    Some(i) if i >= last => last = i,
+                    Some(_) => problems.push(format!("{id}: ## {} is out of order", want[0])),
+                    None => problems.push(format!("{id}: no ## {}", want.join(" / "))),
+                }
+            }
+            for h in &heads {
+                if ["going further", "follow-up messages", "tips"].contains(&h.to_lowercase().as_str()) {
+                    problems.push(format!("{id}: ## {h} speaks to the user"));
+                }
+            }
+            // Work made for phases fits a plan; other work has no phases.
+            let phases = t.body.split("\n## Phases").nth(1).map(|s| s.split("\n## ").next().unwrap_or_default());
+            match (t.plan_first, phases) {
+                (true, Some(s)) => {
+                    let n = s.lines().filter(|l| l.split_once(". **").is_some_and(|(n, _)| n.parse::<u32>().is_ok())).count();
+                    if !(2..=craftcrew_proto::phases::MAX_PHASES).contains(&n) {
+                        problems.push(format!("{id}: {n} phases (2 to {})", craftcrew_proto::phases::MAX_PHASES));
+                    }
+                }
+                (true, None) => problems.push(format!("{id}: plan_first without ## Phases")),
+                (false, Some(_)) => problems.push(format!("{id}: ## Phases without plan_first")),
+                (false, None) => {}
+            }
+            // Generic, in English, self-contained.
+            let all = format!("{}\n{}\n{}", t.name, t.description, t.body).to_lowercase();
+            for w in FIXED {
+                if has_word(&all, w) {
+                    problems.push(format!("{id}: \"{w}\" is one job's content"));
+                }
+            }
+            if let Some(c) = all.chars().find(|c| c.is_alphabetic() && !c.is_ascii()) {
+                problems.push(format!("{id}: the letter {c:?} is not English"));
+            }
+            for (i, _) in all.match_indices("prompt ").chain(all.match_indices("template ")) {
+                let after = &all[i..].split_once(' ').map(|(_, a)| a).unwrap_or_default();
+                if after.starts_with(|c: char| c.is_ascii_digit()) {
+                    problems.push(format!("{id}: refers to another template or prompt by number"));
+                }
+            }
+            if t.generator && !t.body.contains("handoff.md") {
+                problems.push(format!("{id}: hands prompts over without a handoff.md"));
+            }
+        }
+        assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
     }
 
     #[test]
@@ -479,7 +602,7 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("fill every field") && message.contains("ASSUMPTION") && message.contains("web addresses"), "{message}");
-        assert!(message.contains("never carry them over") && !message.contains("AI image or video tool"), "{message}");
+        assert!(message.contains("never as content") && !message.contains("AI image or video tool"), "{message}");
         // Each who works on the message is told its own part; prompts for an AI tool are handed over.
         assert!(note(&t, NoteFor::Coordinator).contains("plan the steps from it") && note(&t, NoteFor::Planner).contains("You only plan"));
         let generated = Template { generator: true, ..t };

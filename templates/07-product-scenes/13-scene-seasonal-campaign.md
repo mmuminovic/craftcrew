@@ -1,86 +1,91 @@
 ---
 name: Seasonal campaign, 4 shots, one look, every channel
 category: Product scenes
-description: A whole campaign for one occasion (Eid, New Year, Black Friday, summer) that must look like one shoot across feed, story, banner and newsletter; 4 shots, 16 finals, a posting plan.
-skills: product-scenes, ad-creative, social-formats, graphic-design
-plan_first: false
+description: A campaign for one occasion or season that looks like one shoot across feed, story, link image and newsletter: four shots, 16 finals and a posting plan, in phases you review. Concepts first; after you pick one, prompts for your own AI image tool; with your takes, the real products are composited in PhotoCraft and the offer set in FigCraft.
+skills: product-scenes, ad-creative, social-formats, graphic-design, typography
+plan_first: true
+generator: true
 ---
-Create a seasonal campaign for {{OCCASION}} for {{BRAND}} with the products {{PRODUCTS}}: 4 shots with one look, each with a different argument, exported to every channel. First propose 3 concepts with the ad-creative skill and stop; then product-scenes for the shots.
+Make a seasonal campaign for `{{OCCASION}}` in `{{MARKET}}` for `{{BRAND}}` with `{{PRODUCTS}}`: four shots in one look, each with its own argument, exported to every channel, with a posting plan. The scenes come from the user's own AI image tool, from prompts you write into `prompts.md`; in every final each product is the user's real photo, cut out and composited in PhotoCraft over the generated stand-in, and all text is set in FigCraft. Use ad-creative for the concepts and headlines, the product-scenes skill (modes: hero, flat lay, close-up, seasonal) for the shots, social-formats for sizes and safe zones, and graphic-design and typography for the text.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `products/` real photos of every product (front, three-quarter, top-down for the flat lay)
-- `brand/` logo, brand.json, fonts
-- `offer.txt` the real offer: {{DISCOUNT}} on {{OFFER_ITEMS}} from {{START_DATE}} to {{DEADLINE}}; terms
+- `{{OCCASION}}` — the occasion or season, in the community's own words (required).
+- `{{MARKET}}` — where the campaign runs; it sets the hemisphere, the season's light and the local customs (required).
+- `{{BRAND}}` — the brand (required).
+- `{{PRODUCTS}}` — the products in the campaign; the main one first (required).
+- `{{OFFER}}`, `{{OFFER_START}}`, `{{DEADLINE}}` — the real offer, its first and last day, from `offer.txt` (optional; without them the campaign carries no offer, and C4 becomes a closing gift frame).
+- `{{CTA}}` — the call to action (optional; default: from the offer).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompts in (optional; default: tool-neutral prompts, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand and the occasion).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `products/` — sharp photos of every product in its true color: front, three-quarter, top-down for the flat lay, and a sharp close-up of the detail for C3 (required).
+  - `offer.txt` — the offer, the products it covers, its dates and terms.
+  - `occasion.txt` — the occasion's dates for this year with the official source, and the terms and greeting the community uses (required when any text names a date or a greeting).
+  - `symbols/` — any sacred or cultural symbol, script or text the user wants, as a verified file with its source (optional).
+  - `brand/` — the logo, `brand.json`, the fonts.
+  - `takes/` — the takes the user generates from `prompts.md` (`C1v_a.png`, `C1w_a.png` … `C4w_d.png`); empty until the prompts phase.
 
-Brand colors: {{COLORS}}, shifted toward the season.
+## Deliverables
 
-=== SHOTS (posting order) ===
+1. `brief.md` — the filled brief, with the occasion's dates, terms and the offer, each with its source.
+2. `concepts.md` — three campaign concepts: the idea, the look in a few lines, the four arguments.
+3. `{{SLUG}}_cutout_<product>_<angle>.psd` and transparent `.png`s.
+4. `prompts.md` — the product notes, the look written once, and the eight prompts with their attachments and aspect ratios; once judged, the takes and the chosen ones with the reason.
+5. `handoff.md` — what the user generates: per prompt the text to paste, the images to attach in order, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them.
+6. Four masters `{{SLUG}}_C<n>_master.psd`, each with its vertical and wide take and the real products composited in, layers kept.
+7. 16 finals `{{SLUG}}_<channel>_C<n>_<w>x<h>.png`: per shot `instagram-feed_1080x1350`, `instagram-story_1080x1920`, `link_1200x630`, `newsletter-header_600x300`.
+8. `{{SLUG}}_contact-sheet.png` of all 16, and `posting-plan.md`: which shot on which channel on which day, from the offer's dates.
+9. `review.md` — the checks below with their results.
 
-K1 HERO (announcement) — the main product, the seasonal element behind it, headline zone on the left. Argument: "{{OCCASION}} is coming".
-K2 FLAT LAY (gift picks) — 3–5 products from the offer from above, on a seasonal surface. Argument: "find a gift for everyone".
-K3 CLOSE-UP (quality) — one product detail in the seasonal light. Argument: "why this one".
-K4 SEASONAL (last day) — the product in a gift moment, warmer and closer. Argument: "there's still time until {{DEADLINE}}".
+## Phases
 
-=== ONE LOOK (write it once, copy it into all 4 prompts unchanged) ===
+1. **Concepts** — delivers `brief.md` (the occasion's dates and terms from their official source, the offer from `offer.txt`, MISSING for every gap) and `concepts.md` with three concepts written with ad-creative; review: the user picks one concept or asks for changes.
+2. **Prompts** — delivers the cut-outs, the chosen concept's look written once in physical terms, `prompts.md` with the eight prompts in the skill's order (product-scenes craft.md › Fixed blocks), and `handoff.md`; review: the user runs the prompts in their own tool and puts the takes in `takes/`.
+3. **Takes** — delivers the takes judged (product-scenes › Steps, step 5), a contact sheet of the chosen take per prompt with the rejected ones and why; review: the chosen takes, or a changed prompt the user agrees to.
+4. **Composite** — delivers the four masters: each product's real cut-out over its stand-in, lined up at half opacity or in Difference, the stand-in's remains filled, the season's light matched with clipped adjustment layers without shifting a product's hue, contact and cast shadows from the real silhouettes, symbols from `symbols/` composited as their verified files (step 6 of the skill); review: each master beside the original photos, zoomed on every product.
+5. **Finals** — delivers the text set in FigCraft, the 16 finals laid out from the masters, the contact sheet, `posting-plan.md` and `review.md`; review: the contact sheet and the posting plan.
 
-surface: {{SURFACE}} · 3 palette tones in words: {{TONES}} · key light: position, size, {{KELVIN}} · camera height and focal length · grade: contrast and saturation.
+## Shots
 
-=== FORMATS AND TEXT ===
+| Shot | Mode | Argument | Text |
+|---|---|---|---|
+| C1 announcement | hero | the occasion is coming | headline, `{{OFFER_START}}` |
+| C2 gift picks | flat lay | a gift for everyone | headline, `{{OFFER}}` until `{{DEADLINE}}` |
+| C3 quality | close-up | why this one | one sentence about quality, from the material |
+| C4 last day | seasonal | there is still time | the days left, only when that is the true count to `{{DEADLINE}}` |
 
-Every shot in 1080×1350, 1080×1920 (zone x 180–900, y 250–1420), 1200×628 and 600×300 for the newsletter header. Recomposed, not stretched.
-Text (FigCraft, {{FONT}}): K1 headline + date; K2 headline + "{{DISCOUNT}} until {{DEADLINE}}"; K3 one sentence about quality; K4 "X days left" only if that really is the number of days until the offer ends. CTA {{CTA}}.
+- C1: the main product, the occasion's one element behind it, the headline zone on one side.
+- C2: three to five products from the offer from above, on a seasonal surface, never covering each other.
+- C3: one product detail in the season's light, from a real close-up photo.
+- C4: the product in a gift moment, warmer and closer.
 
-=== DELIVERY ===
+## Prompts
 
-1. concepts.md (3 concepts) — stop. 2. prompts.md (4 shots) — stop.
-3. 4 .psd masters. 4. 16 finals: {{BRAND}}-{{OCCASION}}_<channel>_<shot>_<w>x<h>.png
-5. A contact sheet of all 16 and a posting plan (which shot when, on which channel).
+- Each shot twice: `C<n>v` at 9:16 (the 4:5 is cut from it) and `C<n>w` at 16:9 (the 1200 × 630 and the 600 × 300 are cut from it), the same composition re-laid for the shape.
+- The look, the same words in all eight: the surface, three palette tones, the key's position, size and Kelvin value, the camera height and lens, the grade. The season's light is that of the occasion's date in `{{MARKET}}`.
+- No greeting, script, letters or sacred symbol asked for or allowed. The avoid block adds the hero/seasonal line, the printing line, "tags or cards with writing", and for C2 "double shadows".
+- Attach each product's cut-out of the shot's angle, named Image 1, Image 2 … in the prompt.
 
-=== CHECK ===
+## Text
 
-Contact sheet of all 4 shots — the same light direction, the same temperature, the same grade, the same camera height. Every date and percentage exactly from offer.txt. Every format viewed at phone size.
+- Set in FigCraft in `{{HEADLINE_FONT}}` and `{{BODY_FONT}}`, in `{{LANGUAGE}}`; `{{CTA}}` on every shot.
+- 9:16: inside x 180–900, y 250–1420. On 600 × 300, the headline only.
+- Every date and number exactly as in `offer.txt` and `occasion.txt`.
 
-### AI generator prompt
+## Craft rules
 
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
+- One look across all four shots: the same light direction, temperature, grade and camera height; only the argument changes.
+- Occasions and beliefs: the community's own terms, dates only from an official source, no generated sacred text, script or symbol, and no worship used as a prop.
+- Every product is the photo: never described in a prompt, its label never spelled out; the brand colors shifted toward the season, never stock holiday colors.
+- Each size is laid out from its master, never stretched; resampled once.
 
-*K1, New Year hero:*
+## Checks
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Theme: a winter evening before New Year, carried by one element: a few small warm points of light far behind the product.
-Composition: 4:5 vertical, camera at the product's height, three-quarter view; the product on the right third on a dark walnut surface dusted with a faint layer of fine frost-white felt; the left 40% of the frame is a deep, softly defocused midnight-green wall with a few distant warm out-of-focus points of light low on the left.
-Look (identical in every frame of this campaign): dark walnut and frost-white felt; palette of midnight green, warm brass and frost white; key light a medium soft source from the upper right, slightly behind, 3200 K; camera at product height with a 85 mm lens look; rich contrast, slightly lowered saturation except on the product.
-Shadow: a dark contact shadow at the base, soft forward shadow.
-Camera: 85 mm, f/2.8, product sharp, background points rendered as soft round glows.
-Mood: anticipation, warmth against cold.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject.
-```
-
-*K2, gift flat lay (same look):*
-
-```text
-Image 1, Image 2 and Image 3 are top-down photos of three real products. Put these exact objects into the scene unchanged: the same silhouettes and proportions, the same colors and finish, the same labels and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around them.
-
-Camera: directly overhead, lens parallel to the surface, 4:5 vertical.
-Composition: the three products arranged along a diagonal from lower left to upper right, Image 1 the largest and on the lower-left third; between them a few sprigs of fir, two plain brass bells and a length of undyed cotton ribbon, never covering a product; the upper third is calm frost-white felt.
-Look (identical in every frame of this campaign): dark walnut and frost-white felt; palette of midnight green, warm brass and frost white; key light a medium soft source from the upper right, 3200 K; rich contrast, slightly lowered saturation except on the products.
-Light: the key rakes from the upper right so every object casts a medium-soft shadow toward the lower left, all the same length.
-Camera settings: 35 mm lens look, f/8, everything sharp.
-Mood: generous, orderly, festive.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; double shadows; tags or cards with writing.
-```
-
-## Going further
-
-- Write the offer and the deadlines before anything else: "2 days left" is only allowed if it is true.
-- The same look works for video campaigns too: give it to the short promo prompt as well.
-- The campaign works best when K1 goes out 10–14 days before, and K4 on the last day.
+- The four masters side by side: the same light direction, temperature, grade and camera height.
+- Each product beside its original photo at the same size: silhouette, label and hue read the same; no halo; shadows away from the key.
+- Every date, percentage and day count found in `offer.txt` or `occasion.txt`.
+- All 16 finals at their exact pixel size, each looked at 360 px wide; text inside the safe band on 9:16; the fonts check comes back empty.
+- At 200 %: no generated lettering, script or symbol anywhere.

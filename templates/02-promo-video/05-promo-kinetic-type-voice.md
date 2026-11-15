@@ -1,40 +1,77 @@
 ---
 name: Kinetic typography with voice-over (30 s, 9:16 + 1:1)
 category: Promo video
-description: Education, online course, webinar or book with little footage but a strong message: words are the actors, moving on the voice and the beat, never a paragraph.
-skills: promo-video, voice-over, typography, music-for-video
+description: A 30 s promo carried by moving words for an offer with little footage but a strong message (a course, a webinar, a book, a talk): the narrator's voice first, then 1–4 words at a time timed to it, built in EffectCraft with music from SoundCraft, in 9:16 and 1:1.
+skills: promo-video, voice-over, typography, music-for-video, social-formats
 plan_first: false
 ---
-Use the promo-video, voice-over and typography skills. In EffectCraft, make a 30 s kinetic typography promo for {{COURSE}} ({{INSTRUCTOR}}), aimed at {{AUDIENCE}}. Almost everything is text, but text that moves on the voice and the beat, never a paragraph.
+Make a 30 s kinetic typography promo for `{{PRODUCT}}` by `{{BRAND}}`, aimed at `{{AUDIENCE}}`, in EffectCraft: the words are the actors, 1–4 at a time, each landing on the spoken word of a voice-over recorded first with CraftCrew's narrator, over music made in SoundCraft. Never a paragraph. Use the promo-video, voice-over and typography skills, with music-for-video and social-formats.
 
-=== MATERIAL ({{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, display font {{DISPLAY_FONT}}, body font {{BODY_FONT}}, colors (background {{BACKGROUND_COLOR}}, text {{TEXT_COLOR}}, accent {{ACCENT_COLOR}})
-- `screen/` 2–3 short clips from the course (a lesson screen or the instructor), if they exist
-- `course.txt` what people learn (3 modules), duration, price/enrollment date (only if accurate)
+- `{{PRODUCT}}` — what is promoted: a course, a webinar, a book, a talk (required).
+- `{{BRAND}}` — the person or company behind it (required).
+- `{{AUDIENCE}}` — who it is for (required).
+- `{{KEY_MESSAGE}}` — the one change it promises (optional; default: from `facts.txt`).
+- `{{HOOK}}` — the first spoken line, a question or a claim (optional; default: the best of the hook candidates).
+- `{{CTA}}` and `{{URL}}` — the end card's call to action and address; price and dates only from `facts.txt`.
+- `{{VOICE}}` — the narrator voice (optional; default: one that fits the tone, chosen with the voice-over skill).
+- `{{LANGUAGE}}` — of the voice and the text (default: the language of the user's words).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{PRIMARY_COLOR}}` (background), `{{ACCENT_COLOR}}` (the key word), `{{HEADLINE_FONT}}` (display), `{{BODY_FONT}}` — from `brand/`; the text color is the brand's text color on that background.
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `brand/` — the logo and the fonts.
+  - `footage/` — 2–3 short clips (a lesson screen, the speaker, the book) (optional).
+  - `facts.txt` — what people get (modules, chapters, sessions), length, price, dates, each as it must read (required).
 
-=== VOICE (first, before anything else) ===
+## Deliverables
 
-voice-over skill, {{LANGUAGE}}, voice {{VOICE}}, about 70 words. Line 1 (0.0 s): the hook "{{HOOK_QUESTION}}". Lines 2–6 from a script you write from course.txt. Record the first line and stop so I can hear it.
+1. `brief.md` — the filled brief, the hook candidates with scores, the word-timed text plan (each on-screen phrase with the frame it lands on).
+2. `vo-script.md` — the script (about 70 words), the clips' measured lengths, and the voice's `.srt`.
+3. `{{SLUG}}_instagram-reel_30s_1080x1920.mp4` and `{{SLUG}}_instagram-feed_30s_1080x1080.mp4`, each composed for its format.
+4. A half-size preview of the 9:16 cut, a poster PNG per format, captions as `.srt`, the music as WAV, the saved EffectCraft project and SoundCraft session.
+5. `review.md` — the checks below with their results.
 
-=== ON-SCREEN TEXT ===
+## Work plan
 
-1–4 words at a time; each word comes in on the spoken word (slide or scale, 6 frames, ease-out); the key word bigger and in {{ACCENT_COLOR}}. A change every 3–5 s: the layout rotates, a zoom-through the letter "O", a color inversion, a number that counts up ("3 modules"). In between: 2–3 s of course footage with a push-in.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If `facts.txt` is missing, stop here and list what is needed: what the offer contains is never invented.
+2. Write at least five hooks of different types, score them as the promo-video skill does, keep the best as the first line.
+3. Write `vo-script.md` from `facts.txt` (the hook at 0.0 s, then the problem, what they get, the proof, the CTA), record it line by line with the narrator, and lock its timing: every word's frame is the clock for the text.
+4. Build the 9:16 composition in EffectCraft: each phrase enters on its word; footage cut in where it exists.
+5. Make the music in SoundCraft under the locked voice; place it.
+6. Render the preview, review against **Checks**, fix. Compose the 1:1 version for itself, render both, write `review.md`.
 
-Display font ~140 px in 9:16, text within x 180–900.
+## Format
 
-=== SOUND ===
+- 1080×1920 and 1080×1080, 30 fps, exactly 900 frames (30.0 s).
+- 100 BPM = 18 frames per beat, 50 beats.
 
-music-for-video, lo-fi or upbeat 100 BPM, 12–18 dB below the voice, a pop on key words (sparingly), peak on the CTA.
+## Text and motion
 
-=== DELIVERY ===
+- 1–4 words on screen at a time; each phrase enters on its spoken word (a 6-frame slide or scale with an ease-out), holds still while it is read, and leaves with the same move the next one enters with.
+- The key word of each line bigger and in `{{ACCENT_COLOR}}`; one motion language for the whole video.
+- A change of layout every 3–5 s (90–150 frames): the layout rotates, a zoom-through a letter, a color inversion, a number that counts up from `facts.txt`; footage, when there is any, for 2–3 s with a push-in.
+- The display font at about 140 px in 9:16, inside the safe band of the skill social-formats; sizes for 1:1 from the typography skill.
 
-vo-script.md + first line → stop. Plan with hooks and shots → stop. Preview → stop. Final: {{CAMPAIGN}}_instagram-reel_30s_1080x1920.mp4 and _1080x1080.mp4 (composed separately), .srt subtitles, posters, project.
+## Sound
 
-Check: the on-screen text follows the voice (no word more than 3 frames late), nothing flickers, no fallback font.
+- The voice leads; the music 12–18 dB under it, ducked where it speaks; a soft pop on a few key words, the peak on the CTA, the last hit ending by f899.
+- Mix to −14 LUFS integrated, true peak at most −1 dBTP.
 
-## Going further
+## Craft rules
 
-- Provide 3 sentences students actually wrote (from your material): build the hook from them.
-- Knob: no voice, music only, for feeds watched without sound; then the text carries everything.
-- Ask for a carousel from the same phrases too (skill `carousel`).
+- The voice is locked before any text is animated; the text follows the voice, never the other way round.
+- The on-screen words are the shortest form of what is said, not a transcript; the captions transcribe, the kinetic text designs.
+- Never a centered paragraph, never a whole sentence fading in at once, nothing that flickers or shows for a frame or two.
+- Prices, dates, modules and results only from `facts.txt`; no promise of results.
+
+## Checks
+
+- Both exports exactly 900 frames.
+- Every phrase lands within 3 frames of its spoken word (the text plan against the voice's `.srt`, checked on frames at five words).
+- The slideshow test on the first 3 s; a layout change at least every 150 frames.
+- No fallback font (the typography skill's check in EffectCraft and on a zoomed frame); text readable at phone size.
+- Every fact on screen or in the voice found in `facts.txt`.
+- Measured loudness and true peak.
+- `review.md` ends with a table: format, file, frames, poster, fonts per role, loudness.

@@ -1,78 +1,115 @@
 ---
-name: Fashion collection lifestyle with AI model (30 s + 10 s)
+name: Fashion collection lifestyle with one AI model (30 s + 10 s)
 category: AI commercial
-description: Clothing, modest fashion, shoes or bags; a collection launch or seasonal lookbook in motion with one fictional model, a garment-swap match cut, 30 s plus a 10 s teaser.
+description: A collection launch or seasonal lookbook in motion for clothing, shoes or bags: one fictional model in two real pieces, a garment-swap match cut, music and two supers, 30 s with a 10 s teaser. Plans first; you generate the model reference, stills and clips in your own AI image and video tool from the prompts it writes, and it does the edit, grade and sound in the apps.
 skills: ai-commercial, storyboard, video-prompts, music-for-video, social-formats
-plan_first: false
+plan_first: true
+generator: true
 ---
-Make an aspirational 30 s AI fashion spot (skill ai-commercial) for the {{COLLECTION}} collection by {{BRAND}}. Angle: aspirational life, lifestyle register (golden hour, warm truthful tones). One fictional adult model wears two pieces from the collection: {{GARMENT_A}} and {{GARMENT_B}}. No narration, only music and two supers.
+Make a 30 s aspirational AI fashion commercial and a 10 s teaser for the `{{COLLECTION}}` collection by `{{BRAND}}`: one fictional adult model wears `{{GARMENT_A}}` and then `{{GARMENT_B}}`, the change happening on a match cut, with no voice, only music and two supers. You plan the spot, write every prompt into `prompts.md`, judge the takes the user generates in `{{AI_TOOL}}` against the garments' photos, animate the real flat lays in EffectCraft, edit and grade in FilmCraft and score in SoundCraft. Use the ai-commercial skill with storyboard, video-prompts, music-for-video and social-formats.
 
-=== MATERIAL ({{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `komad-a/` front.jpg, back.jpg, detalj-tkanina.jpg, detalj-dugme.jpg, na-lutki.jpg (the real cut and length)
-- `komad-b/` the same
-- `packshot/` flatlay-a.png, flatlay-b.png (real, photographed) · `brand/` logo.svg, brand.json
-- `facts.md`: fabric {{FABRIC}}, sizes {{SIZES}}, price from {{PRICE}}, CTA "{{CTA}}"
+- `{{COLLECTION}}` — the collection's name as the brand writes it (required).
+- `{{BRAND}}` — the brand (required).
+- `{{GARMENT_A}}` and `{{GARMENT_B}}` — the two pieces shown, as named in the material (required).
+- `{{AUDIENCE}}` — who the collection is for (optional; default: from the brand).
+- `{{MODEL}}` — the fictional model: age range, hair, build, demeanor, and how the pieces are worn (layering, coverage, a head covering, styling) exactly as the brand's own photos show (optional; default: cast from the audience and the brand's photos).
+- `{{SETTING}}` — one location with no landmark, signage or glass (optional; default: a quiet stone or plaster street at golden hour).
+- `{{HOOK}}` — the opening super, at most four words (optional; default: written from the collection's idea).
+- `{{CTA}}` — a verb; `{{URL}}` and any price only from the material.
+- `{{TONE}}` — three words (optional; default: from the brand); `{{AVOID}}` (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the supers (default: the language of the user's words).
+- `{{AI_TOOL}}` — the user's image and video tool and model, and `{{CLIP_LENGTH}}` in seconds (optional; default: one model, generated shots of 2–3 s).
+- `{{SLUG}}` — the short name every file starts with (default: from the collection).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `garment-a/` and `garment-b/` — each piece front, back, a fabric detail, a fastening detail, and on a mannequin or model so the real cut and length show (required).
+  - `packshot/` — the real flat lays of both pieces, cut out (required for the closing shot).
+  - `brand/` — the logo, `brand.json`, the fonts; the brand's own campaign photos for styling (optional).
+  - `facts.md` — fabric, sizes, price, each with its source.
 
-=== MODEL (PRESENTER) ===
+## Deliverables
 
-A fictional person who does not resemble any real person: {{AGE}} years old, {{HAIR}}, {{BUILD}}, a calm self-assured walk, minimal makeup. For the modest line: {{HIJAB_OR_NOT}}. First write me the prompt for ONE reference image (full body, even light, neutral background); once I approve it, it goes in as the reference for every shot. Never "the same woman" in words alone.
+1. `commercial.md` — the filled brief, look bible, the garment locks, the model description, the shot list of both cuts; `storyboard.md` — a panel per shot.
+2. `prompts.md` — every prompt with tool, model, settings, takes and the chosen take with the reason.
+3. `handoff.md` — what the user generates and where the takes go, and, at the end, the AI-content labels for upload and the note that the model is generated.
+4. `{{SLUG}}_presenter.png` (the approved model reference), `{{SLUG}}_shotNN.png` with `.psd`, `{{SLUG}}_contact-sheet.png`.
+5. `{{SLUG}}_commercial_30s_1080x1920.mp4`, `_1080x1350.mp4`, `{{SLUG}}_commercial_10s_1080x1920.mp4`, each with a poster PNG of the same name.
+6. The music WAV with stems; the SoundCraft session, the FilmCraft and EffectCraft projects.
+7. `review.md` — the checks below with their results.
 
-=== LOOK BIBLE ===
+## Phases
 
-A single old stone alley with no recognizable landmarks and no signage, golden hour, the sun low behind the model (backlight), warm bounce fill off the stone walls. Palette: the collection colors {{COLLECTION_COLORS}} + sandy stone + deep shadow. Medium telephoto, shallow focus, soft grain, natural saturation. Never: shop windows, glass, wet pavement, signage, logos on clothing.
+1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with a garment lock per piece (color, pattern, length, cut, fastenings, seams) and the model description, and `storyboard.md`; without the garments' photos the phase stops there and lists them; review: the concept, the model description, the board and both supers.
+2. **Model and still prompts** — the prompt for one full-body model reference (even light, neutral background, wearing `{{GARMENT_A}}`), one key-frame prompt per generated shot that names the reference by file, and `handoff.md` with the takes and their names (`takes/stills/shotNN_a.png`, …; 3 takes each for 6a and 6b); review: the prompts, then the user generates the reference first and the takes with it.
+3. **Stills** — the model reference chosen, the best take per shot judged zoomed in against the garment photos and the reference, 6a and 6b chosen as a pair, the stills and contact sheet, the motion prompts and the clips in `handoff.md`; review: the contact sheet beside the reference and the garment photos, then the user generates the clips.
+4. **Edit preview** — the chosen clips with the rejected takes and why, the flat lays animated in EffectCraft, the 30 s cut on the beat and graded in FilmCraft with a rough music bed, `{{SLUG}}_commercial_30s_preview_540x960.mp4`; review: the preview and a frame per shot.
+5. **Finals** — the score in SoundCraft, the 10 s teaser cut new, both cuts composed per format and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: the posters, one frame per format and `review.md`.
 
-=== GARMENT RULES ===
+## Look
 
-In every shot the piece is exactly as in the photos: color, pattern, length, cut, buttons and seams. Discard any take in which the cut changes. Dressing is never shown: piece B appears on the cut (match cut) and A never returns. No claims about how it "fits" or "wears all day": the model's body illustrates the look.
+- One `{{SETTING}}` with no landmarks, signage, shop windows, glass or wet ground.
+- Golden hour: the sun low behind the model (backlight), warm bounce fill from the walls onto the face.
+- Palette: the collection's colors from the photos, one neutral from the setting, deep shadow.
+- Medium telephoto, shallow focus, soft grain, natural saturation.
+- The model: one approved reference in every shot; plain styling with no text or logos except the brand's own as composited.
 
-=== SHOT LIST 30 s (total = 30.0 s) ===
+## Shot list
 
-- 1) 0.0–2.0 medium: the model already walking toward camera, the fabric of piece A swaying. Super: "{{HOOK_SUPER}}".
-- 2) 2.0–4.5 wide: the alley, the model small in frame, the sun behind her.
-- 3) 4.5–6.5 macro: fabric in the wind against the light (detail).
-- 4) 6.5–9.0 profile, tracking alongside her: walking along a stone wall.
-- 5) 9.0–11.0 detail: a hand passes over a button/seam (without unbuttoning).
-- 6a) 11.0–13.0 SIGNATURE MATCH CUT: the model turns toward camera in piece A, framed knee-up...
-- 6b) 13.0–15.5 ...the same shot, the same pose on the cut, now in piece B; the turn completes.
-- 7) 15.5–18.0 wide: she sits down on stone steps, the sun at the edge of frame.
-- 8) 18.0–20.0 close-up: her face, a smile that arrives late, a glance over the shoulder.
-- 9) 20.0–22.5 top-down: a bag/scarf beside her on the stone (if it is part of the collection; otherwise hold shot 3 longer).
-- 10) 22.5–25.0 from behind: she walks away down the alley, piece B against the light.
-- 11) 25.0–27.0 REAL flatlays A and B as cut-out layers, parallax in EffectCraft.
-- 12) 27.0–30.0 end card: logo, "{{COLLECTION}}", "{{CTA}}".
+Main cut, 30.0 s, cut on the beat at 96 BPM where a cut falls near one.
 
-10 s teaser: 1 (1.5) · 3 (1.5) · 6a+6b (4.0) · 11 (1.0) · 12 (2.0).
+| # | Seconds | Shot | What happens | Piece |
+|---|---|---|---|---|
+| 1 | 0.0–2.0 | Medium | The model already walking toward camera, the fabric moving. `{{HOOK}}` on screen. | A |
+| 2 | 2.0–4.5 | Wide | The setting, the model small in frame, the sun behind. | A |
+| 3 | 4.5–6.5 | Macro | The fabric in the wind against the light. | A |
+| 4 | 6.5–9.0 | Profile tracking | Walking alongside a wall. | A |
+| 5 | 9.0–11.0 | Detail | A hand passes over a fastening or seam, without opening it. | A |
+| 6a | 11.0–13.0 | Signature ★ | Knee-up, the model starts a turn toward camera. | A |
+| 6b | 13.0–15.5 | Signature ★ | The same framing and pose on the cut, now in B; the turn completes. | B |
+| 7 | 15.5–18.0 | Wide | The model sits on steps, the sun at the edge of frame. | B |
+| 8 | 18.0–20.0 | Close-up | The face, a smile that arrives late, a glance over the shoulder. | B |
+| 9 | 20.0–22.5 | Top-down | An accessory from the collection beside the model; none in the collection: a longer fabric macro. | B |
+| 10 | 22.5–25.0 | From behind | The model walks away, B against the light. | B |
+| 11 | 25.0–27.0 | Packshot | The real flat lays of A and B as cut-out layers, parallax in EffectCraft. | real |
+| 12 | 27.0–30.0 | End card | Logo, `{{COLLECTION}}`, `{{CTA}}`. | real |
 
-=== SOUND ===
+The lengths add up to 30.0 s (2.0 + 2.5 + 2.0 + 2.5 + 2.0 + 2.0 + 2.5 + 2.5 + 2.0 + 2.5 + 2.5 + 2.0 + 3.0).
 
-music-for-video: warm groove, 96 BPM, cuts on the beat, a hit at 0.0 s and on the 6a→6b cut, ending exactly on the end card. SFX: a footstep on stone, fabric rustling in the wind.
+10 s teaser, new from the same takes: 1 (0.0–1.5) · 3 (1.5–3.0) · 6a and 6b (3.0–7.0) · 11 (7.0–8.0) · 12 (8.0–10.0); 1.5 + 1.5 + 4.0 + 1.0 + 2.0 = 10.0 s.
 
-=== DELIVERY ===
+## Sound
 
-kolekcija_commercial_30s_1080x1920.mp4, _1080x1350.mp4, kolekcija_commercial_10s_1080x1920.mp4; poster PNG; kolekcija_presenter.png; stills + .psd; commercial.md, prompts.md; projects.
+- No voice. Music with music-for-video: a warm groove around 96 BPM, a hit on 0.0 s and on the 6a→6b cut, ending exactly on the last frame; a bounce per cut.
+- Effects: footsteps on the ground, fabric in the wind.
+- Every motion prompt asks for no music.
+- Mix to −14 LUFS integrated, true peak at most −1 dBTP.
 
-=== CHECK ===
+## AI generator prompt
 
-The same model (face, hair, build) in every shot as on the reference; pieces A and B identical to the photos in every shot (compare the color with the eyedropper in PhotoCraft); no extra fingers, floating objects or reflections; the seconds add up; the spot works without sound. In the summary, state that the person is generated and that the fit on her is illustrative, and which AI labels each platform requires.
-
-### AI generator prompt
-
-*Key frame, shot 6b (match-cut half):*
+Key frame for shot 6b (fill the angle brackets from `commercial.md`):
 
 ```text
-Image 1 = real photo of {{GARMENT_B}} (exact color, pattern, length, cut, buttons and seams). Image 2 = approved presenter reference: a fictional, non-identifiable person, not resembling any real individual; keep her face, hair and build identical. Image 3 = approved key frame of shot 6a: copy its framing, her pose and position exactly. Scene: {{LOOK_BIBLE}}.
-Knee-up framing, she is mid-turn toward camera wearing {{GARMENT_B}}, the hem swinging slightly outward, low golden sun directly behind her, warm bounce from the stone walls on her face. Shallow depth of field, soft grain, vertical 9:16. No text, letters or logos on clothing or walls, two well-formed hands, no shop windows or reflections.
+Image 1 = real photo of {{GARMENT_B}}: exact color, pattern, length, cut, fastenings and seams. Image 2 = approved model reference: a fictional, non-identifiable person, not resembling any real individual; keep the face, hair, build and the way the piece is worn identical. Image 3 = approved key frame of shot 6a: copy its framing, pose and position exactly. Scene: <look bible, verbatim>.
+Knee-up framing, the model mid-turn toward camera wearing {{GARMENT_B}}, the hem swinging slightly outward, low sun directly behind, warm bounce on the face. Shallow depth of field, soft grain, <aspect ratio>. No text, letters or logos on clothing or walls, two well-formed hands, no shop windows or reflections.
 ```
 
-*Motion, shot 6b (2.5 s):*
+## Craft rules
 
-```text
-She completes the turn toward camera in one smooth motion, weight settling onto her front foot; the hem of the garment swings out and falls back with real fabric weight; her gaze lands on the lens and a small smile arrives late. Camera: locked off, a very slight push-in. Pace: unhurried, natural. Audio: one footstep on stone, soft wind, no music. The garment keeps its exact cut, length and color throughout. Face clear and natural, two well-formed hands. No on-screen text, subtitles, captions, logo or watermark.
-```
+- One angle (aspirational life) and one register (lifestyle).
+- The garment lock is pasted unchanged into every prompt; a take where the color, length, cut or fastenings change is rejected.
+- Dressing is never shown: B arrives on the cut, A does not return.
+- No claim about fit, comfort or wear ("fits everyone", "all day") unless `facts.md` states it with a source; the model illustrates the look.
+- One action and one camera move per shot; the scale changes on every cut.
+- Supers only at the open and the end card, inside each format's safe band (skill social-formats).
 
-## Going further
+## Checks
 
-- A photo of the piece "on a mannequin" stops the model from shortening or narrowing the cut: that is the most common mistake in AI fashion shots.
-- Generate 6a and 6b from the same reference pose; approve them as a pair, otherwise the match cut "jumps".
-- For the modest line, include the exact way the headscarf is worn in the model reference; the agent keeps it in every shot.
+- Each piece's color sampled with the eyedropper in PhotoCraft on three stills and on its photo: the same color.
+- A frame from the middle of every shot: the cut, length, pattern and fastenings as in the photos.
+- The same face, hair, build and styling as the reference in every shot.
+- No extra fingers, floating objects or reflections, zoomed in.
+- 6a and 6b overlaid at 50 %: the body's position matches on the cut.
+- Exported lengths measured: 30.0 s and 10.0 s; loudness and true peak measured.
+- `review.md` ends with a table: cut, length, format, file, poster, generated shots, the note that the model is generated and the fit illustrative, and the AI-content label each platform needs.

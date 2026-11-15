@@ -1,54 +1,68 @@
 ---
-name: Webinar clip – SaaS feature explained (60 s, 16:9 + 9:16)
+name: Webinar clip – software feature cutaways (16:9 + 9:16)
 category: B-roll
-description: A webinar or presentation excerpt where the speaker talks over a shared screen or from a webcam; sharp, enlarged screen recordings of each named feature, plus a 9:16 version.
-skills: broll-cutaways, typography
+description: A webinar or presentation excerpt where the speaker explains a software product over a small, blurry shared screen: lays sharp, enlarged screen recordings of exactly the feature named over the finished base in FilmCraft, in 16:9 and a 9:16 version built on the speaker, the length unchanged. Nothing generated, nothing stock.
+skills: broll-cutaways, typography, social-formats
 plan_first: false
 ---
-Add cutaways over my webinar excerpt (skill broll-cutaways): enlarged, sharp screen recordings of exactly the feature the speaker names. The base stays.
+Lay sharp screen-recording cutaways over the finished webinar excerpt `{{BASE_VIDEO}}`, in which `{{SPEAKER}}` explains `{{PRODUCT}}`, in FilmCraft: every time a feature or a button is named, a new, sharp recording of exactly that part of the product, enlarged, while the voice runs on; the reasons and results stay on the speaker. A 16:9 sequence and a 9:16 sequence built on the speaker, each exactly as long as the base. Use the broll-cutaways skill for the method, typography for the captions and social-formats for the formats.
 
-=== BASE VIDEO ===
+## Inputs
 
-base/webinar_60s.mp4, 1920x1080, 30 fps: speaker {{NAME}} in a webcam bubble (circle, bottom right) + a shared screen that is blurry and small. Transcript from FilmCraft; check technical terms ({{TERM_1}}, {{TERM_2}}) by hand.
+- `{{BASE_VIDEO}}` — the finished, approved excerpt in 16:9 without burned-in captions (required). Its size, frame rate and length are read from the file.
+- `{{TRANSCRIPT}}` — an `.srt` of the base (optional; default: FilmCraft's transcript, with the product's terms corrected by hand).
+- `{{SPEAKER}}` — the presenter (required).
+- `{{PRODUCT}}` — the software (required).
+- `{{TERMS}}` — the feature and button names exactly as the product spells them (optional; default: from `screens/` and the product's UI).
+- `{{LANGUAGE}}` — of the speech and captions (default: detected from the base).
+- `{{BODY_FONT}}` — the captions font (default: from `brand/`).
+- `{{SLUG}}` — the short name every file starts with (default: from the base's file name).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `screens/` — new screen recordings of the same steps on a demo account, at 1920×1080 or larger, slow, with notifications off (required for any cutaway).
+  - `brand/` — the fonts.
 
-For 9:16: a second sequence at 1080x1920, the base framed on the webcam (face), the cutaways are full-frame screens.
+## Deliverables
 
-=== WHERE THE CUTAWAYS GO ===
+1. `brief.md` — the filled brief, ASSUMPTION and MISSING lines.
+2. `cutaways.md` — the base's measured size, frame rate and length; one row per cutaway (start, end, length, quoted words, the recording and its in-point, the crop in each format); the coverage sum.
+3. `{{SLUG}}_broll_<length>s_1920x1080.mp4` and `{{SLUG}}_broll_<length>s_1080x1920.mp4`, captions burned in; `<length>` the base's length in whole seconds.
+4. A half-resolution preview of each; the saved FilmCraft project with both sequences.
+5. `review.md` — the checks below with their results.
+6. `handoff.md` — the steps that still need a sharp recording, and where to record them.
 
-- Every time they say the name of a feature or a button ("{{FEATURE}}", "you click {{BUTTON}}") → a screen recording of that part, enlarged 150–200 %, 1.5–2.5 s (demo may run longer).
-- "Why" explanations and results/numbers → on the speaker.
-- The first 3 s and the last sentence → the speaker.
-- 40–50 % coverage (the screen is the subject here).
+## Work plan
 
-=== B-ROLL SOURCES ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the base or `screens/` is missing, stop here and list what is needed: a screen is never generated or mocked up.
+2. Open and measure the base in FilmCraft as the broll-cutaways skill does; write its size, frame rate and length into `cutaways.md`; lock V1 and A1.
+3. Get the words with their times; correct every product term against `{{TERMS}}`; check three words against the picture.
+4. Build the 9:16 base sequence: the speaker's webcam image enlarged to fill it, if a frame at full size still looks sharp; otherwise the 16:9 base as a band over a blurred, enlarged copy of itself. Lock it.
+5. Plan every window in `cutaways.md` (below), each quoting its words.
+6. Place the recordings on V2 of both sequences as the skill does, each cropped and enlarged to the part that matters (150–200 %), a gentle push-in across the window; in 9:16, a section of the screen chosen, never squeezed.
+7. Captions last.
+8. Render both previews and a frame from the middle of every cutaway at 100 %; review against **Checks**, fix, render the finals, write `review.md` and `handoff.md`.
 
-screens/ new, sharp screen recordings of the same steps (recorded on a demo account at 1920x1080 or 2x, slowly, with no notifications). If there is no recording for a window: a frame from the base enlarged with a push-in, or no cutaway. No stock, nothing generated (a screen is never generated).
+## Where the cutaways go
 
-=== PLACEMENT ===
+- The first 3 s and the last sentence on the speaker.
+- Every feature or button named: the recording of exactly that, from the moment it is named.
+- The "why", results and numbers on the speaker.
+- Coverage 40–50 % (the screen is the subject here), cutaways of 1.5–2.5 s, up to 4 s for one click-through that needs it; the count follows from the measured length: coverage × length ÷ average cutaway length (45 % of 60 s with 2 s cutaways is about 13).
+- A window with no new recording gets the base's own frame enlarged with a push-in, or no cutaway.
 
-Screen cutaway: fillFrame, then enlarge to the relevant part (effects motion), a gentle push-in across the window; in 9:16 the screen is not squeezed, a section of it is chosen instead. Color: no grade on screens (the UI keeps its exact colors). Captions last.
+## Craft rules
 
-=== DELIVERY, CHECK ===
+- The base never moves; both finals are the base's length to the frame.
+- Screens keep the product's exact colors: no grade, no color match on UI.
+- Demo data only; no real client names, emails or figures; notifications and personal tabs out of shot.
+- Every recording shows the current version of the product as named by the speaker.
+- Captions inside the safe area of each format, unchanged across the cutaways.
 
-webinar_broll_60s_1920x1080.mp4, webinar_broll_60s_1080x1920.mp4, preview, cutaways.md.
+## Checks
 
-Check: every screen matches the spoken feature and the current version of the app; UI text legible on a phone (frame at 100 %); no real client data; duration 60 s in both.
-
-### AI generator prompt
-
-*(not used: screens are never generated; only a neutral transition if needed)*
-
-*Key frame, neutral transition:*
-```text
-Look matched to the base: cool neutral office light, clean minimal tones. A plain closed laptop with no logo on a light wooden desk beside a notebook with a blank cover and a pen. Horizontal 16:9. No people, no text, screens or logos anywhere, no reflections.
-```
-*Motion, neutral transition (2.5 s, silent):*
-```text
-Camera: one slow lateral slide from left to right past the laptop. Nothing else moves. Calm pace. Audio: none, silent clip. No on-screen text, subtitles, captions, logo or watermark.
-```
-
-## Going further
-
-- Re-record the key steps in high resolution after the webinar: the blurry shared screen is the main problem with webinar clips.
-- In the 9:16 version the face fills the frame and the screens are cutaways: that is the format people watch on a phone.
-- Give the agent a list of the exact feature names; the transcript often gets them wrong.
+- Both finals' length equals the base's to the frame; V1 and A1 unchanged.
+- Every cutaway's screen matches the feature spoken in its window (a frame per cutaway beside its quoted words).
+- UI text legible on a frame of the 9:16 final at 100 %.
+- No real client data in any frame; every cut between words.
+- The coverage sum inside 40–50 %, or the reason stated; at least 1 s of speaker between cutaways.
+- Captions match the speech with the product's terms spelled as in `{{TERMS}}`; no fallback font.
+- `review.md` ends with the table: window, quoted words, recording, crop, and the coverage in % per format.

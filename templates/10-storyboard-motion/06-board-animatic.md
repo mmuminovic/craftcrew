@@ -1,22 +1,51 @@
 ---
 name: Animatic (storyboard + temp voice in rhythm)
 category: Storyboard & motion
-description: Pick when you want to play an approved storyboard in real time with a temporary voice and a click track before anything is generated. Length and format of the final video.
+description: Plays an approved storyboard in real time before anything is generated: the panels as stills in FilmCraft at their exact durations, a temporary narration from CraftCrew's narrator, a click track, and a timing table showing which lines do not fit. Half-resolution MP4 at the final video's length and format.
 skills: storyboard, voice-over, promo-video
 plan_first: false
 ---
-From the approved storyboard ({{STORYBOARD_MD_PATH}}), make an animatic: the panels in order in FilmCraft, each exactly as long as the table says.
+Make an animatic of the approved storyboard `{{STORYBOARD}}` in FilmCraft: every panel as a still, exactly as long as the table says, with a gentle camera move, a temporary narration from CraftCrew's narrator placed line by line, a click track from SoundCraft and the panel number and duration burnt into the corner. It is a working version for judging pace, not the final video, and nothing is generated. Use the storyboard skill for the table, voice-over for the narration and promo-video for the timeline work.
 
-1. Each panel as a still on the timeline, with the gentle camera move written in the panel (push-in, pan) so I can feel the pace.
-2. Temporary voice: record the narration with the CraftCrew narrator ({{VOICE_OR_"you choose"}}), sentence by sentence, and place each one on its panel. If a sentence does not fit its panel, do not speed up the voice: mark the panel red in storyboard.md and propose a shorter sentence.
-3. A temporary click on every cut (metronome at {{BPM}} BPM) so I can see whether the cuts land on the rhythm.
-4. On every panel, the panel number and duration in the corner (in the animatic only).
-5. Export: half resolution, MP4, plus a list: panel, planned duration, actual voice length, difference.
+## Inputs
 
-This is a working version, not the final video. Generate nothing.
+- `{{STORYBOARD}}` — the approved `storyboard.md` and its sheet PNGs or key frames (required; default: `storyboard.md` and `storyboard/` in the session folder).
+- `{{LENGTH}}`, format and fps — from the storyboard (default fps: 30).
+- `{{BPM}}` — the tempo of the click (optional; default: from the storyboard's music cue, else 120 BPM).
+- `{{NARRATOR_VOICE}}` — the narrator voice (optional; default: chosen per the voice-over skill).
+- `{{LANGUAGE}}` — of the narration (default: the storyboard's).
+- `{{SLUG}}` — the short name every file starts with (default: the storyboard's).
 
-## Going further
+## Deliverables
 
-- Watch the animatic without sound, then with sound. If you do not understand the message without sound, the subtitles and on-screen text are not enough.
-- This is where cutting is cheapest: every panel dropped in the animatic is 2–3 takes fewer.
-- Once the animatic is approved, its duration table becomes the law for the motion prompts and the music.
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. `{{SLUG}}_animatic.fcproj` (the saved FilmCraft project) and the narration WAVs with their `.srt`.
+3. `{{SLUG}}_animatic_<width>x<height>.mp4` — at half the final resolution (960×540 for 1920×1080, 540×960 for 1080×1920).
+4. `{{SLUG}}_click_{{BPM}}bpm.wav` and the SoundCraft session it was bounced from.
+5. `timing.md` — per panel: planned duration, narration length, difference, the nearest beat to its cut and the offset in frames; every panel whose line does not fit marked OVER with a shorter line proposed.
+6. `storyboard.md` updated: OVER panels flagged in their status column; nothing else changed.
+
+## Work plan
+
+1. Read the storyboard. Write `brief.md`. If a panel has no picture (no sheet frame, no key frame), stop and list it.
+2. Record the narration with the narrator sentence by sentence (skill voice-over); measure each WAV.
+3. In SoundCraft, make a click on every beat at `{{BPM}}` for the whole length and bounce it as WAV.
+4. In FilmCraft: place every panel's picture for exactly its duration (frames = seconds × fps), a slow push-in or pan per panel as written in its camera column, each narration line at the start of its panel, the click on an audio track, and the panel number and duration in a corner title. Find the commands with `app_commands` first.
+5. Export the half-resolution MP4; write `timing.md`; flag OVER panels in `storyboard.md`.
+6. Review against **Checks**, fix, save.
+
+## Craft rules
+
+- A line that does not fit its panel is never sped up and the panel is never stretched: mark it OVER and propose a shorter line at about 2.5 words a second.
+- The camera move on a still is gentle (a few percent of scale over the panel), one move per panel, as the storyboard says.
+- Cuts are compared with the click: a cut more than 2 frames off the nearest beat is noted in `timing.md`; at 30 fps one beat is 1,800 ÷ `{{BPM}}` frames (15 at 120 BPM, 18 at 100 BPM).
+- Panel numbers and durations appear only in the animatic, never in a deliverable meant for publishing.
+- The animatic changes no approved decision: proposals go into `timing.md`, not into the panels.
+
+## Checks
+
+- The timeline's length equals the storyboard's total, to the frame; each panel's length in frames equals its seconds × fps.
+- Every narration line measured and compared; every OVER panel has a proposed line.
+- The click starts on frame 0 and runs the whole length at `{{BPM}}`.
+- Watch frames exported at every cut: the right picture, the corner title right, no black frame between panels.
+- The MP4's resolution, fps and length read back from the file.

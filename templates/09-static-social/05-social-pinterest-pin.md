@@ -1,64 +1,80 @@
 ---
 name: Pinterest pin (keyword-led, 2:3)
 category: Static social ads
-description: For products or content people plan around (home, food, weddings, fashion, DIY) — a 1000×1500 inspiration pin with search keywords in the title, built to live in search for months.
-skills: product-scenes, graphic-design, ad-creative
+description: Two 1000×1500 inspiration pins for a product people plan around, with the search keyword in the title on the image and in the pin copy. It uses a real lifestyle photo; without one, it writes a scene prompt for your own AI image tool and delivers the pins' layout ready for the take.
+skills: product-scenes, graphic-design, ad-creative, typography
 plan_first: false
+generator: true
 ---
-Make a 1000×1500 Pinterest pin for {{PRODUCT}} ({{BRAND}}). Pinterest is a search engine: the title on the image and the description contain what people actually type ({{KEYWORDS}}, e.g. "small balcony ideas", "gift for mom"). The image is inspiration, not an ad.
+Make two 1000×1500 Pinterest pins for `{{PRODUCT}}` by `{{BRAND}}`. Pinterest works as a search engine: the title on the image and the pin copy use what people really type (`{{KEYWORDS}}`), and the picture is inspiration for `{{IDEA}}`, not an ad. The scene comes from a real photo or from a prompt for the user's AI image tool; the text is set in FigCraft. Use the skills product-scenes, graphic-design, ad-creative and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` real photos of the product (front, three-quarter, top-down)
-- `brand/` logo, brand.json, fonts/
+- `{{PRODUCT}}` — what is pinned (required).
+- `{{BRAND}}` — the brand (required).
+- `{{IDEA}}` — the plan or search the pin answers, in the searcher's words (required).
+- `{{KEYWORDS}}` — 2–5 search phrases the user has from Pinterest's own search suggestions or their analytics (optional; default: phrases derived from the idea, marked ASSUMPTION).
+- `{{URL}}` — the destination page (required; from the material only).
+- `{{LANGUAGE}}` (default: the language of the user's words); `{{MARKET}}` (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — real photos of the product (front, three-quarter, top-down) (required).
+  - `lifestyle/` — real photos of the product in a real space (optional; they replace the generated scene).
+  - `page.txt` — what the destination page offers, so the title promises only that.
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-For which idea/search: {{IDEA}}. Destination: {{URL}} (product page or article).
+## Deliverables
 
-=== IMAGE ===
+1. `brief.md` — the filled brief, the keywords and the two titles.
+2. `{{SLUG}}_pinterest_1000x1500_01.png` and `{{SLUG}}_pinterest_1000x1500_02.png` (a different title on each); the FigCraft file.
+3. `pin-copy.md` — the pin title and description for each, with character counts, and the destination.
+4. Only when the scene must be generated: `prompts.md`, `handoff.md`, and layout proofs `{{SLUG}}_pinterest_layout_1000x1500_01.png` and `_02.png` with the real cut-out in place.
+5. `review.md` — the checks with their results.
 
-A lifestyle or flat lay shot (product-scenes skill) that shows the idea in a real space; the product is the real cut-out; vertical 2:3, rich but tidy; the top quarter calm (wall, sky, surface) for the title.
+## Work plan
 
-=== TEXT ON THE IMAGE (FigCraft) ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. No real product photo or no destination: stop and list what is needed.
+2. Choose the keyword for each pin and write the two titles; check each against `page.txt`.
+3. The picture. A real lifestyle photo: prepare it in PhotoCraft (crop to 2:3, exposure only). Otherwise make the cut-out (product-scenes, step 3) and write the scene prompt (below) into `prompts.md`, and `handoff.md`.
+4. Set the text in FigCraft (layout below), one frame per pin.
+5. Write `pin-copy.md`.
+6. Review against **Checks**, fix, export the pins (or the layout proofs), write `review.md`.
 
-- Title with the keyword, 4–8 words, 90–130 px, {{FONT}}, on the calm part of the image or on a solid-color band across the top quarter.
-- Optional subtitle at 40–52 px ("5 combinations", "with {{PRODUCT}}"), only if it is exactly what the page offers.
-- Logo or {{URL}} small, bottom center, 26–30 px.
+## Layout
 
-=== PIN COPY ===
+- 1000×1500, margins 64 px.
+- The top quarter (y 0–375) is calm (a wall, sky, an even surface) or a solid brand-color band, for the title.
+- Title with the keyword, 4–8 words, 90–130 px, `{{HEADLINE_FONT}}`.
+- Optional subtitle 40–52 px, only when it says exactly what the page offers.
+- Logo or the domain of `{{URL}}`, small (26–30 px), bottom center.
 
-- Pin title: max 100 characters, keyword at the start.
-- Description: up to 500 characters, natural sentences with 2–3 keywords, no hashtag lists.
+## Pin copy
 
-=== DELIVERY ===
+- Pin title: at most 100 characters, the keyword at the start.
+- Description: at most 500 characters, natural sentences with 2–3 keywords, no lists of hashtags.
 
-prompts.md, stop; {{CAMPAIGN}}_pinterest_1000x1500_01.png (and _02 with a different title); pin-copy.md.
+## Scene prompt
 
-=== CHECK ===
+Only without a real lifestyle photo. Write it in `prompts.md` with product-scenes (Lifestyle or Flat lay mode, the fixed blocks from craft.md); the real cut-out is Image 1.
 
-At 236 px width (the thumbnail in the Pinterest grid) the title reads and the product is recognizable. The title promises exactly what is on the destination page.
+- Vertical 2:3; the idea shown in a real, lived-in space, rich but tidy.
+- The product the sharpest, brightest object, at an angle you have a real photo of.
+- The top quarter calm and even, for the title.
+- No text, logo or label drawn by the generator; no people's faces. 2–4 takes per pin, named `pin01_<n>.png` and `pin02_<n>.png`, into `{{MATERIAL_FOLDER}}/takes/`.
 
-### AI generator prompt
+`handoff.md` says which prompt, with which image attached, how many takes, where they go, and that compositing the real product into the chosen take and the final export are the next job; and that publishing and choosing the board are the user's.
 
-Run it in your image tool (e.g. ArtCraft) with the real product photo as Image 1 and return the takes to `{{MATERIAL_FOLDER}}/takes/`. The generator never draws text, a logo or a label.
+## Craft rules
 
-*"Small balcony ideas":*
+- The title promises exactly what the destination page delivers.
+- Inspiration first: the idea in a real space; the product belongs in it, it is not on a pedestal.
+- The product in the finish is the real photo or cut-out, never the generator's stand-in.
+- Keywords read as natural language, never stuffed.
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+## Checks
 
-Composition: tall 2:3 vertical frame, camera at standing eye height looking slightly down into a small city apartment balcony; the product sits on a small folding wooden table in the lower middle of the frame, filling about 20% of the frame height, the sharpest and brightest object; around it, potted herbs, a striped cotton cushion on a folding chair, a string of unlit bulbs along the railing. The upper quarter of the frame is a soft, out-of-focus pale evening sky over rooftops, calm and even.
-Light: golden hour sun from the left, 3800 K, warm and low, long soft shadows to the right; the product catches a clear warm highlight.
-Shadow: contact shadow on the table, soft shadows from the plants.
-Camera: 35 mm lens look, f/4, the table and product sharp, the rooftops soft.
-Mood: a small space made lovely. Palette: warm terracotta pots, herb green, cream and soft blue stripes, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject.
-```
-
-## Going further
-
-- Make 3–5 pins for the same page with different images and titles: Pinterest favors fresh pins.
-- Take keywords from Pinterest search (the suggestions as you type), not from your head.
-- A lifestyle pin leads to an article or a collection; a clean product pin leads to the product page.
+- At 236 px wide (an export at that width): the title reads and the product is recognizable.
+- Each title and subtitle checked against `page.txt`.
+- Character counts of the pin titles and descriptions within the limits.
+- The missing-fonts check empty; both exports exactly 1000×1500.

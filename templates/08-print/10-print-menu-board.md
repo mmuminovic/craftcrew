@@ -1,61 +1,71 @@
 ---
 name: Menu board (printed A1 and digital screen)
 category: Posters & print
-description: Menu for a café, restaurant, bakery or food truck, on the wall above the counter or on a screen — find a category in 5 s, choose in 15. Real dish photos only, prices from your CSV.
-skills: graphic-design, typography, product-scenes
+description: Menu for a cafe, restaurant, bakery or food truck, on the wall above the counter or on a screen, where a customer finds a category in 5 seconds and chooses in 15. Built in DesignCraft from the menu CSV and real dish photos as an A1 landscape print PDF and horizontal and vertical screen PNGs.
+skills: graphic-design, typography, brand-kit, product-photo
 plan_first: false
 ---
-Make a menu board for {{BRAND}} ({{VENUE_TYPE}}): a printed A1 landscape board above the counter and a digital one for a screen. A customer must find a category in 5 seconds and choose in 15.
+Make a menu board for `{{BRAND}}`, a `{{VENUE_TYPE}}`: a printed A1 landscape board above the counter and digital versions for a horizontal and a vertical screen, all built in DesignCraft from `menu.csv`. A customer finds a category in 5 seconds and chooses in 15. Use graphic-design and typography for the layout, brand-kit for the brand and product-photo for the dish photos.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `brand/` logo, brand.json, fonts/
-- `menu.csv` category, name, description (max 8 words), price {{PRICE}} (in KM or your local currency), allergens (codes), "new"/"recommended" only if it is actually so
-- `dishes/` REAL photos of your own dishes/drinks (the 3–5 most important). A generated dish that is not yours does not go on the menu.
+- `{{BRAND}}` (required); `{{VENUE_TYPE}}` — cafe, restaurant, bakery, food truck (required).
+- `{{CURRENCY}}` — how prices are written in `{{MARKET}}`: symbol or code and its position (default: as written in `menu.csv`).
+- `{{MARKET}}` — where the venue is (optional; it decides the price format and the allergen labelling the user must confirm).
+- `{{URL}}`, `{{WIFI}}` — only from the material.
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; the body font with tabular figures.
+- `{{LANGUAGE}}` — of the menu (default: the language of `menu.csv`).
+- `{{FRAME_COVER}}` — how many mm a frame covers on each side (optional; default: none).
+- `{{PRINTER_SPEC}}` — the printer's spec, including the board material (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the brand).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `menu.csv` — category, name, description (at most 8 words), price, allergen codes, and "new" or "recommended" only where it is true (required).
+  - `dishes/` — real photos of the venue's own dishes and drinks, the 3–5 that matter most (optional; no photo is better than one of someone else's food).
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-Brand colors: {{COLORS}}.
+## Deliverables
 
-=== FORMAT ===
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap.
+2. The dish cut-outs, retouched in PhotoCraft, as PNG with transparency.
+3. `{{SLUG}}_menu_A1.designcraft` and `_menu_A1_print.pdf` (bleed and crop marks).
+4. `{{SLUG}}_menu_screen_1920x1080.png` and `_menu_screen_1080x1920.png`.
+5. `review.md` — preflight and the checks below with their results, including the item count.
+6. `handoff.md` — how to change a price next time (which style and frame hold the prices), the allergen labelling to confirm for the market, the printer's proof.
 
-- Print: A1 841×594 mm landscape, 3 mm bleed, 15 mm safe zone, 300 ppi; if it goes in a frame, ask how much the frame covers and add that to the safe zone. Matte paper or PVC board (no glare under the venue's lighting).
-- Digital: 1920×1080 (horizontal screen) and 1080×1920 (vertical), PNG.
+## Work plan
 
-=== LAYOUT (A1) ===
+1. Read `menu.csv`. Write `brief.md`. If there is no `menu.csv` or prices are missing, stop before building and list what is needed.
+2. Order the categories the way people order (drinks, then food), not by kitchen station.
+3. Cut out and match the dish photos (product-photo): the same light, the same shadow.
+4. Build the A1 board in DesignCraft with paragraph styles for name, description and price, then the two screen versions.
+5. Review against **Checks**, fix, export, write `review.md` and `handoff.md`.
 
-- 3 columns by category (e.g. Coffee | Hot drinks | Cakes), category titles 80–100 pt.
-- Items: name 40–48 pt Bold, description 24–28 pt, price 40–48 pt right-aligned, tabular figures, no dot leaders to the price if they create noise.
-- 3–5 real dish photos as cut-outs (real cut-out, same shadow), next to the items they belong to.
-- Allergens: codes (letters or icons in one style) + a legend at the bottom at 18–20 pt.
-- Logo and {{URL}}/Wi-Fi at the bottom, small.
-- No "best seller" tags unless you have the sales data.
+## Print spec
 
-=== DELIVERY ===
+- A1 841×594 mm landscape, bleed `{{BLEED}}`, safe margin 15 mm plus `{{FRAME_COVER}}`.
+- Images at 300 ppi at the size placed; a matte paper or board so it does not glare under the venue's lights (confirm in `handoff.md`).
+- Print PDF from DesignCraft with bleed and crop marks, fonts embedded, PDF/X-4 unless `{{PRINTER_SPEC}}` asks for another standard. Do not promise a CMYK file: `handoff.md` names `{{COLOR_PROFILE}}` as the printer's conversion.
+- Screens: 1920×1080 and 1080×1920 PNG, each composed for its shape.
 
-1. Dish photos: retouching and cut-out (product-photo); if an atmospheric background is needed, prompts.md — stop.
-2. {{BRAND}}_menu_A1.dcraft, _menu_A1_print.pdf, _menu_screen_1920x1080.png, _menu_screen_1080x1920.png
-3. Easy updates: prices in a separate style/layer; write down for me how to change a price next time.
+## Layout (A1)
 
-=== CHECK ===
+- Three columns by category; category titles 80–100 pt.
+- Items: name 40–48 pt bold, description 24–28 pt, price 40–48 pt right-aligned in `{{CURRENCY}}` format, tabular figures; no dot leaders when they add noise.
+- 3–5 real dish cut-outs next to the items they belong to.
+- Allergens as codes (letters, or icons in one style) with a legend at 18–20 pt at the bottom.
+- The logo, `{{URL}}` and `{{WIFI}}` at the bottom, small.
 
-Every price and name from menu.csv (count the items: same number). Preview at 20 cm wide (the view from 3 m in front of the counter): categories and prices legible. Allergens correct.
+## Craft rules
 
-### AI generator prompt
+- Real photos of this venue's dishes only; a background is a plain colour or a texture made in the apps, never someone else's food.
+- No "best seller" or "recommended" unless `menu.csv` marks it.
+- Prices exactly as `menu.csv` gives them; the price style is one paragraph style, so an update is one edit.
+- Allergen information only from `menu.csv`; the legend lists every code used.
 
-*Background and atmosphere only (the dishes are real photos):*
+## Checks
 
-```text
-Horizontal 16:9 background photograph for a café menu board.
-Scene: an empty dark slate countertop seen from slightly above at a low angle, its surface subtly textured with faint chalk dust; along the very top edge of the frame, softly out of focus, a few plain ceramic cups and a small copper milk jug; nothing else on the slate.
-Composition: the slate fills the lower 85% of the frame evenly, with no strong highlights, so menu text and cut-out dish photos can be placed anywhere on it.
-Light: soft warm light from the upper left, 3400 K, a gentle falloff to slightly darker corners on the right; no hard reflections.
-Camera: 35 mm lens look, f/5.6, the slate sharp, the cups soft.
-Mood: cozy, calm, crafted. Palette: charcoal slate, warm copper, cream.
-Photorealistic, true-to-life texture.
-Avoid: any text, letters, numbers, chalk writing, logos, signs, price tags or watermarks; food; hands; strong reflections; patterns.
-```
-
-## Going further
-
-- Most important: real photos of your dishes, shot from above or at 45° on the same table, on the same day.
-- Group items the way people order (drinks, then food), not by kitchen station.
-- Give the digital menu a morning and an afternoon version if the offer changes during the day.
+- The item count on the board equals the row count of `menu.csv`; every name and price compared row by row.
+- The distance test: render the A1 board about 970 px wide (at roughly one arcminute per pixel, what normal eyesight resolves from 3 m); the categories and the prices read.
+- Every allergen code used appears in the legend.
+- `preflight.run` and `font.list` clean; in PdfCraft the page size includes the bleed and every font is embedded.
+- The screen PNGs at their exact pixel sizes.

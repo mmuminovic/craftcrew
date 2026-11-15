@@ -1,51 +1,71 @@
 ---
-name: Real estate agent – apartment tour over talking head (45 s)
+name: Property tour over a talking head – real rooms only (9:16 + 16:9)
 category: B-roll
-description: An agent or developer talks to camera about an apartment or house and the cutaways are the real space, only from your own footage of that property; 9:16 and 16:9.
-skills: broll-cutaways, typography
+description: An estate agent or developer talks to camera about a property and the cutaways are that property's real rooms, view and surroundings, only from the user's own footage of it, never stock, generated or "improved"; laid in FilmCraft with the listing facts on the face, 9:16 and 16:9, the length unchanged.
+skills: broll-cutaways, typography, social-formats
 plan_first: false
 ---
-Add cutaways of the real space (skill broll-cutaways) over my talking-head video about the property {{ADDRESS_OR_NAME}}. Every shot of the space comes from MY footage of that property; never stock, never generated: the buyer must see the real apartment.
+Lay cutaways of the real property over the finished talking-head video `{{BASE_VIDEO}}`, in which `{{SPEAKER}}` presents `{{PRODUCT}}`, in FilmCraft: every room named becomes footage of that room in this property, the view is the view from it, the surroundings are filmed there, while the voice runs on; the area, the price, the terms and the contact stay on the face and as text from the listing. Buyers must see the real place. Two sequences, 9:16 and 16:9, each exactly as long as the base. Use the broll-cutaways skill for the method, typography for the captions and labels and social-formats for the formats.
 
-=== BASE AND MATERIAL ===
+## Inputs
 
-base/stan_45s.mp4 (agent {{NAME}} in the living room or in front of the building; no captions) · walk/ footage of the rooms (gimbal or phone, 4K), dron/ (if available, with a flight permit) · facts.md: floor area, floor, price, contact.
+- `{{BASE_VIDEO}}` — the finished, approved video in 9:16 without burned-in captions (required). Its size, frame rate and length are read from the file.
+- `{{SECOND_BASE_VIDEO}}` — the same cut in 16:9 (optional; default: the 16:9 is MISSING).
+- `{{TRANSCRIPT}}` — an `.srt` of the base (optional; default: FilmCraft's transcript).
+- `{{SPEAKER}}` — the agent or developer (required).
+- `{{PRODUCT}}` — the property as it is listed (required).
+- `{{BRAND}}` — the agency or developer (optional).
+- `{{LANGUAGE}}` — of the speech, captions and labels (default: detected from the base).
+- `{{BODY_FONT}}` — the captions and labels font (default: from `brand/`).
+- `{{SLUG}}` — the short name every file starts with (default: from the property).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `rooms/` — the user's walk-through footage of this property, a clip per room (required).
+  - `view/` — footage from its windows or balcony; `area/` — footage of the actual surroundings; `aerial/` — aerial footage, only if the user supplies it.
+  - `listing.md` — area, floor, price, terms and contact exactly as they must read (required).
+  - `brand/` — the fonts and the logo.
 
-=== WHERE THE CUTAWAYS GO ===
+## Deliverables
 
-- Hook on the face.
-- Every room they name ("the kitchen", "the balcony with a view") → footage of that room, 1.5–2.5 s, sourceIn on the best part of the walk-through.
-- "the view" → footage from the balcony/window of this apartment.
-- "close to the school/park" → footage of the actual location nearby (mine), or no cutaway.
-- Floor area, price, terms, contact → face (+ on-screen text).
+1. `brief.md` — the filled brief, ASSUMPTION and MISSING lines.
+2. `cutaways.md` — the base's measured size, frame rate and length; one row per cutaway (start, end, length, quoted words, the room or place, the file and in-point); the coverage sum.
+3. `{{SLUG}}_broll_<length>s_1080x1920.mp4` and, with `{{SECOND_BASE_VIDEO}}`, `{{SLUG}}_broll_<length>s_1920x1080.mp4`, captions and listing labels burned in; `<length>` the base's length in whole seconds.
+4. A half-resolution preview of each; the saved FilmCraft project.
+5. `review.md` — the checks below with their results.
+6. `handoff.md` — the rooms or views without footage, and how to film them (a slow walk-through of every room in one direction).
 
-6–8 cutaways, 40–50 %.
+## Work plan
 
-=== PLACEMENT ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the base, `rooms/` or `listing.md` is missing, stop here and list what is needed.
+2. Open and measure the base in FilmCraft as the broll-cutaways skill does; write its size, frame rate and length into `cutaways.md`; lock V1 and A1 (and the 16:9 base in its own sequence).
+3. Get the words with their times; check three against the picture.
+4. Plan every window in `cutaways.md` (below), each quoting its words; set each in-point on the best part of the walk-through.
+5. Place the cutaways on V2 as the skill does, color matched to the base only.
+6. Add the listing labels (area, price, floor) on the face where they are said, then the captions.
+7. Render the previews and a frame from the middle of every cutaway; review against **Checks**, fix, render the finals, write `review.md` and `handoff.md`.
 
-Footage of the space with no extra "beautifying" of color beyond matching it to the base; wide-angle footage is not corrected in a way that makes the space look bigger. Captions + price/floor area as text.
+## Where the cutaways go
 
-=== DELIVERY, CHECK ===
+- The hook on the face.
+- Every room named: footage of that room in this property.
+- "The view": footage from this property's window or balcony.
+- A place nearby (a school, a park, a station): footage of that actual place, or no cutaway.
+- Area, price, terms and contact on the face, with the label from `listing.md`.
+- The last sentence on the face.
+- Coverage 35–45 %, cutaways of 1.5–2.5 s; the count follows from the measured length: coverage × length ÷ average cutaway length (40 % of 45 s with 2 s cutaways is 9).
 
-stan_broll_45s_1080x1920.mp4, _1920x1080.mp4, preview, cutaways.md.
+## Craft rules
 
-Check: every shot from this property (source in cutaways.md); the room in the shot = the named room; numbers on the face; exactly 45 s.
+- Only this property: no stock, no generated rooms, no virtual staging, no sky replacement, no "nicer" view.
+- No grading beyond matching the base; wide-angle footage is not stretched or corrected to make a room look bigger.
+- The room in the shot is the room named; a room without footage gets no cutaway.
+- The base never moves; each final is the base's length to the frame.
+- Labels and captions inside the safe area of each format, unchanged across the cutaways.
 
-### AI generator prompt
+## Checks
 
-*(not for the space; only a symbolic transition with no architecture)*
-
-*Key frame, symbolic cutaway "keys":*
-```text
-Look matched to the base: warm afternoon light, soft shallow depth of field. Macro close-up of a plain brass key ring with two keys resting on a neutral linen surface, the background a soft warm blur with no walls, windows or rooms readable. Vertical 9:16. No people, no hands, no text or logos, no reflections.
-```
-*Motion, symbolic cutaway (2 s, silent):*
-```text
-A soft patch of sunlight slides slowly across the keys. Camera: locked off, a tiny push-in. Calm pace. Audio: none, silent clip. No on-screen text, subtitles, captions, logo or watermark.
-```
-
-## Going further
-
-- Film a 10 s walk-through of every room, slowly, in the same direction: those are ready-made cutaways.
-- Never a generated space or a "nicer" view: that deceives the buyer and is legally risky.
-- Price and floor area on the face + as text: the most important information must never sit under b-roll.
+- Each final's length equals the base's to the frame; V1 and A1 unchanged.
+- Every cutaway traced to a file in `rooms/`, `view/`, `area/` or `aerial/`; the room shown matches the words.
+- Every number on screen compared with `listing.md`; every number said is on the face.
+- Every cut between words; the coverage sum inside 35–45 %, or the reason stated.
+- Captions match the speech; no fallback font; labels readable at phone size.
+- `review.md` ends with the table: window, quoted words, room or place, file, and the coverage in %.

@@ -1,63 +1,78 @@
 ---
 name: Web hero banner with a mobile version
 category: Product scenes
-description: A large header image for a website or landing page that works on desktop and on mobile; one wide scene with a calm text zone, recomposed for portrait, clean and mockup versions.
+description: A website or landing-page header that works on desktop and mobile: one wide scene with a calm text zone and a portrait version in the same look, clean and as mockups with text. The first message cuts out the product and writes prompts for your own AI image tool; with your takes, it composites in PhotoCraft and sets the mockups in FigCraft.
 skills: product-scenes, graphic-design, typography
 plan_first: false
+generator: true
 ---
-Using the product-scenes skill (mode: hero), create a web hero for {{BRAND}} with the product {{PRODUCT}}, for {{URL}}. One shot must work in a wide desktop format and in an upright mobile one without losing the product.
+Make a web hero for `{{BRAND}}` with `{{PRODUCT}}` that works as a wide desktop header and as a portrait mobile header without losing the product, the clean images for the page and mockups with the text. The scenes come from the user's own AI image tool, from prompts you write into `prompts.md`; in every final the product is the user's real photo, cut out and composited in PhotoCraft over the generated stand-in. On the web the text is set in HTML on the page; here it goes only into the mockups, set in FigCraft. Use the product-scenes skill (mode: hero), graphic-design for the layout and typography for the type.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` the real product, three-quarter
-- `brand/` logo, brand.json, fonts
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{HEADLINE}}` — at most 8 words; `{{SUBHEADLINE}}` — at most 15 words; `{{CTA}}` — the button (optional; default: written from the material, for the mockups only).
+- `{{LOOK}}` — the scene: place, surface, light and time of day (optional; default: a bright, calm setting that suits the product and the brand).
+- `{{TEXT_ZONE_TONE}}` — the tone of the text zone in words (optional; default: a tone from the scene that the brand's text color reaches 4.5:1 against without a scrim).
+- `{{FILE_BUDGET}}` — the largest file size the page allows for the desktop image (optional; default: 400 KB).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{LANGUAGE}}` — of the mockup text (default: the language of the user's words).
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompts in (optional; default: tool-neutral prompts, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — a sharp photo of the real product in its true color, three-quarter (required).
+  - `layout.png` — a screenshot of the page, to match where the site places the headline (optional).
+  - `brand/` — the logo, `brand.json`, the fonts.
+  - `takes/` — the takes the user generates from `prompts.md` (`W1_a.png`, `W2_a.png` …); empty on the first message.
 
-Header text (from me): headline {{HEADLINE}} (max 8 words), subheadline {{SUBHEADLINE}} (max 15 words), button {{CTA}}.
+## Deliverables
 
-=== COMPOSITION ===
+1. `brief.md` — the filled brief.
+2. `{{SLUG}}_cutout_<angle>.psd` and a transparent `.png`.
+3. `prompts.md` — the product notes, the look, and per frame its prompt, attachments and aspect ratio; once judged, the takes and the chosen one with the reason.
+4. `handoff.md` — what the user generates: per frame the prompt to paste, the image to attach, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them.
+5. With the takes: `{{SLUG}}_W1_master.psd` (desktop) and `{{SLUG}}_W2_master.psd` (mobile), layers kept; the FigCraft file with the mockups.
+6. Finals: `{{SLUG}}_webhero_desktop_2560x1000.jpg` and `{{SLUG}}_webhero_desktop_1440x560.jpg` (clean), `{{SLUG}}_webhero_mobile_1080x1350.jpg` (clean), `{{SLUG}}_webhero_desktop_mockup.png` and `{{SLUG}}_webhero_mobile_mockup.png` (with text) — the JPEGs sRGB from LightCraft.
+7. `review.md` — the checks below with their results, and each JPEG's file size.
 
-- Desktop 2560×1000: the product on the right third (the product's center at x ~1800), the left 50% is the text zone — calm, a continuation of the scene in the tone {{ZONE_TONE}}.
-- Mobile 1080×1350: the product in the lower half, the text in the upper half; the same scene extended up and down (content-aware fill/outpainting), the product composited again, not scaled down from desktop.
-- Generate the master in 21:9 or 2:1 at maximum resolution, and extend the canvas separately for the mobile version.
+## Work plan
 
-=== LOOK ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there is no photo of the real product, stop here and list what is needed: never let a generated, stock or look-alike product stand in for it.
+2. Read the product from the photo (product-scenes › Steps, step 2) and cut it out in PhotoCraft (step 3).
+3. Write the look once, then both prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
+4. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. Judge the takes (step 5 of the skill): the text zone calm and even, the product's angle a real one; note the chosen ones in `prompts.md`.
+6. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the hue; contact and cast shadows from the real silhouette; no halo. On W1, extend the canvas sideways to 2.56:1 with content-aware fill across the calm zone.
+7. Lay out the sizes (**Composition**); export the clean JPEGs through LightCraft, lowering quality toward 70 at most to reach `{{FILE_BUDGET}}`; set the mockups in FigCraft.
+8. Review against **Checks**, fix, write `review.md`.
 
-{{LOOK}} (e.g. "a bright morning terrace, white stone, leaf shadows, 5600 K"). Contrast of the text zone: the headline must reach at least 4.5:1 against the background without a scrim, if possible.
+## Composition
 
-=== TEXT (FigCraft, for preview only; on the web the text goes in as HTML) ===
+- **Desktop 2560 × 1000 (W1).** The product on the right third, its center near x 1800; the left half is the text zone, a calm continuation of the scene in `{{TEXT_ZONE_TONE}}`. The 1440 × 560 is the same image resampled to 1440 wide (562.5 high) and trimmed to 560 high.
+- **Mobile 1080 × 1350 (W2).** The product in the lower half, the text zone in the upper half; the product composited again at mobile size, never scaled down from desktop.
+- The text zone matches `layout.png` when there is one.
 
-Make a version with text (for preview and for social media) and a CLEAN version without text (for the web, where the text is set on the page). Desktop headline 72–88 px, subheadline 28–32 px, button 20–24 px.
+## Prompts
 
-=== DELIVERY ===
+- W1 at the widest aspect ratio the tool offers (21:9 or 2:1), the scene continuing beyond every edge so it can be extended sideways; W2 at 4:5. Both at the tool's highest resolution.
+- The look, the same words in both: `{{LOOK}}`, the key's position and Kelvin value, the camera height and lens; the text zone described as part of the scene, never as empty space.
+- Image 1 is the three-quarter cut-out. The avoid block adds the printing line and the hero line.
 
-1. prompts.md — stop.
-2. {{PRODUCT}}_webhero_master.psd. 3. {{PRODUCT}}_webhero_desktop_2560x1000.jpg (clean) and _mockup.png (with text), _1440x560.jpg, _mobile_1080x1350.jpg (clean) and _mockup.png.
-4. JPEG under 400 KB at 2560 width (LightCraft, quality ~80), sRGB.
+## Text
 
-=== CHECK ===
+- Mockups only, in FigCraft, in `{{LANGUAGE}}`: `{{HEADLINE}}` at 72–88 px in `{{HEADLINE_FONT}}`, `{{SUBHEADLINE}}` at 28–32 px and the `{{CTA}}` button at 20–24 px in `{{BODY_FONT}}`; on mobile, scaled to the same share of the width.
 
-Set the text on the mockup and look at it at 1440 and at 375 px wide. The product must not sit behind the text at any breakpoint. The real product next to the original photo: the same.
+## Craft rules
 
-### AI generator prompt
+- The clean versions carry no text: on the page the text is HTML, reads better and can be translated.
+- The product never sits behind the text at any width.
+- The product is the photo: never described in a prompt, its label never spelled out.
+- Resampled once from each master; nothing stretched.
 
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
+## Checks
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: a wide 2:1 horizontal frame, camera at the product's height, three-quarter view; the product stands on a low white limestone ledge on the right third, filling about 50% of the frame height. The left half of the frame continues the same ledge and a sunlit pale limestone wall behind it, with soft, out-of-focus leaf shadows moving across the wall — calm, bright and even in tone, carrying a headline later. The ledge and wall continue naturally beyond every edge of the frame.
-Light: morning sun from the upper left, 5600 K, partly filtered through unseen leaves so the wall carries soft dappled shadows; the product sits in a clear patch of direct light and is the brightest, sharpest object; a soft bounce from the limestone fills the shadow side.
-Shadow: a crisp contact shadow and a cast shadow falling right, with a soft leaf pattern across it.
-Camera: 70 mm lens look, f/5.6, the product sharp, the wall and leaf shadows soft.
-Mood: fresh, open, unhurried. Palette: limestone white, warm sand, soft leaf-green shadow, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject.
-```
-
-## Going further
-
-- Give the agent the actual page layout (a screenshot) so the text zone matches where the site places the headline.
-- The clean version without text is the one that goes on the web: text on the page reads better and can be translated.
-- Recomposed, the same shot becomes a Facebook cover (1640×624) and a LinkedIn banner (1128×191).
+- The mockups looked at 1440 and at 375 px wide: the headline reads, the product is clear of the text.
+- The headline's contrast against the zone measured: at least 4.5:1 without a scrim, or a note in `review.md` where a scrim was needed.
+- Each master's product beside the original photo at the same size: silhouette, label and hue read the same; no halo.
+- Every final at its exact pixel size; each JPEG's file size measured against `{{FILE_BUDGET}}`.

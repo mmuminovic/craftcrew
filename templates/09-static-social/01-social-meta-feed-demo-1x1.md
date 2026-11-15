@@ -1,68 +1,88 @@
 ---
 name: Meta / Instagram feed 1:1, product demo in action
 category: Static social ads
-description: Cold-audience feed ad that shows the product doing exactly what it promises, at the moment of the result; square master plus a recomposed 4:5.
+description: A cold-audience feed ad that shows the product at the moment it does its job, in 1:1 and a recomposed 4:5, with the ad copy. It uses a real photo of the product in use; without one, it writes a scene prompt for your own AI image tool and delivers the layout ready for the take.
 skills: ad-creative, product-scenes, graphic-design, social-formats
 plan_first: false
+generator: true
 ---
-Make a 1:1 Meta/Instagram feed ad for {{PRODUCT}} ({{BRAND}}) using the Demo template: the image shows the product at the moment it does what people buy it for. Cold audience, problem-aware.
+Make a 1080×1080 Meta/Instagram feed ad for `{{PRODUCT}}` by `{{BRAND}}` on the Demo layout from ad-creative (templates.md): the picture shows the product at the moment it does what people buy it for, and the headline adds what the picture cannot say. Build it in FigCraft (PhotoCraft for the photo), recompose it at 4:5, and write the ad copy. Use the skills ad-creative (quick mode), product-scenes, graphic-design and social-formats.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` real photos of the product (or `screenshots/` if it is an app: the real screen, cropped to the action)
-- `proof/` reviews, customer messages, comments (for language and pain points); invent nothing
-- `brand/` logo, brand.json, fonts/
+- `{{PRODUCT}}` — what is advertised, as it is called on the pack or in the store (required).
+- `{{BRAND}}` — the brand (required).
+- `{{AUDIENCE}}` — the person the ad is for (optional; default: from the brand and the proof).
+- `{{BENEFIT}}` — what the product does, in one sentence, as the result the buyer sees (optional; default: from the material).
+- `{{CTA}}` — the Meta button label, chosen from the platform's list (optional; default: the one that fits the goal).
+- `{{URL}}` — the landing page (from the material only).
+- `{{LANGUAGE}}` — of the headline and the copy (default: the language of the user's words); `{{MARKET}}` — where it runs (optional).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — real photos of the product, ideally one of it in use at the moment of the result; for an app, `screenshots/` with the real screen at that moment (required: one or the other).
+  - `proof/` — reviews, customer messages, comments, facts with their source (for language and claims).
+  - `brand/` — the logo (SVG or PNG), `brand.json`, the fonts.
 
-Customer: {{CUSTOMER}}. What the product does, in one sentence: {{WHAT_IT_DOES}}.
+## Deliverables
 
-=== CONCEPT (ad-creative, short mode) ===
+1. `brief.md` — the filled brief, the reading order and the layout measurements.
+2. `proof.md` and `concepts.md` (strategy sentence, five headlines, the chosen one and why).
+3. `{{SLUG}}_instagram-feed_1080x1080.png` and `{{SLUG}}_instagram-feed_1080x1350.png`; the FigCraft file.
+4. `ad-copy.md` — primary text, headline, description and the button, each with its character count.
+5. Only when the scene must be generated: `prompts.md`, `handoff.md`, and layout proofs `{{SLUG}}_instagram-feed_layout_1080x1080.png` and `_layout_1080x1350.png` with the real cut-out in the scene slot.
+6. `review.md` — the checks with their results.
 
-Strategy in one sentence, 5 headlines from 3 different angles (pain, outcome, demonstration), and a recommendation of one. Stop so I can choose.
+## Work plan
 
-=== LAYOUT 1080×1080 ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. If there is neither a real photo of the product nor a real screenshot, stop here and list what is needed: never stand in stock or generated imagery for the product.
+2. Write `proof.md` and `concepts.md` with ad-creative in quick mode: the strategy sentence, five headlines from three angles (pain, outcome, demonstration), and one chosen with the reason.
+3. The picture. A real photo of the product in use: open it in PhotoCraft, crop to the action, correct exposure only. An app: the real screen, cropped so the UI text reads at phone size. Neither, only product shots: make the cut-out (product-scenes, step 3) and write the scene prompt (below) into `prompts.md`, and `handoff.md`.
+4. Build the 1:1 frame in FigCraft (layout below), then the 4:5 as its own frame, recomposed.
+5. Write `ad-copy.md` within the limits below.
+6. Review against **Checks** (graphic-design › Look, fix, look again), fix, export the PNGs, write `review.md`. With a generated scene pending, export the layout proofs instead of the finals.
 
-- Action image 60–70% of the frame (the product in use; for an app, the screenshot zoomed in so the UI text reads on a phone).
-- Headline of 3–6 words at the top, 96–120 px, {{FONT}} Bold, left-aligned, 80 px margin.
-- One arrow or marker on the moment that matters (thin, in the accent color).
-- Logo bottom left, ~10% of the width. No CTA button in the image (Meta adds it).
-- 4:5 version recomposed: the image larger, the headline stays at the top.
+## Layout
 
-=== AD COPY ===
+- 1080×1080, margins 80 px.
+- The action picture fills 60–70 % of the frame: the product in use, the moment of the result in the sharpest, brightest place.
+- Headline 3–6 words at the top, 96–120 px, `{{HEADLINE_FONT}}` bold, left-aligned on the 80 px margin.
+- At most one thin marker (an arrow or a ring) in `{{ACCENT_COLOR}}` on the moment that matters.
+- Logo bottom left, about 108 px wide (10 % of the width). No CTA button in the image: Meta adds the button.
+- 4:5 (1080×1350): the picture larger, the headline stays at the top, the logo at the bottom left; re-laid out, never stretched.
 
-- Primary text: the first 125 characters are a hook that works on its own; up to 300 characters in total.
-- Headline under the image: max 40 characters. Description: max 30. CTA button: {{META_CTA}} (e.g. "Shop now", "Download").
+## Ad copy
 
-=== DELIVERY ===
+- Primary text: the first 125 characters are a hook that works alone; at most 300 characters in total.
+- Headline under the image: at most 40 characters. Description: at most 30.
+- The button: `{{CTA}}`, from Meta's own list of button labels.
 
-concepts.md, proof.md, prompts.md (if the scene is generated, stop), {{CAMPAIGN}}_instagram-feed_1080x1080.png, …_1080x1350.png, ad-copy.md (primary text, headline, description, characters counted).
+## Scene prompt
 
-=== CHECK ===
+Only when there is no real photo of the product in use. Write it in `prompts.md` with product-scenes (Lifestyle mode, its fidelity and avoid blocks from craft.md › Fixed blocks); the real cut-out is Image 1.
 
-One-second test at 375 px: what do you see first, second, third (it must be: action, headline, logo). The headline does not describe the image, it adds meaning. Every character counted. The missing-fonts check is empty.
+- Generate at 4:5 so the square is a crop of the same take.
+- The product at the moment of the result, about 45 % of the frame, three-quarter view at the angle of a real photo you have.
+- A calm, evenly toned zone in the top 30 % for the headline.
+- The setting is where the product is really used, from the brief; any hand is an adult's, fictional, with no face in frame.
+- No text, logo or label drawn by the generator. 2–4 takes, named `demo_<n>.png`, into `{{MATERIAL_FOLDER}}/takes/`.
 
-### AI generator prompt
+`handoff.md` says: which prompt, with which image attached, how many takes, where they go, whether the platform asks for an AI-generated label, and that compositing the real product into the chosen take and the final export are the next job.
 
-Run it in your image tool (e.g. ArtCraft) with the real product photo as Image 1 and return the takes to `{{MATERIAL_FOLDER}}/takes/`. The generator never draws text, a logo or a label.
+## Craft rules
 
-*Product in use, square:*
+- The picture shows the result, not the product on a pedestal; the headline never describes the picture.
+- One message, one main visual, one accent.
+- The product in the finish is the real photo or cut-out, never the generator's stand-in.
+- Headline words from the customers' language in `proof/` where it exists; claims only from `proof.md`.
+- No other company's logo, product or packaging in the frame.
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+## Checks
 
-Composition: square frame, three-quarter view from slightly above at arm's length; an adult hand enters from the lower right and is using the product in its ordinary way at the exact moment of the result; the product sits on the center-right, filling about 45% of the frame; the upper 30% of the frame is a softly blurred, evenly toned pale wall, calm, for a headline later.
-Setting: a real, slightly busy kitchen counter in daylight: a chopping board, a dish towel, a glass, all plain without labels.
-Light: bright daylight from a window on the left, 5500 K, soft and directional; the product and the hand in the brightest area; a white bounce from the counter fills shadows.
-Shadow: a crisp contact shadow under the product, soft shadows falling right.
-Camera: 35 mm lens look, f/4, the product and fingertips sharp, background soft.
-Mood: practical, satisfying, believable. Palette: pale wall, light wood, the product's colors as the strongest accent; slightly higher contrast for a paid feed.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid warped faces or hands, wrong numbers of fingers, skin without pores, lifeless eyes, impossible poses. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one.
-```
-
-## Going further
-
-- Language from real customer messages makes the strongest headline: send 10–20 screenshots of messages.
-- For an app, use the real screen at the moment of the result, not the start screen.
-- Test it against the bold-headline template (typographic) in `ad-variants`, with the visual as the variable.
+- One-second test on a 375 px wide export: write down what you saw first, second and third; it must be action, headline, logo.
+- The headline adds meaning to the picture (read them apart: neither says what the other says).
+- Every character of the copy counted against its limit.
+- The missing-fonts check is empty and a zoomed screenshot of the text shows the planned font.
+- Every claim in the image and the copy found in `proof.md`.
+- Both exports at their exact pixel size.

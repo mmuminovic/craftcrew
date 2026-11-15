@@ -1,86 +1,88 @@
 ---
 name: Web-shop image set around the real packshot
 category: Product scenes
-description: Building a product page and need 5–6 images that sell together, the real white packshot plus scenes that show use, details, callouts and dimensions, all one look.
-skills: product-photo, product-scenes, typography
+description: Six product-page images in one look: two real packshots on white, a real callout and a real dimensions image, plus a lifestyle and a detail scene. The first message finishes the four real-photo images and writes prompts for the two scenes for your own AI image tool; with your takes, the real product is composited in PhotoCraft.
+skills: product-photo, product-scenes, typography, graphic-design
 plan_first: false
+generator: true
 ---
-Create a complete image set for the product page of {{PRODUCT}} ({{BRAND}}) in the web shop {{URL}}. The main image is a REAL photo on white (product-photo skill); the other images are scenes made with the product-scenes skill with the real product composited in. The customer must get exactly what they see.
+Make the product-page image set for `{{PRODUCT}}` by `{{BRAND}}`: six images in page order, so the buyer gets exactly what they see. Images 01, 02, 04 and 06 are the user's real photos, developed and put on white with product-photo in LightCraft and PhotoCraft, with callouts and dimension lines set in FigCraft; images 03 and 05 are scenes from the user's own AI image tool, from prompts you write into `prompts.md`, with the real product (or its real detail) composited in PhotoCraft over the generated stand-in. Use product-photo, product-scenes (modes: lifestyle, close-up), typography and graphic-design.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `photos/` all product photos (RAW or JPG): front, three-quarter, back, top-down, detail
-- `brand/` brand.json, fonts
-- `info.txt` dimensions {{DIMENSIONS}}, material, package contents, 3 real benefits
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{SHOP_IMAGE_SIZE}}` — the shop's image size (optional; default: 2000 × 2000).
+- `{{BENEFITS}}` — three or four real benefits for image 04, each with its source (from `info.txt`).
+- `{{DIMENSIONS}}` — the real measurements for image 06 (from `info.txt`; required for image 06, which is left out without them).
+- `{{AUDIENCE}}` — who buys it, for the lifestyle scene (optional; default: from the brand and the product).
+- `{{LOOK}}` — the shared look of images 03 and 05: time of day, the light's source, the materials (optional; default: daylight from one side and natural materials tuned to the brand).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{IMAGE_TOOL}}` — the AI image tool and model the user runs the prompts in (optional; default: tool-neutral prompts, with the settings to choose named in `handoff.md`).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `photos/` — all product photos, RAW or JPEG: front, three-quarter, back, top-down, and a sharp close-up of the detail for image 05 (required: front and three-quarter).
+  - `info.txt` — dimensions, material, package contents, benefits, each with its source.
+  - `brand/` — `brand.json`, the fonts.
+  - `takes/` — the takes the user generates from `prompts.md` (`W3_a.png`, `W5_a.png` …); empty on the first message.
 
-Image size in the shop: {{SHOP_IMAGE_SIZE}} (e.g. 2000×2000 or 1600×2000). If I don't know, use 2000×2000.
+## Deliverables
 
-=== SET (order on the page) ===
+1. `brief.md` — the filled brief.
+2. Finished in the first message: `{{SLUG}}_shop_01_main_<w>x<h>.jpg`, `_02_three-quarter_`, `_04_infographic_`, `_06_dimensions_` at `{{SHOP_IMAGE_SIZE}}`, sRGB JPEGs from LightCraft.
+3. `{{SLUG}}_cutout_<angle>.psd` and transparent `.png`s; the FigCraft file with images 04 and 06.
+4. `prompts.md` — the product notes, the shared look, and the prompts for W3 and W5 with their attachments and aspect ratio; once judged, the takes and the chosen ones with the reason.
+5. `handoff.md` — what the user generates: per scene the prompt to paste, the images to attach in order, the aspect ratio and resolution, 2–4 takes, and the file names and folder for them.
+6. With the takes: `{{SLUG}}_W3_master.psd` and `{{SLUG}}_W5_master.psd`, then `{{SLUG}}_shop_03_lifestyle_<w>x<h>.jpg` and `_05_detail_`, and both again as `{{SLUG}}_social_<nn>_instagram-feed_1080x1350.jpg`.
+7. `{{SLUG}}_shop_contact-sheet.png` — all six side by side.
+8. `review.md` — the checks below with their results, and each claim with its source line in `info.txt`.
 
-1. Main: a real photo, white background (RGB 255,255,255), the product at 80–85% of the frame, no text (product-photo).
-2. Three-quarter: a real photo, the same background and light as 1 (product-photo).
-3. Lifestyle: the product where it is used (product-scenes, lifestyle), argument "this is how it lives at your place".
-4. Infographic: 3–4 real benefits as callouts (product-scenes, infographic).
-5. Detail: one property up close (product-scenes, close-up).
-6. Dimensions: measurements as lines with the numbers from info.txt, on a clean background (real photo + lines in FigCraft).
+## Work plan
 
-Images 3–5 are generated scenes with the real product; they must not show anything the product doesn't have.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there are no real front and three-quarter photos, stop here and list what is needed: a generated image never replaces a shop photo.
+2. Images 01 and 02 with product-photo: develop and match the photos in LightCraft, the background pure white (RGB 255, 255, 255), the product centered at about 85 % of the frame with the same margin on both, no text.
+3. Image 04: the real front or three-quarter photo on white with three or four callouts set in FigCraft (**Text**); image 06: the real front photo with dimension lines and `{{DIMENSIONS}}` from `info.txt`.
+4. Images 03 and 05: read the product from the photos (product-scenes › Steps, step 2), cut out the angle and the detail in PhotoCraft (step 3), write the shared look once, then the two prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
+5. The rest needs the takes. If `takes/` holds none yet, the job ends here with images 01, 02, 04, 06 and `handoff.md`; the same steps run when the user adds them.
+6. Judge the takes (step 5 of the skill): a scene that shows anything the product does not have is rejected.
+7. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the real cut-out (W3) or the real detail (W5) over the generated one, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; contact and cast shadows from the real silhouette; no halo.
+8. Lay out 03 and 05 at the shop size and at 1080 × 1350; export through LightCraft; make the contact sheet.
+9. Review against **Checks**, fix, write `review.md`.
 
-=== LOOK ===
+## Set
 
-Images 1, 2, 6: the same studio light, white background. Images 3–5: one shared look ({{SCENE_LOOK}}, e.g. "warm morning light, oak and linen, 5200 K") written once and copied into every prompt.
-Text on 4 and 6: {{FONT}}, min 44 px on 2000×2000, colors {{COLORS}}.
+| # | Image | Source | Generated |
+|---|---|---|---|
+| 01 | main, white, no text | real photo | nothing |
+| 02 | three-quarter, the same white and light | real photo | nothing |
+| 03 | lifestyle: where it lives, its size read against everyday things | scene W3 + real cut-out | the room and light |
+| 04 | `{{BENEFITS}}` as callouts | real photo + FigCraft | nothing |
+| 05 | one property up close | scene W5 + real close-up | the background and light |
+| 06 | dimensions as lines with the numbers | real photo + FigCraft | nothing |
 
-=== DELIVERY ===
+## Prompts
 
-1. The processed real photos (LightCraft/PhotoCraft) and prompts.md for images 3–5 — stop so I can run them.
-2. All images: {{PRODUCT}}_shop_<nn>_<what>_2000x2000.jpg (01_main, 02_three-quarter, 03_lifestyle, 04_infographic, 05_detail, 06_dimensions), JPEG through LightCraft, sRGB.
-3. Bonus: 03 and 05 as 1080×1350 for Instagram.
-4. A contact sheet of all 6 side by side.
+- W3 and W5 share `{{LOOK}}`, written once and pasted unchanged into both.
+- W3 square at the tool's highest resolution, with room around, so the 1080 × 1350 is cut from it; the product at about 45 % of the frame height so its size reads against everyday objects. W5 at 4:5, the detail filling about 65 %.
+- W3: Image 1 is the three-quarter cut-out. W5: Image 1 is the close-up, Image 2 the whole product. The avoid block adds the printing line; W3 the lifestyle line and "titles or text on book spines and packaging"; W5 "parts or stitching not visible in Image 1".
 
-=== CHECK ===
+## Text
 
-On the contact sheet the product must be the same color in all 6 images (compare with image 1). The numbers on image 6 exactly from info.txt. No generated scene changes the shape, color or label.
+- In `{{BODY_FONT}}`, at least 44 px on 2000 × 2000, in brand colors at 4.5:1 or more against the background; only on 04 and 06.
+- Dimension lines 3 px with arrows at both ends; numbers in tabular figures; units as `info.txt` gives them.
 
-### AI generator prompt
+## Craft rules
 
-Run these in your image tool with the real product photo attached as Image 1, 2–4 takes per shot, saved to `{{MATERIAL_FOLDER}}/takes/` under the shot name (`F1_a.png`, `F1_b.png`…). The agent adapts them to your product in prompts.md; the first paragraph and the last two (fidelity, quality, avoid) are fixed: do not change them.
+- The buyer gets exactly what they see: 01 and 02 are untouched real photos apart from development and background; no scene changes the shape, color, label or contents.
+- The same product color in all six images.
+- Benefits and numbers only from `info.txt`, with their sources; nothing on the main image.
+- The product is the photo in the scenes: never described in a prompt, its label never spelled out.
 
-*Image 3, lifestyle for the shop:*
+## Checks
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: square frame, three-quarter view, camera slightly above the product; the product sits in the center-right on a light oak sideboard, filling about 45% of the frame height so its size reads clearly against everyday objects nearby.
-Setting: a calm, real living room corner: a pale linen-colored wall, a small stack of two plain cloth-bound books without titles, a ceramic bowl with keys, a trailing green plant soft in the background left. Signs of daily life: a folded reading glasses case, a slightly crumpled linen runner.
-Light: soft morning window light from the left, 5200 K; the product in the clearest pool of light; gentle shade on the right side of the frame.
-Shadow: a dark contact shadow under the product, a soft shadow to the right in the same direction as the books' shadows.
-Camera: 50 mm lens look, f/4, the product sharp front to back, the background softly blurred but recognizable.
-Mood: lived-in, calm, believable. Palette: oak, linen, soft green, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject; titles or text on book spines.
-```
-
-*Image 5, detail:*
-
-```text
-Image 1 is a close-up photo of a detail of the real product; Image 2 is the whole product. Put this exact object and this exact detail into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Framing: square frame, a close crop of the detail shown in Image 1 filling about 65% of the frame, positioned on the left half; on the right, a soft defocused continuation of the product's own surface in the same tone.
-Background: warm light oak, completely out of focus.
-Light: soft morning light from the left raking at a low angle, 5200 K, matching the lifestyle image; gentle bounce from the right.
-Camera: macro lens look, f/5.6, the sharpest point at the center of the detail, rapid falloff behind.
-Mood: careful, tactile. Palette: oak, linen, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; parts or stitching not visible in Image 1.
-```
-
-## Going further
-
-- Shoot the white packshots at home by a window with a white card: the agent evens them out; a generated white shot must never replace the real image.
-- If you have several colors of the same product, look at the color variants template (`scene-color-variants`) first.
-- Ask the agent to lay out the same set as an Instagram carousel too (`carousel`, Walkthrough structure).
+- On the contact sheet the product's color is the same in all six (sample it against image 01).
+- Image 01: the background samples exactly 255, 255, 255; the product's share of the frame measured.
+- Every number on 06 and every claim on 04 found in `info.txt`.
+- Scene masters beside the original photo at the same size: silhouette, label and hue read the same; no halo.
+- Every final at its exact pixel size, sRGB JPEG from LightCraft; the text read at 375 px wide.

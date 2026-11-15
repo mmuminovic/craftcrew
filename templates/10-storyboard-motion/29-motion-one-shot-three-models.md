@@ -1,74 +1,68 @@
 ---
-name: Same shot in three model shapes (push-in reveal)
+name: One shot across several video models (model test)
 category: Storyboard & motion
-description: Pick when you want to see how one neutral motion prompt is rewritten for a specific video model — the push-in reveal in Seedance, Veo and Grok Imagine shapes — and adapt it to your product. 5 s, 16:9.
+description: Writes one shot as a neutral motion prompt and then in the shape of each of two or three video models the user can use, into prompts.md with a handoff, so the takes can be compared side by side and one model chosen for the whole video. The user generates the clips in their own AI video tools; takes already in the folder are compared and a model is recommended. 5 s.
 skills: video-prompts
 plan_first: false
 generator: true
 ---
-Show how the same shot is rewritten for a specific model family, using the push-in reveal as the example, and adapt it to the user's product. 5 s, 16:9.
+Write the test shot `{{SHOT}}` once as a neutral motion prompt and then once per model in `{{VIDEO_MODEL}}`, with the same content in every version and only the layout and tags changed, so the user can generate the same shot in each model, compare the takes side by side and choose one model for the whole video. Use the video-prompts skill for the sections of the prompt and its `reference.md` for each model's shape.
 
-## Task
+## Inputs
 
-1. Read the request for the user's product and fill `{{PRODUCT_NAME}}` with the exact product name as one noun phrase (e.g. "the amber glass serum bottle"), identical in every shape.
-2. Take the shape that matches the video model the user has from the examples below (see the table). The content does not change from model to model — only the layout and the tags. Same beats, same camera move, same closing block.
-3. For a model that is not in the table, write the prompt in the shape of the family it most resembles and note that in prompts.md.
-4. Save everything in prompts.md: tool, model, settings, media order, prompt. Remind the user to check their tool's guide: models change fast.
-5. Plan 2–3 takes per clip, changing only one thing between takes. When the takes arrive, review them against the checks below and pick one with a one-sentence reason.
+- `{{VIDEO_MODEL}}` — two or three AI video tools and models to compare, name and version (required).
+- `{{SHOT}}` — the shot to test, ideally one the video really needs: subject, action, camera move, light (optional; default: the push-in reveal below).
+- `{{PRODUCT}}` — the product as one exact noun phrase, when it is in the shot (optional for a shot without a product).
+- `{{LENGTH}}` — 5 s (default; the same length in every model).
+- `{{ASPECT_RATIO}}` — the video's format, the same in every model (default 16:9); a setting in the tool, never prompt text.
+- `{{SLUG}}` — the short name every file starts with (default: from the product or the video).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `frames/` — one approved start frame used for every model (required for an image-to-video test; without it, the test is text-to-video and `brief.md` says so).
+  - `product/` — a sharp photo of the real product, when it is in the shot.
+  - `takes/` — the user's takes, when there already are some.
 
-Rules that always apply: no text, logos or subtitles in a generated clip — titles and the end card are built in FilmCraft or EffectCraft; the product logo and label are never generated, the real packshot is composited; people in generated shots are fictional and AI content is labelled as the platform requires.
+## Deliverables
 
-## Library entry
+1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap; what the test must show (motion, the product's consistency, speech, sound).
+2. `prompts.md` — the neutral prompt; one version per model in `{{VIDEO_MODEL}}` with its tool, settings and media order; the avoid list; the note for any model not in `reference.md` saying which family's shape it follows.
+3. `handoff.md` — for each model: the prompt, the start frame, the settings, 2 takes, named `{{SLUG}}_model-test_<model>_take-a.mp4` …, into `takes/`.
+4. `review.md` — only when takes are in `takes/`: frames every 0.5 s of every take side by side, a table per model (motion as written, product consistency, faces and hands, sound, faults), and the model recommended for the whole video and why.
 
-### Motion prompt
+## Work plan
 
-**Seedance shape**
+1. Read the material. Write `brief.md`. When the product is in the shot and its photo or the start frame is missing, stop and list it.
+2. Read the video-prompts skill and, for each model in `{{VIDEO_MODEL}}`, its section of `skills/video-prompts/reference.md`.
+3. Write the neutral prompt for `{{SHOT}}` (look, what the clip is, timed beats, camera, audio, closing block), or fill the default below.
+4. Rewrite it once per model in that model's shape: the same beats, the same camera move, the same closing block; only the order of elements, the timing marks, the speech and sound marks and the reference tags change.
+5. Write the avoid list and `handoff.md`.
+6. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), put the models side by side, judge motion first and look second, write `review.md`. Check the commands with `app_commands` first.
+7. Review the prompts against **Checks** and fix them.
+
+## Default test shot
+
+When `{{SHOT}}` is not given: a push-in reveal, 5 s, from a low-key start frame of `{{PRODUCT}}` on a dark surface with only an edge light.
 
 ```text
-Subject 1@Image 1: {{PRODUCT_NAME}}, standing still on a dark surface.
-Shot 1 (0–2.5 s): slow push-in; a soft front light rises from darkness, haze glowing around Subject 1. <low room drone>
-Shot 2 (2.5–5 s): push-in continues to a medium close-up as the light reaches full strength and the front of Subject 1 is fully revealed. <faint haze hiss>
-Subject 1 keeps its exact shape, colors and printed label. Steady light with no flicker. Keep it subtitle-free, no logo, no watermark.
+Look: dark and dramatic, light rising slowly; one smooth dolly move forward.
+Clip: the camera pushes in on {{PRODUCT}} while a soft front light fades up and reveals it.
+Beat 1 (0.0–2.5 s): the camera is already pushing in slowly and steadily; a soft frontal light begins to rise from darkness, haze glowing around the product.
+Beat 2 (2.5–5.0 s): the push-in continues to a medium close-up as the light reaches full strength and the front of the product comes fully into view.
+Audio: a low, slowly swelling room drone and a faint hiss of haze. No music, no speech.
+The {{PRODUCT}} keeps its exact shape, colors and printed label from the first frame to the last. Smooth light change with no flicker. No on-screen text, captions, logo or watermark.
 ```
 
-**Veo shape**
+## Craft rules
 
-```text
-[00:00-00:02.5] Medium-wide, slightly low angle, slow dolly in: using the provided image of {{PRODUCT_NAME}}, a soft frontal light fades up from darkness as haze glows around the product.
-[00:02.5-00:05] Medium close-up, the dolly in completes: the light reaches full strength and the front of the product is fully revealed, highlights blooming gently along its edges.
-SFX: a faint hiss of haze. Ambient noise: a low, slowly swelling room drone. No music, no dialogue.
-The product keeps its exact shape, colors and printed label throughout; the frame is clean, with only the product and the haze.
-```
+- A fair test changes only the model: the same start frame, length, ratio, beats, camera move and closing block in every version.
+- The content never changes from model to model, only its layout; a model not in `reference.md` is written in the shape of the family it most resembles, and `prompts.md` says which.
+- The test shot is one the video really needs, so the winning take can be used.
+- Two takes per model, the same prompt changed in one thing for the second, so luck is not mistaken for the model.
+- The chosen model is used for every clip of the video, so the clips match in light and look.
+- No text, logo or subtitles asked of any model; the label is never generated.
 
-**Grok Imagine shape**
+## Checks
 
-```text
-A soft front light slowly rises and reveals {{PRODUCT_NAME}} in a dark, hazy studio as the camera pushes in to a medium close-up. Smooth, steady dolly. Warm highlights bloom on the edges.
-AUDIO: low swelling room drone, faint haze hiss.
-Keep the product's shape, colors and printed label unchanged.
-```
-
-## Model families
-
-Summary as of 2026. **Check your tool's guide**: tools often wrap the model in their own fields, and versions change. A faster or smaller variant (`-fast`, `-lite`, `-turbo`, `-mini`) takes its family's shape.
-
-| Family | Order | Beats | Camera | Sound | References | Watch out |
-|---|---|---|---|---|---|---|
-| **Seedance (2.x)** | subject (2–3 stable traits) → action → scene → light → camera → style → constraints | `Shot 1 (0–3 s):`, few wide ranges | plain words (close-up, slow push-in, fixed shot), one move per shot | speech in `{}`, sound effects in `<>`, music in `（）` | `Image 1`, `Subject 1@Image 1`, at most 4–5 assets | adds subtitles and a logo on its own, so write "keep it subtitle-free, no logo, no watermark"; style tags do nothing |
-| **Veo (3.x)** | camera first → subject → action → context → style | `[00:00-00:02]` segments | standard film terms, one move that completes | speech in quotes, `SFX:`, `Ambient noise:`; say explicitly whether there is music | "using the provided image of…" | precise adjectives and adverbs help; contradictions weaken the result |
-| **Grok Imagine** | short, 30–60 words; the first 20–30 carry the most weight | one action per clip | name the move; without it the shot stays still | a separate `AUDIO:` line, every sound tied to an action, or explicit silence | with a start frame describe only the change, "keep … unchanged" at the end | "no X" is unreliable; change one thing per take |
-
-For Kling, Wan and Gemini, see the model-family table in any other motion template in this category.
-
-## What to check in the takes
-
-- Every shape keeps the same beats, the same camera move (one slow push-in to a medium close-up) and the same closing block.
-- The product keeps its exact shape, colors and printed label from the first frame to the last.
-- The light rises smoothly, with no flicker or pulsing.
-- The Seedance take is subtitle-free, with no logo or watermark added by the model.
-
-## Going further
-
-- The content does not change from model to model, only the layout and the tags. Same beats, same camera move, same closing block.
-- Write a model that is not in the table in the shape of the family it most resembles, and note that in `prompts.md`.
-- When CraftCrew writes the prompts (the template "Motion prompts and take review from a storyboard"), just tell it the model. It applies this shape on its own.
+- Every version has the same beats, adding up to `{{LENGTH}}`, the same camera move and the same closing block; read them side by side.
+- Every version follows its model's section of `reference.md` (order, timing marks, speech and sound marks, reference tags, its known faults written as the clean state).
+- No aspect ratio in any prompt text; the media named in the order they are passed.
+- `review.md` (when takes exist): every take looked at frame by frame, the same criteria for every model, one model recommended with the reason.

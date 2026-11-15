@@ -1,68 +1,86 @@
 ---
-name: Energetic narrator (launch, sale, hook)
+name: Energetic narrator (6 s bumper, 15 s, three hooks)
 category: Voice-over & music
-description: Pick for Reels/TikTok ads, app launches and short promotions that need energy from the first word: timed 6 s bumper and 15 s scripts plus three hook variants for A/B tests. 9:16.
+description: An energetic narration for a short social ad, a launch or a promotion: a 6 s bumper, a 15 s script and three hook variants for an A/B test, written from the user's material, recorded with CraftCrew's narrator, with captions, and placed under the 9:16 cut when there is one.
 skills: voice-over, promo-video, ad-variants
 plan_first: false
 ---
-Record an energetic narration for the ad for {{NAME}} ({{WHAT_IT_DOES}}), in {{LANGUAGE}}.
+Write and record an energetic narration for `{{PRODUCT}}` by `{{BRAND}}` in `{{LANGUAGE}}`: a 6 s bumper, a 15 s script and three hooks that can replace the 15 s opening line, with CraftCrew's narrator. When there is a cut (`{{VIDEO}}`), place the clips under it and export one 15 s version per hook. Use the voice-over skill (and its `directing.md`), promo-video for the edit and ad-variants for the hook versions.
 
-## Voice
+## Inputs
 
-Energy from the first word, no warm-up, a smile in the voice, but no shouting. ~2.7 words per second, except the CTA, which goes slower and clearly.
+- `{{PRODUCT}}` — what is advertised: a product, service or app (required).
+- `{{BRAND}}` — the name said in the closing line (required; it may be the product's name).
+- `{{BENEFIT}}` — the main thing it does for the viewer (optional; default: from the material).
+- `{{OFFER}}` — a promotion, only from the material with its terms (optional; none, no offer line).
+- `{{CTA}}` — the closing call to action, two to four words (optional; default: written from the platform and the product).
+- `{{AUDIENCE}}` and `{{PLATFORM}}` — who scrolls past and where (optional; default: from the material).
+- `{{LANGUAGE}}` — of the narration and the captions (default: the language of the user's words).
+- `{{VOICE}}` — the narrator voice (optional; default: the session's narrator, else an energetic one chosen as in the voice-over skill).
+- `{{VIDEO}}` — the 9:16 cut, a FilmCraft or EffectCraft project or a rendered video in the session folder (optional).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`: `script.md` or `copy.txt` (the user's draft lines or key points), `proof.txt` (facts and offer terms with sources), `brand.json` (tone and captions font), `pronunciation.txt` (optional).
 
-No strings of exclamation marks: at most one in the whole script.
+## Deliverables
 
-## Script — 6 s bumper (≈9 words)
+1. `brief.md` — every field filled, ASSUMPTION for every choice, MISSING for every gap.
+2. `vo-script.md` — the 6 s, the 15 s and the hooks as tables: line, role, window, word budget, words used, the text as spoken, the caption text; the voice and why; the hook angle of each.
+3. Clips with their `.srt`: `{{SLUG}}_vo_6s_<nn>.wav`, `{{SLUG}}_vo_15s_<nn>.wav`, `{{SLUG}}_vo_hook-H1.wav`, `_hook-H2.wav`, `_hook-H3.wav`.
+4. `{{SLUG}}_captions_6s.srt` and `{{SLUG}}_captions_15s_H1.srt`, `_H2.srt`, `_H3.srt`.
+5. With `{{VIDEO}}`: `{{SLUG}}_ad_6s_1080x1920.mp4` and `{{SLUG}}_ad_15s_H1_1080x1920.mp4`, `_H2_`, `_H3_` with the captions burned in, and a screenshot of each timeline.
+6. `review.md` — the checks below with their results.
 
-| # | Time | Line | Words |
-|---|---|---|---|
-| 01 | 0.0–2.8 s | Weekly menu in two minutes? Done. | 6 |
-| 02 | 3.1–5.6 s | {{NAME}}. Try it today. | 3 |
-| — | 5.6–6.0 s | silence | |
+## Work plan
 
-## Script — 15 s (≈31 words)
+1. Read the material. Write `brief.md`. If nothing says what `{{PRODUCT}}` does, stop here and list what is needed.
+2. Write the scripts in `vo-script.md` on the structures below. Write three hooks with three different angles: a question the audience asks itself, the outcome in a few words, a surprising true detail. A hook that states a number or a result needs its fact in `proof.txt`.
+3. Choose the voice; record H1 and check its `duration_s` and the product's name; fix the text before the rest.
+4. Record every line and the other two hooks, one clip each, same voice and settings; check each `duration_s` against its window and fix as in **Craft rules**.
+5. Write the caption files: one for the 6 s, one per hook for the 15 s (the hook's caption, then the shared body).
+6. With `{{VIDEO}}`: place the clips at their windows, captions in the captions font from `brand.json`, duck any music, export the four versions, look at a frame of each at phone size.
+7. Review against **Checks**, write `review.md`.
 
-| # | Time | Line | Words |
-|---|---|---|---|
-| 01 | 0.0–2.4 s | Stop. Get this before Monday. | 5 |
-| 02 | 2.8–6.0 s | {{NAME}} puts together your whole week in two minutes. | 8 |
-| 03 | 6.4–9.6 s | You pick the meals. The shopping list writes itself. | 9 |
-| 04 | 10.0–12.6 s | {{TRUE_BENEFIT — e.g. "No ads, no account, no hassle."}} | up to 6 |
-| 05 | 13.0–15.0 s | {{NAME}}. Try it today. | 3 |
+## Script — 6 s bumper
 
-## Hook variants (for A/B; record all three as separate clips)
+Pace 2.7 words a second for the body, 2.0 for the closing line; budget = seconds × pace, rounded down. Aim for about 10 words.
 
-| # | Time | Line | Words |
-|---|---|---|---|
-| H1 | 0.0–2.4 s | Stop. Get this before Monday. | 5 |
-| H2 | 0.0–2.4 s | What's for dinner today? Sorted. | 5 |
-| H3 | 0.0–2.4 s | Two minutes. Whole week. | 4 |
+| # | Role | Window | Seconds | Word budget |
+|---|---|---|---|---|
+| 01 | Hook and `{{BENEFIT}}` in one line | 0.0–2.8 | 2.8 | 7 |
+| 02 | `{{BRAND}}` and `{{CTA}}`, slower | 3.1–5.6 | 2.5 | 5 |
+| — | Silence | 5.6–6.0 | 0.4 | — |
 
-Replace the example text with your own product, but keep the word count per sentence.
+2.8 + 0.3 of air + 2.5 + 0.4 = 6.0 s.
 
-Name the clips `<campaign>_vo_01…`, the hooks `<campaign>_vo_hook-H1…`. Record H1 first and wait for me to confirm the voice.
+## Script — 15 s
 
-## Pacing rules
+Aim for about 28 words.
 
-| Format | Words per second | 6 s | 15 s | 30 s | 60 s |
-|---|---|---|---|---|---|
-| Social, advertising | 2.5–3 | ~15 | ~35 | ~70 | — |
-| Product demo | as much as the action allows | — | ~35 | ~70 | ~140 |
-| Explainer, tutorial | 2–2.3 | — | ~30 | ~60 | ~125 |
-| Brand film, premium | 1.8–2.2 | — | ~28 | ~55 | ~110 |
-| Whisper, luxury | ~1.5 | ~8 | ~20 | ~40 | — |
+| # | Role | Window | Seconds | Word budget |
+|---|---|---|---|---|
+| 01 | Hook (H1, H2 or H3) | 0.0–2.4 | 2.4 | 6 |
+| 02 | What `{{PRODUCT}}` does | 2.8–5.8 | 3.0 | 8 |
+| 03 | How the viewer uses it, or `{{BENEFIT}}` | 6.2–9.2 | 3.0 | 8 |
+| 04 | One true difference or `{{OFFER}}` with its terms from the material | 9.6–12.0 | 2.4 | 6 |
+| 05 | `{{BRAND}}` and `{{CTA}}`, slower | 12.4–14.6 | 2.2 | 4 |
+| — | Silence | 14.6–15.0 | 0.4 | — |
 
-The numbers in the table are an upper limit without pauses; with air between sentences and an end card, expect 15–25 % fewer words.
+The windows (13.0 s), four airs of 0.4 s (1.6 s) and the tail (0.4 s) add up to 15.0 s. The three hooks share window 01 and its budget; lines 02–05 are recorded once and used in every version.
 
-- 0.3–0.5 s of air between sentences and before the end card.
-- One sentence = one clip (WAV + `.srt` for subtitles), placed under the picture in FilmCraft or EffectCraft.
-- Numbers and names written the way they are spoken; the most important word at the end of the sentence.
-- If a sentence does not fit, shorten the text first. The voice is sped up by at most +20 %.
-- The example lines are **templates**: fill everything in `{{...}}` with true data. Do not invent figures, awards, quotes or customer statements. The word count next to each line excludes placeholders.
+## Craft rules
 
-## Going further
+- Energy from the first word, no warm-up; a smile in the voice, never shouting. Energy comes from short sentences and full stops, not speed: a flat read gets shorter sentences before another voice.
+- At most one exclamation mark in the whole script.
+- The closing line is slower and clear: if the script runs long, shorten line 03 or 04, never the closing line.
+- A line too long for its window: cut words first; then a faster rate, at most +10 %.
+- An A/B test changes one thing: the hooks differ, the body and the music stay identical in every version.
+- Offers, prices, dates and results only from `proof.txt` with their terms; no urgency that the offer's terms do not state.
 
-- For A/B tests, record only new hooks. The rest of the narration is the same in all variants, so `ad-variants` changes only the first 2.4 s.
-- Energy comes from short sentences and full stops, not from speed. If it sounds flat, ask for shorter sentences before trying another voice.
-- The CTA must be slower than the rest. If it does not fit, shorten the middle sentence, not the CTA.
+## Checks
+
+- Every line within its word budget; every clip's `duration_s` within its window, with the rate used.
+- The three hooks each fit 0.0–2.4 s and have different angles (named in `vo-script.md`).
+- Every fact and offer term found in `proof.txt`.
+- Captions match the spoken words in the real spelling; with `{{VIDEO}}`, legible in a frame at 360 px wide and clear of the bottom fifth of the 9:16 frame (the platform's controls).
+- With `{{VIDEO}}`: each version exactly 6.0 or 15.0 s; the timeline screenshots show no clip running into the next.
+- `review.md` ends with a table: version, line, words, budget, duration, window, rate, file.

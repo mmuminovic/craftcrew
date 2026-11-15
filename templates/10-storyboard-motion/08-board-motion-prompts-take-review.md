@@ -1,33 +1,57 @@
 ---
 name: Motion prompts and take review from a storyboard
 category: Storyboard & motion
-description: Pick when the storyboard and key frames are approved and you are moving to clip generation: motion prompts per clip in the exact shape your model reads, then a frame-by-frame review of the takes.
+description: Writes the motion prompt for every approved panel of a storyboard, in the shape the user's video model reads, into prompts.md with a handoff; the user generates the clips in their own AI video tool. Takes already in the folder are judged frame by frame and one is chosen per clip.
 skills: video-prompts, storyboard, promo-video
 plan_first: false
 generator: true
 ---
-The storyboard is approved ({{STORYBOARD_MD_PATH}}), and the key frames are in {{KEY_FRAMES_FOLDER}}.
+Write the image-to-video motion prompt for every clip of the approved storyboard `{{STORYBOARD}}`, from its approved key frames, for `{{VIDEO_MODEL}}`: every prompt written before any clip is made, logged in `prompts.md`, with a take plan and a handoff for the user's own AI video tool. When takes are already in the folder, judge them frame by frame in FilmCraft and choose one per clip. Use the video-prompts skill (and its `reference.md` for the model's shape), storyboard for the approval status of each panel, and promo-video for what the edit adds later.
 
-I generate in {{TOOL}} with the model {{MODEL — e.g. Kling 3 / Veo 3 / Seedance 2 / Wan / Grok Imagine / Gemini}}, {{CLIP_LENGTH}} s per clip, {{FORMAT}}.
+## Inputs
 
-1. Write the motion prompt for EVERY clip before I generate any of them, in the shape that model reads (order of elements, reference tags, speech, sound).
-2. Only what moves: camera, action, physics, pace, sound. Do not re-describe what is already in the start frame.
-3. One verb that drives something per beat, beats of 2–3 s, adding up to exactly the clip length. Hands counted.
-4. Sound: {{"ambience and 2–3 action sounds only, no music and no speech — we add narration and music in CraftCrew" / "the character speaks on camera: the lines from the storyboard exactly, word for word"}}.
-5. At the end of every prompt, a closing block (clean faces, two normal hands, no text, logos or watermark), plus the known failure modes of that model.
-6. Everything in prompts.md: tool, model, settings, media order, prompt.
+- `{{STORYBOARD}}` — `storyboard.md` with its panels and their status (required; default: `storyboard.md` in the session folder).
+- `{{VIDEO_MODEL}}` — the AI video tool and the model the user generates with, name and version (required; without it, write the neutral shape from the video-prompts skill and mark the model MISSING).
+- `{{CLIP_LENGTH}}` — seconds per clip as the tool offers them (default: the storyboard's clip lengths).
+- `{{ASPECT_RATIO}}` — from the storyboard; a setting in the tool, never prompt text.
+- `{{AUDIO_MODE}}` — ambience and action sounds only (narration and music added in CraftCrew), or the character speaking on camera, word for word from the storyboard (default: ambience only).
+- `{{SLUG}}` — the short name every file starts with (default: the storyboard's).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `key-frames/` — the approved key frame of every generated panel (required for those clips).
+  - `product/` and `person/` — the references used for the key frames, passed in the same order.
+  - `takes/` — the user's takes, when there already are some, named `{{SLUG}}_clip-<nn>_take-<a|b|c>.mp4`.
 
-When I drop the takes into {{TAKES_FOLDER}}: import them into FilmCraft, extract a frame every 0.5 s, judge motion first and look second, and pick one take per clip with a one-sentence reason. For a clip that fails in every take, propose a change to the panel, not a longer prompt.
+## Deliverables
 
-## Ground rules
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap; the panels that are not `approved` and so get no prompt.
+2. `prompts.md` — one entry per clip in the skill's format: panels covered, tool, model, settings, media in order, the whole prompt, the avoid list (for a negative field, where the tool has one), and takes A–C with the one thing each changes.
+3. `handoff.md` — for each clip: the prompt to use, the media in order, the settings, how many takes, the file names and the folder for the takes.
+4. `review.md` — only when takes are in `takes/`: frames every 0.5 s per take, the verdict per take in one line, the chosen take per clip and why, and the clips that failed in every take with a proposed change to their panel.
 
-- 2–3 takes per clip, and between takes change only one thing (the verb, the camera move, the length).
-- One tool and one model for the whole video, so the clips match in light and look.
-- No text, logos or subtitles in a generated clip; the logo and product label are never generated — the real packshot is composited in PhotoCraft or EffectCraft.
-- People in generated shots are fictional, never real customers, and AI content is labelled as the platform requires.
+## Work plan
 
-## Going further
+1. Read the storyboard and the material. Write `brief.md`. A panel that is not `approved`, or a generated panel without an approved key frame, gets no prompt: list it.
+2. Read the video-prompts skill and the section of `skills/video-prompts/reference.md` for `{{VIDEO_MODEL}}`.
+3. Group the panels into clips (one cut per panel, hard cuts between them where the clip holds several) and write every clip's prompt before any is made: the look, what the clip is, the timed beats, the camera in every beat, the person and hands, the audio per `{{AUDIO_MODE}}`, the closing block.
+4. Write the take plan and `handoff.md`.
+5. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame` with `time`), judge motion first and look second, choose one per clip; write `review.md`. Check the commands with `app_commands` first.
+6. Review the prompts against **Checks** and fix them.
 
-- Give the agent the exact model name and version. The prompt shape differs from family to family.
-- If the tool has a negative prompt field, ask for the avoid list to go there as short nouns.
-- When a take has one bad second, do not regenerate it. Tell the agent to cut it out in the edit.
+## Craft rules
+
+- Only what moves: camera, action, physics, pace, sound. What the key frame already shows is not described again and never introduced again.
+- One verb that moves something per beat; beats of 2–3 s adding up exactly to the clip's length; the first beat already underway.
+- Hands counted at every moment; small mechanics (a cap, a zip, a clasp) open the beat already in their new state.
+- Speech, when on camera, word for word from the storyboard, split at phrase breaks, about 2.5 words a second; with CraftCrew's narrator, no speech in the prompt.
+- No text, logo or subtitles asked of the model; the label and logo are never generated, the real packshot is composited in the edit.
+- One tool and one model for the whole video; 2–3 takes per clip, one change between takes, never the same prompt re-run.
+- People in generated clips are fictional, never shown as real customers; AI content labelled as the platform requires.
+- A clip that fails in every take goes back to its panel (reframe, split the beat), not into a longer prompt; a good take with one bad second is trimmed in the edit.
+
+## Checks
+
+- A prompt for every approved clip, all written before the first clip is made; none for a panel that is not `approved`.
+- In every prompt the beats add up to the clip's length; one moving verb and one camera move per beat.
+- Media labelled in the order they are passed; no label inside quoted speech.
+- The closing block on every prompt; the model's own recurring faults from `reference.md` added.
+- `review.md` (when takes exist): every take looked at frame by frame, one chosen per clip, the first frame matching the key frame, the length right.

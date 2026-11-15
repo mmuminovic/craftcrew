@@ -1,40 +1,79 @@
 ---
 name: 6 s bumper from one world (16:9, 9:16, 1:1, 4:5)
 category: Spec ad
-description: A YouTube bumper, non-skippable pre-roll or Stories; not the first 6 s of a longer spot but its own small station table (hook, reveal, end card).
-skills: spec-ad, music-for-video
+description: An exact 6 s one-take bumper for a YouTube bumper slot, non-skippable pre-roll or Stories: its own small station table (hook, reveal, end card), not the first 6 s of a longer spot. Built in EffectCraft and SoundCraft, in four aspect ratios.
+skills: spec-ad, music-for-video, typography, social-formats
 plan_first: false
 ---
-Use the spec-ad and music-for-video skills. Build a one-take bumper of exactly 6.0 s for {{PRODUCT}} ({{BRAND}}). One idea: "{{ONE_IDEA}}". If a spot for this product already exists in this folder, use the same world and fonts, but a new station table.
+Build a one-take bumper of exactly 6.0 s for `{{PRODUCT}}` by `{{BRAND}}` in EffectCraft, with its sound in SoundCraft: a hook in motion from the first frame, the product's reveal, and an end card with the logo for two full seconds. When the session folder already holds a longer spot for this product, reuse its world, fonts and music motif with a new station table. Use the spec-ad skill, with music-for-video, typography and social-formats.
 
-=== MATERIAL ({{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` cut-out PNG or GLB
-- `brand/` logo, fonts, colors {{COLORS}}
+- `{{PRODUCT}}` — the product as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{KEY_MESSAGE}}` — the one idea of the bumper (optional; default: the product's main benefit from the material).
+- `{{HOOK}}` — at most three words (optional; default: written from the key message).
+- `{{CTA}}` — the end card's call to action, at most three words (optional; default: written from the material).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`, or from the longer spot.
+- `{{LANGUAGE}}` — of the on-screen text (default: the language of the user's words).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — the product cut out (PNG with transparency) or a GLB model (required).
+  - `brand/` — the logo and the fonts.
+  - A longer spot's EffectCraft project and SoundCraft session, if one exists.
 
-=== FORMAT ===
+## Deliverables
 
-1920x1080, 30 fps, 180 frames. Tempo 120 BPM = 15 f/beat, 12 beats.
+1. `brief.md` — the filled brief, the station table with frame numbers and the cue sheet.
+2. `{{SLUG}}_spec-ad_6s_1920x1080.mp4` and the same bumper composed for `_1080x1920`, `_1080x1080` and `_1080x1350`.
+3. `{{SLUG}}_spec-ad_6s_preview_960x540.mp4` — the half-size preview you reviewed.
+4. A poster PNG per format, from the reveal (f60).
+5. The mix as WAV; the saved EffectCraft project and SoundCraft session.
+6. `review.md` — the checks below with their results.
 
-=== STATIONS ===
+## Work plan
 
-1) HOOK 3 beats, f0–44 (0–1.5 s): the camera in motion from f0, "{{HOOK_3_WORDS}}", impact on f0.
-   Push into depth f30–60, peak ~f45.
-2) REVEAL ★ 5 beats, f45–119 (1.5–4.0 s): the product lands on f45, light sweep f60–90, "{{PRODUCT_NAME}}".
-3) END CARD 4 beats, f120–179 (4.0–6.0 s): logo f120 (visible for 2.0 s), "{{CTA}}" f135, the camera stops on f179.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the product cut-out or model is missing, stop here and list what is needed.
+2. Lay out the stations on the beat grid (below) and derive every frame number from the beats.
+3. Build the 16:9 master in EffectCraft, reusing the longer spot's world and fonts when there is one.
+4. The sound in SoundCraft on the same grid: the longer spot's motif shortened to fit, never chopped, or a short new one.
+5. Render the preview, review it against **Checks**, fix what fails.
+6. Compose the other three formats each on its own, render all four and the posters, write `review.md`.
 
-=== SOUND ===
+## Format
 
-Impact on f0, a whoosh on f45 (measured), impact on f45, the last chord to f179. If music from a longer spot exists, use the same motif shortened, not chopped.
+- 1920×1080 master, 30 fps, exactly 180 frames (6.0 s), 180° shutter, a 3D camera with depth of field.
+- 120 BPM = 15 frames per beat, 12 beats.
 
-=== DELIVERY ===
+## Stations
 
-A 960x540 preview straight away (no separate spot.md stop, but do write spot.md). After approval, 4 formats: {{CAMPAIGN}}_spec-ad_6s_<w>x<h>.mp4, posters, mix.
+| # | Station | Beats | Frames | Seconds | What happens |
+|---|---|---|---|---|---|
+| 1 | Hook | 3 | f0–44 | 0.0–1.5 | The camera in motion from f0; `{{HOOK}}` on f0. A push into depth f30–60, velocity peak near f45. |
+| 2 | Reveal ★ | 5 | f45–119 | 1.5–4.0 | The product lands on f45, a light sweep f60–90; the product name on f60. The hero frame. |
+| 3 | End card | 4 | f120–179 | 4.0–6.0 | The logo on f120, on screen for the full 2.0 s; `{{CTA}}` on f135; the camera comes to rest on f179 only. |
 
-Check: brand and product visible before 2 s; exactly 180 frames in every format.
+The beats add up to 12 (3 + 5 + 4) and the frames to 180.
 
-## Going further
+## Sound
 
-- Make 3 bumpers with different hooks (result, question, one word) for a test (ad-variants skill).
-- Knob: no text in station 2, only the product and the sound. Often stronger.
-- A bumper works best when the product has a recognisable silhouette: provide a 3D model.
+- The same 120 BPM grid; a hit on f0; a whoosh on the measured velocity peak of the push (at most 2 frames off); the impact on f45; the last chord rings out to f179.
+- Mix to −14 LUFS integrated, true peak at most −1 dBTP.
+
+## Craft rules
+
+- One idea, one reveal: no proof station, no second message.
+- The product, with its brand on it, visible before 2 s; the logo on screen for 2.0 s at the end.
+- At most nine words on screen in total (hook, name, CTA); every line readable for 0.3 s per word plus 0.5 s.
+- The product and the logo are real assets placed in the app, never generated.
+- Each format is composed, not cropped: in 9:16 the product in the upper third, nothing in the bottom 20 %.
+
+## Checks
+
+- Exactly 180 frames in every format (read the frame count of each render).
+- The product on screen by f45 and the logo from f120 to f179.
+- The camera's velocity, measured frame by frame: never 0 before f179; the whoosh within 2 frames of the measured peak.
+- Text legible at phone size (a frame rendered 360 px wide).
+- Measured loudness and true peak of the mix.
+- `review.md` ends with a table: format, length, frames, file, poster, loudness.

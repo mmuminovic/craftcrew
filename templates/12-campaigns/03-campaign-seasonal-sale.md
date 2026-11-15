@@ -1,77 +1,96 @@
 ---
-name: Seasonal sale campaign (big late-November weekend)
+name: Seasonal sale campaign (time-limited promotion)
 category: Full campaigns
-description: Pick for the big annual late-November sale or any short promotion with a deadline, named in your own words: plan, sale visual system, 6/15 s video, statics, countdown stories, email banners, variants.
+description: A campaign for a sale or promotion with a real start and end, planned first and made phase by phase with a review after each: offer sheet, day-by-day plan, sale visual system, 6/15 s videos, statics per category, countdown stories, email and web banners, variants, handoff pack.
 skills: campaign-plan, brand-kit, ad-creative, promo-video, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
 plan_first: true
-generator: true
 ---
-Run the sale campaign "{{PROMOTION_NAME — e.g. The Big Discount Weekend}}" for {{SHOP}}, in phases.
+Plan and make the sale campaign `{{PROMOTION_NAME}}` for `{{BRAND}}`, from `{{START_DATE}}` to `{{END_DATE}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the teaser to the last hour through videos, statics, countdown stories and email and web banners, with every price checked against one offer sheet. Use campaign-plan for the plan; brand-kit for the sale's visual system; ad-creative for the concepts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design, social-formats and carousel in FigCraft for the statics, stories and banners; ad-variants for the tests; creative-review and campaign-pack at the end.
 
-The promotion name is your own, never another company's trademarked name. Formats: teaser, countdown (stories), 6/15 s video, statics per category, email banners.
+## Inputs
 
-## Promotion
+- `{{BRAND}}` — the shop or brand (required).
+- `{{PROMOTION_NAME}}` — the promotion's name, the brand's own (required; never another company's trademarked promotion name; default: written in phase 3).
+- `{{OCCASION}}` — the season or occasion the sale is tied to, if any (optional; named in the brand's own words).
+- `{{START_DATE}}` and `{{END_DATE}}` — the real start and end, with times and the time zone (required).
+- `{{OFFER}}` — the discounts by category or product and the terms (free delivery, limited quantities), only what is true (required; it becomes `offers.csv`).
+- `{{PRODUCTS}}` — the top products for the ads (optional; default: the strongest deals in the offer sheet).
+- `{{OBJECTIVE}}` — the one business result, with a number (required; if it is missing, phase 1 proposes one marked ASSUMPTION).
+- `{{KPI}}` — the main measure (default: sales and average order value, with cost per sale for paid).
+- `{{AUDIENCE}}` — who buys and why now (optional; default: the brand's customers from the material).
+- `{{KEY_MESSAGE}}` — the one thing the sale says (optional; default: written in phase 3).
+- `{{CHANNELS}}` — where it runs (optional; default: the brand's social accounts, paid social, email and the web shop's banners).
+- `{{BANNER_SIZES}}` — the web shop's banner slots in pixels (optional; without them the web banners are MISSING).
+- `{{BUDGET}}` — the ad budget (optional; without it the plan has a daily test budget marked ASSUMPTION).
+- `{{CTA}}` and `{{URL}}` — the call to action and the sale page (`{{URL}}` only from the material).
+- `{{MARKET}}` — where it runs; its rules for reference prices apply and the user confirms them (default: from the material); `{{LANGUAGE}}` — of all copy (default: the language of the user's words).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`; never guessed when the brand has them.
+- `{{SLUG}}` — the short name every delivered file starts with (default: from the promotion).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `offers.csv` or a price list — product, category, regular price, sale price, the date range the regular price applied (required).
+  - `products/` — the product photos, cut out or on clean backgrounds (required).
+  - `brand/` — the logo and the fonts; `brand.json` if the brand has one.
+  - `past/` — earlier sale ads and emails that worked, with their numbers (optional).
 
-- Runs: {{FROM_DATE_TIME}} to {{TO_DATE_TIME}}
-- Discounts (REAL, against a previous price that genuinely applied): {{CATEGORY_1: −X % / CATEGORY_2: −Y %}}
-- Terms: {{free delivery over …, limited quantities …}} — only if true
-- Top products for the ads: {{LIST}}
-- Channels: Instagram, Facebook, TikTok, email, web banner, {{SMS?}}
+## Deliverables
 
-## Material
-
-brand.json exists: {{YES/NO}} · product photos: {{FOLDER}} · last year's ads that worked: {{FOLDER_OR_"none"}}
-
-## Rules
-
-Urgency only when true: a countdown to the real end, "limited" only if it is. No other companies' promotion names and no other companies' visual marks. The discount is calculated from the price that really applied before the promotion.
+1. `brief.md` — every field filled, ASSUMPTION for every choice you made, MISSING for every gap.
+2. `offers.csv` — product, category, regular price, sale price, the discount computed from them, the reference-price source, terms; the single source for every price in the campaign.
+3. `campaign-plan.md` — the schedule by day from teaser to end and the last day by hour, the channel plan, the email and SMS moments tied to real moments of the sale, the budget per day, the asset list per channel and day, and the measurement plan: KPIs, a UTM table for every link, the tracking that must be live before any spend, the daily report template.
+4. The sale's visual system in `brand.json` (a `sale` block: one accent color, the discount badge, the price lockup, the end card) and `concepts.md`.
+5. Videos `{{SLUG}}_<channel>-<placement>_<6|15>s_<w>x<h>.mp4` at 1080×1920 and 1080×1080, a poster PNG each, the mix as WAV with stems.
+6. A static per category at 1080×1080, 1080×1350 and 1080×1920.
+7. The countdown stories at 1080×1920, one per countdown moment in the plan.
+8. An email header per email in the plan (600 px wide layout, exported at 1200 px) with its text version, the web banners at `{{BANNER_SIZES}}`, and a top-offers carousel at 1080×1350 with its caption.
+9. The variants and `variants.csv`.
+10. `review-<file>.md` per final and `review.md` with the results of **Checks**, including the price and date list.
+11. The pack: `deliverables/<channel>/<day>/`, `source/`, `contact-sheet.pdf`, `README.md` as the publishing schedule (date, time, channel, file).
+12. `handoff.md` — what only the user does: publishing by the schedule, setting up the tracking, an honest extension notice if the sale is extended, reading the numbers, and every MISSING item.
 
 ## Phases
 
-1 plan (teaser → sale → last day → extension or end) · 2 sale visual system · 3 concepts and headlines · 4 video 6 and 15 s · 5 statics per category and format · 6 countdown for stories · 7 email and web banners · 8 top-offers carousel · 9 variants · 10 review · 11 pack
+1. **Brief and offer sheet** — delivers `brief.md` and `offers.csv`; review: every regular price, sale price, discount and term is right; the reference prices follow the rules of `{{MARKET}}`.
+2. **Campaign plan** — delivers `campaign-plan.md`: teaser, start, reminders, last day by hour and the end (or an honest extension), the email moments, the budget per day, the asset list and the measurement plan; review: every message is tied to a real moment of the sale; the KPI is sales, not reach.
+3. **Concepts and sale visual system** — delivers `concepts.md` (3 angles, 15 headlines, one recommended) and the sale block of `brand.json`, shown on one 4:5 ad; review: it looks like this brand on sale, not a generic sale; the struck-through price reads on a phone; no headline promises what the sale does not have.
+4. **Videos** — delivers the 6 s bumper and the 15 s cut in 9:16 and 1:1, after you reviewed a half-resolution preview; review: every price on screen long enough to read; it works muted.
+5. **Statics and countdown stories** — delivers a static per category in three ratios and the countdown stories; review: every price matches `offers.csv`; every countdown matches the real end.
+6. **Email, web banners and carousel** — delivers the email headers with text versions, the web banners and the carousel; review: no email depends on its image alone; the first slide works alone in the feed.
+7. **Variants** — delivers the variants and `variants.csv`: the discount as a percentage against the saving as an amount, two background colors, two CTAs; review: one change per variant, each with its hypothesis.
+8. **Review and fixes** — delivers `review-<file>.md` for every final, every criterion under 4 fixed as a new version, and `review.md` with every price and date found in every file; review: the price and date list against the offer sheet.
+9. **Handoff pack** — delivers the pack and `handoff.md`; review: the README reads as a publishing schedule and every row has its file.
 
-Start with phase 1.
+Before a phase ends, run its part of **Checks**. A change asked at a review is a new version (`-v2`); nothing is overwritten or deleted. If the offer sheet or the product photos are missing, phase 1 lists them as MISSING and no production phase starts without them.
 
-## Rules for every campaign
+## Video structure
 
-- **Truth.** Figures, discounts, ratings, awards and quotes are `{{PLACEHOLDERS}}` filled with real data. Whatever is missing is marked MISSING, never invented. No fake reviews.
-- **People.** Real people only with permission. Generated people are fictional, never "customers", and AI content is labelled as the platform requires.
-- **No third-party brands.** No other companies' logos, trademarked promotion names or characters. Name holidays and promotions in your own words.
-- **The user generates the images and video** in their own tool (e.g. ArtCraft), from the prompts the agent writes. The agent judges the takes, composites the real label and logo, edits, does the sound and exports.
-- **Phases.** Stop after every phase. "Approved, continue" is enough. Specific notes ("hook 2 is too weak, take 4") save a round.
-- **When something is off:** "Go back to the previous version and change only X." Make a `-v2` and never delete the old one.
+| Cut | Hook | Deals | End card |
+|---|---|---|---|
+| 6 s | 0.0–1.5 s: the biggest real discount | 1.5–4.5 s: one product, its prices | 4.5–6.0 s: `{{PROMOTION_NAME}}`, the end date, `{{CTA}}` |
+| 15 s | 0.0–2.0 s | 2.0–12.0 s: up to five products, at least 2 s each | 12.0–15.0 s |
 
-The chain is always the same, but not every campaign needs every link: strategy → brand kit → concepts → storyboard → photos/stills → video cuts → static ads → carousels → variants → review → handoff pack.
+Music at 120–128 BPM so the cuts sit on the beat, a pop on every price, a whoosh on fast cuts (skill music-for-video).
 
-## Going further
+## Craft rules
 
-- Give the agent a product table with prices (old, new). Every ad is then checked against it.
-- The "−20 %" versus "save 30 KM" variant is the cheapest test you have. For more expensive products the amount often wins.
-- If you extend the sale, say so honestly ("extended until Sunday"). A fake "last day" damages trust for next year.
+- **One message.** `{{KEY_MESSAGE}}` is one idea; every file says it with the same price lockup and end card.
+- **Urgency only when true.** A countdown counts to the real `{{END_DATE}}` in the market's time zone; "limited" only when quantities are; an extension is announced as an extension, never as a new "last day".
+- **Prices from one source.** Every price, discount and term comes from `offers.csv`; the discount is computed from the regular price that really applied before the sale, under the rules of `{{MARKET}}` the user confirms.
+- **Every asset has a job**: a day, a channel, a placement and the KPI it feeds; nothing is made that is not on the asset list.
+- The struck-through regular price stays readable; the sale price is the focal point; one accent color for the sale, the brand's colors for the rest.
+- Email headers carry no information that is only in the image; the text version says the offer, the dates and the CTA.
+- **Facts** (prices, discounts, terms, dates, stock) only from the material, with their source; missing means MISSING and left out.
+- No other company's promotion name, logo or visual mark; the occasion named in the brand's own words.
+- When `{{OCCASION}}` is a religious or cultural one, its dates come from an official source the user gives, its community's own terms are used, no sacred text, script or symbol is generated, and worship is never shown as a prop.
+- **Measurement is planned, not done.** You write the measurement plan; tracking, sending, publishing and reading the numbers are the user's, in `handoff.md`.
 
-## Follow-up messages
+## Checks
 
-The user sends these short messages one at a time, in this order, each after reviewing and approving the previous phase. Under each is what the user reviews before moving on — check it yourself before you stop.
-
-1. **Phase 1 · Plan** — "Phase 1: campaign-plan.md for the promotion. A daily schedule per channel from teaser to end, the email/SMS flow (announcement, start, reminder, final hours), budget per day, KPIs (sales and average basket)."
-   *Review:* an hour-by-hour schedule for the last day; is every email tied to a real moment of the promotion.
-2. **Phase 2 · Sale visual system** — "Phase 2: the sale's visual system within brand.json. One accent color for the sale, a discount badge style, a price template (old struck through + new) and an end card. Show it on one 4:5 ad."
-   *Review:* it looks like your brand on sale, not a generic sale; the struck-through price is readable on a phone.
-3. **Phase 3 · Concepts** — "Phase 3: ad-creative. 3 angles (best deal, a gift for others, "finally buy what you've been waiting for"), 15 headlines, a recommendation."
-   *Review:* no headline promises something the promotion does not have.
-4. **Phase 4 · Video 6 and 15 s** — "Phase 4: promo-video 6 s bumper and 15 s, fast cuts with products and prices, kinetic text. Music in SoundCraft energetic ~120–128 BPM, a pop on every price, a whoosh on the cuts. 9:16 and 1:1."
-   *Review:* every price on screen long enough to be read (≥1 s); works without sound.
-5. **Phase 5 · Statics per category** — "Phase 5: one static ad for each category in 1:1, 4:5 and 9:16 from the phase 2 template."
-   *Review:* every price and discount checked against my list.
-6. **Phase 6 · Countdown** — "Phase 6: a stories set for the countdown: "3 days left", "1 day left", "6 hours left", "final hour", 9:16, with room for the countdown sticker in the safe zone."
-   *Review:* the deadlines match the real end; nothing under the platform's UI.
-7. **Phase 7 · Email and web banners** — "Phase 7: an email header 600 px wide (×4 emails from the plan) and web banners {{SIZES}} from the same template."
-   *Review:* the text is not only in the image (ask the agent for a text version for the email too).
-8. **Phase 8 · Carousel** — "Phase 8: carousel "Top {{COUNT}} deals", the first slide works on its own in the feed, the last is the CTA."
-   *Review:* the first slide; ordered from the strongest deal.
-9. **Phase 9 · Variants** — "Phase 9: ad-variants for the main ad: discount in % versus savings in KM, two background colors, two CTAs."
-   *Review:* a hypothesis for each variant in variants.csv.
-10. **Phase 10 · Review** — "Phase 10: creative-review; in particular check the accuracy of every price and date in all files."
-    *Review:* the list of prices/dates from the review against your table.
-11. **Phase 11 · Pack** — "Phase 11: campaign-pack per channel and per publishing day (a README with the date and time each file is published)."
-    *Review:* the README as a publishing schedule.
+- Every discount in `offers.csv` recomputed from its two prices; every price and date in every file listed in `review.md` and matched to the sheet.
+- Each countdown's text against `{{END_DATE}}` and the day it is published in the schedule.
+- Each video's length measured: exactly 6 or 15 s; every price on screen at least 2 s.
+- Loudness of every mix measured: −14 LUFS integrated, true peak at most −1 dBTP.
+- Text legible at phone size: each static and story rendered at 360 px wide and read; the email header read at 600 px.
+- Every story overlaid with the safe zones from social-formats, with room for the platform's countdown sticker.
+- The app's missing-fonts check on every project: no fallback font.
+- Every link has a row in the UTM table; every asset in the plan has a file or a MISSING line in the README.

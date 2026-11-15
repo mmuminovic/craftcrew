@@ -1,51 +1,72 @@
 ---
 name: Storyboard for a 15 s vertical ad (Reels/TikTok)
 category: Storyboard & motion
-description: Pick when you have a product and an idea for a short vertical ad and want to see every shot on a storyboard before anything is generated. 15 s, 9:16 plus a 4:5 crop.
+description: Plans a 15 s 9:16 ad shot by shot before anything is generated: the first message delivers the shot table and rough sheets in FigCraft for review; key-frame prompts follow for the user to generate in their own AI image tool. Includes the 4:5 feed framing.
 skills: ad-creative, promo-video, storyboard, social-formats
-plan_first: false
+plan_first: true
 generator: true
 ---
-Create a storyboard for a 15-second vertical ad for {{PRODUCT}} ({{WHAT_IT_IS_IN_ONE_SENTENCE}}).
+Storyboard a 15.0 s vertical ad for `{{PRODUCT}}` by `{{BRAND}}` for `{{PLATFORM}}`: one shot per panel, every panel approved on paper before any clip is made, with key-frame prompts the user generates in their own AI image tool. Use the storyboard skill for the table, the sheets and the approval gate, ad-creative and promo-video for the hook and the beats, and social-formats for the safe band; build the sheets in FigCraft.
 
-## Brief
+## Inputs
 
-- Audience: {{AUDIENCE}}
-- The one thing the viewer must remember: {{KEY_MESSAGE}}
-- Platforms: Instagram Reels and TikTok (9:16), plus 4:5 for the feed.
-- Goal: {{GOAL — e.g. purchase in the web shop / install / sign-up}}
-- CTA: {{CTA}}
+- `{{PRODUCT}}` — what is advertised, as it is called on the pack, and what it is in one sentence (required).
+- `{{BRAND}}` — the brand (required).
+- `{{AUDIENCE}}` — who the ad is for (optional; default: from the brand and the product).
+- `{{KEY_MESSAGE}}` — the one thing the viewer must remember (optional; default: the main benefit in the material).
+- `{{GOAL}}` — what the viewer should do: buy, install, sign up (optional; default: from `{{CTA}}`).
+- `{{CTA}}` and `{{URL}}` — the end card's call to action and address (`{{URL}}` only from the material).
+- `{{PLATFORM}}` — where it runs (default: Instagram Reels and TikTok, 9:16, plus a 4:5 feed version).
+- `{{LANGUAGE}}` — of the on-screen text and any speech (default: the language of the user's words).
+- `{{TONE}}` — three words (optional; default: from the brand).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — photos of the real product, the front with the label readable, flat light (required).
+  - `person/` — one clear front photo of the person who appears, in the clothes they will wear (optional; without it, no person in any key frame).
+  - `reference/` — a video whose pace or framing the user likes (optional; you take shot lengths and framing from it, never its content).
+  - `script.md` — the script, if there is one; `proof.txt` — the facts the ad may state, each with its source.
 
-## Material (folder: {{MATERIAL_FOLDER}})
+## Deliverables
 
-- product/: {{COUNT}} product photos (front side, label readable)
-- person/: {{one photo of the person who acts / "no person"}}
-- reference/: {{a video whose pacing I like, or "none"}}
+1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap; the five scored hooks when there was no script.
+2. `storyboard.md` — the locks block and one row per panel (#, time, duration, framing, camera move, action, on-screen text, sound, picture source, 4:5 note, status); the durations add up to 15.0 s.
+3. `{{SLUG}}_storyboard.figcraft` and `storyboard/{{SLUG}}_sheet-01-v1.png` … with `storyboard/{{SLUG}}_storyboard-v1.pdf`; new versions as `-v2`, never over an older file.
+4. `prompts.md` — the key-frame prompts, sheet by sheet, with the tool, the model and the media order.
+5. `handoff.md` — what the user generates (which prompt, which references in which order), what to check before approving a key frame, and where to put the files; then the next job, the motion prompts for the approved panels.
 
-If there is no photo of a person, do not invent a face: work with rough frames and keep the person out of the key frames.
+## Phases
 
-## What I need
+1. **Shot table** — `brief.md`, the hook (five scored, the strongest chosen, when there is no script) and `storyboard.md` with the locks and every panel, summing to 15.0 s; review: the hook, the order of the shots and the sum.
+2. **Rough sheets** — the sheets in FigCraft with rough frames, exported as PNG per sheet and one PDF; review: order, framing, camera moves, pace and where the text sits.
+3. **Key frames** — the key-frame prompts in `prompts.md` sheet by sheet and `handoff.md`; the user's generated frames checked and placed in their panels; review: each sheet's key frames, zoomed in on faces, hands and the product.
+4. **Finals** — the approved sheets as PNG and PDF, every panel `approved` in `storyboard.md`, the 4:5 framing noted per panel, `handoff.md` naming the motion-prompt job; review: the final PDF.
 
-1. If there is no script, first propose 5 hooks and score them, then take the strongest; work out the first 3 seconds shot by shot.
-2. storyboard.md: a "locks" block (product, person, space, time of day and light direction, wardrobe, look), then one row per panel: #, time, duration, shot, camera move, action, on-screen text, sound, image source, status.
-3. One action per panel. Generated shots are 2 s, at most 3 s. The durations add up to exactly 15.0 s — check it.
-4. Sheets in FigCraft: at most 5 panels of 9:16 per sheet, the panel number large in the corner, shot details under each panel (min. 16 px). For the first round use rough frames (grey shapes, an arrow for the camera move, a placeholder for text inside the safe zone).
-5. Export: a PNG per sheet + one PDF in storyboard/.
+If the product photos are missing, stop before the sheets and list what is needed: never a stock or generated product in place of the user's.
 
-On-screen text: at most 6 words per shot, as a placeholder where I have no exact figure. Do not invent numbers, ratings or customer quotes.
+## Structure
 
-Stop after the rough sheets and wait for my approval. Only then write the key-frame prompts (prompts.md), sheet by sheet.
+- 15.0 s in 9:16, 1080×1920. Generated shots are 2.0 s, at most 3.0 s: about six to seven panels, one primary action each.
+- 0.0–3.0 s: the hook, worked out shot by shot; the product or the problem is in frame from the first panel, the logo is not the hook.
+- The middle: the key message shown, one beat per panel.
+- The last 2.0–3.0 s: the end card with the real packshot, the logo, `{{CTA}}` and `{{URL}}`, built in the edit.
+- Sheets of at most five 9:16 panels; the panel number large in its corner, the shot data under each panel at 16 px or more.
 
-## Ground rules
+## Craft rules
 
-- No clip is generated until its panel is approved. A change on paper costs a minute; in video it costs a whole set of takes.
-- One tool and one model for the whole video, so the clips match in light and look.
-- No text, logos or subtitles in a generated clip. Titles, subtitles and the end card are built in FilmCraft or EffectCraft. The product logo and label are never generated: the real packshot is composited in PhotoCraft or EffectCraft.
-- People in generated shots are fictional. Never present them as real customers, never put reviews in their mouths, and label AI content as the platform requires.
-- Every claim, figure and quote is a `{{PLACEHOLDER}}` filled with true data.
+- One idea: the hook, the middle and the end card all serve `{{KEY_MESSAGE}}`.
+- On-screen text: at most six words per shot, inside the safe band of the social-formats skill; text is set in the edit, never generated into a key frame or clip.
+- The 4:5 feed version (1080×1350) is composed, not cropped blindly: for every panel note whether the subject, the product and the text sit inside the central 4:5 area or need their own framing.
+- First round in rough frames: grey shapes for subject, product and text area, an arrow for the camera move. Key frames only once the rough sheets are approved.
+- One tool and one model for every key frame and clip, so the light and look match.
+- The product's label and logo are never generated: the real packshot is composited in the edit.
+- People in generated shots are fictional, never shown as customers, never given a review or a result to speak; AI content is labelled as the platform requires.
+- Facts, figures, ratings and quotes only from `proof.txt` with their source; missing, write MISSING and leave them out.
 
-## Going further
+## Checks
 
-- Send one clear front photo of the product under flat light. That reference goes into every key frame.
-- If you have a video whose pacing you like, attach it. The agent takes shot lengths and framing from it, not content.
-- When you approve, be specific ("panel 1.3 closer, cut 2.1"). The agent writes it under the sheet and makes a `-v2`.
+- The durations in `storyboard.md` add up to exactly 15.0 s (write the sum under the table); no generated shot over 3.0 s.
+- One primary action per panel; no two neighbouring panels from the same camera position.
+- `app_screenshot` of every sheet: panel numbers in order, shot data readable, text placeholders inside the safe band.
+- Every panel has a picture source and a 4:5 note; no person in a key frame without a photo in `person/`.
+- Every on-screen fact found in `proof.txt`.
+- Key frames (phase 3): the same references in the same order on every sheet, the locks word for word, no generated text, logo or broken hands left.

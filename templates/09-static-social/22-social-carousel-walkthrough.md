@@ -1,64 +1,67 @@
 ---
 name: Instagram carousel — product step by step
 category: Static social ads
-description: The product or app is best explained by showing it; a 6–8 slide Walkthrough carousel, one idea per slide, real screens or photos, a single CTA at the end.
-skills: carousel, ad-creative, graphic-design, product-scenes
+description: A 6–8 slide Instagram Walkthrough carousel at 1080×1350 that shows how the product or app is used: a hook slide that works alone, one step per slide from real screens or photos, a result slide and one CTA at the end, with the caption. Built in FigCraft from one slide component.
+skills: carousel, ad-creative, graphic-design, typography
 plan_first: false
 ---
-Make an Instagram carousel for {{PRODUCT}} ({{BRAND}}) using the Walkthrough structure: how it is used, or what a day with it looks like, 6–8 slides, one idea per slide, one CTA at the end.
+Make an Instagram carousel for `{{PRODUCT}}` by `{{BRAND}}` with the carousel skill's Walkthrough structure: how it is used, step by step, 6–8 slides at 1080×1350, one idea per slide, real screens or photos, and one CTA at the end. Build it in FigCraft from one component for the inside slides. Use the skills carousel, ad-creative, graphic-design and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `screenshots/` or `product/` real screens (per step) or real photos/scenes of the product
-- `brand/` logo, brand.json, fonts/
+- `{{PRODUCT}}` — the product or app shown (required).
+- `{{BRAND}}` — the brand (required).
+- `{{GOAL}}` — what the viewer should do at the end: download, buy, save the post (optional; default: from the brief).
+- `{{CTA}}` — the last slide's call to action (optional; default: written from the goal); `{{URL}}` (from the material only).
+- `{{AUDIENCE}}` (optional); `{{LANGUAGE}}` (default: the language of the user's words).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `screenshots/` — real screens of each step, ideally captured in one continuous flow; or `product/` — real photos of each step (required).
+  - `result/` — a real screen or photo of what the user has at the end (optional; else the last step's screen).
+  - `brand/` — the logo, `brand.json`, the fonts.
 
-Goal: {{GOAL}} (download, purchase, saving the post). CTA: {{CTA}}.
+## Deliverables
 
-=== FIRST (carousel.md, stop so I can choose) ===
+1. `brief.md` and `carousel.md` — five scored slide-1 hooks with the chosen one, and the slide list: number, idea, text (a title of up to about 8 words and at most about 25 words more), image.
+2. `{{SLUG}}_instagram-carousel_01_1080x1350.png` to the last slide, numbered in order; the FigCraft file with the slide component.
+3. `{{SLUG}}_instagram-carousel_row.png` — all slides side by side.
+4. `caption.md` — the caption with its character count.
+5. `review.md` — the checks with their results.
 
-- 5 hooks for slide 1 of different types (number, counter-claim, result, curiosity gap, concrete pain), scored; recommend one.
-- The slide list: number, idea, text (headline up to ~8 words + ~25 words max), image.
+## Work plan
 
-=== SLIDES ===
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. A step with no real screen or photo is cut; fewer than three steps left: stop and list what is needed.
+2. Write `carousel.md` with the carousel skill: five slide-1 hooks of different types (a number, a counter-claim, a result, a curiosity gap, a concrete pain), scored; choose one; then the slide list.
+3. Crop each screen or photo to the step in PhotoCraft or FigCraft.
+4. Build slide 1, then the inside-slide component, then every slide as an instance (slides below).
+5. Write `caption.md`. Review against **Checks**, fix, export the slides and the row, write `review.md`.
 
-1. Hook: a big headline at 120–150 px that works on its own in the feed, a small "→" arrow on the right as a swipe cue.
-2–6. Steps: the same template (a FigCraft component): step headline at the top 72–88 px, real screen/photo at 60% in the middle, one sentence at 36–40 px, progress dots at the bottom in the same position.
-7. Result: what the user has at the end (a real screen of the result, or a lifestyle shot).
-8. CTA: "{{CTA}}" + logo + "Save for later" if it is organic.
-Nothing below 32 px. 80 px margins.
+## Slides
 
-=== CAPTION ===
+1. **Hook:** a headline at 120–150 px that works alone in the feed; a small arrow at the right edge as the swipe cue.
+2. **Steps, 3 to 5 slides,** one component: the step title at the top, 72–88 px; the real screen or photo at about 60 % of the slide in the middle; one sentence at 36–40 px; progress dots at the bottom, always in the same place.
+3. **Result:** what the user has at the end, from `result/` or the last step's real screen.
+4. **CTA:** `{{CTA}}`, the logo, and a reason to save the post when it is organic.
 
-caption.md: the first line is a new hook (not a copy of slide 1), context, CTA, 3–5 hashtags; the first 125 characters work on their own.
+1 + 3 to 5 + 1 + 1 = 6 to 8 slides. Margins 80 px; nothing under 32 px.
 
-=== DELIVERY ===
+## Caption
 
-carousel.md, {{CAMPAIGN}}_instagram-carousel_01_1080x1350.png … _08_, caption.md, a screenshot of all slides in a row (row.png).
+- The first line is a new hook, not a copy of slide 1; the first 125 characters work alone.
+- Then context, the CTA, and 3–5 hashtags.
 
-=== CHECK ===
+## Craft rules
 
-Slide 1 alone as a post — would a stranger stop? row.png: the same layout, nothing jumps between slides. The promised number of steps delivered exactly.
+- One idea per slide; a slide that repeats another is cut.
+- The second-to-last slide re-hooks into the CTA (the payoff of slide 1).
+- One CTA, on the last slide only.
+- The steps are the product's real flow in its current version; personal data in screens blurred or replaced.
 
-### AI generator prompt
+## Checks
 
-*Slide 7, the result (product in daily life):*
-
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
-
-Composition: 4:5 vertical, camera at seated eye height; the product on a tidy but lived-in bedside table on the right third in the evening, next to a closed book without a title and a glass of water; the upper third is a softly lit warm wall, calm, for a slide title later.
-Light: a warm bedside lamp from the left as the practical source, 2700 K, making the product the brightest object; the rest of the room in soft warm shadow.
-Shadow: contact shadow on the table, soft shadow to the right.
-Camera: 50 mm lens look, f/2.8, the product sharp, the wall soft.
-Mood: the day is done, everything is handled. Palette: warm cream, soft walnut, amber light, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one. Also avoid rooms tidier than anyone lives in, staging that looks arranged, a background that looks pasted behind the subject.
-```
-
-## Going further
-
-- Capture the app screens in one continuous flow (as if a user were opening it for the first time): the steps then line up on their own.
-- Let the second-to-last slide "hook" again ("Here's why step 3 matters most") before the CTA.
-- The same carousel works as a Meta carousel ad: each slide at 1080×1080 with its own link.
+- Slide 1 exported alone at 375 px wide: it stops the scroll without the rest.
+- The row image: the same layout on every inside slide; titles, dots and margins do not jump.
+- The number of steps promised on slide 1 delivered exactly.
+- Nothing under 32 px (the smallest text layer measured); the missing-fonts check empty.
+- Every slide exactly 1080×1350; the caption's count within the limit.

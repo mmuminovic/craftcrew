@@ -1,51 +1,65 @@
 ---
-name: One base, three b-roll densities – A/B/C test (30 s)
+name: One base, three b-roll densities – A/B/C test (9:16)
 category: B-roll
-description: You have a finished talking-head ad (e.g. a café owner, any industry) and want to test how much b-roll actually helps; three same-length 9:16 versions that differ only on V2.
-skills: broll-cutaways, video-prompts, typography, creative-review
+description: A finished talking-head ad for any business becomes three versions of the same length in FilmCraft that differ only in their cutaways (calm, standard, fast), each its own file with its hypothesis in variants.csv, to test how much b-roll helps; the base, captions and length identical in all three.
+skills: broll-cutaways, ad-variants, creative-review, typography, social-formats
 plan_first: false
 ---
-From the same base, make three versions with different cutaway densities (skill broll-cutaways), for an ad test. The base and captions are the same in all three; only V2 differs.
+Make three versions of the finished talking-head ad `{{BASE_VIDEO}}`, in which `{{SPEAKER}}` presents `{{PRODUCT}}` by `{{BRAND}}`, in FilmCraft, differing only in the cutaways on V2: A calm (little coverage), B standard, C fast (B's coverage in twice as many, shorter cutaways). A against B tests how much b-roll; B against C tests the rhythm. The base, the captions and the length are identical in all three. Use the broll-cutaways skill for the method, ad-variants for the naming and `variants.csv`, creative-review on version B, typography and social-formats.
 
-=== BASE ===
+## Inputs
 
-base/kafic_30s_clean.mp4 (owner {{NAME}} talks about {{OFFER}}; no captions). Transcript from FilmCraft. First one shared cutaways.md with ALL possible windows (each quoting its words), then three selections from it:
+- `{{BASE_VIDEO}}` — the finished, approved ad without burned-in captions (required). Its size, frame rate and length are read from the file.
+- `{{TRANSCRIPT}}` — an `.srt` of the base (optional; default: FilmCraft's transcript).
+- `{{SPEAKER}}` — the person speaking (required).
+- `{{PRODUCT}}` and `{{BRAND}}` — what is advertised and the business (required).
+- `{{LANGUAGE}}` — of the speech and captions (default: detected from the base).
+- `{{BODY_FONT}}` — the captions font (default: from `brand/`).
+- `{{SLUG}}` — the short name every file starts with (default: from the business).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `broll/` — the business's own footage (the product, the place, details, people from behind or with consent in `broll/consents.txt`) (required).
+  - `brand/` — the fonts.
 
-=== VERSION A: CALM (~20–25 %) ===
+## Deliverables
 
-3–4 cutaways, only on the strongest nouns (product close-up, the offer); lengths 1.5–2 s. The face dominates.
+1. `brief.md` — the filled brief, ASSUMPTION and MISSING lines.
+2. `cutaways.md` — the base's measured size, frame rate and length; one shared table of every possible window (start, end, quoted words, shot, file) with an A, B and C column marking which version uses it and at what length; each version's count, coverage and average length.
+3. `{{SLUG}}_broll_<length>s_A_<w>x<h>.mp4`, `…_B_…` and `…_C_…`, captions burned in; `<length>` the base's length in whole seconds.
+4. A half-resolution preview of each; `SOURCES.md` for any stock clip with its license; the saved FilmCraft project with three sequences.
+5. `variants.csv` — version, file, cutaways, coverage %, average length, the one thing changed, hypothesis (as the ad-variants skill writes it).
+6. `review-<file>.md` for version B from the creative-review skill; `review.md` with the checks below and which version to run first and why.
+7. `handoff.md` — how to run the test fairly (the same budget, audience, placement and dates for the three; nothing else changed); running and reading it is the user's.
 
-=== VERSION B: STANDARD (~35–45 %) ===
+## Work plan
 
-6–7 cutaways following the skill's rules: problem → product → use → result, 2 product shots : 3 context shots.
+1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the base or `broll/` is missing, stop here and list what is needed.
+2. Open and measure the base in FilmCraft as the broll-cutaways skill does; write its size, frame rate and length into `cutaways.md`; lock V1 and A1.
+3. Get the words with their times; check three against the picture.
+4. Write every possible window into the shared table (below), then the three selections; check each version's coverage and the feasibility of C.
+5. Build one sequence per version with the same locked base, the cutaways of that selection on V2 as the skill does, and the same caption track.
+6. Render the previews and a frame from the middle of every cutaway; review against **Checks**, run creative-review on B, fix, render the finals, write `variants.csv`, `review.md` and `handoff.md`.
 
-=== VERSION C: FAST (~50 %) ===
+## Versions
 
-9–10 cutaways, 0.8–1.2 s, a punch-in rhythm on the face in between; never under 0.7 s, and still at least ~1 s of face between two cutaways; hook and CTA on the face.
+- **In all three:** the hook (at least the first 3 s), every claim and the offer, and the call to action on the face; at least 1 s of face between two cutaways; every cut between words.
+- **A, calm:** coverage 15–25 %, cutaways of 1.5–2.0 s, only on the strongest nouns (the product up close, the offer's object). The face dominates.
+- **B, standard:** coverage 35–45 %, cutaways of 1.0–2.0 s, along the arc problem → product up close → product in use → result, about two product shots for every three context shots.
+- **C, fast:** B's coverage within 5 points, in cutaways of 0.8–1.2 s, so about twice B's count; a 110 % punch-in on the face between them; never under 0.7 s.
+- **Counts** follow from the measured length: coverage × length ÷ average cutaway length (for 30 s: A at 20 % with 1.75 s is 3–4, B at 40 % with 1.5 s is 8, C at 40 % with 1.0 s is 12).
+- **Feasibility of C:** with 1 s of face between cutaways of 1.0 s, at most half the time between the hook (3 s) and the last beat (2 s) can be covered, so C matches a B of coverage c only when c ≤ 0.5 × (length − 5 s) ÷ length (40 % needs a base of at least 25 s). A shorter base gets C's maximum, and `review.md` says so.
 
-=== B-ROLL SOURCES ===
+## Craft rules
 
-My café footage (broll/: espresso machine, milk foam, cake, shop window, guests from behind with consent) → licensed stock for general shots (coffee beans) → generated with no people (at most 3).
+- One variable per comparison: the base, captions, audio and length are the same; only V2 changes.
+- The same clip in the same window has the same in-point in every version that uses it.
+- People in cutaways are the speaker, nobody, or people listed in `broll/consents.txt`; stock only for general shots with its license, never for the product; nothing generated.
+- Captions inside the safe band of the skill social-formats, unchanged across the cutaways and identical in the three files.
 
-=== DELIVERY, CHECK ===
+## Checks
 
-kafic_broll_30s_A_1080x1920.mp4, _B_, _C_; a preview of each; cutaways.md with an A/B/C column; a table: version, number of cutaways, coverage %, average length.
-
-Check: all three exactly 30 s (to the frame); same captions; hook and CTA on the face in all three; skill creative-review on B; recommend which one to run first and why.
-
-### AI generator prompt
-
-*Key frame, cutaway "latte art" (for B and C):*
-```text
-Look matched to the base: warm café light from a window on the right, wooden counter, soft contrast, natural grain. Top-down close-up of a ceramic cup of latte with a simple heart of milk foam just formed, saucer and spoon beside it. Vertical 9:16. No people, no hands, no text, menus or logos anywhere, no reflections.
-```
-*Motion, cutaway (2 s, silent):*
-```text
-The foam heart settles and spreads very slightly; a thin wisp of steam rises. Camera: top-down, one slow push-in. Calm pace. Audio: none, silent clip. No on-screen text, subtitles, captions, logo or watermark.
-```
-
-## Going further
-
-- Test b-roll density once per industry; the winning density becomes your standard.
-- One shared cutaways.md with every window saves time: the three versions are just three selections.
-- In the fast version (C), make sure the face still carries the hook and the offer: speed must not eat into trust.
+- All three finals' length equals the base's to the frame; V1, A1 and the caption track identical in the three sequences.
+- Each version's coverage and average length computed in `cutaways.md` and inside its range (C within 5 points of B, or its maximum with the reason).
+- The hook, claims, offer and call to action on the face in all three (frames at each).
+- Every cut between words; at least 1 s of face between cutaways in every version.
+- No fallback font; every stock clip in `SOURCES.md`.
+- `review.md` ends with the table: version, file, cutaways, coverage %, average length, and the recommendation.

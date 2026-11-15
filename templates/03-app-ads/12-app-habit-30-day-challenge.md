@@ -1,45 +1,72 @@
 ---
-name: Habit app 30-day challenge ad, 2 hooks (15 s, 9:16)
+name: Habit app challenge ad, 2 hooks (15 s, 9:16)
 category: App ads
-description: Apps for habits, language learning, fitness, reading or saving, where a challenge and a streak are the motivation; two hook variants on one body.
-skills: promo-video, ad-variants, music-for-video
+description: A 15 s vertical ad for an app for habits, language learning, fitness, reading or saving, where a challenge and a streak are the motivation: two hook variants (the challenge and a growing number) on one shared body, with variants.csv for the test. Built in EffectCraft with SoundCraft sound.
+skills: promo-video, ad-variants, music-for-video, social-formats
 plan_first: false
 ---
-Use the promo-video skill (and ad-variants for 2 hooks). In EffectCraft, build a 15 s ad for {{APP}} around the "{{CHALLENGE}}" challenge (e.g. 30 days, 10 minutes a day).
+Build a 15 s vertical ad for `{{PRODUCT}}` in EffectCraft around the challenge `{{CHALLENGE}}`: hook A invites the viewer into the challenge, hook B shows a streak counter climbing on a demo account; both feed into one body that shows the daily task, the streak growing and the outro. Use the promo-video skill for the hooks and the edit, ad-variants for the test, music-for-video for the sound and social-formats for the safe zones.
 
-=== MATERIAL ({{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `video/` a recording of the daily task ({{TASK}}), a screen recording of the streak/calendar (demo account with days filled in), a recording of the congratulation when the streak extends
-- `brand/` icon, fonts, colors
+- `{{PRODUCT}}` — the app (required).
+- `{{CHALLENGE}}` — the challenge, as the app runs it: how many days and how much each day (required).
+- `{{CHALLENGE_DAYS}}` — the challenge's length in days (required; from the challenge).
+- `{{TASK}}` — the daily task, as the app names it (optional; default: from the recording).
+- `{{DAY_COUNT}}` — the streak the demo account reaches in hook B (optional; default: `{{CHALLENGE_DAYS}}`).
+- `{{CTA}}` — the outro's line (optional; default: an invitation to start day one).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{MUSIC_STYLE}}` — the sound (optional; default: upbeat, 120 BPM).
+- `{{LANGUAGE}}` — of the text (default: the language of the user's words).
+- `{{SLUG}}` — the short name every file starts with (default: from the app).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `video/` — screen recordings of the daily task, of the streak or calendar on a demo account with days filled in, and of the app's congratulation when the streak grows; a clean status bar (required).
+  - `brand/` — the app icon and the fonts.
+  - `proof.txt` — real user numbers or quotes, each with its source and the person's consent (optional).
 
-=== HOOK A: CHALLENGE ===
+## Deliverables
 
-0–3 s: a calendar of 30 empty circles, the first fills at f1; "Challenge: {{CHALLENGE}}. You in?".
+1. `brief.md` — the filled brief; five hook candidates with their scores, hooks A and B as chosen; the body's shot list with in and out points.
+2. `{{SLUG}}_reel_15s_hookA_1080x1920.mp4` and `{{SLUG}}_reel_15s_hookB_1080x1920.mp4`.
+3. A poster PNG per variant; the EffectCraft project; the sound WAV and the SoundCraft session.
+4. `variants.csv` — variant, file, hook type, hook line, hypothesis.
+5. `review.md` — the checks below with their results; `handoff.md` — how to run the two variants against each other and what to measure.
 
-=== HOOK B: A NUMBER THAT GROWS ===
+## Work plan
 
-0–3 s: the streak counter runs fast 1 → {{DAY_COUNT}} (demo account), text without first person: "What does day {{DAY_COUNT}} look like?". Never "I made it…" unless a real user says it.
+1. Watch the recordings. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the recordings of the task or the streak are missing, stop here and list what is needed.
+2. Write five hooks of different types (promo-video skill), score them, and keep the challenge hook and the growing-number hook unless another scores clearly higher (say so in `brief.md`).
+3. Build the body once, then one composition per hook that starts with it and continues into the same body.
+4. Sound on the 120 BPM grid (skill music-for-video): a pop on each filled day, speeding up; the impact on the congratulation.
+5. Render, review against **Checks**, fix; write `variants.csv`, `review.md` and `handoff.md`.
 
-Write 3 more hooks and score all 5.
+## Structure
 
-=== BODY (the same) ===
+| Time | Frames | Part | What happens |
+|---|---|---|---|
+| 0–3 s | f0–89 | Hook A or B | A: a calendar of `{{CHALLENGE_DAYS}}` empty days, the first filling on f1, the challenge as a question to the viewer. B: the demo streak counter running fast from 1 to `{{DAY_COUNT}}`, asking what that day looks like. |
+| 3–8 s | f90–239 | The daily task | The task for its daily length, sped up, a timer in the corner. |
+| 8–12 s | f240–359 | The streak grows | The streak extends and the app's congratulation plays; a re-hook about tomorrow. |
+| 12–15 s | f360–449 | Outro | The app icon, `{{CTA}}`. |
 
-- 3–8 s: the daily task for {{MINUTES}} minutes, sped up, timer in the corner.
-- 8–12 s: the streak extends, the app's congratulation, re-hook "And tomorrow…".
-- 12–15 s: outro, icon, "{{CTA}}" (e.g. "Start day 1 today").
+The parts add up to 15 s (3 + 5 + 4 + 3) and 450 frames; every cut falls on a beat of 120 BPM (15 frames).
 
-=== SOUND ===
+## Layout
 
-music-for-video 120 BPM, a "pop" on each filled circle (speeding up), impact on the congratulation.
+- The calendar for up to 35 days: seven columns (a week per row), circles of 80 px with 16 px gaps, 656 px wide, centered inside the safe band x 180–900. Longer challenges: a progress bar instead of a calendar.
+- Headlines in `{{HEADLINE_FONT}}` inside y 250–520; the key UI above y 1420 (skill social-formats).
 
-=== DELIVERY ===
+## Craft rules
 
-Plan → stop. Preview A → stop. Final: {{APP_SLUG}}_instagram-reel_15s_hookA_1080x1920.mp4 and _hookB_, variants.csv, posters, project.
+- The streak and every number are demo data and never presented as a real user's result; no first-person success line unless `proof.txt` has a real user saying it, with consent.
+- The challenge exactly as the app runs it; no promise of results.
+- Only the app's real UI.
+- The two variants differ only in 0–3 s: the body starts on f90 in both.
+- Each hypothesis in `variants.csv` names a metric, the comparison and the direction.
 
-Check: the streak and the numbers are demo data and are never presented as a real user's result; the task is visible in the app.
+## Checks
 
-## Going further
-
-- If a real user (with permission) sends you a screenshot of their streak, that is the strongest hook; list it in the material.
-- Knob: in January and in Ramadan the challenge ties naturally to a date (30 days of fasting, a fresh start).
-- Ask for a "Join the challenge" Story sticker as a static PNG.
+- Exactly 450 frames per variant; the body starts on f90 in both (compare f90 of the two renders).
+- The calendar fits its 656 px inside the safe band; every text inside the safe band and legible at phone size (a frame rendered 360 px wide).
+- No number presented as a real user's result; every fact found in `proof.txt`.
+- No fallback font; `variants.csv` has a hypothesis per variant.

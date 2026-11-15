@@ -1,66 +1,75 @@
 ---
 name: Google display set from one master
 category: Static social ads
-description: Display and remarketing campaigns that need both responsive assets and static banners in every standard size (300×250 to 970×250), each file under 150 KB, built from one approved master.
+description: A Google display set in phases: first a 300×250 master and the copy for review, then the static banners in eight standard sizes (each under 150 KB), then the responsive display images, logos and headlines. Built in FigCraft and PhotoCraft.
 skills: ad-creative, graphic-design, social-formats, typography
-plan_first: false
+plan_first: true
 ---
-Make a Google display set for {{BRAND}} ({{PRODUCT_OR_OFFER}}): static banners in every standard size + the assets for a responsive display ad. First make the 300×250 master (the most common size), stop so I can approve it, then the rest.
+Make a Google display set for `{{PRODUCT}}` by `{{BRAND}}`: static banners in eight standard sizes, recomposed from one approved 300×250 master, and the assets for a responsive display ad. Lay out the banners in FigCraft, prepare the photos and the text-free images in PhotoCraft. Use the skills ad-creative, graphic-design, social-formats and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` the real product (cut-out) or `screenshots/`
-- `brand/` logo (square and wide), brand.json, fonts/
-- `offer.txt` message/offer {{OFFER}} (real), CTA {{CTA}}, landing page {{URL}}
+- `{{PRODUCT}}` — what is advertised (required).
+- `{{BRAND}}` — the brand and the business name shown by Google (required).
+- `{{OFFER}}` or `{{KEY_MESSAGE}}` — what the banners say; an offer only as `offer.txt` states it (one required).
+- `{{CTA}}` — the button text (optional; default: written from the goal).
+- `{{URL}}` — the landing page (required; from the material only).
+- `{{AUDIENCE}}` — including whether it is remarketing (optional).
+- `{{LANGUAGE}}` (default: the language of the user's words); `{{MARKET}}` (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{SLUG}}` — the short name every file starts with.
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — the real product as a cut-out PNG, or `screenshots/` (required: one of them).
+  - `brand/` — the logo in a square and a wide version, `brand.json`, the fonts.
+  - `offer.txt` — the message or offer, its terms and dates, the landing page.
 
-=== STATIC BANNERS (FigCraft, one frame per size, each recomposed) ===
+## Deliverables
 
-Each one has: logo, headline (max 5–6 words), product or image, CTA button. A 1 px grey border if the background is white (so the banner separates from the page).
+1. `brief.md` and `ad-copy.md` (every line with its character count).
+2. `{{SLUG}}_display_300x250.png` and the same name for 336x280, 728x90, 970x250, 300x600, 160x600, 320x50 and 320x100 (PNG for flat graphics, JPG for photos), each at most 150 KB.
+3. `{{SLUG}}_display_responsive_1200x628.jpg`, `_responsive_1200x1200.jpg`, optionally `_responsive_960x1200.jpg`; `{{SLUG}}_display_logo_1200x1200.png` and `_logo_1200x300.png`.
+4. `{{SLUG}}_display_contact-sheet.png` — every banner at actual size on one sheet; the FigCraft file.
+5. `review.md` — every file with its pixel size and its size in KB, and the checks.
 
-- 300×250 and 336×280: product left/top, headline 24–28 px, CTA button 16–18 px.
-- 728×90 and 970×250: horizontal: logo | headline | product | CTA; on 728×90 the headline 22–26 px, max 4 words.
-- 300×600 and 160×600: vertical: logo at the top, headline, product large, CTA at the bottom.
-- 320×50 and 320×100 (mobile): only logo + 3–4 words + CTA; no product on 320×50 if it does not fit legibly.
-- Smallest text 11 px (nothing smaller).
-- Every file ≤ 150 KB (PNG/JPG; JPG at ~80 quality for photos).
+## Phases
 
-=== RESPONSIVE ASSETS ===
+1. **Master** — `brief.md` (every field, ASSUMPTION and MISSING; without the real product or logo, list what is needed and build nothing), the headline options and the 300×250 master in FigCraft; review: the master at actual size, the headline and the CTA.
+2. **Static set** — the seven other sizes, each recomposed from the approved master, exported within 150 KB, and the contact sheet; review: the contact sheet, with 320×50 and 728×90 at actual size.
+3. **Responsive assets and copy** — the text-free images, the two logos, `ad-copy.md` and `review.md`; review: the images at both crops and the copy with its counts.
 
-- Images 1200×628 and 1200×1200 (and 960×1200 if you want): a product/scene photo WITHOUT text and without a logo in the image (Google adds the text); the product in the center with space around it (Google crops).
-- Logo 1200×1200 (square) and 1200×300 (wide), transparent or white background.
-- Copy in ad-copy.md: 5 short headlines (max 30 characters, each works on its own), 1 long headline (max 90), 5 descriptions (max 90), business name (max 25).
+## Static banners
 
-=== DELIVERY ===
+One FigCraft frame per size, each re-laid out, never scaled. Each has the logo, a headline of at most six words, the product or picture, and a CTA button. A 1 px grey border when the background is white, so the banner separates from the page.
 
-{{CAMPAIGN}}_display_<w>x<h>.png for all 8 sizes, _responsive_1200x628.jpg, _1200x1200.jpg, _logo_1200x1200.png, _logo_1200x300.png, ad-copy.md (characters counted), a contact sheet of all sizes.
+| Size | Layout | Headline | Note |
+|---|---|---|---|
+| 300×250, 336×280 | product left or top, text beside or below | 24–28 px | CTA button text 16–18 px |
+| 728×90 | in a row: logo, headline, product, CTA | 22–26 px | at most four words |
+| 970×250 | in a row, the product larger | 32–40 px | |
+| 300×600, 160×600 | stacked: logo top, headline, product large, CTA at the bottom | 24–32 px (160 wide: 18–22 px) | |
+| 320×100 | logo, 3–4 words, CTA | 18–22 px | the product only if it reads |
+| 320×50 | logo, 3–4 words, CTA | 14–16 px | no product |
 
-=== CHECK ===
+- No text under 11 px.
+- Every file at most 150 KB: PNG for flat color; a photo banner as JPG, saved through PhotoCraft with a lower `quality` until it fits.
 
-Every file is the exact size in px and under 150 KB (write the size in KB). Look at 320×50 and 728×90 at actual size on screen: the CTA and the headline read. The short headlines work in any order.
+## Responsive assets
 
-### AI generator prompt
+- Images 1200×628 and 1200×1200 (optionally 960×1200): the real product on a brand-colored or real background built in PhotoCraft, with no text and no logo in the image (Google adds the text), the product in the center with space around it (Google crops).
+- Logos 1200×1200 and 1200×300, on a transparent or white background.
+- Copy: 5 short headlines (at most 30 characters, each working alone and in any order), 1 long headline (at most 90), 5 descriptions (at most 90), the business name (at most 25).
 
-Responsive image (no text, with room for cropping). Run it in your image tool (e.g. ArtCraft) with the real product photo as Image 1 and return the takes to `{{MATERIAL_FOLDER}}/takes/`. The generator never draws text, a logo or a label.
+## Craft rules
 
-*Responsive image:*
+- One message across every size; small sizes keep only the logo, a few words and the CTA.
+- For remarketing, the banner shows the product the person looked at, with the real price from the material.
+- Offer, price and dates only from `offer.txt`; the offer in the banner is the offer on `{{URL}}`.
+- Check the platform's current size and file-weight rules before handing over; if the user names a newer spec, theirs wins.
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+## Checks
 
-Composition: wide 1.91:1 horizontal frame; the product stands exactly in the center, three-quarter view at its own height, filling about 50% of the frame height, with generous, even space on all sides so it survives a square or wide crop; it sits on a pale oak surface that runs across the whole frame.
-Background: a seamless soft sage-green wall, evenly lit, a gentle lighter glow behind the product.
-Light: a large soft key from the upper left, 5500 K; a white fill from the right; a subtle rim from behind.
-Shadow: a crisp contact shadow and a short soft shadow to the right.
-Camera: 85 mm lens look, f/8, everything sharp.
-Mood: clean, friendly, trustworthy. Palette: sage green, pale oak, the product's colors.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one; props near the frame edges.
-```
-
-## Going further
-
-- For remarketing, show exactly the product the person viewed (dynamic catalog) and the real price.
-- Small banners (320×50) sell only the logo and one word of the offer: do not force an image where it does not fit.
-- Check Google Ads' current rules for sizes and file weight before uploading.
+- Every file at its exact pixel size and at most 150 KB (the size in KB written in `review.md`).
+- 320×50 and 728×90 looked at at actual size: the headline and the CTA read.
+- The short headlines read in any order and none depends on another.
+- The responsive images cropped to 1.91:1 and 1:1 in FigCraft: the product survives both.
+- Every character counted; the missing-fonts check empty.

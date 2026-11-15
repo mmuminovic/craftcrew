@@ -1,64 +1,69 @@
 ---
 name: A/B variants of one ad (one change each)
 category: Static social ads
-description: You have a master ad (the control) and want to learn what moves results; four variants that each change exactly one thing, with falsifiable hypotheses and a test plan.
+description: Four test variants of an existing ad, each changing exactly one thing (headline, visual, CTA, layout), in every size of the master, with falsifiable hypotheses, variants.csv, side-by-side sheets and a test plan. Built in FigCraft from the master as a component.
 skills: ad-variants, ad-creative, graphic-design, social-formats, typography
 plan_first: false
 ---
-Using the ad-variants skill, make 4 variants of the ad from the master {{MASTER_FILE}} (variant a = the control). Each variant differs from a in EXACTLY ONE thing. Campaign: {{CAMPAIGN}}, platform {{PLATFORM}}, goal {{METRIC}} (e.g. CTR, cost per purchase).
+Make four test variants of the master ad in `{{MATERIAL_FOLDER}}/master/` with the ad-variants skill: the master is variant a (the control), and each of b, c, d and e differs from it in exactly one thing. Platform `{{PLATFORM}}`, goal metric `{{METRIC}}`. Build them in FigCraft from the master as a component. Use the skills ad-variants, ad-creative, graphic-design, social-formats and typography.
 
-=== MATERIAL (folder: {{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `master/` the control ad (.figcraft or .psd + PNG), its ad copy
-- `product/` real photos (for the visual variant)
-- `proof/` material for the new headline angle
-- `brand/` brand.json, fonts/
+- `{{BRAND}}` — the brand (required).
+- `{{PRODUCT}}` — what the ad sells (required).
+- `{{PLATFORM}}` — where the test runs, and its placements (required).
+- `{{METRIC}}` — what decides the test: click-through rate, cost per purchase, cost per lead (required).
+- `{{AUDIENCE}}` — who the test reaches (optional; default: from the master's brief).
+- `{{LANGUAGE}}` — the master's language.
+- `{{SLUG}}` — the short name every file starts with (default: the master's).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `master/` — the control ad as an editable file (FigCraft, or a layered PSD) with its PNG exports and its ad copy (required).
+  - `product/` — other real photos of the product, for the visual variant.
+  - `proof/` — material for a new headline angle (reviews, messages, sourced facts).
+  - `brand/` — `brand.json` and the fonts.
 
-=== VARIANTS (in order of importance) ===
+## Deliverables
 
-b — HEADLINE / HOOK: a new REASON (a different angle from ad-creative: e.g. a = outcome, b = pain), not the same message in other words; length ±3 words.
-c — VISUAL: a different image of the same product (e.g. a = product on a background, c = product in use with a hand); everything else identical.
-d — CTA: a different wording ({{CTA_A}} vs {{CTA_D}}), not just a different color.
-e — LAYOUT: text at the bottom instead of the top (or a number instead of the headline), same content.
-The same for all: size, logo, fonts, colors, image quality, text length.
+1. `brief.md` — the control described (angle, visual, CTA, layout, sizes), and the variable of each variant.
+2. `{{SLUG}}_<platform>-<placement>_<a|b|c|d|e>_<w>x<h>.png` — every variant in every size of the master.
+3. `variants.csv` — variant, file, what changes, the new value, the hypothesis.
+4. `{{SLUG}}_side-by-side_<variant>.png` — a next to each variant, per size.
+5. `test-plan.md` — how the test is set up and judged, from the ad-variants skill; the FigCraft file.
+6. `review.md` — the checks with their results.
 
-=== HYPOTHESES ===
+## Work plan
 
-For each: metric, comparison, direction — e.g. "b beats a on CTR among people who already have the problem". Not "it will resonate better".
+1. Read the master and the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. No editable master: stop and list what is needed. No second real product photo: variant c is MISSING and the test runs with b, d and e.
+2. Write the variants (below) and their hypotheses into `variants.csv`.
+3. In FigCraft make the master a component; one instance per variant and size in its own frame, overriding only the tested part.
+4. Export every variant, then the side-by-side sheets.
+5. Write `test-plan.md`. Review against **Checks**, fix, export again, write `review.md`.
 
-=== BUILD ===
+## Variants
 
-FigCraft: the master as a component, one instance per variant in its own frame, only the tested part changes. Every variant in all of the master's formats (recomposed).
+In order of how much they usually move results:
 
-=== DELIVERY ===
+- **b — headline or hook:** a new reason from another ad-creative angle (if a is an outcome, b might be a pain), not the same promise in other words; its length within three words of a's.
+- **c — visual:** another real image of the same product (on a background against in use, for example); everything else identical.
+- **d — CTA:** another wording, not just another color.
+- **e — layout:** the text at the bottom instead of the top, or a number in place of the headline, with the same content.
 
-{{CAMPAIGN}}_{{PLATFORM}}-<placement>_<a|b|c|d|e>_<w>x<h>.png for all, variants.csv (variant, file, changes, value, hypothesis), side-by-side.png (a next to each variant), test plan: 3–5 ads in one ad set, budget per concept ~3–5× the target cost per purchase, decision only after ~1,000 impressions per variant.
+Everything else is the same in all five: size, logo, fonts, colors, image quality, text length.
 
-=== CHECK ===
+## Hypotheses
 
-Side-by-side of each variant with a — only one thing differs (fonts checked: a fallback font would be a second difference). Every hypothesis has a metric, a comparison and a direction. variants.csv lists every file.
+Each one names the metric, the comparison and the direction, so a result can prove it wrong: "b beats a on `{{METRIC}}` among people who already have the problem", never "it will resonate better".
 
-### AI generator prompt
+## Craft rules
 
-*Variant c (visual), if a new scene is needed:*
+- One variable per variant; anything else that differs makes the result useless.
+- A fallback font is a second difference: fix it before export.
+- Every variant in every size of the master, each re-laid out as in social-formats.
+- A new headline uses only claims from `proof/`; the copy outside the image stays a's unless the copy is the variable.
 
-```text
-Image 1 is a photo of the real product. Put this exact object into the scene unchanged: the same silhouette and proportions, the same colors and finish, the same label and printing, and the same state (what is closed stays closed). Create only the surroundings, the light and the shadows around it.
+## Checks
 
-Composition: 4:5 vertical, matching the control ad's camera height and product size: the product on the lower right third, filling about 50% of the frame height; an adult hand enters from the right and holds it naturally at the moment of use, label side to camera. The upper 35% of the frame is the same calm, softly lit backdrop tone as the control ad, in the same position, so the headline sits exactly where it does in the control.
-Background: a softly blurred real setting in the brand's background tone (a pale wall and the edge of a table).
-Light: the same key direction as the control ad: large soft source from the upper left, 5500 K; soft fill from the right.
-Shadow: soft shadows from the hand and product falling right.
-Camera: 85 mm lens look, f/4, product and fingers sharp.
-Mood: the same as the control ad, with a human moment added. Palette: the control ad's palette.
-
-Professional commercial product photograph, editorial quality, crisp and true to life, natural response of every material to the light, photorealistic.
-
-Avoid: a plastic, waxy sheen on surfaces; invented or smeared lettering; melted, bent or doubled shapes; halos and oversharpened edges; flat on-camera flash; catalogue-style staging; watermarks, signatures and stray logos; large flat areas of dead color. Also avoid warped faces or hands, wrong numbers of fingers, skin without pores, lifeless eyes, impossible poses. Also avoid bent, smudged or dissolving letters, words that are not on the reference, a mark repeated where there is one.
-```
-
-## Going further
-
-- Test the headline/hook first: it is the variable that moves results the most.
-- Test a new angle with a cheap static (template 2) before an expensive photo shoot or video.
-- The winner becomes the new control: the next round tests the next variable.
+- Each side-by-side sheet: only the tested part differs (overlay at 50 % opacity in FigCraft).
+- The missing-fonts check empty for every variant.
+- Every hypothesis has a metric, a comparison and a direction.
+- `variants.csv` lists every exported file, and every file exists at its exact pixel size.

@@ -1,81 +1,124 @@
 ---
-name: Tech gadget conceptual spot in dark space (15 s + 30 s)
+name: Tech device conceptual spot in dark space (15 s + 30 s)
 category: AI commercial
-description: Earbuds, chargers, smartwatches, speakers or any device sold on design and engineering; product floats in a dark cold space with light rings, 15 s and a 30 s extension.
-skills: ai-commercial, storyboard, video-prompts, music-for-video, product-photo
-plan_first: false
+description: Any device sold on design and engineering: the product floats in a dark, cold space with rings of light; a 15 s spot and a 30 s version that adds five shots with a fictional user. Plans first; you generate the stills and clips in your own AI tool from its prompts, it does the label, screens, edit and sound in the apps.
+skills: ai-commercial, storyboard, video-prompts, product-photo, music-for-video, social-formats
+plan_first: true
+generator: true
 ---
-Make a conceptual AI spot (skill ai-commercial) for {{PRODUCT}} (wireless earbuds in a case) by {{BRAND}}: the product floats in a dark, cold space, rings of light, precise slow moves. Angle: conceptual, premium-cold register. First the 15 s, then a 30 s version from the same stills + 4 new shots.
+Make a conceptual AI commercial for `{{PRODUCT}}` by `{{BRAND}}`: the device floats in a dark, cold space, rings of light, precise slow moves. First a 15 s spot, then a 30 s version that keeps its first four shots and adds five new shots of a fictional user. You plan both cuts together, write every prompt into `prompts.md`, judge the takes the user generates in `{{AI_TOOL}}`, composite the real label and any screen in PhotoCraft and EffectCraft, edit in FilmCraft and score in SoundCraft. Use the ai-commercial skill with storyboard, video-prompts, product-photo, music-for-video and social-formats.
 
-=== MATERIAL ({{MATERIAL_FOLDER}}) ===
+## Inputs
 
-- `product/` kutijica-zatvorena-3-4.jpg, kutijica-otvorena.jpg, slusalica-profil.jpg, slusalica-u-uhu-bez-lica.jpg, materijal-makro.jpg
+- `{{PRODUCT}}` — the device as it is called on the pack (required).
+- `{{BRAND}}` — the brand (required).
+- `{{OPEN_STATE}}` — the device's other state for the signature cut (open, unfolded, out of its case, switched on) as the photos show it (optional; default: from the photos; none: the signature is a slow reveal from shadow).
+- `{{USER}}` — the fictional user of the 30 s version: age range, look, plain clothing (optional; default: cast from the audience).
+- `{{AUDIENCE}}` — who the spot is for (optional; default: from the brand).
+- `{{HOOK}}` — the opening super, at most four words (optional; default: written from the key message).
+- `{{CTA}}` — a verb; `{{URL}}` only from the material.
+- `{{TONE}}` — three words (optional; default: precise, cool, calm); `{{AVOID}}` (optional).
+- `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
+- `{{LANGUAGE}}` — of the supers (default: the language of the user's words).
+- `{{AI_TOOL}}` — the user's image and video tool and model, and `{{CLIP_LENGTH}}` in seconds (optional; default: one model, generated shots of 2–3 s).
+- `{{SLUG}}` — the short name every file starts with (default: from the product).
+- Material in `{{MATERIAL_FOLDER}}`:
+  - `product/` — photos of the real device in each state, a profile, a macro of the material, the device in a hand or worn (no face) for its true size (required).
+  - `cad/` — real CAD renders or photos of the internal parts (optional; only with them is there an exploded view).
+  - `screen/` — a real screen recording or image when the device has a display (optional).
+  - `packshot/` — the device cut out (default: made from the photos with the product-photo skill).
+  - `brand/` — the logo, `brand.json`, the fonts.
+  - `facts.md` — features and figures (battery, materials, ratings), each with its source.
 
-For the "exploded" shot: ONLY if I have real photos or CAD renders of the internal parts (folder cad/). Without them there is no exploded shot: the internals are never invented; in that case the signature shot = opening on the cut.
+## Deliverables
 
-- `packshot/` packshot.png · `brand/` · `facts.md`: battery life {{BATTERY}}, features {{FEATURES}} (verified only), CTA "{{CTA}}"
+1. `commercial.md` — the filled brief, look bible, product lock, user description, the shot lists of both cuts with sources; `storyboard.md` — a panel per shot.
+2. `prompts.md` — every prompt with tool, model, settings, takes and the chosen take with the reason.
+3. `handoff.md` — what the user generates and where the takes go, and, at the end, the AI-content labels for upload.
+4. `{{SLUG}}_presenter.png` (the user reference), `{{SLUG}}_shotNN.png` with `.psd`, `{{SLUG}}_contact-sheet.png`.
+5. `{{SLUG}}_commercial_15s_1920x1080.mp4`, `_1080x1920.mp4`, `{{SLUG}}_commercial_30s_1920x1080.mp4`, `_1080x1920.mp4`, each with a poster PNG of the same name.
+6. The music WAV with stems; the SoundCraft session, the FilmCraft and EffectCraft projects.
+7. `review.md` — the checks below with their results.
 
-=== LOOK BIBLE ===
+## Phases
 
-An endless dark background (almost black, bluish), thin haze, two narrow cool rim lights from both sides (black on black needs an edge!), one warm accent {{ACCENT}} on the details. Palette: graphite, cold blue, the accent. Telephoto framing, controlled moves, fine grain. Never: a mirror floor, reflections, text, screens with content, other devices.
+1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with both cuts planned together so the 15 s stills are framed for the 30 s too, and `storyboard.md`; without the device photos the phase stops there and lists them; review: the concept, the board and every super.
+2. **Still prompts** — one key-frame prompt per generated shot of both cuts and the prompt for the user reference, the takes and their names in `handoff.md` (`takes/stills/shotNN_a.png`, …; 3 takes of shot 4); review: the prompts, then the user generates the reference first and the takes.
+3. **Stills** — the best take per shot judged zoomed in against the photos, the label composited from the packshot in PhotoCraft, the stills and contact sheet, the motion prompts and the clips in `handoff.md`; review: the contact sheet beside the photos and the reference, then the user generates the clips.
+4. **Edit preview** — the chosen clips with the rejected takes and why, any screen composited and tracked in EffectCraft, the packshot animated in EffectCraft, the 15 s assembled and graded in FilmCraft with a rough sound bed, `{{SLUG}}_commercial_15s_preview_960x540.mp4`; review: the preview and a frame per shot.
+5. **Finals** — the score in SoundCraft for both lengths, the 30 s assembled from the same grade, every cut composed per format and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: both cuts' posters, one frame per format and `review.md`.
 
-=== SHOT LIST 15 s (total = 15.0 s) ===
+## Look
 
-- 1) 0.0–1.5 macro: a narrow line of light slides across the lid (hook, moving from frame 1). Super: "{{HOOK_SUPER}}".
-- 2) 1.5–3.5 the closed case floating, slow 20° rotation.
-- 3) 3.5–5.5 macro: material texture, rack focus.
-- 4) 5.5–8.0 SIGNATURE: cut from closed to open; the earbuds slowly rise out of the case and hover (or exploded, only with CAD).
-- 5) 8.0–10.0 in hand: an earbud on the palm, real size, cool rim.
-- 6) 10.0–11.5 wide: the case small in the center, a ring of light around it.
-- 7) 11.5–13.0 REAL packshot (EffectCraft: parallax of case + earbuds, light sweep).
-- 8) 13.0–15.0 end card: logo + "{{CTA}}".
+- An endless near-black background with a cool tint, thin haze; never a mirror floor, reflections, other devices or screens with content.
+- Two narrow cool rim lights from both sides so a dark device keeps its outline, one warm accent in `{{ACCENT_COLOR}}` on details; rings or lines of light around the device.
+- Palette: graphite, cold blue, the accent.
+- Telephoto framing, controlled slow moves, fine grain.
+- The 30 s user scenes: night, matte concrete and soft bokeh, the same cool grade.
 
-=== 30 s VERSION (total = 30.0 s) ===
+## Shot list
 
-Shots 1–4 as above (0.0–8.0), then:
+15 s cut, 15.0 s.
 
-- 9) 8.0–11.0 medium: a fictional person on a platform at night (matte concrete, no reflections) puts in an earbud; face in profile.
-- 10) 11.0–13.5 POV: walking through the city at night, lights in bokeh (the sound "closes in": ANC only if it is in facts.md).
-- 11) 13.5–16.0 macro: the earbud in the ear, rim light.
-- 12) 16.0–18.5 shot 5 (in hand).
-- 13) 18.5–21.0 the wide from 6.
-- 14) 21.0–24.0 the floating earbuds return to the case (cut to the state: already inside).
-- 15) 24.0–26.0 macro: the charging light (only if the device really has one, from the photo).
-- 16) 26.0–28.0 REAL packshot.
-- 17) 28.0–30.0 end card.
+| # | Seconds | Shot | What happens |
+|---|---|---|---|
+| 1 | 0.0–1.5 | Macro | A narrow line of light slides across the device, moving from the first frame. `{{HOOK}}` on screen. |
+| 2 | 1.5–3.5 | Hero | The device floating, a slow 20° rotation. Label composited. |
+| 3 | 3.5–5.5 | Macro | The material's texture, a rack focus. |
+| 4 | 5.5–8.0 | Signature ★ | A cut from the closed device to `{{OPEN_STATE}}`, its parts hovering; with `cad/` only, an exploded view along one axis. |
+| 5 | 8.0–10.0 | In hand | The device on a palm at its real size, cool rim. |
+| 6 | 10.0–11.5 | Wide | The device small in the center, a ring of light around it. |
+| 7 | 11.5–13.0 | Packshot | The real packshot, cut-out layers in parallax, a light sweep. |
+| 8 | 13.0–15.0 | End card | Logo and `{{CTA}}`. |
 
-The person in 9–11: fictional, does not resemble anyone real, plain clothing with no lettering, one approved reference.
+The lengths add up to 15.0 s (1.5 + 2.0 + 2.0 + 2.5 + 2.0 + 1.5 + 1.5 + 2.0).
 
-=== SCREENS AND SOUND ===
+30 s cut, 30.0 s: shots 1–4 as above (0.0–8.0 s), then five new shots (9, 10, 11, 14, 15) and four reused from the 15 s (12, 13, 16, 17).
 
-If the device has a screen: it stays one fixed image as in the photo, nothing lights up or changes; screen content comes only as a composite from a real screen recording in EffectCraft (corner pin + track).
-Music: cold minimal synth, 100 BPM, an impact at 0.0 and on the opening (4), a riser into the packshot, stop on the end card. SFX: a quiet "click" of the lid on the cut, air hiss.
+| # | Seconds | Shot | What happens | New |
+|---|---|---|---|---|
+| 9 | 8.0–11.0 | Medium | The fictional user, face in profile, puts on or picks up the device at night. | yes |
+| 10 | 11.0–13.5 | POV | Walking at night, lights in bokeh; a feature shown only when `facts.md` states it. | yes |
+| 11 | 13.5–16.0 | Macro | The device in use on the body or in the hand, rim light. | yes |
+| 12 | 16.0–18.5 | In hand | Shot 5, retimed. | no |
+| 13 | 18.5–21.0 | Wide | Shot 6, retimed from a longer part of its take. | no |
+| 14 | 21.0–24.0 | Hero | The device back in its rest state (on the cut, already there). | yes |
+| 15 | 24.0–26.0 | Macro | An indicator or detail exactly as the photos show it; none: a texture detail. | yes |
+| 16 | 26.0–28.0 | Packshot | The real packshot. | no |
+| 17 | 28.0–30.0 | End card | Logo and `{{CTA}}`. | no |
 
-=== DELIVERY ===
+The lengths add up to 30.0 s (8.0 + 3.0 + 2.5 + 2.5 + 2.5 + 2.5 + 3.0 + 2.0 + 2.0 + 2.0). A reused shot whose take is shorter than its new length gets a new clip from the same still.
 
-slusalice_commercial_15s_1920x1080.mp4, _1080x1920.mp4, slusalice_commercial_30s_1920x1080.mp4, _1080x1920.mp4; a poster per cut; stills + .psd; commercial.md, prompts.md; projects.
+## Sound
 
-=== CHECK ===
+- No voice. Music with music-for-video: cold minimal synth (about 100 BPM), an impact on 0.0 s and on the signature cut, a riser into the packshot, stopping on the last frame; a bounce per cut.
+- Effects: a soft click on the state change, an air hiss on the light sweeps.
+- Every motion prompt asks for no music.
+- Mix to −14 LUFS integrated, true peak at most −1 dBTP.
 
-The case and earbuds have the same proportions in every shot, hinge and edges as in the photo; no part the photos do not show; the rim light holds the outline of the black product; no reflections; 16:9 and 9:16 framed separately.
+## AI generator prompt
 
-### AI generator prompt
-
-*Key frame, shot 2 (suspended):*
+Key frame for shot 4 (fill the angle brackets from `commercial.md`):
 
 ```text
-Image 1 = real photo of {{PRODUCT}} case, closed, three-quarter view: exact shape, corner radius, hinge line and matte finish; only the sides shown in Image 1. Product: {{PRODUCT_LOCK}}. Scene: {{LOOK_BIBLE}}.
-The closed case floats weightless in the center of an endless near-black blue-tinted space, tilted 20°, thin haze around it, two narrow cool rim lights from left and right drawing its outline, a small warm accent glint on its edge. Telephoto, shallow depth of field, fine grain, horizontal 16:9. No text, letters or logos anywhere (the lid stays plain), no floor, no reflections, no other devices.
+Image 1 = real photo of {{PRODUCT}} in {{OPEN_STATE}}: exact shape, proportions, edges, hinges and finish; show only what Image 1 shows. Product: <product lock, verbatim>. Scene: <look bible, verbatim>.
+The device floats in the center of a near-black space, <its parts in the open state> hovering a little apart, two narrow cool rim lights from both sides tracing every edge, a thin ring of light behind it, faint haze. Telephoto framing, fine grain, <aspect ratio>. No text, letters, numbers or logos anywhere, no screens with content, no reflections, no other devices.
 ```
 
-*Motion, shot 4 (signature, from the "already open" still, 2.5 s):*
+## Craft rules
 
-```text
-The case is already open; both earbuds rise slowly out of it together, drifting upward a few centimeters and turning a few degrees toward camera, then hover. The case stays perfectly still. Camera: one slow push-in. Haze drifts gently. Precise, weightless pace. Audio: a soft low whoosh as the earbuds rise, near silence otherwise, no music. The earbuds and case keep their exact shape and size. No on-screen text, subtitles, captions, logo or watermark.
-```
+- One angle (conceptual) and one register (premium, cold) in both cuts.
+- No internal part, port, button or light the photos or `cad/` do not show; without `cad/` there is no exploded view.
+- A screen stays one fixed picture as in the photo; screen content only as a composite of the real recording, corner-pinned and tracked in EffectCraft; no finger works a generated screen.
+- A feature or figure is shown or written only when `facts.md` states it with a source.
+- The user is fictional, plain clothing with no lettering, one approved reference.
+- 16:9 and 9:16 composed separately; supers inside each format's safe band (skill social-formats).
 
-## Going further
+## Checks
 
-- CAD renders from the manufacturer unlock the exploded shot, the strongest "tech" signature shot.
-- For black products always ask for a rim on both sides; without it the outline disappears into the background.
-- Plan the 30 s version right in the concept, so the stills from the 15 s are framed for it too.
+- A frame from the middle of every shot beside the photos: proportions, hinges, edges and finish match; the rim light keeps the outline.
+- No generated letters, logos or screen content, zoomed in.
+- The 30 s new shots counted: five (9, 10, 11, 14, 15).
+- The same user as the reference in shots 9–11.
+- Exported lengths measured: 15.0 s and 30.0 s; loudness and true peak measured.
+- `review.md` ends with a table: cut, length, format, file, poster, generated shots, composites, AI-content labels.
