@@ -22,7 +22,7 @@ use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
 
 use crate::icons::{self, Icon};
-use crate::kit::{self, Button, Chip, IconButton, Mark, Tone};
+use crate::kit::{self, Button, Chip, IconButton};
 use crate::shell::{Action, TtsCall};
 use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
 use crate::task_detail::{FileEntry, event_app, list_files, size_text};
@@ -31,7 +31,9 @@ use crate::theme::{RADIUS, TOKENS, font, mix};
 use crate::thumbs::Thumbnails;
 
 /// The session list (left) and the files (right) of the three columns.
-const LIST_WIDTH: f32 = 272.0;
+const LIST_WIDTH: f32 = 280.0;
+/// The widest the chat and its composer get; wider windows centre them.
+pub const CHAT_MAX_WIDTH: f32 = 1120.0;
 const FILES_WIDTH: f32 = 272.0;
 /// Below this width of the screen the files fold to a strip by themselves.
 const FOLD_FILES_BELOW: f32 = 900.0;
@@ -88,8 +90,8 @@ pub struct SessionsState {
     pub query: String,
     /// Which sessions the list shows.
     pub list_filter: ListFilter,
-    /// The files panel is folded to a strip.
-    pub files_collapsed: bool,
+    /// The files panel is shown on the right (from the session's "More" menu).
+    pub files_open: bool,
     /// The answers being picked for the quiz of the last message ([`crate::quiz`]).
     pub quiz: Option<crate::quiz::QuizDraft>,
     /// Work in phases: the comment being written, a call on its way ([`crate::phases_view`]).
@@ -538,60 +540,58 @@ pub fn date_group(ms: i64, now: i64) -> &'static str {
 }
 
 /// `text` on one line, cut with an ellipsis to `width`.
-fn one_line(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> std::sync::Arc<egui::Galley> {
+pub(crate) fn one_line(ui: &egui::Ui, text: &str, font: FontId, width: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, Color32::PLACEHOLDER));
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(10.0));
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markdown: &mut CommonMarkCache, actions: &mut Vec<Action>) {
+    let t = TOKENS;
     let narrow = ui.available_width() < FOLD_FILES_BELOW;
+    // The screen's own frame takes the whole area (the shell's margin is undone): the list is a
+    // column of its own, the chat is centred beside it.
     egui::Panel::left("craftcrew-session-list")
         .exact_size(LIST_WIDTH)
         .resizable(false)
-        .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 16, top: 0, bottom: 0 }))
+        .frame(Frame::NONE.fill(t.sidebar).stroke(Stroke::new(1.0, t.line)).inner_margin(Margin { left: 12, right: 12, top: 18, bottom: 8 }))
         .show(ui, |ui| list(ui, state));
     let open = state.sessions.open.clone();
-    // The files on the right, folded to a thin strip on request.
+    // The files on the right, when asked for (the session's "More" menu); never on a small window.
     let loaded = state.sessions.view.as_ref().filter(|v| open.as_deref() == Some(v.id())).map(|v| (v.files.clone(), v.info.summary.workdir.clone()));
-    if let Some((entries, workdir)) = loaded {
-        // Folded when asked, and on a small window, where the chat needs the room.
-        if state.sessions.files_collapsed || narrow {
-            egui::Panel::right("craftcrew-session-files-folded")
-                .exact_size(56.0)
-                .resizable(false)
-                .frame(Frame::NONE.inner_margin(Margin { left: 12, right: 0, top: 0, bottom: 0 }))
-                .show(ui, |ui| files_folded(ui, state, entries.len()));
-        } else {
-            egui::Panel::right("craftcrew-session-files")
-                .default_size(FILES_WIDTH)
-                .size_range(220.0..=480.0)
-                .resizable(true)
-                .frame(Frame::NONE.inner_margin(Margin { left: 16, right: 0, top: 0, bottom: 0 }))
-                .show(ui, |ui| files(ui, &entries, &workdir, state, actions));
-        }
+    if let Some((entries, workdir)) = loaded
+        && state.sessions.files_open
+        && !narrow
+    {
+        egui::Panel::right("craftcrew-session-files")
+            .default_size(FILES_WIDTH)
+            .size_range(220.0..=480.0)
+            .resizable(true)
+            .frame(Frame::NONE.fill(t.sidebar).stroke(Stroke::new(1.0, t.line)).inner_margin(Margin { left: 16, right: 16, top: 18, bottom: 12 }))
+            .show(ui, |ui| files(ui, &entries, &workdir, state, actions));
     }
+    // The chat and its composer, centred, at most `CHAT_MAX_WIDTH` wide.
+    let side = ((ui.available_width() - CHAT_MAX_WIDTH) / 2.0).max(24.0);
+    let margin = |top: i8, bottom: i8| Margin { left: side as i8, right: side as i8, top, bottom };
     // The composer under the chat (drawn while the open session is still in the state, which
     // "Send" checks).
     if state.connection.shows_content() {
         egui::Panel::bottom("craftcrew-composer")
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::NONE.inner_margin(Margin { left: 20, right: 16, top: 10, bottom: 4 }))
+            .frame(Frame::NONE.inner_margin(margin(10, 16)))
             .show(ui, |ui| crate::prompt_bar::composer(ui, state, actions));
     }
     let mut view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
-    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(Margin { left: 20, right: 16, top: 0, bottom: 0 })).show(ui, |ui| {
-        match view.as_mut() {
-            Some(v) => conversation(ui, state, v, thumbs, markdown, actions),
-            None if open.is_some() => {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(14.0));
-                    ui.label(kit::text("Loading session…", font::body(), TOKENS.muted));
-                });
-            }
-            None => new_session(ui, state, actions),
+    egui::CentralPanel::default().frame(Frame::NONE.inner_margin(margin(22, 0))).show(ui, |ui| match view.as_mut() {
+        Some(v) => conversation(ui, state, v, thumbs, markdown, actions),
+        None if open.is_some() => {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.label(kit::text("Loading session…", font::body(), TOKENS.muted));
+            });
         }
+        None => new_session(ui, state, actions),
     });
     if let Some(v) = view
         && state.sessions.open.as_deref() == Some(v.id())
@@ -635,50 +635,55 @@ impl ListFilter {
     }
 }
 
-/// The sessions: "Sessions N", a filter field and menu, then each session under its day's group.
+/// The sessions: "Sessions N" and the filter (its words and which sessions, in a popover), then
+/// each session under its day's group.
 fn list(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
     let sessions = state.sessions.list.clone();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.label(kit::text("Sessions", font::heading(), t.text));
+        ui.add_space(4.0);
+        ui.label(kit::text("Sessions", font::subheading(), t.text));
         if let Some(list) = &sessions {
             ui.label(kit::text(list.len().to_string(), font::small(), t.faint));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let filtered = state.sessions.list_filter != ListFilter::All;
+            let filtered = state.sessions.list_filter != ListFilter::All || !state.sessions.query.trim().is_empty();
             let button = ui.add(IconButton::new(Icon::Filter, "Filter sessions").size(28.0).selected(filtered));
-            egui::Popup::menu(&button).id(egui::Id::new("craftcrew-session-filter")).align(egui::RectAlign::BOTTOM_END).show(|ui| {
-                ui.set_min_width(200.0);
-                for f in ListFilter::ALL {
-                    if ui.add(egui::Button::selectable(state.sessions.list_filter == f, kit::text(f.label(), font::body(), t.text))).clicked() {
-                        state.sessions.list_filter = f;
-                        ui.close();
+            egui::Popup::menu(&button)
+                .id(egui::Id::new("craftcrew-session-filter"))
+                .align(egui::RectAlign::BOTTOM_END)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    ui.set_min_width(240.0);
+                    Frame::NONE
+                        .fill(t.raised)
+                        .stroke(Stroke::new(1.0, t.line_strong))
+                        .corner_radius(CornerRadius::same(RADIUS))
+                        .inner_margin(Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                icons::show(ui, Icon::Search, 14.0, t.faint);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut state.sessions.query)
+                                        .id_salt("craftcrew-session-filter-field")
+                                        .hint_text(kit::text("Filter sessions", font::body(), t.faint))
+                                        .frame(egui::Frame::NONE)
+                                        .font(font::body())
+                                        .desired_width(f32::INFINITY),
+                                );
+                            });
+                        });
+                    ui.add_space(4.0);
+                    for f in ListFilter::ALL {
+                        if ui.add(egui::Button::selectable(state.sessions.list_filter == f, kit::text(f.label(), font::body(), t.text))).clicked() {
+                            state.sessions.list_filter = f;
+                        }
                     }
-                }
-            });
+                });
         });
     });
-    ui.add_space(6.0);
-    Frame::NONE
-        .fill(t.raised)
-        .stroke(Stroke::new(1.0, t.line_strong))
-        .corner_radius(CornerRadius::same(RADIUS))
-        .inner_margin(Margin::symmetric(10, 7))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                icons::show(ui, Icon::Search, 16.0, t.faint);
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.sessions.query)
-                        .id_salt("craftcrew-session-filter-field")
-                        .hint_text(kit::text("Filter sessions", font::body(), t.faint))
-                        .frame(egui::Frame::NONE)
-                        .font(font::body())
-                        .desired_width(f32::INFINITY),
-                );
-            });
-        });
-    ui.add_space(10.0);
+    ui.add_space(12.0);
     let Some(sessions) = sessions else {
         ui.label(kit::text("Loading…", font::small(), t.muted));
         return;
@@ -701,13 +706,13 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
             let g = date_group(s.updated_at, now);
             if g != group {
                 if !group.is_empty() {
-                    ui.add_space(10.0);
+                    ui.add_space(14.0);
                 }
                 ui.horizontal(|ui| {
-                    ui.add_space(8.0);
+                    ui.add_space(12.0);
                     kit::caption(ui, g);
                 });
-                ui.add_space(2.0);
+                ui.add_space(4.0);
                 group = g;
             }
             session_row(ui, state, s);
@@ -715,8 +720,8 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
-/// One session in the list: its title, "N messages · 1 d ago", its apps' tiles, a dot while it
-/// works or after it failed.
+/// One session in the list: its title (with a small dot while it works or after it failed),
+/// "N messages · 1 d ago", and at most three of its apps' badges, then "+n".
 fn session_row(ui: &mut egui::Ui, state: &mut UiState, s: &SessionSummary) {
     let t = TOKENS;
     let selected = state.sessions.open.as_deref() == Some(s.id.as_str());
@@ -725,13 +730,13 @@ fn session_row(ui: &mut egui::Ui, state: &mut UiState, s: &SessionSummary) {
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &title));
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, CornerRadius::same(RADIUS), mix(t.accent, t.bg, 0.2));
-    } else if response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(RADIUS), t.raised);
+    } else if response.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(RADIUS), mix(t.raised, t.sidebar, 0.6));
     }
     let dot = s.state.and_then(|st| {
         if busy(st) {
-            Some(t.info)
+            Some(t.accent_text)
         } else if failed(st) {
             Some(t.danger)
         } else {
@@ -739,10 +744,10 @@ fn session_row(ui: &mut egui::Ui, state: &mut UiState, s: &SessionSummary) {
         }
     });
     let room = rect.width() - 24.0 - if dot.is_some() { 14.0 } else { 0.0 };
-    let galley = one_line(ui, &s.title, font::body_strong(), room);
-    painter.galley(rect.left_top() + Vec2::new(12.0, 10.0), galley, if selected || response.hovered() { t.text } else { mix(t.text, t.muted, 0.6) });
+    let galley = one_line(ui, &s.title, font::body(), room);
+    painter.galley(rect.left_top() + Vec2::new(12.0, 10.0), galley, if selected || response.hovered() { t.text } else { mix(t.text, t.muted, 0.5) });
     if let Some(dot) = dot {
-        painter.circle_filled(egui::pos2(rect.right() - 12.0, rect.top() + 17.0), 3.5, dot);
+        painter.circle_filled(egui::pos2(rect.right() - 14.0, rect.top() + 17.0), 3.0, dot);
     }
     let count = if s.message_count == 1 { "1 message".to_owned() } else { format!("{} messages", s.message_count) };
     painter.text(
@@ -752,23 +757,32 @@ fn session_row(ui: &mut egui::Ui, state: &mut UiState, s: &SessionSummary) {
         font::small(),
         t.faint,
     );
-    // The apps its agents worked in.
-    let apps: Vec<CraftApp> = s.agents.iter().map(|a| a.app).take(4).collect();
-    let mut x = rect.right() - 10.0;
-    for app in apps.iter().rev() {
-        x -= 16.0;
-        kit::paint_app_tile(painter, Rect::from_min_size(egui::pos2(x, rect.bottom() - 26.0), Vec2::splat(16.0)), *app);
+    // The apps its agents worked in: three at most, then "+n".
+    let apps: Vec<CraftApp> = s.agents.iter().map(|a| a.app).fold(Vec::new(), |mut v, a| {
+        if !v.contains(&a) {
+            v.push(a);
+        }
+        v
+    });
+    let more = apps.len().saturating_sub(3);
+    let mut x = rect.right() - 12.0;
+    let y = rect.bottom() - 26.0;
+    if more > 0 {
+        let galley = painter.layout_no_wrap(format!("+{more}"), font::caption_regular(), t.faint);
+        let w = galley.size().x + 8.0;
+        x -= w;
+        let pill = Rect::from_min_size(egui::pos2(x, y), Vec2::new(w, 16.0));
+        painter.rect_filled(pill, CornerRadius::same(4), t.hover);
+        painter.galley(pill.center() - galley.size() / 2.0, galley, t.muted);
+        x -= 4.0;
+    }
+    for app in apps.iter().take(3).rev() {
+        x -= 18.0;
+        kit::paint_app_tile(painter, Rect::from_min_size(egui::pos2(x, y), Vec2::new(18.0, 16.0)), *app);
         x -= 4.0;
     }
     if response.on_hover_text(&s.title).clicked() && !selected {
-        state.sessions.open = Some(s.id.clone());
-        state.sessions.lane = None;
-        state.sessions.skills_open = false;
-        state.sessions.narrator_open = false;
-        state.sessions.view = None;
-        state.sessions.renaming = None;
-        state.sessions.message = None;
-        state.sessions.reload = true;
+        state.open_session(&s.id);
     }
 }
 
@@ -777,6 +791,7 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
     egui::ScrollArea::vertical().id_salt("new-session").auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(8.0);
         ui.label(kit::text("New session", font::title(), t.text));
+        ui.add_space(2.0);
         ui.label(kit::text("Write the first message below. The session gets its own folder, and every file it makes is saved there.", font::body(), t.muted));
         ui.add_space(12.0);
         // Goes with the first message, like the skills and the narrator.
@@ -822,7 +837,7 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
                 ),
             ] {
                 ui.horizontal(|ui| {
-                    icons::show(ui, icon, 16.0, t.accent_hover);
+                    icons::show(ui, icon, 16.0, t.accent_text);
                     ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
                 });
             }
@@ -850,79 +865,20 @@ fn conversation(
     // What the messages' cards need to know of the session while they are drawn.
     state.sessions.phases.working = view.working();
     state.sessions.phases.waits = summary.project.as_deref().is_some_and(|p| p.state.is_open() && crate::phases_view::waiting(p).is_some());
-    // The title (renamed in place), Rename, Open folder, and Delete in "More".
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        match state.sessions.renaming.as_mut() {
-            Some(title) => {
-                let r = ui.add(
-                    egui::TextEdit::singleline(title)
-                        .id_salt("session-title")
-                        .desired_width(320.0)
-                        .font(font::subheading())
-                        .margin(Margin::symmetric(8, 6)),
-                );
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if (ui.add(Button::primary("Save").small()).clicked() || enter) && !title.trim().is_empty() {
-                    actions.push(Action::RenameSession(summary.id.clone(), title.trim().to_owned()));
-                    state.sessions.renaming = None;
-                } else if ui.add(Button::ghost("Cancel").small()).clicked() {
-                    state.sessions.renaming = None;
-                }
-            }
-            None => {
-                let room = (ui.available_width() - 220.0).max(80.0);
-                let galley = one_line(ui, &summary.title, font::heading(), room);
-                let (rect, r) = ui.allocate_exact_size(galley.size(), Sense::hover());
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &summary.title));
-                ui.painter().galley(rect.min, galley, t.text);
-                r.on_hover_text(&summary.title);
-                if ui.add(IconButton::new(Icon::Pencil, "Rename").size(28.0)).clicked() {
-                    state.sessions.renaming = Some(summary.title.clone());
-                }
-            }
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let more = ui.add(IconButton::new(Icon::More, "More").size(32.0));
-            let working = view.working();
-            egui::Popup::menu(&more).id(egui::Id::new(("session-more", summary.id.as_str()))).align(egui::RectAlign::BOTTOM_END).show(|ui| {
-                ui.set_min_width(200.0);
-                if ui.add(Button::ghost("Rename…").icon(Icon::Pencil).width(188.0)).clicked() {
-                    state.sessions.renaming = Some(summary.title.clone());
-                    ui.close();
-                }
-                let delete = ui
-                    .add_enabled(!working, Button::danger("Delete…").icon(Icon::Trash).width(188.0))
-                    .on_hover_text("Takes the session off the list; its files stay.")
-                    .on_disabled_hover_text("Not while a message works.");
-                if delete.clicked() {
-                    state.sessions.confirm_delete = true;
-                    ui.close();
-                }
-            });
-            if ui.add(Button::secondary("Open folder").icon(Icon::Folder)).on_hover_text(&summary.workdir).clicked() {
-                actions.push(Action::OpenFolder(summary.workdir.clone()));
+    // The header: the title (renamed in place) and the apps its agents used; on the right the
+    // session's settings (a popover), Open folder and "More".
+    header(ui, state, view, &summary, actions);
+    // Only one app agent's messages: said, with the way back.
+    if let Some(app) = state.sessions.lane {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            kit::app_tile(ui, app, 16.0);
+            ui.label(kit::text(format!("Only {}'s messages", app.display_name()), font::small(), t.muted));
+            if ui.add(Button::ghost("Show all").small()).clicked() {
+                state.sessions.lane = None;
             }
         });
-    });
-    // The folder, the way of working, what the agents get.
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-        if kit::path_chip(ui, kit::short_name(&summary.workdir), &summary.workdir).is_some() {
-            actions.push(Action::Reveal(summary.workdir.clone()));
-        }
-        if let Some(mode) = mode_switch(ui, summary.mode, !view.working())
-            && mode != summary.mode
-        {
-            actions.push(Action::SetSessionMode(summary.id.clone(), mode));
-        }
-        skills_button(ui, state, summary.skills.as_deref());
-        narrator_button(ui, state, summary.narrator.as_ref());
-    });
-    if summary.mode == SessionMode::PerApp {
-        ui.add_space(2.0);
-        lanes(ui, state, &summary);
     }
     if state.sessions.skills_open
         && let Some(choice) = skills_panel(ui, state, summary.skills.as_deref())
@@ -934,19 +890,17 @@ fn conversation(
     {
         actions.push(Action::SetSessionNarrator(summary.id.clone(), choice));
     }
-    // Work in phases: where each phase is, the project's auto modes.
+    // Work in phases: where each phase is.
     if let Some(project) = summary.project.as_deref() {
-        ui.add_space(4.0);
+        ui.add_space(14.0);
         crate::phases_view::strip(ui, state, project, actions);
         crate::phases_view::confirm_cancel(ui.ctx(), state, &project.session, actions);
     }
     if let Some((ok, text)) = &state.sessions.message {
-        ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger }));
+        ui.add_space(4.0);
+        ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger_text }));
     }
     ui.add_space(8.0);
-    let line = ui.available_rect_before_wrap();
-    ui.painter().hline(line.x_range(), line.top(), Stroke::new(1.0, t.line));
-    ui.add_space(4.0);
     // What the agent waits for stays in sight at the bottom of the chat, however long it is.
     let pending: Vec<ApprovalInfo> = view.pending().into_iter().cloned().collect();
     if !pending.is_empty() {
@@ -1107,7 +1061,7 @@ fn avatar(ui: &mut egui::Ui) {
     let t = TOKENS;
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
     ui.painter().circle_filled(rect.center(), 14.0, mix(t.accent, t.bg, 0.28));
-    icons::paint(ui.painter(), rect.shrink(7.0), Icon::Spark, t.accent_hover, 1.7);
+    icons::paint(ui.painter(), rect.shrink(7.0), Icon::Spark, t.accent_text, 1.7);
 }
 
 /// Who answered: the avatar, "Claude · opus · high", whose agent, its state; on the right when,
@@ -1305,7 +1259,7 @@ fn message(
             };
             ui.horizontal(|ui| {
                 if task.state == TaskState::Running {
-                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
                 }
                 ui.label(kit::text(doing, font::body(), t.muted));
             });
@@ -1504,76 +1458,265 @@ fn shots(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, m: &Se
     });
 }
 
+/// The session's header: the title (renamed in place) with Rename and the badges of the apps its
+/// agents worked in; on the right the settings icon (the "Session settings" popover), Open folder
+/// and "More" (Rename, the files, Cancel project, Delete).
+fn header(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &SessionSummary, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let working = view.working();
+    ui.horizontal(|ui| {
+        ui.set_height(36.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        match state.sessions.renaming.as_mut() {
+            Some(title) => {
+                let r = ui.add(
+                    egui::TextEdit::singleline(title)
+                        .id_salt("session-title")
+                        .desired_width(320.0)
+                        .font(font::subheading())
+                        .margin(Margin::symmetric(8, 6)),
+                );
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (ui.add(Button::primary("Save").small()).clicked() || enter) && !title.trim().is_empty() {
+                    actions.push(Action::RenameSession(summary.id.clone(), title.trim().to_owned()));
+                    state.sessions.renaming = None;
+                } else if ui.add(Button::ghost("Cancel").small()).clicked() {
+                    state.sessions.renaming = None;
+                }
+            }
+            None => {
+                let room = (ui.available_width() - 360.0).max(80.0);
+                let galley = one_line(ui, &summary.title, font::title(), room);
+                let (rect, r) = ui.allocate_exact_size(galley.size(), Sense::hover());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &summary.title));
+                ui.painter().galley(rect.min, galley, t.text);
+                r.on_hover_text(&summary.title);
+                if ui.add(IconButton::new(Icon::Pencil, "Rename").size(28.0)).clicked() {
+                    state.sessions.renaming = Some(summary.title.clone());
+                }
+                // The apps its agents worked in.
+                ui.add_space(4.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let mut apps: Vec<CraftApp> = Vec::new();
+                for app in summary.agents.iter().map(|a| a.app).chain(view.info.messages.iter().flat_map(|m| apps_used(&m.events))) {
+                    if !apps.contains(&app) {
+                        apps.push(app);
+                    }
+                }
+                for app in apps.iter().take(8) {
+                    let (rect, r) = ui.allocate_exact_size(Vec2::new(20.0, 18.0), Sense::hover());
+                    kit::paint_app_tile(ui.painter(), rect, *app);
+                    r.on_hover_text(app.display_name());
+                }
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            more_menu(ui, state, view, summary);
+            if ui.add(Button::secondary("Open folder").icon(Icon::Folder)).on_hover_text(&summary.workdir).clicked() {
+                actions.push(Action::OpenFolder(summary.workdir.clone()));
+            }
+            settings_popover(ui, state, summary, working, actions);
+        });
+    });
+}
+
+/// "More": Rename, the files panel, Cancel project (while the work in phases goes on), Delete.
+fn more_menu(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &SessionSummary) {
+    let more = ui.add(IconButton::new(Icon::More, "More").size(32.0));
+    let working = view.working();
+    egui::Popup::menu(&more).id(egui::Id::new(("session-more", summary.id.as_str()))).align(egui::RectAlign::BOTTOM_END).show(|ui| {
+        ui.set_min_width(220.0);
+        if ui.add(Button::ghost("Rename…").icon(Icon::Pencil).width(208.0)).clicked() {
+            state.sessions.renaming = Some(summary.title.clone());
+            ui.close();
+        }
+        let files = if state.sessions.files_open { "Hide files".to_owned() } else { format!("Show files · {}", view.files.len()) };
+        let files_button = ui
+            .add(Button::ghost(files).icon(Icon::Panel).width(208.0))
+            .on_hover_text("The files of the session's folder, on the right: a tile by type, the size; Transfer to… and Show in Finder.");
+        if files_button.clicked() {
+            state.sessions.files_open = !state.sessions.files_open;
+            ui.close();
+        }
+        if summary.project.as_deref().is_some_and(|p| p.state.is_open()) {
+            let cancel = ui.add(Button::ghost("Cancel project…").icon(Icon::Stop).width(208.0)).on_hover_text(
+                "Ends the work in phases (a phase still working is stopped); the files stay and the session takes other messages again.",
+            );
+            if cancel.clicked() {
+                state.sessions.phases.confirm_cancel = true;
+                ui.close();
+            }
+        }
+        let delete = ui
+            .add_enabled(!working, Button::danger("Delete…").icon(Icon::Trash).width(208.0))
+            .on_hover_text("Takes the session off the list; its files stay.")
+            .on_disabled_hover_text("Not while a message works.");
+        if delete.clicked() {
+            state.sessions.confirm_delete = true;
+            ui.close();
+        }
+    });
+}
+
+/// The settings icon and its "Session settings" popover: the folder (copy, open), the agent mode,
+/// the skills and the narrator (each opens its panel), and each app agent's context (a click shows
+/// only its messages).
+fn settings_popover(ui: &mut egui::Ui, state: &mut UiState, summary: &SessionSummary, working: bool, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let id = egui::Id::new(("session-settings", summary.id.as_str()));
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
+    let button = ui.add(IconButton::new(Icon::Sliders, "Session settings").size(32.0).selected(open));
+    egui::Popup::menu(&button).id(id).align(egui::RectAlign::BOTTOM_END).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(380.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.horizontal(|ui| {
+            ui.label(kit::text("Session settings", font::body_strong(), t.text));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(IconButton::new(Icon::X, "Close").size(24.0)).clicked() {
+                    ui.close();
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let row = |ui: &mut egui::Ui, label: &str, right: &mut dyn FnMut(&mut egui::Ui)| {
+            ui.horizontal(|ui| {
+                ui.set_height(28.0);
+                ui.label(kit::text(label, font::small(), t.muted));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| right(ui));
+            });
+        };
+        row(ui, "Folder", &mut |ui| {
+            if ui.add(IconButton::new(Icon::Reveal, "Open the session's folder").size(24.0)).clicked() {
+                actions.push(Action::OpenFolder(summary.workdir.clone()));
+            }
+            if ui.add(IconButton::new(Icon::Copy, "Copy the folder's path").size(24.0)).clicked() {
+                ui.ctx().copy_text(summary.workdir.clone());
+            }
+            ui.label(kit::text(kit::short_name(&summary.workdir), font::mono(), t.text)).on_hover_text(&summary.workdir);
+            icons::show(ui, Icon::Folder, 14.0, t.faint);
+        });
+        row(ui, "Agent mode", &mut |ui| {
+            if let Some(mode) = mode_switch(ui, summary.mode, !working)
+                && mode != summary.mode
+            {
+                actions.push(Action::SetSessionMode(summary.id.clone(), mode));
+            }
+        });
+        let skills = state.sessions.skills.as_ref().map(|all| effective_skills(all, summary.skills.as_deref()).len());
+        let narrator = narrator_label(state, summary.narrator.as_ref(), false);
+        let mut open_skills = false;
+        let mut open_narrator = false;
+        row(ui, "Skills", &mut |ui| {
+            let label = skills.map_or_else(|| "…".to_owned(), |n| if n == 1 { "1 skill".to_owned() } else { format!("{n} skills") });
+            let link = ui.add(Chip::new(label).trailing(Icon::ChevronRight).height(26.0));
+            open_skills = link
+                .on_hover_text(
+                    "How-tos the agent gets in the session's folder; it uses the one a message fits. A change counts from the next message.",
+                )
+                .clicked();
+        });
+        row(ui, "Narrator", &mut |ui| {
+            let link = ui.add(Chip::new(narrator.trim_start_matches("Narrator · ")).trailing(Icon::ChevronRight).height(26.0));
+            open_narrator =
+                link.on_hover_text("The voice the agent uses for voice-overs in this session. A change counts from the next message.").clicked();
+        });
+        if open_skills {
+            state.sessions.skills_open = true;
+            state.sessions.skills_all = false;
+            ui.close();
+        }
+        if open_narrator {
+            state.sessions.narrator_open = true;
+            if state.settings.narrator.status.is_none() {
+                state.settings.narrator.dirty = Some(false);
+            }
+            ui.close();
+        }
+        if summary.mode == SessionMode::PerApp {
+            ui.add_space(6.0);
+            let limit = state.defaults.fresh_after_tokens;
+            ui.horizontal(|ui| {
+                kit::caption(ui, "Context per app");
+                if limit > 0 {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(kit::text(format!("next message starts fresh above {}", short_tokens(limit)), font::caption_regular(), t.faint));
+                    });
+                }
+            });
+            lanes(ui, state, summary);
+        }
+    });
+}
+
 /// "Agent per app" | "One agent"; the one clicked, if any. Not while a message works.
 fn mode_switch(ui: &mut egui::Ui, mode: SessionMode, enabled: bool) -> Option<SessionMode> {
-    let hint = "One agent: a single agent works in every app and keeps one conversation. Agent per app: each app has its own agent and \
-conversation; messages for several apps go through a coordinator, which plans the steps for the app agents and writes the answer.";
+    let hints = [
+        "Agent per app: each app has its own agent and conversation; messages for several apps go through a coordinator, which plans the \
+steps for the app agents and writes the answer.",
+        "One agent: a single agent works in every app and keeps one conversation.",
+    ];
     let why = (!enabled).then_some("Not while a message works.");
     // The default first.
     let options = [(SessionMode::PerApp, "Agent per app", why), (SessionMode::Single, "One agent", why)];
-    let scope = ui.push_id("session-mode", |ui| crate::prompt_bar::segmented(ui, &options, mode));
-    scope.response.on_hover_text(hint);
-    scope.inner
+    ui.push_id("session-mode", |ui| crate::prompt_bar::segmented_hinted(ui, &options, mode, &hints)).inner
 }
 
-/// The agents of a session with an agent per app, side by side: the app's tile, its messages,
-/// its last context ("Vc VectorCraft · 2 messages · 32K context"), a spinner while it works. A
-/// click shows only that agent's messages; another click shows all again.
+/// The agents of a session with an agent per app, one row each: the app's badge and name, its
+/// messages, its last context ("159K context"), a spinner while it works. A click shows only that
+/// agent's messages; another click shows all again.
 fn lanes(ui: &mut egui::Ui, state: &mut UiState, summary: &SessionSummary) {
     let t = TOKENS;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 4.0);
-        if summary.agents.is_empty() {
-            ui.label(kit::text("No app agent has worked yet: each app's first message starts its agent.", font::small(), t.faint));
+    if summary.agents.is_empty() {
+        ui.add(egui::Label::new(kit::text("No app agent has worked yet: each app's first message starts its agent.", font::small(), t.faint)).wrap());
+        return;
+    }
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for lane in &summary.agents {
+        let on = state.sessions.lane == Some(lane.app);
+        let messages = if lane.messages == 1 { "1 message".to_owned() } else { format!("{} messages", lane.messages) };
+        // Its name for a screen reader: the app, its messages and its last context.
+        let text = match lane.context_tokens {
+            Some(tokens) => format!("{} · {messages} · {} context", lane.app.display_name(), short_tokens(tokens)),
+            None => format!("{} · {messages}", lane.app.display_name()),
+        };
+        let working = lane.state.is_some_and(busy);
+        let state_text = lane.state.map_or("no message yet", |s| s.label());
+        let hint = format!(
+            "The {} agent ({}): its own conversation, {}. Click to show only its messages{}.",
+            lane.app.display_name(),
+            agent_name(lane.agent),
+            state_text,
+            if on { "; click again for all" } else { "" }
+        );
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &text));
+        let painter = ui.painter().clone();
+        if on || response.hovered() {
+            painter.rect_filled(rect, CornerRadius::same(6), if on { t.accent_soft } else { t.hover });
         }
-        for lane in &summary.agents {
-            let on = state.sessions.lane == Some(lane.app);
-            let mut text = lane.app.display_name().to_owned();
-            text.push_str(&if lane.messages == 1 { " · 1 message".to_owned() } else { format!(" · {} messages", lane.messages) });
-            if let Some(tokens) = lane.context_tokens {
-                text.push_str(&format!(" · {} context", short_tokens(tokens)));
-            }
-            let working = lane.state.is_some_and(busy);
-            let state_text = lane.state.map_or("no message yet", |s| s.label());
-            let hint = format!(
-                "The {} agent ({}): its own conversation, {}. Click to show only its messages{}.",
-                lane.app.display_name(),
-                agent_name(lane.agent),
-                state_text,
-                if on { "; click again for all" } else { "" }
+        kit::paint_app_tile(&painter, Rect::from_min_size(egui::pos2(rect.left() + 2.0, rect.center().y - 8.0), Vec2::new(18.0, 16.0)), lane.app);
+        let name = painter.layout_no_wrap(lane.app.display_name().to_owned(), font::small_strong(), t.text);
+        let name_w = name.size().x;
+        painter.galley(egui::pos2(rect.left() + 26.0, rect.center().y - name.size().y / 2.0), name, t.text);
+        painter.text(egui::pos2(rect.left() + 34.0 + name_w, rect.center().y), Align2::LEFT_CENTER, messages, font::caption_regular(), t.faint);
+        if working {
+            let spin = Rect::from_center_size(egui::pos2(rect.right() - 52.0, rect.center().y), Vec2::splat(11.0));
+            ui.put(spin, egui::Spinner::new().size(11.0).color(t.accent_text));
+            painter.text(rect.right_center() - Vec2::new(4.0, 0.0), Align2::RIGHT_CENTER, "working", font::caption_regular(), t.accent_text);
+        } else if let Some(tokens) = lane.context_tokens {
+            painter.text(
+                rect.right_center() - Vec2::new(4.0, 0.0),
+                Align2::RIGHT_CENTER,
+                format!("{} context", short_tokens(tokens)),
+                font::caption_regular(),
+                t.muted,
             );
-            let galley = ui.painter().layout_no_wrap(text.clone(), font::small(), Color32::PLACEHOLDER);
-            let w = 16.0 + 6.0 + galley.size().x + if working { 18.0 } else { 0.0 };
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
-            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &text));
-            let painter = ui.painter();
-            if on {
-                painter.rect_filled(rect.expand2(Vec2::new(6.0, 1.0)), CornerRadius::same(6), mix(t.accent, t.bg, 0.2));
-            }
-            kit::paint_app_tile(painter, Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - 8.0), Vec2::splat(16.0)), lane.app);
-            let color = if on {
-                t.text
-            } else if response.hovered() {
-                t.muted
-            } else {
-                t.faint
-            };
-            painter.galley(egui::pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
-            if working {
-                let spin = Rect::from_center_size(egui::pos2(rect.right() - 7.0, rect.center().y), Vec2::splat(12.0));
-                ui.put(spin, egui::Spinner::new().size(12.0).color(t.info));
-            }
-            if response.on_hover_text(hint).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                state.sessions.lane = if on { None } else { Some(lane.app) };
-            }
         }
-        if let Some(app) = state.sessions.lane {
-            ui.label(kit::text(format!("Only {}'s messages", app.display_name()), font::small(), t.muted));
-            if ui.add(Button::ghost("Show all").small()).clicked() {
-                state.sessions.lane = None;
-            }
+        if response.on_hover_text(hint).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            state.sessions.lane = if on { None } else { Some(lane.app) };
         }
-    });
+    }
 }
 
 /// A message a crew did, as one: the user's text, the plan with each step's state (its activity
@@ -1606,9 +1749,12 @@ fn crew_message(
     let role = if apps.is_empty() { "· coordinator".to_owned() } else { format!("· coordinator of {}", apps.join(", ")) };
     let cancel = crew.open().then_some("Stops the whole message: the plan, every step, the answer.");
     answer_header(ui, state, task, label, Some(role), shown_state, cancel, actions);
+    let planning = crew.coordinators.last().is_some_and(|c| busy(c.task.summary.state));
+    // The plan: a card per step, across the column (after the FigCraft design).
+    if crew.questions().is_none() && crew.talk().is_none() && !plan.is_empty() {
+        plan_cards(ui, state, thumbs, crew, &plan, task.id.as_str());
+    }
     answer_card(ui, |ui| {
-        // The plan, with each step's state.
-        let planning = crew.coordinators.last().is_some_and(|c| busy(c.task.summary.state));
         if let Some((asked, quiz)) = crew.questions() {
             // It asked before planning: the questions instead of the plan.
             let text = asked.task.final_text.as_deref().unwrap_or_default();
@@ -1637,18 +1783,9 @@ fn crew_message(
             };
             ui.horizontal(|ui| {
                 if planning && !limited {
-                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
                 }
                 ui.label(kit::text(text, font::body(), t.muted));
-            });
-        } else {
-            let title = format!("Plan · {} {}", plan.len(), if plan.len() == 1 { "step" } else { "steps" });
-            let id = ui.make_persistent_id(("plan", task.id.as_str()));
-            folding_card(ui, id, true, None, &title, None, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                for step in &plan {
-                    plan_step(ui, state, thumbs, crew, step);
-                }
             });
         }
         // The answer.
@@ -1659,7 +1796,7 @@ fn crew_message(
         } else if crew.open() && !planning {
             let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
                 ui.label(kit::text(doing, font::body(), t.muted));
             });
         }
@@ -1700,47 +1837,163 @@ fn crew_message(
     });
 }
 
-/// One step of a crew's plan: its state, id, app and what it is to do; under it, folded, what its
-/// agent did, its screenshots and what it took.
+/// The crew's plan: "⌄ Plan · 3 steps … 2 of 3 done", then a card per step (folded with the
+/// header).
+fn plan_cards(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, crew: &Crew<'_>, plan: &[PlanStep], key: &str) {
+    let t = TOKENS;
+    let id = ui.make_persistent_id(("plan", key));
+    let mut folding = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+    let done = plan.iter().filter(|step| step_state(crew.step(&step.id)) == "done").count();
+    let title = format!("Plan · {} {}", plan.len(), if plan.len() == 1 { "step" } else { "steps" });
+    ui.add_space(6.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::CollapsingHeader, true, &title));
+    let painter = ui.painter();
+    let chevron = if folding.is_open() { Icon::ChevronDown } else { Icon::ChevronRight };
+    icons::paint(painter, Rect::from_center_size(egui::pos2(rect.left() + 7.0, rect.center().y), Vec2::splat(14.0)), chevron, t.muted, 1.6);
+    let plan_word = painter.layout_no_wrap("Plan".to_owned(), font::body_strong(), t.text);
+    let w = plan_word.size().x;
+    painter.galley(egui::pos2(rect.left() + 22.0, rect.center().y - plan_word.size().y / 2.0), plan_word, t.text);
+    let steps = if plan.len() == 1 { "1 step".to_owned() } else { format!("{} steps", plan.len()) };
+    painter.text(egui::pos2(rect.left() + 30.0 + w, rect.center().y), Align2::LEFT_CENTER, steps, font::small(), t.faint);
+    painter.text(rect.right_center(), Align2::RIGHT_CENTER, format!("{done} of {} done", plan.len()), font::small(), t.faint);
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        folding.toggle(ui);
+    }
+    if folding.is_open() {
+        ui.add_space(2.0);
+        for step in plan {
+            plan_step(ui, state, thumbs, crew, step);
+        }
+    }
+    folding.store(ui.ctx());
+    ui.add_space(6.0);
+}
+
+/// One step of a crew's plan as a card: its state's mark, its id, its app, what it is to do on one
+/// line, how long it took and a chevron. Open (a click), what its agent did, its screenshots and
+/// what it took ("Run stats"). The step that works has the accent's border.
 fn plan_step(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, crew: &Crew<'_>, step: &PlanStep) {
     let t = TOKENS;
     let task = crew.step(&step.id);
     let what = step_state(task);
-    let (tone, mark) = match what {
-        "running" => (Tone::Info, Mark::Dot),
-        "done" => (Tone::Success, Mark::Icon(Icon::Check)),
-        "failed" => (Tone::Danger, Mark::Icon(Icon::X)),
-        "skipped" | "cancelled" => (Tone::Warning, Mark::Icon(Icon::SlashCircle)),
-        _ => (Tone::Neutral, Mark::Dot),
-    };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        kit::badge_on(ui, tone, mark, what, t.raised);
+    let running = what == "running";
+    let key = task.map_or_else(|| format!("step-{}", step.id), |m| m.task.summary.id.clone());
+    let id = ui.make_persistent_id(("step-card", key.as_str()));
+    let mut folding = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+    let open = folding.is_open();
+    let stroke = if running { mix(t.accent, t.bg, 0.8) } else { t.line_strong };
+    let frame =
+        Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, stroke)).corner_radius(CornerRadius::same(12)).inner_margin(Margin::symmetric(16, 12));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+        let title = format!("{} · {what}", step.id);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::CollapsingHeader, true, &title));
+        let painter = ui.painter().clone();
+        // The state's mark.
+        let c = egui::pos2(rect.left() + 12.0, rect.center().y);
+        match what {
+            "done" => {
+                painter.circle_filled(c, 12.0, t.ok_soft);
+                icons::paint(&painter, Rect::from_center_size(c, Vec2::splat(12.0)), Icon::Check, t.ok, 2.0);
+            }
+            "running" => {
+                painter.circle_filled(c, 12.0, t.accent_soft);
+                ui.put(Rect::from_center_size(c, Vec2::splat(14.0)), egui::Spinner::new().size(14.0).color(t.accent_text));
+            }
+            "failed" => {
+                painter.circle_filled(c, 12.0, t.danger_soft);
+                icons::paint(&painter, Rect::from_center_size(c, Vec2::splat(12.0)), Icon::X, t.danger, 2.0);
+            }
+            "skipped" | "cancelled" => {
+                painter.circle_filled(c, 12.0, t.warn_soft);
+                icons::paint(&painter, Rect::from_center_size(c, Vec2::splat(12.0)), Icon::SlashCircle, t.warn, 1.8);
+            }
+            _ => {
+                painter.circle_stroke(c, 11.0, Stroke::new(1.2, t.line_strong));
+                icons::paint(&painter, Rect::from_center_size(c, Vec2::splat(12.0)), Icon::Clock, t.faint, 1.6);
+            }
+        }
+        // The id, the app, the line; the time and the chevron on the right.
+        let time = task.and_then(|m| duration(&m.task.summary));
+        let right_w = time.as_deref().map_or(0.0, |x| painter.layout_no_wrap(x.to_owned(), font::small(), Color32::PLACEHOLDER).size().x) + 36.0;
+        let x0 = rect.left() + 36.0;
+        let id_g = painter.layout_no_wrap(step.id.clone(), font::body_strong(), t.text);
+        let id_w = id_g.size().x;
+        painter.galley(egui::pos2(x0, rect.top() + 2.0), id_g, t.text);
         if let Some(app) = step.app {
-            kit::app_tile(ui, app, 18.0);
+            let ax = x0 + id_w + 10.0;
+            kit::paint_app_tile(&painter, Rect::from_min_size(egui::pos2(ax, rect.top() + 3.0), Vec2::new(18.0, 16.0)), app);
+            painter.text(egui::pos2(ax + 24.0, rect.top() + 11.0), Align2::LEFT_CENTER, app.display_name(), font::small(), t.muted);
         }
-        ui.label(kit::text(&step.id, font::mono(), t.text));
-        if let Some(app) = step.app {
-            ui.label(kit::text(app.display_name(), font::small_strong(), t.text));
+        let line = one_line(ui, &crate::tasks_screen::first_line(&step.prompt, 400), font::body(), rect.width() - 36.0 - right_w);
+        painter.galley(egui::pos2(x0, rect.bottom() - line.size().y - 1.0), line, t.muted);
+        if let Some(time) = &time {
+            painter.text(rect.right_center() - Vec2::new(28.0, 0.0), Align2::RIGHT_CENTER, time, font::small(), t.faint);
         }
-        // Cut to the line; the whole prompt on hover.
-        ui.add(egui::Label::new(kit::text(crate::tasks_screen::first_line(&step.prompt, 90), font::small(), t.muted)).truncate());
-    });
-    let Some(m) = task else { return };
-    ui.indent(("step", m.task.summary.id.as_str()), |ui| {
-        activity(ui, m, false);
-        let shots_count = m.events.iter().filter(|e| matches!(e, AgentEvent::Screenshot { .. })).count();
-        if shots_count > 0 {
-            let id = ui.make_persistent_id(("step-shots", m.task.summary.id.as_str()));
-            folding_card(ui, id, false, None, &format!("Screenshots · {shots_count}"), None, |ui| shots(ui, state, thumbs, m));
+        let chevron = if open { Icon::ChevronDown } else { Icon::ChevronRight };
+        icons::paint(&painter, Rect::from_center_size(rect.right_center() - Vec2::new(8.0, 0.0), Vec2::splat(14.0)), chevron, t.muted, 1.6);
+        if response.on_hover_text(&step.prompt).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            folding.toggle(ui);
         }
+        let Some(m) = task else { return };
         if let Some(error) = &m.task.error
             && m.task.summary.state != TaskState::Done
         {
-            ui.add(egui::Label::new(kit::text(error, font::small(), if what == "skipped" { t.muted } else { t.danger })).wrap());
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(kit::text(error, font::small(), if what == "skipped" { t.muted } else { t.danger_text })).wrap());
         }
-        footnote(ui, &m.task);
+        if folding.is_open() {
+            ui.add_space(10.0);
+            let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(line, CornerRadius::ZERO, t.line);
+            ui.add_space(10.0);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            activity(ui, m, false);
+            let shots_count = m.events.iter().filter(|e| matches!(e, AgentEvent::Screenshot { .. })).count();
+            if shots_count > 0 {
+                ui.label(kit::text(format!("Screenshots · {shots_count}"), font::small_strong(), t.text));
+                shots(ui, state, thumbs, m);
+            }
+            run_stats(ui, &m.task);
+        }
     });
+    folding.store(ui.ctx());
+}
+
+/// "Run stats" as short chips: the time, the tokens (in · out), the turns, the context, the cache.
+fn run_stats(ui: &mut egui::Ui, task: &TaskInfo) {
+    let t = TOKENS;
+    let Ok(u) = serde_json::from_value::<craftcrew_proto::ipc::TaskUsage>(task.usage.clone().unwrap_or(Value::Null)) else { return };
+    let mut chips: Vec<String> = Vec::new();
+    if let Some(time) = duration(&task.summary) {
+        chips.push(time);
+    }
+    if let (Some(i), Some(o)) = (u.input_tokens, u.output_tokens) {
+        chips.push(format!("{} tokens", short_tokens(i.saturating_add(o))));
+        chips.push(format!("{} in · {} out", short_tokens(i), short_tokens(o)));
+    }
+    if let Some(turns) = u.turns {
+        chips.push(if turns == 1 { "1 turn".to_owned() } else { format!("{turns} turns") });
+    }
+    if let Some(context) = crate::tasks_screen::context_text(task) {
+        chips.extend(context.split(" · ").map(str::to_owned));
+    }
+    if chips.is_empty() {
+        return;
+    }
+    ui.label(kit::text("Run stats", font::caption(), t.faint));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+        for chip in chips {
+            Frame::NONE.fill(t.raised).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
+                ui.label(kit::text(chip, font::small(), t.muted));
+            });
+        }
+    })
+    .response
+    .on_hover_text("What the agent CLI reported for this step; nothing is billed per token.");
 }
 
 pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
@@ -1770,18 +2023,6 @@ pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnai
     }
 }
 
-/// The files panel folded to a strip: "Show files" and their count.
-fn files_folded(ui: &mut egui::Ui, state: &mut UiState, count: usize) {
-    let t = TOKENS;
-    ui.vertical_centered(|ui| {
-        ui.add_space(2.0);
-        if ui.add(IconButton::new(Icon::Panel, "Show files").size(32.0)).clicked() {
-            state.sessions.files_collapsed = false;
-        }
-        ui.label(kit::text(count.to_string(), font::small(), t.faint));
-    });
-}
-
 /// The files of the session's folder, on the right: a tile by type, the name cut in the middle,
 /// the size; "Transfer to…" and "Show in Finder" on hover; "Open folder in Finder" at the bottom.
 fn files(ui: &mut egui::Ui, entries: &[FileEntry], workdir: &str, state: &mut UiState, actions: &mut Vec<Action>) {
@@ -1791,8 +2032,8 @@ fn files(ui: &mut egui::Ui, entries: &[FileEntry], workdir: &str, state: &mut Ui
         ui.label(kit::text("Files", font::heading(), t.text));
         kit::count_pill(ui, entries.len(), false);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(IconButton::new(Icon::Panel, "Hide files").size(28.0)).clicked() {
-                state.sessions.files_collapsed = true;
+            if ui.add(IconButton::new(Icon::X, "Hide files").size(28.0)).clicked() {
+                state.sessions.files_open = false;
             }
             if ui.add(IconButton::new(Icon::Reveal, "Open the session's folder").size(28.0)).clicked() {
                 actions.push(Action::OpenFolder(workdir.to_owned()));

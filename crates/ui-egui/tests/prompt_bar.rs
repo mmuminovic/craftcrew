@@ -65,6 +65,25 @@ fn open_apps(h: &mut Harness<'static, CraftCrewApp>) {
     h.run_steps(4);
 }
 
+/// Opens the composer's model chip ("Model: Claude · Default · Effort default").
+fn open_model(h: &mut Harness<'static, CraftCrewApp>) {
+    h.get_all_by_label_contains("Model: ").next().unwrap().click();
+    h.run_steps(4);
+}
+
+/// The same with a daemon, once the agent's models are in: the popover opens upwards, so the list
+/// moves its agent buttons when it comes in.
+fn open_model_loaded(h: &mut Harness<'static, CraftCrewApp>) {
+    open_model(h);
+    until(h, "the agent's models", |a| a.state.catalog(a.state.prompt_agent()).is_some());
+}
+
+/// Opens the composer's Options (the template, the switches, the permission mode).
+fn open_options(h: &mut Harness<'static, CraftCrewApp>) {
+    lowest(h, Role::Button, "Options").click();
+    h.run_steps(4);
+}
+
 fn apps() -> Value {
     let one = |app: &str, installed: bool| {
         json!({"app": app, "state": if installed { "not_running" } else { "not_installed" }, "installed": installed,
@@ -138,10 +157,23 @@ fn choices_and_reasons_not_to_send() {
         assert!(h.query_by_label(gone).is_none(), "{gone}");
     }
     assert_eq!(h.query_all_by_label("Agent per app").count(), 1, "the new session's mode switch only");
+    // The modes of the next message.
+    for mode in ["Talk", "Plan first", "Work"] {
+        h.get_by_role_and_label(Role::Button, mode);
+    }
+    // The agent, its model and its effort in one chip; the agents in its popover.
+    open_model(&mut h);
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
     h.get_by_role_and_label(Role::Button, "Gemini");
-    lowest(&h, Role::Button, "Standard");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    // The permission mode of this message is in Options.
+    open_options(&mut h);
+    h.get_by_role_and_label(Role::RadioButton, "Standard");
+    h.get_by_role_and_label(Role::RadioButton, "Dangerously skip permissions");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
 
     // An empty prompt.
     h.get_by_role_and_label(Role::Button, &send_label()).click();
@@ -311,18 +343,23 @@ fn sending_standard_then_dangerous_with_its_question() {
     assert_eq!((h.state().state.screen, h.state().state.sessions.open.as_deref()), (Screen::Sessions, Some("s1")));
 
     // Codex, dangerous: the next message of the same session.
+    open_model_loaded(&mut h);
     h.get_by_role_and_label(Role::Button, "Codex").click();
     h.run_steps(1);
-    lowest(&h, Role::Button, "Standard").click();
+    h.key_press(Key::Escape);
     h.run_steps(2);
+    open_options(&mut h);
     h.ctx.global_style_mut(|s| s.interaction.tooltip_delay = 0.0);
-    let item = h.get_by_role_and_label(Role::Button, "Dangerously skip permissions");
+    let item = h.get_by_role_and_label(Role::RadioButton, "Dangerously skip permissions");
     item.hover();
     h.run_steps(2);
     h.get_by_label(DANGEROUS_TOOLTIP);
-    h.get_by_role_and_label(Role::Button, "Dangerously skip permissions").click();
+    h.get_by_role_and_label(Role::RadioButton, "Dangerously skip permissions").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Dangerously skip permissions");
+    assert!(h.state().state.prompt.permission.is_some_and(|p| p.is_dangerous()));
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    // The amber line above the composer says so; its "Change" opens Options again.
     h.get_by_label(DANGER_BANNER);
     write(&mut h, "Close everything");
     // ⌘ Enter: the question first, nothing sent.
@@ -352,8 +389,11 @@ fn sending_standard_then_dangerous_with_its_question() {
     assert!(h.state().state.tasks.iter().filter(|t| t.id == "t1").all(|t| t.permission.is_dangerous()));
 
     // Not asked any more; to Gemini this time.
+    open_model_loaded(&mut h);
     h.get_by_role_and_label(Role::Button, "Gemini").click();
     h.run_steps(1);
+    h.key_press(Key::Escape);
+    h.run_steps(2);
     write(&mut h, "One more time");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     until(&mut h, "third", |_| count(&daemon, "sessions.send") == 3);
@@ -363,15 +403,10 @@ fn sending_standard_then_dangerous_with_its_question() {
     handle.stop();
 }
 
-/// Clicks the first widget labelled `label` (an item of an open list, a button).
+/// Clicks the first widget labelled `label` (a row of an open popover, a button).
 fn click(h: &mut Harness<'static, CraftCrewApp>, label: &str) {
     h.get_all_by_label(label).next().unwrap_or_else(|| panic!("no {label}")).click();
     h.run_steps(3);
-}
-
-/// Opens the picker that shows `value` ("Default (CLI's)  ⏷").
-fn open(h: &mut Harness<'static, CraftCrewApp>, value: &str) {
-    click(h, &format!("{value}  ⏷"));
 }
 
 #[test]
@@ -389,26 +424,32 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
     until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 14);
     assert_eq!(count(&daemon, "agents.models"), 0, "nothing asked before a list is opened");
 
-    // Codex: its models once the list is opened (asked once).
+    // Codex: its models once the chip is opened (asked once).
+    open_model_loaded(&mut h);
     click(&mut h, "Codex");
-    open(&mut h, "Default (CLI's)");
     until(&mut h, "codex's models", |a| a.state.catalog(craftcrew_proto::AgentKind::Codex).is_some());
+    h.run_steps(2);
     assert_eq!(last(&daemon, "agents.models").unwrap(), json!({"agent": "codex", "refresh": false}));
+    h.get_by_label("Default (CLI's)");
     click(&mut h, "GPT-6.1-Sol");
     assert_eq!(h.state().state.prompt.model.as_deref(), Some("gpt-6.1-sol"));
-    // Its efforts, its own default marked.
-    open(&mut h, "Effort: Default (low)");
-    h.get_by_label("low (default)");
+    // Its efforts, the CLI's own default named.
+    h.get_by_label("Default (low)");
     click(&mut h, "ultra");
     assert_eq!(h.state().state.prompt.effort.as_deref(), Some("ultra"));
     // A model without that effort: back to Default.
-    open(&mut h, "GPT-6.1-Sol");
     click(&mut h, "GPT-6-Luna");
     assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (Some("gpt-6-luna"), None));
-    open(&mut h, "Effort: Default (medium)");
+    h.get_by_label("Default (medium)");
     assert!(h.query_by_label("ultra").is_none(), "GPT-6-Luna has no ultra");
     click(&mut h, "high");
-    assert_eq!(count(&daemon, "agents.models"), 1, "the catalog is asked for once");
+    // Asked once for each agent the chip showed (Claude when it opened, then Codex).
+    let codex = daemon.asked.lock().unwrap().iter().filter(|(m, p)| m == "agents.models" && p["agent"] == "codex").count();
+    assert_eq!(codex, 1, "the catalog is asked for once");
+    // The chip says what goes with the message.
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Model: Codex · GPT-6-Luna · Effort high");
 
     // Sent with the message; another agent starts from Default again.
     write(&mut h, "Draw a logo");
@@ -420,9 +461,9 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
     h.get_by_label("Codex · gpt-6-luna · high");
 
     // Gemini is not installed: the list says so and offers only Default.
+    open_model_loaded(&mut h);
     click(&mut h, "Gemini");
     assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (None, None));
-    open(&mut h, "Default (CLI's)");
     until(&mut h, "gemini's catalog", |a| a.state.catalog(craftcrew_proto::AgentKind::Gemini).is_some());
     h.run_steps(2);
     h.get_by_label("agy is not installed — `craftcrew doctor`");
@@ -430,8 +471,8 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
     h.run_steps(2);
 
     // Claude: a full model name with "Other…"; Default sends no model.
+    open_model_loaded(&mut h);
     click(&mut h, "Claude");
-    open(&mut h, "Default (CLI's)");
     until(&mut h, "claude's models", |a| a.state.catalog(craftcrew_proto::AgentKind::Claude).is_some());
     h.run_steps(2);
     click(&mut h, "Other…");
@@ -441,6 +482,8 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
     lowest_input(&h).type_text("claude-opus-4-6-20260101");
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.model.as_deref(), Some("claude-opus-4-6-20260101"));
+    h.key_press(Key::Escape);
+    h.run_steps(2);
     write(&mut h, "Make it red");
     h.get_by_role_and_label(Role::Button, &send_label()).click();
     until(&mut h, "second", |a| session_ready(a, 2));

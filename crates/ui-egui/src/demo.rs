@@ -225,6 +225,14 @@ fn stream(lines: &[StreamLine]) -> VecDeque<StreamLine> {
     lines.iter().cloned().collect()
 }
 
+/// The sample sessions that open from the list (the one open first, and the crew's).
+static SESSIONS: std::sync::Mutex<Vec<craftcrew_proto::ipc::SessionInfo>> = std::sync::Mutex::new(Vec::new());
+
+/// The sample session `id`, when the sample state has it.
+pub fn session(id: &str) -> Option<craftcrew_proto::ipc::SessionInfo> {
+    SESSIONS.lock().ok()?.iter().find(|s| s.summary.id == id).cloned()
+}
+
 pub fn state() -> UiState {
     use CraftApp::*;
     let mut s = UiState { connection: Connection::Demo, ..UiState::default() };
@@ -672,10 +680,15 @@ fn sessions(s: &mut UiState) {
         summary("w7d4nt", "Logo variants for the bakery", 5, TaskState::Failed, 4 * day),
         summary("b3q8zs", "Storyboard for the 30 s spot", 4, TaskState::Done, 8 * day),
     ]);
-    // The crew's session is on the list; the one in phases is open.
-    let _crew = (open, vec![logo, coordinator, badge, poster, answer, warmer], workdir);
+    // The crew's session is on the list (it opens from there); the one in phases is open.
+    let crew = SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer] };
+    let _ = workdir;
     s.sessions.open = Some(phased.id.clone());
-    let mut view = crate::sessions_screen::SessionView::new(SessionInfo { summary: phased, messages: phased_messages });
+    let phased_info = SessionInfo { summary: phased, messages: phased_messages };
+    if let Ok(mut kept) = SESSIONS.lock() {
+        *kept = vec![phased_info.clone(), crew];
+    }
+    let mut view = crate::sessions_screen::SessionView::new(phased_info);
     view.files = vec![
         FileEntry { name: "plan.md".into(), path: format!("{PHASES_FOLDER}/plan.md"), size: 3_100, dir: false },
         FileEntry { name: "script.md".into(), path: format!("{PHASES_FOLDER}/assets/script.md"), size: 5_800, dir: false },

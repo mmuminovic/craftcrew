@@ -368,7 +368,7 @@ fn head(ui: &mut egui::Ui, state: &UiState, a: &AppStatus) {
                     }
                 });
                 if a.started_by_craftcrew {
-                    ui.label(kit::text("started by CraftCrew", font::caption_regular(), t.accent_hover))
+                    ui.label(kit::text("started by CraftCrew", font::caption_regular(), t.accent_text))
                         .on_hover_text("CraftCrew opened this app; \"Quit apps CraftCrew started\" quits it.");
                 }
                 if !beside {
@@ -681,7 +681,7 @@ fn self_update_dialog(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<
     match (update.state, update.asset.as_deref()) {
         (SelfUpdateState::Updating, _) => {
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
                 ui.label(kit::text(update.progress.as_deref().unwrap_or("Updating…"), font::body(), t.text));
             });
             ui.label(kit::text("CraftCrew opens again by itself when the new version is in place.", font::small(), t.faint));
@@ -883,7 +883,7 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                     ui.horizontal_top(|ui| {
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                         ui.painter().circle_filled(rect.center(), 10.0, mix(t.accent, t.panel, 0.22));
-                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, (i + 1).to_string(), font::caption(), t.accent_hover);
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, (i + 1).to_string(), font::caption(), t.accent_text);
                         ui.add(egui::Label::new(kit::text(step, font::body(), t.text)).wrap());
                     });
                 }

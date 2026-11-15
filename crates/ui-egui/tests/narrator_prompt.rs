@@ -186,8 +186,10 @@ fn an_open_session_shows_and_changes_its_narrator() {
     let (mut h, handle, _dir) = start(&daemon);
     h.state_mut().state.sessions.open = Some("s1".into());
     until(&mut h, "s1", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
-    // The header's chip names the session's narrator.
-    button(&h, "Narrator · Edge · Gabrijela").click();
+    // The session's settings name its narrator; a click opens its choices.
+    h.get_by_role_and_label(Role::Button, "Session settings").click();
+    h.run_steps(3);
+    button(&h, "Edge · Gabrijela").click();
     until(&mut h, "voices", |a| !a.state.settings.narrator.voices.is_empty());
     combo(&h, "Gabrijela · female");
 

@@ -114,7 +114,7 @@ pub fn button(ui: &mut egui::Ui, state: &mut UiState) {
         painter,
         Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)),
         Icon::Layers,
-        if on { t.accent_hover } else { t.muted },
+        if on { t.accent_text } else { t.muted },
         1.6,
     );
     x += 16.0 + 8.0;
@@ -128,6 +128,23 @@ pub fn button(ui: &mut egui::Ui, state: &mut UiState) {
         .id(popup_id)
         .align(egui::RectAlign::TOP_START)
         .align_alternatives(&[egui::RectAlign::BOTTOM_START])
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .frame(kit::popup().inner_margin(Margin::same(0)))
+        .show(|ui| popover(ui, state, count));
+}
+
+/// The popover's id when it opens from the composer's Options (`Template ›`).
+pub const OPTIONS_POPUP: &str = "craftcrew-template-picker-options";
+
+/// The template popover, opened from the composer's Options and shown at `anchor` (the Options
+/// button): [`OPTIONS_POPUP`] is opened by the Options' "Template" row.
+pub fn popover_at(state: &mut UiState, anchor: &egui::Response) {
+    let Some(count) = state.sessions.templates.as_ref().map(Vec::len).filter(|n| *n > 0) else { return };
+    egui::Popup::from_response(anchor)
+        .id(egui::Id::new(OPTIONS_POPUP))
+        .open_memory(None)
+        .align(egui::RectAlign::TOP_END)
+        .align_alternatives(&[egui::RectAlign::TOP_START, egui::RectAlign::BOTTOM_END])
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .frame(kit::popup().inner_margin(Margin::same(0)))
         .show(|ui| popover(ui, state, count));
@@ -270,13 +287,7 @@ fn template_row(ui: &mut egui::Ui, row: &TemplateInfo, on: bool) -> egui::Respon
     let about = painter.layout_job(line(&about, font::small(), t.faint));
     painter.galley(pos2(rect.left() + 4.0, rect.top() + 27.0), about, t.faint);
     if on {
-        icons::paint(
-            painter,
-            Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(16.0)),
-            Icon::Check,
-            t.accent_hover,
-            2.0,
-        );
+        icons::paint(painter, Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(16.0)), Icon::Check, t.accent_text, 2.0);
     }
     response.on_hover_ui(|ui| details(ui, row))
 }
@@ -323,7 +334,7 @@ pub fn chip(ui: &mut egui::Ui, state: &mut UiState) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                icons::show(ui, Icon::Layers, 14.0, t.accent_hover);
+                icons::show(ui, Icon::Layers, 14.0, t.accent_text);
                 ui.label(kit::text(format!("Template: {}", row.name), font::small_strong(), t.text)).on_hover_ui(|ui| details(ui, &row));
                 let x = ui
                     .add(egui::Button::new(RichText::new("×").size(14.0).color(t.muted)).frame(false))

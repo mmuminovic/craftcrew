@@ -1,7 +1,8 @@
-//! Design tokens and egui's style, after the redesign drawn in FigCraft (`craftcrew-redesign.fig`,
-//! its `00-style-guide` frame): a dark neutral palette from back to front, one accent (violet),
-//! four semantic colours with soft tints for badges, Inter for the interface and a monospace face
-//! for ids, versions and commands, an 8 pt grid. The widget states are coloured through
+//! Design tokens and egui's style, after the redesign drawn in FigCraft (`craftcrew-ui.figcraft`,
+//! its "Design system" page; the frame and the screens before it: `craftcrew-redesign.fig`): a dark
+//! neutral palette from back to front, one accent (violet), amber for warnings and red only for
+//! what destroys, soft tints for badges, Inter for the interface and a monospace face for ids,
+//! versions and commands, an 8 pt grid. The widget states are coloured through
 //! `craft_ui::theme::WidgetPalette`, as the Craft apps do.
 
 use std::sync::Arc;
@@ -12,19 +13,19 @@ use egui::{Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, TextStyl
 /// All colours the UI uses. Never hard-code a colour in a widget.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
-    /// Behind the screens (the window).
+    /// Behind the screens (the window): `bg/app`.
     pub bg: Color32,
-    /// The left sidebar and the top bar.
+    /// The left sidebar and the sessions' list: `bg/sidebar`.
     pub sidebar: Color32,
-    /// Cards and panels on the window.
+    /// Cards and panels on the window: `surface/1`.
     pub panel: Color32,
-    /// Raised: secondary buttons, inputs, the selected list row.
+    /// Raised: secondary buttons, inputs, the selected list row: `surface/2`.
     pub raised: Color32,
-    /// Under the pointer.
+    /// Under the pointer: `surface/3`.
     pub hover: Color32,
-    /// Borders and separators.
+    /// Borders and separators: `border/subtle`.
     pub line: Color32,
-    /// Borders of controls (buttons, chips, inputs).
+    /// Borders of controls (buttons, chips, inputs): `border/default`.
     pub line_strong: Color32,
     pub text: Color32,
     /// Secondary text: descriptions, labels.
@@ -32,14 +33,23 @@ pub struct Tokens {
     /// Quiet text: captions, timestamps, hints.
     pub faint: Color32,
     pub accent: Color32,
+    /// The accent under the pointer (a primary button's fill).
     pub accent_hover: Color32,
+    /// The accent as text and icons on the dark surfaces: `accent/text`.
+    pub accent_text: Color32,
     /// The accent's tint behind a selected item.
     pub accent_soft: Color32,
     /// Text and icons on the accent.
     pub on_accent: Color32,
     pub ok: Color32,
+    /// Amber: warnings, and the permission mode that skips every question.
     pub warn: Color32,
+    /// Amber text on the dark surfaces.
+    pub warn_text: Color32,
+    /// Red: only what destroys or failed.
     pub danger: Color32,
+    /// Red text on the dark surfaces.
+    pub danger_text: Color32,
     pub info: Color32,
     pub ok_soft: Color32,
     pub warn_soft: Color32,
@@ -50,29 +60,44 @@ pub struct Tokens {
     pub gemini: Color32,
 }
 
+/// `color` at `alpha` over the window's background, opaque (the design's `*/subtle` tints).
+const fn tint(r: u8, g: u8, b: u8, alpha: u16) -> Color32 {
+    // bg/app is #0E0E12.
+    Color32::from_rgb(over(r, 0x0e, alpha), over(g, 0x0e, alpha), over(b, 0x12, alpha))
+}
+
+/// One channel of `c` at `alpha` % over `base`.
+#[allow(clippy::cast_possible_truncation)]
+const fn over(c: u8, base: u8, alpha: u16) -> u8 {
+    ((c as u16 * alpha + base as u16 * (100 - alpha)) / 100) as u8
+}
+
 pub const TOKENS: Tokens = Tokens {
-    bg: Color32::from_rgb(0x0c, 0x0d, 0x11),
-    sidebar: Color32::from_rgb(0x10, 0x11, 0x16),
-    panel: Color32::from_rgb(0x16, 0x18, 0x1f),
-    raised: Color32::from_rgb(0x1c, 0x1f, 0x28),
-    hover: Color32::from_rgb(0x25, 0x29, 0x36),
-    line: Color32::from_rgb(0x25, 0x29, 0x34),
-    line_strong: Color32::from_rgb(0x33, 0x38, 0x46),
-    text: Color32::from_rgb(0xf2, 0xf3, 0xf7),
-    muted: Color32::from_rgb(0xa6, 0xab, 0xba),
-    faint: Color32::from_rgb(0x73, 0x7a, 0x8c),
-    accent: Color32::from_rgb(0x7c, 0x6c, 0xff),
-    accent_hover: Color32::from_rgb(0x9a, 0x8f, 0xff),
-    accent_soft: Color32::from_rgb(0x22, 0x20, 0x41),
+    bg: Color32::from_rgb(0x0e, 0x0e, 0x12),
+    sidebar: Color32::from_rgb(0x12, 0x12, 0x17),
+    panel: Color32::from_rgb(0x17, 0x17, 0x1d),
+    raised: Color32::from_rgb(0x1f, 0x1f, 0x27),
+    hover: Color32::from_rgb(0x27, 0x27, 0x31),
+    line: Color32::from_rgb(0x22, 0x22, 0x2a),
+    line_strong: Color32::from_rgb(0x2c, 0x2c, 0x36),
+    text: Color32::from_rgb(0xed, 0xed, 0xf2),
+    muted: Color32::from_rgb(0xb4, 0xb4, 0xbf),
+    faint: Color32::from_rgb(0x8c, 0x8c, 0x99),
+    accent: Color32::from_rgb(0x6d, 0x4f, 0xf5),
+    accent_hover: Color32::from_rgb(0x7c, 0x61, 0xff),
+    accent_text: Color32::from_rgb(0xb3, 0xa3, 0xff),
+    accent_soft: tint(0x7c, 0x61, 0xff, 16),
     on_accent: Color32::WHITE,
-    ok: Color32::from_rgb(0x34, 0xd3, 0x99),
-    warn: Color32::from_rgb(0xfb, 0xbf, 0x24),
-    danger: Color32::from_rgb(0xf8, 0x71, 0x71),
+    ok: Color32::from_rgb(0x3d, 0xbe, 0x7f),
+    warn: Color32::from_rgb(0xf5, 0xa5, 0x24),
+    warn_text: Color32::from_rgb(0xff, 0xc7, 0x68),
+    danger: Color32::from_rgb(0xe5, 0x48, 0x4d),
+    danger_text: Color32::from_rgb(0xff, 0x85, 0x89),
     info: Color32::from_rgb(0x60, 0xa5, 0xfa),
-    ok_soft: Color32::from_rgb(0x1b, 0x38, 0x34),
-    warn_soft: Color32::from_rgb(0x3d, 0x34, 0x20),
-    danger_soft: Color32::from_rgb(0x3c, 0x27, 0x2d),
-    info_soft: Color32::from_rgb(0x23, 0x30, 0x44),
+    ok_soft: tint(0x3d, 0xbe, 0x7f, 14),
+    warn_soft: tint(0xf5, 0xa5, 0x24, 12),
+    danger_soft: tint(0xe5, 0x48, 0x4d, 12),
+    info_soft: tint(0x60, 0xa5, 0xfa, 14),
     claude: Color32::from_rgb(0xe5, 0x9d, 0x66),
     codex: Color32::from_rgb(0x5f, 0xc8, 0xcd),
     gemini: Color32::from_rgb(0x7b, 0x9c, 0xf2),
@@ -83,23 +108,23 @@ pub const RADIUS: u8 = 8;
 /// Corner radius of cards (L).
 pub const CARD_RADIUS: u8 = 12;
 
-/// Each app's colour, for its icon tile (`Vc`, `Ph`, …).
+/// Each app's colour, for its icon tile (`Vc`, `Ph`, …): the design's `app/*` colours.
 pub fn app_color(app: CraftApp) -> Color32 {
     match app {
-        CraftApp::VectorCraft => Color32::from_rgb(0xfb, 0x92, 0x3c),
+        CraftApp::VectorCraft => Color32::from_rgb(0xf5, 0x9e, 0x0b),
         CraftApp::PhotoCraft => Color32::from_rgb(0x60, 0xa5, 0xfa),
         CraftApp::LightCraft => Color32::from_rgb(0x2d, 0xd4, 0xbf),
         CraftApp::DesignCraft => Color32::from_rgb(0xf4, 0x72, 0xb6),
-        CraftApp::EffectCraft => Color32::from_rgb(0xc0, 0x84, 0xfc),
+        CraftApp::EffectCraft => Color32::from_rgb(0xa7, 0x8b, 0xfa),
         CraftApp::FilmCraft => Color32::from_rgb(0xfb, 0x71, 0x85),
-        CraftApp::FigCraft => Color32::from_rgb(0xa3, 0xe6, 0x35),
-        CraftApp::SoundCraft => Color32::from_rgb(0xfa, 0xcc, 0x15),
+        CraftApp::FigCraft => Color32::from_rgb(0x34, 0xd3, 0x99),
+        CraftApp::SoundCraft => Color32::from_rgb(0xea, 0xb3, 0x08),
         CraftApp::DeckCraft => Color32::from_rgb(0xfd, 0xba, 0x74),
         CraftApp::GridCraft => Color32::from_rgb(0x4a, 0xde, 0x80),
-        CraftApp::WordCraft => Color32::from_rgb(0x81, 0x8c, 0xf8),
-        CraftApp::PdfCraft => Color32::from_rgb(0xef, 0x44, 0x44),
+        CraftApp::WordCraft => Color32::from_rgb(0x5b, 0x9b, 0xff),
+        CraftApp::PdfCraft => Color32::from_rgb(0xf8, 0x71, 0x71),
         CraftApp::CADCraft => Color32::from_rgb(0x94, 0xa3, 0xb8),
-        CraftApp::SolidCraft => Color32::from_rgb(0x7d, 0xd3, 0xfc),
+        CraftApp::SolidCraft => Color32::from_rgb(0x22, 0xd3, 0xee),
         CraftApp::TextureCraft => Color32::from_rgb(0xd9, 0x77, 0x06),
         CraftApp::MaterialCraft => Color32::from_rgb(0x67, 0xe8, 0xf9),
     }
@@ -138,8 +163,9 @@ pub mod font {
     pub fn display() -> FontId {
         FontId::new(28.0, weight::bold())
     }
+    /// 20, semibold: a screen's or a session's title (`Type/Title`).
     pub fn title() -> FontId {
-        FontId::new(22.0, weight::semibold())
+        FontId::new(20.0, weight::semibold())
     }
     pub fn heading() -> FontId {
         FontId::new(17.0, weight::semibold())
@@ -184,8 +210,8 @@ pub fn apply(ctx: &egui::Context) {
     v.window_corner_radius = CornerRadius::same(CARD_RADIUS);
     v.menu_corner_radius = CornerRadius::same(10);
     v.selection.bg_fill = t.accent.gamma_multiply(0.45);
-    v.selection.stroke = Stroke::new(1.0, t.accent_hover);
-    v.hyperlink_color = t.accent_hover;
+    v.selection.stroke = Stroke::new(1.0, t.accent_text);
+    v.hyperlink_color = t.accent_text;
     v.override_text_color = Some(t.text);
     v.warn_fg_color = t.warn;
     v.error_fg_color = t.danger;

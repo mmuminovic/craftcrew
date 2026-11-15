@@ -98,7 +98,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, task: &str, quiz: &Questions
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
-            crate::icons::show(ui, Icon::Spark, 16.0, t.accent_hover);
+            crate::icons::show(ui, Icon::Spark, 16.0, t.accent_text);
             let title = quiz.intro.as_deref().unwrap_or("A few quick questions before I start:");
             ui.add(egui::Label::new(kit::text(title, font::body_strong(), t.text)).wrap());
         });

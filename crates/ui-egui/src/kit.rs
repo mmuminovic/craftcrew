@@ -61,7 +61,6 @@ fn button_colors(kind: Kind, hovered: bool, enabled: bool) -> (Option<Color32>, 
     if !enabled {
         return (Some(t.raised), None, t.faint, t.faint);
     }
-    let danger_text = mix(t.danger, Color32::WHITE, 0.55);
     match (kind, hovered) {
         (Kind::Primary, false) => (Some(t.accent), None, t.on_accent, t.on_accent),
         (Kind::Primary, true) => (Some(t.accent_hover), None, t.on_accent, t.on_accent),
@@ -69,8 +68,8 @@ fn button_colors(kind: Kind, hovered: bool, enabled: bool) -> (Option<Color32>, 
         (Kind::Secondary, true) => (Some(t.hover), Some(t.line_strong), t.text, t.text),
         (Kind::Ghost, false) => (None, None, t.muted, t.muted),
         (Kind::Ghost, true) => (Some(t.raised), None, t.text, t.text),
-        (Kind::Danger, false) => (Some(mix(t.danger, t.panel, 0.18)), None, danger_text, mix(t.danger, Color32::WHITE, 0.7)),
-        (Kind::Danger, true) => (Some(mix(t.danger, t.panel, 0.28)), None, danger_text, danger_text),
+        (Kind::Danger, false) => (Some(t.danger_soft), Some(mix(t.danger, t.bg, 0.45)), t.danger_text, t.danger_text),
+        (Kind::Danger, true) => (Some(mix(t.danger, t.bg, 0.22)), Some(mix(t.danger, t.bg, 0.6)), t.danger_text, t.danger_text),
     }
 }
 
@@ -163,7 +162,7 @@ impl Widget for Button {
                 painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, stroke), StrokeKind::Inside);
             }
             if response.has_focus() {
-                painter.rect_stroke(rect.expand(2.0), CornerRadius::same(RADIUS + 2), Stroke::new(1.5, TOKENS.accent_hover), StrokeKind::Outside);
+                painter.rect_stroke(rect.expand(2.0), CornerRadius::same(RADIUS + 2), Stroke::new(1.5, TOKENS.accent_text), StrokeKind::Outside);
             }
             let mut x = if self.width.is_some() { rect.center().x - content / 2.0 } else { rect.left() + pad };
             if let Some(icon) = self.icon {
@@ -193,12 +192,19 @@ pub struct IconButton {
     secondary: bool,
     color: Option<Color32>,
     selected: bool,
+    filled: bool,
 }
 
 impl IconButton {
     /// `hint` is its name for people (shown on hover) and for the tests.
     pub fn new(icon: Icon, hint: impl Into<String>) -> Self {
-        Self { icon, hint: hint.into(), size: 32.0, secondary: false, color: None, selected: false }
+        Self { icon, hint: hint.into(), size: 32.0, secondary: false, color: None, selected: false, filled: false }
+    }
+
+    /// The accent's fill: the view's one primary action as an icon (the folded sidebar's "+").
+    pub fn filled(mut self) -> Self {
+        self.filled = true;
+        self
     }
 
     pub fn secondary(mut self) -> Self {
@@ -231,10 +237,12 @@ impl Widget for IconButton {
         if ui.is_rect_visible(rect) {
             let hovered = response.hovered() && enabled;
             let painter = ui.painter();
-            let fill = match (self.secondary, hovered || self.selected) {
-                (_, true) => Some(t.hover),
-                (true, false) => Some(t.raised),
-                (false, false) => None,
+            let fill = match (self.filled, self.secondary, hovered || self.selected) {
+                (true, _, false) => Some(t.accent),
+                (true, _, true) => Some(t.accent_hover),
+                (false, _, true) => Some(t.hover),
+                (false, true, false) => Some(t.raised),
+                (false, false, false) => None,
             };
             if let Some(fill) = fill {
                 painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
@@ -242,7 +250,11 @@ impl Widget for IconButton {
             if self.secondary {
                 painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
             }
-            let color = if !enabled { t.faint } else { self.color.unwrap_or(if hovered || self.selected { t.text } else { t.muted }) };
+            let color = match (enabled, self.filled) {
+                (false, _) => t.faint,
+                (true, true) => t.on_accent,
+                (true, false) => self.color.unwrap_or(if hovered || self.selected { t.text } else { t.muted }),
+            };
             let s = (self.size * 0.5).clamp(12.0, 16.0);
             icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(s)), self.icon, color, 1.6);
         }
@@ -358,7 +370,7 @@ impl Widget for Chip {
                     x += 14.0;
                 }
                 Lead::Icon(icon, color) => {
-                    let c = color.unwrap_or(if self.selected { t.accent_hover } else { t.muted });
+                    let c = color.unwrap_or(if self.selected { t.accent_text } else { t.muted });
                     icons::paint(painter, Rect::from_center_size(pos2(x + 6.0, cy), Vec2::splat(14.0)), icon, c, 1.6);
                     x += 22.0;
                 }
@@ -373,7 +385,7 @@ impl Widget for Chip {
             x += size.x;
             if let Some(c) = count {
                 let size = c.size();
-                painter.galley(pos2(x + 6.0, cy - size.y / 2.0), c, if self.selected { t.accent_hover } else { t.faint });
+                painter.galley(pos2(x + 6.0, cy - size.y / 2.0), c, if self.selected { t.accent_text } else { t.faint });
                 x += 6.0 + size.x;
             }
             if let Some(icon) = self.trailing {
@@ -401,7 +413,7 @@ impl Tone {
         let t = TOKENS;
         match self {
             Tone::Neutral => t.faint,
-            Tone::Accent => t.accent_hover,
+            Tone::Accent => t.accent_text,
             Tone::Info => t.info,
             Tone::Success => t.ok,
             Tone::Warning => t.warn,
@@ -754,7 +766,7 @@ pub fn banner(ui: &mut Ui, tone: Tone, icon: Icon, message: impl Into<String>, a
                 if let Some(action) = action {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.set_min_width(right);
-                        let link = ui.add(egui::Label::new(text(action, font::body_strong(), t.accent_hover)).sense(Sense::click()));
+                        let link = ui.add(egui::Label::new(text(action, font::body_strong(), t.accent_text)).sense(Sense::click()));
                         link.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, action));
                         if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             clicked = true;
@@ -764,6 +776,36 @@ pub fn banner(ui: &mut Ui, tone: Tone, icon: Icon, message: impl Into<String>, a
             });
         },
     );
+    clicked
+}
+
+/// One quiet line above the composer: an icon, the words and, when given, an action on the right
+/// (a link). `tone`: amber for a warning (the permission mode that skips every question), neutral
+/// for information. Returns whether the action was clicked.
+pub fn hint_line(ui: &mut Ui, tone: Tone, icon: Icon, message: impl Into<String>, action: Option<&str>) -> bool {
+    let t = TOKENS;
+    let (icon_color, color) = match tone {
+        Tone::Warning => (t.warn, t.warn_text),
+        Tone::Danger => (t.danger, t.danger_text),
+        _ => (t.faint, t.faint),
+    };
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        icons::show(ui, icon, 14.0, icon_color);
+        let right = if action.is_some() { 64.0 } else { 0.0 };
+        let width = (ui.available_width() - right).max(40.0);
+        ui.allocate_ui(vec2(width, 18.0), |ui| ui.add(egui::Label::new(text(message, font::small(), color)).wrap()));
+        if let Some(action) = action {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let link = ui.add(egui::Label::new(text(action, font::small_strong(), t.warn_text)).sense(Sense::click()));
+                link.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, action));
+                if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    clicked = true;
+                }
+            });
+        }
+    });
     clicked
 }
 
@@ -810,18 +852,12 @@ pub fn app_letters(app: CraftApp) -> &'static str {
 /// An app's tile at `rect`: its colour, its letters.
 pub fn paint_app_tile(painter: &egui::Painter, rect: Rect, app: CraftApp) {
     let col = app_color(app);
-    let base = Color32::from_rgb(0x15, 0x16, 0x1c);
     let size = rect.width();
-    let radius = CornerRadius::same((size * 0.28) as u8);
-    painter.rect_filled(rect, radius, mix(col, base, 0.2));
-    painter.rect_stroke(rect, radius, Stroke::new(1.0, mix(col, base, 0.38)), StrokeKind::Inside);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        app_letters(app),
-        FontId::new(size * 0.4, crate::theme::weight::bold()),
-        mix(col, Color32::WHITE, 0.7),
-    );
+    // The design's app badge: the app's colour at 16 % behind its letters in the colour itself.
+    let radius = CornerRadius::same((size * 0.25) as u8);
+    painter.rect_filled(rect, radius, mix(col, TOKENS.bg, 0.16));
+    let letters = if size >= 24.0 { 0.4 } else { 0.5 };
+    painter.text(rect.center(), Align2::CENTER_CENTER, app_letters(app), FontId::new(size * letters, crate::theme::weight::semibold()), col);
 }
 
 /// An app's tile of `size` in the layout.

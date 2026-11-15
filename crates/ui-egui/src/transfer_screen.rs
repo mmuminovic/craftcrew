@@ -356,7 +356,7 @@ fn document_row(ui: &mut egui::Ui, text: &str, right: &str, on: bool) -> egui::R
             ui.set_min_height(28.0);
             ui.spacing_mut().item_spacing.x = 8.0;
             let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-            ui.painter().circle_filled(dot.center(), 3.5, if on { t.accent_hover } else { t.line_strong });
+            ui.painter().circle_filled(dot.center(), 3.5, if on { t.accent_text } else { t.line_strong });
             ui.label(kit::text(text, font::body(), if on { t.text } else { t.muted }));
             if !right.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -526,7 +526,7 @@ fn pipe(ui: &mut egui::Ui, state: &mut UiState) {
     }
     painter.circle_filled(rect.center(), 24.0, t.raised);
     painter.circle_stroke(rect.center(), 23.5, Stroke::new(1.0, t.line_strong));
-    icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(18.0)), Icon::ArrowRight, t.accent_hover, 2.0);
+    icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(18.0)), Icon::ArrowRight, t.accent_text, 2.0);
     Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(10, 4)).show(
         ui,
         |ui| {
@@ -633,7 +633,7 @@ fn summary(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 Frame::NONE.fill(mix(t.accent, t.panel, 0.22)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(10, 4)).show(
                     ui,
                     |ui| {
-                        ui.label(kit::text(f.to_uppercase(), egui::FontId::new(12.0, crate::theme::weight::semibold()), t.accent_hover));
+                        ui.label(kit::text(f.to_uppercase(), egui::FontId::new(12.0, crate::theme::weight::semibold()), t.accent_text));
                     },
                 );
                 icons::show(ui, Icon::ArrowRight, 16.0, t.faint);

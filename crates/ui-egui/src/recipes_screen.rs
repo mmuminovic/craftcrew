@@ -286,7 +286,7 @@ fn row(ui: &mut egui::Ui, on: bool, id: &str, label: &str, icon: Option<Icon>, a
                     ui.painter(),
                     Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
                     icon,
-                    if on { t.accent_hover } else { t.muted },
+                    if on { t.accent_text } else { t.muted },
                     1.6,
                 );
                 ui.add_space(4.0);
@@ -637,7 +637,7 @@ fn step_box(ui: &mut egui::Ui, state: &mut UiState, e: &RecipeEntry, s: &craftcr
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
             let judge = s.id.contains("judge");
-            let color = if judge { t.warn } else { t.accent_hover };
+            let color = if judge { t.warn } else { t.accent_text };
             ui.painter().rect_filled(rect, CornerRadius::same(6), mix(color, t.raised, 0.22));
             if judge {
                 icons::paint(ui.painter(), rect.shrink(5.0), Icon::Scale, color, 1.6);

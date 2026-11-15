@@ -403,7 +403,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `proposal::go_prompt` (the yes, what was proposed, what the user typed), sent with `reply_to`.
   The CLI prints it with `proposal::plain_text`. A crew's coordinator that answers in words (no
   ```json block; `proposal::is_talk`) ends its message there, as one that asks a quiz does
-  (`crew::asks`): no step, no retry, no failure. `sessions.send {talk: true}` ("Talk only",
+  (`crew::asks`): no step, no retry, no failure. `sessions.send {talk: true}` (the composer's "Talk" mode,
   `--talk`; `tasks.intent = talk`) takes the decision from the agent: the task is `read`, has no
   app (the hub gives it no app's tools) and is told so; a coordinator marked so never gets steps.
 - **Instructions and the note on each message.** The agent CLIs record a conversation's
@@ -561,7 +561,15 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
   The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
-  and "Both" are for `craftcrew run` and recipes.
+  and "Both" are for `craftcrew run` and recipes. Its one row (`prompt_bar::composer`): **+**
+  material, the Apps popover, the mode switch **Talk | Plan first | Work** (`prompt_bar::Mode`,
+  `talk`/`plan_first`; hidden while work in phases is open), the model chip (agent, model, effort
+  in one popover), **Options** (`OPTIONS_POPUP`: Template, Fresh start, Auto-accept/Auto-next —
+  of the next plan or, via `phases.set_auto`, of the open project — and the message's permission
+  mode), Send. Quiet `kit::hint_line`s above it: a fresh start, why an automatic run stopped,
+  skipped permissions (its "Change" opens Options). The session's header has its settings
+  popover (folder, agent mode, skills, narrator, the lanes) and More (Rename, Show/Hide files —
+  `SessionsState.files_open`, hidden by default — Cancel project…, Delete).
 - **Questions before starting** (`[sessions] ask_first`, default `true`; Settings › Questions before
   starting): a session's own message — a lane's or one-agent message, or a crew's coordinator — may
   answer with a quick quiz instead of working, when the request can go clearly different ways or the
@@ -662,7 +670,7 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
   or music tool, which CraftCrew is not — the picker and `templates list` mark it, and the agent
   is told to hand the prompts over and say what is still to generate. `templates.problems`: the
-  user's files left out, with why. The composer's **Template** button (`template_picker`): search,
+  user's files left out, with why. The composer's Options › **Template** row (`template_picker::popover_at`): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
   cleared after sending; one made for phases turns Plan first on, and off again with it. CLI:
   `craftcrew templates list [SEARCH]`, `templates show <id>`, `session send --template <id>

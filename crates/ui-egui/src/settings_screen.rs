@@ -54,7 +54,7 @@ fn group(ui: &mut egui::Ui, icon: Icon, title: &str, sub: &str, add: impl FnOnce
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
                 ui.painter().rect_filled(rect, CornerRadius::same(8), mix(t.accent, t.panel, 0.2));
-                icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, t.accent_hover, 1.6);
+                icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, t.accent_text, 1.6);
                 ui.add_space(4.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;

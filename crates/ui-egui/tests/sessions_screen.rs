@@ -43,6 +43,14 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
     }
 }
 
+/// Opens the composer's Options (the template, the switches, the permission mode). The composer
+/// settles first: a chip row (a template's) makes it taller over a few frames.
+fn options(h: &mut Harness<'static, CraftCrewApp>) {
+    h.run_steps(6);
+    h.get_all_by_role_and_label(Role::Button, "Options").max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).unwrap().click();
+    h.run_steps(4);
+}
+
 fn summary(id: &str, title: &str, count: u32, state: &str) -> Value {
     json!({"id": id, "title": title, "workdir": format!("/tmp/none/sessions/{id}"), "created_at": 0, "updated_at": 1_000,
         "message_count": count, "state": state, "agent": "claude"})
@@ -173,8 +181,15 @@ fn a_session_is_a_conversation() {
     h.get_by_label("Draw a fox logo");
     // What the agent did, folded, with the apps it used.
     h.get_by_label("Activity · 2 steps in VectorCraft");
-    // The folder as a chip: its name, the whole path to copy.
-    h.get_by_role_and_label(Role::Button, "Copy /tmp/none/sessions/s1");
+    // The folder is in the session's settings: its name, copy and open.
+    h.get_by_role_and_label(Role::Button, "Session settings").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Copy the folder's path");
+    h.get_by_role_and_label(Role::Button, "Open the session's folder");
+    h.get_by_label("s1");
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run_steps(2);
+    assert!(h.query_by_role_and_label(Role::Button, "Copy the folder's path").is_none());
     assert!(h.query_by_label_contains("logo.svg").is_some(), "the answer, as markdown");
     // Under a message that ended: how long it took and what it used.
     h.get_by_label("Took 2 min 05 s · 52,114 tokens (48,210 in, 3,904 out) · 14 turns");
@@ -315,7 +330,12 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     h.get_by_label("Fox poster").click();
     until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
 
-    // The session's files, on the right of the chat.
+    // The session's files are hidden until the More menu shows them, on the right of the chat.
+    assert!(h.query_by_label("logo.svg").is_none());
+    h.get_by_role_and_label(Role::Button, "More").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Show files · 1").click();
+    h.run_steps(3);
     let file = h.get_by_label("logo.svg").rect();
     let prompt = h.get_by_label("Draw a fox logo").rect();
     assert!(file.left() > prompt.right(), "{file:?} is not right of {prompt:?}");
@@ -433,8 +453,12 @@ fn a_fresh_start_is_shown_and_can_be_asked_for() {
     // The last conversation is over the limit (150K by default): the next message will start afresh.
     h.get_by_label("The next message starts a fresh agent conversation (context 281K > 150K)");
 
-    // "Fresh start" asks for it; the hint is then not needed; it is off again once sent.
+    // "Fresh start" (in the composer's Options) asks for it; the hint is then not needed; it is off
+    // again once sent.
+    options(&mut h);
     h.get_by_role_and_label(Role::CheckBox, "Fresh start").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().state.prompt.fresh);
     assert!(h.query_by_label_contains("The next message starts a fresh").is_none());
@@ -451,9 +475,10 @@ fn a_fresh_start_is_shown_and_can_be_asked_for() {
     // A conversation under the limit: no hint; nothing started afresh: no line.
     let mut small = m1;
     small["task"]["usage"]["context_tokens"] = json!(41_300);
-    let h = open(vec![small, message("t2", "Make it red", "done", Some("Red."))]);
+    let mut h = open(vec![small, message("t2", "Make it red", "done", Some("Red."))]);
     assert!(h.query_by_label_contains("fresh agent conversation").is_none());
     assert!(h.query_by_label_contains("New agent conversation").is_none());
+    options(&mut h);
     h.get_by_role_and_label(Role::CheckBox, "Fresh start");
 }
 
@@ -607,14 +632,12 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     h.get_by_label("Festival poster").click();
     until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s9"));
 
-    // The lanes: each app's agent with its messages, context and state.
-    h.get_by_label("VectorCraft · 2 messages · 32K context");
-    h.get_by_label("PhotoCraft · 2 messages · 120K context");
-    // The crew's message is one: the user's text, the plan with each step's state, the answer.
+    // The crew's message is one: the user's text, the plan's cards with each step's state, the
+    // answer.
     assert_eq!(h.query_all_by_label("A poster with a badge of the logo").count(), 1);
     h.get_by_label("Plan · 2 steps");
-    h.get_by_label("badge");
-    h.get_by_label("skipped");
+    h.get_by_label("badge · failed");
+    h.get_by_label("poster · skipped");
     h.get_by_label("skipped: step badge failed");
     h.get_by_label("The badge could not be made, so there is no poster yet.");
     assert!(h.query_by_label_contains("Whole message: took").is_some(), "what it took, all together");
@@ -622,15 +645,27 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     h.get_by_label("Draw a fox logo");
     h.get_by_label("Warmer colors");
 
-    // A lane's chip shows only its messages; again, all.
+    // The lanes are in the session's settings: each app's agent with its messages, context and
+    // state.
+    let settings = |h: &mut Harness<'static, CraftCrewApp>| {
+        h.get_by_role_and_label(Role::Button, "Session settings").click();
+        h.run_steps(4);
+    };
+    settings(&mut h);
+    h.get_by_label("CONTEXT PER APP");
+    h.get_by_label("VectorCraft · 2 messages · 32K context");
+    h.get_by_label("PhotoCraft · 2 messages · 120K context");
+    // A lane shows only its messages; the line above the chat leads back to all.
     h.get_by_label("PhotoCraft · 2 messages · 120K context").click();
     h.run_steps(3);
     assert_eq!(h.state().state.sessions.lane, Some(CraftApp::PhotoCraft));
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run_steps(3);
     assert!(h.query_by_label("Draw a fox logo").is_none(), "VectorCraft's message is left out");
     h.get_by_label("Warmer colors");
     h.get_by_label("Plan · 2 steps");
     h.get_by_label("Only PhotoCraft's messages");
-    h.get_by_label("PhotoCraft · 2 messages · 120K context").click();
+    h.get_by_role_and_label(Role::Button, "Show all").click();
     h.run_steps(3);
     assert_eq!(h.state().state.sessions.lane, None);
     h.get_by_label("Draw a fox logo");
@@ -661,12 +696,15 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     assert!(daemon.calls("sessions.send").is_empty());
     h.state_mut().state.prompt.apps.extend([CraftApp::VectorCraft, CraftApp::PhotoCraft]);
 
-    // The mode, from the header: one agent again (the lanes go).
+    // The mode, from the session's settings: one agent again (the lanes go).
+    settings(&mut h);
     h.get_by_label("One agent").click();
     until(&mut h, "set_mode", |_| !daemon.calls("sessions.set_mode").is_empty());
     assert_eq!(daemon.calls("sessions.set_mode")[0], json!({"id": "s9", "mode": "single"}));
     until(&mut h, "single", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.summary.mode == SessionMode::Single));
     assert!(h.query_by_label_contains("VectorCraft · 2 messages").is_none());
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run_steps(2);
 
     // A new session: an agent per app by default, or one agent; the mode goes with the first message.
     h.get_by_role_and_label(Role::Button, "New session").click();
@@ -812,8 +850,9 @@ fn a_template_shapes_the_message() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list and the templates", |a| a.state.sessions.list.is_some() && a.state.sessions.templates.is_some() && a.state.prompt.seeded);
 
-    // The list by category; a chip narrows it; a click chooses one and closes it. (The popover
-    // takes its place in its first frames.)
+    // Options' Template row opens the list by category; a chip narrows it; a click chooses one and
+    // closes it. (The popover takes its place in its first frames.)
+    options(&mut h);
     h.get_by_role_and_label(Role::Button, "Template").click();
     h.run_steps(4);
     h.get_by_label("Honest review (30 s)");
@@ -827,9 +866,12 @@ fn a_template_shapes_the_message() {
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.template.as_deref(), Some("spec-hero-reveal"));
     assert!(!h.state().state.prompt.plan_first);
-    // The button says it, and a chip above the controls.
-    h.get_by_role_and_label(Role::Button, "Template: Hero product reveal (15 s)");
+    // A chip above the controls says it, and Options' row.
     h.get_by_role_and_label(Role::Label, "Template: Hero product reveal (15 s)");
+    options(&mut h);
+    h.get_by_role_and_label(Role::Button, "Template: Hero product reveal (15 s)");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
 
     // Sent with the user's words and the template's id; the next message starts without one.
     h.state_mut().state.prompt.text = "A spot for our perfume Noor".into();
@@ -841,6 +883,7 @@ fn a_template_shapes_the_message() {
     until(&mut h, "cleared", |a| a.state.prompt.template.is_none());
 
     // A template made for phases turns Plan first on.
+    options(&mut h);
     h.get_by_role_and_label(Role::Button, "Template").click();
     h.run_steps(4);
     h.get_by_label("Mobile app launch").click();

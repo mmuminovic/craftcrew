@@ -41,7 +41,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, task: &str, proposal: &Propo
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
-            crate::icons::show(ui, Icon::Spark, 16.0, t.accent_hover);
+            crate::icons::show(ui, Icon::Spark, 16.0, t.accent_text);
             let head = if improves { "Nothing was changed. If you say so, it runs again with:" } else { NOTHING_STARTED };
             ui.add(egui::Label::new(kit::text(head, font::body_strong(), t.text)).wrap());
         });

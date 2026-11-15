@@ -1,7 +1,9 @@
-//! The frame every screen sits in, after the redesign (`craftcrew-redesign.fig`, the same on every
-//! frame): the sidebar (the brand, "New session ⌘N", the screens in groups with icons and counts,
-//! the daemon's state at the bottom) and the top bar over the screen (search ⌘K, the agents' pill,
-//! the permission mode's chip and "Stop all").
+//! The frame every screen sits in, after the redesign drawn in FigCraft (`craftcrew-ui.figcraft`,
+//! the same on every screen): a slim sidebar (the brand with the button that folds it to icons,
+//! "New session ⌘N", the screens in one list with their counts, Settings and Audit at the bottom,
+//! the daemon's state as one quiet line) and the top bar over the screen (search ⌘K, one "Agents"
+//! indicator, the permission mode as one pill — amber when it skips every question — and "Stop
+//! all").
 
 use craftcrew_proto::{AgentKind, ApprovalDecision, CraftApp, PermissionMode};
 use egui::{
@@ -10,21 +12,21 @@ use egui::{
 use egui_commonmark::CommonMarkCache;
 
 use crate::icons::{self, Icon};
-use crate::kit::{self, Button, Tone};
+use crate::kit::{self, Button, IconButton, Tone};
 use crate::state::{AppOp, BadgeState, Connection, Screen, SearchHit, UiState};
 use crate::theme::{RADIUS, TOKENS, font, mix};
 use crate::thumbs::Thumbnails;
 
 pub const TOP_BAR_HEIGHT: f32 = 56.0;
-pub const MENU_WIDTH: f32 = 240.0;
-const MENU_ITEM_HEIGHT: f32 = 32.0;
+pub const MENU_WIDTH: f32 = 216.0;
+/// The sidebar folded to its icons.
+pub const MENU_WIDTH_FOLDED: f32 = 64.0;
+const MENU_ITEM_HEIGHT: f32 = 34.0;
 
-/// The sidebar's groups, in order.
-const GROUPS: [(&str, &[Screen]); 3] = [
-    ("Work", &[Screen::Sessions, Screen::Tasks, Screen::Recipes, Screen::Transfer]),
-    ("Apps", &[Screen::Apps, Screen::Updates]),
-    ("System", &[Screen::Settings, Screen::Audit]),
-];
+/// The sidebar's screens, in order, from the top.
+const TOP: [Screen; 6] = [Screen::Sessions, Screen::Tasks, Screen::Recipes, Screen::Transfer, Screen::Apps, Screen::Updates];
+/// The screens pinned at the sidebar's bottom.
+const BOTTOM: [Screen; 2] = [Screen::Settings, Screen::Audit];
 
 /// Each screen's icon in the sidebar.
 pub fn screen_icon(screen: Screen) -> Icon {
@@ -148,18 +150,21 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     let t = TOKENS;
     shortcuts(ui.ctx(), state);
     // The sidebar first: it takes the window's whole height, the top bar sits right of it.
+    let folded = state.sidebar_folded;
+    let margin = if folded { Margin { left: 12, right: 12, top: 14, bottom: 14 } } else { Margin { left: 16, right: 16, top: 14, bottom: 14 } };
     egui::Panel::left("craftcrew-menu")
-        .exact_size(MENU_WIDTH)
+        .exact_size(if folded { MENU_WIDTH_FOLDED } else { MENU_WIDTH })
         .resizable(false)
-        .frame(Frame::NONE.fill(t.sidebar).stroke(Stroke::new(1.0, t.line)).inner_margin(Margin { left: 16, right: 16, top: 16, bottom: 14 }))
+        .frame(Frame::NONE.fill(t.sidebar).stroke(Stroke::new(1.0, t.line)).inner_margin(margin))
         .show(ui, |ui| sidebar(ui, state));
     egui::Panel::top("craftcrew-top-bar")
         .exact_size(TOP_BAR_HEIGHT)
         .frame(Frame::NONE.fill(t.bg).stroke(Stroke::new(1.0, t.line)).inner_margin(Margin::symmetric(24, 12)))
         .show(ui, |ui| top_bar(ui, state, &mut actions));
-    egui::CentralPanel::default()
-        .frame(Frame::NONE.fill(t.bg).inner_margin(Margin { left: 24, right: 24, top: 20, bottom: 16 }))
-        .show(ui, |ui| screen(ui, state, thumbs, markdown, &mut actions));
+    // The Sessions screen lays out its own columns from the window's edges.
+    let edge_to_edge = state.screen == Screen::Sessions && state.connection.shows_content();
+    let margin = if edge_to_edge { Margin::ZERO } else { Margin { left: 24, right: 24, top: 20, bottom: 16 } };
+    egui::CentralPanel::default().frame(Frame::NONE.fill(t.bg).inner_margin(margin)).show(ui, |ui| screen(ui, state, thumbs, markdown, &mut actions));
     search_results(ui.ctx(), state);
     notice(ui.ctx(), state);
     crate::apps_screen::dialog(ui.ctx(), state, &mut actions);
@@ -181,24 +186,37 @@ fn shortcuts(ctx: &egui::Context, state: &mut UiState) {
 
 fn sidebar(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
-    // The brand.
+    let folded = state.sidebar_folded;
+    // The brand, and the button that folds the sidebar to its icons (or opens it again).
     ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(9), t.accent);
-        icons::paint(ui.painter(), rect.shrink(7.0), Icon::Spark, Color32::WHITE, 1.8);
+        ui.set_height(32.0);
+        if folded {
+            let fold = ui.add(IconButton::new(Icon::Panel, "Show the sidebar").size(32.0));
+            if fold.clicked() {
+                state.sidebar_folded = false;
+            }
+            return;
+        }
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(8), t.accent);
+        icons::paint(ui.painter(), rect.shrink(6.5), Icon::Spark, Color32::WHITE, 1.8);
         ui.add_space(2.0);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(kit::text("CraftCrew", font::subheading(), t.text));
-            ui.label(kit::text("Agents for ArtCraft", font::caption_regular(), t.faint));
+        ui.label(kit::text("CraftCrew", font::subheading(), t.text));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.add(IconButton::new(Icon::Panel, "Fold the sidebar to icons").size(28.0)).clicked() {
+                state.sidebar_folded = true;
+            }
         });
     });
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     let enabled = state.connection.shows_content();
-    let new = ui
-        .add_enabled(enabled, Button::primary("New session").icon(Icon::Plus).kbd("⌘N").large().width(ui.available_width()))
-        .on_hover_text("A new, independent session with its own folder; the next message starts it.");
-    if new.clicked() {
+    let hint = "A new, independent session with its own folder; the next message starts it (⌘N).";
+    let new = if folded {
+        ui.add_enabled(enabled, IconButton::new(Icon::Plus, "New session").size(40.0).filled())
+    } else {
+        ui.add_enabled(enabled, Button::primary("New session").icon(Icon::Plus).kbd("⌘N").width(ui.available_width()))
+    };
+    if new.on_hover_text(hint).clicked() {
         state.new_session();
     }
     ui.add_space(14.0);
@@ -206,97 +224,105 @@ fn sidebar(ui: &mut egui::Ui, state: &mut UiState) {
     let active = state.active_tasks();
     let updates = crate::updates_screen::available(state);
     let sessions = state.sessions.list.as_ref().map_or(0, Vec::len);
-    egui::ScrollArea::vertical().id_salt("sidebar").auto_shrink([false, true]).max_height(ui.available_height() - 64.0).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for (group, screens) in GROUPS {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                kit::caption(ui, group);
-            });
-            ui.add_space(4.0);
-            for &screen in screens {
-                let count = match screen {
-                    Screen::Sessions if sessions > 0 => Some(sessions),
-                    Screen::Apps if installed > 0 => Some(installed),
-                    Screen::Tasks if active > 0 => Some(active),
-                    Screen::Updates if updates > 0 => Some(updates),
-                    _ => None,
-                };
-                if menu_item(ui, state.screen == screen, screen, count).clicked() {
+    let count = |screen: Screen| match screen {
+        Screen::Sessions if sessions > 0 => Some(sessions),
+        Screen::Apps if installed > 0 => Some(installed),
+        Screen::Tasks if active > 0 => Some(active),
+        Screen::Updates if updates > 0 => Some(updates),
+        _ => None,
+    };
+    // Settings and Audit and the daemon's line at the bottom; the rest from the top.
+    let bottom = MENU_ITEM_HEIGHT * BOTTOM.len() as f32 + 2.0 * (BOTTOM.len() as f32) + 40.0;
+    egui::ScrollArea::vertical().id_salt("sidebar").auto_shrink([false, true]).max_height((ui.available_height() - bottom).max(80.0)).show(
+        ui,
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for screen in TOP {
+                if menu_item(ui, state.screen == screen, screen, count(screen), folded).clicked() {
                     state.screen = screen;
                 }
             }
-            ui.add_space(12.0);
+        },
+    );
+    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        daemon_line(ui, state, folded);
+        ui.add_space(10.0);
+        for screen in BOTTOM.iter().rev() {
+            if menu_item(ui, state.screen == *screen, *screen, count(*screen), folded).clicked() {
+                state.screen = *screen;
+            }
         }
     });
-    // The daemon's state, at the bottom.
-    ui.with_layout(Layout::bottom_up(Align::Min), |ui| daemon_card(ui, state));
 }
 
-/// One screen in the sidebar: its icon, its name, a count.
-fn menu_item(ui: &mut egui::Ui, selected: bool, screen: Screen, count: Option<usize>) -> egui::Response {
+/// One screen in the sidebar: its icon, its name and a quiet count (folded: the icon, with its
+/// name and count on hover).
+fn menu_item(ui: &mut egui::Ui, selected: bool, screen: Screen, count: Option<usize>, folded: bool) -> egui::Response {
     let t = TOKENS;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), MENU_ITEM_HEIGHT), Sense::hover());
-    craft_ui::tabs::Tab::new(ui.id().with(("menu", screen.id())), screen.label(), selected).focus_stroke(Stroke::new(1.0, t.accent)).show_at(
-        ui,
-        rect,
-        |ui, response| {
+    let response = craft_ui::tabs::Tab::new(ui.id().with(("menu", screen.id())), screen.label(), selected)
+        .focus_stroke(Stroke::new(1.0, t.accent))
+        .show_at(ui, rect, |ui, response| {
             let painter = ui.painter();
             let hovered = response.hovered();
             if selected {
-                painter.rect_filled(response.rect, CornerRadius::same(RADIUS), mix(t.accent, t.sidebar, 0.2));
-            } else if hovered {
                 painter.rect_filled(response.rect, CornerRadius::same(RADIUS), t.raised);
+            } else if hovered {
+                painter.rect_filled(response.rect, CornerRadius::same(RADIUS), mix(t.raised, t.sidebar, 0.6));
             }
-            let icon_rect = Rect::from_min_size(response.rect.left_center() + vec2(12.0, -8.0), Vec2::splat(16.0));
-            icons::paint(painter, icon_rect, screen_icon(screen), if selected { t.accent_hover } else { t.muted }, 1.6);
+            let icon_x = if folded { response.rect.center().x - 8.0 } else { response.rect.left() + 10.0 };
+            let icon_rect = Rect::from_min_size(pos2(icon_x, response.rect.center().y - 8.0), Vec2::splat(16.0));
+            icons::paint(painter, icon_rect, screen_icon(screen), if selected { t.text } else { t.faint }, 1.6);
+            if folded {
+                if count.is_some() {
+                    painter.circle_filled(icon_rect.right_top() + vec2(2.0, -1.0), 3.0, if selected { t.accent_text } else { t.faint });
+                }
+                return;
+            }
             let color = if selected || hovered { t.text } else { t.muted };
-            painter.text(response.rect.left_center() + vec2(38.0, 0.0), egui::Align2::LEFT_CENTER, screen.label(), font::body_strong(), color);
+            painter.text(response.rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, screen.label(), font::body(), color);
             if let Some(n) = count {
-                let galley = painter.layout_no_wrap(n.to_string(), egui::FontId::new(11.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
-                let size = vec2((galley.size().x + 12.0).max(18.0), 18.0);
-                let pill = Rect::from_center_size(response.rect.right_center() - vec2(10.0 + size.x / 2.0, 0.0), size);
-                painter.rect_filled(pill, CornerRadius::same(9), if selected { t.accent } else { t.hover });
-                painter.galley(pill.center() - galley.size() / 2.0, galley, if selected { Color32::WHITE } else { t.muted });
+                painter.text(response.rect.right_center() - vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, n.to_string(), font::small(), t.faint);
             }
-        },
-    )
+        });
+    if folded {
+        let label = count.map_or_else(|| screen.label().to_owned(), |n| format!("{} · {n}", screen.label()));
+        response.on_hover_text(label)
+    } else {
+        response
+    }
 }
 
-/// "Daemon connected · 0.4.2 · pid 49866" in a small card at the sidebar's bottom.
-fn daemon_card(ui: &mut egui::Ui, state: &UiState) {
+/// "● Daemon connected   0.9.0" as one quiet line at the sidebar's bottom (folded: the dot), the
+/// details on hover.
+fn daemon_line(ui: &mut egui::Ui, state: &UiState, folded: bool) {
     let t = TOKENS;
     let (dot, title, detail) = match &state.connection {
-        Connection::Connected { version, pid } => (t.ok, "Daemon connected".to_owned(), format!("{version} · pid {pid}")),
-        Connection::Unavailable(why) => (t.danger, "Daemon not available".to_owned(), why.clone()),
-        Connection::Demo => (t.warn, "Sample state".to_owned(), "craftcrew-app --demo · nothing runs".to_owned()),
-        Connection::Starting => (t.warn, "Starting the daemon…".to_owned(), String::new()),
-        Connection::Connecting => (t.warn, "Connecting…".to_owned(), String::new()),
+        Connection::Connected { version, pid } => (t.ok, "Daemon connected".to_owned(), (version.clone(), format!("pid {pid}"))),
+        Connection::Unavailable(why) => (t.danger, "Daemon not available".to_owned(), (String::new(), why.clone())),
+        Connection::Demo => (t.warn, "Sample state".to_owned(), (String::new(), "craftcrew-app --demo · nothing runs".to_owned())),
+        Connection::Starting => (t.warn, "Starting the daemon…".to_owned(), (String::new(), String::new())),
+        Connection::Connecting => (t.warn, "Connecting…".to_owned(), (String::new(), String::new())),
     };
-    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 8)).show(
-        ui,
-        |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(8.0, 30.0), Sense::hover());
-                ui.painter().circle_filled(rect.center(), 4.0, dot);
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(kit::text(title, font::small_strong(), t.text)).on_hover_text(state.connection.describe());
-                    if !detail.is_empty() {
-                        ui.add(egui::Label::new(kit::text(detail, font::caption_regular(), t.faint)).truncate())
-                            .on_hover_text(state.connection.describe());
-                    }
-                });
-            });
-        },
-    );
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &title));
+    let painter = ui.painter();
+    let x = if folded { rect.center().x } else { rect.left() + 8.0 };
+    painter.circle_filled(pos2(x, rect.center().y), 3.5, dot);
+    if !folded {
+        let room = rect.width() - 24.0 - if detail.0.is_empty() { 0.0 } else { 44.0 };
+        let galley = crate::sessions_screen::one_line(ui, &title, font::small(), room);
+        painter.galley(pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0), galley, t.muted);
+        if !detail.0.is_empty() {
+            painter.text(rect.right_center(), egui::Align2::RIGHT_CENTER, &detail.0, font::small(), t.faint);
+        }
+    }
+    let more = [detail.0.as_str(), detail.1.as_str()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+    response.on_hover_text(if more.is_empty() { state.connection.describe() } else { format!("{title} · {more}\n{}", state.connection.describe()) });
 }
 
 fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    let t = TOKENS;
     ui.horizontal_centered(|ui| {
         search_field(ui, state);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -310,15 +336,12 @@ fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             } else {
                 format!("Cancel every task that is running or waiting ({active}); asks first.")
             };
-            let stop =
-                ui.add_enabled(enabled, Button::new(if enabled { kit::Kind::Danger } else { kit::Kind::Secondary }, "Stop all").icon(Icon::Stop));
+            let stop = ui.add_enabled(enabled, Button::new(kit::Kind::Danger, "Stop all").icon(Icon::Stop));
             if stop.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
                 state.dialog = Some(crate::state::Dialog::StopAll);
             }
-            let (sep, _) = ui.allocate_exact_size(vec2(1.0, 20.0), Sense::hover());
-            ui.painter().rect_filled(sep, CornerRadius::ZERO, t.line_strong);
             permission_chip(ui, state, actions);
-            agents_pill(ui, state);
+            agents_pill(ui, state, actions);
             self_update_button(ui, state);
         });
     });
@@ -443,56 +466,84 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
     }
 }
 
-/// One pill with a dot for each agent: Claude · Codex (· Gemini once found); its state on hover.
-fn agents_pill(ui: &mut egui::Ui, state: &UiState) {
+/// "● Agents ⌄": one indicator for the agent CLIs — its dot green when every one found is signed
+/// in on its subscription, red when one has a problem — and each agent's state in its menu (and
+/// on hover).
+fn agents_pill(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    let parts: Vec<(Color32, std::sync::Arc<egui::Galley>, (String, String))> = state
-        .badges()
-        .iter()
-        .map(|badge| {
+    let badges = state.badges();
+    if badges.is_empty() {
+        return;
+    }
+    let problem = badges.iter().any(|b| b.state == BadgeState::Problem);
+    let known = badges.iter().any(|b| b.state == BadgeState::Ok);
+    let dot = match (problem, known) {
+        (true, _) => t.danger,
+        (false, true) => t.ok,
+        (false, false) => t.faint,
+    };
+    let lines: Vec<String> = badges.iter().map(|b| format!("{} — {}", b.text, b.tooltip)).collect();
+    let label = "Agents";
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font::small_strong(), Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(vec2(12.0 + 8.0 + 8.0 + galley.size().x + 6.0 + 14.0 + 10.0, 32.0), Sense::click());
+    // "Agents: Claude · claude.ai, Codex · ChatGPT": every state, for the tests and screen readers.
+    let summary = format!("{label}: {}", badges.iter().map(|b| b.text.clone()).collect::<Vec<_>>().join(", "));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &summary));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), if response.hovered() { t.raised } else { t.panel });
+    painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
+    painter.circle_filled(pos2(rect.left() + 16.0, rect.center().y), 4.0, dot);
+    painter.galley(pos2(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0), galley, t.text);
+    icons::paint(painter, Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), Vec2::splat(14.0)), Icon::ChevronDown, t.muted, 1.6);
+    let response = response.on_hover_text(lines.join("\n"));
+    egui::Popup::menu(&response).id(egui::Id::new("craftcrew-agents-pill")).align(egui::RectAlign::BOTTOM_END).show(|ui| {
+        ui.set_min_width(300.0);
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            kit::caption(ui, "Agent CLIs");
+        });
+        for badge in &badges {
             let (dot, color) = match badge.state {
                 BadgeState::Unknown => (t.faint, t.muted),
                 BadgeState::Ok => (t.ok, t.text),
-                BadgeState::Problem => (t.danger, t.danger),
+                BadgeState::Problem => (t.danger, t.danger_text),
             };
             let name = match badge.agent {
                 AgentKind::Claude => "Claude",
                 AgentKind::Codex => "Codex",
                 AgentKind::Gemini => "Gemini",
             };
-            (dot, ui.painter().layout_no_wrap(name.to_owned(), font::small_strong(), color), (badge.text.clone(), badge.tooltip.clone()))
-        })
-        .collect();
-    if parts.is_empty() {
-        return;
-    }
-    // 12 | dot 8, 6, name | 12 sep 12 | … | 12
-    let inner: f32 = parts.iter().map(|(_, g, _)| 14.0 + g.size().x).sum::<f32>() + 25.0 * (parts.len() as f32 - 1.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(inner + 24.0, 32.0), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(16), t.panel);
-    painter.rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
-    let mut x = rect.left() + 12.0;
-    let cy = rect.center().y;
-    for (i, (dot, galley, (label, hint))) in parts.into_iter().enumerate() {
-        if i > 0 {
-            painter.rect_filled(Rect::from_min_size(pos2(x + 12.0, cy - 8.0), vec2(1.0, 16.0)), CornerRadius::ZERO, t.line_strong);
-            x += 25.0;
+            let (row, item) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+            item.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &badge.text));
+            ui.painter().circle_filled(pos2(row.left() + 14.0, row.top() + 13.0), 4.0, dot);
+            ui.painter().text(row.left_top() + vec2(26.0, 6.0), egui::Align2::LEFT_TOP, name, font::body_strong(), color);
+            ui.painter().text(
+                row.left_bottom() + vec2(26.0, -5.0),
+                egui::Align2::LEFT_BOTTOM,
+                kit::middle_truncate(&badge.tooltip, 56),
+                font::caption_regular(),
+                t.faint,
+            );
+            item.on_hover_text(&badge.tooltip);
         }
-        let w = 14.0 + galley.size().x;
-        let hit = Rect::from_min_size(pos2(x - 4.0, rect.top()), vec2(w + 8.0, rect.height()));
-        painter.circle_filled(pos2(x + 4.0, cy), 4.0, dot);
-        painter.galley(pos2(x + 14.0, cy - galley.size().y / 2.0), galley, Color32::PLACEHOLDER);
-        let response = ui.interact(hit, ui.id().with(("agent-pill", i)), Sense::hover());
-        // "Claude · claude.ai": its state, for the tests and screen readers; more on hover.
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
-        response.on_hover_text(format!("{label} — {hint}"));
-        x += w;
-    }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.add(Button::ghost("Check again").icon(Icon::Refresh).small()).clicked() {
+                actions.push(Action::RecheckAgents);
+                ui.close();
+            }
+            if ui.add(Button::ghost("Subscriptions").icon(Icon::Sliders).small()).clicked() {
+                state.screen = Screen::Settings;
+                ui.close();
+            }
+        });
+    });
 }
 
-/// The permission mode new work runs in (`default_permission`) as one chip: red "Skip
-/// permissions" in dangerous mode, with how many such tasks run; its menu changes it.
+/// The permission mode new work runs in (`default_permission`) as one pill: amber "Skip
+/// permissions" when it skips every question (or such tasks still run, with how many); its menu
+/// changes it.
 fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let mode = state.defaults.permission;
@@ -504,19 +555,17 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
         (false, 0) => mode.label().to_owned(),
         (false, n) => format!("{} · {n} skip", mode.label()),
     };
-    let (fill, stroke, color, icon) = if dangerous || running > 0 {
-        (mix(t.danger, t.bg, 0.14), mix(t.danger, t.bg, 0.4), mix(t.danger, Color32::WHITE, 0.6), Icon::Alert)
-    } else {
-        (t.panel, t.line_strong, t.text, Icon::Shield)
-    };
-    let galley = ui.painter().layout_no_wrap(label.clone(), egui::FontId::new(12.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
+    let warn = dangerous || running > 0;
+    let (fill, stroke, color, icon) =
+        if warn { (t.warn_soft, mix(t.warn, t.bg, 0.45), t.warn_text, Icon::Alert) } else { (t.panel, t.line_strong, t.text, Icon::Shield) };
+    let galley = ui.painter().layout_no_wrap(label.clone(), font::small_strong(), Color32::PLACEHOLDER);
     let w = 12.0 + 14.0 + 8.0 + galley.size().x + 6.0 + 14.0 + 10.0;
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(16), if response.hovered() { mix(fill, t.hover, 0.6) } else { fill });
-    painter.rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.0, stroke), StrokeKind::Inside);
-    let accent = if dangerous || running > 0 { t.danger } else { t.muted };
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), if response.hovered() { mix(fill, t.hover, 0.5) } else { fill });
+    painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, stroke), StrokeKind::Inside);
+    let accent = if warn { t.warn } else { t.muted };
     icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(14.0)), icon, accent, 1.8);
     painter.galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, color);
     icons::paint(painter, Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), Vec2::splat(14.0)), Icon::ChevronDown, color, 1.6);
@@ -538,9 +587,9 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
             let (rect, item) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
             item.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, option.label()));
             if item.hovered() || selected {
-                ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), if selected { mix(t.accent, t.raised, 0.18) } else { t.hover });
+                ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), if selected { t.accent_soft } else { t.hover });
             }
-            let color = if option.is_dangerous() { t.danger } else { t.text };
+            let color = if option.is_dangerous() { t.warn_text } else { t.text };
             ui.painter().text(rect.left_top() + vec2(10.0, 7.0), egui::Align2::LEFT_TOP, option.label(), font::body_strong(), color);
             ui.painter().text(
                 rect.left_bottom() + vec2(10.0, -7.0),
@@ -554,7 +603,7 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
                     ui.painter(),
                     Rect::from_center_size(rect.right_center() - vec2(16.0, 0.0), Vec2::splat(14.0)),
                     Icon::Check,
-                    t.accent_hover,
+                    t.accent_text,
                     2.0,
                 );
             }

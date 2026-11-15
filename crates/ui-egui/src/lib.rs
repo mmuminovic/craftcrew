@@ -817,6 +817,17 @@ impl CraftCrewApp {
     /// The Sessions screen: the list once (again after reconnecting), and the open session when it
     /// changed or a message was added or ended.
     fn load_sessions(&mut self) {
+        // The sample state has its sessions in memory: the one opened is shown from there.
+        if self.state.connection == Connection::Demo {
+            let sessions = &mut self.state.sessions;
+            if sessions.open != self.loaded_session || sessions.view.is_none() {
+                self.loaded_session = sessions.open.clone();
+                if let Some(info) = sessions.open.as_deref().and_then(demo::session) {
+                    sessions.view = Some(crate::sessions_screen::SessionView::new(info));
+                }
+            }
+            return;
+        }
         let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
         let sessions = &mut self.state.sessions;
         if sessions.dirty {

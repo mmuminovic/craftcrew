@@ -65,7 +65,7 @@ pub fn progress(ui: &mut Ui, state: &UiState, app: CraftApp) {
     let t = TOKENS;
     if let Some(busy) = state.busy.get(&app) {
         ui.horizontal(|ui| {
-            ui.add(egui::Spinner::new().size(12.0).color(t.accent_hover));
+            ui.add(egui::Spinner::new().size(12.0).color(t.accent_text));
             let step = state.progress.get(&app).map_or(busy.as_str(), |p| p.step.as_str());
             ui.add(egui::Label::new(kit::text(step, font::small(), t.muted)).wrap());
         });
@@ -266,7 +266,7 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
                 None => ui.label(kit::text("—", font::mono(), t.faint)),
             };
             if from_source {
-                let label = ui.label(kit::text("from source", font::caption_regular(), t.accent_hover));
+                let label = ui.label(kit::text("from source", font::caption_regular(), t.accent_text));
                 if let Some(commit) = &update.commit {
                     label.on_hover_text(format!("Built from its git repository, commit {commit}."));
                 }
@@ -366,7 +366,7 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
                 }
                 progress(ui, state, app);
                 if let (true, Some(log)) = (from_source, &update.build_log)
-                    && ui.link(kit::text("Open build log", font::small(), t.accent_hover)).on_hover_text(log.as_str()).clicked()
+                    && ui.link(kit::text("Open build log", font::small(), t.accent_text)).on_hover_text(log.as_str()).clicked()
                 {
                     actions.push(Action::OpenFolder(log.clone()));
                 }

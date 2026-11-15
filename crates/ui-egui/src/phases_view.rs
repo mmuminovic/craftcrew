@@ -1,10 +1,12 @@
 //! Work in phases ("Plan first") on the Sessions screen, from `SessionSummary.project` alone (the
 //! daemon keeps the state; every button is a `phases.*` call, [`PhasesCall`]):
 //!
-//! - the phase strip on top of the session: a mark per phase (pending, running, waiting for review,
-//!   approved, approved automatically, declined, failed, stale), a click scrolls to its card; the
-//!   project's Auto-accept and Auto-next (`phases.set_auto`) and "Cancel project"; once done,
-//!   "N phases, M approved automatically — review them";
+//! - the phases' stepper on top of the session (after the FigCraft design): a step per phase
+//!   (pending, running, waiting for review, approved, approved automatically, declined, failed,
+//!   stale) joined by lines, a click scrolls to its card; "Review phase N" or "Start phase N" on
+//!   the right; one status line under it ("4 phases, 3 approved automatically — review them"). The
+//!   project's Auto-accept and Auto-next (`phases.set_auto`) are in the composer's Options, and
+//!   "Cancel project" in the session's "More" menu;
 //! - the plan's card under the plan's answer: the brief, every phase (its apps, what it delivers and
 //!   what you review), the missing material and the assumptions, with "Approve plan", "Improve" (a
 //!   comment) and "Decline";
@@ -22,7 +24,7 @@ use std::path::Path;
 use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo, SessionMessage};
 use craftcrew_proto::phases::{PLAN_FENCE, PhaseReport, Plan, REPORT_FENCE, parse_plan, parse_report};
 use craftcrew_proto::{PhaseDecision, PhaseState, ProjectState};
-use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, vec2};
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, Vec2, vec2};
 use serde_json::{Value, json};
 
 use crate::icons::{self, Icon};
@@ -320,123 +322,166 @@ pub fn done_summary(p: &ProjectInfo) -> Option<String> {
     })
 }
 
-/// The strip on top of a session that works (or worked) in phases.
+/// The stepper on top of a session that works (or worked) in phases: each phase with its state,
+/// the lines between them coloured up to the last approved one, the next action on the right and
+/// one status line.
 pub fn strip(ui: &mut egui::Ui, state: &mut UiState, p: &ProjectInfo, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let busy = state.sessions.phases.busy;
-    Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 8)).show(
-        ui,
-        |ui| {
+    Frame::NONE
+        .fill(t.panel)
+        .stroke(Stroke::new(1.0, t.line_strong))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(16, 14))
+        .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                icons::show(ui, Icon::Layers, 16.0, t.accent_hover);
-                ui.label(kit::text("Phases", font::body_strong(), t.text));
-                for ph in &p.phases {
-                    if phase_mark(ui, ph).clicked() {
-                        state.sessions.phases.scroll_to = Some(ph.n);
-                    }
-                }
-                ui.add_space(4.0);
-                ui.label(kit::text(project_words(p), font::small(), t.muted));
-            });
-            // The project's own auto modes and Cancel project, each toggle beside its name.
-            let open = p.state.is_open() || p.state == ProjectState::Done;
-            if open {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(12.0, 6.0);
-                    let mut accept = p.auto_accept;
-                    let changed = ui
-                        .horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let r = ui.add_enabled_ui(!busy, |ui| kit::toggle(ui, &mut accept, "Auto-accept for this work")).inner;
-                            ui.label(kit::text("Auto-accept", font::small(), t.muted)).on_hover_text(AUTO_ACCEPT_HINT);
-                            r.on_hover_text(AUTO_ACCEPT_HINT).changed()
-                        })
-                        .inner;
-                    if changed {
-                        state.sessions.phases.busy = true;
-                        actions.push(Action::Phases(PhasesCall::SetAuto { session: p.session.clone(), auto_accept: Some(accept), auto_next: None }));
-                    }
-                    let mut next = p.auto_next;
-                    let changed = ui
-                        .horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let r = ui.add_enabled_ui(!busy, |ui| kit::toggle(ui, &mut next, "Auto-next for this work")).inner;
-                            ui.label(kit::text("Auto-next", font::small(), t.muted)).on_hover_text(AUTO_NEXT_HINT);
-                            r.on_hover_text(AUTO_NEXT_HINT).changed()
-                        })
-                        .inner;
-                    if changed {
-                        state.sessions.phases.busy = true;
-                        actions.push(Action::Phases(PhasesCall::SetAuto { session: p.session.clone(), auto_accept: None, auto_next: Some(next) }));
-                    }
-                    if let Some(next) = p.next.filter(|_| p.state == ProjectState::PhaseReview && waiting(p).is_none()) {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.horizontal(|ui| {
+                // The steps take what the action on the right leaves.
+                let action_w = if review_target(p).is_some() || p.next.is_some_and(|_| p.state == ProjectState::PhaseReview) { 150.0 } else { 0.0 };
+                let room = (ui.available_width() - action_w - 16.0).max(80.0);
+                steps(ui, state, p, room);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(target) = review_target(p) {
+                        let r = ui.add_enabled(!busy, Button::secondary(format!("Review phase {target}")).small());
+                        if r.on_hover_text("Scrolls to the phase's report and its decision.").clicked() {
+                            state.sessions.phases.scroll_to = Some(target);
+                        }
+                    } else if let Some(next) = p.next.filter(|_| p.state == ProjectState::PhaseReview) {
                         let start = ui
-                            .add_enabled(!busy, Button::primary(format!("Start phase {next}")).icon(Icon::Play).small())
-                            .on_hover_text("Starts the next phase. With Auto-next on it starts by itself after an approval.");
+                            .add_enabled(
+                                !busy && !state.sessions.phases.working,
+                                Button::primary(format!("Start phase {next}")).icon(Icon::Play).small(),
+                            )
+                            .on_hover_text(
+                                "Starts the next phase. With Auto-next on (the composer's Options) it starts by itself after an approval.",
+                            );
                         if start.clicked() {
                             state.sessions.phases.busy = true;
                             actions.push(Action::Phases(PhasesCall::StartNext { session: p.session.clone() }));
                         }
                     }
-                    if p.state.is_open() {
-                        let cancel = ui
-                            .add_enabled(!busy, Button::danger("Cancel project").small())
-                            .on_hover_text("Ends the work in phases (a phase still working is cancelled); the files stay and the session takes other messages again.");
-                        if cancel.clicked() {
-                            state.sessions.phases.confirm_cancel = true;
-                        }
-                    }
                 });
-            }
-            if let Some(error) = &p.error
-                && !p.state.is_open()
-                && p.state != ProjectState::Done
-            {
-                ui.add(egui::Label::new(kit::text(error, font::small(), t.danger)).wrap());
-            }
-            if let Some(summary) = done_summary(p) {
-                ui.horizontal(|ui| {
-                    icons::show(ui, Icon::CheckCircle, 14.0, t.ok);
-                    ui.label(kit::text(&summary, font::small(), t.text));
-                    if let Some(first) = p.phases.iter().find(|ph| ph.auto_approved && ph.state == PhaseState::Approved) {
-                        let link = format!("Review phase {}", first.n);
-                        if ui.add(Button::ghost(link).small()).clicked() {
-                            state.sessions.phases.scroll_to = Some(first.n);
-                        }
-                    }
-                });
-            }
-        },
-    );
+            });
+            // One status line: where the work is, why it failed, or the summary once done.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (icon, color, text) = match (done_summary(p), &p.error) {
+                    (Some(summary), _) => (Icon::Check, t.ok, summary),
+                    (None, Some(error)) if !p.state.is_open() => (Icon::Alert, t.danger, error.clone()),
+                    _ => match p.state {
+                        ProjectState::Running => (Icon::Play, t.accent_text, project_words(p)),
+                        ProjectState::PlanReview | ProjectState::PhaseReview => (Icon::Eye, t.warn, project_words(p)),
+                        _ => (Icon::Layers, t.faint, project_words(p)),
+                    },
+                };
+                icons::show(ui, icon, 14.0, color);
+                ui.add(egui::Label::new(kit::text(text, font::small(), t.muted)).wrap());
+            });
+        });
 }
 
-/// One phase on the strip: a round mark in its state's tone (a spinner while it runs), named
-/// "Phase N <id>: <state>" for people and tests.
-fn phase_mark(ui: &mut egui::Ui, ph: &PhaseInfo) -> egui::Response {
-    let (tone, icon, words) = look(ph);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-    let name = format!("Phase {} {}: {words}", ph.n, ph.id);
+/// The phase "Review phase N" takes the user to: the one that waits for a decision, else (the
+/// work done) the first one Auto-accept approved and the user has not looked at.
+fn review_target(p: &ProjectInfo) -> Option<u32> {
+    match waiting(p) {
+        Some(Target::Phase(n)) => Some(n),
+        _ if p.state == ProjectState::Done => p.phases.iter().find(|ph| ph.auto_approved && ph.state == PhaseState::Approved).map(|ph| ph.n),
+        _ => None,
+    }
+}
+
+/// The phases side by side in `room`: a mark, "Phase N" and its state, a line to the next one
+/// (the accent up to the last approved). Too narrow for the words: the marks alone, their words on
+/// hover.
+fn steps(ui: &mut egui::Ui, state: &mut UiState, p: &ProjectInfo, room: f32) {
+    let t = TOKENS;
+    let n = p.phases.len().max(1) as f32;
+    let words = room / n >= 130.0;
+    let mark_w = if words { 96.0 } else { 26.0 };
+    let gap = ((room - mark_w * n) / (n - 1.0).max(1.0)).clamp(8.0, 400.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(room, 34.0), Sense::hover());
+    let mut x = rect.left();
+    for (i, ph) in p.phases.iter().enumerate() {
+        let step = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(mark_w, rect.height()));
+        let response = ui.scope_builder(egui::UiBuilder::new().max_rect(step), |ui| phase_mark(ui, ph, words)).inner;
+        if response.clicked() {
+            state.sessions.phases.scroll_to = Some(ph.n);
+        }
+        if i + 1 < p.phases.len() {
+            let from = egui::pos2(x + if words { response.rect.width() + 10.0 } else { mark_w + 4.0 }, rect.center().y);
+            let to = egui::pos2(x + mark_w + gap - 6.0, rect.center().y);
+            if to.x > from.x {
+                let color = if ph.state == PhaseState::Approved { t.accent } else { t.line_strong };
+                ui.painter().line_segment([from, to], Stroke::new(2.0, color));
+            }
+        }
+        x += mark_w + gap;
+    }
+}
+
+/// One phase on the stepper: a round mark in its state's tone (a spinner while it runs), "Phase N"
+/// and its state beside it (`words`), named "Phase N <id>: <state>" for people and tests.
+fn phase_mark(ui: &mut egui::Ui, ph: &PhaseInfo, words: bool) -> egui::Response {
+    let t = TOKENS;
+    let (tone, icon, state_words) = look(ph);
+    let label = format!("Phase {}", ph.n);
+    let state_short = match ph.state {
+        PhaseState::Approved if ph.auto_approved => "Approved · auto",
+        PhaseState::Approved => "Approved",
+        PhaseState::Running => "Running",
+        PhaseState::Review => "Waits for you",
+        PhaseState::Pending => "Pending",
+        PhaseState::Declined => "Declined",
+        PhaseState::Failed => "Did not finish",
+        PhaseState::Stale => "Runs again",
+    };
+    let title = ui.painter().layout_no_wrap(label.clone(), font::small_strong(), t.text);
+    let sub = ui.painter().layout_no_wrap(state_short.to_owned(), font::caption_regular(), Color32::PLACEHOLDER);
+    let w = if words { 30.0 + title.size().x.max(sub.size().x) } else { 26.0 };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::click());
+    let name = format!("Phase {} {}: {state_words}", ph.n, ph.id);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let c = rect.center();
-        painter.circle_filled(c, 12.0, tone.soft(TOKENS.raised));
-        painter.circle_stroke(c, 12.0, Stroke::new(if response.hovered() { 2.0 } else { 1.2 }, tone.color()));
+        let c = egui::pos2(rect.left() + 11.0, rect.center().y);
+        let hovered = response.hovered();
         match ph.state {
+            PhaseState::Approved => {
+                painter.circle_filled(c, 10.0, if ph.auto_approved { mix(t.accent, t.panel, 0.55) } else { t.accent });
+                icons::paint(painter, Rect::from_center_size(c, Vec2::splat(11.0)), Icon::Check, Color32::WHITE, 2.2);
+            }
             PhaseState::Running => {
-                ui.put(Rect::from_center_size(c, Vec2::splat(14.0)), egui::Spinner::new().size(14.0).color(tone.color()));
+                painter.circle_stroke(c, 9.5, Stroke::new(1.6, t.accent_text));
+                painter.circle_filled(c, 4.0, t.accent_text);
             }
             PhaseState::Pending => {
-                painter.text(c, egui::Align2::CENTER_CENTER, ph.n.to_string(), font::small_strong(), TOKENS.muted);
+                painter.circle_stroke(c, 9.5, Stroke::new(1.2, t.line_strong));
+                painter.text(c, egui::Align2::CENTER_CENTER, ph.n.to_string(), font::caption_regular(), t.faint);
             }
-            _ => icons::paint(painter, Rect::from_center_size(c, Vec2::splat(13.0)), icon, tone.color(), 2.0),
+            _ => {
+                painter.circle_filled(c, 10.0, tone.soft(t.panel));
+                painter.circle_stroke(c, 9.5, Stroke::new(1.2, tone.color()));
+                icons::paint(painter, Rect::from_center_size(c, Vec2::splat(11.0)), icon, tone.color(), 2.0);
+            }
+        }
+        if hovered {
+            painter.circle_stroke(c, 12.0, Stroke::new(1.0, t.line_strong));
+        }
+        if words {
+            painter.galley(egui::pos2(rect.left() + 30.0, rect.top() + 1.0), title, t.text);
+            let color = match ph.state {
+                PhaseState::Running => t.accent_text,
+                PhaseState::Review | PhaseState::Stale => t.warn_text,
+                PhaseState::Failed | PhaseState::Declined => t.danger_text,
+                _ => t.faint,
+            };
+            painter.galley(egui::pos2(rect.left() + 30.0, rect.bottom() - sub.size().y - 1.0), sub, color);
         }
     }
     let title = if ph.title.is_empty() { ph.id.clone() } else { ph.title.clone() };
     response.on_hover_text(format!(
-        "Phase {} · {title}: {words}{}",
+        "Phase {} · {title}: {state_words}{}",
         ph.n,
         if ph.iteration > 1 { format!(" (run v{})", ph.iteration) } else { String::new() }
     ))
@@ -617,7 +662,7 @@ pub fn plan_card(ui: &mut egui::Ui, state: &mut UiState, p: Option<&ProjectInfo>
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal(|ui| {
-                icons::show(ui, Icon::Layers, 16.0, t.accent_hover);
+                icons::show(ui, Icon::Layers, 16.0, t.accent_text);
                 let n = plan.phases.len();
                 ui.label(kit::text(format!("Plan · {n} {}", if n == 1 { "phase" } else { "phases" }), font::body_strong(), t.text));
             });
@@ -711,13 +756,13 @@ pub fn phase_card(
             ui.label(kit::text(
                 "Approved automatically — still yours to review: approve it, improve it or decline it.",
                 font::small(),
-                t.accent_hover,
+                t.accent_text,
             ));
         }
         let Some(r) = report else {
             if ph.state == PhaseState::Running && latest {
                 ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
+                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
                     ui.label(kit::text("Working on this phase…", font::body(), t.muted));
                 });
             }

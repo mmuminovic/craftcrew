@@ -17,7 +17,7 @@ use craftcrew_proto::ipc::PROTOCOL_VERSION;
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
 use craftcrew_ui_egui::phases_view::{AUTO_ACCEPT_HINT, PLAN_FIRST_HINT};
-use craftcrew_ui_egui::prompt_bar::SEND_KEYS;
+use craftcrew_ui_egui::prompt_bar::{MODE_HINTS, Mode, SEND_KEYS};
 use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
@@ -192,17 +192,32 @@ fn disabled(h: &Harness<'static, CraftCrewApp>, role: Role, label: &str) -> bool
     h.get_by_role_and_label(role, label).accesskit_node().is_disabled()
 }
 
+/// The composer's mode now.
+fn mode(h: &Harness<'static, CraftCrewApp>) -> Mode {
+    craftcrew_ui_egui::prompt_bar::mode(&h.state().state)
+}
+
+/// Opens the composer's Options (the lowest "Options").
+fn options(h: &mut Harness<'static, CraftCrewApp>) {
+    h.get_all_by_role_and_label(Role::Button, "Options").max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y)).unwrap().click();
+    h.run_steps(4);
+}
+
 #[test]
 fn plan_first_and_the_auto_modes_go_with_the_message() {
     let daemon = FakeDaemon::new(info(json!(null), vec![]), true);
     let mut h = start(&daemon, false);
-    // Off by default; the auto modes only with Plan first, Auto-accept from the settings.
-    assert!(!toggled(&h, "Plan first"));
+    // Work by default; the auto modes (in Options) only with Plan first, Auto-accept from the
+    // settings.
+    assert_eq!(mode(&h), Mode::Work);
+    h.get_by_role_and_label(Role::Button, "Plan first").hover();
+    h.run_steps(2);
+    h.get_by_label(MODE_HINTS[1]);
+    options(&mut h);
     assert!(disabled(&h, Role::CheckBox, "Auto-accept") && disabled(&h, Role::CheckBox, "Auto-next"));
     assert!(toggled(&h, "Auto-accept") && !toggled(&h, "Auto-next"), "Auto-accept comes from sessions.auto_accept");
-    h.get_by_role_and_label(Role::CheckBox, "Plan first").hover();
+    h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    h.get_by_label(PLAN_FIRST_HINT);
 
     // A big request: more than 40 words, or two apps. The hint turns Plan first on.
     write(&mut h, "Draw a fox");
@@ -211,14 +226,20 @@ fn plan_first_and_the_auto_modes_go_with_the_message() {
     h.run_steps(3);
     assert!(h.query_by_label("Big request — work in phases?").is_none(), "one app, few words");
     write(&mut h, &"word ".repeat(41));
+    h.get_by_role_and_label(Role::Button, "Use Plan first").hover();
+    h.run_steps(2);
+    h.get_by_label(PLAN_FIRST_HINT);
     h.get_by_role_and_label(Role::Button, "Use Plan first").click();
     h.run_steps(3);
-    assert!(toggled(&h, "Plan first") && h.query_by_label("Big request — work in phases?").is_none());
+    assert!(mode(&h) == Mode::PlanFirst && h.query_by_label("Big request — work in phases?").is_none());
+    options(&mut h);
     assert!(!disabled(&h, Role::CheckBox, "Auto-accept"));
     h.get_by_role_and_label(Role::CheckBox, "Auto-accept").hover();
     h.run_steps(2);
     h.get_by_label(AUTO_ACCEPT_HINT);
     h.get_by_role_and_label(Role::CheckBox, "Auto-next").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
     h.run_steps(2);
 
     write(&mut h, "A promo video in phases");
@@ -260,7 +281,7 @@ fn the_plan_card_and_its_three_decisions() {
     // a question never reruns the plan. Templates and a new plan wait until this work is over.
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}"));
     assert!(h.query_by_role_and_label(Role::Button, "Improve the plan").is_none());
-    assert!(h.query_by_role_and_label(Role::CheckBox, "Plan first").is_none() && h.query_by_role_and_label(Role::Button, "Template").is_none());
+    assert!(h.query_by_role_and_label(Role::Button, "Plan first").is_none() && h.query_by_role_and_label(Role::Button, "Template").is_none());
     write(&mut h, "Why two phases?");
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
     until(&mut h, "asked", |_| !daemon.calls("sessions.send").is_empty());
@@ -320,25 +341,32 @@ fn the_strip_shows_every_state_and_the_projects_controls() {
     }
     // Why the automatic run stopped, above the composer.
     h.get_by_label("The automatic run stopped: phase 5 (music) failed: the agent stopped");
-    // The project's auto modes and Cancel project.
-    h.get_by_role_and_label(Role::CheckBox, "Auto-accept for this work").click();
+    // The project's auto modes are in the composer's Options.
+    options(&mut h);
+    h.get_by_role_and_label(Role::CheckBox, "Auto-accept").click();
     until(&mut h, "set_auto", |_| !daemon.calls("phases.set_auto").is_empty());
     assert_eq!(daemon.calls("phases.set_auto")[0], json!({"session": "s1", "auto_accept": true}));
     until(&mut h, "idle", |a| !a.state.sessions.phases.busy);
-    h.get_by_role_and_label(Role::CheckBox, "Auto-next for this work").click();
+    h.get_by_role_and_label(Role::CheckBox, "Auto-next").click();
     until(&mut h, "set_auto next", |_| daemon.calls("phases.set_auto").len() == 2);
     assert_eq!(daemon.calls("phases.set_auto")[1], json!({"session": "s1", "auto_next": true}));
     until(&mut h, "idle", |a| !a.state.sessions.phases.busy);
-    // Cancelling cannot be undone: it asks first.
-    h.get_by_role_and_label(Role::Button, "Cancel project").click();
-    h.run_steps(3);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    // Cancelling is in the session's More menu, and cannot be undone: it asks first.
+    let cancel = |h: &mut Harness<'static, CraftCrewApp>| {
+        h.get_by_role_and_label(Role::Button, "More").click();
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Button, "Cancel project…").click();
+        h.run_steps(3);
+    };
+    cancel(&mut h);
     assert!(daemon.calls("phases.cancel").is_empty(), "not before the question is answered");
     h.get_by_role_and_label(Role::Button, "Keep working").click();
     h.run_steps(3);
     assert!(daemon.calls("phases.cancel").is_empty() && !h.state().state.sessions.phases.confirm_cancel);
+    cancel(&mut h);
     h.get_by_role_and_label(Role::Button, "Cancel project").click();
-    h.run_steps(3);
-    h.get_all_by_role_and_label(Role::Button, "Cancel project").last().unwrap().click();
     until(&mut h, "cancel", |_| !daemon.calls("phases.cancel").is_empty());
     assert_eq!(daemon.calls("phases.cancel")[0], json!({"session": "s1"}));
 }

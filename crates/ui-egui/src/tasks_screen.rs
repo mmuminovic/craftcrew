@@ -231,7 +231,7 @@ fn status_chip(ui: &mut egui::Ui, filter: ListFilter, count: usize, selected: bo
         painter.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.0, t.line_strong), StrokeKind::Inside);
     }
     icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(14.0)), icon, color, 1.6);
-    painter.galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, if selected { t.accent_hover } else { t.muted });
+    painter.galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, if selected { t.accent_text } else { t.muted });
     response.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -669,11 +669,11 @@ fn stream(ui: &mut egui::Ui, d: &TaskDetail) {
         if i == 0 {
             let all_open = closed.is_empty();
             let label = if all_open { "Collapse all" } else { "Expand all" };
-            let galley = painter.layout_no_wrap(label.to_owned(), font::body_strong(), t.accent_hover);
+            let galley = painter.layout_no_wrap(label.to_owned(), font::body_strong(), t.accent_text);
             let link = Rect::from_min_size(pos2(rect.right() - 14.0 - galley.size().x, rect.center().y - galley.size().y / 2.0), galley.size());
             let r = ui.interact(link.expand(4.0), ui.id().with(("collapse-all", d.id())), Sense::click());
             r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-            ui.painter().galley(link.min, galley, if r.hovered() { t.accent } else { t.accent_hover });
+            ui.painter().galley(link.min, galley, if r.hovered() { t.accent } else { t.accent_text });
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 all_clicked = true;
                 closed = if all_open { (0..groups.len()).collect() } else { Vec::new() };
@@ -802,7 +802,7 @@ fn code_block(ui: &mut egui::Ui, id: egui::Id, code: &str) {
     if long {
         let label = if full { "Show less" } else { "Show the full command" };
         if ui
-            .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_hover)).sense(Sense::click()))
+            .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_text)).sense(Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
         {
@@ -936,7 +936,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
     if d.files.len() > FILES_SHOWN {
         let label = if all { "Show fewer files".to_owned() } else { format!("+ {} more files", d.files.len() - FILES_SHOWN) };
         if ui
-            .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_hover)).sense(Sense::click()))
+            .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_text)).sense(Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
         {

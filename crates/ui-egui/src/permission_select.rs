@@ -71,7 +71,7 @@ pub fn permission_select_sized(ui: &mut egui::Ui, id_salt: &str, mode: &mut Perm
                     ui.painter(),
                     Rect::from_center_size(rect.right_center() - vec2(16.0, 0.0), Vec2::splat(14.0)),
                     Icon::Check,
-                    t.accent_hover,
+                    t.accent_text,
                     2.0,
                 );
             }

@@ -838,6 +838,8 @@ pub struct Badge {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiState {
     pub screen: Screen,
+    /// The sidebar is folded to its icons.
+    pub sidebar_folded: bool,
     pub connection: Connection,
     /// From `doctor`; empty until it answers.
     pub agents: Vec<AgentStatus>,

@@ -167,18 +167,28 @@ first message of a new one. The other screens have no prompt.
 2. **+** — files and folders with the *material* to work from (photos, logos, texts): **Add
    files…** or **Add folders…**. You can pick several at once, or drop them from Finder onto the
    window. See section 6.4.
-3. **App chips** — the installed apps the agent may use (click to toggle); with none chosen it
-   may use any installed app. Apps that are not installed show "· install". An app is started
-   only when the agent first uses it, so an app the message does not need stays closed.
-4. **Template** — a ready brief to shape the message into (section 6.9): pick one, then write
-   what you want in your own words. The chosen one shows as a chip above the controls (× takes it
-   off); one made for phases turns **Plan first** on (and off again when you take the template
-   off).
-5. **Talk only** — the agent only answers: read only and with no app's tools, so nothing is made
-   or changed. Without it the agent decides itself whether you are talking or asking for work.
-6. **Claude / Codex / Gemini** — which agent answers this message.
-7. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
-8. **Send ⌘ Enter**.
+3. **Apps** — a popover with the installed apps the agent may use (check boxes, in groups); with
+   none chosen it may use any installed app. Apps that are not installed show "· install". An app
+   is started only when the agent first uses it, so an app the message does not need stays closed.
+4. **Talk | Plan first | Work** — the mode of the next message (hover each for what it does).
+   *Talk*: the agent only answers, read only and with no app's tools, so nothing is made or
+   changed. *Plan first*: it plans the whole job, you approve it, then it works in phases
+   (section 6.8). *Work* (the default): the agent decides itself whether you are talking or asking
+   for work. While work in phases is open in the session the switch is hidden.
+5. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
+   Codex / Gemini), a model its CLI lists ("Default": the one in Settings, else the CLI's own;
+   Claude also takes a full name under "Other…") and how hard it thinks.
+6. **Options** — **Template** (a ready brief to shape the message into, section 6.9: pick one,
+   then write what you want in your own words; the chosen one shows as a chip above the controls,
+   × takes it off; one made for phases turns Plan first on, and off again when you take it off),
+   **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
+   **Auto-next** (of the next plan, or of the work in phases that is open), and the **permission
+   mode** of this message — Read only / Standard / Auto / Dangerously skip permissions
+   (section 6.2). A dot on Options says something in it differs from the defaults.
+7. **Send ⌘ Enter**.
+
+Quiet lines above the bar say what holds for the next message: that it starts afresh, why an
+automatic run stopped, and — amber — that permissions are skipped (its **Change** opens Options).
 
 A session is one conversation with **one agent for all** the apps it needs: each message continues
 the agent's own session (section 6.7). So there is no "Agent per app" or "Both" in the bar — those
@@ -189,7 +199,7 @@ start separate, parallel agents that could not continue one conversation. They s
 
 | Screen | What it is for |
 |---|---|
-| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat, and the files of the session's folder are listed on the right. **Rename**, **Open folder**, **Delete** (the files stay). |
+| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) and **More**: **Rename**, **Show files** (the session folder's files, on the right), **Cancel project…**, **Delete** (the files stay). |
 | **Apps** | Every app, in groups (Images & design, Video & audio, Documents, 3D & CAD): installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
@@ -297,7 +307,7 @@ You talk to a session as to a colleague, so the agent first decides what a messa
   agent that offered, whatever the composer is set to). Writing anything else simply goes on with
   the talk. In the terminal it prints `Proposed: …`; answer `go`.
 
-**Talk only** in the composer (`craftcrew session send --talk`, `sessions.send {talk: true}`) takes
+**Talk** in the composer's mode switch (`craftcrew session send --talk`, `sessions.send {talk: true}`) takes
 the decision from the agent: the message is answered read only and with no app's tools, so nothing
 can start or change. In a session with an agent per app, a message for several apps is read by the
 coordinator: talk it answers itself, with no plan and no app started.
@@ -313,10 +323,11 @@ coordinator: talk it answers itself, with no plan and no app started.
   for one app, and that app's agent continues its own conversation (it gets only that app's tools,
   so its context stays small); what the other agents did comes from the journal. **New sessions
   work this way by default** (Settings › New sessions, `sessions.default_mode`); switch with
-  **One agent / Agent per app** under the session's title (for a new session, before its first
-  message; a change counts from the next message). Such a session shows a chip per app agent —
-  its messages, its context, a spinner while it works; click one to see only that agent's
-  messages, again to see all. The prompt bar then needs the apps of the message and says where it
+  **One agent / Agent per app** in the session's settings (the sliders next to its title; for a
+  new session, above the composer before its first message; a change counts from the next
+  message). The same popover lists each app agent — its messages, its context, a spinner while it
+  works; click one to see only that agent's messages ("Only PhotoCraft's messages · Show all"
+  above the chat leads back). The prompt bar then needs the apps of the message and says where it
   goes: one app — "Goes to the VectorCraft agent"; several — "A coordinator plans it and the app
   agents do the steps". From the terminal: `craftcrew session send --per-app --app vectorcraft "<message>"` starts such a session,
   `craftcrew session send --id <id> --app photocraft "<message>"` goes on in it,
@@ -374,8 +385,9 @@ coordinator: talk it answers itself, with no plan and no app started.
 - **Retry.** A message that failed (or was cancelled) has **↻ Retry** under it: it sends the same
   message again, with the same apps, agent, permission and material, as the next message of the
   session. What you are typing in the bar stays.
-- **Files on the right.** Everything in the session's folder is listed on the right of the chat
-  (Show, Transfer to…); the panel can be made wider.
+- **Files on the right.** More › **Show files · N** lists everything in the session's folder on
+  the right of the chat (Show, Transfer to…); the panel can be made wider, and **Hide files** in
+  the same menu puts it away.
 - **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
@@ -630,7 +642,7 @@ App Store preview, an AI commercial, a UGC review, b-roll over a talking head, p
 poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
 whole campaign. CraftCrew has about 220 of them in twelve categories; you can add your own.
 
-- **Use one:** on the Sessions screen, **Template** in the composer opens the list (search it, or
+- **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
   write what you want in your own words — the product, the brand, the audience, what to stress —
   and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show
