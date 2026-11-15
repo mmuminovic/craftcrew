@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when a fictional AI presenter walks the viewer through a space (shop, office, city) and talks to camera. Prompts per video model, lip-sync rules and take checks. 6–8 s per clip.
 skills: video-prompts, ai-commercial, ugc-video
 plan_first: false
+generator: true
 ---
 Write a walk-and-talk shot with the user's fictional AI presenter: they lead the viewer through a space (shop, office, city) and speak to camera. 6–8 s per clip, 9:16 / 16:9.
 

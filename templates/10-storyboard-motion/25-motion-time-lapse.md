@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick to show time passing — day to night in front of a shop, a city, the sky, an event being set up — as a locked-off time-lapse. Prompts per video model plus take checks. 5–6 s.
 skills: video-prompts, promo-video, storyboard
 plan_first: false
+generator: true
 ---
 Write a time-lapse shot for the user's video: time passing from day into night in front of a shop, a city, the sky, an event being set up. 5–6 s, 16:9 / 9:16.
 

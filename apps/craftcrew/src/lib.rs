@@ -1129,9 +1129,18 @@ enum SessionCommand {
         /// One agent for every app from this message on
         #[arg(long)]
         single: bool,
-        /// Work in phases: a plan first (no app), then each phase waits for your decision
-        #[arg(long)]
+        /// Work in phases: a plan first (no app), then each phase waits for your decision (a template made for phases turns it on by itself)
+        #[arg(long, conflicts_with = "no_plan")]
         plan_first: bool,
+        /// With a --template made for phases: no plan, do it as one message
+        #[arg(long)]
+        no_plan: bool,
+        /// Talk only: the agent answers in words, read only and with no app's tools; nothing is made (without it, the agent tells talk from work itself)
+        #[arg(long, conflicts_with_all = ["plan_first", "template"])]
+        talk: bool,
+        /// The task this message answers (the one that asked a quiz or offered to start): it goes on in exactly that conversation
+        #[arg(long, value_name = "TASK")]
+        reply_to: Option<String>,
         /// With --plan-first: the plan and every phase that ends well are approved by themselves (default: sessions.auto_accept)
         #[arg(long)]
         auto_accept: bool,
@@ -2630,13 +2639,17 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             per_app,
             single,
             plan_first,
+            no_plan,
+            talk,
+            reply_to,
             auto_accept,
             auto_next,
             wait,
             detach,
             ..
         } => {
-            if !plan_first && (auto_accept || auto_next || wait) {
+            // A template may be made for phases: the daemon then plans first unless told not to.
+            if !plan_first && template.is_none() && (auto_accept || auto_next || wait) {
                 return Err(
                     "--auto-accept, --auto-next and --wait go with --plan-first: `craftcrew session send --plan-first --auto-accept …`".into()
                 );
@@ -2673,13 +2686,21 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             }
             if plan_first {
                 params["plan_first"] = serde_json::json!(true);
-                // Not given: the settings' (`sessions.auto_accept` / `sessions.auto_next`).
-                if auto_accept {
-                    params["auto_accept"] = serde_json::json!(true);
-                }
-                if auto_next {
-                    params["auto_next"] = serde_json::json!(true);
-                }
+            } else if no_plan {
+                params["plan_first"] = serde_json::json!(false);
+            }
+            // Not given: the settings' (`sessions.auto_accept` / `sessions.auto_next`).
+            if auto_accept {
+                params["auto_accept"] = serde_json::json!(true);
+            }
+            if auto_next {
+                params["auto_next"] = serde_json::json!(true);
+            }
+            if talk {
+                params["talk"] = serde_json::json!(true);
+            }
+            if let Some(task) = reply_to {
+                params["reply_to"] = serde_json::json!(task);
             }
             session_cmd::send(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &params, detach, wait)
         }

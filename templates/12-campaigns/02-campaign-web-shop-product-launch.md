@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick when a new physical product (cosmetics, gear, food, fashion) goes on sale online: strategy and ad economics, shop photo set, lifestyle scenes, 15/30 s ad, UGC, statics, variants and pack in 12 phases.
 skills: marketing-strategy, brand-kit, product-photo, product-scenes, ad-creative, ai-commercial, ugc-video, broll-cutaways, storyboard, video-prompts, graphic-design, carousel, ad-variants, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the launch campaign for the product {{PRODUCT}} for my web shop {{SHOP}}, in phases.
 

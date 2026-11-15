@@ -199,10 +199,18 @@ fn is_open(tasks: &[&Task]) -> bool {
     plan.state == TaskState::Done && !asks(plan) && !tasks.iter().any(|t| role(t) == Some(MERGE) && t.state.is_terminal())
 }
 
-/// The coordinator answered with a quick quiz for the user ([`craftcrew_proto::questions`])
-/// instead of a plan.
+/// The coordinator answered the user itself instead of planning, so the message ended there with
+/// no step: a quick quiz ([`craftcrew_proto::questions`]), or words — talk, or what it would do
+/// with the question whether to start ([`craftcrew_proto::proposal`]). The user's next message
+/// goes on in its conversation.
 pub(crate) fn asks(coordinator: &Task) -> bool {
-    coordinator.final_text.as_deref().and_then(craftcrew_proto::questions::parse).is_some()
+    // A message the user marked as talk only is answered, whatever its answer looks like: no step.
+    coordinator.intent.as_deref() == Some(crate::sessions::INTENT_TALK) || coordinator.final_text.as_deref().is_some_and(answers_itself)
+}
+
+/// A coordinator's answer that is for the user, not a plan of steps.
+fn answers_itself(text: &str) -> bool {
+    craftcrew_proto::questions::parse(text).is_some() || craftcrew_proto::proposal::is_talk(text)
 }
 
 /// A coordinator ended with `final_text`: its second plan that is not valid fails the message
@@ -211,8 +219,8 @@ pub(crate) fn check_plan(d: &Daemon, task: &Task, state: &mut TaskState, final_t
     if role(task) != Some(COORDINATOR) || *state != TaskState::Done {
         return;
     }
-    // Questions for the user are an answer, not a plan.
-    if final_text.and_then(craftcrew_proto::questions::parse).is_some() {
+    // Questions for the user, or an answer in words, are not a plan that is not valid.
+    if final_text.is_some_and(answers_itself) || task.intent.as_deref() == Some(crate::sessions::INTENT_TALK) {
         return;
     }
     let Some(batch_id) = task.batch_id.as_deref() else { return };
@@ -233,6 +241,26 @@ pub(crate) fn check_plan(d: &Daemon, task: &Task, state: &mut TaskState, final_t
 fn brief(d: &Daemon, batch: &str) -> Option<Brief> {
     let coordinator = d.db.with(|c| get_task(c, batch)).ok()??;
     serde_json::from_str(coordinator.crew_json.as_deref()?).ok()
+}
+
+/// At the daemon's start: every crew's message that has not answered and has nothing running takes
+/// its next move (the daemon stopped between the end of one of its tasks and the next one).
+pub fn reconcile(d: &Daemon) {
+    for s in d.db.with(craftcrew_core::repo::list_sessions).unwrap_or_default() {
+        let tasks = d.db.with(|c| session_tasks(c, &s.id)).unwrap_or_default();
+        if tasks.iter().any(|t| busy(t.state)) {
+            continue;
+        }
+        if let Some(coordinator) = open_message(&tasks) {
+            log::info!("session {}: message {} goes on after the restart", s.id, coordinator.id);
+            advance(d, &coordinator.id);
+        }
+    }
+}
+
+/// The apps of the message `task` coordinates.
+pub(crate) fn message_apps(d: &Daemon, task: &Task) -> Vec<CraftApp> {
+    brief(d, task.batch_id.as_deref().unwrap_or(&task.id)).map(|b| b.apps).unwrap_or_default()
 }
 
 /// One of the message's tasks ended: take the message one move further — another try at the plan,
@@ -288,7 +316,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
                 None,
                 plan_task.apps.clone(),
                 prompt,
-                Lane::Exact(plan_task.session_id.clone()),
+                Lane::Exact { session: plan_task.session_id.clone(), name: crate::sessions::LANE_COORDINATOR.to_owned() },
             )?;
             return Ok(());
         }
@@ -319,7 +347,12 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
             if tasks.iter().any(|t| role(t) == Some(STEP) && t.apps == [step.app] && busy(t.state)) {
                 continue;
             }
-            let prompt = step_prompt(&s, &steps, step, n, &tasks);
+            // `agy` reads which hub it talks to from a file in the folder it works in, and a
+            // session's steps share that folder: two at once would find each other's.
+            if plan_task.agent == Some(AgentKind::Gemini) && tasks.iter().any(|t| role(t) == Some(STEP) && busy(t.state)) {
+                continue;
+            }
+            let prompt = step_prompt(&s, &steps, step, n, &tasks, &first.prompt);
             let (permission, source) = resolve_permission(brief.permission, None, &[step.app], &config);
             let earlier = session_tasks_of(d, &s)?;
             insert_message(
@@ -341,9 +374,16 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
                     folders: first.folders.clone(),
                     crew: Some(CrewPart { role: STEP, batch: Some(batch_id), step: Some(&step.id), json: None }),
                     parent: Some(batch_id.to_owned()),
+                    intent: None,
+                    // A crew that does a phase: every part of it is that phase's.
+                    phase: crate::phases::part_of(first),
+                    // Each step's agent is told of the template's brief and reads it itself.
+                    template: first.template.clone(),
                 },
             )?;
+            // The next step is chosen with this one in the list (its app, its agent, are taken).
             changed = true;
+            break;
         }
         if !changed {
             break;
@@ -357,11 +397,22 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
     if ended {
         let mut prompt = merge_prompt(&s, &steps, first, &tasks);
         // A phase of work in phases ends with its report.
-        if let Some(note) = crate::phases::merge_note(d, &s.id) {
+        if let Some(note) = crate::phases::merge_note(first) {
             prompt.push_str(&note);
         }
         let earlier = session_tasks_of(d, &s)?;
-        new_part(d, &config, &s, &earlier, plan_task, MERGE, None, Vec::new(), prompt, Lane::Exact(plan_task.session_id.clone()))?;
+        new_part(
+            d,
+            &config,
+            &s,
+            &earlier,
+            plan_task,
+            MERGE,
+            None,
+            Vec::new(),
+            prompt,
+            Lane::Exact { session: plan_task.session_id.clone(), name: crate::sessions::LANE_COORDINATOR.to_owned() },
+        )?;
     }
     Ok(())
 }
@@ -409,6 +460,9 @@ fn new_part(
             folders: plan_task.folders.clone(),
             crew: Some(CrewPart { role, batch: Some(&batch_id), step, json: None }),
             parent: Some(batch_id.clone()),
+            intent: None,
+            phase: crate::phases::part_of(plan_task),
+            template: None,
         },
     )
 }
@@ -481,10 +535,21 @@ fn step_task<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
     tasks.iter().rfind(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(id))
 }
 
-/// A step's prompt: its own, where it is in the plan, and the results of the steps it needs.
-fn step_prompt(s: &Session, steps: &[Step], step: &Step, n: usize, tasks: &[Task]) -> String {
-    let mut text =
-        format!("{}\n\nThis is step `{}` of message {n} of this session; the whole plan:\n\n{}\n", step.prompt, step.id, plan_lines(steps));
+/// The characters of the user's message every step is shown.
+const USER_MESSAGE_MAX: usize = 4000;
+
+/// A step's prompt: its own, where it is in the plan, the user's message in their own words (the
+/// coordinator's prompt is its reading of it: the exact wording, the language and what came with
+/// a template are in the message itself), and the results of the steps it needs.
+fn step_prompt(s: &Session, steps: &[Step], step: &Step, n: usize, tasks: &[Task], user: &str) -> String {
+    let quoted: String = cut(user, USER_MESSAGE_MAX).lines().map(|l| format!("> {l}\n")).collect();
+    let mut text = format!(
+        "{}\n\nThis is step `{}` of message {n} of this session; the whole plan:\n\n{}\n\nThe user's message, in their own words (your \
+         step is your part of it; texts in the result keep the user's wording and language):\n\n{quoted}",
+        step.prompt,
+        step.id,
+        plan_lines(steps)
+    );
     for need in &step.needs {
         let app = steps.iter().find(|s| &s.id == need).map_or("", |s| s.app.display_name());
         if let Some(t) = step_task(tasks, need) {
@@ -503,8 +568,8 @@ fn merge_prompt(s: &Session, steps: &[Step], first: &Task, tasks: &[Task]) -> St
     }
     text.push_str(&format!(
         "\nNow write the answer to the user's message (\"{}\"): what was done, where the files are (in the session folder) and what did not \
-         work. Plain text for the user, no JSON and no plan.",
-        cut(&first.prompt, 300)
+         work. Plain text for the user, in the language their message is written in, no JSON and no plan.",
+        cut(&first.prompt, 2000)
     ));
     text
 }

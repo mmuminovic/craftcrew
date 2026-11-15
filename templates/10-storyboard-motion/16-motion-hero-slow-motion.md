@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for the climax of an ad: the product in action in slow motion (a shoe on a wet track, a brush in paint, exploding powder). One event per clip. Prompts per video model plus take checks. 4–5 s.
 skills: video-prompts, ai-commercial, spec-ad
 plan_first: false
+generator: true
 ---
 Write a hero slow-motion shot of the user's product in action — the climax of the ad. 4–5 s, 16:9 / 9:16.
 

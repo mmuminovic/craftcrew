@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for a spec ad, a tech reveal or any video where music is unwanted but the motion needs sound: impacts, whooshes, risers, swells and pops on separate tracks, with a frame list. Video length.
 skills: music-for-video, spec-ad, promo-video
 plan_first: false
+generator: true
 ---
 Make sound design only (no music) in SoundCraft for {{VIDEO_PATH}}.
 

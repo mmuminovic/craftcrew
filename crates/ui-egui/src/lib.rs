@@ -21,6 +21,7 @@ pub mod notify;
 pub mod permission_select;
 pub mod phases_view;
 pub mod prompt_bar;
+pub mod proposal_card;
 pub mod quiz;
 pub mod recipe_run;
 pub mod recipes_screen;

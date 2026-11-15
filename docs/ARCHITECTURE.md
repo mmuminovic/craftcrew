@@ -394,6 +394,48 @@ daemon's IPC (queue, permissions, approvals, audit) — `apps/craftcrew/src/mcp_
 A session (`sessions` table, `tasks.crew_session_id`; `craftcrew_daemon::sessions`) is a
 conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions/<id>/`.
 
+- **Talk or work.** A message is talk (a question, an idea to think through) or an order to work,
+  and the agent tells them apart first (`runner::TALK_OR_WORK`, a coordinator's
+  `COORDINATOR_TALK_OR_WORK`): talk is answered in words, in the user's language, and nothing is
+  made; work is done; **not sure**, it answers, says what it would make and ends with one
+  ```craftcrew-proposal block (`{"work": …}`; `craftcrew_proto::proposal`). The window shows that
+  as a card with **Start working** (`ui-egui::proposal_card`): the next message is then
+  `proposal::go_prompt` (the yes, what was proposed, what the user typed), sent with `reply_to`.
+  The CLI prints it with `proposal::plain_text`. A crew's coordinator that answers in words (no
+  ```json block; `proposal::is_talk`) ends its message there, as one that asks a quiz does
+  (`crew::asks`): no step, no retry, no failure. `sessions.send {talk: true}` ("Talk only",
+  `--talk`; `tasks.intent = talk`) takes the decision from the agent: the task is `read`, has no
+  app (the hub gives it no app's tools) and is told so; a coordinator marked so never gets steps.
+- **Instructions and the note on each message.** The agent CLIs record a conversation's
+  instructions when it starts and take no new ones when it is resumed (Claude Code's system
+  prompt snapshot; Codex and Gemini get them at the start of the first prompt). So the
+  instructions of a session's conversation hold only what is true for all its messages: the
+  rules (`prompts/agent.md`), how the folder is sorted (`layout::instructions`), the lane's role,
+  the journal from before it, how talk is told from work and how a quiz is asked — for every kind
+  of message the conversation may get (the user's own words today, a step of a crew's plan or a
+  phase tomorrow). What holds for one message goes under its prompt, for a new conversation and a
+  resumed one alike (`runner::session_note`, `sessions::note`; it starts "CraftCrew's note on this
+  message (not the user's words):"): the message's number, the apps and the permission mode for
+  it, its version folders (`<app>/v<K>/`), whether it is the user's own words (talk or work), talk
+  only, or work nobody waits on (a step, a phase: "do not ask"), what the user attached, the
+  template it was sent with, and the journal's entries written since the conversation's last
+  message. The stored prompt (`tasks.prompt`) stays the user's own words.
+- **Lanes** (`tasks.lane`, migration 19): `single` (the one agent for every app), `app:<id>` (an
+  app's agent), `coordinator` (a crew's plans and answers), `plan` (the plan of work in phases). A
+  message goes on only with a conversation of its own lane (`sessions::to_resume`): the one agent
+  never resumes an app's agent (told "work only in PhotoCraft" for good), a coordinator or a
+  planner. `sessions.send {reply_to: <task>}` (the quiz's **Send answers**, **Start working**,
+  `--reply-to`) goes on in exactly the conversation of the task that asked, with its agent and
+  apps; and a reply to a conversation whose last answer asked something (a quiz, a proposal) never
+  starts afresh, however big its context. `sessions.send {retry_of: <task>}` ("Retry") sends a
+  message again with what it was sent with: a crew's with its message's apps and permission (not
+  its coordinator's own: no app, `read`), any with its template.
+- **A message as one thing:** `sessions.answer {id, task?}` → `MessageAnswer {open, state, task,
+  text, error, tasks}`: whether the message has answered and its answer, whoever did it (one
+  agent, or a crew: its answer, or its coordinator's words). `craftcrew session send` follows a
+  message to it (every task the daemon adds to the message), and MCP's `session_send` /
+  `session_message` return it with what to do next (`questions`, `proposed`).
+
 - `sessions.send {id?, prompt, apps, agent, permission, folders}`: without `id` a new session is
   made, named after the prompt's first line. Every message is "one agent for all" (no per-app, no
   "Both"); `apps` empty means every installed app (they start only when used, above). While the
@@ -527,8 +569,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   The answer then ends with one ```craftcrew-questions block (JSON `{intro?, questions: [{id, question,
   kind: choice|files|text, options, multiple?, why?}]}`, 1–5 questions, 2–6 options;
   `craftcrew_proto::questions`). The instructions say when it may (`runner::ASK_FIRST`,
-  `COORDINATOR_ASK_FIRST`); a plain task, a crew's step and its answer get `## No questions`
-  (decide, and name in the summary what material would help). A coordinator that asked ends the
+  `COORDINATOR_ASK_FIRST`); a plain task gets `## No questions` (decide, and name in the summary
+  what material would help), and a crew's step or a phase is told with its message that nobody
+  answers (its lane's conversation keeps its instructions for the user's own messages too). A coordinator that asked ends the
   message with no step and no answer (`crew::asks`; not open, not an invalid plan). The window shows
   the quiz under the session's last message (`ui-egui::quiz`): each choice question with "Not sure: do
   what you think is best", each files question with "Add files…" (into the composer's material) and
@@ -605,14 +648,73 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `~/.craftcrew/templates/**/<id>.md`, one with a built-in's id replacing it. Frontmatter: `name`,
   `category`, `description`, `skills` (comma-separated), `plan_first`. `templates.list` (no
   bodies), `templates.get {id}` (with the body); `sessions.send {template}` copies the brief to
-  `<session>/work/templates/<id>.md`, sends the user's words plus a note naming it
-  (`templates::shape`: fill the `{{FIELDS}}` from the request, the material and `brand.json`,
-  choices listed as ASSUMPTION, no invented facts, copy in the request's language) and adds the
-  template's skills to the session's (`None` stays `None` while the defaults already have them; an
-  unknown skill is a warning). The composer's **Template** button (`template_picker`): search,
+  `<session>/work/templates/<id>.md` and keeps its id with the message's tasks (`tasks.template`,
+  `TaskSummary.template`): the prompt stays the user's words, and every agent that works on the
+  message is told of the brief in its note (`templates::note`, for an agent, a crew's coordinator
+  or the planner: fill the `{{FIELDS}}` from the request, the material and `brand.json`; the
+  brief's product, names and sample copy are examples to replace; choices listed as ASSUMPTION;
+  nothing invented that can be checked in the real world; where the brief says to wait for the
+  user, ask only if the message may ask; copy in the request's language). A crew's steps and the
+  phases of work in phases carry it too. The template's skills go with those tasks
+  (`templates::with_skills`), not into the session's choice; an unknown skill is a warning
+  (`SessionSent.warnings`, shown above the chat). `plan_first`: `sessions.send` plans first with
+  such a template unless the request says `plan_first: false`. `generator` (the frontmatter's, else
+  a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
+  or music tool, which CraftCrew is not — the picker and `templates list` mark it, and the agent
+  is told to hand the prompts over and say what is still to generate. `templates.problems`: the
+  user's files left out, with why. The composer's **Template** button (`template_picker`): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
-  cleared after sending; `plan_first` turns Plan first on. CLI: `craftcrew templates list
-  [SEARCH]`, `templates show <id>`, `session send --template <id>`.
+  cleared after sending; one made for phases turns Plan first on, and off again with it. CLI:
+  `craftcrew templates list [SEARCH]`, `templates show <id>`, `session send --template <id>
+  [--no-plan]`.
+
+## Work in phases (Plan first)
+
+`craftcrew_daemon::phases`, `craftcrew_proto::phases`; tables `projects` and `phases` (migrations
+17 and 18); the user's guide is `docs/GUIDE.md` › 6.7 › Working in phases.
+
+- **A project** is made by `sessions.send {plan_first}` (or a template made for phases). Its
+  states: `planning` → `plan_review` → `running` ⇄ `phase_review` → `done` (or `declined`,
+  `cancelled`, `failed`). A phase: `pending`, `running`, `review`, `approved`, `declined`,
+  `failed`, `stale`.
+- **Every task says what it is** (`tasks.phase`, `TaskSummary.phase`: `PhasePart {project, kind:
+  plan | phase | talk, n, run}`), so the daemon (`phases::role`, the journal's heading, `advance`)
+  and the window (`phases_view::part`) never read it off a prompt or guess it from where the
+  project is; a second project in one session keeps its own cards.
+- **The plan** is written by the planner (`prompts/planner.md`; no app, `read`, lane `plan`): its
+  answer ends with a ```craftcrew-plan block, 1 to 12 phases; `apps: []` means no app (a phase
+  that only writes). The last block that parses is the plan. A block that is not valid is sent
+  back once, a second fails the project. An answer with no block is the planner talking (a quiz,
+  or words): `ProjectInfo.asking`, and the session's next message goes on with it.
+- **A phase's run** (`phases::run_phase`) is a message of the session: in no app or with one
+  agent, that agent; with an agent per app, the app's lane, or a crew for several apps. Its prompt
+  (`prompts/phase.md`) has the user's request in their own words (`Brief.request`, with their
+  answers to the planner), the plan, the reports of the approved phases it builds on and the
+  locked files. A fresh conversation (`sessions.phase_fresh`), except that a run that improves or
+  repeats the run before goes on with that run's own conversation. A run that cannot be started
+  leaves the phase and the project as they were.
+- **How a phase ended** (`phases::phase_ended`): one agent's task, or a crew's answer judged by
+  what its steps did (`phases::outcome`: a step that did not finish is `not_done`; no answer, or
+  no step finished, is `failed`). The report's paths are made relative to the session's folder;
+  one outside it is left out with a note. The state is stored before `report-v<K>.md` is written.
+- **Decisions** (`phases.decide`): Approve (locks the run's files by hash, and accepts the locked
+  files that changed meanwhile), Improve (a comment; none for a phase that did not finish: "Run
+  again"), Decline. A stale phase is kept (Approve) or rebuilt (Improve). Not while the session
+  works on a message (`phases::still_working`).
+- **Talk while a decision waits** (`phases::message`, `phases::talk`): a plain message is answered
+  in the conversation of what waits (`tasks.intent = review`, `read`, no app; `phases::talk_note`
+  says what waits and that nothing is to be changed). A change the user asks for is offered back
+  as a proposal; its yes (`proposal::from_go`) is Improve with that as the comment. While the plan
+  is written or a phase works, a message is refused with what to wait for.
+- **Auto-accept** approves a plan and every phase that ended well: a report with nothing in
+  `not_done`, whose files are there, no question, no locked file changed, no step of a crew that
+  did not finish. Anything else stops the run with `stopped_reason`. **Auto-next** starts the
+  next phase after an approval.
+- **After a restart** (`phases::reconcile`, `crew::reconcile`, from `runner::recover`): a plan
+  whose task ended is checked, a phase whose message ended gets its report, a project with
+  nothing running waits for the user, and a crew's message between two moves takes the next one.
+- `phases.cancel` cancels a crew's message through its coordinator and marks a phase that was
+  working as not finished.
 
 ## Material folders
 

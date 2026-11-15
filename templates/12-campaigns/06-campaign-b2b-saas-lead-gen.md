@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick when B2B software or a service needs demo requests or sign-ups (LinkedIn, Google, email): diagnosis, lead magnet PDF, LinkedIn carousel, 60/30 s explainer, statics, sales deck, variants in 12 phases.
 skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, pitch-deck, carousel, promo-video, voice-over, music-for-video, graphic-design, ad-variants, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run a B2B lead generation campaign for {{PRODUCT}}, in phases.
 

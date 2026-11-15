@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick when there is no big campaign but you need regular posts and ads all month with little filming: content pillars, a calendar, one shoot day, weekly batches, a numbers review, ads from the winners.
 skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, carousel, promo-video, ugc-video, broll-cutaways, music-for-video, graphic-design, social-formats, ad-variants, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Plan and produce a month of content for {{BRAND}} ({{MONTH}}), in phases, week by week.
 

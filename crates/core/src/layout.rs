@@ -179,20 +179,21 @@ pub fn decline(folder: &Path, n: usize) -> std::io::Result<Vec<String>> {
     Ok(moved)
 }
 
-/// Told to the agent of message `n`, which works in `apps`: where each kind of file goes.
-pub fn instructions(folder: &Path, n: usize, apps: &[CraftApp]) -> String {
+/// Told to the agent of a session: where each kind of file goes. Which folders are a message's own
+/// is told with the message ([`crate::runner::session_note`]): a conversation keeps the
+/// instructions it started with, so nothing here is about one message.
+pub fn instructions(folder: &Path) -> String {
     let f = folder.display();
-    let app_dirs: Vec<String> = apps.iter().map(|a| format!("`{f}/{}` ({})", app_results_name(folder, n, *a), a.display_name())).collect();
-    let app_dirs = if app_dirs.is_empty() { format!("`{f}/<app>/v<K>`") } else { app_dirs.join(", ") };
     format!(
         "All of the session's work is in one folder, `{f}`, sorted so the user finds the files of every app. Save each file \
          in its place, never directly in `{f}`:\n\n\
          - `{f}/<app>/v<K>` — the results, by the app that made them and by version: each message that makes something in \
-         an app is that app's next version, so the highest `v` is the app's latest work. This message's: {app_dirs}. A \
+         an app is that app's next version, so the highest `v` is the app's latest work. CraftCrew makes a message's \
+         folders before you start and names them in its note on the message: save that message's results there. A \
          result is what the user asked for (final images, documents, videos, exports), with the app's documents it is made \
-         from (`.vectorcraft`, `.psd`, `.ecproj`, …). An app that makes nothing in this message leaves its folder empty, and \
+         from (`.vectorcraft`, `.psd`, `.ecproj`, …). An app that makes nothing in a message leaves its folder empty, and \
          the empty folders are removed when the message ends. When you change a result of an earlier message, save the new \
-         version here and leave the old one in its folder.\n\
+         version in this message's folder and leave the old one in its own.\n\
          - `{f}/{ASSETS}` — the pieces you make in the apps to build results from (elements, icons, cut-outs, backgrounds, \
          textures, voice-overs), shared by every message: reuse what is there, give new ones names that say what they are.\n\
          - `{f}/{EXCHANGE}` — files moved between apps (the `transfer` tool puts them there).\n\
@@ -242,9 +243,10 @@ mod tests {
         // The earlier messages keep theirs.
         assert_eq!(app_results_name(f, 1, CraftApp::PhotoCraft), "photocraft/v1");
 
-        let text = instructions(f, 2, &[CraftApp::PhotoCraft]);
+        // Nothing in the instructions is about one message: a conversation keeps them.
+        let text = instructions(f);
         let d = f.display();
-        assert!(text.contains(&format!("This message's: `{d}/photocraft/v2` (PhotoCraft).")), "{text}");
+        assert!(text.contains("names them in its note on the message") && !text.contains("photocraft/v2"), "{text}");
         assert!(text.contains(&format!("`{d}/assets`")) && text.contains(&format!("`{d}/exchange`")), "{text}");
     }
 
@@ -282,7 +284,6 @@ mod tests {
     fn a_new_folder_starts_at_v1() {
         let s = Path::new("/nowhere/s");
         assert_eq!(app_results_dir(s, 5, CraftApp::FilmCraft), Path::new("/nowhere/s/filmcraft/v1"));
-        let text = instructions(s, 5, &[]);
-        assert!(text.contains("This message's: `/nowhere/s/<app>/v<K>`."), "{text}");
+        assert!(instructions(s).contains("`/nowhere/s/<app>/v<K>` — the results"));
     }
 }

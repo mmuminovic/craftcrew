@@ -75,6 +75,9 @@ fn task() -> TaskSummary {
         fresh_reason: None,
         crew_role: None,
         crew_step: None,
+        intent: None,
+        phase: None,
+        template: None,
     }
 }
 

@@ -137,8 +137,13 @@ fn idle_apps_are_quit_and_the_next_task_starts_them_again() {
     // A task needs VectorCraft: the hub starts it again, and nothing is quit while the task runs.
     let task = running_task(&s);
     let mut mcp = StdioClient::start(Path::new(BIN), ["mcp", "--task", task.as_str()], &s.env(), Duration::from_secs(60)).unwrap();
+    // What the version can do is stored since it first ran: asking it starts nothing (a question
+    // about an app does not open the app).
     let commands = mcp.call_tool("app_commands", json!({"app": "vectorcraft", "filter": "file.new"})).unwrap();
     assert!(!commands.is_error, "{commands:?}");
+    assert_eq!(state(&s, CraftApp::VectorCraft), "not_running", "reading the stored list starts nothing");
+    let seen = mcp.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap();
+    assert!(!seen.is_error, "{seen:?}");
     assert_eq!(state(&s, CraftApp::VectorCraft), "running_with_channel");
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(state(&s, CraftApp::VectorCraft), "running_with_channel", "the task runs");

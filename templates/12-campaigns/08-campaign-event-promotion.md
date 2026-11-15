@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick for an event with a date, a programme and tickets or registrations: a 20 s spec-ad teaser, speaker cards, programme carousel, countdown, sponsor deck and event-day stories in 11 phases.
 skills: campaign-plan, brand-kit, ad-creative, spec-ad, promo-video, music-for-video, graphic-design, ad-variants, social-formats, carousel, pitch-deck, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the promotion for the event "{{EVENT_NAME}}", in phases.
 

@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick when the music and narration exist and need to be joined and exported for every length: ducking under the voice, −14 LUFS / −1 dBTP bounces, stems per version, assembled in FilmCraft. 15/30/60 s.
 skills: music-for-video, voice-over, promo-video
 plan_first: false
+generator: true
 ---
 I have the approved music ({{SCRAFT_SESSION_PATH}}) and narration ({{VO_FOLDER}}). Make the final.
 

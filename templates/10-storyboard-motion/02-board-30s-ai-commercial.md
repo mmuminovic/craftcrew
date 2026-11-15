@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when you are making a TV-style commercial from generated shots with a fictional presenter or actor and need the look bible and storyboard first. 30 s, 16:9 master plus 9:16 and 1:1.
 skills: ai-commercial, storyboard, video-prompts, product-scenes
 plan_first: false
+generator: true
 ---
 Prepare a storyboard for a 30-second AI commercial for {{PRODUCT}}, style: {{STORY / LIFESTYLE / PRODUCT ONLY}}.
 

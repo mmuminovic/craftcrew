@@ -160,8 +160,10 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
 The bar sends the next message of the session open on the left — or, after **New session**, the
 first message of a new one. The other screens have no prompt.
 
-1. **Text** — what should be done, in plain words. The field grows with the text up to about
-   eight lines; a longer prompt scrolls inside it.
+1. **Text** — a question, an idea to think through, or what should be done, in plain words: the
+   agent tells talk from work (section 6.7 › Talk or work). The field grows with the text up to
+   about eight lines; a longer prompt scrolls inside it. What you were writing stays with its
+   session when you open another one.
 2. **+** — files and folders with the *material* to work from (photos, logos, texts): **Add
    files…** or **Add folders…**. You can pick several at once, or drop them from Finder onto the
    window. See section 6.4.
@@ -170,10 +172,13 @@ first message of a new one. The other screens have no prompt.
    only when the agent first uses it, so an app the message does not need stays closed.
 4. **Template** — a ready brief to shape the message into (section 6.9): pick one, then write
    what you want in your own words. The chosen one shows as a chip above the controls (× takes it
-   off); one made for phases turns **Plan first** on.
-5. **Claude / Codex / Gemini** — which agent answers this message.
-6. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
-7. **Send ⌘ Enter**.
+   off); one made for phases turns **Plan first** on (and off again when you take the template
+   off).
+5. **Talk only** — the agent only answers: read only and with no app's tools, so nothing is made
+   or changed. Without it the agent decides itself whether you are talking or asking for work.
+6. **Claude / Codex / Gemini** — which agent answers this message.
+7. **Permission mode** — Read only / Standard / Auto / Dangerously skip permissions (section 6.2).
+8. **Send ⌘ Enter**.
 
 A session is one conversation with **one agent for all** the apps it needs: each message continues
 the agent's own session (section 6.7). So there is no "Agent per app" or "Both" in the bar — those
@@ -275,8 +280,27 @@ screenshot of the target.
 
 ### 6.7 Sessions
 
-A **session** is a conversation: you write a message, the agent works, you write the next one, and
-it goes on from there.
+A **session** is a conversation: you write a message, the agent answers or works, you write the
+next one, and it goes on from there.
+
+#### Talk or work
+
+You talk to a session as to a colleague, so the agent first decides what a message wants:
+
+- **Talk** — a question, an opinion you ask for, an idea to think through, a remark on what it
+  made. It answers in words, in your language, and makes nothing: no app is opened, no file saved.
+- **Work** — you tell it to make, change, fix or export something, or you answer its question
+  about the work. It does the work.
+- **Not sure** — it reads both ways ("a poster for the sale would be nice"). It does not start:
+  it answers, says what it would make, and asks whether to start. The window shows that as a card
+  with **Start working** (one click says yes, with anything you typed below; the yes goes to the
+  agent that offered, whatever the composer is set to). Writing anything else simply goes on with
+  the talk. In the terminal it prints `Proposed: …`; answer `go`.
+
+**Talk only** in the composer (`craftcrew session send --talk`, `sessions.send {talk: true}`) takes
+the decision from the agent: the message is answered read only and with no app's tools, so nothing
+can start or change. In a session with an agent per app, a message for several apps is read by the
+coordinator: talk it answers itself, with no plan and no app started.
 
 - Every message of a session works in **one folder**, `~/CraftCrew/sessions/<id>/`: whatever app
   makes a file and whichever message asks for it, it is saved there, and files moved between apps
@@ -383,28 +407,38 @@ phases, each one checked before the next starts. Send the message with **Plan fi
 (`sessions.send {plan_first: true}`):
 
 1. **The plan.** The agent reads the request, your material and the skills (their `## Phases`
-   tables) and writes a plan without touching any app: a brief, 1–8 phases (what each delivers,
-   what you review, when it is done, which apps, which phases it builds on), the material that is
-   missing and what it assumed. It is saved as `plan.md` in the session's folder. It may ask a quick
-   quiz first; your next message answers it. A plan that is not valid goes back to the agent once;
-   a second one ends the work with the reason.
+   tables) and writes a plan without touching any app: a brief, 1–12 phases (what each delivers,
+   what you review, when it is done, which apps — none for a phase that only writes —, which
+   phases it builds on), the material that is missing and what it assumed. It is saved as
+   `plan.md` in the session's folder. It may ask a quick quiz first, or answer in words when your
+   message was a question rather than a job: your next message goes on with it. A plan that is
+   not valid goes back to the agent once; a second one ends the work with the reason.
 2. **Your decision on the plan:** **Approve** (phase 1 starts), **Improve** with a comment (a new
    version of the plan; the one before stays in `phases/plan-v<K>.md`) or **Decline** (`plan.md`
    goes to `_declined/plan-v<K>.md` and the session is free again).
 3. **Each phase** is a message of its own, by default in a fresh agent conversation
    (`[sessions] phase_fresh`): the plan, the reports of the approved phases it builds on and
    `crew.md` carry what it needs. It works only in its own apps (in a session with an agent per app:
-   that app's agent, or a crew for several apps) and ends with a report — done, **not done**,
-   files, previews — saved as `phases/NN-<id>/report-v<K>.md`.
+   that app's agent, or a crew for several apps; with no app, one agent that only writes) and
+   ends with a report — done, **not done**, files, previews — saved as
+   `phases/NN-<id>/report-v<K>.md`. Every phase is shown what you asked for in your own words
+   (and the template's brief, when you picked one). A phase done by a crew is judged by what its
+   steps did: a step that did not finish is in **not done**, whatever the answer says.
 4. **Your decision on a phase:** **Approve** locks it (CraftCrew remembers a hash of every file it
    made; a later phase that changes one says so in its report: "Locked file changed: …"), then
    **Start next phase**; **Improve** with a comment runs it again, saving into the next version
    folders (`<app>/v<K+1>/`); **Decline** moves its version folders to `_declined/<app>/v<K>/`
-   (nothing is deleted) — then Improve starts it over, or cancel the work. A phase whose agent
-   failed or was cancelled waits for Improve or Decline too.
+   (nothing is deleted) — then Improve starts it over, or cancel the work. A phase that did not
+   finish (its agent failed, was cancelled, or the app was closed under it) offers **Run again**
+   (Improve with no comment): it goes on from what the run before made. A phase that is **stale**
+   (one it builds on changed) can be kept as it is (Approve) or run again (Improve).
 
-While the work in phases is open the session takes no other message; **Cancel** (`phases.cancel`)
-closes it. Every plan, phase and decision has its entry in `crew.md` (`## Phase 02 voice (v1) · …`).
+**Talking while a decision waits.** A message you send while the plan or a phase waits is talk
+about it: the agent answers in that conversation and changes nothing. A change you ask for it
+offers back as a card with **Improve with this** — one click runs the plan or the phase again with
+that as the comment. Deciding stays on the cards (Approve, Improve, Decline). While the plan is
+written or a phase works, the session takes no message; **Cancel project** (`phases.cancel`, after
+a question) closes the work. Every plan, phase and decision has its entry in `crew.md` (`## Phase 02 voice (v1) · …`).
 The daemon's methods: `phases.get`, `phases.decide {session, target: "plan" | <n>, decision:
 approve | improve | decline, comment}`, `phases.start_next`, `phases.set_auto` and `phases.cancel`.
 
@@ -439,9 +473,11 @@ choose otherwise (`sessions.send {plan_first, auto_accept, auto_next}`), and `ph
 writes its assumptions in `plan.md`.
 
 An automatic run **stops** and waits for you, with the reason (`stopped_reason`), when a phase
-failed or was cancelled, when the agent of a phase asked questions, when a report says a locked
-file changed, when a report is missing or not valid, and when the plan is not valid even after
-its correction. The auto modes never answer an approval: a risky action (closing without saving,
+failed or was cancelled, when the agent of a phase asked questions, when a report says something
+was **not done** or names a file that is not there, when a step of a crew's phase did not finish,
+when a report says a locked file changed, when a report is missing or not valid, and when the
+plan is not valid even after its correction. (Approving a phase accepts the locked files that
+changed meanwhile: the same change is not reported again.) The auto modes never answer an approval: a risky action (closing without saving,
 deleting, …) waits for you as always.
 
 **A later look.** Every phase Auto-accept approved is marked (`auto_approved`; "4 phases approved
@@ -599,16 +635,28 @@ whole campaign. CraftCrew has about 220 of them in twelve categories; you can ad
   write what you want in your own words — the product, the brand, the audience, what to stress —
   and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show
   <id>`, `craftcrew session send --template <id> "what you want"`.
-- **What the agent gets:** your words as the message, with a short note naming the template; the
-  whole brief is copied to the session folder (`work/templates/<id>.md`). The agent fills every
-  `{{FIELD}}` from your request, the material and `brand.json`, keeps the template's formats,
-  numbers, deliveries and checks unless you ask otherwise, lists what it had to choose itself as
-  ASSUMPTION, and never invents prices, ratings, results or reviews. It writes the copy in the
+- **What the agent gets:** the message stays your own words (the chat shows them with a small
+  "Template: …" under them); the whole brief is copied to the session folder
+  (`work/templates/<id>.md`), and every agent that works on the message is told of it when it
+  runs: the one agent, or a crew's coordinator and each app's agent, or the planner and each
+  phase. The agent fills every `{{FIELD}}` from your request, the material and `brand.json`,
+  keeps the template's structure, sizes, formats, deliveries and checks unless you ask otherwise,
+  replaces the brief's example product, names and copy with yours, lists what it had to choose
+  itself as ASSUMPTION, and never invents what can be checked in the real world (prices, ratings,
+  results, reviews, dates, addresses, phone numbers, web addresses). It writes the copy in the
   language you wrote in.
-- **Skills:** the template's skills are added to the session's (a session on the default skills
-  keeps them, plus any the template needs that are off). The chat shows a warning when a template
-  names a skill that does not exist.
-- **Phases:** the full campaigns are made for **Plan first**; picking one turns it on.
+- **Templates that need your AI tool.** CraftCrew makes no picture, video or music from a prompt:
+  its agents work in the ArtCraft apps. A template whose brief hands prompts to an AI image,
+  video or music tool says so in the list (hover it in the window; `*` in `craftcrew templates
+  list`): the agent writes the prompts to a file for you, builds everything that can be built in
+  the apps, and says what is still to generate and where to put it.
+- **Skills:** the template's skills go with that message's agents only; the session's own choice
+  of skills stays as it is. The window says so above the chat when a template names a skill that
+  does not exist.
+- **Phases:** the full campaigns are made for **Plan first**: a message sent with one plans first
+  (from the window, the terminal and MCP alike) unless you turn Plan first off (`--no-plan`).
+- **A file of yours that is not listed** has a mistake in its frontmatter: `craftcrew templates
+  list` names it, with why.
 - **Your own:** `~/.craftcrew/templates/<id>.md` (sub-folders are fine; a leading `NN-` in the
   file name only orders them):
 
@@ -623,7 +671,8 @@ whole campaign. CraftCrew has about 220 of them in twelve categories; you can ad
   A3 menu for {{CAFE}}: {{DISHES}} with prices from prices.txt …
   ```
 
-  One with a built-in's id replaces it. The built-in ones are in the repo's `templates/`.
+  One with a built-in's id replaces it. The built-in ones are in the repo's `templates/`. Add
+  `generator: true` when your brief hands prompts to an AI tool.
 
 ## 7. Everyday workflows
 
@@ -768,7 +817,8 @@ Tools your Claude gets:
 | `list_recipes`, `run_recipe`, `recipe_status` | recipes, including the judge's decision |
 | `transfer` | move a document between apps |
 | `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first) |
-| `session_send` | a message to a session (`session`; none: a new one): `prompt`, `apps`, `folders`, `agent`, `permission`, `plan_first`, `auto_accept`, `auto_next`, `wait_seconds` |
+| `session_send` | a message to a session (`session`; none: a new one), answered as one thing however many agents did it: `prompt`, `apps`, `folders`, `agent`, `permission`, `template`, `talk` (only answer: nothing is made), `plan_first`, `auto_accept`, `auto_next`, `wait_seconds`. The agent tells talk from work; the result says what to do next: `questions` (a quiz before it starts), `proposed` (it was not sure and offers to start; how to say yes) |
+| `session_message` | a session's message again (`session`, `task`; none: the last), waiting up to `wait_seconds` for its answer |
 | `session_phases` | a session's work in phases: state, plan, each phase's latest report (files and previews as full paths), why an automatic run stopped; can wait up to 600 s |
 | `decide_phase` | `approve`, `improve` (with `comment`) or `decline` the plan (`target: "plan"`) or a phase (its number), `next` to start the next phase; your Claude asks you first unless you told it to decide |
 

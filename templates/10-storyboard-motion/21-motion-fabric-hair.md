@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for fashion, textiles, bedding, scarves or hair care: a slow breeze lifts and ripples the fabric while pattern and weave stay exact. Prompts per video model plus take checks. 4–6 s.
 skills: video-prompts, product-scenes, ai-commercial
 plan_first: false
+generator: true
 ---
 Write a fabric (or hair) motion shot for the user's fashion, textile, bedding, scarf or hair-care product. 4–6 s, 9:16 / 4:5.
 

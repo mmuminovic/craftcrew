@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when the storyboard and key frames are approved and you are moving to clip generation: motion prompts per clip in the exact shape your model reads, then a frame-by-frame review of the takes.
 skills: video-prompts, storyboard, promo-video
 plan_first: false
+generator: true
 ---
 The storyboard is approved ({{STORYBOARD_MD_PATH}}), and the key frames are in {{KEY_FRAMES_FOLDER}}.
 

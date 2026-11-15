@@ -681,11 +681,16 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     handle.stop();
 }
 
-/// A session whose last message asked a quick quiz before starting.
+/// A session whose last message asked a quick quiz before starting (or, with `answer`, said that).
 #[derive(Clone, Default)]
 struct QuizDaemon {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
+    /// The last message's answer; `None`: [`QUIZ`].
+    answer: Option<&'static str>,
 }
+
+/// The agent was not sure whether to talk or to work: it answered, and offers to start.
+const OFFER: &str = "A poster fits the sale best: one message, one picture.\n\nShall I start?\n\n```craftcrew-proposal\n{\"work\": \"A 1080 × 1350 poster for the spring sale, with your logo.\"}\n```";
 
 const QUIZ: &str = "I can open the video two ways.\n\n```craftcrew-questions\n{\"intro\": \"Two quick choices before I start:\", \"questions\": [\
     {\"id\": \"hook\", \"question\": \"How should the video open?\", \"options\": [\"The result first (recommended)\", \"The problem first\"]},\
@@ -702,7 +707,7 @@ impl Handler for QuizDaemon {
             "sessions.list" => Ok(json!([summary("s1", "Sneaker promo", 1, "done")])),
             "sessions.get" => {
                 let mut info = summary("s1", "Sneaker promo", 1, "done");
-                info["messages"] = json!([message("t1", "Make a 15 s promo video for our sneaker", "done", Some(QUIZ))]);
+                info["messages"] = json!([message("t1", "Make a 15 s promo video for our sneaker", "done", Some(self.answer.unwrap_or(QUIZ)))]);
                 Ok(info)
             }
             "sessions.send" => Ok(json!({"session": summary("s1", "Sneaker promo", 2, "queued"),
@@ -749,6 +754,47 @@ fn a_quiz_before_starting_is_answered_in_a_few_clicks() {
     assert_eq!(sent["id"], json!("s1"));
     assert!(prompt.contains("- How should the video open?: The problem first\n"), "{prompt}");
     assert!(prompt.contains("- Can you add photos of the real product?: I don't have it"), "{prompt}");
+    assert_eq!(sent["reply_to"], json!("t1"), "the answers go to who asked: {sent}");
+}
+
+#[test]
+fn not_sure_whether_to_work_it_asks_and_one_click_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let daemon = QuizDaemon { answer: Some(OFFER), ..QuizDaemon::default() };
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = harness(CraftCrewApp::new(state).with_link(link));
+    until(&mut h, "the list", |a| a.state.sessions.list.is_some() && a.state.prompt.seeded);
+    h.get_by_label("Sneaker promo").click();
+    until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
+    // What the agent said, then the card instead of the raw block: nothing was started.
+    h.get_by_label("A poster fits the sale best: one message, one picture.");
+    h.get_by_label(craftcrew_ui_egui::proposal_card::NOTHING_STARTED);
+    h.get_by_label("A 1080 × 1350 poster for the spring sale, with your logo.");
+    h.get_by_label(craftcrew_ui_egui::proposal_card::KEEP_TALKING);
+    assert!(h.query_by_label_contains("craftcrew-proposal").is_none());
+    // One click says yes, with what was proposed and what the user wrote in the composer.
+    h.state_mut().state.prompt.text = "in blue".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, craftcrew_ui_egui::proposal_card::START).click_accesskit();
+    let calls = || daemon.calls.lock().unwrap().iter().filter(|(m, _)| m == "sessions.send").map(|(_, p)| p.clone()).collect::<Vec<_>>();
+    until(&mut h, "sent", |_| !calls().is_empty());
+    let sent = calls().remove(0);
+    assert_eq!(sent["id"], json!("s1"));
+    assert_eq!(sent["reply_to"], json!("t1"), "the yes goes to who offered: {sent}");
+    assert_eq!(
+        sent["prompt"],
+        json!(format!(
+            "{}\n\nWhat you proposed: A 1080 × 1350 poster for the spring sale, with your logo.\n\nAlso: in blue",
+            craftcrew_proto::proposal::GO
+        ))
+    );
+    until(&mut h, "the composer is empty again", |a| a.state.prompt.text.is_empty() && !a.state.prompt.sending);
 }
 
 #[test]

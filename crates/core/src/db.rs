@@ -37,6 +37,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (16, include_str!("migrations/016_command_reviews.sql")),
     (17, include_str!("migrations/017_phased_work.sql")),
     (18, include_str!("migrations/018_auto_phases.sql")),
+    (19, include_str!("migrations/019_task_lane.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -240,7 +241,7 @@ mod tests {
         }
         assert_eq!(
             columns.get(columns.len().saturating_sub(4)..),
-            Some(&["crew_role", "crew_step", "crew_json", "effort"].map(String::from)[..]),
+            Some(&["lane", "intent", "phase", "template"].map(String::from)[..]),
             "{columns:?}"
         );
     }

@@ -133,6 +133,9 @@ pub fn summary(t: &Task) -> TaskSummary {
         fresh_reason: t.fresh_reason.clone(),
         crew_role: t.crew_role.clone(),
         crew_step: t.crew_step.clone(),
+        intent: t.intent.clone(),
+        phase: t.phase.as_deref().and_then(craftcrew_proto::ipc::PhasePart::decode),
+        template: t.template.clone(),
     }
 }
 
@@ -304,6 +307,10 @@ pub fn recover(d: &Daemon) {
         // Work in phases: its plan or its phase failed.
         crate::phases::advance(d, &t.id);
     }
+    // A message whose crew or whose work in phases was between two moves when the daemon stopped
+    // (a task ended, the next was not made yet) takes that move now.
+    crate::crew::reconcile(d);
+    crate::phases::reconcile(d);
     // A Limited task waits until its agent's limit resets: the time is in its last event.
     let limited = d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(TaskState::Limited), ..TaskFilter::default() })).unwrap_or_default();
     for t in limited {
@@ -448,7 +455,7 @@ fn run_task(d: &Daemon, id: &str) {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
         Ended::Limited(raw, usage) => (TaskState::Limited, None, Some(raw), usage),
-        Ended::Cancelled => (TaskState::Cancelled, None, Some("cancelled".into()), None),
+        Ended::Cancelled(usage) => (TaskState::Cancelled, None, Some("cancelled".into()), usage),
     };
     // A coordinator's plan that is still not valid fails its message.
     crate::crew::check_plan(d, &task, &mut state, final_text.as_deref(), &mut error);
@@ -461,17 +468,22 @@ fn run_task(d: &Daemon, id: &str) {
 }
 
 enum Ended {
-    Done { final_text: Option<String>, usage: Option<Value> },
+    Done {
+        final_text: Option<String>,
+        usage: Option<Value>,
+    },
     Failed(String, Option<Value>),
     Limited(String, Option<Value>),
-    Cancelled,
+    /// With what it read so far, when the agent had started: the next message's fresh-start
+    /// check goes by it.
+    Cancelled(Option<Value>),
 }
 
 fn execute(d: &Daemon, task: &Task) -> Ended {
     let fail = |e: String| Ended::Failed(e, None);
     let Some(agent) = task.agent else { return fail("the task has no agent".into()) };
     if cancelled(d, &task.id) {
-        return Ended::Cancelled;
+        return Ended::Cancelled(None);
     }
     // 1. Only on the subscription.
     if let Err(e) = craftcrew_agents::auth::assert_subscription(agent) {
@@ -494,7 +506,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Err(e) => return fail(e.to_string()),
     };
     let max_turns = task.max_turns.unwrap_or(config.max_turns);
-    // A crew's coordinator (and its answer) plans, with no app: instructions of its own, no skills.
+    // A crew's coordinator (and its answer) plans, with no app: instructions of its own.
     let coordinating = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE));
     // Work in phases: its plan is written with no app, and only the plan may ask the user.
     let phase_role = crate::phases::role(d, task);
@@ -508,26 +520,33 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
-    // Only a session's message itself may ask the user (its coordinator for a crew): a plain task,
-    // a step of a plan and the plan's answer have nobody to answer them.
-    let merging = task.crew_role.as_deref() == Some(crate::crew::MERGE);
-    if !merging {
-        let own_message = task.crew_session.is_some() && matches!(task.crew_role.as_deref(), None | Some(crate::crew::COORDINATOR));
-        let may_ask = match &phase_role {
-            Some(crate::phases::Role::Plan { auto_accept, .. }) => !auto_accept,
-            Some(crate::phases::Role::Phase) => false,
-            None => true,
-        };
-        text.push_str(craftcrew_core::runner::questions_section(config.sessions.ask_first && own_message && may_ask, coordinating));
-        if let Some(crate::phases::Role::Plan { auto_accept: true, .. }) = &phase_role {
-            text.push_str(crate::phases::AUTO_ACCEPT_NOTE);
+    let in_session = task.crew_session.is_some();
+    let own_message = in_session && matches!(task.crew_role.as_deref(), None | Some(crate::crew::COORDINATOR));
+    let planning = matches!(phase_role, Some(crate::phases::Role::Plan { .. }));
+    // A conversation keeps the instructions it starts with for all its messages (the CLIs record
+    // them), and a lane's conversation gets every kind of message: the user's own words today, a
+    // step of a crew's plan or a phase tomorrow. So the instructions of a session's conversation
+    // say all a message may need — how talk is told from work, how to ask before working — and
+    // what holds for one message comes with that message (its note, below). A plain task has
+    // nobody to answer it; the plan of work in phases has instructions of its own.
+    match &phase_role {
+        Some(crate::phases::Role::Plan { auto_accept, .. }) => {
+            text.push_str(craftcrew_core::runner::questions_section(config.sessions.ask_first && !auto_accept, false));
+            if *auto_accept {
+                text.push_str(crate::phases::AUTO_ACCEPT_NOTE);
+            }
         }
+        _ if in_session => {
+            text.push_str(craftcrew_core::runner::talk_section(coordinating));
+            text.push_str(craftcrew_core::runner::questions_section(config.sessions.ask_first, coordinating));
+        }
+        _ => text.push_str(craftcrew_core::runner::questions_section(false, false)),
     }
     // The skills, in the folder: Claude Code finds them there, and Gemini in `.agents/skills`
-    // (both are told where they are, as Codex is).
-    let skills = if coordinating { Vec::new() } else { selected_skills(d, task, &config) };
-    // Who speaks its voice-overs (a coordinator has no tools).
-    let planning = matches!(phase_role, Some(crate::phases::Role::Plan { .. }));
+    // (both are told where they are, as Codex is). A coordinator gets them too: it is who the
+    // user talks to.
+    let skills = selected_skills(d, task, &config);
+    // Who speaks its voice-overs (a coordinator and a planner have no tools for it).
     if !coordinating
         && !planning
         && let Some(narrator) = crate::narration::instructions_section(d, task, &skills)
@@ -571,10 +590,46 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         return fail(format!("Gemini's MCP configuration: {e}"));
     }
     // 4. The agent.
-    // A task that ran before (limit, interrupted: it has events) is told to go on; a
-    // continuation (`craftcrew continue`: a new task with its parent's session) brings its own prompt.
-    let ran_before = d.db.with(|c| list_events(c, &task.id, 0, Some(1))).is_ok_and(|e| !e.is_empty());
+    // A task whose agent already got its prompt (it hit the limit, or the daemon stopped under
+    // it) is told to go on; one that ended before its agent started (not signed in, the CLI
+    // missing) still has its prompt to say. A continuation (`craftcrew continue`: a new task with
+    // its parent's session) brings its own prompt.
+    let ran_before = d.db.with(|c| list_events(c, &task.id, 0, Some(40))).is_ok_and(|events| events.iter().any(|e| e.kind == "session_started"));
     let prompt = if task.session_id.is_some() && ran_before { RESUME_PROMPT.to_owned() } else { task.prompt.clone() };
+    // What holds for this message only goes under its prompt (`sessions::note`): its number, apps,
+    // mode and folders, the material, what was done meanwhile, and whether it is the user's own
+    // words (talk or work), talk only, or work nobody waits on. Not for a crew's retry or answer,
+    // nor for the plan of work in phases: their prompts are CraftCrew's own.
+    let part_of_crew = coordinating && task.batch_id.as_deref().is_some_and(|b| b != task.id);
+    let note = if ran_before || part_of_crew {
+        None
+    } else if planning {
+        // The planner's prompt is the user's request; only a template's brief is told with it.
+        crate::templates::of_task(d, task).map(|t| {
+            format!("{}\n{}", craftcrew_core::runner::NOTE_HEAD, craftcrew_core::templates::note(&t, craftcrew_core::templates::NoteFor::Planner))
+        })
+    } else if let Some(note) = crate::phases::talk_note(d, task) {
+        // Talk while a plan or a phase waits for the user's decision: what waits, and that
+        // nothing is to be changed.
+        Some(note)
+    } else {
+        use craftcrew_core::runner::MessageKind;
+        use craftcrew_core::templates::NoteFor;
+        let kind = match task.intent.as_deref() {
+            Some(crate::sessions::INTENT_TALK) => MessageKind::Talk,
+            _ if own_message && phase_role.is_none() => MessageKind::Own { ask: config.sessions.ask_first },
+            _ => MessageKind::Work,
+        };
+        let apps = if coordinating { crate::crew::message_apps(d, task) } else { task.apps.clone() };
+        // The template the message was sent with: where its brief is and how to use it.
+        let who = if coordinating { NoteFor::Coordinator } else { NoteFor::Agent };
+        let template = crate::templates::of_task(d, task).map(|t| craftcrew_core::templates::note(&t, who));
+        crate::sessions::note(d, task, &apps, kind, coordinating).map(|note| note + template.as_deref().unwrap_or_default())
+    };
+    let prompt = match note {
+        Some(note) => craftcrew_core::runner::with_note(&prompt, &note),
+        None => prompt,
+    };
     let mut opts = AgentRunOptions::new(&dir, &workspace, prompt, task.permission);
     opts.resume_session_id = task.session_id.clone();
     opts.max_turns = Some(max_turns);
@@ -607,8 +662,11 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         }
     }
     let mut usage = None;
+    // What the agent said last, should its run end without a final text (it ended on a tool call).
+    let mut said = None;
     for event in run.events.iter() {
         match &event {
+            AgentEvent::Text { text } if !text.trim().is_empty() => said = Some(text.clone()),
             AgentEvent::SessionStarted { session_id } => {
                 if let Err(e) = d.db.with(|c| set_task_session(c, &task.id, session_id)) {
                     log::warn!("task {}: session: {e}", task.id);
@@ -626,13 +684,14 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let result = run.wait();
     // 5. How it ended.
     if result.cancelled || cancelled(d, &task.id) {
-        return Ended::Cancelled;
+        return Ended::Cancelled(usage);
     }
     if let Some(limit) = result.limit {
         return Ended::Limited(limit.raw, usage);
     }
     if result.ok {
-        return Ended::Done { final_text: result.final_text, usage };
+        let final_text = result.final_text.filter(|t| !t.trim().is_empty()).or(said);
+        return Ended::Done { final_text, usage };
     }
     let why = result
         .final_text
@@ -649,7 +708,7 @@ pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::
     let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
     let chosen =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
-    match chosen {
+    let given = match chosen {
         Some(names) => {
             let picked: Vec<_> = skills.iter().filter(|s| names.contains(&s.name)).cloned().collect();
             let (given, added) = craftcrew_core::skills::with_companions(picked, &skills, &config.skills.disabled);
@@ -658,8 +717,10 @@ pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::
             }
             given
         }
-        None => craftcrew_core::skills::enabled(skills, &config.skills.disabled),
-    }
+        None => craftcrew_core::skills::enabled(skills.clone(), &config.skills.disabled),
+    };
+    // A message sent with a template gets the template's skills too.
+    crate::templates::with_skills(d, task, &skills, given)
 }
 
 /// `skills.list`: every skill, built-in and the user's, and whether agents get it.
@@ -699,6 +760,14 @@ pub fn continue_task(d: &Daemon, id: &str, prompt: &str, model: Option<&str>, ef
     }
     let session =
         parent.session_id.clone().ok_or_else(|| format!("task {id} has no agent session (the agent never started), so it cannot be continued"))?;
+    // A message of a session goes on in its session: as the session's next message, in the same
+    // conversation, so it is in the chat and the journal, saves into the session's folders, and
+    // waits its turn like any message.
+    if let Some(crew_session) = &parent.crew_session {
+        let params = serde_json::json!({"id": crew_session, "prompt": prompt, "reply_to": parent.id, "model": model, "effort": effort});
+        let params = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        return crate::sessions::send(d, params).map(|sent| sent.task);
+    }
     let model = model.map(str::to_owned).or_else(|| parent.model.clone());
     let effort = effort.map(str::to_owned).or_else(|| parent.effort.clone());
     if let Some(agent) = parent.agent {

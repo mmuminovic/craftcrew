@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick for a campaign through Ramadan (iftar, suhoor, prayer times, sadaqa) continuing into Eid (greetings, gifts, family): dignified tone, three audio options, no generated Arabic script, 12 phases.
 skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, storyboard, video-prompts, product-scenes, voice-over, music-for-video, graphic-design, carousel, social-formats, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the Ramadan and Eid (Bajram) campaign for {{BRAND / PRODUCT / APP}}, in phases.
 

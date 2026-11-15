@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick for an online course, workshop, school or mentoring programme, from waitlist to enrolment close: talking-head videos with b-roll, lesson carousels, webinar deck, statics, last-day video, no income promises.
 skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, ugc-video, broll-cutaways, pitch-deck, carousel, promo-video, graphic-design, ad-variants, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the launch campaign for the course "{{COURSE_NAME}}", in phases.
 

@@ -108,7 +108,10 @@ pub struct InstallProgress {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ServerMessage {
-    Push { push: Push },
+    /// Boxed: a push (a session's summary with its work in phases) is much larger than a response.
+    Push {
+        push: Box<Push>,
+    },
     Response(Response),
 }
 
@@ -140,6 +143,83 @@ pub struct TaskSummary {
     /// A `step`: its id in the plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crew_step: Option<String>,
+    /// What the user marked a session's message as: `talk` (talk only), or `review` (written while
+    /// a plan or a phase waits for their decision); none: the agent tells talk from work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+    /// Its part in its session's work in phases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<PhasePart>,
+    /// The prompt template a session's message was sent with (its id): the prompt is the user's
+    /// own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+}
+
+/// A task's part in its session's work in phases: a version of the plan (or its questions), a run
+/// of a phase, or talk while a decision waits. Kept with the task (`tasks.phase`), so the daemon,
+/// the window and the CLI know it without reading the prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhasePart {
+    /// The project (`ProjectInfo.id`).
+    pub project: String,
+    pub kind: PhasePartKind,
+    /// A phase's run: the phase's number in the plan, from 1.
+    #[serde(default)]
+    pub n: u32,
+    /// A phase's run: which one, from 1.
+    #[serde(default)]
+    pub run: u32,
+}
+
+/// What a task is in work in phases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhasePartKind {
+    Plan,
+    Phase,
+    Talk,
+}
+
+impl PhasePart {
+    /// The plan of `project`.
+    pub fn plan(project: &str) -> Self {
+        Self { project: project.to_owned(), kind: PhasePartKind::Plan, n: 0, run: 0 }
+    }
+
+    /// Run `run` of phase `n` of `project`.
+    pub fn phase(project: &str, n: u32, run: u32) -> Self {
+        Self { project: project.to_owned(), kind: PhasePartKind::Phase, n, run }
+    }
+
+    /// Talk while a decision of `project` waits.
+    pub fn talk(project: &str) -> Self {
+        Self { project: project.to_owned(), kind: PhasePartKind::Talk, n: 0, run: 0 }
+    }
+
+    /// As kept in `tasks.phase`: `plan:<project>`, `phase:<project>:<n>:<run>`, `talk:<project>`.
+    pub fn encode(&self) -> String {
+        match self.kind {
+            PhasePartKind::Plan => format!("plan:{}", self.project),
+            PhasePartKind::Phase => format!("phase:{}:{}:{}", self.project, self.n, self.run),
+            PhasePartKind::Talk => format!("talk:{}", self.project),
+        }
+    }
+
+    /// From `tasks.phase`; `None`: not one.
+    pub fn decode(text: &str) -> Option<Self> {
+        let mut parts = text.split(':');
+        let (kind, project) = (parts.next()?, parts.next()?);
+        if project.is_empty() {
+            return None;
+        }
+        match kind {
+            "plan" => Some(Self::plan(project)),
+            "talk" => Some(Self::talk(project)),
+            "phase" => Some(Self::phase(project, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?)),
+            _ => None,
+        }
+    }
 }
 
 /// A skill agents may get (`skills.list`): a how-to copied to their working folder.
@@ -171,6 +251,10 @@ pub struct TemplateInfo {
     /// Big enough for phases: choosing it turns "Plan first" on.
     #[serde(default)]
     pub plan_first: bool,
+    /// Its brief has prompts for an AI image or video tool, which the user runs themselves:
+    /// CraftCrew writes the prompts and builds the rest, it makes no picture or video from a prompt.
+    #[serde(default)]
+    pub generator: bool,
     /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
     #[serde(default)]
     pub builtin: bool,
@@ -317,6 +401,29 @@ pub struct SessionMessage {
     /// The approvals still waiting.
     #[serde(default)]
     pub approvals: Vec<ApprovalInfo>,
+}
+
+/// A session's last message as one thing (`sessions.answer`), however many tasks did it: a crew's
+/// plan, steps and answer are one message, and so is one agent's task.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MessageAnswer {
+    /// It has not answered yet: something of it still works or waits.
+    pub open: bool,
+    /// How it stands: `running` while open, else how its answer (or what stands for it) ended.
+    pub state: TaskState,
+    /// The task that holds the answer: one agent's own, a crew's answer, or its coordinator when
+    /// it answered itself (a quiz, words) or its plan failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The answer for the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Why it did not finish.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Every task of the message, oldest first.
+    #[serde(default)]
+    pub tasks: Vec<TaskSummary>,
 }
 
 /// What `sessions.send` made: the session (new, when none was named) and the message's task.
@@ -1813,7 +1920,7 @@ mod tests {
 
     #[test]
     fn pushes_and_responses_are_told_apart() {
-        let push = ServerMessage::Push { push: Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "Hello".into() } } };
+        let push = ServerMessage::Push { push: Box::new(Push::Event { task_id: "abc123".into(), event: AgentEvent::Text { text: "Hello".into() } }) };
         let line = serde_json::to_string(&push).unwrap();
         assert_eq!(line, r#"{"push":{"type":"event","task_id":"abc123","event":{"type":"text","text":"Hello"}}}"#);
         assert_eq!(serde_json::from_str::<ServerMessage>(&line).unwrap(), push);
@@ -1840,6 +1947,9 @@ mod tests {
                 fresh_reason: None,
                 crew_role: None,
                 crew_step: None,
+                intent: None,
+                phase: None,
+                template: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),
@@ -1891,7 +2001,7 @@ mod tests {
             }),
         ];
         for push in pushes {
-            let msg = ServerMessage::Push { push };
+            let msg = ServerMessage::Push { push: Box::new(push) };
             let back: ServerMessage = serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
             assert_eq!(back, msg);
         }

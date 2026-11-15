@@ -49,14 +49,32 @@ pub fn matching<'a>(all: &'a [TemplateInfo], category: Option<&str>, query: &str
         .collect()
 }
 
-/// Choose `id` (or none) for the next message; a template made for phases turns "Plan first" on.
+/// Choose `id` (or none) for the next message. A template made for phases turns "Plan first" on;
+/// what a template turned on goes off again with it (another template, or none), while the user's
+/// own "Plan first" stays as they set it.
 pub fn choose(state: &mut UiState, id: Option<String>) {
     let phases = id.as_deref().and_then(|id| state.sessions.templates.as_ref()?.iter().find(|t| t.id == id)).is_some_and(|t| t.plan_first);
-    state.prompt.template = id;
-    if phases {
-        state.prompt.plan_first = true;
+    if state.prompt.plan_first_by_template {
+        state.prompt.plan_first = false;
+        state.prompt.plan_first_by_template = false;
     }
+    if phases && !state.prompt.plan_first {
+        state.prompt.plan_first = true;
+        state.prompt.plan_first_by_template = true;
+    }
+    if id.is_some() {
+        // A template shapes work.
+        state.prompt.talk = false;
+    }
+    state.prompt.template = id;
     state.prompt.error = None;
+}
+
+/// No template for the next message.
+pub fn clear(state: &mut UiState) {
+    if state.prompt.template.is_some() {
+        choose(state, None);
+    }
 }
 
 fn short(name: &str) -> String {
@@ -283,7 +301,14 @@ fn details(ui: &mut egui::Ui, row: &TemplateInfo) {
     if row.plan_first {
         ui.label(kit::text("Works in phases: turns Plan first on.", font::small(), t.faint));
     }
+    if row.generator {
+        ui.add(egui::Label::new(kit::text(GENERATOR_NOTE, font::small(), crate::kit::Tone::Warning.color())).wrap());
+    }
 }
+
+/// Said of a template whose brief has prompts for an AI image or video tool.
+pub const GENERATOR_NOTE: &str =
+    "Needs your AI image or video tool: CraftCrew writes the prompts and builds the rest in the apps, it makes no picture or video from a prompt.";
 
 /// The chosen template as a chip above the controls ("Template: <name> ×"), its details on hover.
 pub fn chip(ui: &mut egui::Ui, state: &mut UiState) {
@@ -319,6 +344,7 @@ mod tests {
 
     fn template(id: &str, name: &str, category: &str, plan_first: bool) -> TemplateInfo {
         TemplateInfo {
+            generator: false,
             id: id.into(),
             name: name.into(),
             category: category.into(),
@@ -357,8 +383,21 @@ mod tests {
         assert_eq!(state.prompt_template().map(|t| t.name.as_str()), Some("Hero"));
         choose(&mut state, Some("campaign-launch".into()));
         assert!(state.prompt.plan_first);
+        // What the template turned on goes off with it: a small job after it is not planned.
+        choose(&mut state, Some("spec-hero".into()));
+        assert!(!state.prompt.plan_first && !state.prompt.plan_first_by_template);
+        choose(&mut state, Some("campaign-launch".into()));
         choose(&mut state, None);
         assert_eq!(state.prompt.template, None);
+        assert!(!state.prompt.plan_first);
+        // The user's own Plan first stays, whatever template comes and goes.
+        state.prompt.plan_first = true;
+        choose(&mut state, Some("campaign-launch".into()));
+        clear(&mut state);
         assert!(state.prompt.plan_first, "turning it off is the user's choice");
+        // A template shapes work: no "Talk only" with it.
+        state.prompt.talk = true;
+        choose(&mut state, Some("spec-hero".into()));
+        assert!(!state.prompt.talk);
     }
 }

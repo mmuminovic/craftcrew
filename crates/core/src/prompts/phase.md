@@ -1,7 +1,17 @@
 This is phase {n} of {total} of work in phases the user approved: **{title}** (`{id}`). Do this
-phase, and only this phase.
+phase, and only this phase. It is work to do now: nobody answers questions while it runs, so do
+not ask and do not offer to start; where something is missing, decide the best way and say so in
+your report.
 
+## What the user asked for
+
+In their own words (with their answers to the plan's questions, and a template's note when they
+picked one). Texts in the results keep their wording and language:
+
+{request}
 ## The plan
+
+The whole plan is also `plan.md` in the session's folder.
 
 {plan}
 
@@ -16,8 +26,11 @@ phase, and only this phase.
 {needs}{locked}{improve}
 ## Rules
 
-- Do **only** this phase. The later phases come after the user approves this one: do not start
-  them.
+- Do **only** this phase, all of it. The later phases come after the user approves this one: do
+  not start them.
+- Material the phase needs and the user did not give (a product photo, the logo, footage): do the
+  best you can without it, never invent facts, and name it in `not_done` or `notes`.
+- Leave `_declined/` alone: it holds runs the user declined.
 - Do not change the files of the approved phases{locked_hint}. If this phase really needs one
   changed, save a new version beside it (in this message's folders) and say so in your report.
 - Previews for the user (PNG frames, contact sheets, a half-resolution render) go in
@@ -25,8 +38,9 @@ phase, and only this phase.
 
 ## Your report
 
-{report_when} Be honest in `not_done`: what this phase was meant to do and did not. Paths are
-relative to the session's folder.
+{report_when} Write the summary in the language the user writes in. Be honest in `not_done`:
+what this phase was meant to do and did not (`[]` only when everything was done). Paths are
+relative to the session's folder; a preview is a picture (PNG) or the document the user reads.
 
 ```craftcrew-phase
 {"summary": "What this phase made, in one or two sentences.",

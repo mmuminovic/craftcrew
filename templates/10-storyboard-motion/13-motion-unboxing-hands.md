@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for e-commerce, subscription boxes or premium packaging: two hands lift the product out of its box in three short beats, top-down. Prompts per video model plus take checks. 5–6 s, 9:16.
 skills: video-prompts, ugc-video, ai-commercial
 plan_first: false
+generator: true
 ---
 Write an unboxing-hands shot for the user's product: e-commerce, subscription boxes, premium packaging. 5–6 s, 9:16.
 

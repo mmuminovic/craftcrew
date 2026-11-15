@@ -62,7 +62,7 @@ pub struct ServerHandle {
 impl ServerHandle {
     /// Send `push` to every subscribed connection; ones that cannot take it are dropped.
     pub fn push(&self, push: &Push) {
-        let message = ServerMessage::Push { push: push.clone() };
+        let message = ServerMessage::Push { push: Box::new(push.clone()) };
         self.shared
             .subscribers
             .lock()

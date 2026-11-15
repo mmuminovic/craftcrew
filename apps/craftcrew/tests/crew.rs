@@ -88,7 +88,10 @@ fn message(c: &Client, session: &str, batch: &str) -> Vec<TaskInfo> {
         let open = tasks.iter().any(|t| !t.summary.state.is_terminal() || t.summary.state == TaskState::Limited);
         let answered = tasks.iter().any(|t| t.summary.crew_role.as_deref() == Some("merge"));
         let last_plan = tasks.iter().rev().find(|t| t.summary.crew_role.as_deref() == Some("coordinator"));
-        let asked = last_plan.and_then(|t| t.final_text.as_deref()).and_then(craftcrew_proto::questions::parse).is_some();
+        // It asked a quiz, or answered in words: the message ended there.
+        let asked = last_plan
+            .and_then(|t| t.final_text.as_deref())
+            .is_some_and(|t| craftcrew_proto::questions::parse(t).is_some() || craftcrew_proto::proposal::is_talk(t));
         let plan_over = last_plan.is_some_and(|t| t.summary.state != TaskState::Done) || asked;
         if !open && (answered || plan_over) {
             return tasks;
@@ -258,16 +261,31 @@ fn the_coordinator_may_ask_first_and_plans_with_the_answers() {
     let answered = run_with(&runs(&s), "My answers to your questions:");
     assert_eq!(after(&answered["argv"], "--resume").as_deref(), Some("coord-1"));
     assert!(answered["stdin"].as_str().unwrap().contains("- Your logo file?: I don't have it"), "{answered}");
-    // A step is told it cannot ask.
+    // A step is work nobody waits on, told with the step: its lane's conversation keeps its
+    // instructions for the user's own messages too, so those say how to ask and how to talk.
     let step_run = run_with(&runs(&s), "This is step `logo` of message 2");
+    let prompt = step_run["stdin"].as_str().unwrap();
+    assert!(prompt.contains("- This is work to do now, not talk. Nobody answers questions while it runs"), "{prompt}");
+    assert!(!prompt.contains("- Talk or work:"), "{prompt}");
+    // And it has the user's own words, not only the coordinator's reading of them.
+    assert!(prompt.contains("The user's message, in their own words") && prompt.contains("> My answers to your questions:"), "{prompt}");
     let system = std::fs::read_to_string(after(&step_run["argv"], "--append-system-prompt-file").unwrap()).unwrap();
-    assert!(system.contains("## No questions") && !system.contains("## Questions before you start"), "{system}");
+    assert!(
+        system.contains("## Questions before you start") && system.contains("## Talk or work") && !system.contains("## No questions"),
+        "{system}"
+    );
 }
 
 #[test]
 fn a_plan_that_is_not_valid_gets_one_more_try() {
+    // A plan block that cannot be used (no step; then a step for an app that is not one of the
+    // message's). Words without a block are not a plan that is not valid: they are an answer.
     let (s, c) = crew_daemon(
-        &[claude("coord-1", "I will just do it myself.", true), claude("coord-1", "Still no plan, sorry.", true), claude("vector-1", "OK", true)],
+        &[
+            claude("coord-1", &plan(json!([])), true),
+            claude("coord-1", &plan(json!([{"id": "cut", "app": "filmcraft", "prompt": "Cut it.", "needs": []}])), true),
+            claude("vector-1", "OK", true),
+        ],
         10,
     );
     let sent = send_both(&c, "Something for both apps");
@@ -276,7 +294,7 @@ fn a_plan_that_is_not_valid_gets_one_more_try() {
     assert_eq!(tasks[0].summary.state, TaskState::Done);
     assert_eq!(tasks[1].summary.state, TaskState::Failed);
     let error = tasks[1].error.as_deref().unwrap();
-    assert!(error.contains("The coordinator's plan was not valid twice") && error.contains("no ```json block"), "{error}");
+    assert!(error.contains("The coordinator's plan was not valid twice") && error.contains("FilmCraft is not one of the apps"), "{error}");
     // The second try goes on with the coordinator's conversation, told what was wrong.
     let retry = run_with(&runs(&s), "The plan was not valid:");
     assert!(retry["stdin"].as_str().unwrap().ends_with("Answer with the corrected JSON only."));
@@ -285,6 +303,183 @@ fn a_plan_that_is_not_valid_gets_one_more_try() {
     let next: Result<SessionSent, _> =
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Just the logo", "apps": ["vectorcraft"], "agent": "claude"}));
     assert!(next.is_ok(), "{next:?}");
+}
+
+#[test]
+fn talk_is_answered_by_the_coordinator_and_work_waits_for_a_yes() {
+    let offer = "A poster fits that best.\n\nShall I start?\n\n```craftcrew-proposal\n{\"work\": \"A poster in PhotoCraft with a new logo from VectorCraft.\"}\n```";
+    let steps = json!([{"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo.", "needs": []}]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", "I would go with a poster: one message, one picture.", true),
+            claude("coord-1", offer, true),
+            claude("coord-1", &plan(steps), true),
+            claude("vector-1", "Logo done.", true),
+            claude("coord-1", "Done.", true),
+        ],
+        10,
+    );
+    // A question: the coordinator's words are the answer; no second try, no step, nothing failed.
+    let sent = send_both(&c, "What do you think, a poster or a video for the sale?");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None)]);
+    assert_eq!((tasks[0].summary.state, tasks[0].error.as_deref()), (TaskState::Done, None));
+    assert_eq!(tasks[0].final_text.as_deref(), Some("I would go with a poster: one message, one picture."));
+    let first = run_with(&runs(&s), "What do you think");
+    let system = std::fs::read_to_string(after(&first["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("## Talk or work") && system.contains("no ```json block and no steps"), "{system}");
+    assert!(system.find("## Talk or work") < system.find("## Questions before you plan"), "talk or work is decided first: {system}");
+    // The session is free. Not sure whether to work: it says what it would do and asks.
+    let send = |prompt: &str| -> SessionSent {
+        c.call("sessions.send", &json!({"id": sent.session.id, "prompt": prompt, "apps": ["vectorcraft", "photocraft"], "agent": "claude"})).unwrap()
+    };
+    let second = send("A poster for the sale would be nice");
+    let tasks = message(&c, &sent.session.id, &second.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None)], "nothing was started");
+    let proposal = craftcrew_proto::proposal::parse(tasks[0].final_text.as_deref().unwrap()).unwrap();
+    assert_eq!(proposal.work, "A poster in PhotoCraft with a new logo from VectorCraft.");
+    // The yes goes on with the coordinator's conversation, and now it plans.
+    let third = send(&craftcrew_proto::proposal::go_prompt(&proposal, ""));
+    let tasks = message(&c, &sent.session.id, &third.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("merge", None)]);
+    let go = run_with(&runs(&s), craftcrew_proto::proposal::GO);
+    assert_eq!(after(&go["argv"], "--resume").as_deref(), Some("coord-1"));
+    assert!(go["stdin"].as_str().unwrap().contains("What you proposed: A poster in PhotoCraft"), "{go}");
+    // The talk is in the journal, so the app agents that later do the work know what was agreed.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert!(journal.contains("**Result:** I would go with a poster: one message, one picture."), "{journal}");
+}
+
+#[test]
+fn a_template_reaches_the_coordinator_and_every_step() {
+    let steps = json!([{"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo from the brief.", "needs": []}]);
+    let (s, c) = crew_daemon(&[claude("coord-1", &plan(steps), true), claude("vector-1", "Logo done.", true), claude("coord-1", "Done.", true)], 10);
+    let list: Vec<craftcrew_proto::ipc::TemplateInfo> = c.call("templates.list", &Value::Null).unwrap();
+    let t = list.iter().find(|t| !t.plan_first && !t.skills.is_empty()).unwrap();
+    let sent: SessionSent = c
+        .call(
+            "sessions.send",
+            &json!({"prompt": "A spot for our perfume Noor", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "mode": "per_app", "template": t.id}),
+        )
+        .unwrap();
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("merge", None)]);
+    // The message is the user's own words everywhere; the template stays with its tasks.
+    assert_eq!(tasks[0].prompt, "A spot for our perfume Noor");
+    assert_eq!((tasks[0].summary.template.as_deref(), step(&tasks, "logo").summary.template.as_deref()), (Some(t.id.as_str()), Some(t.id.as_str())));
+    let runs = runs(&s);
+    let brief = format!("with the template \"{}\": `work/templates/{}.md` in the session folder", t.name, t.id);
+    // The coordinator plans from the brief; the step's agent, which does the work, is told of it too.
+    let coordinator = run_with(&runs, "A spot for our perfume Noor\n\n---\nCraftCrew's note");
+    let told = coordinator["stdin"].as_str().unwrap();
+    assert!(told.contains(&brief) && told.contains("plan the steps from it"), "{told}");
+    let step_run = run_with(&runs, "This is step `logo` of message 1");
+    let told = step_run["stdin"].as_str().unwrap();
+    assert!(told.contains(&brief) && told.contains("fill every field") && told.contains("> A spot for our perfume Noor"), "{told}");
+    // And it has the template's skills in its folder.
+    let skills = Path::new(&sent.session.workdir).join(".claude/skills");
+    for skill in &t.skills {
+        assert!(skills.join(skill).join("SKILL.md").is_file(), "{skill}");
+    }
+}
+
+#[test]
+fn the_terminal_follows_a_crews_message_to_its_answer_and_a_retry_keeps_what_it_was_sent_with() {
+    let steps = json!([{"id": "logo", "app": "vectorcraft", "prompt": "Draw a logo.", "needs": []}]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps.clone()), true),
+            claude("vector-1", "Logo saved.", true),
+            claude("coord-1", "The logo is in vectorcraft/v1.", true),
+            claude("coord-2", "the agent stopped", false),
+            claude("coord-3", &plan(steps), true),
+            claude("vector-1", "Logo saved again.", true),
+            claude("coord-3", "Done again.", true),
+        ],
+        10,
+    );
+    // The whole message: the plan, the step, the answer; the answer is what is printed as one.
+    let out = s.ok(&["session", "send", "--per-app", "--apps", "vectorcraft,photocraft", "--agent", "claude", "A logo for both"]);
+    assert!(out.contains("The logo is in vectorcraft/v1.") && out.contains("Next message:"), "{out}");
+    assert!(out.find("Logo saved.") < out.find("The logo is in vectorcraft/v1."), "the step, then the answer: {out}");
+    let list: Vec<craftcrew_proto::ipc::SessionSummary> = c.call("sessions.list", &Value::Null).unwrap();
+    let session = &list[0];
+    assert_eq!(session.message_count, 1, "a crew's tasks are one message");
+    // The message as one thing.
+    let answer: craftcrew_proto::ipc::MessageAnswer = c.call("sessions.answer", &json!({"id": session.id})).unwrap();
+    assert_eq!(
+        (answer.open, answer.state, answer.text.as_deref(), answer.tasks.len()),
+        (false, TaskState::Done, Some("The logo is in vectorcraft/v1."), 3)
+    );
+    // A message whose plan failed, sent again from its coordinator: with the message's apps and
+    // permission, not the coordinator's own (no app, read only).
+    let failed: SessionSent =
+        c.call("sessions.send", &json!({"id": session.id, "prompt": "Once more", "apps": ["vectorcraft", "photocraft"], "agent": "claude"})).unwrap();
+    let tasks = message(&c, &session.id, &failed.task.id);
+    assert_eq!(tasks[0].summary.state, TaskState::Failed);
+    let answer: craftcrew_proto::ipc::MessageAnswer = c.call("sessions.answer", &json!({"id": session.id})).unwrap();
+    assert_eq!((answer.open, answer.state, answer.text, answer.error.as_deref()), (false, TaskState::Failed, None, Some("the agent stopped")));
+    let retried: SessionSent = c
+        .call(
+            "sessions.send",
+            &json!({"id": session.id, "prompt": "Once more", "apps": [], "permission": "read", "agent": "claude", "retry_of": failed.task.id}),
+        )
+        .unwrap();
+    let tasks = message(&c, &session.id, &retried.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("merge", None)]);
+    assert_eq!(step(&tasks, "logo").summary.permission, craftcrew_proto::PermissionMode::Standard, "not the coordinator's read");
+}
+
+#[test]
+fn a_lane_that_goes_on_is_told_what_the_other_lane_did_meanwhile() {
+    let (s, c) =
+        crew_daemon(&[claude("vector-1", "Logo done.", true), claude("photo-1", "Photo retouched.", true), claude("vector-1", "Red now.", true)], 10);
+    let send = |id: Option<&str>, prompt: &str, app: &str| -> SessionSent {
+        let mut p = json!({"prompt": prompt, "apps": [app], "agent": "claude", "mode": "per_app"});
+        if let Some(id) = id {
+            p["id"] = json!(id);
+        }
+        c.call("sessions.send", &p).unwrap()
+    };
+    let ended = |task: &str| {
+        let started = Instant::now();
+        loop {
+            let t: TaskInfo = c.call("tasks.get", &json!({"id": task})).unwrap();
+            if t.summary.state.is_terminal() {
+                return t;
+            }
+            assert!(started.elapsed() < Duration::from_secs(60), "{t:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let v1 = send(None, "Draw a logo", "vectorcraft");
+    ended(&v1.task.id);
+    let p1 = send(Some(&v1.session.id), "Retouch the photo", "photocraft");
+    ended(&p1.task.id);
+    let v2 = send(Some(&v1.session.id), "Make the logo red", "vectorcraft");
+    ended(&v2.task.id);
+    let runs = runs(&s);
+    // The VectorCraft agent's conversation goes on. It keeps the instructions of its first message,
+    // so what the PhotoCraft agent did since then comes with the prompt, once.
+    let again = run_with(&runs, "Make the logo red");
+    assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("vector-1"));
+    let prompt = again["stdin"].as_str().unwrap();
+    assert!(
+        prompt.starts_with("Make the logo red\n\n---\nCraftCrew's note on this message (not the user's words):\n- This is message 3"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Done in the session meanwhile") && prompt.contains("**Asked:** Retouch the photo"), "{prompt}");
+    assert!(prompt.contains(&format!("<!-- craftcrew task {} -->", p1.task.id)), "{prompt}");
+    assert!(!prompt.contains(&format!("<!-- craftcrew task {} -->", v1.task.id)), "its own message: {prompt}");
+    // A new conversation has the journal in its instructions; its note says only what is this message's.
+    let photo = run_with(&runs, "Retouch the photo");
+    let prompt = photo["stdin"].as_str().unwrap();
+    assert!(prompt.starts_with("Retouch the photo\n\n---\nCraftCrew's note on this message") && prompt.contains("go in `photocraft/v1`"), "{prompt}");
+    assert!(!prompt.contains("Done in the session meanwhile"), "{prompt}");
+    let system = std::fs::read_to_string(after(&photo["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("## Session journal") && system.contains("**Asked:** Draw a logo"), "{system}");
+    // Nothing in a conversation's instructions is about one message: it keeps them for all.
+    assert!(!system.contains("photocraft/v1") && !system.contains("Permission mode: Standard"), "{system}");
 }
 
 #[test]

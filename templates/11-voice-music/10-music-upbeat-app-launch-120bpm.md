@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for an app or product promo with fast cuts and kinetic text: an upbeat 120 BPM bed in C major, hook hit on frame one, riser into the reveal, CTA peak, stems. 15 s and 30 s.
 skills: music-for-video, promo-video
 plan_first: false
+generator: true
 ---
 Compose music in SoundCraft for the {{NAME}} promo (video: {{VIDEO_PATH}}). Import the video and read the cut times.
 

@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when you want to see how one neutral motion prompt is rewritten for a specific video model — the push-in reveal in Seedance, Veo and Grok Imagine shapes — and adapt it to your product. 5 s, 16:9.
 skills: video-prompts
 plan_first: false
+generator: true
 ---
 Show how the same shot is rewritten for a specific model family, using the push-in reveal as the example, and adapt it to the user's product. 5 s, 16:9.
 

@@ -101,7 +101,7 @@ pub fn definitions() -> Vec<Value> {
             "inputSchema": object(json!({"from": {"type": "string", "enum": APPS}, "to": {"type": "string", "enum": APPS},
                 "format": {"type": "string", "description": "As the source app names it: png, jpg, svg, pdf, …"},
                 "as": {"type": "string", "enum": ["place", "open"]}, "with_agent": {"type": "boolean"}}), &["from", "to", "format", "as"])}),
-        json!({"name": "session_send", "description": "Send a message to a CraftCrew session (without `session`: a new one). With plan_first the work goes in phases: the agent first writes a plan with no app, then each phase runs and stops with a report (done, not done, files, previews) for a decision (decide_phase). Follow with session_phases.",
+        json!({"name": "session_send", "description": "Send a message to a CraftCrew session (without `session`: a new one) and wait for its answer. The agent tells talk from work: a question is answered in words and nothing is made; when it is not sure it says what it would make and waits for a yes (`proposed`, with how to say it); when it is work it may first ask a quick quiz (`questions`). With `talk` it only answers. With plan_first the work goes in phases: the agent first writes a plan with no app, then each phase runs and stops with a report (done, not done, files, previews) for a decision (decide_phase); follow that with session_phases.",
             "inputSchema": object(json!({
                 "prompt": {"type": "string", "description": "What to do, as for a person."},
                 "session": {"type": "string", "description": "The session to go on with; none: a new one."},
@@ -109,11 +109,16 @@ pub fn definitions() -> Vec<Value> {
                 "folders": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths of folders with the material to work from."},
                 "agent": {"type": "string", "enum": ["claude", "codex", "gemini"], "description": "Default: the user's settings."},
                 "permission": permission,
+                "template": {"type": "string", "description": "A prompt template's id (`craftcrew templates list`): the message is shaped into its brief. One made for phases turns plan_first on unless plan_first is false."},
+                "talk": {"type": "boolean", "description": "Talk only: the agent answers in words, read only and with no app's tools; nothing is made or changed."},
                 "plan_first": {"type": "boolean", "description": "Work in phases: a plan first, then each phase waits for a decision."},
                 "auto_accept": {"type": "boolean", "description": "With plan_first: the plan and every phase that ends well are approved by themselves. Default: the user's settings."},
                 "auto_next": {"type": "boolean", "description": "With plan_first: after an approval the next phase starts by itself. Default: the user's settings."},
                 "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(), "description": "Wait up to this many seconds for the message to end (with plan_first: for the work to stop at a decision or end)."},
             }), &["prompt"])}),
+        json!({"name": "session_message", "description": "A session's message as one thing, however many agents did it: whether it has answered, its answer, and what to do next (answer its questions, say yes to what it offered, send the next message). `task`: any task of the message (session_send returns one); none: the session's last message.",
+            "inputSchema": object(json!({"session": {"type": "string"}, "task": {"type": "string"}, "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(),
+                "description": "Wait up to this many seconds for the answer."}}), &["session"])}),
         json!({"name": "session_phases", "description": "A session's work in phases: its state, the plan, every phase with its latest report (files and previews as full paths), why an automatic run stopped, and what is to be decided.",
             "inputSchema": object(json!({"session": {"type": "string"}, "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT.as_secs(),
                 "description": "Wait up to this many seconds for the work to stop at a decision or end."}}), &["session"]),
@@ -225,6 +230,41 @@ impl Control {
             }
             std::thread::sleep(POLL);
         }
+    }
+
+    /// A session's message as one thing, after waiting up to `wait` for its answer: a crew's plan,
+    /// steps and answer are one message. With what to do next: answer its questions, say yes to
+    /// what it offered, or send the next message.
+    fn message(&self, session: &str, task: &str, wait: Duration) -> Result<Value, String> {
+        let started = Instant::now();
+        let mut answer = loop {
+            let answer = self.ask("sessions.answer", json!({"id": session, "task": task}))?;
+            let waits_for_approval = answer["tasks"].as_array().is_some_and(|t| t.iter().any(|t| t["state"] == "waiting_approval"));
+            if answer["open"] != true || waits_for_approval || started.elapsed() >= wait {
+                break answer;
+            }
+            std::thread::sleep(POLL);
+        };
+        let said = answer["text"].as_str().unwrap_or_default().to_owned();
+        let next = if answer["open"] == true {
+            "Still working: session_message with this session and wait_seconds to follow.".to_owned()
+        } else if let Some(quiz) = craftcrew_proto::questions::parse(&said) {
+            answer["questions"] = serde_json::to_value(&quiz).unwrap_or_default();
+            "The agent asks before it starts: answer with session_send to the same session (ask the user unless they told you to decide).".to_owned()
+        } else if let Some(offer) = craftcrew_proto::proposal::parse(&said) {
+            answer["proposed"] = json!(offer.work);
+            format!(
+                "Nothing was started: the agent offers to do this. To start it, session_send to the same session with the prompt \"{}\".",
+                craftcrew_proto::proposal::GO
+            )
+        } else {
+            "session_send with `session` for the next message.".to_owned()
+        };
+        answer["next"] = json!(next);
+        if let Some(obj) = answer.as_object_mut() {
+            obj.remove("tasks");
+        }
+        Ok(answer)
     }
 
     fn tasks_answer(&self, tasks: &Value, wait: Duration) -> Result<ToolResult, String> {
@@ -457,6 +497,12 @@ impl Control {
             .collect();
         let plan_first = args.get("plan_first").and_then(Value::as_bool).unwrap_or(false);
         let mut req = json!({"prompt": prompt, "apps": args.get("apps").cloned().unwrap_or_else(|| json!([])), "folders": folders});
+        if let Some(template) = str_arg(args, "template") {
+            req["template"] = json!(template);
+        }
+        if args.get("talk").and_then(Value::as_bool).unwrap_or(false) {
+            req["talk"] = json!(true);
+        }
         if let Some(id) = str_arg(args, "session") {
             req["id"] = json!(id);
         }
@@ -465,8 +511,10 @@ impl Control {
                 req[key] = json!(v);
             }
         }
+        if let Some(asked) = args.get("plan_first").and_then(Value::as_bool) {
+            req["plan_first"] = json!(asked);
+        }
         if plan_first {
-            req["plan_first"] = json!(true);
             for key in ["auto_accept", "auto_next"] {
                 if let Some(on) = args.get(key).and_then(Value::as_bool) {
                     req[key] = json!(on);
@@ -483,11 +531,14 @@ impl Control {
         let task = sent["task"]["id"].as_str().unwrap_or_default().to_owned();
         let wait = wait_of(args);
         let mut out = json!({"session": session, "task": task, "workdir": sent["session"]["workdir"]});
-        if plan_first {
+        if let Some(warnings) = sent.get("warnings").filter(|w| w.as_array().is_some_and(|w| !w.is_empty())) {
+            out["warnings"] = warnings.clone();
+        }
+        // Work in phases: asked for, or because the template is made for it.
+        if plan_first || sent["task"]["phase"]["kind"] == "plan" {
             out["project"] = self.project(&session, wait)?;
         } else {
-            out["message"] = self.wait_task(&task, wait)?.0;
-            out["next"] = json!("session_send with `session` for the next message.");
+            out["message"] = self.message(&session, &task, wait)?;
         }
         Ok(text(&out))
     }
@@ -586,6 +637,9 @@ impl Tools for Control {
             "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args))),
             "transfer" => self.transfer(&args),
             "session_send" => self.session_send(&args),
+            "session_message" => {
+                need(&args, "session").and_then(|id| self.message(id, str_arg(&args, "task").unwrap_or_default(), wait_of(&args))).map(|m| text(&m))
+            }
             "session_phases" => need(&args, "session").and_then(|id| self.project(id, wait_of(&args))).map(|p| text(&p)),
             "decide_phase" => self.decide_phase(&args),
             "list_approvals" => self.approvals(),

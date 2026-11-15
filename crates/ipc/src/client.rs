@@ -123,7 +123,7 @@ fn read_loop(mut reader: BufReader<Stream>, shared: &Shared) {
             }
             Ok(Some(ServerMessage::Push { push })) => {
                 let mut pushes = shared.pushes.lock().unwrap_or_else(PoisonError::into_inner);
-                if pushes.as_ref().is_some_and(|tx| tx.send(push).is_err()) {
+                if pushes.as_ref().is_some_and(|tx| tx.send(*push).is_err()) {
                     *pushes = None;
                 }
             }

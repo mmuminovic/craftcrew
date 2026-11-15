@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for app ads where a thumb taps and the screen reacts: a hand holding a phone with a flat green or plain screen, ready for the real UI to be composited. Prompts per model plus take checks. 4–5 s.
 skills: video-prompts, promo-video, app-store-assets
 plan_first: false
+generator: true
 ---
 Write a hand-and-phone shot for the user's app ad: a thumb taps, the screen reacts. The screen stays flat so the real screen recording can be composited. 4–5 s, 9:16.
 

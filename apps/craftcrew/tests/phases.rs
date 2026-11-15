@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{ProjectInfo, SessionSent, TaskInfo};
+use craftcrew_proto::ipc::{PhasePartKind, ProjectInfo, SessionSent, TaskInfo};
 use craftcrew_proto::{CraftApp, PermissionMode, PhaseState, ProjectState, TaskState};
 use craftcrew_testkit::make_fake_app_bundle;
 use serde_json::{Value, json};
@@ -197,10 +197,10 @@ fn a_plan_then_its_phases_one_by_one() {
     assert!(plan_md.starts_with("Here is the plan in 2 phases.") && plan_md.contains("```craftcrew-plan"), "{plan_md}");
     let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
     assert!(planner.contains("you plan the work in phases") && planner.contains("The apps the phases may use: VectorCraft, PhotoCraft"), "{planner}");
-    // A plain message waits for the plan's decision.
-    let refused = plain_send(&c, &sid).unwrap_err();
-    assert!(refused.contains("approve, improve or decline the plan, or cancel the project"), "{refused}");
+    // (A plain message now is talk about the plan: `talk_while_a_decision_waits`.)
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("decide on the plan first"));
+    // The plan's task carries what it is, so nothing has to read it off its prompt.
+    assert_eq!(sent.task.phase.as_ref().map(|part| (part.kind, part.project.as_str())), Some((PhasePartKind::Plan, p.id.as_str())));
 
     // Approving the plan starts phase 1.
     let p = decide(&c, &sid, json!("plan"), "approve", None).unwrap();
@@ -214,13 +214,15 @@ fn a_plan_then_its_phases_one_by_one() {
     assert!(report_md.starts_with("# Phase 01 · brief — The brief (v1)\n\nThe brief is in assets/brief.md.\n"), "{report_md}");
     assert!(report_md.contains("## Not done\n\nNothing."), "{report_md}");
     let phase1 = task(&c, first.task.as_deref().unwrap());
-    assert_eq!(phase1.summary.apps, [CraftApp::VectorCraft, CraftApp::PhotoCraft], "no apps in the plan: the message's");
+    assert!(phase1.summary.apps.is_empty(), "no app in the plan: the phase only writes");
+    assert_eq!(phase1.summary.phase.as_ref().map(|part| (part.kind, part.n, part.run)), Some((PhasePartKind::Phase, 1, 1)));
     let run1 = run_with(&runs(&s), "This is phase 1 of 2");
     let prompt1 = run1["stdin"].as_str().unwrap();
     assert!(prompt1.contains("Do this\nphase, and only this phase.") && prompt1.contains("- Deliverable: brief.png"), "{prompt1}");
-    assert!(!system_prompt(&run1).contains("## Questions before you start"), "a phase does not ask");
-    let refused = plain_send(&c, &sid).unwrap_err();
-    assert!(refused.contains("approve, improve or decline phase 1, or cancel the project"), "{refused}");
+    // A phase does not ask, and it has what the user asked for, in their words.
+    assert!(prompt1.contains("nobody answers questions while it runs") && prompt1.contains("- Apps: none (this phase works in no app"), "{prompt1}");
+    assert!(prompt1.contains("## What the user asked for") && prompt1.contains("> A fox logo and a poster with it\n"), "{prompt1}");
+    assert!(prompt1.contains("- This is work to do now, not talk."), "its note: {prompt1}");
     assert!(c.call::<_, ProjectInfo>("phases.start_next", &json!({"session": sid})).unwrap_err().to_string().contains("decide on phase 1 first"));
     assert!(decide(&c, &sid, json!(1), "improve", None).unwrap_err().contains("improve needs a comment"));
     assert!(decide(&c, &sid, json!(2), "approve", None).unwrap_err().contains("phase 2 (poster) has not run yet"));
@@ -232,8 +234,6 @@ fn a_plan_then_its_phases_one_by_one() {
     assert_eq!((p.state, p.next, p.phases.first().map(|ph| ph.state)), (ProjectState::PhaseReview, Some(2), Some(PhaseState::Approved)));
     assert_eq!(p.phases.first().unwrap().locked, ["assets/brief.md"]);
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("approved already"));
-    let refused = plain_send(&c, &sid).unwrap_err();
-    assert!(refused.contains("start phase 2"), "{refused}");
     // Someone changes a locked file before the next phase.
     std::fs::write(folder.join("assets/brief.md"), "changed").unwrap();
 
@@ -270,14 +270,15 @@ fn a_plan_then_its_phases_one_by_one() {
     assert_eq!(next.session.project.as_ref().map(|p| p.state), Some(ProjectState::Done));
 }
 
+/// A plan block that cannot be used. (Words with no block are not a plan that is not valid: the
+/// planner answered the user.)
+const NO_PHASES: &str = "Here.\n\n```craftcrew-plan\n{\"brief\": \"Nothing\", \"phases\": []}\n```";
+
 #[test]
 fn a_plan_that_is_not_valid_gets_one_more_try_and_a_declined_plan_ends() {
     let phases = json!([phase("brief", &[], &[]), phase("poster", &["photocraft"], &["brief"])]);
     let corrected = format!("```craftcrew-plan\n{}\n```", json!({"brief": "Fixed", "phases": phases}));
-    let (s, c) = phases_daemon(
-        &[claude("plan-1", "I will just start working.", true), claude("plan-1", &corrected, true), claude("other", "Done.", true)],
-        20,
-    );
+    let (s, c) = phases_daemon(&[claude("plan-1", NO_PHASES, true), claude("plan-1", &corrected, true), claude("other", "Done.", true)], 20);
     let sent = send_plan_first(&c, "single");
     let sid = sent.session.id.clone();
     let folder = PathBuf::from(&sent.session.workdir);
@@ -285,7 +286,10 @@ fn a_plan_that_is_not_valid_gets_one_more_try_and_a_declined_plan_ends() {
     assert_eq!(p.plan.as_ref().map(|pl| pl.brief.as_str()), Some("Fixed"));
     assert_ne!(p.plan_task.as_deref(), Some(sent.task.id.as_str()), "the retry is the plan's task now");
     let retry = run_with(&runs(&s), "The plan was not valid");
-    assert_eq!(retry["stdin"].as_str(), Some("The plan was not valid: no ```craftcrew-plan block found. Answer with the corrected block only."));
+    assert_eq!(
+        retry["stdin"].as_str(),
+        Some("The plan was not valid: the plan has 0 phases; it needs 1 to 12. Answer with the corrected block only.")
+    );
     assert_eq!(after(&retry["argv"], "--resume").as_deref(), Some("plan-1"), "in the plan's conversation");
     // An answer that was only the block: `plan.md` for people, with the block.
     let plan_md = std::fs::read_to_string(folder.join("plan.md")).unwrap();
@@ -302,7 +306,7 @@ fn a_plan_that_is_not_valid_gets_one_more_try_and_a_declined_plan_ends() {
 #[test]
 fn a_plan_not_valid_twice_fails_the_project() {
     let later = json!([phase("brief", &[], &["poster"]), phase("poster", &[], &[])]);
-    let (_s, c) = phases_daemon(&[claude("plan-1", "No plan here.", true), claude("plan-1", &plan(later), true), claude("other", "Done.", true)], 20);
+    let (_s, c) = phases_daemon(&[claude("plan-1", NO_PHASES, true), claude("plan-1", &plan(later), true), claude("other", "Done.", true)], 20);
     let sent = send_plan_first(&c, "single");
     let sid = sent.session.id.clone();
     let p = wait(&c, &sid, "the failed plan", state_is(ProjectState::Failed));
@@ -357,18 +361,16 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     assert!(folder.join("_declined/vectorcraft/v2/logo.svg").is_file() && !folder.join("vectorcraft/v2").exists());
     assert!(folder.join("vectorcraft/v1/logo.svg").is_file());
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("was declined"));
-    let refused = plain_send(&c, &sid).unwrap_err();
-    assert!(refused.contains("approve, improve or decline phase 1"), "{refused}");
 
     // Improve after a decline starts over, fresh, in the next version (no clash with the declined v2).
     decide(&c, &sid, json!(1), "improve", Some("Start again, simpler")).unwrap();
     let p = wait(&c, &sid, "v3", state_is(ProjectState::PhaseReview));
     assert_eq!((p.phases[0].state, p.phases[0].iteration), (PhaseState::Failed, 3), "its task failed");
-    assert!(p.phases[0].report.as_ref().unwrap().summary.starts_with("The phase did not finish (failed)"));
+    assert!(p.phases[0].report.as_ref().unwrap().summary.starts_with("The phase did not finish (failed: "));
     let run3 = run_with(&runs(&s), "## Start over (run v3)");
     assert_eq!(after(&run3["argv"], "--resume"), None);
-    assert!(system_prompt(&run3).contains("vectorcraft/v3"), "the next version folder");
-    assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("failed; improve it"));
+    assert!(run3["stdin"].as_str().unwrap().contains("go in `vectorcraft/v3`"), "the next version folder, told with the run: {}", run3["stdin"]);
+    assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("did not finish; improve it to run it again (no comment needed)"));
 
     // An answer without a report: one that says so.
     decide(&c, &sid, json!(1), "improve", Some("Try once more")).unwrap();
@@ -395,6 +397,194 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     {
         assert!(journal.contains(heading), "{heading}: {journal}");
     }
+}
+
+fn send(c: &Client, session: &str, prompt: &str) -> SessionSent {
+    c.call("sessions.send", &json!({"id": session, "prompt": prompt, "agent": "claude"})).unwrap()
+}
+
+/// The task `id` once it has ended.
+fn ended(c: &Client, id: &str) -> TaskInfo {
+    let started = Instant::now();
+    loop {
+        let t = task(c, id);
+        if t.summary.state.is_terminal() {
+            return t;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{:?}", t.summary.state);
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+#[test]
+fn talk_while_a_decision_waits() {
+    let offer = "A poster after the logo would round it off.\n\n```craftcrew-proposal\n{\"work\": \"Add a poster phase after the logo.\"}\n```";
+    let v1 = json!([phase("logo", &["vectorcraft"], &[])]);
+    let v2 = json!([phase("logo", &["vectorcraft"], &[]), phase("poster", &["photocraft"], &["logo"])]);
+    let (s, c) = phases_daemon(
+        &[
+            // The planner answers in words first: the request was a question.
+            claude("plan-1", "A logo and a poster are two phases. What is the brand called?", true),
+            claude("plan-1", &plan(v1), true),
+            // Talk about the plan: an answer, then a change handed to Improve.
+            claude("plan-1", "The logo comes first because the poster uses it.", true),
+            claude("plan-1", offer, true),
+            claude("plan-1", &plan(v2), true),
+            claude("vector-1", &report("A fox logo.", &[]), true),
+            // Talk about the phase that waits, in its own conversation.
+            claude("vector-1", "It is orange because foxes are.", true),
+        ],
+        20,
+    );
+    let sent = send_plan_first(&c, "per_app");
+    let sid = sent.session.id.clone();
+    // No plan block and no quiz: the planner talked, and waits for the user's reply.
+    let p = wait(&c, &sid, "the planner's words", |p| p.asking);
+    assert_eq!((p.state, p.plan.is_none(), p.error.is_none()), (ProjectState::Planning, true, true));
+    assert!(system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it")).contains("## Talk first, when it is talk"));
+    // The reply goes on with the planner, even with Plan first still on.
+    let reply: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Lisica. Just the logo for now.", "agent": "claude", "plan_first": true})).unwrap();
+    assert_eq!(reply.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Plan));
+    let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    let plan_task = p.plan_task.clone().unwrap();
+
+    // A question about the plan: answered in the plan's conversation, read only, nothing changed.
+    let asked = send(&c, &sid, "Why is the logo first?");
+    assert_eq!((asked.task.apps.len(), asked.task.permission, asked.task.intent.as_deref()), (0, PermissionMode::Read, Some("review")));
+    assert_eq!(asked.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Talk));
+    assert_eq!(ended(&c, &asked.task.id).final_text.as_deref(), Some("The logo comes first because the poster uses it."));
+    let p = project(&c, &sid);
+    assert_eq!((p.state, p.plan_version, p.plan_task.as_deref()), (ProjectState::PlanReview, 1, Some(plan_task.as_str())), "the plan still waits");
+    let talk = run_with(&runs(&s), "Why is the logo first?");
+    assert_eq!(after(&talk["argv"], "--resume").as_deref(), Some("plan-1"));
+    let prompt = talk["stdin"].as_str().unwrap();
+    assert!(prompt.starts_with("Why is the logo first?\n\n---\nCraftCrew's note on this message (not the user's words):"), "{prompt}");
+    assert!(prompt.contains("its plan (v1; `plan.md` in the session folder) waits for the user's decision"), "{prompt}");
+    assert!(prompt.contains("Change nothing now") && prompt.contains("runs the plan again with your words as the comment of Improve"), "{prompt}");
+    // Another plan cannot start meanwhile.
+    let second = c.call::<_, SessionSent>("sessions.send", &json!({"id": sid, "prompt": "Another job", "plan_first": true})).unwrap_err().to_string();
+    assert!(second.contains("another plan can start when this work is over"), "{second}");
+
+    // A change the user asks for is not made: the agent offers it, and the yes is Improve.
+    let wish = send(&c, &sid, "Could it have a poster too?");
+    let offered = craftcrew_proto::proposal::parse(ended(&c, &wish.task.id).final_text.as_deref().unwrap()).unwrap();
+    assert_eq!((project(&c, &sid).state, project(&c, &sid).plan_version), (ProjectState::PlanReview, 1));
+    let go = send(&c, &sid, &craftcrew_proto::proposal::go_prompt(&offered, "in the same colors"));
+    assert_eq!(go.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Plan), "the plan's next version");
+    let p = wait(&c, &sid, "the plan v2", |p| p.state == ProjectState::PlanReview && p.plan_version == 2);
+    assert_eq!(p.phases.len(), 2);
+    let improve = run_with(&runs(&s), "The user wants the plan changed:");
+    assert!(
+        improve["stdin"].as_str().unwrap().contains("changed: Add a poster phase after the logo.\n\nAlso: in the same colors"),
+        "{}",
+        improve["stdin"]
+    );
+
+    // The same while a phase waits: its own conversation, its report named, nothing changed.
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let asked = send(&c, &sid, "Why orange?");
+    assert_eq!(ended(&c, &asked.task.id).final_text.as_deref(), Some("It is orange because foxes are."));
+    let talk = run_with(&runs(&s), "Why orange?");
+    assert_eq!(after(&talk["argv"], "--resume").as_deref(), Some("vector-1"));
+    let prompt = talk["stdin"].as_str().unwrap();
+    assert!(prompt.contains("phase 1 \"The logo\" (run v1) ended with its report and waits for the user's decision"), "{prompt}");
+    assert!(prompt.contains("`phases/01-logo/report-v1.md`") && prompt.contains("runs this phase again"), "{prompt}");
+    let now = project(&c, &sid);
+    assert_eq!((now.state, now.phases[0].state, now.phases[0].iteration), (p.state, PhaseState::Review, 1));
+    // The talk is a plain message in the journal, not a run of the phase.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert!(journal.contains("**Asked:** Why orange?") && journal.matches("## Phase 01 logo (v1) · ").count() == 1, "{journal}");
+}
+
+#[test]
+fn a_template_made_for_phases_plans_first_and_every_phase_gets_its_brief() {
+    let (s, c) = phases_daemon(
+        &[claude("plan-1", &plan(json!([phase("logo", &["vectorcraft"], &[])])), true), claude("w-1", &report("The logo.", &[]), true)],
+        20,
+    );
+    let list: Vec<craftcrew_proto::ipc::TemplateInfo> = c.call("templates.list", &Value::Null).unwrap();
+    let campaign = list.iter().find(|t| t.plan_first).expect("a template made for phases");
+    // No `plan_first` in the request: the template says so (from the window, the CLI or MCP alike).
+    let sent: SessionSent = c
+        .call(
+            "sessions.send",
+            &json!({"prompt": "Launch of our app Lisica", "apps": ["vectorcraft"], "agent": "claude", "mode": "single", "template": campaign.id}),
+        )
+        .unwrap();
+    let sid = sent.session.id.clone();
+    assert_eq!(sent.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Plan));
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    let brief = format!("with the template \"{}\": `work/templates/{}.md` in the session folder", campaign.name, campaign.id);
+    let planner = run_with(&runs(&s), "Launch of our app Lisica");
+    let told = planner["stdin"].as_str().unwrap();
+    assert!(told.starts_with("Launch of our app Lisica\n\n---\nCraftCrew's note on this message"), "{told}");
+    assert!(told.contains(&brief) && told.contains("plan the phases from the brief's own phases") && told.contains("You only plan"), "{told}");
+    // The phase's agent, in a fresh conversation, is told of the brief and has the request.
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let run = run_with(&runs(&s), "This is phase 1 of 1");
+    let told = run["stdin"].as_str().unwrap();
+    assert!(told.contains(&brief) && told.contains("fill every field") && told.contains("> Launch of our app Lisica"), "{told}");
+    // A request that says no gets no plan.
+    let plain: SessionSent = c
+        .call("sessions.send", &json!({"prompt": "Just a banner", "apps": ["vectorcraft"], "agent": "claude", "mode": "single", "template": campaign.id, "plan_first": false}))
+        .unwrap();
+    assert!(plain.task.phase.is_none() && plain.session.project.is_none());
+}
+
+#[test]
+fn a_crew_phase_is_judged_by_what_its_steps_did() {
+    let phases = json!([phase("set", &["vectorcraft", "photocraft"], &[]), phase("ad", &["vectorcraft", "photocraft"], &[])]);
+    let steps = json!({"steps": [
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo.", "needs": []},
+        {"id": "photo", "app": "photocraft", "prompt": "Retouch the photo.", "needs": []}]});
+    let no_app = json!({"steps": [{"id": "cut", "app": "filmcraft", "prompt": "Cut it.", "needs": []}]});
+    let (_s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(phases), true),
+            // Phase 1: one step fails; the answer still ends with a tidy report.
+            claude("coord-1", &format!("```json\n{steps}\n```"), true),
+            claude("vector-1", "VectorCraft did not answer", false),
+            claude("photo-1", "Photo done.", true),
+            claude("coord-1", &report("The logo and the photo.", &[]), true),
+            // Phase 2: a plan that is not valid, twice.
+            claude("coord-2", &format!("```json\n{no_app}\n```"), true),
+            claude("coord-2", &format!("```json\n{no_app}\n```"), true),
+        ],
+        20,
+    );
+    let sent: SessionSent = c
+        .call(
+            "sessions.send",
+            &json!({"prompt": "A logo and a photo", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "mode": "per_app", "plan_first": true,
+                "auto_accept": true, "auto_next": true}),
+        )
+        .unwrap();
+    let sid = sent.session.id.clone();
+    // The automatic run stops: a step did not finish, whatever the answer's report says.
+    let p = wait(&c, &sid, "phase 1", |p| p.state == ProjectState::PhaseReview && p.stopped_reason.is_some());
+    assert_eq!(p.phases[0].state, PhaseState::Review, "not approved by itself");
+    let r = p.phases[0].report.as_ref().unwrap();
+    assert_eq!(r.summary, "The logo and the photo.");
+    // (The two steps run at once: whichever started first got the answer that fails.)
+    assert!(r.not_done.iter().any(|x| x.starts_with("Step `") && x.contains("did not finish: VectorCraft did not answer")), "{r:?}");
+    assert!(p.stopped_reason.as_deref().unwrap().contains("left work not done: Step `"), "{:?}", p.stopped_reason);
+    assert_eq!(p.phases[1].state, PhaseState::Pending, "the next phase did not start");
+    // The user approves it as it is; the next phase's crew never gets a plan: it failed, with why.
+    decide(&c, &sid, json!(1), "approve", None).unwrap();
+    let p =
+        wait(&c, &sid, "phase 2", |p| p.state == ProjectState::PhaseReview && p.phases[1].state != PhaseState::Running && p.phases[1].iteration == 1);
+    assert_eq!(p.phases[1].state, PhaseState::Failed);
+    let r = p.phases[1].report.as_ref().unwrap();
+    assert!(r.summary.contains("The coordinator's plan was not valid twice"), "{r:?}");
+    // It simply runs again: no comment is needed for a run that did not finish.
+    assert!(decide(&c, &sid, json!(1), "improve", None).unwrap_err().contains("improve needs a comment: what should change in phase 1 (set)"));
+    let p = decide(&c, &sid, json!(2), "improve", None).unwrap();
+    assert_eq!((p.state, p.phases[1].iteration), (ProjectState::Running, 2));
+    let p: ProjectInfo = c.call("phases.cancel", &json!({"session": sid})).unwrap();
+    assert_eq!((p.state, p.phases[1].state), (ProjectState::Cancelled, PhaseState::Failed), "no phase is left working");
 }
 
 #[test]
@@ -562,8 +752,9 @@ fn both_modes_run_to_the_end_and_a_later_look_runs_only_the_dependents_again() {
     assert_eq!(states(&p), [(PhaseState::Approved, 1), (PhaseState::Declined, 2), (PhaseState::Stale, 2), (PhaseState::Stale, 2)]);
     let refused = c.call::<_, ProjectInfo>("phases.start_next", &json!({"session": sid})).unwrap_err().to_string();
     assert!(refused.contains("decide on phase 2 first"), "{refused}");
-    assert!(decide(&c, &sid, json!(3), "approve", None).unwrap_err().contains("has to run again"));
-    assert!(plain_send(&c, &sid).unwrap_err().contains("approve, improve or decline phase 2"));
+    // A stale phase is kept as it is only once what it builds on is approved again.
+    assert!(decide(&c, &sid, json!(3), "approve", None).unwrap_err().contains("which is not approved yet"));
+    assert!(decide(&c, &sid, json!(3), "decline", None).unwrap_err().contains("has to run again"));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(runs(&s).len(), 8, "nothing ran on the declined phase");
 }

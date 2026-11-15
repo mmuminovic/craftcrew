@@ -71,7 +71,7 @@ fn skills_reach_the_session_folder_and_both_agents() {
     assert!(skills.join("craftcrew-basics/SKILL.md").is_file());
     assert!(skills.join("craftcrew-basics/.craftcrew-managed").is_file());
     assert!(skills.join("poster-rules/SKILL.md").is_file());
-    let claude = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with("A poster"))).unwrap();
+    let claude = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("A poster\n\n---\nCraftCrew's note"))).unwrap();
     assert!(allowed_tools(&claude["argv"]).contains(&"Skill".to_owned()), "{claude}");
     // What the task shows of its folder leaves the skills out.
     let shown = s.ok(&["show", &sent.task.id]);
@@ -90,7 +90,7 @@ fn skills_reach_the_session_folder_and_both_agents() {
     done(&c, &next.task.id);
     assert!(!skills.join("craftcrew-basics").exists(), "disabled");
     assert!(skills.join("poster-rules/SKILL.md").is_file() && skills.join("by-hand/SKILL.md").is_file());
-    let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with("Now in Codex"))).unwrap();
+    let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("Now in Codex\n\n---\nCraftCrew's note"))).unwrap();
     let stdin = codex["stdin"].as_str().unwrap();
     assert!(stdin.contains("## Skills"), "{stdin}");
     assert!(stdin.contains("`poster-rules` — Our poster rules. Use it for posters."), "{stdin}");
@@ -160,7 +160,7 @@ fn a_visual_skill_brings_typography() {
     let next: SessionSent =
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Shorter, in Codex", "agent": "codex", "apps": ["vectorcraft"]})).unwrap();
     done(&c, &next.task.id);
-    let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with("Shorter, in Codex"))).unwrap();
+    let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("Shorter, in Codex\n\n---\nCraftCrew's note"))).unwrap();
     let stdin = codex["stdin"].as_str().unwrap();
     assert!(stdin.contains("`typography` — ") && stdin.contains("typography/SKILL.md"), "{stdin}");
 

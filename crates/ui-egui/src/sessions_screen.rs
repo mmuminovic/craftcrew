@@ -166,12 +166,20 @@ pub fn retry_request(session: &str, m: &SessionMessage) -> Value {
     if !m.task.folders.is_empty() {
         params["folders"] = json!(m.task.folders);
     }
+    // The daemon sends it with what the message was sent with: a crew's with its message's apps
+    // and permission (not its coordinator's own: no app, read only), any with its template.
+    params["retry_of"] = json!(task.id);
+    if task.intent.as_deref() == Some("talk") {
+        params["talk"] = json!(true);
+    }
     params
 }
 
-/// The message's answer is a quick quiz for the user ([`crate::quiz`]).
+/// A coordinator answered the user itself instead of planning, so its message ended there: a quick
+/// quiz ([`crate::quiz`]), or words — talk, or what it would do with "shall I start?"
+/// ([`crate::proposal_card`]).
 fn asks(m: &SessionMessage) -> bool {
-    m.task.final_text.as_deref().and_then(craftcrew_proto::questions::parse).is_some()
+    m.task.final_text.as_deref().is_some_and(|t| craftcrew_proto::questions::parse(t).is_some() || craftcrew_proto::proposal::is_talk(t))
 }
 
 /// Running, waiting, or limited (it goes on by itself): the next message must wait.
@@ -260,6 +268,19 @@ impl<'a> Crew<'a> {
             .then(|| last.task.final_text.as_deref().and_then(craftcrew_proto::questions::parse))
             .flatten()
             .map(|q| (last, q))
+    }
+
+    /// What the coordinator said to the user instead of planning (talk, or what it would do with
+    /// "shall I start?"): the message's answer, with no step.
+    pub fn talk(&self) -> Option<&'a SessionMessage> {
+        let last = self.coordinators.last().copied()?;
+        let text = last.task.final_text.as_deref()?;
+        let talks = last.task.summary.state == TaskState::Done
+            && self.steps.is_empty()
+            && self.merge.is_none()
+            && craftcrew_proto::questions::parse(text).is_none()
+            && craftcrew_proto::proposal::is_talk(text);
+        talks.then_some(last)
     }
 
     /// How the message stands: working while open, else its answer's state, else its plan's.
@@ -788,6 +809,10 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
             ui.set_width(ui.available_width().min(640.0));
             ui.spacing_mut().item_spacing.y = 10.0;
             for (icon, text) in [
+                (
+                    Icon::Spark,
+                    "Ask, think an idea through, or say what to make: the agent tells talk from work, and when it is not sure it answers and asks before it starts anything.",
+                ),
                 (Icon::Folder, "The session gets its own folder, and every file it makes is saved there."),
                 (Icon::Message, "Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files."),
                 (Icon::Layers, "Each session is independent of the others."),
@@ -822,6 +847,9 @@ fn conversation(
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
     }
     let summary = view.info.summary.clone();
+    // What the messages' cards need to know of the session while they are drawn.
+    state.sessions.phases.working = view.working();
+    state.sessions.phases.waits = summary.project.as_deref().is_some_and(|p| p.state.is_open() && crate::phases_view::waiting(p).is_some());
     // The title (renamed in place), Rename, Open folder, and Delete in "More".
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -910,6 +938,7 @@ fn conversation(
     if let Some(project) = summary.project.as_deref() {
         ui.add_space(4.0);
         crate::phases_view::strip(ui, state, project, actions);
+        crate::phases_view::confirm_cancel(ui.ctx(), state, &project.session, actions);
     }
     if let Some((ok, text)) = &state.sessions.message {
         ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger }));
@@ -959,12 +988,12 @@ fn conversation(
             let project = summary.project.as_deref();
             match item {
                 Item::One(m) => {
-                    let ctx = Phased { project, part: project.and_then(|_| crate::phases_view::part(messages, m)), workdir: &summary.workdir };
+                    let ctx = Phased { project, placed: crate::phases_view::part(messages, m, project), workdir: &summary.workdir };
                     message(ui, state, m, &files, thumbs, markdown, retry, answerable, &ctx, actions);
                 }
                 Item::Crew(crew) => {
-                    let part = project.and(crew.first()).and_then(|m| crate::phases_view::part(messages, m));
-                    let ctx = Phased { project, part, workdir: &summary.workdir };
+                    let placed = crew.first().and_then(|m| crate::phases_view::part(messages, m, project));
+                    let ctx = Phased { project, placed, workdir: &summary.workdir };
                     crew_message(ui, state, crew, thumbs, markdown, answerable, &ctx, actions);
                 }
             }
@@ -1150,46 +1179,70 @@ fn answer_card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R 
 
 /// A message's part in the session's work in phases, if it has one.
 struct Phased<'a> {
+    /// The session's newest work in phases.
     project: Option<&'a craftcrew_proto::ipc::ProjectInfo>,
-    part: Option<crate::phases_view::Part>,
+    /// What the message is in work in phases, and whether in the newest one.
+    placed: Option<crate::phases_view::Placed>,
     workdir: &'a str,
 }
 
 impl Phased<'_> {
+    fn part(&self) -> Option<crate::phases_view::Part> {
+        self.placed.map(|p| p.part)
+    }
+
+    /// The message's own project is the one the session shows: its cards can be decided on.
+    fn current(&self) -> Option<&craftcrew_proto::ipc::ProjectInfo> {
+        self.project.filter(|_| self.placed.is_some_and(|p| p.current))
+    }
+
     /// The user's bubble, or for a phase's run (whose prompt is CraftCrew's) a line naming it.
     fn bubble(&self, ui: &mut egui::Ui, prompt: &str, at: i64) {
-        match self.part {
-            Some(crate::phases_view::Part::Phase { n, run }) => crate::phases_view::phase_divider(ui, self.project, n, run),
+        match self.part() {
+            Some(crate::phases_view::Part::Phase { n, run }) => crate::phases_view::phase_divider(ui, self.current(), n, run),
             _ => user_bubble(ui, prompt, at),
         }
     }
 
     /// What the answer says, without the plan's or the report's block (shown as a card).
     fn prose(&self, text: &str) -> String {
-        match self.part {
+        match self.part() {
             Some(crate::phases_view::Part::Plan) => crate::phases_view::plan_prose(text),
             Some(crate::phases_view::Part::Phase { .. }) => crate::phases_view::report_prose(text),
             None => text.to_owned(),
         }
     }
 
-    /// The plan's or the phase's card under the answer of `task` (`text`: its final text).
+    /// The plan's or the phase's card under the answer of `task` (`text`: its final text). A plan
+    /// or a report of an earlier work in phases is shown as it was, with nothing to decide.
     fn card(&self, ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, task: &str, text: Option<&str>, actions: &mut Vec<Action>) {
-        match self.part {
+        match self.part() {
             Some(crate::phases_view::Part::Plan) => {
                 let Some(plan) = text.and_then(|t| craftcrew_proto::phases::parse_plan(t).ok()) else { return };
+                let project = self.current();
+                let working = state.sessions.phases.working;
                 let current =
-                    self.project.is_some_and(|p| p.state == craftcrew_proto::ProjectState::PlanReview && p.plan_task.as_deref() == Some(task));
-                crate::phases_view::plan_card(ui, state, self.project, &plan, current, actions);
+                    !working && project.is_some_and(|p| p.state == craftcrew_proto::ProjectState::PlanReview && p.plan_task.as_deref() == Some(task));
+                crate::phases_view::plan_card(ui, state, project, &plan, current, actions);
             }
             Some(crate::phases_view::Part::Phase { n, run }) => {
-                let Some(project) = self.project else { return };
+                let Some(project) = self.current() else { return };
                 let report = text.and_then(|t| craftcrew_proto::phases::parse_report(t).ok());
                 crate::phases_view::phase_card(ui, state, thumbs, project, self.workdir, n, run, report.as_ref(), actions);
             }
             None => {}
         }
     }
+}
+
+/// "Template: <name>" under a message sent with one (the message itself is the user's own words).
+fn template_tag(ui: &mut egui::Ui, state: &UiState, id: Option<&str>) {
+    let Some(id) = id else { return };
+    let name = state.sessions.templates.as_ref().and_then(|all| all.iter().find(|t| t.id == id)).map_or(id, |t| t.name.as_str());
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        ui.label(kit::text(format!("Template: {name}"), font::small(), TOKENS.faint))
+            .on_hover_text("The agent shaped this message into the template's brief (work/templates/ in the session's folder).");
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1208,18 +1261,30 @@ fn message(
     let t = TOKENS;
     let task = &m.task.summary;
     phased.bubble(ui, &m.task.prompt, task.created_at);
+    template_tag(ui, state, task.template.as_deref());
     let label = task.agent.map(|agent| crate::state::agent_label(agent, m.task.model.as_deref(), m.task.effort.as_deref()));
     let role = match task.apps.as_slice() {
         [app] => Some(format!("· {} agent", app.display_name())),
         _ => None,
     };
-    let cancel = (busy(task.state) && task.state != TaskState::Limited).then_some("Stops the agent.");
+    // A message waiting for the plan's limit can be cancelled too: it holds the session meanwhile.
+    let cancel = busy(task.state).then_some(if task.state == TaskState::Limited {
+        "Cancels this message instead of waiting for the limit to reset, so the session can take another one (e.g. to the other agent)."
+    } else {
+        "Stops the agent."
+    });
     answer_header(ui, state, task, label, role, task.state, cancel, actions);
     answer_card(ui, |ui| {
         if let Some(text) = &m.task.final_text {
-            // A quick quiz: what the agent says around it, then the questions to answer.
+            // A quick quiz: what the agent says around it, then the questions to answer. Or "shall
+            // I start?": what it says, then the card with Start working.
             let quiz = craftcrew_proto::questions::parse(text);
-            let said = if quiz.is_some() { craftcrew_proto::questions::without_block(text) } else { phased.prose(text) };
+            let proposal = if quiz.is_none() && task.state == TaskState::Done { craftcrew_proto::proposal::parse(text) } else { None };
+            let said = match (&quiz, &proposal) {
+                (Some(_), _) => craftcrew_proto::questions::without_block(text),
+                (None, Some(_)) => craftcrew_proto::proposal::without_block(&phased.prose(text)),
+                (None, None) => phased.prose(text),
+            };
             // The viewer names its tables after the `ui`'s id and their place in the text: each
             // answer gets an id of its own, or two answers' tables would share one.
             if !said.is_empty() {
@@ -1227,6 +1292,9 @@ fn message(
             }
             if let Some(quiz) = quiz {
                 crate::quiz::show(ui, state, &task.id, &quiz, answerable && task.state == TaskState::Done, actions);
+            }
+            if let Some(proposal) = proposal {
+                crate::proposal_card::show(ui, state, &task.id, &proposal, answerable, actions);
             }
         } else if busy(task.state) {
             let doing = match task.state {
@@ -1247,6 +1315,7 @@ fn message(
         if let Some(error) = &m.task.error
             && task.state != TaskState::Done
             && task.state != TaskState::Limited
+            && !(task.state == TaskState::Cancelled && error == "cancelled")
         {
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::XCircle, 16.0, t.danger);
@@ -1255,7 +1324,7 @@ fn message(
         }
         activity(ui, m, busy(task.state));
         shots(ui, state, thumbs, m);
-        if failed(task.state) {
+        if failed(task.state) && task.phase.is_none() && phased.part().is_none() {
             let session = task.session.clone().unwrap_or_default();
             let what = if task.state == TaskState::Cancelled { "Cancelled." } else { "This message failed." };
             ui.horizontal(|ui| {
@@ -1525,6 +1594,7 @@ fn crew_message(
     let task = &first.task.summary;
     let shown_state = crew.state();
     phased.bubble(ui, &first.task.prompt, task.created_at);
+    template_tag(ui, state, task.template.as_deref());
     let plan = crew.plan();
     let label = task.agent.map(|agent| crate::state::agent_label(agent, first.task.model.as_deref(), first.task.effort.as_deref()));
     let apps: Vec<&str> = plan.iter().filter_map(|s| s.app).fold(Vec::new(), |mut v, a| {
@@ -1547,10 +1617,26 @@ fn crew_message(
                 ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
             }
             crate::quiz::show(ui, state, &asked.task.summary.id, &quiz, answerable, actions);
+        } else if let Some(said) = crew.talk() {
+            // It answered the user itself: its words, and "shall I start?" when it offered to.
+            let text = said.task.final_text.as_deref().unwrap_or_default();
+            let words = craftcrew_proto::proposal::without_block(text);
+            if !words.is_empty() {
+                ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &words));
+            }
+            if let Some(proposal) = craftcrew_proto::proposal::parse(text) {
+                crate::proposal_card::show(ui, state, &said.task.summary.id, &proposal, answerable, actions);
+            }
         } else if plan.is_empty() {
-            let text = if planning { "Planning the steps…" } else { "No plan." };
+            // It may answer in words or plan the steps: both start here.
+            let limited = crew.coordinators.last().is_some_and(|c| c.task.summary.state == TaskState::Limited);
+            let text = match (planning, limited) {
+                (_, true) => "The plan's limit was reached; it goes on by itself when the limit resets.",
+                (true, false) => "Reading your message…",
+                (false, false) => "No plan.",
+            };
             ui.horizontal(|ui| {
-                if planning {
+                if planning && !limited {
                     ui.add(egui::Spinner::new().size(14.0).color(t.accent_hover));
                 }
                 ui.label(kit::text(text, font::body(), t.muted));
@@ -1577,16 +1663,34 @@ fn crew_message(
                 ui.label(kit::text(doing, font::body(), t.muted));
             });
         }
-        // Why it ended without an answer: the plan failed, or it was cancelled.
+        // Why it ended without an answer: its plan or its answer failed, or it was cancelled.
+        let ended = crew.merge.or(crew.coordinators.last().copied());
         if !crew.open()
-            && crew.merge.is_none()
-            && let Some(last) = crew.coordinators.last()
-            && let Some(error) = &last.task.error
+            && let Some(last) = ended
+            && last.task.summary.state != TaskState::Done
         {
-            ui.add(egui::Label::new(kit::text(format!("Error: {error}"), font::body(), t.danger)).wrap());
+            let cancelled = last.task.summary.state == TaskState::Cancelled;
+            if let Some(error) = last.task.error.as_deref().filter(|e| !(cancelled && *e == "cancelled")) {
+                ui.add(egui::Label::new(kit::text(format!("Error: {error}"), font::body(), t.danger)).wrap());
+            }
+            // Sent again as it was sent: the same apps, permission and template.
+            if phased.part().is_none() && task.phase.is_none() {
+                let can_retry = !state.sessions.phases.working && !state.sessions.retrying && state.connection.shows_content();
+                let session = task.session.clone().unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(kit::text(if cancelled { "Cancelled." } else { "This message failed." }, font::body(), t.muted));
+                    let hint = "Sends this message again, with the apps, permission and template it was sent with.";
+                    let button = ui.add_enabled(can_retry && !session.is_empty(), Button::secondary("↻ Retry").icon(Icon::Refresh).small());
+                    if button.on_hover_text(hint).clicked() {
+                        state.sessions.retrying = true;
+                        state.sessions.message = None;
+                        actions.push(Action::RetrySession(retry_request(&session, first)));
+                    }
+                });
+            }
         }
         // A phase done by a crew: its report, from the answer.
-        if phased.part.is_some() && !crew.open() {
+        if phased.part().is_some() && !crew.open() {
             phased.card(ui, state, thumbs, &task.id, answer, actions);
         }
         if let Some(text) = crew_spent_text(crew) {

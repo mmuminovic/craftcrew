@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for a 60 s brand film, a one-shot spec ad or an emotional reveal: a 100 BPM cinematic build in D minor across four acts, peak on the product/logo reveal. 60 s plus a 30 s version.
 skills: music-for-video, spec-ad, voice-over
 plan_first: false
+generator: true
 ---
 Compose a cinematic build for the {{BRAND}} brand film (video: {{VIDEO_PATH}}, narration: {{VO_PATH_OR_"no narration"}}).
 

@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when you want a premium "one-shot" spot through a 2.5D world, like a big TV commercial, and need the stations, beat grid and layer list planned before building. 20–30 s.
 skills: spec-ad, storyboard, music-for-video
 plan_first: false
+generator: true
 ---
 Plan a spec ad for {{PRODUCT}} as one continuous camera move through a 2.5D world in EffectCraft. For now only the plan and the station sheet, no building.
 

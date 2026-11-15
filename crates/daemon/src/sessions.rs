@@ -36,10 +36,10 @@ use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
     NewTask, Session, Task, TaskOutcome, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals,
     rename_session, session_tasks, set_session_mode, set_session_narrator, set_session_skills, set_task_crew, set_task_crew_session,
-    set_task_folders, set_task_fresh_reason, set_task_options, set_task_session, touch_session,
+    set_task_folders, set_task_fresh_reason, set_task_lane, set_task_options, set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
-use craftcrew_proto::ipc::{Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSummary};
+use craftcrew_proto::ipc::{MessageAnswer, Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSummary};
 use craftcrew_proto::{AgentKind, CraftApp, Narrator, PermissionMode, PermissionSource, RunMode, SessionMode, TaskKind, TaskState};
 use serde::Deserialize;
 use serde_json::Value;
@@ -90,8 +90,9 @@ pub struct SendParams {
     pub narrator: Option<Narrator>,
     /// Work in phases: the agent writes a plan first, without the apps, and each phase runs and
     /// waits for the user's decision ([`crate::phases`]).
+    /// `None`: as the template says (`plan_first` of its frontmatter), else no.
     #[serde(default)]
-    pub plan_first: bool,
+    pub plan_first: Option<bool>,
     /// With `plan_first`: approve the plan and every phase that ends well by themselves; `None`:
     /// `sessions.auto_accept`.
     #[serde(default)]
@@ -104,6 +105,19 @@ pub struct SendParams {
     /// session folder, a note on it to the message, and its skills to the session's.
     #[serde(default)]
     pub template: Option<String>,
+    /// Talk only: the agent answers in words, with no app's tools and read-only, whatever it would
+    /// make of the message itself. Without it the agent tells talk from work.
+    #[serde(default)]
+    pub talk: bool,
+    /// The message this one answers (the task that asked a quiz, or offered to start): it goes on
+    /// in exactly that conversation — its agent, lane and apps, whatever else the message names —
+    /// and never starts afresh.
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    /// "Retry": the message (its task) sent again. A crew's is sent with what its message was
+    /// sent with (its apps, permission, model), not with its coordinator's own.
+    #[serde(default)]
+    pub retry_of: Option<String>,
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
@@ -121,7 +135,8 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         workdir: s.workdir.display().to_string(),
         created_at: s.created_at,
         updated_at: s.updated_at,
-        message_count: u32::try_from(tasks.len()).unwrap_or(u32::MAX),
+        // A crew's tasks are one message.
+        message_count: u32::try_from(last.map_or(0, |t| message_number(tasks, t))).unwrap_or(u32::MAX),
         state: last.map(|t| t.state),
         agent: last.and_then(|t| t.agent),
         skills: s.skills.clone(),
@@ -152,11 +167,44 @@ fn lanes(tasks: &[Task]) -> Vec<SessionAgent> {
     lanes
 }
 
-/// The previous message whose agent conversation the next message to `agent` resumes: in a
-/// session with an agent per app the last one of the same lane (`apps == [app]`), otherwise the
-/// last one to the same agent.
-fn to_resume(earlier: &[Task], agent: AgentKind, lane: Option<CraftApp>) -> Option<&Task> {
-    earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some() && lane.is_none_or(|app| t.apps == [app]))
+/// The lane of a session's task: the conversation it belongs to (`tasks.lane`). A task from before
+/// lanes were stored: a crew's plan and answer are the coordinator's; anything else may be the one
+/// agent's (`single`) or, with one app, that app's.
+fn in_lane(t: &Task, lane: &str) -> bool {
+    match (&t.lane, t.crew_role.as_deref()) {
+        (Some(own), _) => own == lane,
+        (None, Some(crate::crew::COORDINATOR | crate::crew::MERGE)) => lane == LANE_COORDINATOR,
+        (None, Some(_)) => t.apps.first().is_some_and(|app| t.apps.len() == 1 && lane == app_lane(*app)),
+        (None, None) => lane == LANE_SINGLE || t.apps.first().is_some_and(|app| t.apps.len() == 1 && lane == app_lane(*app)),
+    }
+}
+
+/// `tasks.lane` of the one agent for every app.
+pub(crate) const LANE_SINGLE: &str = "single";
+/// `tasks.lane` of a crew's coordinator (its plans and answers).
+pub(crate) const LANE_COORDINATOR: &str = "coordinator";
+/// `tasks.lane` of the plan of work in phases.
+pub(crate) const LANE_PLAN: &str = "plan";
+
+/// `tasks.lane` of an app's agent.
+pub(crate) fn app_lane(app: CraftApp) -> String {
+    format!("app:{app}")
+}
+
+/// `tasks.intent`: the user marked the message as talk only.
+pub(crate) const INTENT_TALK: &str = "talk";
+/// `tasks.intent`: written while a plan or a phase waits for the user's decision.
+pub(crate) const INTENT_REVIEW: &str = "review";
+
+/// The previous message whose agent conversation the next message to `agent` in `lane` goes on
+/// with: the last one of the same lane that has a conversation.
+fn to_resume<'a>(earlier: &'a [Task], agent: AgentKind, lane: &str) -> Option<&'a Task> {
+    earlier.iter().rev().find(|t| t.agent == Some(agent) && t.session_id.is_some() && in_lane(t, lane))
+}
+
+/// The answer of a message asks the user something and waits: a quick quiz, or whether to start.
+pub(crate) fn asks_user(text: &str) -> bool {
+    craftcrew_proto::questions::parse(text).is_some() || craftcrew_proto::proposal::parse(text).is_some()
 }
 
 pub(crate) fn session(d: &Daemon, id: &str) -> Result<Session, String> {
@@ -220,6 +268,39 @@ pub fn get(d: &Daemon, id: &str) -> Result<SessionInfo, String> {
     let mut summary = summary_of(&s, &tasks);
     summary.project = crate::phases::project_info(d, &s.id).map(Box::new);
     Ok(SessionInfo { summary, messages })
+}
+
+/// `sessions.answer {id, task?}`: the message `task` is a part of (none: the session's last one)
+/// as one thing — whether it has answered, and its answer. The window, the terminal and MCP read
+/// a message the same way, whoever did it: one agent, or a crew (its plan, its steps, its answer).
+pub fn answer(d: &Daemon, id: &str, task: Option<&str>) -> Result<MessageAnswer, String> {
+    let s = session(d, id)?;
+    let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+    let of = match task.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(task) => tasks.iter().find(|t| t.id == task).ok_or_else(|| format!("session \"{}\" has no task {task}", s.title))?,
+        None => tasks.last().ok_or_else(|| format!("session \"{}\" has no message yet", s.title))?,
+    };
+    let key = message_key(of);
+    let message: Vec<Task> = tasks.iter().filter(|t| message_key(t) == key).cloned().collect();
+    let open = message.iter().any(|t| busy(t.state)) || crate::crew::open_message(&message).is_some();
+    let role = |t: &Task, r: &str| t.crew_role.as_deref() == Some(r);
+    // A crew: its answer; without one, its last plan (it answered itself, or the plan failed).
+    let holder = message
+        .iter()
+        .rev()
+        .find(|t| role(t, crate::crew::MERGE))
+        .or_else(|| message.iter().rev().find(|t| role(t, crate::crew::COORDINATOR)))
+        .or(message.last());
+    let plan_only = holder.is_some_and(|t| role(t, crate::crew::COORDINATOR) && !crate::crew::asks(t));
+    Ok(MessageAnswer {
+        open,
+        state: if open { TaskState::Running } else { holder.map_or(TaskState::Queued, |t| t.state) },
+        task: holder.map(|t| t.id.clone()),
+        // A plan of steps is not an answer for the user.
+        text: holder.filter(|_| !open && !plan_only).and_then(|t| t.final_text.clone()),
+        error: holder.filter(|t| !open && t.state != TaskState::Done).and_then(|t| t.error.clone()),
+        tasks: message.iter().map(crate::runner::summary).collect(),
+    })
 }
 
 /// `sessions.rename`.
@@ -296,26 +377,30 @@ pub(crate) fn busy(state: TaskState) -> bool {
 /// `sessions.send`: the next message, as an agent task in the session's folder. In a session with
 /// an agent per app, a message for one app goes to that app's lane; one for several apps (or none
 /// named: every installed one) is done by a crew ([`crate::crew`]): this makes its coordinator.
+/// Everything is checked before a new session is made, so a message that is refused leaves none.
 pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     if p.prompt.trim().is_empty() {
         return Err("the prompt is empty".into());
     }
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-    // Checked before a new session is made for them.
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let narrator = p.narrator.clone().map(|n| crate::narration::check_narrator(d, n)).transpose()?;
     let template = p.template.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|id| crate::templates::find(d, id)).transpose()?;
+    // Work in phases: asked for, or what the template is made for.
+    let plan_first = p.plan_first.unwrap_or_else(|| template.as_ref().is_some_and(|t| t.plan_first));
+    if p.talk && plan_first {
+        return Err("a talk-only message plans nothing: send it without Plan first, or without Talk only".into());
+    }
+    if p.talk && template.is_some() {
+        return Err("a template shapes work: send it without Talk only, or without the template".into());
+    }
     let existing = p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()).map(|id| session(d, id)).transpose()?;
     // A new session: the message's mode, else `sessions.default_mode`.
     let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or(config.sessions.default_mode);
-    let s = match existing {
-        Some(s) => s,
-        None => {
-            let made = create(d, Some(&title_of(&p.prompt)))?;
-            session(d, &made.id)?
-        }
+    let earlier = match &existing {
+        Some(s) => d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?,
+        None => Vec::new(),
     };
-    let earlier = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
     let open = earlier.iter().find(|t| busy(t.state)).or_else(|| crate::crew::open_message(&earlier));
     if let Some(running) = open {
         return Err(format!(
@@ -324,21 +409,90 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             running.state.label()
         ));
     }
-    // Work in phases that is not over: only its own moves, or the answers to its plan's questions.
-    if let Some(project) = crate::phases::open_project(d, &s.id) {
-        if crate::phases::asking(d, &project) && !p.plan_first {
-            let task = crate::phases::answer_questions(d, &config, &s, &earlier, &project, p.prompt.trim())?;
-            let session = summary(d, &session(d, &s.id)?)?;
-            return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings: Vec::new() });
-        }
-        return Err(crate::phases::busy_message(d, &project));
-    }
-    // A template brings its skills.
-    let mut notes = Vec::new();
-    let skills = match &template {
-        Some(t) => crate::templates::skills(d, &config, skills.or_else(|| s.skills.clone()), t, &mut notes),
-        None => skills,
+    // The message this one answers, or the one it sends again.
+    let named = |id: &Option<String>| id.as_deref().map(str::trim).and_then(|id| earlier.iter().find(|t| t.id == id));
+    let asked = named(&p.reply_to).filter(|t| t.session_id.is_some());
+    let retried = named(&p.retry_of);
+    // A message sent again goes with the template it was sent with.
+    let template = match (template, retried.and_then(|t| t.template.as_deref())) {
+        (Some(t), _) => Some(t),
+        (None, Some(id)) => crate::templates::find(d, id).map_err(|e| log::warn!("retry: {e}")).ok(),
+        (None, None) => None,
     };
+    let brief_of = |t: &Task| -> Option<crate::crew::Brief> {
+        (t.crew_role.as_deref() == Some(crate::crew::COORDINATOR)).then(|| serde_json::from_str(t.crew_json.as_deref()?).ok()).flatten()
+    };
+    // A crew's message is sent again (or answered) with what it was sent with, not with its
+    // coordinator's own (no app, read only).
+    let brief = retried.and_then(brief_of).or_else(|| asked.and_then(brief_of));
+    let agent = asked.and_then(|t| t.agent).or(p.agent).unwrap_or(config.default_agent);
+    // A reply keeps the model and effort of the conversation it goes on with (a crew's: its
+    // message's), unless it names its own.
+    let (model, effort) = match (&brief, asked) {
+        (Some(b), _) if retried.is_some() => (b.model.clone(), b.effort.clone()),
+        (Some(b), Some(_)) => (p.model.clone().or_else(|| b.model.clone()), p.effort.clone().or_else(|| b.effort.clone())),
+        (None, Some(t)) => (p.model.clone().or_else(|| t.model.clone()), p.effort.clone().or_else(|| t.effort.clone())),
+        _ => (p.model.clone(), p.effort.clone()),
+    };
+    let permission = match &brief {
+        Some(b) if retried.is_some() => b.permission,
+        _ => p.permission,
+    };
+    // What the CLI does not offer is refused before anything is stored.
+    let mut warnings = crate::agent_models::check_choice(d, &config, agent, model.as_deref(), effort.as_deref())?;
+    // The apps: the ones named; else those of the message answered or sent again; else every installed one.
+    let named_apps: Vec<CraftApp> = match (&brief, asked) {
+        _ if !p.apps.is_empty() => p.apps.clone(),
+        (Some(b), _) => b.apps.clone(),
+        (None, Some(t)) => t.apps.clone(),
+        (None, None) => Vec::new(),
+    };
+    let apps = if named_apps.is_empty() { installed(d)? } else { named_apps.clone() };
+    if apps.is_empty() {
+        return Err("no ArtCraft app is installed (`craftcrew install <app>`)".into());
+    }
+    // The material is checked as for any task.
+    let spec = TaskSpec {
+        mode: RunMode::Single,
+        apps: apps.clone(),
+        agent,
+        prompt: p.prompt.clone(),
+        permission,
+        max_turns: p.max_turns,
+        model: model.clone().map(craftcrew_proto::ipc::AgentValue::One),
+        effort: effort.clone().map(craftcrew_proto::ipc::AgentValue::One),
+        batch_id: None,
+        parent: None,
+        step_permission: None,
+        both: false,
+        headless: false,
+        input: None,
+        folders: p.folders.clone(),
+    };
+    let folders = crate::runner::material(d, &spec)?;
+    // Work in phases that is not over: the message answers its plan's questions, or is talk about
+    // what waits for the user's decision ([`crate::phases::message`]).
+    if let Some(s) = &existing
+        && let Some(project) = crate::phases::open_project(d, &s.id)
+    {
+        if template.is_some() {
+            return Err(format!("{}; a template starts new work", crate::phases::busy_message(d, &project)));
+        }
+        let task = crate::phases::message(d, &config, s, &earlier, &project, p.prompt.trim(), p.plan_first == Some(true), folders)?;
+        let session = summary(d, &session(d, &s.id)?)?;
+        return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
+    }
+    let s = match existing {
+        Some(s) => s,
+        None => {
+            let made = create(d, Some(&title_of(&p.prompt)))?;
+            session(d, &made.id)?
+        }
+    };
+    // A template's skills go with its message's tasks, not into the session's own choice.
+    if let Some(t) = &template {
+        warnings.extend(crate::templates::warnings(d, t));
+    }
     if let Some(list) = &skills {
         d.db.with(|c| set_session_skills(c, &s.id, Some(list))).map_err(|e| e.to_string())?;
     }
@@ -349,57 +503,30 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         d.db.with(|c| set_session_mode(c, &s.id, mode)).map_err(|e| e.to_string())?;
         log::info!("session {}: {} from this message on", s.id, mode_label(mode));
     }
-    let agent = p.agent.unwrap_or(config.default_agent);
-    // What the CLI does not offer is refused before anything is stored.
-    let mut warnings = crate::agent_models::check_choice(d, &config, agent, p.model.as_deref(), p.effort.as_deref())?;
-    warnings.extend(notes);
-    let apps = if p.apps.is_empty() { installed(d)? } else { p.apps.clone() };
-    if apps.is_empty() {
-        return Err("no ArtCraft app is installed (`craftcrew install <app>`)".into());
-    }
-    // The material is checked as for any task.
-    let spec = TaskSpec {
-        mode: RunMode::Single,
-        apps: apps.clone(),
-        agent,
-        prompt: p.prompt.clone(),
-        permission: p.permission,
-        max_turns: p.max_turns,
-        model: p.model.clone().map(craftcrew_proto::ipc::AgentValue::One),
-        effort: p.effort.clone().map(craftcrew_proto::ipc::AgentValue::One),
-        batch_id: None,
-        parent: None,
-        step_permission: None,
-        both: false,
-        headless: false,
-        input: None,
-        folders: p.folders.clone(),
-    };
-    let folders = crate::runner::material(d, &spec)?;
     std::fs::create_dir_all(s.workdir.join("screenshots")).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
-    // The message: the user's words, and with a template a note on its brief in the folder.
-    let prompt = match &template {
-        Some(t) => {
-            let path = craftcrew_core::templates::write_into(&s.workdir, t).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
-            log::info!("session {}: template {} in {}", s.id, t.id, path.display());
-            craftcrew_core::templates::shape(t, &p.prompt)
-        }
-        None => p.prompt.trim().to_owned(),
-    };
+    // The message is the user's own words. A template's brief goes to the folder, and its id stays
+    // with the message's tasks: every agent that works on it is told of the brief when it runs.
+    let prompt = p.prompt.trim().to_owned();
+    if let Some(t) = &template {
+        let path = craftcrew_core::templates::write_into(&s.workdir, t).map_err(|e| format!("{}: {e}", s.workdir.display()))?;
+        log::info!("session {}: template {} in {}", s.id, t.id, path.display());
+    }
+    let template_id = template.as_ref().map(|t| t.id.clone());
     let parent = earlier.last().map(|t| t.id.clone());
-    if p.plan_first {
+    if plan_first {
         let start = crate::phases::Start {
             s: &s,
             earlier: &earlier,
             agent,
             apps: apps.clone(),
             prompt: prompt.clone(),
-            permission: p.permission,
-            model: p.model.clone(),
-            effort: p.effort.clone(),
+            permission,
+            model: model.clone(),
+            effort: effort.clone(),
             max_turns: p.max_turns,
             folders,
             parent,
+            template: template_id,
             auto_accept: p.auto_accept.unwrap_or(config.sessions.auto_accept),
             auto_next: p.auto_next.unwrap_or(config.sessions.auto_next),
         };
@@ -407,85 +534,87 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         let session = summary(d, &session(d, &s.id)?)?;
         return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
     }
-    let task = match (mode, p.apps.as_slice()) {
+    // Talk only: read only and with no app's tools, so nothing can start or change.
+    let intent = p.talk.then_some(INTENT_TALK);
+    let permission = if p.talk { Some(PermissionMode::Read) } else { permission };
+    let fresh = (p.fresh && asked.is_none()).then_some(FRESH_USER);
+    // A coordinator's message: planned (or answered) with no app's tools, its steps get the apps.
+    let coordinator = |lane: Lane| -> Result<Task, String> {
+        let brief = crate::crew::Brief { apps: apps.clone(), permission, model: model.clone(), effort: effort.clone() };
+        let json = serde_json::to_string(&brief).map_err(|e| e.to_string())?;
+        let own = |setting: &str, message: &Option<String>| Some(setting.trim().to_owned()).filter(|m| !m.is_empty()).or_else(|| message.clone());
+        insert_message(
+            d,
+            &config,
+            NewMessage {
+                s: &s,
+                earlier: &earlier,
+                agent,
+                apps: Vec::new(),
+                prompt: prompt.clone(),
+                lane,
+                fresh,
+                permission: PermissionMode::Read,
+                source: PermissionSource::Explicit.as_str().to_owned(),
+                model: own(&config.sessions.coordinator_model, &model),
+                effort: own(&config.sessions.coordinator_effort, &effort),
+                max_turns: p.max_turns,
+                folders: folders.clone(),
+                crew: Some(CrewPart { role: crate::crew::COORDINATOR, batch: None, step: None, json: Some(json) }),
+                parent: parent.clone(),
+                intent,
+                phase: None,
+                template: template_id.clone(),
+            },
+        )
+    };
+    // One agent's message (the one agent for every app, or an app's): it works in `task_apps`.
+    let own = |lane: Lane, task_apps: &[CraftApp]| -> Result<Task, String> {
+        let (permission, source) = resolve_permission(permission, None, task_apps, &config);
+        insert_message(
+            d,
+            &config,
+            NewMessage {
+                s: &s,
+                earlier: &earlier,
+                agent,
+                apps: if p.talk { Vec::new() } else { task_apps.to_vec() },
+                prompt: prompt.clone(),
+                lane,
+                fresh,
+                permission,
+                source: source.as_str().to_owned(),
+                model: model.clone(),
+                effort: effort.clone(),
+                max_turns: p.max_turns,
+                folders: folders.clone(),
+                crew: None,
+                parent: parent.clone(),
+                intent,
+                phase: None,
+                template: template_id.clone(),
+            },
+        )
+    };
+    let task = match (asked, mode, named_apps.as_slice()) {
+        // A reply goes on in exactly the conversation that asked.
+        (Some(t), _, _) if in_lane(t, LANE_COORDINATOR) => {
+            coordinator(Lane::Exact { session: t.session_id.clone(), name: LANE_COORDINATOR.to_owned() })?
+        }
+        (Some(t), _, _) => {
+            let name = t.lane.clone().unwrap_or_else(|| match t.apps.as_slice() {
+                [app] if s.mode == SessionMode::PerApp => app_lane(*app),
+                _ => LANE_SINGLE.to_owned(),
+            });
+            let task_apps = if t.apps.is_empty() { apps.clone() } else { t.apps.clone() };
+            own(Lane::Exact { session: t.session_id.clone(), name }, &task_apps)?
+        }
         // An agent per app, one app: its lane.
-        (SessionMode::PerApp, [app]) => {
-            let (permission, source) = resolve_permission(p.permission, None, &apps, &config);
-            insert_message(
-                d,
-                &config,
-                NewMessage {
-                    s: &s,
-                    earlier: &earlier,
-                    agent,
-                    apps: apps.clone(),
-                    prompt: prompt.clone(),
-                    lane: Lane::App(*app),
-                    fresh: p.fresh.then_some(FRESH_USER),
-                    permission,
-                    source: source.as_str().to_owned(),
-                    model: p.model.clone(),
-                    effort: p.effort.clone(),
-                    max_turns: p.max_turns,
-                    folders,
-                    crew: None,
-                    parent,
-                },
-            )?
-        }
+        (None, SessionMode::PerApp, [app]) => own(Lane::App(*app), &apps)?,
         // An agent per app, several apps (or any): the coordinator plans it, with no app's tools.
-        (SessionMode::PerApp, _) => {
-            let brief = crate::crew::Brief { apps: apps.clone(), permission: p.permission, model: p.model.clone(), effort: p.effort.clone() };
-            let json = serde_json::to_string(&brief).map_err(|e| e.to_string())?;
-            let model = Some(config.sessions.coordinator_model.trim().to_owned()).filter(|m| !m.is_empty()).or_else(|| p.model.clone());
-            let effort = Some(config.sessions.coordinator_effort.trim().to_owned()).filter(|e| !e.is_empty()).or_else(|| p.effort.clone());
-            insert_message(
-                d,
-                &config,
-                NewMessage {
-                    s: &s,
-                    earlier: &earlier,
-                    agent,
-                    apps: Vec::new(),
-                    prompt: prompt.clone(),
-                    lane: Lane::Coordinator,
-                    fresh: p.fresh.then_some(FRESH_USER),
-                    permission: PermissionMode::Read,
-                    source: PermissionSource::Explicit.as_str().to_owned(),
-                    model,
-                    effort,
-                    max_turns: p.max_turns,
-                    folders,
-                    crew: Some(CrewPart { role: crate::crew::COORDINATOR, batch: None, step: None, json: Some(json) }),
-                    parent,
-                },
-            )?
-        }
+        (None, SessionMode::PerApp, _) => coordinator(Lane::Coordinator)?,
         // One agent for every app.
-        (SessionMode::Single, _) => {
-            let (permission, source) = resolve_permission(p.permission, None, &apps, &config);
-            insert_message(
-                d,
-                &config,
-                NewMessage {
-                    s: &s,
-                    earlier: &earlier,
-                    agent,
-                    apps: apps.clone(),
-                    prompt: prompt.clone(),
-                    lane: Lane::Agent,
-                    fresh: p.fresh.then_some(FRESH_USER),
-                    permission,
-                    source: source.as_str().to_owned(),
-                    model: p.model.clone(),
-                    effort: p.effort.clone(),
-                    max_turns: p.max_turns,
-                    folders,
-                    crew: None,
-                    parent,
-                },
-            )?
-        }
+        (None, SessionMode::Single, _) => own(Lane::Agent, &apps)?,
     };
     let session = summary(d, &session(d, &s.id)?)?;
     Ok(SessionSent { session, task: crate::runner::summary(&task), warnings })
@@ -499,8 +628,21 @@ pub(crate) enum Lane {
     App(CraftApp),
     /// The coordinator's: its last plan or answer.
     Coordinator,
-    /// This one (a coordinator's retry and its answer go on with its plan), or none.
-    Exact(Option<String>),
+    /// This agent conversation (`session`; none: a new one) of the lane `name`: a coordinator's
+    /// retry and its answer go on with its plan, a reply with the conversation that asked.
+    Exact { session: Option<String>, name: String },
+}
+
+impl Lane {
+    /// `tasks.lane`.
+    pub(crate) fn name(&self) -> String {
+        match self {
+            Lane::Agent => LANE_SINGLE.to_owned(),
+            Lane::App(app) => app_lane(*app),
+            Lane::Coordinator => LANE_COORDINATOR.to_owned(),
+            Lane::Exact { name, .. } => name.clone(),
+        }
+    }
 }
 
 /// A message done by a crew: the new task's part in it.
@@ -534,34 +676,38 @@ pub(crate) struct NewMessage<'a> {
     pub folders: Vec<PathBuf>,
     pub crew: Option<CrewPart<'a>>,
     pub parent: Option<String>,
+    /// `tasks.intent` ([`INTENT_TALK`], [`INTENT_REVIEW`]); `None`: the agent tells talk from work.
+    pub intent: Option<&'static str>,
+    /// Its part in the session's work in phases (`tasks.phase`).
+    pub phase: Option<craftcrew_proto::ipc::PhasePart>,
+    /// The prompt template the message was sent with (`tasks.template`, its id).
+    pub template: Option<String>,
 }
 
 /// Insert `m` as a queued task: it goes on with its lane's conversation unless that one has grown
 /// past `sessions.fresh_after_tokens` or the user asked for a fresh one. Pushed; the scheduler is
 /// woken.
 pub(crate) fn insert_message(d: &Daemon, config: &Config, m: NewMessage<'_>) -> Result<Task, String> {
+    let lane_name = m.lane.name();
     let previous = match &m.lane {
-        Lane::Agent => to_resume(m.earlier, m.agent, None),
-        Lane::App(app) => to_resume(m.earlier, m.agent, Some(*app)),
-        Lane::Coordinator => m.earlier.iter().rev().find(|t| {
-            t.agent == Some(m.agent)
-                && t.session_id.is_some()
-                && matches!(t.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE))
-        }),
-        Lane::Exact(_) => None,
+        Lane::Exact { .. } => None,
+        _ => to_resume(m.earlier, m.agent, &lane_name),
     };
-    // Its conversation is not resumed when it has grown too big, or when the user asks.
+    // Its conversation is not resumed when it has grown too big, or when the user asks. A reply to
+    // what the conversation asked (a quiz, "shall I start?") always goes on with it: started
+    // afresh, the agent would not know what it asked.
     let context = previous.and_then(|t| t.usage.as_ref()?.get("context_tokens")?.as_u64());
     let limit = config.sessions.fresh_after_tokens;
+    let replies = previous.is_some_and(|t| t.final_text.as_deref().is_some_and(asks_user));
     let reason = match context {
         _ if m.fresh.is_some() => m.fresh,
-        Some(tokens) if limit > 0 && tokens > limit => Some(FRESH_CONTEXT),
+        Some(tokens) if limit > 0 && tokens > limit && !replies => Some(FRESH_CONTEXT),
         _ => None,
     };
     // Nothing to resume: nothing to start afresh either.
     let fresh = previous.and(reason);
     let resume = match m.lane {
-        Lane::Exact(session_id) => session_id,
+        Lane::Exact { session, .. } => session,
         _ if fresh.is_some() => None,
         _ => previous.and_then(|t| t.session_id.clone()),
     };
@@ -599,6 +745,13 @@ pub(crate) fn insert_message(d: &Daemon, config: &Config, m: NewMessage<'_>) -> 
             }
             if let Some(crew) = &m.crew {
                 set_task_crew(tx, &task.id, crew.role, crew.batch.unwrap_or(&task.id), crew.step, crew.json.as_deref())?;
+            }
+            set_task_lane(tx, &task.id, &lane_name, m.intent)?;
+            if let Some(part) = &m.phase {
+                craftcrew_core::repo::set_task_phase(tx, &task.id, &part.encode())?;
+            }
+            if let Some(template) = &m.template {
+                craftcrew_core::repo::set_task_template(tx, &task.id, template)?;
             }
             touch_session(tx, &s.id)?;
             get_task(tx, &task.id)?.ok_or_else(|| craftcrew_core::db::DbError::TaskNotFound(task.id.clone()))
@@ -658,10 +811,10 @@ pub(crate) fn message_of(d: &Daemon, task: &Task) -> Option<(PathBuf, usize)> {
     Some((s.workdir, message_number(&tasks, task)))
 }
 
-/// What the instructions of a session's message add: the session's folders (made here, so the
-/// message's `<app>/v<K>/` folders are there when the agent starts; [`craftcrew_core::layout`]), the journal's
-/// entries the agent does not remember and, without the agent's own session to resume, the
-/// earlier messages the journal does not have.
+/// What the instructions of a conversation of a session add, when it starts: the session's folder
+/// and how it is sorted, the journal's entries from before it and, without the agent's own session
+/// to resume, the earlier messages the journal does not have. Also makes the message's folders
+/// (`<app>/v<K>/`, [`craftcrew_core::layout`]), so they are there when the agent starts.
 pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
     let id = task.crew_session.as_deref()?;
     let s = session(d, id).ok()?;
@@ -689,8 +842,48 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
         &remembered,
         task.fresh_reason.is_some(),
         lane_of(&s, task),
-        &task.apps,
     ))
+}
+
+/// What goes under the prompt of `task`, a message of a session ([`craftcrew_core::runner::session_note`]):
+/// a conversation keeps the instructions of its first message, so this message's number, apps,
+/// mode and version folders, what the user attached, and the journal's entries written since the
+/// conversation's last message come with it. `apps`: the task's, or for a coordinator its
+/// message's. `None`: not a message of a session.
+pub(crate) fn note(d: &Daemon, task: &Task, apps: &[CraftApp], kind: craftcrew_core::runner::MessageKind, coordinator: bool) -> Option<String> {
+    let id = task.crew_session.as_deref()?;
+    let s = session(d, id).ok()?;
+    let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
+    let n = message_number(&tasks, task);
+    let earlier: Vec<&Task> = tasks.iter().take_while(|t| t.id != task.id).collect();
+    // What the conversation knows: a new one has the journal in its instructions; one that goes
+    // on, its own messages and what the journal had when its last one started (told then).
+    let mut known = BTreeSet::from([task.id.clone()]);
+    match &task.session_id {
+        None => known.extend(earlier.iter().map(|t| t.id.clone())),
+        Some(own) => {
+            let last = earlier.iter().rev().find(|t| t.session_id.as_ref() == Some(own));
+            let told_until = last.and_then(|t| t.started_at.or(Some(t.created_at)));
+            for t in &earlier {
+                let in_journal_then = told_until.is_some_and(|at| t.finished_at.is_some_and(|f| f <= at));
+                if t.session_id.as_ref() == Some(own) || in_journal_then {
+                    known.insert(t.id.clone());
+                }
+            }
+        }
+    }
+    let journal = std::fs::read_to_string(s.workdir.join(craftcrew_core::journal::FILE)).ok();
+    Some(craftcrew_core::runner::session_note(&craftcrew_core::runner::Note {
+        folder: &s.workdir,
+        n,
+        apps,
+        mode: (!coordinator).then_some(task.permission),
+        kind,
+        coordinator,
+        material: &task.folders,
+        journal: journal.as_deref(),
+        known: &known,
+    }))
 }
 
 /// The app whose lane `task` is in, in a session with an agent per app.
@@ -743,10 +936,17 @@ pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
     task.state = outcome.state;
     task.final_text.clone_from(&outcome.final_text);
     task.error.clone_from(&outcome.error);
+    // A crew's answer (and a second try at its plan) answers the user's message, not the prompt
+    // CraftCrew wrote for it: the entry says what the user asked.
+    if let Some(coordinator) = messages.iter().find(|t| task.batch_id.as_deref() == Some(t.id.as_str()) && t.id != task.id)
+        && matches!(task.crew_role.as_deref(), Some(crate::crew::MERGE | crate::crew::COORDINATOR))
+    {
+        task.prompt.clone_from(&coordinator.prompt);
+    }
     let files = task.started_at.map(|since| craftcrew_core::journal::changed_files(&s.workdir, since)).unwrap_or_default();
     let when = crate::methods::local_time(task.created_at);
     // Work in phases: its plan or its phase, by name.
-    let entry = match crate::phases::journal_label(d, &session_id) {
+    let entry = match crate::phases::journal_label(d, &task) {
         Some(label) => craftcrew_core::journal::entry_labeled(&label, &task, &when, &files),
         None => craftcrew_core::journal::entry(n, &task, &when, &files),
     };

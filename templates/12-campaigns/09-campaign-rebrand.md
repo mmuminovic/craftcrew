@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick when a brand changes its look (logo, colors, name or position) and needs to present it and roll it out everywhere: new brand kit, templates, reveal film, before/after carousel, internal deck.
 skills: marketing-strategy, brand-kit, spec-ad, voice-over, music-for-video, pitch-deck, graphic-design, social-formats, carousel, app-store-assets, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the rebrand campaign {{OLD_NAME}} → {{NEW_NAME_OR_"same name"}}, in phases.
 

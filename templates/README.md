@@ -19,8 +19,18 @@ plan_first: false
 The brief, with {{FIELDS}} in UPPER_SNAKE …
 ```
 
-- `skills`: built-in skills only (`skills/`); the tests check them.
-- `plan_first: true` only for work that needs phases (the full campaigns).
+- `skills`: built-in skills only (`skills/`); the tests check them. They go with the message's
+  own tasks, not into the session's choice of skills.
+- `plan_first: true` only for work that needs phases (the full campaigns): the message then plans
+  first unless it says not to (`--no-plan`, or Plan first turned off in the composer). A plan has
+  at most 12 phases; the planner merges neighbours when a brief lists more.
+- `generator: true` when the brief hands prompts to an AI image, video or music tool. CraftCrew
+  makes no picture, video or music from a prompt: its agents write the prompts and build the rest
+  in the apps. The picker says so on such a template, and the agent is told to hand the prompts to
+  the user and to say what is still to generate. Left out, it is true when the brief has an
+  `### AI generator prompt` section (a test checks that every template that needs it has it).
+- The brief is read by an agent, not shown to the user: write it as instructions. Its product,
+  brand, file names and sample copy are one job's examples, and the agent is told to replace them.
 - Facts the ad states (prices, ratings, results, reviews) are always fields from the user's
   material, never written into a template. Text, logos and app screens are set in the apps, never
   generated inside an image.

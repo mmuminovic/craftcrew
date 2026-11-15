@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for proof-of-quality close-ups — a seam, cream texture, a cap thread, brushed metal, a coffee bean — as a macro slider shot. Prompts per video model plus take checks. 3–5 s, any format.
 skills: video-prompts, product-scenes, broll-cutaways
 plan_first: false
+generator: true
 ---
 Write a macro detail shot of the user's product: texture and material as proof of quality. 3–5 s, any format.
 

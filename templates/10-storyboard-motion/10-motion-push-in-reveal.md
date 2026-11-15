@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for revealing a product or a new model, usually the first shot after the hook: a slow push-in while light rises from darkness. Prompts per video model plus take checks. 4–6 s.
 skills: video-prompts, promo-video, spec-ad
 plan_first: false
+generator: true
 ---
 Write a push-in reveal shot for the user's product: the product emerges from shadow as the camera moves in. Typically the first shot after the hook. 4–6 s, 16:9 / 9:16.
 

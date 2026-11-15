@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for drinks, oils, cosmetics or sauces when the shot must sell freshness and texture: a backlit pour into a glass ending in a small splash. Prompts per video model plus take checks. 4–6 s.
 skills: video-prompts, ai-commercial, product-scenes
 plan_first: false
+generator: true
 ---
 Write a liquid pour / splash shot for the user's product (drinks, oils, cosmetics, sauces): a sense of freshness and texture. 4–6 s, 9:16 / 16:9.
 

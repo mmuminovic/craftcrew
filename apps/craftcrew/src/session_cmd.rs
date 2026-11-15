@@ -9,9 +9,9 @@
 use std::time::{Duration, Instant};
 
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo, TemplateInfo};
+use craftcrew_proto::ipc::{MessageAnswer, PhaseInfo, PhasePartKind, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo, TemplateInfo};
 use craftcrew_proto::phases::{PhaseReport, plain_text_plan, plain_text_report};
-use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TtsProvider};
+use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TaskState, TtsProvider};
 use serde_json::{Value, json};
 
 use crate::run::{follow, prefix, state_label};
@@ -157,7 +157,7 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
     let shown: Vec<&TemplateInfo> = all
         .iter()
         .filter(|t| {
-            let text = format!("{} {} {} {}", t.id, t.name, t.category, t.description).to_lowercase();
+            let text = format!("{} {} {} {} {}", t.id, t.name, t.category, t.description, t.skills.join(" ")).to_lowercase();
             words.iter().all(|w| text.contains(w))
         })
         .collect();
@@ -178,11 +178,20 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
             category = Some(&t.category);
         }
         let from = if t.builtin { "" } else { "  (yours)" };
-        println!("  {:<34} {}{from}", t.id, t.name);
+        let tool = if t.generator { "  *" } else { "" };
+        println!("  {:<44} {}{from}{tool}", t.id, t.name);
+    }
+    if shown.iter().any(|t| t.generator) {
+        println!("\n* Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
     }
     println!(
         "\nUse one: `craftcrew session send --template <ID> \"what you want\"`; see it: `craftcrew templates show <ID>`; yours go in ~/.craftcrew/templates/<ID>.md."
     );
+    // The user's files that are not templates: named, with why, instead of silently missing.
+    let problems: Vec<String> = client.call("templates.problems", &Value::Null).unwrap_or_default();
+    for problem in &problems {
+        eprintln!("⚠ not a template: {problem}");
+    }
     Ok(())
 }
 
@@ -201,7 +210,10 @@ pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
         println!("Skills: {}", t.skills.join(", "));
     }
     if t.plan_first {
-        println!("Big enough for phases: send it with --plan-first.");
+        println!("Made for work in phases: a message sent with it plans first (--no-plan: as one message).");
+    }
+    if t.generator {
+        println!("Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
     }
     if !t.fields.is_empty() {
         println!("Fields the agent fills from your request: {}", t.fields.join(", "));
@@ -210,10 +222,11 @@ pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// `craftcrew session send`: the message, then (unless `detach`) what the agent does. With Plan
-/// first, the plan (or with `wait`, the work until it stops at a decision or ends).
+/// `craftcrew session send`: the message, then (unless `detach`) what is done with it, to its
+/// answer: one agent's task, or a crew's plan, its steps and its answer. With Plan first (asked
+/// for, or because the template is made for phases), the plan (or with `wait`, the work until it
+/// stops at a decision or ends).
 pub fn send(client: &Client, params: &Value, detach: bool, wait: bool) -> Result<(), String> {
-    let plan_first = params.get("plan_first").and_then(Value::as_bool).unwrap_or(false);
     // Before the task exists, so nothing it reports is missed.
     let pushes = if detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
     let sent: SessionSent = client.call("sessions.send", params).map_err(|e| e.to_string())?;
@@ -221,22 +234,54 @@ pub fn send(client: &Client, params: &Value, detach: bool, wait: bool) -> Result
     for w in &sent.warnings {
         eprintln!("⚠ {w}");
     }
-    match pushes {
-        None => {
-            println!("{} task {}", prefix(&sent.task), sent.task.id);
-            println!("Next message: `craftcrew session send --id {} \"…\"`.", sent.session.id);
-            Ok(())
-        }
-        Some(pushes) => {
-            follow(client, &pushes, std::slice::from_ref(&sent.task))?;
-            if !plan_first {
-                println!("Next message: `craftcrew session send --id {} \"…\"`.", sent.session.id);
-                return Ok(());
+    let next = format!("Next message: `craftcrew session send --id {} \"…\"`.", sent.session.id);
+    let Some(pushes) = pushes else {
+        println!("{} task {}", prefix(&sent.task), sent.task.id);
+        println!("{next}");
+        return Ok(());
+    };
+    // Work in phases: the plan's task, then where the project stands.
+    let planning = sent.task.phase.as_ref().is_some_and(|part| part.kind == PhasePartKind::Plan);
+    if planning {
+        follow(client, &pushes, std::slice::from_ref(&sent.task))?;
+        // The plan is checked when its task ends: a moment later.
+        let p = if wait { wait_project(client, &sent.session.id)? } else { settle(client, &sent.session.id)? };
+        return print_project(client, &sent.session.id, &p);
+    }
+    // The message, to its answer: a crew's tasks come one after the other as its plan says.
+    let answer = follow_message(client, &pushes, &sent)?;
+    let p = prefix(&sent.task);
+    match (&answer.text, &answer.error) {
+        (Some(text), _) => crate::run::print_answer(&p, text),
+        (None, Some(e)) => println!("{p} {e}"),
+        (None, None) => {}
+    }
+    println!("{next}");
+    if answer.state == TaskState::Done { Ok(()) } else { Err(format!("the message did not finish ({})", state_label(answer.state))) }
+}
+
+/// Follow every task of the message `sent` started until the message has answered (or failed, or
+/// was cancelled): its first task, then each task the daemon adds to it.
+fn follow_message(
+    client: &Client,
+    pushes: &std::sync::mpsc::Receiver<craftcrew_proto::ipc::Push>,
+    sent: &SessionSent,
+) -> Result<MessageAnswer, String> {
+    let ask = || client.call::<_, MessageAnswer>("sessions.answer", &json!({"id": sent.session.id, "task": sent.task.id})).map_err(|e| e.to_string());
+    let mut seen = vec![sent.task.id.clone()];
+    crate::run::follow_with(client, pushes, std::slice::from_ref(&sent.task), false)?;
+    loop {
+        let answer = ask()?;
+        let new: Vec<_> = answer.tasks.iter().filter(|t| !seen.contains(&t.id)).cloned().collect();
+        if new.is_empty() {
+            if !answer.open {
+                return Ok(answer);
             }
-            // The plan is checked when its task ends: a moment later.
-            let p = if wait { wait_project(client, &sent.session.id)? } else { settle(client, &sent.session.id)? };
-            print_project(client, &sent.session.id, &p)
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
         }
+        seen.extend(new.iter().map(|t| t.id.clone()));
+        crate::run::follow_with(client, pushes, &new, false)?;
     }
 }
 

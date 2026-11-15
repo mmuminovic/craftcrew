@@ -29,7 +29,7 @@
 //! ````
 //!
 //! An empty `needs` means "after the previous phase" (a straight line), so `material` follows
-//! `brief` and `finals` follows `preview`; an empty `apps` means "the apps of the message". Phase
+//! `brief` and `finals` follows `preview`; an empty `apps` means no app (the phase only writes). Phase
 //! ids are kebab-case because they name the phase's folder (`phases/NN-<id>/`).
 //!
 //! Each phase ends with one [`REPORT_FENCE`] block (paths relative to the session's folder):
@@ -56,8 +56,8 @@ use crate::CraftApp;
 pub const PLAN_FENCE: &str = "craftcrew-plan";
 /// The phase report block's info string.
 pub const REPORT_FENCE: &str = "craftcrew-phase";
-/// Most phases in one plan.
-pub const MAX_PHASES: usize = 8;
+/// Most phases in one plan (the full campaigns of the prompt templates have up to twelve).
+pub const MAX_PHASES: usize = 12;
 /// Fewest phases in one plan.
 pub const MIN_PHASES: usize = 1;
 /// Longest phase id (it is part of a folder name).
@@ -89,7 +89,7 @@ pub struct PhaseSpec {
     pub review: String,
     /// When the phase is done: at least one criterion.
     pub done: Vec<String>,
-    /// The apps the phase works in; empty: the apps of the message.
+    /// The apps the phase works in; empty: none (it only writes files).
     pub apps: Vec<CraftApp>,
     /// The earlier phases it builds on; empty: the previous phase.
     pub needs: Vec<String>,
@@ -111,24 +111,43 @@ pub struct PhaseReport {
     pub notes: Vec<String>,
 }
 
-/// The body of the last `fence` block of `text`: an opening line of exactly ```` ```fence ````
-/// up to the next ```` ``` ```` (or the end of the text, when the block is not closed).
-fn last_block<'a>(text: &'a str, fence: &str) -> Option<&'a str> {
+/// The bodies of the `fence` blocks of `text`, the last one first: an opening of exactly
+/// ```` ```fence ```` up to the next ```` ``` ```` (or the end of the text, when the block is not
+/// closed).
+fn blocks<'a>(text: &'a str, fence: &str) -> Vec<&'a str> {
     let open = format!("```{fence}");
-    text.rmatch_indices(&open).find_map(|(start, _)| {
-        let body_start = start + open.len();
-        let rest = text.get(body_start..)?;
-        // `craftcrew-plan` must not match `craftcrew-planner`.
-        if rest.chars().next().is_some_and(|c| !c.is_whitespace()) {
-            return None;
-        }
-        Some(rest.find("```").and_then(|close| rest.get(..close)).unwrap_or(rest))
-    })
+    text.rmatch_indices(&open)
+        .filter_map(|(start, _)| {
+            let body_start = start + open.len();
+            let rest = text.get(body_start..)?;
+            // `craftcrew-plan` must not match `craftcrew-planner`.
+            if rest.chars().next().is_some_and(|c| !c.is_whitespace()) {
+                return None;
+            }
+            Some(rest.find("```").and_then(|close| rest.get(..close)).unwrap_or(rest))
+        })
+        .collect()
 }
 
+/// Whether `text` has a `fence` block at all (valid or not).
+pub fn has_block(text: &str, fence: &str) -> bool {
+    !blocks(text, fence).is_empty()
+}
+
+/// The last `fence` block of `text` that is the JSON asked for. An agent that names the fence
+/// again after its block ("the ```craftcrew-plan block above") does not hide the block; when none
+/// reads, the error is the last one's.
 fn block_json<T: for<'de> Deserialize<'de>>(text: &str, fence: &str) -> Result<T, String> {
-    let body = last_block(text, fence).ok_or_else(|| format!("no ```{fence} block found"))?;
-    serde_json::from_str(body.trim()).map_err(|e| format!("the ```{fence} block is not valid JSON: {e}"))
+    let mut first_error = None;
+    for body in blocks(text, fence) {
+        match serde_json::from_str(body.trim()) {
+            Ok(value) => return Ok(value),
+            Err(e) => {
+                first_error.get_or_insert_with(|| format!("the ```{fence} block is not valid JSON: {e}"));
+            }
+        }
+    }
+    Err(first_error.unwrap_or_else(|| format!("no ```{fence} block found")))
 }
 
 fn clean(s: &mut String) {
@@ -310,7 +329,7 @@ pub fn plain_text_plan(plan: &Plan) -> String {
             }
         }
         let apps = if phase.apps.is_empty() {
-            "the message's apps".to_owned()
+            "none (it only writes)".to_owned()
         } else {
             phase.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", ")
         };
@@ -402,6 +421,10 @@ mod tests {
         assert_eq!(parse_plan("```craftcrew-plan\n{\"brief\": \"open\"}").unwrap().brief, "open");
         let err = parse_plan("```craftcrew-planner\n{}\n```").unwrap_err();
         assert!(err.contains("no ```craftcrew-plan block"), "{err}");
+        // The fence named again after the block does not hide the block.
+        let named = "```craftcrew-plan\n{\"brief\": \"kept\"}\n```\nThe ```craftcrew-plan block above is the plan.";
+        assert_eq!(parse_plan(named).unwrap().brief, "kept");
+        assert!(has_block(named, PLAN_FENCE) && !has_block("Just words.", PLAN_FENCE) && !has_block("```craftcrew-planner\n{}\n```", PLAN_FENCE));
         let err = parse_plan("Just words.").unwrap_err();
         assert!(err.contains("no ```craftcrew-plan block"), "{err}");
         let err = parse_plan("```craftcrew-plan\nnot json\n```").unwrap_err();
@@ -416,14 +439,14 @@ mod tests {
     }
 
     #[test]
-    fn phase_counts_outside_one_to_eight_are_rejected() {
+    fn phase_counts_outside_one_to_twelve_are_rejected() {
         let err = rejected(|p| p.phases.clear());
         assert!(err.contains("0 phases"), "{err}");
         let err = rejected(|p| {
-            let extra: Vec<PhaseSpec> = (0..4).map(|i| PhaseSpec { id: format!("extra-{i}"), ..p.phases[1].clone() }).collect();
+            let extra: Vec<PhaseSpec> = (0..8).map(|i| PhaseSpec { id: format!("extra-{i}"), ..p.phases[1].clone() }).collect();
             p.phases.extend(extra);
         });
-        assert!(err.contains("9 phases") && err.contains("1 to 8"), "{err}");
+        assert!(err.contains("13 phases") && err.contains("1 to 12"), "{err}");
     }
 
     #[test]
@@ -481,7 +504,7 @@ mod tests {
             text.contains("\n1. Creative brief (brief)\n   Deliverable: brief.md\n   Review: Read it\n   Done when:\n   - One hook\n   Apps: WordCraft\n   Preview: brief.md\n"),
             "{text}"
         );
-        assert!(text.contains("3. Voice-over (voice)\n") && text.contains("   Apps: the message's apps\n   After: brief\n"), "{text}");
+        assert!(text.contains("3. Voice-over (voice)\n") && text.contains("   Apps: none (it only writes)\n   After: brief\n"), "{text}");
         assert!(text.contains("   After: material, voice\n"), "{text}");
         assert!(text.ends_with("\nMissing:\n- The logo\n\nAssumptions:\n- English voice-over\n"), "{text}");
     }

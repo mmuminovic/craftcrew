@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for winter and New Year promotions, gift guides or a winter collection: the product on a warm windowsill while snow falls outside. No third-party holiday characters. Prompts per model plus take checks.
 skills: video-prompts, product-scenes, ai-commercial
 plan_first: false
+generator: true
 ---
 Write a seasonal winter shot for the user's product: winter and New Year promotions, gift guides, a winter collection. 5–6 s, 9:16 / 4:5.
 

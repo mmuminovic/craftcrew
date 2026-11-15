@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for cosmetics, food or tech when the product should float with its real ingredients or parts around it, drifting gently as the camera eases in. Prompts per video model plus take checks. 4–5 s.
 skills: video-prompts, product-scenes
 plan_first: false
+generator: true
 ---
 Write a floating / levitation shot: the user's product hovers with its real ingredients or parts around it. 4–5 s, 9:16 / 1:1.
 

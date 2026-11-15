@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for atmosphere, an intro, a background for text or a magical reveal: dust floats in a single sunbeam while the camera drifts past. Prompts per video model plus take checks. 5–8 s, any format.
 skills: video-prompts, spec-ad, promo-video
 plan_first: false
+generator: true
 ---
 Write a particles-in-light shot for the user's video: atmosphere, an intro, a background for text, or a magical reveal moment. 5–8 s, any format.
 

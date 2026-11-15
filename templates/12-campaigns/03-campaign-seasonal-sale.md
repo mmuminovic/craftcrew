@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick for the big annual late-November sale or any short promotion with a deadline, named in your own words: plan, sale visual system, 6/15 s video, statics, countdown stories, email banners, variants.
 skills: campaign-plan, brand-kit, ad-creative, promo-video, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the sale campaign "{{PROMOTION_NAME — e.g. The Big Discount Weekend}}" for {{SHOP}}, in phases.
 

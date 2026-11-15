@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for talking-head, UGC, tutorial or behind-the-scenes videos where the voice is the star: a quiet 75 BPM lo-fi loop 18 dB under the voice, no hits over words. 15–60 s.
 skills: music-for-video, ugc-video, broll-cutaways
 plan_first: false
+generator: true
 ---
 Make a quiet lo-fi bed in SoundCraft for the UGC video {{VIDEO_PATH}} (the voice is in the video; do not change it).
 

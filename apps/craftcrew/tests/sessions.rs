@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, TaskInfo};
-use craftcrew_proto::{AgentKind, CraftApp, TaskState};
+use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
 use craftcrew_testkit::{agent_fixture, make_fake_app_bundle};
 use serde_json::{Value, json};
 
@@ -65,6 +65,12 @@ fn after(argv: &Value, flag: &str) -> Option<String> {
     argv.get(i + 1)?.as_str().map(str::to_owned)
 }
 
+/// What an agent got on stdin is the user's `prompt`: alone or after the instructions (a new
+/// conversation of Codex), or with CraftCrew's note under it (a resumed conversation).
+fn asks(stdin: &str, prompt: &str) -> bool {
+    stdin.ends_with(prompt) || stdin.contains(&format!("{prompt}\n\n---\nCraftCrew's note on this message"))
+}
+
 fn same(a: &str, b: &Path) -> bool {
     Path::new(a).canonicalize().unwrap() == b.canonicalize().unwrap()
 }
@@ -109,8 +115,7 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     done(&c, &third.task.id);
 
     let runs = runs(&s);
-    let run =
-        |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
+    let run = |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
     let (r1, r2, r3, r4) = (run("Draw a logo\nwith a fox"), run("Make it red"), run("A poster"), run("Now a PNG"));
     for r in [r1, r2, r4] {
         assert!(same(r["cwd"].as_str().unwrap(), &folder), "{r}");
@@ -122,19 +127,39 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     // Codex is not resumed (it was never in this session) and reads what came before.
     let codex = r4["stdin"].as_str().unwrap();
     assert!(!r4["argv"].as_array().unwrap().contains(&json!("resume")), "{r4}");
-    assert!(codex.contains("## Session") && codex.contains("This is message 3 of a session"), "{codex}");
+    assert!(codex.contains("## Session") && codex.contains("- This is message 3 of the session."), "{codex}");
     // The earlier messages are in the session's journal (`crew.md`), so it gets their entries.
     assert!(codex.contains("## Session journal") && codex.contains("**Asked:** Make it red") && codex.contains("**Result:** OK"), "{codex}");
     assert!(codex.contains(&folder.canonicalize().unwrap().display().to_string()) || codex.contains(&folder.display().to_string()), "{codex}");
-    // Claude got the session's rules with the first message; a resumed session keeps them.
+    // Claude got the session's rules with the first message; a resumed conversation keeps them,
+    // so nothing in them is about one message.
     let system = std::fs::read_to_string(after(&r1["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("## Session") && system.contains("Under each message CraftCrew adds a note"), "{system}");
+    assert!(!system.contains("vectorcraft/v1") && !system.contains("message 1") && !system.contains("Permission mode: Standard"), "{system}");
+    // What is this message's comes under its prompt, for the first message as for every other.
+    let note = r1["stdin"].as_str().unwrap();
+    assert!(note.starts_with("Draw a logo\nwith a fox\n\n---\nCraftCrew's note on this message (not the user's words):\n- This is message 1 of the session. Permission mode: Standard (standard)."), "{note}");
     assert!(
-        system.contains("message 1 of a session") && system.contains("This message's: `") && system.contains("/vectorcraft/v1` (VectorCraft)"),
-        "{system}"
+        note.contains("Apps you may use now: VectorCraft, PhotoCraft. Results made in this message go in `vectorcraft/v1`, `photocraft/v1`"),
+        "{note}"
     );
     // A session's message may ask the user first ([sessions] ask_first).
     assert!(system.contains("## Questions before you start") && system.contains("```craftcrew-questions"), "{system}");
+    // And it first tells talk from work: a question is answered, "not sure" asks whether to start.
+    assert!(system.contains("## Talk or work") && system.contains("```craftcrew-proposal"), "{system}");
+    assert!(system.find("## Talk or work") < system.find("## Questions before you start"), "{system}");
     assert_eq!(after(&r2["argv"], "--append-system-prompt-file"), None);
+    // A resumed conversation keeps those instructions, so what is new for the message comes with
+    // its prompt: which message it is, where its results go, and that it may be talk.
+    let note = r2["stdin"].as_str().unwrap();
+    assert!(
+        note.starts_with("Make it red\n\n---\nCraftCrew's note on this message (not the user's words):\n- This is message 2 of the session."),
+        "{note}"
+    );
+    assert!(note.contains("Results made in this message go in `vectorcraft/v1`") && note.contains("- Talk or work:"), "{note}");
+    // (The fake agent made nothing, so the first message's `v1` was removed and is this one's.)
+    assert!(!note.contains("has entries you do not remember"), "it remembers the first message: {note}");
+
     assert!(after(&r2["argv"], "--mcp-config").unwrap().contains(&second.task.id), "the hub of the new message");
 
     // The whole session: its messages in order, with what they reported.
@@ -164,6 +189,70 @@ fn a_session_goes_on_in_one_folder_and_another_is_independent() {
     let out = s.ok(&["session", "send", "--id", &other.session.id, "Bigger letters", "--agent", "claude"]);
     assert!(out.contains(&format!("session {} \"A poster\" · message 2", other.session.id)), "{out}");
     assert!(out.contains(&format!("craftcrew session send --id {}", other.session.id)), "{out}");
+}
+
+#[test]
+fn talk_only_starts_nothing_and_a_reply_goes_to_who_asked() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let args = ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string());
+    let c = daemon(&s, &[args]);
+    // Talk only: read only and with no app's tools, so nothing can start or change, and told so.
+    let talk = send(&c, json!({"prompt": "What can PhotoCraft export?", "agent": "claude", "mode": "single", "talk": true}));
+    assert_eq!((talk.task.apps.len(), talk.task.permission, talk.task.intent.as_deref()), (0, PermissionMode::Read, Some("talk")));
+    let hub: Value = c.call("hub.list", &json!({"task_id": talk.task.id})).unwrap();
+    let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(names, ["apps_list", "workspace_info"]);
+    done(&c, &talk.task.id);
+    let told = runs_of(&s, "What can PhotoCraft export?");
+    let stdin = told["stdin"].as_str().unwrap();
+    assert!(stdin.contains("- The user marked this message as talk only") && !stdin.contains("- Talk or work:"), "{stdin}");
+    assert!(stdin.contains("Permission mode: Read only (read)") && !stdin.contains("Apps you may use now"), "{stdin}");
+    let id = talk.session.id.clone();
+    for (extra, why) in [(json!({"plan_first": true}), "plans nothing"), (json!({"template": "spec-hero-reveal"}), "a template shapes work")] {
+        let mut p = json!({"id": id, "prompt": "x", "talk": true});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let refused = c.call::<_, SessionSent>("sessions.send", &p).unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+    }
+    // The next message is work again, with the apps, in the same conversation.
+    let work = send(&c, json!({"id": id, "prompt": "Make a poster", "agent": "claude", "apps": ["photocraft"]}));
+    assert_eq!(
+        (work.task.apps.as_slice(), work.task.permission, work.task.intent.as_deref()),
+        (&[CraftApp::PhotoCraft][..], PermissionMode::Standard, None)
+    );
+    done(&c, &work.task.id);
+    let stdin = runs_of(&s, "Make a poster")["stdin"].as_str().unwrap().to_owned();
+    assert!(
+        stdin.contains("Apps you may use now: PhotoCraft")
+            && stdin.contains("Permission mode: Standard (standard)")
+            && stdin.contains("- Talk or work:"),
+        "{stdin}"
+    );
+    // A reply goes on in exactly the conversation that asked, whatever else the message names.
+    let reply = send(
+        &c,
+        json!({"id": id, "prompt": "Yes, the blue one", "agent": "codex", "apps": ["vectorcraft"], "fresh": true, "reply_to": work.task.id}),
+    );
+    assert_eq!((reply.task.agent, reply.task.fresh_reason.as_deref()), (Some(AgentKind::Claude), None));
+    done(&c, &reply.task.id);
+    let run = runs_of(&s, "Yes, the blue one");
+    assert_eq!((run["agent"].as_str(), after(&run["argv"], "--resume").as_deref()), (Some("claude"), Some(CLAUDE_SESSION)));
+    // "Continue" on a message of a session is the session's next message, in that conversation:
+    // it stays in the chat and the journal instead of becoming a task outside the session.
+    let more: craftcrew_proto::ipc::TaskSummary = c.call("tasks.continue", &json!({"id": reply.task.id, "prompt": "A bit lighter"})).unwrap();
+    assert_eq!(more.session.as_deref(), Some(id.as_str()));
+    done(&c, &more.id);
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": id})).unwrap();
+    assert_eq!(info.messages.last().map(|m| m.task.prompt.as_str()), Some("A bit lighter"));
+    assert_eq!(after(&runs_of(&s, "A bit lighter")["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    // A message refused for what it asks leaves no empty session behind.
+    let before: Vec<SessionSummary> = c.call("sessions.list", &json!(null)).unwrap();
+    let refused = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "A logo", "folders": ["/nowhere/at/all"]})).unwrap_err();
+    assert!(refused.to_string().contains("/nowhere/at/all"), "{refused}");
+    let after_it: Vec<SessionSummary> = c.call("sessions.list", &json!(null)).unwrap();
+    assert_eq!(before.len(), after_it.len(), "no session was made for it");
 }
 
 #[test]
@@ -302,8 +391,7 @@ fn a_conversation_grown_too_big_starts_afresh() {
     assert_eq!((last.task.prompt.as_str(), last.task.summary.fresh_reason.as_deref()), ("And once more", Some("user")));
 
     let runs = runs(&s);
-    let run =
-        |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
+    let run = |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
     let resumed = |stdin: &str| after(&run(stdin)["argv"], "--resume").is_some();
     assert!(!resumed("Make it red"), "over the limit");
     assert!(resumed("Make it blue") && resumed("Make it green") && resumed("Start over"), "0, and under the limit");
@@ -337,11 +425,14 @@ fn an_agent_per_app_has_its_own_conversation() {
     // (A message for several apps goes to the coordinator: tests/crew.rs.)
 
     let runs = runs(&s);
-    let run =
-        |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
+    let run = |stdin: &str| runs.iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, stdin))).unwrap_or_else(|| panic!("{stdin}: {runs:#?}"));
     assert_eq!(after(&run("Draw a logo")["argv"], "--resume"), None);
     assert_eq!(after(&run("Retouch the photo")["argv"], "--resume"), None, "PhotoCraft's own conversation");
     assert_eq!(after(&run("Make the logo red")["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION), "VectorCraft's lane goes on");
+    // What is new for its message comes with the prompt (what the other lane did meanwhile too:
+    // tests/crew.rs, where each lane's agent session has its own id).
+    let note = run("Make the logo red")["stdin"].as_str().unwrap().to_owned();
+    assert!(note.contains("- This is message 3 of the session.") && note.contains("go in `vectorcraft/v1`"), "{note}");
     // The PhotoCraft agent is told its role and what the VectorCraft agent did.
     let system = std::fs::read_to_string(after(&run("Retouch the photo")["argv"], "--append-system-prompt-file").unwrap()).unwrap();
     assert!(system.contains("You are the PhotoCraft agent of this session.") && system.contains("Work only in PhotoCraft."), "{system}");
@@ -373,12 +464,20 @@ fn an_agent_per_app_has_its_own_conversation() {
     let listed: Vec<Value> = serde_json::from_str(&s.ok(&["session", "agents", &id, "--json"])).unwrap();
     assert_eq!(listed.len(), 2);
 
-    // Back to one agent for every app: the next message resumes the last one to the same agent.
+    // Back to one agent for every app. It has a conversation of its own: an app's agent was told
+    // "work only in VectorCraft" for good (a conversation keeps its instructions), so its
+    // conversation is not the one agent's. The next message to the one agent goes on with it.
     assert!(s.ok(&["session", "mode", &id, "single"]).contains("one agent for every app"));
     let single = send(&c, json!({"id": id, "prompt": "Now both apps together", "agent": "claude"}));
     assert_eq!((single.session.mode, single.session.agents.len()), (SessionMode::Single, 0));
     done(&c, &single.task.id);
-    assert_eq!(after(&runs_of(&s, "Now both apps together")["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    let one = runs_of(&s, "Now both apps together");
+    assert_eq!(after(&one["argv"], "--resume"), None, "not a lane's conversation");
+    let system = std::fs::read_to_string(after(&one["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(!system.contains("You are the VectorCraft agent") && system.contains("**Asked:** Make the logo red"), "{system}");
+    let again = send(&c, json!({"id": id, "prompt": "And a bit bigger", "agent": "claude"}));
+    done(&c, &again.task.id);
+    assert_eq!(after(&runs_of(&s, "And a bit bigger")["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
     let back: SessionSummary = c.call("sessions.set_mode", &json!({"id": id, "mode": "per_app"})).unwrap();
     assert_eq!(back.mode, SessionMode::PerApp);
 
@@ -399,9 +498,9 @@ fn an_agent_per_app_has_its_own_conversation() {
     done(&c, &single.task.id);
 }
 
-/// The run whose prompt ends with `stdin`.
+/// The run whose prompt is `stdin`.
 fn runs_of(s: &Sandbox, stdin: &str) -> Value {
-    runs(s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.ends_with(stdin))).unwrap_or_else(|| panic!("{stdin}"))
+    runs(s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, stdin))).unwrap_or_else(|| panic!("{stdin}"))
 }
 
 #[test]

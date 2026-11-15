@@ -36,9 +36,10 @@ pub const TAIL_MAX: usize = 6000;
 /// The files an entry names, at most.
 pub const FILES_MAX: usize = 30;
 /// The characters kept of what was asked.
-const ASKED_MAX: usize = 300;
-/// The characters kept of the result.
-const RESULT_MAX: usize = 1200;
+const ASKED_MAX: usize = 600;
+/// The characters kept of the result: its beginning and its end (where the conclusion, the paths
+/// and a question to the user usually are).
+const RESULT_MAX: usize = 1600;
 /// The characters kept of an error.
 const ERROR_MAX: usize = 300;
 /// The folder of the task's screenshots, left out of an entry's files.
@@ -71,7 +72,7 @@ pub fn entry_labeled(label: &str, task: &Task, when: &str, files: &[String]) -> 
     let apps = if apps.is_empty() { "no app".to_owned() } else { apps.join(", ") };
     let asked = one_line(&cut(&task.prompt, ASKED_MAX));
     let result = match (&task.final_text, &task.error) {
-        (Some(text), _) if !text.trim().is_empty() => cut(text, RESULT_MAX),
+        (Some(text), _) if !text.trim().is_empty() => cut_middle(text, RESULT_MAX),
         (_, Some(error)) => format!("did not finish: {}", one_line(&cut(error, ERROR_MAX))),
         _ => format!("(no answer; {})", task.state.label()),
     };
@@ -243,6 +244,21 @@ fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max { text.to_owned() } else { format!("{}…", text.chars().take(max).collect::<String>()) }
 }
 
+/// At most about `max` characters of `text`: its beginning and its end, with what was left out
+/// between them marked.
+fn cut_middle(text: &str, max: usize) -> String {
+    let text = text.trim();
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max {
+        return text.to_owned();
+    }
+    let head = max * 6 / 10;
+    let tail = max - head;
+    let first: String = chars.iter().take(head).collect();
+    let last: String = chars.iter().skip(chars.len() - tail).collect();
+    format!("{}\n[… {} characters left out …]\n{}", first.trim_end(), chars.len() - max, last.trim_start())
+}
+
 /// The text on one line.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -285,6 +301,10 @@ mod tests {
             crew_role: None,
             crew_step: None,
             crew_json: None,
+            lane: None,
+            intent: None,
+            phase: None,
+            template: None,
         }
     }
 
@@ -304,12 +324,20 @@ mod tests {
         );
         // A failure says why; long text is cut; at most 30 files.
         let mut failed = task("b2", TaskState::Failed);
-        failed.prompt = "x".repeat(400);
+        failed.prompt = "x".repeat(700);
         failed.error = Some("the agent\nstopped".into());
         let many: Vec<String> = (0..32).map(|i| format!("f{i:02}.png")).collect();
         let e = entry(1, &failed, "now", &many);
         assert!(e.contains("· failed\n") && e.contains("**Result:** did not finish: the agent stopped"), "{e}");
-        assert!(e.contains(&format!("**Asked:** {}…\n", "x".repeat(300))), "{e}");
+        assert!(e.contains(&format!("**Asked:** {}…\n", "x".repeat(600))), "{e}");
+        // A long answer keeps its beginning and its end: the conclusion and a question are there.
+        let mut long = task("b3", TaskState::Done);
+        long.final_text = Some(format!("Start. {} Shall I start?", "middle ".repeat(400)));
+        let kept = entry(2, &long, "now", &[]);
+        assert!(
+            kept.contains("**Result:** Start. middle") && kept.contains("characters left out …]") && kept.contains(" Shall I start?\n"),
+            "{kept}"
+        );
         assert!(e.contains("`f29.png`, … and 2 more\n") && !e.contains("f30"), "{e}");
         let mut step = task("s4", TaskState::Done);
         step.crew_role = Some("step".into());

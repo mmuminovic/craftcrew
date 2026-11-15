@@ -215,6 +215,9 @@ fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, t
         fresh_reason: None,
         crew_role: None,
         crew_step: None,
+        intent: None,
+        phase: None,
+        template: None,
     }
 }
 
@@ -564,6 +567,9 @@ fn sessions(s: &mut UiState) {
                 finished_at: (state == TaskState::Done).then_some(started + 48_000),
                 crew_role: role.map(str::to_owned),
                 crew_step: step.map(str::to_owned),
+                intent: None,
+                phase: None,
+                template: None,
                 ..task(id, apps.first().copied().unwrap_or(CraftApp::VectorCraft), AgentKind::Claude, PermissionMode::Standard, prompt)
             },
             batch_id: role.map(|_| "dmo020".to_owned()),
@@ -688,6 +694,7 @@ fn sessions(s: &mut UiState) {
         skill("promo-video", "A short promo video for social media, from structure to export.", false),
     ]);
     let template = |id: &str, name: &str, category: &str, description: &str, skills: &[&str], plan_first: bool| craftcrew_proto::ipc::TemplateInfo {
+        generator: false,
         id: id.into(),
         name: name.into(),
         category: category.into(),
@@ -804,6 +811,17 @@ fn phases_session(
             Some(&answer(&voice)),
             Vec::new(),
         ),
+        // Talk while the phase waits: answered, nothing changed, and the change asked for offered
+        // back as one click on Improve.
+        message(
+            task_of("dph014", &[], None, None, "Why does the voice sound so fast? Could it be calmer?", TaskState::Done, 120_000),
+            Some(
+                "The lines are spoken at normal speed, but the script has 46 words for 15 seconds, so there is no room to breathe. A calmer \
+                 read needs fewer words or a slower voice.\n\n```craftcrew-proposal\n{\"work\": \"Cut the script to 34 words (drop the second \
+                 benefit), and narrate it again at 0.9 speed in a warmer voice.\"}\n```",
+            ),
+            Vec::new(),
+        ),
     ];
     let phase = |n: u32, id: &str, state: &str, task: &str, report: Option<&Value>, auto: bool| {
         json!({"n": n, "id": id, "title": plan["phases"][(n - 1) as usize]["title"], "state": state, "iteration": u32::from(task != "-"), "task": task,
@@ -823,7 +841,7 @@ fn phases_session(
         workdir: PHASES_FOLDER.into(),
         created_at: t - 3_100_000,
         updated_at: t - 500_000,
-        message_count: 4,
+        message_count: 5,
         state: Some(TaskState::Done),
         agent: Some(AgentKind::Claude),
         skills: None,

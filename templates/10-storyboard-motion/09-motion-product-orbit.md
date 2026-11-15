@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Motion prompts for a smooth orbit around the product, written for each video model the user has, plus how to judge the takes. Hero shot for an intro, reveal or end card. 5 s.
 skills: video-prompts, product-scenes, ai-commercial
 plan_first: false
+generator: true
 ---
 Write a product orbit (turntable) shot for the user's product: a hero shot for an intro, a reveal or an end card. 5 s, 16:9 / 9:16 / 1:1.
 

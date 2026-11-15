@@ -35,9 +35,10 @@ use std::sync::{MutexGuard, PoisonError};
 use craftcrew_core::config::{Config, load_config};
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
-    PhaseRow, Project, Session, Task, get_task, insert_project, latest_project, list_phases, session_tasks, set_phases, update_phase, update_project,
+    PhaseRow, Project, Session, Task, get_project, get_task, insert_project, latest_project, list_phases, session_tasks, set_phases, update_phase,
+    update_project,
 };
-use craftcrew_proto::ipc::{PhaseInfo, ProjectInfo};
+use craftcrew_proto::ipc::{PhaseInfo, PhasePart, PhasePartKind, ProjectInfo};
 use craftcrew_proto::phases::{
     PLAN_FENCE, PhaseReport, PhaseSpec, Plan, REPORT_FENCE, needs_of, parse_plan, parse_report, plain_text_plan, validate_plan,
 };
@@ -96,7 +97,18 @@ struct Brief {
     max_turns: Option<u32>,
     #[serde(default)]
     folders: Vec<PathBuf>,
+    /// The user's request as the planner got it (with a template's note), and their answers to
+    /// the plan's questions: every phase is shown it, in their own words.
+    #[serde(default)]
+    request: String,
+    /// The prompt template the request was sent with (its id): every phase's agent is told of its
+    /// brief, as the planner was.
+    #[serde(default)]
+    template: Option<String>,
 }
+
+/// The characters of the request every phase is shown.
+const REQUEST_MAX: usize = 6000;
 
 /// A message with `plan_first` (`sessions.send`), checked.
 pub(crate) struct Start<'a> {
@@ -111,16 +123,21 @@ pub(crate) struct Start<'a> {
     pub max_turns: Option<u32>,
     pub folders: Vec<PathBuf>,
     pub parent: Option<String>,
+    /// The prompt template the message was sent with.
+    pub template: Option<String>,
     pub auto_accept: bool,
     pub auto_next: bool,
 }
 
-/// What a task of a session working in phases does (its instructions follow).
+/// What a task of a session working in phases does (its instructions follow): its part
+/// (`tasks.phase`), not where the project happens to be.
 pub(crate) enum Role {
     /// Writes the plan, with no app; it may ask the user only without Auto-accept.
     Plan { auto_accept: bool, apps: Vec<CraftApp> },
     /// Works on a phase: it may not ask.
     Phase,
+    /// Answers the user while the plan or a phase waits for their decision: it changes nothing.
+    Talk,
 }
 
 /// The target of `phases.decide`.
@@ -186,49 +203,67 @@ pub(crate) fn open_project(d: &Daemon, session_id: &str) -> Option<Project> {
     d.db.with(|c| latest_project(c, session_id)).ok().flatten().filter(|p| p.state.is_open())
 }
 
-/// Its plan's task ended with questions for the user (and may: no Auto-accept): the session's
-/// next message answers them.
+/// The planner's answer is for the user, not a plan: a quick quiz, or words with no plan block (it
+/// talked: the request was a question, or it needs to know more).
+fn answers_user(text: &str) -> bool {
+    craftcrew_proto::questions::parse(text).is_some() || (!text.trim().is_empty() && !craftcrew_proto::phases::has_block(text, PLAN_FENCE))
+}
+
+/// Its plan's task ended with an answer for the user instead of a plan (and may: no Auto-accept):
+/// the session's next message goes on with the planner.
 pub(crate) fn asking(d: &Daemon, p: &Project) -> bool {
     if p.state != ProjectState::Planning || p.auto_accept {
         return false;
     }
     let Some(task) = p.task_id.as_deref().and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten()) else { return false };
-    task.state == TaskState::Done && task.final_text.as_deref().and_then(craftcrew_proto::questions::parse).is_some()
+    task.state == TaskState::Done && task.final_text.as_deref().is_some_and(answers_user)
 }
 
-/// What `task` does in its session's work in phases, if the session has one going: while the
-/// project plans, every task of the session is its plan's; while it runs, a phase's.
+/// A task's part in its session's work in phases (`tasks.phase`).
+pub(crate) fn part_of(task: &Task) -> Option<PhasePart> {
+    PhasePart::decode(task.phase.as_deref()?)
+}
+
+fn project_of(d: &Daemon, part: &PhasePart) -> Option<Project> {
+    d.db.with(|c| get_project(c, &part.project)).ok().flatten()
+}
+
+/// What `task` does in its session's work in phases, if it is a part of it.
 pub(crate) fn role(d: &Daemon, task: &Task) -> Option<Role> {
-    let p = open_project(d, task.crew_session.as_deref()?)?;
-    match p.state {
-        ProjectState::Planning => Some(Role::Plan { auto_accept: p.auto_accept, apps: brief_of(&p).map(|b| b.apps).unwrap_or_default() }),
-        ProjectState::Running => Some(Role::Phase),
-        _ => None,
-    }
-}
-
-/// The name of the journal entry of a task of the session now: the plan's (`Plan (v1)`) or the
-/// running phase's (`Phase 02 voice (v1)`); `None`: a plain message.
-pub(crate) fn journal_label(d: &Daemon, session_id: &str) -> Option<String> {
-    let p = open_project(d, session_id)?;
-    match p.state {
-        ProjectState::Planning => Some(format!("Plan (v{})", p.plan_version)),
-        ProjectState::Running => {
-            let rows = d.db.with(|c| list_phases(c, &p.id)).ok()?;
-            let row = rows.iter().find(|r| r.state == PhaseState::Running)?;
-            Some(label(row.n, &row.phase_id, row.iteration))
+    let part = part_of(task)?;
+    match part.kind {
+        PhasePartKind::Plan => {
+            let p = project_of(d, &part)?;
+            Some(Role::Plan { auto_accept: p.auto_accept, apps: brief_of(&p).map(|b| b.apps).unwrap_or_default() })
         }
-        _ => None,
+        PhasePartKind::Phase => Some(Role::Phase),
+        PhasePartKind::Talk => Some(Role::Talk),
     }
 }
 
-/// Added to the answer's prompt of a crew that does a phase: it ends with the report.
-pub(crate) fn merge_note(d: &Daemon, session_id: &str) -> Option<String> {
-    let p = open_project(d, session_id)?;
-    (p.state == ProjectState::Running).then(|| {
+/// The name of `task`'s journal entry: the plan's (`Plan (v1)`) or its phase's run
+/// (`Phase 02 voice (v1)`); `None`: a plain message (talk while a decision waits is one too).
+pub(crate) fn journal_label(d: &Daemon, task: &Task) -> Option<String> {
+    let part = part_of(task)?;
+    match part.kind {
+        PhasePartKind::Plan => Some(format!("Plan (v{})", project_of(d, &part)?.plan_version)),
+        PhasePartKind::Phase => {
+            let rows = d.db.with(|c| list_phases(c, &part.project)).ok()?;
+            let row = rows.get(index(part.n))?;
+            Some(label(row.n, &row.phase_id, part.run))
+        }
+        PhasePartKind::Talk => None,
+    }
+}
+
+/// Added to the answer's prompt of a crew that does a phase (`coordinator`: its first task): it
+/// ends with the report.
+pub(crate) fn merge_note(coordinator: &Task) -> Option<String> {
+    part_of(coordinator).filter(|part| part.kind == PhasePartKind::Phase).map(|_| {
         format!(
-            "\n\nThis message is a phase of work in phases. After the answer, end with the phase's report as one ```{REPORT_FENCE} block, \
-             exactly as the phase's instructions said (summary, done, not_done, files, previews, notes), nothing after it."
+            "\n\nThis message is a phase of work in phases. After the answer, end with the phase's report as one ```{REPORT_FENCE} block \
+             (JSON; this one block is wanted), exactly as the phase's instructions said (summary, done, not_done, files, previews, \
+             notes), nothing after it. A step that did not finish goes in `not_done`."
         )
     })
 }
@@ -314,11 +349,12 @@ pub(crate) fn start(d: &Daemon, config: &Config, st: Start<'_>) -> Result<Task, 
         effort: st.effort.clone(),
         max_turns: st.max_turns,
         folders: st.folders.clone(),
+        request: st.prompt.clone(),
+        template: st.template.clone(),
     };
     let json = serde_json::to_string(&brief).map_err(|e| e.to_string())?;
-    // The project is planning before its task exists, so the task gets the planner's instructions.
     let mut project = db(d.db.with(|c| insert_project(c, &st.s.id, st.auto_accept, st.auto_next, &json)))?;
-    let task = insert_message(
+    let made = insert_message(
         d,
         config,
         NewMessage {
@@ -327,7 +363,7 @@ pub(crate) fn start(d: &Daemon, config: &Config, st: Start<'_>) -> Result<Task, 
             agent: st.agent,
             apps: Vec::new(),
             prompt: st.prompt,
-            lane: Lane::Exact(None),
+            lane: Lane::Exact { session: None, name: crate::sessions::LANE_PLAN.to_owned() },
             fresh: None,
             permission: PermissionMode::Read,
             source: PermissionSource::Explicit.as_str().to_owned(),
@@ -337,8 +373,21 @@ pub(crate) fn start(d: &Daemon, config: &Config, st: Start<'_>) -> Result<Task, 
             folders: st.folders,
             crew: None,
             parent: st.parent,
+            intent: None,
+            phase: Some(PhasePart::plan(&project.id)),
+            template: st.template,
         },
-    )?;
+    );
+    let task = match made {
+        Ok(task) => task,
+        Err(e) => {
+            // No plan task: the project is over, so the session is not left waiting for one.
+            project.state = ProjectState::Failed;
+            project.error = Some(format!("The plan could not be started: {e}"));
+            db(d.db.with(|c| update_project(c, &project)))?;
+            return Err(e);
+        }
+    };
     project.task_id = Some(task.id.clone());
     db(d.db.with(|c| update_project(c, &project)))?;
     log::info!("session {}: work in phases {} — the plan: task {}", st.s.id, project.id, task.id);
@@ -346,20 +395,212 @@ pub(crate) fn start(d: &Daemon, config: &Config, st: Start<'_>) -> Result<Task, 
     Ok(task)
 }
 
-/// The user's answers to the planner's questions: the plan goes on in its conversation.
-pub(crate) fn answer_questions(d: &Daemon, config: &Config, s: &Session, earlier: &[Task], p: &Project, prompt: &str) -> Result<Task, String> {
+/// A message sent to a session whose work in phases is open. While the planner waits for the
+/// user (its questions, or it answered in words), the message goes on with it. While the plan or
+/// a phase waits for a decision, the message is talk about it — answered in that conversation,
+/// read only, nothing changed — unless it is the yes to a change the agent proposed
+/// ([`craftcrew_proto::proposal`]): that is Improve, with the change as its comment. While the
+/// plan is written or a phase works, it is refused with what to wait for.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn message(
+    d: &Daemon,
+    config: &Config,
+    s: &Session,
+    earlier: &[Task],
+    p: &Project,
+    prompt: &str,
+    plan_first: bool,
+    folders: Vec<PathBuf>,
+) -> Result<Task, String> {
+    if asking(d, p) {
+        return answer_questions(d, config, s, earlier, p, prompt, folders);
+    }
+    if plan_first {
+        return Err(format!("{}; another plan can start when this work is over", busy_message(d, p)));
+    }
+    if !matches!(p.state, ProjectState::PlanReview | ProjectState::PhaseReview) {
+        return Err(busy_message(d, p));
+    }
+    match craftcrew_proto::proposal::from_go(prompt) {
+        Some((work, also)) => improve_with(d, s, earlier, p, work, also),
+        None => talk(d, config, s, earlier, p, prompt, folders),
+    }
+}
+
+/// What waits for the user's decision: the plan, or the phase whose run ended.
+fn waiting_target(d: &Daemon, p: &Project) -> Option<Target> {
+    match p.state {
+        ProjectState::PlanReview => Some(Target::Plan),
+        ProjectState::PhaseReview => {
+            let rows = d.db.with(|c| list_phases(c, &p.id)).ok()?;
+            rows.iter().find(|r| waits_for_user(r.state)).map(|r| Target::Phase(r.n))
+        }
+        _ => None,
+    }
+}
+
+/// The yes to a change the agent proposed while a decision waits: Improve of the plan or the
+/// phase, with the change (and what the user added) as its comment. The run it starts is returned.
+fn improve_with(d: &Daemon, s: &Session, earlier: &[Task], p: &Project, work: Option<String>, also: Option<String>) -> Result<Task, String> {
+    let target =
+        waiting_target(d, p).ok_or("nothing waits for a decision now: start the next phase, or use Improve on the phase you want changed")?;
+    // A yes typed by hand: what the agent proposed last.
+    let proposed = || earlier.iter().rev().find_map(|t| craftcrew_proto::proposal::parse(t.final_text.as_deref()?)).map(|x| x.work);
+    let work = work.or_else(proposed).ok_or("nothing was proposed to do: say what should change")?;
+    let comment = match also {
+        Some(also) => format!("{work}\n\nAlso: {also}"),
+        None => work,
+    };
+    decide(d, &s.id, target, PhaseDecision::Improve, Some(&comment))?;
+    let tasks = db(d.db.with(|c| session_tasks(c, &s.id)))?;
+    tasks.into_iter().next_back().ok_or_else(|| "the run was not started".to_owned())
+}
+
+/// Talk while the plan or a phase waits for a decision: a task in the conversation of what waits
+/// (a phase's own run, else the plan's), read only and with no app's tools, told to answer and
+/// change nothing ([`talk_note`]). The project stays as it is.
+fn talk(d: &Daemon, config: &Config, s: &Session, earlier: &[Task], p: &Project, prompt: &str, folders: Vec<PathBuf>) -> Result<Task, String> {
+    let _guard = lock(d);
+    let brief = brief_of(p)?;
+    let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
+    let about = rows
+        .iter()
+        .find(|r| waits_for_user(r.state))
+        .and_then(|r| r.task_id.as_deref())
+        .or(p.task_id.as_deref())
+        .and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten());
+    let (session_id, lane, model, effort) = match &about {
+        Some(t) => (t.session_id.clone(), t.lane.clone().unwrap_or_else(|| crate::sessions::LANE_PLAN.to_owned()), t.model.clone(), t.effort.clone()),
+        None => (None, crate::sessions::LANE_PLAN.to_owned(), brief.model.clone(), brief.effort.clone()),
+    };
+    let task = insert_message(
+        d,
+        config,
+        NewMessage {
+            s,
+            earlier,
+            agent: brief.agent,
+            apps: Vec::new(),
+            prompt: prompt.to_owned(),
+            lane: Lane::Exact { session: session_id, name: lane },
+            fresh: None,
+            permission: PermissionMode::Read,
+            source: PermissionSource::Explicit.as_str().to_owned(),
+            model,
+            effort,
+            max_turns: brief.max_turns,
+            folders,
+            crew: None,
+            parent: earlier.last().map(|t| t.id.clone()),
+            intent: Some(crate::sessions::INTENT_REVIEW),
+            phase: Some(PhasePart::talk(&p.id)),
+            template: None,
+        },
+    )?;
+    log::info!("session {}: talk while a decision waits → task {}", s.id, task.id);
+    Ok(task)
+}
+
+/// What goes under the prompt of a talk task ([`talk`]): what waits, that nothing is to be
+/// changed, and how a change the user asks for is handed to Improve. It goes with the prompt
+/// because the conversation it goes on with keeps the instructions it started with.
+pub(crate) fn talk_note(d: &Daemon, task: &Task) -> Option<String> {
+    let part = part_of(task).filter(|part| part.kind == PhasePartKind::Talk)?;
+    let p = project_of(d, &part)?;
+    let rows = d.db.with(|c| list_phases(c, &p.id)).unwrap_or_default();
+    let plan = plan_of(&p).ok();
+    let waiting = rows.iter().find(|r| waits_for_user(r.state));
+    // What waits, and what Improve would run again ("the plan", "this phase"); none: nothing waits.
+    let (what, again) = match (p.state, waiting) {
+        (ProjectState::PlanReview, _) => {
+            (format!("its plan (v{}; `{PLAN_FILE}` in the session folder) waits for the user's decision", p.plan_version), Some("the plan"))
+        }
+        (_, Some(r)) => {
+            let title = plan.as_ref().and_then(|pl| pl.phases.get(index(r.n))).map_or(r.phase_id.as_str(), |ph| ph.title.as_str());
+            let how = match r.state {
+                PhaseState::Failed => "did not finish",
+                PhaseState::Declined => "was declined",
+                _ => "ended with its report",
+            };
+            let report = format!("{}/report-v{}.md", phase_dir(r.n, &r.phase_id), r.iteration);
+            (
+                format!("phase {} \"{title}\" (run v{}) {how} and waits for the user's decision; its report is `{report}`", r.n, r.iteration),
+                Some("this phase"),
+            )
+        }
+        _ => match plan.as_ref().and_then(|pl| next_runnable(pl, &rows)) {
+            Some(next) => (format!("no decision waits: phase {next} is ready to start (the user starts it with Start next phase)"), None),
+            None => ("no decision waits now".to_owned(), None),
+        },
+    };
+    let mut text = format!(
+        "{}\n- The session works in phases, and {what}. Instead of deciding, the user wrote you the message above.\n\
+         - Answer it in words, in the user's language. Change nothing now: no app, no file, no new plan, no new report.\n\
+         - A question, a doubt, a \"why\" or a \"what if\": answer it from the plan, the reports and the files (you may read them).\n",
+        craftcrew_core::runner::NOTE_HEAD
+    );
+    match again {
+        Some(again) => text.push_str(&format!(
+            "- They want something changed: do not change it yourself. Say in a sentence or two what would change, and end with one \
+             block, nothing after it. The window shows it as a button that runs {again} again with your words as the comment of Improve:\n\n\
+             ```{}\n{{\"work\": \"What should change, written as the comment for Improve.\"}}\n```\n\
+             - They are happy with it: tell them to press Approve.\n",
+            craftcrew_proto::proposal::FENCE
+        )),
+        None => text.push_str(
+            "- They want an approved phase changed: tell them to press Improve on that phase's card and say there what should change. Do \
+             not end with a ```craftcrew-proposal block.\n",
+        ),
+    }
+    if !task.folders.is_empty() {
+        let paths: Vec<String> = task.folders.iter().map(|f| format!("`{}`", f.display())).collect();
+        text.push_str(&format!("- The user attached: {}. Read them if the answer needs it; never change them.\n", paths.join(", ")));
+    }
+    Some(text)
+}
+
+/// The user's reply to the planner (the answers to its questions, or what they say to its words):
+/// the plan goes on in its conversation. What they attached is the phases' material from now on.
+fn answer_questions(
+    d: &Daemon,
+    config: &Config,
+    s: &Session,
+    earlier: &[Task],
+    p: &Project,
+    prompt: &str,
+    folders: Vec<PathBuf>,
+) -> Result<Task, String> {
     let _guard = lock(d);
     let mut p = p.clone();
     let asked = p.task_id.as_deref().and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten()).ok_or("the plan has no task")?;
-    let task = plan_task(d, config, s, earlier, &asked, prompt.to_owned())?;
+    let mut brief = brief_of(&p)?;
+    for folder in folders {
+        if !brief.folders.contains(&folder) {
+            brief.folders.push(folder);
+        }
+    }
+    // The phases are shown what the user said here too: it is part of what they asked for.
+    brief.request.push_str(&format!("\n\nThe user then said (to the plan's questions):\n{prompt}"));
+    p.brief_json = Some(serde_json::to_string(&brief).map_err(|e| e.to_string())?);
+    let task = plan_task(d, config, s, earlier, &p, &asked, prompt.to_owned(), brief.folders.clone())?;
     p.task_id = Some(task.id.clone());
     db(d.db.with(|c| update_project(c, &p)))?;
-    log::info!("session {}: the answers to the plan's questions → task {}", s.id, task.id);
+    log::info!("session {}: the reply to the planner → task {}", s.id, task.id);
     Ok(task)
 }
 
 /// A next task of the plan, in the conversation of `before` (its retry, an answer, an Improve).
-fn plan_task(d: &Daemon, config: &Config, s: &Session, earlier: &[Task], before: &Task, prompt: String) -> Result<Task, String> {
+#[allow(clippy::too_many_arguments)]
+fn plan_task(
+    d: &Daemon,
+    config: &Config,
+    s: &Session,
+    earlier: &[Task],
+    p: &Project,
+    before: &Task,
+    prompt: String,
+    folders: Vec<PathBuf>,
+) -> Result<Task, String> {
     insert_message(
         d,
         config,
@@ -369,40 +610,91 @@ fn plan_task(d: &Daemon, config: &Config, s: &Session, earlier: &[Task], before:
             agent: before.agent.unwrap_or(AgentKind::Claude),
             apps: Vec::new(),
             prompt,
-            lane: Lane::Exact(before.session_id.clone()),
+            lane: Lane::Exact { session: before.session_id.clone(), name: crate::sessions::LANE_PLAN.to_owned() },
             fresh: None,
             permission: PermissionMode::Read,
             source: PermissionSource::Explicit.as_str().to_owned(),
             model: before.model.clone(),
             effort: before.effort.clone(),
             max_turns: before.max_turns,
-            folders: before.folders.clone(),
+            folders,
             crew: None,
             parent: earlier.last().map(|t| t.id.clone()),
+            intent: None,
+            phase: Some(PhasePart::plan(&p.id)),
+            template: before.template.clone(),
         },
     )
 }
 
-/// A task of a session ended: its work in phases takes the next move — the plan checked (or sent
-/// back once), a phase's report written.
+/// A task of a session ended: if it is a part of its work in phases, that takes the next move —
+/// the plan checked (or sent back once), a phase's report written. Talk changes nothing.
 pub(crate) fn advance(d: &Daemon, task_id: &str) {
     let Ok(Some(task)) = d.db.with(|c| get_task(c, task_id)) else { return };
     let Some(session_id) = task.crew_session.clone() else { return };
+    let Some(part) = part_of(&task) else { return };
     // A limited task goes on by itself.
     if busy(task.state) {
         return;
     }
     let _guard = lock(d);
-    let Some(mut project) = open_project(d, &session_id) else { return };
-    let result = match project.state {
-        ProjectState::Planning => plan_ended(d, &mut project, &task),
-        ProjectState::Running => phase_ended(d, &mut project),
+    let Some(mut project) = project_of(d, &part).filter(|p| p.state.is_open()) else { return };
+    let result = match (part.kind, project.state) {
+        (PhasePartKind::Plan, ProjectState::Planning) => plan_ended(d, &mut project, &task),
+        (PhasePartKind::Phase, ProjectState::Running) => phase_ended(d, &mut project),
         _ => Ok(()),
     };
     if let Err(e) = result {
         log::warn!("session {session_id}: work in phases {}: {e}", project.id);
     }
     crate::sessions::push(d, &session_id);
+}
+
+/// At the daemon's start, after the tasks that were running are marked interrupted: every open
+/// project is brought to a state the user can go on from, whatever the daemon was doing when it
+/// stopped (a plan's or a phase's end is several steps: the task, the report, the state).
+pub fn reconcile(d: &Daemon) {
+    let sessions = d.db.with(craftcrew_core::repo::list_sessions).unwrap_or_default();
+    for s in sessions {
+        let _guard = lock(d);
+        let Ok(Some(mut p)) = d.db.with(|c| latest_project(c, &s.id)) else { continue };
+        let rows = d.db.with(|c| list_phases(c, &p.id)).unwrap_or_default();
+        let result = match p.state {
+            // The plan's task ended and its plan was never checked.
+            ProjectState::Planning => match p.task_id.as_deref().and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten()) {
+                Some(task) if !busy(task.state) && !asking(d, &p) => plan_ended(d, &mut p, &task),
+                Some(_) => Ok(()),
+                None => {
+                    p.state = ProjectState::Failed;
+                    p.error = Some("The plan was never started.".into());
+                    db(d.db.with(|c| update_project(c, &p)))
+                }
+            },
+            // The phase's message ended and its report was never written; or nothing runs at all.
+            ProjectState::Running if rows.iter().any(|r| r.state == PhaseState::Running) => phase_ended(d, &mut p),
+            ProjectState::Running => {
+                p.state = ProjectState::PhaseReview;
+                db(d.db.with(|c| update_project(c, &p)))
+            }
+            // A project that is over has no phase working.
+            state if !state.is_open() => close_running(d, &p, &rows),
+            _ => Ok(()),
+        };
+        if let Err(e) = result {
+            log::warn!("session {}: work in phases {}: {e}", s.id, p.id);
+        }
+    }
+}
+
+/// The phases of `p` still marked as working are marked failed: their project is over.
+fn close_running(d: &Daemon, p: &Project, rows: &[PhaseRow]) -> Result<(), String> {
+    for r in rows.iter().filter(|r| r.state == PhaseState::Running) {
+        let mut r = r.clone();
+        r.state = PhaseState::Failed;
+        db(d.db.with(|c| update_phase(c, &r)))?;
+        log::info!("work in phases {}: phase {} was still marked as working; now failed", p.id, r.n);
+    }
+    Ok(())
 }
 
 fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
@@ -419,13 +711,16 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
         }
         _ => {
             p.state = ProjectState::Failed;
-            p.error = Some(format!("The plan could not be made: {}", task.error.as_deref().unwrap_or("its task failed")));
+            p.error = Some(format!(
+                "The plan could not be made: {} Send the request again with Plan first to plan it again.",
+                task.error.as_deref().unwrap_or("its task failed.")
+            ));
             return db(d.db.with(|c| update_project(c, p)));
         }
     }
     let text = task.final_text.clone().unwrap_or_default();
     if asking(d, p) {
-        log::info!("session {}: the plan asks the user first", p.session_id);
+        log::info!("session {}: the planner answered the user instead of planning; it waits for their reply", p.session_id);
         return Ok(());
     }
     let brief = brief_of(p)?;
@@ -433,7 +728,6 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
     match checked {
         Ok(plan) => {
             let s = session(d, &p.session_id)?;
-            write_plan(&s.workdir, &text, &plan)?;
             p.plan_json = Some(serde_json::to_string(&plan).map_err(|e| e.to_string())?);
             // With Auto-accept it goes straight on: a reader never sees a plan waiting that is not.
             if !p.auto_accept {
@@ -446,6 +740,11 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
                 set_phases(tx, &p.id, &ids)?;
                 update_project(tx, p)
             }))?;
+            // `plan.md` is for people: the plan is stored, so a folder that cannot be written
+            // (moved, a full disk) does not leave the project planning for ever.
+            if let Err(e) = write_plan(&s.workdir, &text, &plan) {
+                log::warn!("session {}: {e}", p.session_id);
+            }
             if !p.auto_accept {
                 log::info!("session {}: the plan has {} phases; it waits for the user", p.session_id, ids.len());
                 return Ok(());
@@ -454,7 +753,14 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
             log::info!("session {}: the plan has {} phases; approved automatically", p.session_id, ids.len());
             journal_decision(&s, p.task_id.as_deref(), &format!("Plan (v{})", p.plan_version), AUTO_APPROVED, None, &[]);
             let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-            run_phase(d, &config, &s, p, 1, None)
+            let started = run_phase(d, &config, &s, p, 1, None);
+            if let Err(e) = &started {
+                // The plan is there: it waits for the user instead of "being written" for ever.
+                p.state = ProjectState::PlanReview;
+                p.stopped_reason = Some(format!("phase 1 could not be started: {e}"));
+                db(d.db.with(|c| update_project(c, p)))?;
+            }
+            started
         }
         Err(why) if p.plan_tries == 0 => {
             log::info!("session {}: the plan is not valid ({why}); asking once more", p.session_id);
@@ -463,15 +769,15 @@ fn plan_ended(d: &Daemon, p: &mut Project, task: &Task) -> Result<(), String> {
             let earlier = db(d.db.with(|c| session_tasks(c, &s.id)))?;
             let prompt = format!("The plan was not valid: {why}. Answer with the corrected block only.");
             p.plan_tries = 1;
-            let retry = plan_task(d, &config, &s, &earlier, task, prompt)?;
+            let retry = plan_task(d, &config, &s, &earlier, p, task, prompt, task.folders.clone())?;
             p.task_id = Some(retry.id);
             db(d.db.with(|c| update_project(c, p)))
         }
         Err(why) => {
             log::warn!("session {}: the plan is still not valid: {why}", p.session_id);
             p.state = ProjectState::Failed;
-            p.error = Some(format!("The plan was not valid twice, so nothing was done: {why}"));
-            p.stopped_reason = p.error.clone();
+            p.error =
+                Some(format!("The plan was not valid twice, so nothing was done: {why}. Send the request again with Plan first to plan it again."));
             db(d.db.with(|c| update_project(c, p)))
         }
     }
@@ -492,6 +798,90 @@ fn write_plan(folder: &Path, answer: &str, plan: &Plan) -> Result<(), String> {
     std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))
 }
 
+/// What a phase's message came to, before its report is read.
+struct Outcome<'a> {
+    /// The task whose answer holds the report: the message's own, or a crew's answer.
+    answer: &'a Task,
+    /// It did not get to an answer at all (a failed task, a crew whose plan failed): why.
+    failed: Option<String>,
+    /// What the report must say was not done (a crew's steps that did not finish).
+    not_done: Vec<String>,
+}
+
+/// How the message of a phase ended. One agent: its task. A crew: its answer, but only with what
+/// its steps did — an answer written over steps that failed is not a phase that ended well, and a
+/// plan that was not valid is not an answer.
+fn outcome<'a>(message: &'a [Task], lead: &'a Task) -> Outcome<'a> {
+    if lead.crew_role.as_deref() != Some(crate::crew::COORDINATOR) {
+        let failed =
+            (lead.state != TaskState::Done).then(|| format!("{}: {}", lead.state.label(), cut(lead.error.as_deref().unwrap_or("no answer"), 300)));
+        return Outcome { answer: lead, failed, not_done: Vec::new() };
+    }
+    let role = |t: &Task, r: &str| t.crew_role.as_deref() == Some(r);
+    let last_plan = message.iter().rev().find(|t| role(t, crate::crew::COORDINATOR)).unwrap_or(lead);
+    let Some(merge) = message.iter().rev().find(|t| role(t, crate::crew::MERGE)) else {
+        // No answer: the plan failed or was cancelled, or the coordinator answered in words.
+        let failed = (last_plan.state != TaskState::Done)
+            .then(|| format!("{}: {}", last_plan.state.label(), cut(last_plan.error.as_deref().unwrap_or("its plan was not made"), 300)));
+        return Outcome { answer: last_plan, failed, not_done: Vec::new() };
+    };
+    // Each step's latest task.
+    let mut steps: Vec<&Task> = Vec::new();
+    for t in message.iter().filter(|t| role(t, crate::crew::STEP)) {
+        match steps.iter_mut().find(|s| s.crew_step == t.crew_step) {
+            Some(slot) => *slot = t,
+            None => steps.push(t),
+        }
+    }
+    let not_done: Vec<String> = steps
+        .iter()
+        .filter(|t| t.state != TaskState::Done)
+        .map(|t| {
+            let app = t.apps.first().map_or("?", |a| a.display_name());
+            format!(
+                "Step `{}` ({app}) did not finish: {}",
+                t.crew_step.as_deref().unwrap_or("?"),
+                cut(t.error.as_deref().unwrap_or(t.state.label()), 200)
+            )
+        })
+        .collect();
+    let failed = match () {
+        () if merge.state != TaskState::Done => Some(format!("{}: {}", merge.state.label(), cut(merge.error.as_deref().unwrap_or("no answer"), 300))),
+        () if !steps.is_empty() && not_done.len() == steps.len() => Some("none of its steps finished".to_owned()),
+        () => None,
+    };
+    Outcome { answer: merge, failed, not_done }
+}
+
+/// `text` without its fenced blocks: what an agent said in words.
+fn words_of(text: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in text.split("```").enumerate() {
+        if i % 2 == 0 {
+            out.push_str(part);
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The paths of a report made relative to the session's `folder` (agents often write them in
+/// full); one outside it is left out, with a note.
+fn inside_paths(folder: &Path, paths: &mut Vec<String>, what: &str, notes: &mut Vec<String>) {
+    let mut kept = Vec::new();
+    for path in paths.drain(..) {
+        let trimmed = path.trim().replace('\\', "/");
+        let relative = Path::new(&trimmed).strip_prefix(folder).map_or(trimmed.clone(), |r| r.to_string_lossy().replace('\\', "/"));
+        if is_inside(&relative) {
+            if !kept.contains(&relative) {
+                kept.push(relative);
+            }
+        } else {
+            notes.push(format!("A {what} outside the session's folder was left out: {path}"));
+        }
+    }
+    *paths = kept;
+}
+
 fn phase_ended(d: &Daemon, p: &mut Project) -> Result<(), String> {
     let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
     let Some(mut row) = rows.iter().find(|r| r.state == PhaseState::Running).cloned() else { return Ok(()) };
@@ -504,71 +894,115 @@ fn phase_ended(d: &Daemon, p: &mut Project) -> Result<(), String> {
         return Ok(());
     }
     let Some(lead) = message.iter().find(|t| t.id == key) else { return Ok(()) };
-    // A crew's answer is its merge; otherwise the task itself.
-    let answer = message.iter().rev().find(|t| t.crew_role.as_deref() == Some(crate::crew::MERGE)).unwrap_or(lead);
-    let text = answer.final_text.clone().unwrap_or_default();
+    let name = format!("phase {} ({})", row.n, row.phase_id);
+    let ended = outcome(&message, lead);
+    let text = ended.answer.final_text.clone().unwrap_or_default();
     // What stops an automatic run (Auto-accept) at this phase.
     let mut stop = None;
-    let mut report = if answer.state == TaskState::Done {
-        if let Some(q) = craftcrew_proto::questions::parse(&text) {
-            let first = q.questions.first().map_or("", |x| x.question.as_str());
-            stop = Some(format!("phase {} ({}) asked questions: {first}", row.n, row.phase_id));
+    let mut report = match &ended.failed {
+        Some(why) => {
+            stop = Some(format!("{name} did not finish ({why})"));
+            PhaseReport {
+                summary: format!("The phase did not finish ({why})."),
+                not_done: vec!["The phase did not finish".to_owned()],
+                ..PhaseReport::default()
+            }
         }
-        parse_report(&text).unwrap_or_else(|why| {
-            stop.get_or_insert_with(|| format!("phase {} ({}) has no valid report: {why}", row.n, row.phase_id));
-            PhaseReport { summary: cut(&text, SUMMARY_MAX), not_done: vec![NO_REPORT.to_owned()], ..PhaseReport::default() }
-        })
-    } else {
-        stop = Some(format!(
-            "phase {} ({}) {}: {}",
-            row.n,
-            row.phase_id,
-            answer.state.label(),
-            cut(answer.error.as_deref().unwrap_or("no answer"), 200)
-        ));
-        let why = answer.error.as_deref().unwrap_or("no answer");
-        PhaseReport {
-            summary: format!("The phase did not finish ({}): {}", answer.state.label(), cut(why, 300)),
-            not_done: vec!["The phase did not finish".to_owned()],
-            ..PhaseReport::default()
+        None => {
+            if let Some(q) = craftcrew_proto::questions::parse(&text) {
+                let first = q.questions.first().map_or("", |x| x.question.as_str());
+                stop = Some(format!("{name} asked questions: {first}"));
+            }
+            parse_report(&text).unwrap_or_else(|why| {
+                stop.get_or_insert_with(|| format!("{name} has no valid report: {why}"));
+                PhaseReport { summary: cut(&words_of(&text), SUMMARY_MAX), not_done: vec![NO_REPORT.to_owned()], ..PhaseReport::default() }
+            })
         }
     };
+    // What a crew's steps did not do is not done, whatever its answer says.
+    for line in ended.not_done {
+        if !report.not_done.contains(&line) {
+            report.not_done.push(line);
+        }
+    }
+    inside_paths(&s.workdir, &mut report.files, "file", &mut report.notes);
+    inside_paths(&s.workdir, &mut report.previews, "preview", &mut report.notes);
+    for file in report.files.iter().chain(&report.previews).filter(|f| !s.workdir.join(f).exists()).cloned().collect::<Vec<_>>() {
+        stop.get_or_insert_with(|| format!("{name} reports a file that is not there: {file}"));
+        report.notes.push(format!("Reported, but not in the session's folder: {file}"));
+    }
+    // An automatic run goes on only over a phase that says it did everything.
+    if let Some(first) = report.not_done.first() {
+        stop.get_or_insert_with(|| format!("{name} left work not done: {}", cut(first, 160)));
+    }
     for path in changed_locks(&s.workdir, &rows) {
-        stop.get_or_insert_with(|| format!("phase {} ({}) found a locked file changed: {path}", row.n, row.phase_id));
+        stop.get_or_insert_with(|| format!("{name} found a locked file changed: {path}"));
         report.notes.push(format!("{LOCKED_CHANGED}: {path}"));
     }
-    row.state = if answer.state == TaskState::Done { PhaseState::Review } else { PhaseState::Failed };
-    let title = plan_of(p).ok().and_then(|plan| plan.phases.get(index(row.n)).map(|ph| ph.title.clone())).unwrap_or_default();
-    write_report(&s.workdir, &row, &title, &report)?;
+    row.state = if ended.failed.is_some() { PhaseState::Failed } else { PhaseState::Review };
     row.report_json = Some(serde_json::to_string(&report).map_err(|e| e.to_string())?);
-    // A phase Auto-accept approves at once does not wait for anyone, not even for a moment.
+    // The state first: a report that cannot be written does not leave the phase "working" for ever.
     let goes_on = p.auto_accept && stop.is_none() && row.state == PhaseState::Review;
-    if !goes_on {
-        p.state = ProjectState::PhaseReview;
-    }
+    p.state = ProjectState::PhaseReview;
+    p.stopped_reason = if p.auto_accept { stop.clone() } else { None };
     db(d.db.transaction(|tx| {
         update_phase(tx, &row)?;
         update_project(tx, p)
     }))?;
-    if !p.auto_accept {
-        log::info!("session {}: phase {} ({}) v{}: {}; it waits for the user", s.id, row.n, row.phase_id, row.iteration, row.state);
+    let title = plan_of(p).ok().and_then(|plan| plan.phases.get(index(row.n)).map(|ph| ph.title.clone())).unwrap_or_default();
+    if let Err(e) = write_report(&s.workdir, &row, &title, &report) {
+        log::warn!("session {}: {e}", s.id);
+    }
+    if !goes_on {
+        match &stop {
+            Some(why) if p.auto_accept => log::info!("session {}: the automatic run stops: {why}", s.id),
+            _ => log::info!("session {}: phase {} ({}) v{}: {}; it waits for the user", s.id, row.n, row.phase_id, row.iteration, row.state),
+        }
         return Ok(());
     }
-    if let Some(why) = stop {
-        log::info!("session {}: the automatic run stops: {why}", s.id);
-        p.stopped_reason = Some(why);
-        return db(d.db.with(|c| update_project(c, p)));
-    }
-    // Auto-accept: approved as by the user (locked the same way), marked for a later look.
+    // Auto-accept: approved as by the user (locked the same way), marked for a later look. If it
+    // cannot be, the phase waits for the user with why.
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
-    approve(d, &config, &s, p, row, true, None)
+    let approved = approve(d, &config, &s, p, row, true, None);
+    if let Err(e) = &approved {
+        p.state = ProjectState::PhaseReview;
+        p.stopped_reason = Some(format!("{name} could not be approved automatically: {e}"));
+        db(d.db.with(|c| update_project(c, p)))?;
+    }
+    approved
 }
 
 /// Approve phase `row` (by the user, or by Auto-accept with `auto`): its files are locked, and the
-/// work goes on as the settings say ([`after_approval`]).
+/// work goes on as the settings say ([`after_approval`]). The user's approval also accepts the
+/// locked files that changed meanwhile (the report they just read named them): they are locked as
+/// they are now, so the same change is not reported with every later phase.
 fn approve(d: &Daemon, config: &Config, s: &Session, p: &mut Project, mut row: PhaseRow, auto: bool, comment: Option<&str>) -> Result<(), String> {
     let run_label = label(row.n, &row.phase_id, row.iteration);
     let m = run_message(d, s, &row)?;
+    if !auto {
+        let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
+        for mut other in rows.into_iter().filter(|r| r.state == PhaseState::Approved && r.n != row.n) {
+            let mut locked = locked_of(&other);
+            let mut changed = false;
+            locked.retain(|path, sha| match hash(&s.workdir.join(path)) {
+                Some(now) if now != *sha => {
+                    *sha = now;
+                    changed = true;
+                    true
+                }
+                Some(_) => true,
+                // Gone: nothing to lock any more.
+                None => {
+                    changed = true;
+                    false
+                }
+            });
+            if changed {
+                other.locked_json = Some(serde_json::to_string(&locked).map_err(|e| e.to_string())?);
+                db(d.db.with(|c| update_phase(c, &other)))?;
+            }
+        }
+    }
     let locked = lock_files(&s.workdir, m, report_of(&row).as_ref());
     let paths: Vec<String> = locked.keys().cloned().collect();
     row.locked_json = Some(serde_json::to_string(&locked).map_err(|e| e.to_string())?);
@@ -601,7 +1035,12 @@ fn after_approval(d: &Daemon, config: &Config, s: &Session, p: &mut Project) -> 
     match next_runnable(&plan, &rows) {
         Some(n) if p.auto_next => {
             let again = rows.get(index(n)).filter(|r| r.state == PhaseState::Stale).map(|r| rebuild(&plan, &rows, r));
-            run_phase(d, config, s, p, n, again)
+            let started = run_phase(d, config, s, p, n, again);
+            if let Err(e) = &started {
+                p.stopped_reason = Some(format!("phase {n} could not be started: {e}"));
+                db(d.db.with(|c| update_project(c, p)))?;
+            }
+            started
         }
         _ => {
             p.state = ProjectState::PhaseReview;
@@ -752,9 +1191,6 @@ fn info(d: &Daemon, p: &Project) -> ProjectInfo {
 /// phase that waits for it.
 pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecision, comment: Option<&str>) -> Result<ProjectInfo, String> {
     let comment = comment.map(str::trim).filter(|c| !c.is_empty());
-    if decision == PhaseDecision::Improve && comment.is_none() {
-        return Err("improve needs a comment: what should change".into());
-    }
     let s = session(d, session_id)?;
     let info = {
         let _guard = lock(d);
@@ -763,6 +1199,7 @@ pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecis
         if !p.state.is_open() && p.state != ProjectState::Done {
             return Err(format!("the work in phases of session \"{}\" is over ({})", s.title, p.state));
         }
+        still_working(d, &s, &p)?;
         let config = load_config(&d.paths).map_err(|e| e.to_string())?;
         // The user decides: an automatic run that stopped goes on from here.
         p.stopped_reason = None;
@@ -774,6 +1211,20 @@ pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecis
     };
     crate::sessions::push(d, &s.id);
     Ok(info)
+}
+
+/// A decision moves files and starts runs, so not while the session works on a message (an answer
+/// to talk about the plan, or a plain message after the work was done). While the plan is written
+/// or a phase works, the decision's own check says what to wait for.
+fn still_working(d: &Daemon, s: &Session, p: &Project) -> Result<(), String> {
+    if matches!(p.state, ProjectState::Planning | ProjectState::Running) {
+        return Ok(());
+    }
+    let tasks = db(d.db.with(|c| session_tasks(c, &s.id)))?;
+    match tasks.iter().find(|t| busy(t.state)).or_else(|| crate::crew::open_message(&tasks)) {
+        Some(t) => Err(format!("the session is still working on a message (task {}, {}); wait for it or cancel it first", t.id, t.state.label())),
+        None => Ok(()),
+    }
 }
 
 /// A decision in the journal, under the decided task's marker.
@@ -802,6 +1253,7 @@ fn decide_plan(d: &Daemon, config: &Config, s: &Session, p: &mut Project, decisi
             run_phase(d, config, s, p, 1, None)
         }
         PhaseDecision::Improve => {
+            let comment = comment.ok_or("improve needs a comment: what should change in the plan")?;
             let before = p.task_id.as_deref().and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten()).ok_or("the plan has no task")?;
             // The version the user saw stays, beside the phases.
             let file = s.workdir.join(PLAN_FILE);
@@ -812,23 +1264,22 @@ fn decide_plan(d: &Daemon, config: &Config, s: &Session, p: &mut Project, decisi
                 }
                 std::fs::copy(&file, &keep).map_err(|e| format!("{}: {e}", keep.display()))?;
             }
-            journal_decision(s, p.task_id.as_deref(), &plan_label, "improve", comment, &[]);
+            let earlier = db(d.db.with(|c| session_tasks(c, &s.id)))?;
+            let prompt = format!(
+                "The user wants the plan changed: {comment}\n\nWrite the whole plan again with that change, ending with the ```{PLAN_FENCE} block."
+            );
+            // The task first: if it cannot be made, the plan the user saw still waits for them.
+            let task = plan_task(d, config, s, &earlier, p, &before, prompt, before.folders.clone())?;
+            journal_decision(s, p.task_id.as_deref(), &plan_label, "improve", Some(comment), &[]);
             p.plan_version += 1;
             p.plan_tries = 0;
             p.plan_json = None;
             p.state = ProjectState::Planning;
+            p.task_id = Some(task.id);
             db(d.db.transaction(|tx| {
                 set_phases(tx, &p.id, &[])?;
                 update_project(tx, p)
-            }))?;
-            let earlier = db(d.db.with(|c| session_tasks(c, &s.id)))?;
-            let prompt = format!(
-                "The user wants the plan changed: {}\n\nWrite the whole plan again with that change, ending with the ```{PLAN_FENCE} block.",
-                comment.unwrap_or_default()
-            );
-            let task = plan_task(d, config, s, &earlier, &before, prompt)?;
-            p.task_id = Some(task.id);
-            db(d.db.with(|c| update_project(c, p)))
+            }))
         }
         PhaseDecision::Decline => {
             let file = s.workdir.join(PLAN_FILE);
@@ -870,6 +1321,18 @@ fn decide_phase(
     let mut row = rows.get(index(n)).filter(|r| r.n == n).cloned().ok_or_else(|| format!("there is no phase {n}; the plan has {}", rows.len()))?;
     let name = format!("phase {n} ({})", row.phase_id);
     let run_label = label(row.n, &row.phase_id, row.iteration);
+    let needs_approved = |plan: &Plan| {
+        needs_of(plan, &row.phase_id).into_iter().find(|need| !rows.iter().any(|r| &r.phase_id == need && r.state == PhaseState::Approved))
+    };
+    // Improve says what should change; only a run that did not finish may simply run again.
+    let again = |why: Why| -> Result<Again, String> {
+        let comment = match (comment, why) {
+            (Some(c), _) => c.to_owned(),
+            (None, Why::Retry) => String::new(),
+            (None, _) => return Err(format!("improve needs a comment: what should change in {name}")),
+        };
+        Ok(Again { comment, previous: report_of(&row), why })
+    };
     match (row.state, decision) {
         (PhaseState::Pending, _) => Err(format!("{name} has not run yet")),
         (PhaseState::Running, _) => Err(format!("{name} is still working; wait for it or cancel it")),
@@ -882,10 +1345,10 @@ fn decide_phase(
         }
         (PhaseState::Approved, PhaseDecision::Approve) => Err(format!("{name} is approved already")),
         (PhaseState::Approved, PhaseDecision::Improve) => {
+            let again = again(Why::Improve)?;
             let stale = reopen(d, p, &rows, &row)?;
             journal_decision(s, row.task_id.as_deref(), &run_label, "improve", comment, &[]);
             log::info!("session {}: {name}, approved, runs again; phases {stale:?} will run again after it", s.id);
-            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), why: Why::Improve };
             run_phase(d, config, s, p, n, Some(again))
         }
         (PhaseState::Approved, PhaseDecision::Decline) => {
@@ -894,28 +1357,46 @@ fn decide_phase(
             log::info!("session {}: {name}, approved, declined; phases {stale:?} wait for it", s.id);
             Ok(())
         }
-        (PhaseState::Stale, PhaseDecision::Improve) => {
+        // What it builds on changed. Keep it as it is (approve), or run it again (improve; with no
+        // comment it is rebuilt on the new results, as Start next phase would).
+        (PhaseState::Stale, PhaseDecision::Approve | PhaseDecision::Improve) => {
             let plan = plan_of(p)?;
-            if let Some(need) =
-                needs_of(&plan, &row.phase_id).into_iter().find(|need| !rows.iter().any(|r| &r.phase_id == need && r.state == PhaseState::Approved))
-            {
+            if let Some(need) = needs_approved(&plan) {
                 return Err(format!("{name} builds on `{need}`, which is not approved yet"));
             }
+            if decision == PhaseDecision::Approve {
+                journal_decision(s, row.task_id.as_deref(), &run_label, "kept as it is", comment, &[]);
+                return approve(d, config, s, p, row, false, comment);
+            }
             journal_decision(s, row.task_id.as_deref(), &run_label, "improve", comment, &[]);
-            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), why: Why::Improve };
+            let again = match comment {
+                Some(c) => {
+                    let rebuilt = rebuild(&plan, &rows, &row);
+                    Again { comment: format!("{c}\n\n{}", rebuilt.comment), ..rebuilt }
+                }
+                None => rebuild(&plan, &rows, &row),
+            };
             run_phase(d, config, s, p, n, Some(again))
         }
-        (PhaseState::Stale, _) => Err(format!("{name} has to run again (a phase it builds on changed): start it, or improve it")),
-        (PhaseState::Failed, PhaseDecision::Approve) => Err(format!("{name} failed; improve it to run it again, or decline it")),
+        (PhaseState::Stale, PhaseDecision::Decline) => {
+            Err(format!("{name} has to run again (a phase it builds on changed): approve it to keep it as it is, or improve it to run it again"))
+        }
+        (PhaseState::Failed, PhaseDecision::Approve) => {
+            Err(format!("{name} did not finish; improve it to run it again (no comment needed), or decline it"))
+        }
         (PhaseState::Declined, PhaseDecision::Approve) => Err(format!("{name} was declined; improve it to run it again, or cancel the project")),
         (PhaseState::Declined, PhaseDecision::Decline) => {
             Err(format!("{name} was declined already; improve it to run it again, or cancel the project"))
         }
         (PhaseState::Review, PhaseDecision::Approve) => approve(d, config, s, p, row, false, comment),
-        (_, PhaseDecision::Improve) => {
-            let why = if row.state == PhaseState::Declined { Why::StartOver } else { Why::Improve };
-            journal_decision(s, row.task_id.as_deref(), &run_label, "improve", comment, &[]);
-            let again = Again { comment: comment.unwrap_or_default().to_owned(), previous: report_of(&row), why };
+        (state, PhaseDecision::Improve) => {
+            let why = match (state, comment) {
+                (PhaseState::Declined, _) => Why::StartOver,
+                (PhaseState::Failed, None) => Why::Retry,
+                _ => Why::Improve,
+            };
+            let again = again(why)?;
+            journal_decision(s, row.task_id.as_deref(), &run_label, if why == Why::Retry { "run again" } else { "improve" }, comment, &[]);
             run_phase(d, config, s, p, n, Some(again))
         }
         (_, PhaseDecision::Decline) => decline(d, s, p, row, comment),
@@ -947,6 +1428,7 @@ pub fn start_next(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
     let info = {
         let _guard = lock(d);
         let mut p = open_project(d, &s.id).ok_or_else(|| format!("session \"{}\" has no work in phases going", s.title))?;
+        still_working(d, &s, &p)?;
         let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
         match p.state {
             ProjectState::Planning | ProjectState::PlanReview => return Err("decide on the plan first".into()),
@@ -995,23 +1477,38 @@ pub fn set_auto(d: &Daemon, session_id: &str, auto_accept: Option<bool>, auto_ne
     Ok(info)
 }
 
-/// `phases.cancel {session}`: the project ends; its task that still works is cancelled.
+/// `phases.cancel {session}`: the project ends; what still works for it is cancelled (a crew's
+/// message as a whole, so no answer is written over steps that were stopped), and a phase that was
+/// working is marked as not finished.
 pub fn cancel(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
     let s = session(d, session_id)?;
-    let (p, open) = {
+    let (p, open, crews) = {
         let _guard = lock(d);
         let mut p = open_project(d, &s.id).ok_or_else(|| format!("session \"{}\" has no work in phases going", s.title))?;
         p.state = ProjectState::Cancelled;
         p.error = Some("Cancelled by the user.".into());
+        p.stopped_reason = None;
         db(d.db.with(|c| update_project(c, &p)))?;
+        let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
+        close_running(d, &p, &rows)?;
         journal_decision(&s, p.task_id.as_deref(), "Work in phases", "cancelled", None, &[]);
         let tasks = db(d.db.with(|c| session_tasks(c, &s.id)))?;
-        (p, tasks.into_iter().filter(|t| busy(t.state)).collect::<Vec<_>>())
+        // A crew that has not answered yet: cancelled through its coordinator.
+        let crews: Vec<Task> = crate::crew::open_message(&tasks).cloned().into_iter().collect();
+        (p, tasks.into_iter().filter(|t| busy(t.state)).collect::<Vec<_>>(), crews)
     };
     log::info!("session {}: work in phases {} cancelled ({} tasks still open)", s.id, p.id, open.len());
     // Outside the lock: a task that ends now comes back to `advance`, which finds the project over.
+    for coordinator in crews {
+        if let Err(e) = crate::crew::cancel_message(d, &coordinator) {
+            log::info!("session {}: message {}: {e}", s.id, coordinator.id);
+        }
+    }
     for t in open {
-        if let Err(e) = crate::runner::cancel(d, &t.id) {
+        // A crew's parts ended with their message.
+        if d.db.with(|c| get_task(c, &t.id)).ok().flatten().is_some_and(|now| busy(now.state))
+            && let Err(e) = crate::runner::cancel(d, &t.id)
+        {
             log::info!("session {}: task {}: {e}", s.id, t.id);
         }
     }
@@ -1034,20 +1531,26 @@ enum Why {
     StartOver,
     /// A phase it builds on changed.
     Rebuild,
+    /// The run before did not finish (it failed, was cancelled or was interrupted): again, as it was.
+    Retry,
 }
 
-/// Phase `n` runs (again): a new message of the session with its prompt.
+/// Phase `n` runs (again): a new message of the session with its prompt. If the message cannot be
+/// made, the phase and the project are left as they were.
 fn run_phase(d: &Daemon, config: &Config, s: &Session, p: &mut Project, n: u32, again: Option<Again>) -> Result<(), String> {
     let plan = plan_of(p)?;
     let spec = plan.phases.get(index(n)).ok_or_else(|| format!("the plan has no phase {n}"))?;
     let brief = brief_of(p)?;
     let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
-    let mut row = rows.get(index(n)).cloned().ok_or_else(|| format!("there is no phase {n}"))?;
-    let apps = if spec.apps.is_empty() { brief.apps.clone() } else { spec.apps.clone() };
+    let before = rows.get(index(n)).cloned().ok_or_else(|| format!("there is no phase {n}"))?;
+    let was = p.state;
+    let mut row = before.clone();
+    // The apps the plan names for it; none: it works in no app (it writes: a brief, a script).
+    let apps = spec.apps.clone();
     row.iteration += 1;
-    let crew = s.mode == SessionMode::PerApp && apps.len() != 1;
-    let prompt = phase_prompt(&plan, spec, n, &rows, row.iteration, &apps, again.as_ref(), crew);
-    // Running before its task exists: the task is told it works on a phase.
+    let crew = s.mode == SessionMode::PerApp && apps.len() > 1;
+    let prompt = phase_prompt(&plan, spec, n, &rows, row.iteration, &apps, again.as_ref(), crew, &brief.request);
+    // Running before its task exists: no other move is taken meanwhile.
     row.state = PhaseState::Running;
     row.report_json = None;
     p.state = ProjectState::Running;
@@ -1055,19 +1558,63 @@ fn run_phase(d: &Daemon, config: &Config, s: &Session, p: &mut Project, n: u32, 
         update_phase(tx, &row)?;
         update_project(tx, p)
     }))?;
+    let started = start_phase_task(d, config, s, p, &brief, &before, &row, &apps, prompt, again.as_ref());
+    match started {
+        Ok(task) => {
+            row.task_id = Some(task.id.clone());
+            db(d.db.with(|c| update_phase(c, &row)))?;
+            log::info!("session {}: phase {n} ({}) v{} → task {}", s.id, row.phase_id, row.iteration, task.id);
+            Ok(())
+        }
+        Err(e) => {
+            // Nothing runs: as it was, so the user can decide again instead of only cancelling.
+            p.state = was;
+            if let Err(undo) = db(d.db.transaction(|tx| {
+                update_phase(tx, &before)?;
+                update_project(tx, p)
+            })) {
+                log::warn!("session {}: phase {n} could not be put back: {undo}", s.id);
+            }
+            Err(format!("phase {n} could not be started: {e}"))
+        }
+    }
+}
+
+/// The message of a phase's run. Which agent does it: with no app, or in a session with one agent,
+/// that agent; with an agent per app, the app's lane, or a crew for several apps. Which
+/// conversation: a fresh one (the plan and the reports carry the context; `sessions.phase_fresh`),
+/// but a run that improves or repeats the run before goes on with that run's own conversation,
+/// which knows what was made.
+#[allow(clippy::too_many_arguments)]
+fn start_phase_task(
+    d: &Daemon,
+    config: &Config,
+    s: &Session,
+    p: &Project,
+    brief: &Brief,
+    before: &PhaseRow,
+    row: &PhaseRow,
+    apps: &[CraftApp],
+    prompt: String,
+    again: Option<&Again>,
+) -> Result<Task, String> {
     let earlier = db(d.db.with(|c| session_tasks(c, &s.id)))?;
-    // A fresh conversation (the plan and the reports carry the context), unless it improves the
-    // run before, whose conversation knows what was done.
-    let fresh = match &again {
-        Some(a) if a.why != Why::StartOver => None,
-        _ => config.sessions.phase_fresh.then_some(FRESH_PHASE),
+    let previous = match again.map(|a| a.why) {
+        Some(Why::Improve | Why::Retry) => {
+            before.task_id.as_deref().and_then(|id| earlier.iter().find(|t| t.id == id)).filter(|t| t.session_id.is_some())
+        }
+        _ => None,
     };
-    let parent = earlier.last().map(|t| t.id.clone());
-    let agent = brief.agent;
+    let fresh = if previous.is_some() { None } else { config.sessions.phase_fresh.then_some(FRESH_PHASE) };
+    let exact = |default: Lane| match previous {
+        Some(t) => Lane::Exact { session: t.session_id.clone(), name: t.lane.clone().unwrap_or_else(|| default.name()) },
+        None => default,
+    };
+    let part = PhasePart::phase(&p.id, row.n, row.iteration);
     let message = |lane: Lane, apps: Vec<CraftApp>, permission: PermissionMode, source: String, crew: Option<CrewPart<'static>>| NewMessage {
         s,
         earlier: &earlier,
-        agent,
+        agent: brief.agent,
         apps,
         prompt: prompt.clone(),
         lane,
@@ -1079,19 +1626,23 @@ fn run_phase(d: &Daemon, config: &Config, s: &Session, p: &mut Project, n: u32, 
         max_turns: brief.max_turns,
         folders: brief.folders.clone(),
         crew,
-        parent: parent.clone(),
+        parent: earlier.last().map(|t| t.id.clone()),
+        intent: None,
+        phase: Some(part.clone()),
+        template: brief.template.clone(),
     };
-    let task = match (s.mode, apps.as_slice()) {
-        (SessionMode::PerApp, [app]) => {
-            let (permission, source) = resolve_permission(brief.permission, None, &apps, config);
-            insert_message(d, config, message(Lane::App(*app), apps.clone(), permission, source.as_str().to_owned(), None))?
-        }
-        (SessionMode::PerApp, _) => {
+    let own = |lane: Lane| {
+        let (permission, source) = resolve_permission(brief.permission, None, apps, config);
+        insert_message(d, config, message(exact(lane), apps.to_vec(), permission, source.as_str().to_owned(), None))
+    };
+    match (s.mode, apps) {
+        (SessionMode::PerApp, [app]) => own(Lane::App(*app)),
+        (SessionMode::PerApp, [_, _, ..]) => {
             let crew =
-                crate::crew::Brief { apps: apps.clone(), permission: brief.permission, model: brief.model.clone(), effort: brief.effort.clone() };
+                crate::crew::Brief { apps: apps.to_vec(), permission: brief.permission, model: brief.model.clone(), effort: brief.effort.clone() };
             let json = serde_json::to_string(&crew).map_err(|e| e.to_string())?;
             let mut m = message(
-                Lane::Coordinator,
+                exact(Lane::Coordinator),
                 Vec::new(),
                 PermissionMode::Read,
                 PermissionSource::Explicit.as_str().to_owned(),
@@ -1099,20 +1650,15 @@ fn run_phase(d: &Daemon, config: &Config, s: &Session, p: &mut Project, n: u32, 
             );
             m.model = Some(config.sessions.coordinator_model.trim().to_owned()).filter(|x| !x.is_empty()).or_else(|| brief.model.clone());
             m.effort = Some(config.sessions.coordinator_effort.trim().to_owned()).filter(|x| !x.is_empty()).or_else(|| brief.effort.clone());
-            insert_message(d, config, m)?
+            insert_message(d, config, m)
         }
-        (SessionMode::Single, _) => {
-            let (permission, source) = resolve_permission(brief.permission, None, &apps, config);
-            insert_message(d, config, message(Lane::Agent, apps.clone(), permission, source.as_str().to_owned(), None))?
-        }
-    };
-    row.task_id = Some(task.id.clone());
-    db(d.db.with(|c| update_phase(c, &row)))?;
-    log::info!("session {}: phase {n} ({}) v{} → task {}", s.id, row.phase_id, row.iteration, task.id);
-    Ok(())
+        // One agent for every app, or a phase in no app.
+        _ => own(Lane::Agent),
+    }
 }
 
 /// The prompt of phase `n`'s run `iteration` (`prompts/phase.md`); `crew`: a coordinator plans it.
+/// `request`: what the user asked for, in their words.
 #[allow(clippy::too_many_arguments)]
 fn phase_prompt(
     plan: &Plan,
@@ -1123,6 +1669,7 @@ fn phase_prompt(
     apps: &[CraftApp],
     again: Option<&Again>,
     crew: bool,
+    request: &str,
 ) -> String {
     let done = if spec.done.is_empty() {
         "  - (none given)".to_owned()
@@ -1130,7 +1677,11 @@ fn phase_prompt(
         spec.done.iter().map(|x| format!("  - {x}")).collect::<Vec<_>>().join("\n")
     };
     let preview = if spec.preview.is_empty() { "—".to_owned() } else { format!("`{}`", spec.preview) };
-    let app_names: Vec<&str> = apps.iter().map(|a| a.display_name()).collect();
+    let app_names = if apps.is_empty() {
+        "none (this phase works in no app: it writes its files in the session folder)".to_owned()
+    } else {
+        apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", ")
+    };
     // The reports of the approved phases it builds on.
     let mut needs = String::new();
     for need in needs_of(plan, &spec.id) {
@@ -1157,47 +1708,55 @@ fn phase_prompt(
         }
         format!("\n## Locked files\n\nThese belong to the approved phases; do not change them:\n\n{}\n", list.join("\n"))
     };
+    let previous = |a: &Again| a.previous.as_ref().map_or_else(|| "(no report)".to_owned(), craftcrew_proto::phases::plain_text_report);
     let improve = match again {
         Some(a) if a.why == Why::StartOver => format!(
-            "\n## Start over (run v{iteration})\n\nThe user declined the run before; its folders were moved to `_declined/`. Do this phase again \
-             from the start. The user said: {}\n",
+            "\n## Start over (run v{iteration})\n\nThe user declined the run before; its results were moved to `_declined/` (do not use \
+             them). Do this phase again from the start. The user said: {}\n",
             a.comment
         ),
-        Some(a) if a.why == Why::Rebuild => {
-            let previous = a.previous.as_ref().map_or_else(|| "(no report)".to_owned(), craftcrew_proto::phases::plain_text_report);
-            format!(
-                "\n## Again, on new results (run v{iteration})\n\n{} Do this phase again from their new results; keep what still fits.\n\nThe \
-                 report of the run before:\n\n{previous}",
-                a.comment
-            )
-        }
-        Some(a) => {
-            let previous = a.previous.as_ref().map_or_else(|| "(no report)".to_owned(), craftcrew_proto::phases::plain_text_report);
-            format!(
-                "\n## The user's changes (run v{iteration})\n\nThe user reviewed the run before and asked: {}\n\nIts report:\n\n{previous}\nChange \
-                 what they asked and keep what was good.\n",
-                a.comment
-            )
-        }
+        Some(a) if a.why == Why::Rebuild => format!(
+            "\n## Again, on new results (run v{iteration})\n\n{} Do this phase again from their new results; keep what still fits.\n\nThe \
+             report of the run before:\n\n{}",
+            a.comment,
+            previous(a)
+        ),
+        Some(a) if a.why == Why::Retry => format!(
+            "\n## Run again (run v{iteration})\n\nThe run before did not finish. Go on from what it already made (look in the folder \
+             first) and finish this phase.\n\nIts report:\n\n{}",
+            previous(a)
+        ),
+        Some(a) => format!(
+            "\n## The user's changes (run v{iteration})\n\nThe user reviewed the run before and asked: {}\n\nIts report:\n\n{}\nChange \
+             what they asked and keep what was good.\n",
+            a.comment,
+            previous(a)
+        ),
         None => String::new(),
     };
-    craftcrew_core::runner::PHASE_PROMPT
-        .replace("{n}", &n.to_string())
-        .replace("{nn}", &format!("{n:02}"))
-        .replace("{total}", &plan.phases.len().to_string())
-        .replace("{title}", &spec.title)
-        .replace("{id}", &spec.id)
-        .replace("{deliverable}", &spec.deliverable)
-        .replace("{review}", &spec.review)
-        .replace("{done}", &done)
-        .replace("{preview}", &preview)
-        .replace("{apps}", &app_names.join(", "))
-        .replace("{locked_hint}", if locked.is_empty() { "" } else { " (listed above)" })
-        .replace("{needs}", &needs)
-        .replace("{locked}", &locked_text)
-        .replace("{improve}", &improve)
-        .replace("{report_when}", if crew { REPORT_IN_THE_ANSWER } else { REPORT_AT_THE_END })
-        .replace("{plan}", &plain_text_plan(plan))
+    let quoted: String = cut(request, REQUEST_MAX).lines().map(|l| format!("> {l}\n")).collect();
+    craftcrew_core::runner::fill(
+        craftcrew_core::runner::PHASE_PROMPT,
+        &[
+            ("n", n.to_string()),
+            ("nn", format!("{n:02}")),
+            ("total", plan.phases.len().to_string()),
+            ("title", spec.title.clone()),
+            ("id", spec.id.clone()),
+            ("request", quoted),
+            ("deliverable", spec.deliverable.clone()),
+            ("review", spec.review.clone()),
+            ("done", done),
+            ("preview", preview),
+            ("apps", app_names),
+            ("locked_hint", if locked.is_empty() { String::new() } else { " (listed above)".to_owned() }),
+            ("needs", needs),
+            ("locked", locked_text),
+            ("improve", improve),
+            ("report_when", (if crew { REPORT_IN_THE_ANSWER } else { REPORT_AT_THE_END }).to_owned()),
+            ("plan", plain_text_plan(plan)),
+        ],
+    )
 }
 
 /// The files of a run (message `m`'s version folders, and the report's `files`) by their path
@@ -1313,6 +1872,8 @@ mod tests {
         assert!(Target::from_value(&serde_json::json!(null)).is_err());
     }
 
+    const REQUEST: &str = "A promo for Noor, our perfume.\nHeadline: \"Svjetlo u bočici\" — keep {plan} as written.";
+
     #[test]
     fn a_phase_prompt_has_the_plan_its_needs_and_the_locked_files() {
         let plan = plan();
@@ -1321,7 +1882,7 @@ mod tests {
         brief.locked_json = Some(r#"{"assets/script.md": "00"}"#.into());
         let rows = [brief, row(2, "voice", PhaseState::Pending)];
         let spec = plan.phases.get(1).unwrap();
-        let text = phase_prompt(&plan, spec, 2, &rows, 1, &[CraftApp::SoundCraft], None, false);
+        let text = phase_prompt(&plan, spec, 2, &rows, 1, &[CraftApp::SoundCraft], None, false, REQUEST);
         assert!(text.starts_with("This is phase 2 of 2 of work in phases the user approved: **Voice** (`voice`)."), "{text}");
         assert!(
             text.contains("- Deliverable: vo.wav\n- The user reviews: Listen\n- Done when:\n  - Fits\n- Preview: `vo.wav`\n- Apps: SoundCraft\n"),
@@ -1331,12 +1892,27 @@ mod tests {
         assert!(text.contains("## Locked files") && text.contains("- `assets/script.md`") && text.contains("(listed above)"), "{text}");
         assert!(text.contains("work/previews/phase-02/") && text.contains("```craftcrew-phase"), "{text}");
         let again = Again { comment: "Slower".into(), previous: None, why: Why::Improve };
-        let improved = phase_prompt(&plan, spec, 2, &rows, 2, &[CraftApp::SoundCraft], Some(&again), false);
+        let improved = phase_prompt(&plan, spec, 2, &rows, 2, &[CraftApp::SoundCraft], Some(&again), false, REQUEST);
         assert!(improved.contains("## The user's changes (run v2)\n\nThe user reviewed the run before and asked: Slower"), "{improved}");
         let over = Again { why: Why::StartOver, ..again };
-        assert!(phase_prompt(&plan, spec, 2, &rows, 2, &[], Some(&over), false).contains("## Start over (run v2)"));
+        assert!(phase_prompt(&plan, spec, 2, &rows, 2, &[], Some(&over), false, REQUEST).contains("## Start over (run v2)"));
         assert!(text.contains(REPORT_AT_THE_END));
-        assert!(phase_prompt(&plan, spec, 2, &rows, 1, &[], None, true).contains("First plan the steps"));
+        // The user's own words, quoted; what they hold is never filled in as a placeholder.
+        assert!(
+            text.contains("## What the user asked for")
+                && text.contains("> A promo for Noor, our perfume.\n> Headline: \"Svjetlo u bočici\" — keep {plan} as written.\n"),
+            "{text}"
+        );
+        assert!(text.contains("nobody answers questions while it runs"), "{text}");
+        // A phase in no app says so; one that did not finish simply runs again.
+        let none = phase_prompt(&plan, spec, 2, &rows, 1, &[], None, false, REQUEST);
+        assert!(none.contains("- Apps: none (this phase works in no app"), "{none}");
+        let retry = Again { comment: String::new(), previous: None, why: Why::Retry };
+        assert!(
+            phase_prompt(&plan, spec, 2, &rows, 2, &[], Some(&retry), false, REQUEST)
+                .contains("## Run again (run v2)\n\nThe run before did not finish.")
+        );
+        assert!(phase_prompt(&plan, spec, 2, &rows, 1, &[], None, true, REQUEST).contains("First plan the steps"));
     }
 
     #[test]

@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for restaurants, delivery, recipes or food products: a dish searing in a pan with backlit steam and a slow push-in. Only real dishes from the menu. Prompts per video model plus take checks. 4–6 s.
 skills: video-prompts, product-scenes, ai-commercial
 plan_first: false
+generator: true
 ---
 Write a food sizzle shot for the user's restaurant, delivery service, recipe or food product. 4–6 s, 9:16 / 4:5.
 

@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when you need a seamless looping background for text, an end card, a web hero, in-store screens or stories: slow satin waves in brand colors. Prompts per video model plus take checks. 4–8 s.
 skills: video-prompts, social-formats, graphic-design
 plan_first: false
+generator: true
 ---
 Write a loopable background for the user: a backdrop for text, an end card, a web hero, digital screens in a shop, or stories. 4–8 s loop, 9:16 / 16:9.
 

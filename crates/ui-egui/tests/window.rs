@@ -91,6 +91,9 @@ fn connected_with_badges_and_running_tasks() {
         fresh_reason: None,
         crew_role: None,
         crew_step: None,
+        intent: None,
+        phase: None,
+        template: None,
     }]));
     let mut h = harness(state);
     h.get_by_label("Claude · claude.ai");

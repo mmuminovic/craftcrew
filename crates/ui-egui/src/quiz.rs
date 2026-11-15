@@ -129,9 +129,16 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, task: &str, quiz: &Questions
         ui.label(kit::text("Or just write your answer in the message box below.", font::small(), t.faint));
     });
     if let Some(answers) = send {
-        state.prompt.text = message(quiz, &answers, &state.prompt.text);
+        let typed = std::mem::take(&mut state.prompt.text);
+        state.prompt.text = message(quiz, &answers, &typed);
+        // The answers go to who asked, whatever the composer is set to.
+        state.prompt.reply_to = Some(task.to_owned());
         crate::prompt_bar::submit(state, actions);
-        if state.prompt.error.is_none() {
+        if state.prompt.error.is_some() {
+            // Not sent (a reason shows under the composer): the picks and the words stay.
+            state.prompt.text = typed;
+            state.prompt.reply_to = None;
+        } else if !state.prompt.confirming {
             state.sessions.quiz = None;
         }
     }

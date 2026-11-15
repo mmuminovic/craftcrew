@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for a seasonal sale, a countdown, a flash promotion or fast cuts with prices: a driving 128 BPM electronic bed in F minor with a drop-out before the main offer. 6 s and 15 s.
 skills: music-for-video, promo-video, ad-variants
 plan_first: false
+generator: true
 ---
 Compose an energetic electronic bed for the ad for the {{PROMOTION_NAME}} promotion (video: {{VIDEO_PATH}}).
 

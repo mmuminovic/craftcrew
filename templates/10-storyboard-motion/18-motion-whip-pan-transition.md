@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for a fast transition between two scenes (before/after, two locations, two product colors): two clips that meet in a matching whip-pan blur. Prompts per video model plus take checks. 2 × 3 s.
 skills: video-prompts, promo-video, music-for-video
 plan_first: false
+generator: true
 ---
 Write a whip-pan transition between two scenes for the user's video (before/after, two locations, two product colors). Two clips of 3 s each, same format.
 

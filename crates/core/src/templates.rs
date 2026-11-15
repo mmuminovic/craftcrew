@@ -10,8 +10,12 @@
 //!   (comma-separated: the skills its agent gets besides the session's) and `plan_first` (the
 //!   composer turns "Plan first" on with it).
 //! - Sending with a template copies it to `<session folder>/work/templates/<id>.md` ([`write_into`])
-//!   and adds a short note to the message ([`shape`]): the chat shows the user's words, the agent
-//!   reads the whole brief from the file.
+//!   and keeps its id with the message's task: the prompt stays the user's own words (the chat,
+//!   the journal and "Retry" show and send those), and every agent that works on the message — a
+//!   crew's coordinator and each of its steps, the planner and each phase — is told of the brief
+//!   when it runs ([`note`]) and reads it from the file.
+//! - `generator`: the brief has prompts for an AI image or video tool, which CraftCrew is not.
+//!   The picker marks such a template, and the agent is told to hand those prompts to the user.
 
 use std::path::{Path, PathBuf};
 
@@ -44,6 +48,10 @@ pub struct Template {
     pub skills: Vec<String>,
     /// The work is big enough for phases: the composer turns "Plan first" on with it.
     pub plan_first: bool,
+    /// It has prompts for an AI image or video tool the user runs themselves (CraftCrew makes no
+    /// picture or video from a prompt): the frontmatter's `generator`, else whether the brief has
+    /// an "AI generator prompt" section.
+    pub generator: bool,
     /// The brief, after the frontmatter.
     pub body: String,
     /// From the binary rather than `~/.craftcrew/templates`.
@@ -84,26 +92,49 @@ pub fn check_id(id: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(format!("\"{id}\" is not a template id (lowercase letters, digits and hyphens, at most {MAX_ID})")) }
 }
 
-/// A template's id from its file name: the stem without a leading `NN-` (which only orders the
-/// files).
+/// A template's id from its file name: the stem without a leading `NN-` (one to three digits,
+/// which only order the files: `2024-sale` keeps its year), in lower case, with spaces and
+/// underscores as hyphens, so `My poster.md` is `my-poster`.
 pub fn id_of(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_str()?;
     let digits = stem.bytes().take_while(u8::is_ascii_digit).count();
     let id = match stem.get(digits..) {
-        Some(rest) if digits > 0 && rest.starts_with('-') => rest.get(1..).unwrap_or_default(),
+        Some(rest) if (1..=3).contains(&digits) && rest.starts_with('-') && rest.len() > 1 => rest.get(1..).unwrap_or_default(),
         _ => stem,
     };
-    Some(id.to_owned())
+    let mut out = String::new();
+    for c in id.trim().chars() {
+        match c {
+            ' ' | '_' => out.push('-'),
+            c => out.extend(c.to_lowercase()),
+        }
+    }
+    Some(out)
 }
+
+/// `true` / `false` as people write them in a frontmatter.
+fn flag(key: &str, value: &str) -> Result<bool, String> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" => Ok(true),
+        "false" | "no" | "off" | "" => Ok(false),
+        other => Err(format!("{key} is \"{other}\", not true or false")),
+    }
+}
+
+/// The section of a brief that holds prompts for an AI image or video tool.
+const GENERATOR_SECTION: &str = "ai generator prompt";
 
 /// A template from its text: the frontmatter, checked, and the body.
 pub fn parse(id: &str, text: &str, builtin: bool) -> Result<Template, String> {
     check_id(id)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text).replace("\r\n", "\n");
-    let rest = text.strip_prefix("---\n").ok_or("it does not start with a --- frontmatter line")?;
+    let (first, rest) = text.split_once('\n').ok_or("it does not start with a --- frontmatter line")?;
+    if first.trim_end() != "---" {
+        return Err("it does not start with a --- frontmatter line".into());
+    }
     let lines: Vec<&str> = rest.split('\n').collect();
     let end = lines.iter().position(|l| l.trim_end() == "---").ok_or("the frontmatter has no closing --- line")?;
-    let (mut name, mut category, mut description, mut skills, mut plan_first) = (None, None, None, Vec::new(), false);
+    let (mut name, mut category, mut description, mut skills, mut plan_first, mut generator) = (None, None, None, Vec::new(), false, None);
     for line in lines.iter().take(end) {
         let Some((key, value)) = line.split_once(':') else { continue };
         let value = unquote(value.trim());
@@ -111,14 +142,13 @@ pub fn parse(id: &str, text: &str, builtin: bool) -> Result<Template, String> {
             "name" => name = Some(value),
             "category" => category = Some(value),
             "description" => description = Some(value),
-            "skills" => skills = value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect(),
-            "plan_first" => {
-                plan_first = match value.as_str() {
-                    "true" => true,
-                    "false" => false,
-                    other => return Err(format!("plan_first is \"{other}\", not true or false")),
-                }
+            // `a, b` or, as YAML writes a list on one line, `[a, b]`.
+            "skills" => {
+                skills =
+                    value.trim_start_matches('[').trim_end_matches(']').split(',').map(|s| unquote(s.trim())).filter(|s| !s.is_empty()).collect();
             }
+            "plan_first" => plan_first = flag("plan_first", &value)?,
+            "generator" => generator = Some(flag("generator", &value)?),
             _ => {}
         }
     }
@@ -131,11 +161,15 @@ pub fn parse(id: &str, text: &str, builtin: bool) -> Result<Template, String> {
         return Err(format!("the description has more than {MAX_DESCRIPTION} characters"));
     }
     let category = category.filter(|c| !c.is_empty()).unwrap_or_else(|| OTHER.to_owned());
+    if category.chars().count() > MAX_NAME {
+        return Err(format!("the category has more than {MAX_NAME} characters"));
+    }
     let body = lines.get(end + 1..).unwrap_or_default().join("\n").trim().to_owned();
     if body.is_empty() {
         return Err("the template has no text after the frontmatter".into());
     }
-    Ok(Template { id: id.to_owned(), name, category, description, skills, plan_first, body, builtin })
+    let generator = generator.unwrap_or_else(|| body.lines().any(|l| l.starts_with('#') && l.to_ascii_lowercase().contains(GENERATOR_SECTION)));
+    Ok(Template { id: id.to_owned(), name, category, description, skills, plan_first, generator, body, builtin })
 }
 
 fn unquote(v: &str) -> String {
@@ -143,19 +177,24 @@ fn unquote(v: &str) -> String {
     if quoted { v.get(1..v.len() - 1).unwrap_or(v).to_owned() } else { v.to_owned() }
 }
 
-/// The built-in templates, in the order of their files (category, then number). One that does
-/// not parse is left out with a warning (a test keeps them all valid).
+/// The built-in templates, in the order of their files (category, then number), read once. One
+/// that does not parse is left out with a warning (a test keeps them all valid).
 pub fn builtin() -> Vec<Template> {
-    BUILTIN
-        .iter()
-        .filter_map(|(path, text)| {
-            let Some(id) = id_of(Path::new(path)) else {
-                log::warn!("built-in template {path}: no id in its name");
-                return None;
-            };
-            parse(&id, text, true).map_err(|e| log::warn!("built-in template {path}: {e}")).ok()
+    static PARSED: std::sync::OnceLock<Vec<Template>> = std::sync::OnceLock::new();
+    PARSED
+        .get_or_init(|| {
+            BUILTIN
+                .iter()
+                .filter_map(|(path, text)| {
+                    let Some(id) = id_of(Path::new(path)) else {
+                        log::warn!("built-in template {path}: no id in its name");
+                        return None;
+                    };
+                    parse(&id, text, true).map_err(|e| log::warn!("built-in template {path}: {e}")).ok()
+                })
+                .collect()
         })
-        .collect()
+        .clone()
 }
 
 /// The built-in templates and the user's from `user_dir` (`~/.craftcrew/templates`, `*.md`,
@@ -168,6 +207,9 @@ pub fn load(user_dir: &Path) -> (Vec<Template>, Vec<String>) {
     collect(user_dir, &mut files, 0);
     files.sort();
     let mut own: Vec<Template> = Vec::new();
+    if files.len() > MAX_USER_TEMPLATES {
+        problems.push(format!("{}: more than {MAX_USER_TEMPLATES} templates; the rest are left out", user_dir.display()));
+    }
     for file in files.into_iter().take(MAX_USER_TEMPLATES) {
         match read_user_template(&file) {
             Ok(t) => {
@@ -188,6 +230,15 @@ pub fn load(user_dir: &Path) -> (Vec<Template>, Vec<String>) {
     }
     own.sort_by(|a, b| a.category.cmp(&b.category).then_with(|| a.name.cmp(&b.name)));
     templates.extend(own);
+    // Each category's templates together, the categories in the order they first appear: a user's
+    // template that takes a built-in's place with another category goes to that category.
+    let mut order: Vec<String> = Vec::new();
+    for t in &templates {
+        if !order.contains(&t.category) {
+            order.push(t.category.clone());
+        }
+    }
+    templates.sort_by_key(|t| order.iter().position(|c| *c == t.category));
     (templates, problems)
 }
 
@@ -243,24 +294,53 @@ pub fn write_into(dir: &Path, t: &Template) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// The message sent with a template: the user's `request`, then a note on how to shape it with
-/// the template in the session folder ([`write_into`]).
-pub fn shape(t: &Template, request: &str) -> String {
-    let request = request.trim();
+/// Who is told of a template ([`note`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteFor {
+    /// An agent that does the work: the message's own, a crew's step, a phase.
+    Agent,
+    /// A crew's coordinator: it plans the steps from the brief.
+    Coordinator,
+    /// The planner of work in phases: it plans the phases from the brief.
+    Planner,
+}
+
+/// What an agent is told of the template its message was sent with, under the message
+/// (`crate::runner::session_note`): where the brief is ([`write_into`]) and how to use it.
+pub fn note(t: &Template, who: NoteFor) -> String {
     let id = &t.id;
     let name = &t.name;
-    format!(
-        "{request}\n\n---\nTemplate: {name} (`{FOLDER}/{id}.md` in this folder)\n\
-Shape the request above with this template, then do the work as the template lays it out:\n\
-- Read the template first. Fill every {{{{FIELD}}}} from the request, the material and the brand \
-(`brand.json` if there is one). Keep the template's structure, numbers, formats, deliveries and \
-checks unless the request changes them; what the request asks for wins over the template.\n\
-- A field the request leaves open gets a sensible choice; list those choices as ASSUMPTION at the \
-start of your answer. Facts the work states (prices, discounts, ratings, numbers, results, quotes, \
-reviews) come only from the request or the material, never invented: leave them out when they are \
-missing, and say so.\n\
-- Write the copy in the language of the request unless it asks for another one."
-    )
+    let mut text = format!("- The user sent this message with the template \"{name}\": `{FOLDER}/{id}.md` in the session folder. Read it first. ");
+    text.push_str(match who {
+        NoteFor::Agent => "It is a brief with {{FIELDS}}: fill every field from the user's words, the material and the brand (`brand.json` if there is one), and do the work as the brief lays it out. What the user asks for wins over the template.\n",
+        NoteFor::Coordinator => "It is a brief with {{FIELDS}}, and the message is work: plan the steps from it. Every step's agent is told of the brief too and reads it itself, so a step's prompt says which part of the brief is that step's, not the brief again.\n",
+        NoteFor::Planner => "It is a brief with {{FIELDS}}, and the message is a job: plan the phases from the brief's own phases or parts, merging neighbours when it has more than a plan may have. You only plan: every phase's agent is told of the brief and does its part of it.\n",
+    });
+    text.push_str(
+        "- The brief's product, brand, file names and sample copy are one job's examples: replace them with this job's, never carry them \
+         over. Its structure, sizes, formats, deliveries and checks hold unless the user's words change them.\n\
+         - A field the user leaves open gets a sensible choice: list those as ASSUMPTION at the start of your answer. Never invent what \
+         can be checked in the real world (prices, discounts, ratings, numbers, results, quotes, reviews, dates, deadlines, addresses, \
+         phone numbers, web addresses, people's names): it comes from the user's words or the material, or it is left out, and you say \
+         so.\n\
+         - Where the brief says to stop and wait for the user, ask only if this message may ask; otherwise go on with the best choice and \
+         say what you assumed. Parts that speak to the user (tips, \"going further\", follow-up messages to send) are not work for you.\n",
+    );
+    if t.generator {
+        text.push_str(
+            "- The brief has prompts for an AI image or video tool. CraftCrew makes no picture or video from a prompt: write those prompts \
+             to a file for the user, build in the apps everything that can be built there, and say plainly in your answer what the user \
+             still has to generate, with which prompt, and where to put the result.\n",
+        );
+    }
+    text.push_str("- Write the copy in the language of the user's words unless they ask for another one.\n");
+    text
+}
+
+/// The user's `request` with the template's note under it: one text, for where there is no task
+/// to keep the template with.
+pub fn shape(t: &Template, request: &str) -> String {
+    format!("{}\n\n---\n{}", request.trim(), note(t, NoteFor::Agent).trim_end())
 }
 
 #[cfg(test)]
@@ -276,7 +356,7 @@ mod tests {
         assert_eq!(t.category, "Spec ad");
         assert_eq!(t.description, "A launch spot.");
         assert_eq!(t.skills, ["spec-ad", "music-for-video"]);
-        assert!(t.plan_first);
+        assert!(t.plan_first && !t.generator);
         assert!(t.body.starts_with("Make a"));
         assert_eq!(t.fields(), ["PRODUCT", "BRAND"]);
     }
@@ -287,7 +367,15 @@ mod tests {
         assert!(parse("x", "---\nname: a\n", false).unwrap_err().contains("closing"));
         assert!(parse("x", "---\ncategory: a\n---\nbody", false).unwrap_err().contains("no name"));
         assert!(parse("x", "---\nname: a\n---\n\n", false).unwrap_err().contains("no text"));
-        assert!(parse("x", "---\nname: a\nplan_first: yes\n---\nbody", false).unwrap_err().contains("plan_first"));
+        assert!(parse("x", "---\nname: a\nplan_first: maybe\n---\nbody", false).unwrap_err().contains("plan_first"));
+        // What people write in a frontmatter is read: yes, True, a YAML list, a space after ---.
+        let loose = parse("x", "--- \nname: a\nplan_first: Yes\nskills: [\"spec-ad\", typography]\n---\nbody", false).unwrap();
+        assert!(loose.plan_first);
+        assert_eq!(loose.skills, ["spec-ad", "typography"]);
+        // Prompts for an AI tool: by the brief's section, or as the frontmatter says.
+        assert!(parse("x", "---\nname: a\n---\nDo it.\n\n### AI generator prompt\n\nA jar on a table.", false).unwrap().generator);
+        assert!(!parse("x", "---\nname: a\ngenerator: false\n---\n### AI generator prompt\n\nA jar.", false).unwrap().generator);
+        assert!(parse("x", "---\nname: a\ngenerator: true\n---\nPrompts for your video model.", false).unwrap().generator);
         assert!(parse("Bad Id", ONE, false).is_err());
         // No category: "Other".
         assert_eq!(parse("x", "---\nname: a\n---\nbody", false).unwrap().category, OTHER);
@@ -297,8 +385,11 @@ mod tests {
     fn ids_come_from_file_names() {
         assert_eq!(id_of(Path::new("01-spec-ad/03-spec-fintech-card.md")).as_deref(), Some("spec-fintech-card"));
         assert_eq!(id_of(Path::new("my-poster.md")).as_deref(), Some("my-poster"));
-        assert_eq!(id_of(Path::new("2024-sale.md")).as_deref(), Some("sale"));
+        // Only a short number orders files: a year is part of the name. Any name becomes an id.
+        assert_eq!(id_of(Path::new("2024-sale.md")).as_deref(), Some("2024-sale"));
         assert_eq!(id_of(Path::new("42.md")).as_deref(), Some("42"));
+        assert_eq!(id_of(Path::new("My Poster_v2.md")).as_deref(), Some("my-poster-v2"));
+        assert!(check_id(&id_of(Path::new("My Poster_v2.md")).unwrap()).is_ok());
     }
 
     #[test]
@@ -322,6 +413,25 @@ mod tests {
     }
 
     #[test]
+    fn a_builtin_that_hands_prompts_to_an_ai_tool_says_so() {
+        // CraftCrew makes no picture, video or music from a prompt. A brief that gives the user
+        // prompts for a tool of their own is marked, so the picker and the agent say it plainly.
+        let hands_over = ["### ai generator prompt", "prompts.md", "image tool", "video model", "music prompt", "in their own tool"];
+        let all = builtin();
+        for t in &all {
+            let body = t.body.to_lowercase();
+            if let Some(why) = hands_over.iter().find(|w| body.contains(**w)) {
+                assert!(t.generator, "{} has \"{why}\" in its brief but is not marked `generator: true`", t.id);
+            }
+        }
+        // Voice-overs are spoken by CraftCrew's own narrator: no tool of the user's is needed.
+        assert!(all.iter().filter(|t| t.id.starts_with("voice-")).all(|t| !t.generator));
+        assert!(all.iter().filter(|t| t.generator).count() > 100);
+        // Work made for phases fits a plan.
+        assert!(all.iter().any(|t| t.plan_first));
+    }
+
+    #[test]
     fn a_user_template_replaces_a_builtin_or_comes_after_them() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("mine.md"), "---\nname: Mine\ncategory: Zed\ndescription: d\n---\nDo {{X}}.").unwrap();
@@ -336,6 +446,14 @@ mod tests {
         assert!(problems[0].contains("broken.md"));
         assert_eq!(all.len(), builtins.len() + 1);
         assert_eq!(all.last().map(|t| t.id.as_str()), Some("mine"));
+        // Every category's templates are together, whatever a user's file did to one.
+        let mut seen: Vec<&str> = Vec::new();
+        for t in &all {
+            if seen.last() != Some(&t.category.as_str()) {
+                assert!(!seen.contains(&t.category.as_str()), "{} is listed twice", t.category);
+                seen.push(&t.category);
+            }
+        }
         if let Some(first) = builtins.first() {
             let replaced = all.iter().find(|t| t.id == first.id).unwrap();
             assert_eq!(replaced.name, "Own version");
@@ -355,9 +473,16 @@ mod tests {
         assert!(text.starts_with("# Hero reveal (15 s)\n\n_A launch spot._\n\nMake a {{PRODUCT}}"));
         let message = shape(&t, "  A spot for my perfume Noor.  ");
         assert!(
-            message.starts_with("A spot for my perfume Noor.\n\n---\nTemplate: Hero reveal (15 s) (`work/templates/spec-hero.md` in this folder)")
+            message.starts_with(
+                "A spot for my perfume Noor.\n\n---\n- The user sent this message with the template \"Hero reveal (15 s)\": `work/templates/spec-hero.md` in the session folder."
+            ),
+            "{message}"
         );
-        assert!(message.contains("Fill every {{FIELD}}"));
-        assert!(message.contains("ASSUMPTION"));
+        assert!(message.contains("fill every field") && message.contains("ASSUMPTION") && message.contains("web addresses"), "{message}");
+        assert!(message.contains("never carry them over") && !message.contains("AI image or video tool"), "{message}");
+        // Each who works on the message is told its own part; prompts for an AI tool are handed over.
+        assert!(note(&t, NoteFor::Coordinator).contains("plan the steps from it") && note(&t, NoteFor::Planner).contains("You only plan"));
+        let generated = Template { generator: true, ..t };
+        assert!(note(&generated, NoteFor::Agent).contains("CraftCrew makes no picture or video from a prompt"));
     }
 }

@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for Ramadan and Eid campaigns, Islamic apps, halal products or any audience that avoids music: three audio options under the same video — no music, voice only (licensed recording), no percussion.
 skills: music-for-video, voice-over, promo-video
 plan_first: false
+generator: true
 ---
 For {{CAMPAIGN}} (audience: {{AUDIENCE_DESCRIPTION}}), make the audio in three options and send them to me side by side under the same video ({{VIDEO_PATH}}). I will choose after asking a few people from the audience.
 

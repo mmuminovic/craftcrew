@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick for cosmetics, wellness, luxury, calm tutorials or children's ads aimed at parents: a 72 BPM ambient bed in D major with long pads, shimmers instead of whooshes. 15–60 s.
 skills: music-for-video, voice-over
 plan_first: false
+generator: true
 ---
 Make a calm ambient bed for the {{PRODUCT}} video ({{VIDEO_PATH}}).
 

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 fn daemon(s: &Sandbox) -> Client {
     s.craftcrew(&["daemon", "--stop"]);
-    let out = s.command(&["daemon"]).output().unwrap();
+    let out = s.command(&["daemon"]).env("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl")).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60))
 }
@@ -63,8 +63,9 @@ fn a_message_is_shaped_into_a_template() {
     let refused = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "x", "template": "nope"})).unwrap_err();
     assert!(refused.to_string().contains("no template"), "{refused}");
 
-    // Sent with it: the session keeps the user's words as its title, the agent gets the note and
-    // the brief in the folder, and the session's chosen skills get the template's.
+    // Sent with it: the message stays the user's own words (the chat, the journal and Retry show
+    // those), the template stays with its task, the agent is told of the brief when it runs, and
+    // the template's skills go with this message only.
     let sent: SessionSent = c
         .call(
             "sessions.send",
@@ -72,16 +73,29 @@ fn a_message_is_shaped_into_a_template() {
         )
         .unwrap();
     assert_eq!(sent.session.title, "Menu for Cafe Noor: burek, pita, kafa");
-    assert_eq!(sent.session.skills.as_deref(), Some(&["brand-kit".to_owned(), "graphic-design".to_owned()][..]));
+    assert_eq!(sent.session.skills.as_deref(), Some(&["brand-kit".to_owned()][..]), "the session's own choice is not changed");
     assert!(sent.warnings.iter().any(|w| w.contains("\"nope\"")), "{:?}", sent.warnings);
+    assert_eq!(sent.task.template.as_deref(), Some("menu-board"));
     let task = done(&c, &sent.task.id);
-    assert!(
-        task.prompt.starts_with("Menu for Cafe Noor: burek, pita, kafa\n\n---\nTemplate: Cafe menu board (`work/templates/menu-board.md`"),
-        "{}",
-        task.prompt
-    );
-    let brief = std::fs::read_to_string(std::path::Path::new(&sent.session.workdir).join("work/templates/menu-board.md")).unwrap();
+    assert_eq!(task.prompt, "Menu for Cafe Noor: burek, pita, kafa");
+    let folder = std::path::Path::new(&sent.session.workdir);
+    let brief = std::fs::read_to_string(folder.join("work/templates/menu-board.md")).unwrap();
     assert!(brief.starts_with("# Cafe menu board\n\n_Our A3 menu._\n\nA menu for {{CAFE}}"), "{brief}");
+    let log = std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap();
+    let run: Value = log
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .find(|r: &Value| r["stdin"].as_str().is_some_and(|x| x.starts_with("Menu for Cafe Noor")))
+        .unwrap();
+    let told = run["stdin"].as_str().unwrap();
+    assert!(told.contains("CraftCrew's note on this message (not the user's words):"), "{told}");
+    assert!(
+        told.contains("- The user sent this message with the template \"Cafe menu board\": `work/templates/menu-board.md` in the session folder."),
+        "{told}"
+    );
+    assert!(told.contains("fill every field") && told.contains("Never invent what can be checked in the real world"), "{told}");
+    // The template's skill is in the folder for this message, beside the session's own.
+    assert!(folder.join(".claude/skills/graphic-design/SKILL.md").is_file() && folder.join(".claude/skills/brand-kit/SKILL.md").is_file());
 
     // A built-in one, from the terminal.
     let listed = s.ok(&["templates", "list", "spec"]);
@@ -93,7 +107,9 @@ fn a_message_is_shaped_into_a_template() {
     assert!(out.contains("message 2"), "{out}");
     let info: craftcrew_proto::ipc::SessionInfo = c.call("sessions.get", &json!({"id": sent.session.id})).unwrap();
     let last = info.messages.last().unwrap();
-    assert!(last.task.prompt.contains(&format!("Template: {} (`work/templates/{}.md`", first.name, first.id)), "{}", last.task.prompt);
-    let skills = info.summary.skills.unwrap();
-    assert!(first.skills.iter().all(|k| skills.contains(k)), "{skills:?} has {:?}", first.skills);
+    assert_eq!((last.task.prompt.as_str(), last.task.summary.template.as_deref()), ("A spot for our perfume", Some(first.id.as_str())));
+    assert_eq!(info.summary.skills.as_deref(), Some(&["brand-kit".to_owned()][..]), "still the session's own choice");
+    // The user's files that are not templates are named, with why.
+    let problems: Vec<String> = c.call("templates.problems", &Value::Null).unwrap();
+    assert!(problems.len() == 1 && problems[0].contains("broken.md"), "{problems:?}");
 }

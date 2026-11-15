@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick when a new iOS/Android app or a major new version goes to the stores: the full campaign from strategy to handoff pack in 12 phases — store assets, 6/15/30 s video, statics, carousel, variants.
 skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, promo-video, storyboard, video-prompts, app-store-assets, voice-over, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the complete launch campaign for the app {{APP_NAME}}, from strategy to the handoff pack. Work in phases and stop after each one.
 

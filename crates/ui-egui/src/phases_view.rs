@@ -12,8 +12,10 @@
 //!   (Show, Transfer to…), the previews (a click enlarges) and the notes, with "Approve", "Improve"
 //!   (a comment is needed) and "Decline" on its latest run — also on an approved one, for a later
 //!   look — and "Start next phase" when the next waits;
-//! - in the composer: why an automatic run stopped, "Send" as "Improve phase N" while a decision
-//!   waits (the text is the comment), and "Big request — work in phases?".
+//! - in the composer: why an automatic run stopped, and "Big request — work in phases?". While a
+//!   decision waits, a message is talk about the plan or the phase (the daemon answers it in that
+//!   conversation and changes nothing): deciding is the cards' Approve / Improve / Decline. A change
+//!   the agent offers in such talk shows as "Improve with this" (`crate::proposal_card`).
 
 use std::path::Path;
 
@@ -50,6 +52,13 @@ pub struct PhasesUi {
     pub busy: bool,
     /// Scroll to this phase's latest card (a click on the strip).
     pub scroll_to: Option<u32>,
+    /// "Cancel project" was clicked: it asks first (it cannot be undone).
+    pub confirm_cancel: bool,
+    /// The open session works on a message now (said by the chat before it draws its messages:
+    /// while it draws, the session's view is not in the state).
+    pub working: bool,
+    /// A decision of the open session's work in phases waits for the user (said the same way).
+    pub waits: bool,
 }
 
 /// "Improve" opened on the plan or a phase, with what should change.
@@ -160,12 +169,21 @@ pub fn waiting(p: &ProjectInfo) -> Option<Target> {
     }
 }
 
-/// "Send" while a decision waits: "Improve phase N" (or "Improve the plan").
-pub fn send_label(p: &ProjectInfo) -> Option<String> {
-    match waiting(p)? {
-        Target::Plan => Some("Improve the plan".into()),
-        Target::Phase(n) => Some(format!("Improve phase {n}")),
+/// What the composer says it is for while the work in phases is open: what a message does now.
+pub fn composer_hint(p: &ProjectInfo) -> Option<String> {
+    if !p.state.is_open() {
+        return None;
     }
+    Some(match (p.state, waiting(p)) {
+        (ProjectState::Planning, _) if p.asking => "Answer the planner… It goes on with the plan when you have.".to_owned(),
+        (ProjectState::Planning, _) => "The plan is being written…".to_owned(),
+        (ProjectState::Running, _) => "A phase is working…".to_owned(),
+        (_, Some(Target::Plan)) => "Ask about the plan, or say what you would change… Deciding is on its card: Approve, Improve, Decline.".to_owned(),
+        (_, Some(Target::Phase(n))) => {
+            format!("Ask about phase {n}, or say what you would change… Deciding is on its card: Approve, Improve, Decline.")
+        }
+        _ => "Ask about the work so far… The next phase starts with Start next phase.".to_owned(),
+    })
 }
 
 /// The composer suggests Plan first for a big request: more than [`BIG_WORDS`] words, or two apps
@@ -184,24 +202,48 @@ pub enum Part {
     Phase { n: u32, run: u32 },
 }
 
+/// A message's part, and whether it is of the session's newest work in phases (an earlier one's
+/// plan and reports are shown, with nothing to decide).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub part: Part,
+    pub current: bool,
+}
+
 /// The phase a prompt is for: "This is phase N of M …".
 fn phase_of_prompt(prompt: &str) -> Option<u32> {
     let rest = prompt.strip_prefix("This is phase ")?;
     rest.split_whitespace().next()?.parse().ok()
 }
 
-/// What `m` is among `messages` (oldest first) when the session works in phases.
-pub fn part(messages: &[SessionMessage], m: &SessionMessage) -> Option<Part> {
+/// What `m` is in work in phases: what the daemon keeps with its task (`TaskSummary.phase`), so a
+/// second project of the session, or a prompt that happens to start like a phase's, is never
+/// mistaken. `project`: the session's newest one. A message from before that was kept (no part
+/// on its task) is told by its prompt and its answer, as it was then.
+pub fn part(messages: &[SessionMessage], m: &SessionMessage, project: Option<&ProjectInfo>) -> Option<Placed> {
+    use craftcrew_proto::ipc::PhasePartKind;
+    if let Some(kept) = &m.task.summary.phase {
+        let current = project.is_some_and(|p| p.id == kept.project);
+        return match kept.kind {
+            PhasePartKind::Phase => Some(Placed { part: Part::Phase { n: kept.n, run: kept.run }, current }),
+            // The plan's task: a plan only once its answer has one (it may have asked, or talked).
+            PhasePartKind::Plan => {
+                m.task.final_text.as_deref().is_some_and(|t| parse_plan(t).is_ok()).then_some(Placed { part: Part::Plan, current })
+            }
+            PhasePartKind::Talk => None,
+        };
+    }
+    project?;
     if let Some(n) = phase_of_prompt(&m.task.prompt) {
         let before = messages
             .iter()
             .take_while(|x| !std::ptr::eq(*x, m))
             .filter(|x| x.task.summary.crew_role.as_deref().is_none_or(|r| r == "coordinator") && phase_of_prompt(&x.task.prompt) == Some(n))
             .count();
-        return Some(Part::Phase { n, run: u32::try_from(before + 1).unwrap_or(u32::MAX) });
+        return Some(Placed { part: Part::Phase { n, run: u32::try_from(before + 1).unwrap_or(u32::MAX) }, current: true });
     }
     let text = m.task.final_text.as_deref()?;
-    parse_plan(text).is_ok().then_some(Part::Plan)
+    parse_plan(text).is_ok().then_some(Placed { part: Part::Plan, current: true })
 }
 
 /// `text` without its last block of `fence` (what the agent said around it), trimmed.
@@ -246,7 +288,7 @@ pub fn look(ph: &PhaseInfo) -> (Tone, Icon, &'static str) {
 /// The project in a few words, for the strip.
 fn project_words(p: &ProjectInfo) -> String {
     match p.state {
-        ProjectState::Planning if p.asking => "The plan has questions for you".into(),
+        ProjectState::Planning if p.asking => "The planner waits for your answer".into(),
         ProjectState::Planning => "Writing the plan…".into(),
         ProjectState::PlanReview => "The plan waits for your decision".into(),
         ProjectState::Running => match p.current {
@@ -329,13 +371,21 @@ pub fn strip(ui: &mut egui::Ui, state: &mut UiState, p: &ProjectInfo, actions: &
                         state.sessions.phases.busy = true;
                         actions.push(Action::Phases(PhasesCall::SetAuto { session: p.session.clone(), auto_accept: None, auto_next: Some(next) }));
                     }
+                    if let Some(next) = p.next.filter(|_| p.state == ProjectState::PhaseReview && waiting(p).is_none()) {
+                        let start = ui
+                            .add_enabled(!busy, Button::primary(format!("Start phase {next}")).icon(Icon::Play).small())
+                            .on_hover_text("Starts the next phase. With Auto-next on it starts by itself after an approval.");
+                        if start.clicked() {
+                            state.sessions.phases.busy = true;
+                            actions.push(Action::Phases(PhasesCall::StartNext { session: p.session.clone() }));
+                        }
+                    }
                     if p.state.is_open() {
                         let cancel = ui
                             .add_enabled(!busy, Button::danger("Cancel project").small())
                             .on_hover_text("Ends the work in phases (a phase still working is cancelled); the files stay and the session takes other messages again.");
                         if cancel.clicked() {
-                            state.sessions.phases.busy = true;
-                            actions.push(Action::Phases(PhasesCall::Cancel { session: p.session.clone() }));
+                            state.sessions.phases.confirm_cancel = true;
                         }
                     }
                 });
@@ -394,33 +444,65 @@ fn phase_mark(ui: &mut egui::Ui, ph: &PhaseInfo) -> egui::Response {
 
 /// Above the composer: why an automatic run stopped.
 pub fn stopped_banner(ui: &mut egui::Ui, p: &ProjectInfo) {
-    if let Some(reason) = &p.stopped_reason {
+    // Only while the work is going: a project that is over has nothing to go on with.
+    if let Some(reason) = p.stopped_reason.as_ref().filter(|_| p.state.is_open()) {
         kit::banner(ui, Tone::Warning, Icon::Alert, format!("The automatic run stopped: {reason}"), None);
     }
 }
 
-/// The buttons of a decision: Approve (`approve`: its label, none to leave it out), Improve with
-/// its comment, Decline. `enabled`: nothing else is on its way and nothing works.
-fn decision_row(
-    ui: &mut egui::Ui,
-    state: &mut UiState,
-    session: &str,
-    target: Target,
-    approve: Option<&str>,
-    enabled: bool,
-    actions: &mut Vec<Action>,
-) {
+/// What can be decided on the plan or on a phase in its state: which buttons, and their words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Decisions {
+    /// "Approve" (or "Approve plan", "Keep as it is"); none: it cannot be approved now.
+    pub approve: Option<&'static str>,
+    /// A run that did not finish runs again as it was: "Run again" (Improve with no comment).
+    pub again: bool,
+    /// "Decline" is offered.
+    pub decline: bool,
+}
+
+impl Decisions {
+    /// The plan that waits for a decision.
+    pub const PLAN: Self = Self { approve: Some("Approve plan"), again: false, decline: true };
+
+    /// What the daemon takes for a phase in the state of `ph`; `None`: nothing to decide.
+    pub fn of(ph: &PhaseInfo) -> Option<Self> {
+        match ph.state {
+            PhaseState::Review => Some(Self { approve: Some("Approve"), again: false, decline: true }),
+            // A later look: still the user's to confirm when it was approved automatically.
+            PhaseState::Approved => Some(Self { approve: ph.auto_approved.then_some("Approve"), again: false, decline: true }),
+            PhaseState::Failed => Some(Self { approve: None, again: true, decline: true }),
+            // Declined: only running it again goes on. Stale: keep it, or run it again.
+            PhaseState::Declined => Some(Self { approve: None, again: false, decline: false }),
+            PhaseState::Stale => Some(Self { approve: Some("Keep as it is"), again: false, decline: false }),
+            PhaseState::Pending | PhaseState::Running => None,
+        }
+    }
+}
+
+/// The buttons of a decision (`what`): Approve, "Run again", Improve with its comment, Decline.
+/// `enabled`: nothing else is on its way and nothing works.
+fn decision_row(ui: &mut egui::Ui, state: &mut UiState, session: &str, target: Target, what: Decisions, enabled: bool, actions: &mut Vec<Action>) {
     let decide = |decision, comment: Option<String>| {
         Action::Phases(PhasesCall::Decide { session: session.to_owned(), target, decision, comment, composer: false })
     };
     let open = state.sessions.phases.improve.as_ref().is_some_and(|d| d.target == target);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-        if let Some(label) = approve
+        if let Some(label) = what.approve
             && ui.add_enabled(enabled, Button::primary(label).icon(Icon::Check).small()).clicked()
         {
             state.sessions.phases.busy = true;
             actions.push(decide(PhaseDecision::Approve, None));
+        }
+        if what.again
+            && ui
+                .add_enabled(enabled, Button::primary("Run again").icon(Icon::Refresh).small())
+                .on_hover_text("Runs this phase again as it was, going on from what the run before already made.")
+                .clicked()
+        {
+            state.sessions.phases.busy = true;
+            actions.push(decide(PhaseDecision::Improve, None));
         }
         if ui
             .add_enabled(enabled && !open, Button::secondary("Improve").icon(Icon::Pencil).small())
@@ -429,13 +511,15 @@ fn decision_row(
         {
             state.sessions.phases.improve = Some(ImproveDraft { target, text: String::new() });
         }
-        let decline_hint = match target {
-            Target::Plan => "Declines the plan: plan.md goes to _declined/ and the work ends.",
-            Target::Phase(_) => "Declines this run: its folders go to _declined/ (nothing is deleted); the phases that build on it wait.",
-        };
-        if ui.add_enabled(enabled, Button::danger("Decline").icon(Icon::X).small()).on_hover_text(decline_hint).clicked() {
-            state.sessions.phases.busy = true;
-            actions.push(decide(PhaseDecision::Decline, None));
+        if what.decline {
+            let decline_hint = match target {
+                Target::Plan => "Declines the plan: plan.md goes to _declined/ and the work ends.",
+                Target::Phase(_) => "Declines this run: its folders go to _declined/ (nothing is deleted); the phases that build on it wait.",
+            };
+            if ui.add_enabled(enabled, Button::danger("Decline").icon(Icon::X).small()).on_hover_text(decline_hint).clicked() {
+                state.sessions.phases.busy = true;
+                actions.push(decide(PhaseDecision::Decline, None));
+            }
         }
     });
     if !open {
@@ -466,6 +550,45 @@ fn decision_row(
     }
     if cancel {
         state.sessions.phases.improve = None;
+    }
+}
+
+/// "Cancel project?" before it is cancelled: it cannot be undone (the files stay).
+pub fn confirm_cancel(ctx: &egui::Context, state: &mut UiState, session: &str, actions: &mut Vec<Action>) {
+    if !state.sessions.phases.confirm_cancel {
+        return;
+    }
+    let mut open = true;
+    let mut choice = None;
+    egui::Window::new("Cancel the work in phases?").id(egui::Id::new("craftcrew-confirm-cancel-project")).collapsible(false).resizable(false).open(&mut open).show(
+        ctx,
+        |ui| {
+            ui.set_max_width(380.0);
+            ui.add(
+                egui::Label::new(kit::text(
+                    "A phase still working is stopped, and the plan cannot be gone on with afterwards. Everything made so far stays in the session's folder.",
+                    font::body(),
+                    TOKENS.text,
+                ))
+                .wrap(),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.add(Button::danger("Cancel project")).clicked() {
+                    choice = Some(true);
+                }
+                if ui.add(Button::ghost("Keep working")).clicked() {
+                    choice = Some(false);
+                }
+            });
+        },
+    );
+    if choice == Some(true) {
+        state.sessions.phases.busy = true;
+        actions.push(Action::Phases(PhasesCall::Cancel { session: session.to_owned() }));
+    }
+    if choice.is_some() || !open {
+        state.sessions.phases.confirm_cancel = false;
     }
 }
 
@@ -512,7 +635,7 @@ pub fn plan_card(ui: &mut egui::Ui, state: &mut UiState, p: Option<&ProjectInfo>
                         ui.horizontal_wrapped(|ui| {
                             ui.label(kit::text(&ph.title, font::body_strong(), t.text));
                             if ph.apps.is_empty() {
-                                ui.label(kit::text("· the message's apps", font::small(), t.faint));
+                                ui.label(kit::text("· no app: it only writes", font::small(), t.faint));
                             }
                             for app in &ph.apps {
                                 kit::app_tile(ui, *app, 16.0);
@@ -521,6 +644,19 @@ pub fn plan_card(ui: &mut egui::Ui, state: &mut UiState, p: Option<&ProjectInfo>
                         });
                         ui.add(egui::Label::new(kit::text(format!("Delivers: {}", ph.deliverable), font::small(), t.muted)).wrap());
                         ui.add(egui::Label::new(kit::text(format!("You review: {}", ph.review), font::small(), t.muted)).wrap());
+                        if !ph.done.is_empty() {
+                            ui.add(egui::Label::new(kit::text(format!("Done when: {}", ph.done.join("; ")), font::small(), t.muted)).wrap());
+                        }
+                        let mut more = Vec::new();
+                        if !ph.needs.is_empty() {
+                            more.push(format!("builds on {}", ph.needs.join(", ")));
+                        }
+                        if !ph.preview.is_empty() {
+                            more.push(format!("you look first at {}", ph.preview));
+                        }
+                        if !more.is_empty() {
+                            ui.add(egui::Label::new(kit::text(more.join(" · "), font::small(), t.faint)).wrap());
+                        }
                     });
                 });
             }
@@ -529,7 +665,7 @@ pub fn plan_card(ui: &mut egui::Ui, state: &mut UiState, p: Option<&ProjectInfo>
             if current && let Some(p) = p {
                 ui.add_space(4.0);
                 let enabled = !state.sessions.phases.busy;
-                decision_row(ui, state, &p.session, Target::Plan, Some("Approve plan"), enabled, actions);
+                decision_row(ui, state, &p.session, Target::Plan, Decisions::PLAN, enabled, actions);
             }
         },
     );
@@ -552,6 +688,7 @@ pub fn phase_card(
     let t = TOKENS;
     let Some(ph) = p.phases.iter().find(|ph| ph.n == n) else { return };
     let latest = ph.iteration == run;
+    let working = state.sessions.phases.working;
     // The phase's latest report (it has the daemon's notes), else this run's own.
     let report = if latest { ph.report.as_ref().or(report) } else { report };
     let frame =
@@ -646,19 +783,12 @@ pub fn phase_card(
     if !latest || !(p.state.is_open() || p.state == ProjectState::Done) {
         return;
     }
-    // The decision, on the latest run; an approved phase keeps it for a later look.
-    let enabled = !state.sessions.phases.busy && p.state != ProjectState::Running;
-    let approve = match ph.state {
-        PhaseState::Review => Some("Approve"),
-        PhaseState::Approved if ph.auto_approved => Some("Approve"),
-        _ => None,
-    };
-    match ph.state {
-        PhaseState::Review | PhaseState::Failed | PhaseState::Declined | PhaseState::Approved | PhaseState::Stale => {
-            ui.add_space(2.0);
-            decision_row(ui, state, &p.session, Target::Phase(n), approve, enabled, actions);
-        }
-        _ => {}
+    // The decision, on the latest run; an approved phase keeps it for a later look. Not while the
+    // session works on a message (an answer to talk, a plain message after the work was done).
+    let enabled = !state.sessions.phases.busy && p.state != ProjectState::Running && !working;
+    if let Some(what) = Decisions::of(ph) {
+        ui.add_space(2.0);
+        decision_row(ui, state, &p.session, Target::Phase(n), what, enabled, actions);
     }
     // The next phase waits to be started.
     if ph.state == PhaseState::Approved

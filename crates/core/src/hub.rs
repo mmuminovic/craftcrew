@@ -386,6 +386,13 @@ impl Hub {
                 if !status.installed {
                     return Err(format!("{} is not installed on this computer.", app.display_name()));
                 }
+            } else if matches!(call, HubCall::Commands { .. }) {
+                // What a version can do is stored once it was read: answering it starts nothing,
+                // so a question about an app ("can it export ProRes?") does not open the app.
+                // Only an app whose list was never read is started, to read it.
+                if backend.commands(app, None).is_err() {
+                    self.ready(backend, app)?;
+                }
             } else {
                 self.ready(backend, app)?;
             }

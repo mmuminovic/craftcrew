@@ -31,8 +31,10 @@ pub const UNSURE: &str = "Not sure: do what you think is best";
 /// Offered with every files question: the agent goes on without them.
 pub const SKIP_FILES: &str = "I don't have it: do your best without it";
 
-/// What kind of answer a question wants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// What kind of answer a question wants. Read leniently: an agent that writes `"file"` or
+/// `"single"` still asked a question, and one word it got wrong must not turn the whole quiz into
+/// raw text for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QuestionKind {
     /// One (or, with `multiple`, several) of the options.
@@ -42,6 +44,18 @@ pub enum QuestionKind {
     Files,
     /// A few words of the user's own (a name, a slogan, a price).
     Text,
+}
+
+impl<'de> Deserialize<'de> for QuestionKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let kind = String::deserialize(deserializer)?.trim().to_ascii_lowercase();
+        Ok(match kind.as_str() {
+            "files" | "file" | "upload" | "attachment" | "attachments" | "material" => Self::Files,
+            "text" | "input" | "free" | "freetext" | "free_text" | "string" => Self::Text,
+            // `choice`, and whatever else: a question with options is a choice.
+            _ => Self::Choice,
+        })
+    }
 }
 
 /// One question.
@@ -204,7 +218,7 @@ pub fn answers_prompt(q: &Questions, answers: &[(String, Answer)]) -> String {
         };
         out.push_str(&format!("- {}: {said}\n", one.question));
     }
-    out.push_str("\nGo ahead with the work as we decided; do not ask again.");
+    out.push_str("\nGo ahead with the work as we decided; do not ask again. (Keep answering in the language I wrote in before.)");
     out
 }
 
@@ -249,7 +263,14 @@ mod tests {
         );
         assert!(prompt.contains("- Which hook?: The problem\n"), "{prompt}");
         assert!(prompt.contains("- A photo of the product?: here they are: `/u/p.jpg`\n"), "{prompt}");
-        assert!(prompt.ends_with("do not ask again."));
+        assert!(prompt.contains("do not ask again.") && prompt.ends_with("(Keep answering in the language I wrote in before.)"));
+        // A kind an agent got wrong is still a question.
+        let loose = parse(
+            "```craftcrew-questions\n{\"questions\": [{\"id\": \"logo\", \"kind\": \"file\", \"question\": \"Your logo?\"}, \
+            {\"id\": \"look\", \"kind\": \"single\", \"question\": \"Which look?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```",
+        )
+        .unwrap();
+        assert_eq!((loose.questions[0].kind, loose.questions[1].kind), (QuestionKind::Files, QuestionKind::Choice));
         let unsure = answers_prompt(&q, &[("hook".into(), Answer::Unsure), ("photo".into(), Answer::Skipped)]);
         assert!(unsure.contains("Which hook?: not sure; do what you think is best."), "{unsure}");
         assert!(unsure.contains("A photo of the product?: I don't have it"), "{unsure}");

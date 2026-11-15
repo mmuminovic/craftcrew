@@ -4,6 +4,7 @@ category: Voice-over & music
 description: Pick when the brand has no sound signature and you want every video to end with the same one: a 3–5 note motif in four variants (full, short, last note, soft), written into brand.json.
 skills: music-for-video, brand-kit
 plan_first: false
+generator: true
 ---
 Make a sonic logo for {{BRAND}} in SoundCraft: 2–3 s, recognisable after one listen.
 

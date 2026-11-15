@@ -126,6 +126,8 @@ fn before_the_agent_starts() {
     );
     // A task on its own has nobody to answer questions; it may look for references on the web.
     assert!(text.contains("## No questions") && !text.contains("```craftcrew-questions"), "{text}");
+    // Nor is it a conversation: `craftcrew run` is an order to work.
+    assert!(!text.contains("## Talk or work") && !text.contains("```craftcrew-proposal"), "{text}");
     assert!(text.contains("## Material that makes it better") && text.contains("`fetch_file`"), "{text}");
     let mcp: Value = serde_json::from_str(&std::fs::read_to_string(after(&claude_run["argv"], "--mcp-config").unwrap()).unwrap()).unwrap();
     assert_eq!(mcp["mcpServers"]["craftcrew"]["args"], json!(["mcp", "--task", claude.summary.id]));

@@ -246,13 +246,81 @@ pub fn lane_role(app: CraftApp) -> String {
 pub const FRESH_START: &str =
     "You start a fresh conversation in this session to keep the context small; the journal and the files in the folder are what was done so far.";
 
+/// Added to a session's own message: a message is talk or an order to work, and the agent tells
+/// them apart before anything else. Not sure: it answers and asks whether to start
+/// ([`craftcrew_proto::proposal`]).
+pub const TALK_OR_WORK: &str = r#"
+## Talk or work
+
+The user talks with you here as with a colleague, so first decide what this message wants. Read
+it together with what was said before in the session.
+
+- **Talk.** A question ("what do you think", "how would you", "can it", "why", "which is
+  better"), an idea to think through, a remark on what you made, something to explain, a greeting
+  or a thank-you. Answer in words, as long as the question needs, with your recommendation when
+  they ask for an opinion. Make nothing: open or touch no app, make, change or save no file, and
+  do not start "just to show". You may look (the session's folder and journal, the material,
+  `apps_list`, `app_commands`, the web) when the answer needs it.
+- **Work.** They tell you to make, change, fix, export, send or continue something ("make",
+  "add", "change it to", "do it", "go", "yes, start"), they answer a question you asked about the
+  work, or the message comes with a template. Do the work as these instructions say.
+- **Not sure.** It reads both ways ("a poster for the sale would be nice", "what about a short
+  video?", an idea described with nothing asked): do not work. Answer what they said in a few
+  sentences, say what you would make and how, and ask whether to start. End that answer with one
+  block, nothing after it (the window shows it as a "Start working" button):
+
+```craftcrew-proposal
+{"work": "One or two sentences: exactly what you would make if they say go."}
+```
+
+When they then say yes ("go", "yes", "do it", "start"), do what you proposed without asking
+again. Use the block only when you made nothing and wait for that yes: never with work done, never
+with a ```craftcrew-questions block. If the user told you to stop asking and just work, treat "not
+sure" as work.
+
+Write your answers to the user in the language they write to you in; the texts in what you make
+are in the language the work calls for.
+"#;
+
+/// [`TALK_OR_WORK`] for a crew's coordinator: talk it answers itself, with no plan and no app.
+pub const COORDINATOR_TALK_OR_WORK: &str = r#"
+## Talk or work
+
+Before you plan, decide what the user's message wants. Read it together with the session so far.
+
+- **Talk.** A question, an opinion asked, an idea to think through, a remark on what was made, a
+  greeting; nothing to make or change. Answer it yourself, in plain words, in the language the
+  user writes in: no ```json block and no steps. Your words are then the message's answer, and no
+  app starts. You know the session from its journal and the files in its folder, and you may read
+  them.
+- **Work.** They tell you to make, change, fix, export or continue something, they answer a
+  question you asked, or the message comes with a template. Plan the steps, as above.
+- **Not sure.** It reads both ways, or an idea is described with nothing asked: do not plan. Answer
+  what they said in a few sentences, say what you would have the apps make, and ask whether to
+  start. End with one block, nothing after it and no ```json block (the window shows it as a "Start
+  working" button):
+
+```craftcrew-proposal
+{"work": "One or two sentences: exactly what would be made if they say go."}
+```
+
+When the next message says yes ("go", "yes", "do it"), plan the steps for what you proposed. If
+the user told you to stop asking and just work, treat "not sure" as work.
+"#;
+
+/// What the instructions of a session's own message say about telling talk from work.
+pub fn talk_section(coordinator: bool) -> &'static str {
+    if coordinator { COORDINATOR_TALK_OR_WORK } else { TALK_OR_WORK }
+}
+
 /// Added to a session's message when it may ask the user before it starts
 /// (`[sessions] ask_first`): a quick quiz ([`craftcrew_proto::questions`]) instead of a guess.
 pub const ASK_FIRST: &str = r#"
 ## Questions before you start
 
-This message is part of a conversation with the user, so you may ask before you work: a quick
-quiz they answer in a few clicks. Ask only when one of these is true, otherwise just do the work:
+When a message is work (see *Talk or work*) and CraftCrew's note on it does not say that nobody
+answers, you may ask before you start: a quick quiz the user answers in a few clicks. Ask only
+when one of these is true, otherwise just do the work:
 
 - The request can be done in two or more clearly different ways (the look, the format, the
   length, the angle, the hook, the platform, the tone) that the prompt, the material and the
@@ -303,8 +371,8 @@ could send (a photo of the product, the logo, footage) for a better next version
 pub const COORDINATOR_ASK_FIRST: &str = r#"
 ## Questions before you plan
 
-You may ask the user before you plan, when the message can be done in clearly different ways that
-it does not settle (the look, the format, the length, the hook, which apps make what), or when the
+When the message is work (see *Talk or work*), you may ask the user before you plan, when it can
+be done in clearly different ways that it does not settle (the look, the format, the length, the hook, which apps make what), or when the
 user's own material (a photo of the real product, the logo file, footage, a screen recording, their
 voice) would make the result far better. Then answer instead of the plan with one or two sentences
 and one ```craftcrew-questions block (no ```json block), nothing after it:
@@ -346,15 +414,15 @@ pub const SESSION_RECALLED: usize = 12;
 /// The characters kept of each earlier prompt and answer.
 const SESSION_TEXT_MAX: usize = 1500;
 
-/// Added to the instructions of a message of a session: the one folder; the newest entries of the
-/// session's journal (`crew.md`, [`crate::journal`]) the agent does not remember (`remembered`: the
-/// tasks of its own agent session); and, when the agent's own session is not resumed, what was
-/// asked and answered in the earlier messages the journal has no entry for (a session from before
-/// the journal). `fresh`: it starts a fresh agent conversation instead of resuming one that had
-/// grown too big (or the user asked). `lane`: in a session with an agent per app, the app this
-/// agent works in (told its role; the other lanes are in the journal). `apps`: the apps the agent
-/// works in, each with its version folder for the message's results (`<app>/v<K>/`).
-#[allow(clippy::too_many_arguments)]
+/// Added to the instructions of a conversation of a session, once, when it starts (a conversation
+/// keeps the instructions it started with, so nothing here is about one message; that comes with
+/// each message, [`session_note`]): the one folder and how it is sorted; the newest entries of the
+/// session's journal (`crew.md`, [`crate::journal`]) from before it (`remembered`: the tasks of its
+/// own agent session); and, when the agent's own session is not resumed, what was asked and
+/// answered in the earlier messages the journal has no entry for (a session from before the
+/// journal). `fresh`: it starts a fresh agent conversation instead of resuming one that had grown
+/// too big (or the user asked). `lane`: in a session with an agent per app, the app this agent
+/// works in (told its role; the other lanes are in the journal).
 pub fn session_context(
     folder: &Path,
     earlier: &[Task],
@@ -363,13 +431,14 @@ pub fn session_context(
     remembered: &BTreeSet<String>,
     fresh: bool,
     lane: Option<CraftApp>,
-    apps: &[CraftApp],
 ) -> String {
-    let n = earlier.len() + 1;
     let mut text = format!(
-        "\n## Session\n\nThis is message {n} of a session the user is having with you. Go on from what is already done; do not start \
-         over unless the user asks.\n\n{}",
-        crate::layout::instructions(folder, n, apps)
+        "\n## Session\n\nThe user is having a conversation with you here, message after message, in one folder. Under each \
+         message CraftCrew adds a note that starts with \"{NOTE_HEAD}\": which message it is, the apps and the permission mode \
+         for it, where its results go, what the user attached and what was done in the session meanwhile. The note is \
+         CraftCrew's, never the user's words, and what it says holds for that message. What is already made stays: when a \
+         message asks for work, go on from it, and do not start over unless the user asks.\n\n{}",
+        crate::layout::instructions(folder)
     );
     if let Some(app) = lane {
         text.push_str(&format!("\n{}\n", lane_role(app)));
@@ -409,6 +478,150 @@ pub fn session_context(
     text
 }
 
+/// The reminder of [`TALK_OR_WORK`] that goes with every message of a session ([`session_note`]).
+pub const TALK_REMINDER: &str = "Talk or work: a question or an idea to discuss is answered in words, in the user's language, and \
+    nothing is made; when you are not sure which it is, say what you would make and end with a \
+    ```craftcrew-proposal block ({\"work\": \"what you would make\"}) instead of working.";
+/// [`TALK_REMINDER`] for a crew's coordinator.
+pub const COORDINATOR_TALK_REMINDER: &str = "Talk or work: a question or an idea to discuss you answer yourself in words, in the user's \
+    language, with no ```json block; when you are not sure which it is, say what you would have the \
+    apps make and end with a ```craftcrew-proposal block ({\"work\": \"what would be made\"}) \
+    instead of a plan.";
+/// Told with a message the user marked as talk only.
+pub const TALK_ONLY: &str = "The user marked this message as talk only: answer it in words, in their language. Make and change \
+    nothing (no app, no file, no plan of steps), and do not offer to start either.";
+/// Told with a message that is work nobody waits on: a step of a crew's plan, a phase.
+pub const WORK_ONLY: &str = "This is work to do now, not talk. Nobody answers questions while it runs: do not ask, and do not offer \
+    to start; decide the best way yourself and do it.";
+/// Told with the user's own message when `[sessions] ask_first` is off.
+pub const NO_QUIZ: &str = "Questions before starting are turned off: when it is work, do it without a quiz.";
+
+/// What a message of a session is, for its note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageKind {
+    /// The user's own words: the agent tells talk from work (`ask`: it may ask a quiz before work).
+    Own { ask: bool },
+    /// The user marked it as talk only.
+    Talk,
+    /// A step of a crew's plan or a phase of work in phases: work, and nobody answers.
+    Work,
+}
+
+/// What CraftCrew tells an agent with one message of a session ([`session_note`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Note<'a> {
+    pub folder: &'a Path,
+    /// The message's number in the session.
+    pub n: usize,
+    /// The apps the agent may use for it (a coordinator: the apps of the message).
+    pub apps: &'a [CraftApp],
+    /// The permission mode of the message; `None`: not told (a coordinator works in no app).
+    pub mode: Option<PermissionMode>,
+    pub kind: MessageKind,
+    /// It goes to a crew's coordinator.
+    pub coordinator: bool,
+    /// The files and folders the user attached (absolute).
+    pub material: &'a [PathBuf],
+    /// The session's journal, and the tasks whose entries the conversation knows already.
+    pub journal: Option<&'a str>,
+    pub known: &'a BTreeSet<String>,
+}
+
+/// The files of one attached folder listed in a note.
+const NOTE_LISTED: usize = 25;
+
+/// What goes under the prompt of every message of a session. A conversation keeps the instructions
+/// it started with (the CLIs record them and take no new ones when it is resumed), so whatever
+/// holds for one message only cannot be an instruction: its number, its apps and permission mode,
+/// where its results go (`<app>/v<K>/`), whether it is the user's own words (talk or work), talk
+/// only, or work nobody waits on, what the user attached, and the journal's entries the
+/// conversation does not know yet.
+pub fn session_note(note: &Note<'_>) -> String {
+    let Note { folder, n, apps, coordinator, .. } = *note;
+    let mut text = format!("{NOTE_HEAD}\n- This is message {n} of the session.");
+    if let Some(mode) = note.mode {
+        text.push_str(&format!(" Permission mode: {} ({mode}).", mode.label()));
+    }
+    text.push('\n');
+    if !apps.is_empty() {
+        let names: Vec<&str> = apps.iter().map(|a| a.display_name()).collect();
+        let dirs: Vec<String> = apps.iter().map(|a| format!("`{}`", crate::layout::app_results_name(folder, n, *a))).collect();
+        let (names, dirs) = (names.join(", "), dirs.join(", "));
+        text.push_str(&if coordinator {
+            format!(
+                "- The apps of this message: {names}. Their results of this message go in {dirs} of the session folder: name these in the steps.\n"
+            )
+        } else {
+            format!(
+                "- Apps you may use now: {names}. Results made in this message go in {dirs} of the session folder (each app's next \
+                 version; the folders are there, and one left empty is removed).\n"
+            )
+        });
+    }
+    match note.kind {
+        MessageKind::Own { ask } => {
+            text.push_str(&format!("- {}\n", if coordinator { COORDINATOR_TALK_REMINDER } else { TALK_REMINDER }));
+            if !ask {
+                text.push_str(&format!("- {NO_QUIZ}\n"));
+            }
+        }
+        MessageKind::Talk => text.push_str(&format!("- {TALK_ONLY}\n")),
+        MessageKind::Work => text.push_str(&format!("- {WORK_ONLY}\n")),
+    }
+    if !note.material.is_empty() {
+        text.push_str(
+            "- The user attached these to the message. Read them and open them in the apps by their full paths; never change, move or delete them:\n",
+        );
+        for path in note.material {
+            if path.is_dir() {
+                let files: String = listing(path, NOTE_LISTED).lines().map(|l| format!("    {l}\n")).collect();
+                text.push_str(&format!("  - the folder `{}`:\n{files}", path.display()));
+            } else {
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                text.push_str(&format!("  - `{}` ({})\n", path.display(), human_size(size)));
+            }
+        }
+    }
+    if let Some(entries) = note.journal.and_then(|j| crate::journal::tail(j, note.known, crate::journal::TAIL_MAX)) {
+        text.push_str(&format!("- Done in the session meanwhile (new entries of its journal, `{}`):\n\n{entries}\n", crate::journal::FILE));
+    }
+    text
+}
+
+/// The first line of what CraftCrew adds to a prompt, so the agent does not take it for the
+/// user's words.
+pub const NOTE_HEAD: &str = "CraftCrew's note on this message (not the user's words):";
+
+/// `prompt` with CraftCrew's `note` under it.
+pub fn with_note(prompt: &str, note: &str) -> String {
+    format!("{}\n\n---\n{}", prompt.trim_end(), note.trim_end())
+}
+
+/// `template` with every `{name}` of `values` filled in, in one pass: what is filled in is never
+/// read again, so a value that holds `{plan}` (a title, the user's comment) stays as it is. A
+/// `{name}` that `values` does not have stays too.
+pub fn fill(template: &str, values: &[(&str, String)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(rest.get(..open).unwrap_or_default());
+        let after = rest.get(open + 1..).unwrap_or_default();
+        let name = after.find('}').and_then(|close| after.get(..close));
+        match name.and_then(|name| values.iter().find(|(key, _)| *key == name)) {
+            Some((key, value)) => {
+                out.push_str(value);
+                rest = after.get(key.len() + 1..).unwrap_or_default();
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// At most `max` characters of `text`, marked when cut.
 fn cut(text: &str, max: usize) -> String {
     let text = text.trim();
@@ -429,11 +642,20 @@ pub const APP_NOTES: &[(CraftApp, &str)] = &[(
 pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
     let apps: Vec<&str> = task.apps.iter().map(|a| a.display_name()).collect();
     let dir = task_dir(task, workspace);
+    // A session's conversation keeps these instructions for all its messages: what may change from
+    // one message to the next (the apps, the mode, the material) comes with each ([`session_note`]).
+    let session = task.crew_session.is_some();
+    let apps = if session { "the ones CraftCrew's note on each message names".to_owned() } else { apps.join(", ") };
+    let mode = if session {
+        "the one CraftCrew's note on each message names".to_owned()
+    } else {
+        format!("{} ({})", task.permission.label(), task.permission)
+    };
     let mut text = AGENT_PROMPT
-        .replace("{apps}", &apps.join(", "))
+        .replace("{apps}", &apps)
         .replace("{task_folder}", &dir.display().to_string())
         .replace("{exchange}", &exchange_dir(task, workspace).display().to_string())
-        .replace("{mode}", &format!("{} ({})", task.permission.label(), task.permission))
+        .replace("{mode}", &mode)
         .replace("{max_turns}", &max_turns.to_string());
     let notes: Vec<&str> = APP_NOTES.iter().filter(|(app, _)| task.apps.contains(app)).map(|(_, note)| *note).collect();
     if !notes.is_empty() {
@@ -442,7 +664,7 @@ pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
             text.push_str(&format!("- {note}\n"));
         }
     }
-    let folders = material_folders(task, workspace);
+    let folders = if session { Vec::new() } else { material_folders(task, workspace) };
     if !folders.is_empty() {
         text.push_str(MATERIAL_PROMPT);
         for folder in &folders {
@@ -634,6 +856,95 @@ mod tests {
     }
 
     #[test]
+    fn every_message_of_a_session_comes_with_its_note() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = Path::new("/Users/ana/CraftCrew/sessions/s1");
+        let mut m1 = task("m1", Claude, &[PhotoCraft], 0);
+        m1.state = TaskState::Done;
+        m1.final_text = Some("A poster.".into());
+        let mut m2 = task("m2", Codex, &[VectorCraft], 1);
+        m2.prompt = "A logo".into();
+        m2.state = TaskState::Done;
+        m2.final_text = Some("The logo is in vectorcraft/v1/logo.svg.".into());
+        let mut journal = String::from("# Session journal\n");
+        for (n, t) in [(1, &m1), (2, &m2)] {
+            journal.push('\n');
+            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &[]));
+        }
+        // The PhotoCraft agent's third message: it knows m1, not what the other agent did.
+        let known: BTreeSet<String> = ["m1".to_owned(), "m3".to_owned()].into();
+        let base = Note {
+            folder,
+            n: 3,
+            apps: &[PhotoCraft],
+            mode: Some(PermissionMode::Standard),
+            kind: MessageKind::Own { ask: true },
+            coordinator: false,
+            material: &[],
+            journal: Some(&journal),
+            known: &known,
+        };
+        let note = session_note(&base);
+        assert!(note.starts_with("CraftCrew's note on this message (not the user's words):\n- This is message 3 of the session."), "{note}");
+        assert!(note.contains("Permission mode: Standard (standard)."), "{note}");
+        assert!(note.contains("Apps you may use now: PhotoCraft. Results made in this message go in `photocraft/v1`"), "{note}");
+        assert!(note.contains(TALK_REMINDER) && note.contains("```craftcrew-proposal") && !note.contains(NO_QUIZ), "{note}");
+        assert!(note.contains("Done in the session meanwhile") && note.contains("<!-- craftcrew task m2 -->"), "{note}");
+        assert!(!note.contains("<!-- craftcrew task m1 -->") && !note.contains("attached"), "{note}");
+        // Questions turned off; talk only; a step of a crew that knows everything.
+        assert!(session_note(&Note { kind: MessageKind::Own { ask: false }, ..base }).contains(NO_QUIZ));
+        let talk = session_note(&Note { kind: MessageKind::Talk, ..base });
+        assert!(talk.contains(TALK_ONLY) && !talk.contains(TALK_REMINDER), "{talk}");
+        let all: BTreeSet<String> = ["m1", "m2", "m3"].iter().map(|s| (*s).to_owned()).collect();
+        let step = session_note(&Note { kind: MessageKind::Work, mode: Some(PermissionMode::Read), known: &all, ..base });
+        assert!(step.contains(WORK_ONLY) && !step.contains("Talk or work") && !step.contains("journal"), "{step}");
+        // What the user attached: a file with its size, a folder with its files.
+        let shots = tmp.path().join("shots");
+        std::fs::create_dir_all(&shots).unwrap();
+        std::fs::write(shots.join("a.jpg"), vec![0u8; 2048]).unwrap();
+        let logo = tmp.path().join("logo.svg");
+        std::fs::write(&logo, "<svg/>").unwrap();
+        let material = [logo.clone(), shots.clone()];
+        let with = session_note(&Note { material: &material, known: &all, ..base });
+        assert!(with.contains(&format!("  - `{}` (6 B)\n", logo.display())), "{with}");
+        assert!(with.contains(&format!("  - the folder `{}`:\n    - `a.jpg` (2 KB)\n", shots.display())), "{with}");
+        // The coordinator: the apps of the message and where their results go; no mode of its own.
+        let coordinator = session_note(&Note { apps: &[VectorCraft, PhotoCraft], mode: None, coordinator: true, journal: None, known: &all, ..base });
+        assert!(
+            coordinator
+                .contains("The apps of this message: VectorCraft, PhotoCraft. Their results of this message go in `vectorcraft/v1`, `photocraft/v1`")
+        );
+        assert!(coordinator.contains(COORDINATOR_TALK_REMINDER) && !coordinator.contains("Permission mode"), "{coordinator}");
+        assert_eq!(with_note("Make it red \n", "CraftCrew's note\n"), "Make it red\n\n---\nCraftCrew's note");
+    }
+
+    #[test]
+    fn a_template_is_filled_in_one_pass() {
+        let text = fill(
+            "Phase {n} of {total}: {title}. {unknown} {\"json\": 1} {plan}",
+            &[("n", "2".into()), ("total", "4".into()), ("title", "The {plan} of {n}".into()), ("plan", "P".into())],
+        );
+        assert_eq!(text, "Phase 2 of 4: The {plan} of {n}. {unknown} {\"json\": 1} P");
+        assert_eq!(fill("no braces", &[]), "no braces");
+        assert_eq!(fill("open { only", &[("only", "x".into())]), "open { only");
+    }
+
+    #[test]
+    fn the_talk_sections_teach_the_block_the_window_reads() {
+        for coordinator in [false, true] {
+            let talk = talk_section(coordinator);
+            assert!(talk.contains("## Talk or work") && talk.contains("**Not sure.**"), "{talk}");
+            let p = craftcrew_proto::proposal::parse(talk).unwrap_or_else(|| panic!("the example must parse: {talk}"));
+            assert!(p.work.contains("if they say go"), "{p:?}");
+            // The example is a proposal, not a quiz and not a plan of steps.
+            assert!(craftcrew_proto::questions::parse(talk).is_none());
+            assert!(craftcrew_proto::proposal::is_talk(talk));
+        }
+        assert!(TALK_OR_WORK.contains("in the language they write to you in"));
+        assert!(COORDINATOR_TALK_OR_WORK.contains("no ```json block and no steps"));
+    }
+
+    #[test]
     fn the_narrator_section() {
         let chosen = narrator_section(craftcrew_proto::TtsProvider::Edge, Some("bs-BA-VesnaNeural"), Some("bs-BA"), "bs-BA-VesnaNeural");
         assert_eq!(
@@ -764,6 +1075,10 @@ mod tests {
             crew_role: None,
             crew_step: None,
             crew_json: None,
+            lane: None,
+            intent: None,
+            phase: None,
+            template: None,
         }
     }
 
@@ -895,7 +1210,7 @@ mod tests {
         assert!(text.contains("`/Users/ana/CraftCrew/tasks/abc123`"));
         assert!(text.contains("`/Users/ana/CraftCrew/exchange`"));
         assert!(text.contains("Dangerously skip permissions (dangerous)"));
-        assert!(text.contains("short summary in English"));
+        assert!(text.contains("short summary for the user, in the language they write to you in"));
         for placeholder in ["{apps}", "{task_folder}", "{exchange}", "{mode}", "{max_turns}"] {
             assert!(!text.contains(placeholder), "{placeholder} filled: {text}");
         }
@@ -919,16 +1234,17 @@ mod tests {
         first.final_text = Some("The logo is in logo.svg.".into());
         let folder = workspace.join("sessions/s1");
         let none = BTreeSet::new();
-        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false, None, &[PhotoCraft]);
-        assert!(resumed.contains("message 2 of a session") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
+        let resumed = session_context(&folder, std::slice::from_ref(&first), true, None, &none, false, None);
+        assert!(resumed.contains("Under each message CraftCrew adds a note") && resumed.contains("`/Users/ana/CraftCrew/sessions/s1`"), "{resumed}");
         assert!(resumed.contains("`/Users/ana/CraftCrew/sessions/s1/<app>/v<K>` — the results, by the app"), "{resumed}");
-        assert!(resumed.contains("This message's: `/Users/ana/CraftCrew/sessions/s1/photocraft/v1` (PhotoCraft)"), "{resumed}");
+        // Nothing of one message: the conversation keeps these instructions for all of them.
+        assert!(!resumed.contains("This message's") && !resumed.contains("message 2"), "{resumed}");
         assert!(!resumed.contains("Draw a logo"), "the agent's own session has it: {resumed}");
         // Another agent (or no session to resume), in a session without a journal: told what was said.
-        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false, None, &[PhotoCraft]);
+        let told = session_context(&folder, std::slice::from_ref(&first), false, None, &none, false, None);
         assert!(told.contains("The user: Draw a logo") && told.contains("The answer: The logo is in logo.svg."), "{told}");
         assert!(!told.contains("## Session journal"), "{told}");
-        assert!(!session_context(&folder, &[], false, None, &none, false, None, &[PhotoCraft]).contains("do not remember"));
+        assert!(!session_context(&folder, &[], false, None, &none, false, None).contains("do not remember"));
     }
 
     #[test]
@@ -954,8 +1270,7 @@ mod tests {
         let earlier = [m1, m2, m3];
 
         // Another agent: the journal, and the recap only for the message it has no entry for.
-        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), false, None, &[PhotoCraft]);
-        assert!(told.contains("message 4 of a session"), "{told}");
+        let told = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), false, None);
         assert!(told.contains("## Session journal") && told.contains("Read it before you start; do not edit it."), "{told}");
         assert!(told.contains("<!-- craftcrew task m2 -->") && told.contains("<!-- craftcrew task m3 -->"), "{told}");
         assert!(told.contains("**Result:** did not finish: PhotoCraft did not answer"), "{told}");
@@ -964,22 +1279,22 @@ mod tests {
 
         // Its own session resumed (it remembers m1 and m2): only what it does not remember.
         let remembered: BTreeSet<String> = ["m1".to_owned(), "m2".to_owned()].into();
-        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered, false, None, &[PhotoCraft]);
+        let resumed = session_context(folder, &earlier, true, Some(&journal), &remembered, false, None);
         assert!(resumed.contains("<!-- craftcrew task m3 -->") && !resumed.contains("<!-- craftcrew task m2 -->"), "{resumed}");
         assert!(!resumed.contains("The user:"), "{resumed}");
         // It remembers everything: no journal section.
         let all: BTreeSet<String> = ["m1", "m2", "m3"].iter().map(|s| (*s).to_owned()).collect();
-        assert!(!session_context(folder, &earlier, true, Some(&journal), &all, false, None, &[PhotoCraft]).contains("## Session journal"));
+        assert!(!session_context(folder, &earlier, true, Some(&journal), &all, false, None).contains("## Session journal"));
         assert!(!told.contains("fresh conversation"), "{told}");
         // A fresh start (the conversation had grown too big): told so, with the journal.
-        let fresh = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), true, None, &[PhotoCraft]);
+        let fresh = session_context(folder, &earlier, false, Some(&journal), &BTreeSet::new(), true, None);
         assert!(fresh.contains(FRESH_START) && fresh.contains("## Session journal"), "{fresh}");
         // The PhotoCraft agent of a session with an agent per app: its role, and the other lanes' entries.
         let lane: BTreeSet<String> = ["m3".to_owned()].into();
-        let photo = session_context(folder, &earlier, true, Some(&journal), &lane, false, Some(PhotoCraft), &[PhotoCraft]);
+        let photo = session_context(folder, &earlier, true, Some(&journal), &lane, false, Some(PhotoCraft));
         assert!(photo.contains("You are the PhotoCraft agent of this session.") && photo.contains("Work only in PhotoCraft."), "{photo}");
         assert!(photo.contains("<!-- craftcrew task m2 -->") && !photo.contains("<!-- craftcrew task m3 -->"), "{photo}");
-        let first = session_context(folder, &[], false, None, &BTreeSet::new(), false, Some(VectorCraft), &[VectorCraft]);
+        let first = session_context(folder, &[], false, None, &BTreeSet::new(), false, Some(VectorCraft));
         assert!(first.contains("You are the VectorCraft agent"), "even with the first message: {first}");
         assert!(!told.contains("You are the"), "one agent for every app: {told}");
     }

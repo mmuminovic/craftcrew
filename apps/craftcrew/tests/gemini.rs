@@ -154,8 +154,14 @@ fn a_session_with_gemini_goes_on_with_its_conversation() {
     assert_eq!(runs.len(), 2);
     assert_eq!(after(&argv(&runs[0]), "--conversation"), None);
     assert_eq!(after(&argv(&runs[1]), "--conversation").as_deref(), Some(CONVERSATION), "the same conversation");
-    // A continued conversation keeps its instructions: only the new message.
-    assert_eq!(prompt(&runs[1]), "Make it red");
+    // A continued conversation keeps its instructions: only the new message, with what is its own
+    // under it (which message it is, where its results go).
+    let second = prompt(&runs[1]);
+    assert!(
+        second.starts_with("Make it red\n\n---\nCraftCrew's note on this message (not the user's words):\n- This is message 2 of the session."),
+        "{second}"
+    );
+    assert!(!second.contains("# CraftCrew — instructions for the agent"), "{second}");
     let folder = s.workspace().join("sessions").join(&session);
     for r in &runs {
         assert_eq!(PathBuf::from(r["cwd"].as_str().unwrap()).canonicalize().unwrap(), folder.canonicalize().unwrap(), "one folder");

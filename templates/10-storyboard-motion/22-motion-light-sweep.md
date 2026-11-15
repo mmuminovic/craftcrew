@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for luxury, tech, watches or perfume when you need a premium sheen or a safe end-card shot: one strip of light sweeps across a still product. Prompts per video model plus take checks. 3–5 s.
 skills: video-prompts, spec-ad, product-3d
 plan_first: false
+generator: true
 ---
 Write a light-sweep shot across the user's product: premium sheen for luxury, tech, watches or perfume, and a safe end-card shot. 3–5 s, 16:9 / 1:1 / 9:16.
 

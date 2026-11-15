@@ -215,6 +215,14 @@ struct SessionParams {
     title: Option<String>,
 }
 
+/// `sessions.answer {id, task}`: `task` missing for the session's last message.
+#[derive(Deserialize)]
+struct SessionAnswerParams {
+    id: String,
+    #[serde(default)]
+    task: Option<String>,
+}
+
 /// `sessions.set_mode {id, mode}`.
 #[derive(Deserialize)]
 struct SessionModeParams {
@@ -684,6 +692,10 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
     });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
+    r.add("sessions.answer", |d, _, p| {
+        let SessionAnswerParams { id, task } = params("sessions.answer", p)?;
+        to_value(crate::sessions::answer(d, &id, task.as_deref())?)
+    });
     r.add("phases.get", |d, _, p| {
         let PhasesParams { session } = params("phases.get", p)?;
         to_value(crate::phases::get(d, &session)?)
@@ -727,6 +739,7 @@ pub fn builtin() -> Registry {
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
     r.add("templates.list", |d, _, _| to_value(crate::templates::list(d)));
+    r.add("templates.problems", |d, _, _| to_value(crate::templates::problems(d)));
     r.add("templates.get", |d, _, p| {
         let TemplateParams { id } = params("templates.get", p)?;
         to_value(crate::templates::get(d, &id)?)

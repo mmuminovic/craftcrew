@@ -57,5 +57,6 @@ Results made from real material beat results invented from nothing. Before you b
 
 ## At the end
 
-Write a short summary in English: what you did, in which apps, where the results are (paths) and
-what did not work, if anything did not.
+Write a short summary for the user, in the language they write to you in: what you did, in which
+apps, where the results are (paths) and what did not work, if anything did not. Do not end on a
+tool call: your last message is what the user reads.

@@ -193,6 +193,12 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
 /// for), then the table. `pushes` must have been subscribed before the tasks could report
 /// anything worth showing.
 pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[TaskSummary]) -> Result<(), String> {
+    follow_with(client, pushes, tasks, true)
+}
+
+/// [`follow`]; without `answers`, what each task said at its end is not printed and a task that
+/// did not finish is no error: the caller says how the whole they are parts of ended.
+pub fn follow_with(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[TaskSummary], answers: bool) -> Result<(), String> {
     for t in tasks {
         out(DIM, &format!("{} task {} ({}, mode {})", prefix(t), t.id, state_label(t.state), t.permission));
     }
@@ -275,22 +281,13 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[TaskSumma
     }
     let infos: Vec<TaskInfo> = ids.iter().filter_map(|id| client.call("tasks.get", &json!({"id": id})).ok()).collect();
     print!("{}", table(&infos));
+    if !answers {
+        return Ok(());
+    }
     for info in &infos {
         let p = prefix(&info.summary);
         match (&info.final_text, &info.error) {
-            // A quick quiz for the user: the questions as a list, answered in the next message.
-            (Some(text), _) => match craftcrew_proto::questions::parse(text) {
-                Some(quiz) => {
-                    let said = craftcrew_proto::questions::without_block(text);
-                    if !said.is_empty() {
-                        out(BOLD, &format!("{p} {said}"));
-                    }
-                    out(BOLD, &format!("{p} The agent asks before it starts:"));
-                    print!("{}", craftcrew_proto::questions::plain_text(&quiz));
-                    out(DIM, &format!("{p} Answer in the next message of the session (e.g. \"1a, 2: not sure\"); add files with --folder."));
-                }
-                None => out(BOLD, &format!("{p} {}", text.trim())),
-            },
+            (Some(text), _) => print_answer(&p, text),
             (None, Some(e)) => out(RED, &format!("{p} {e}")),
             (None, None) => {}
         }
@@ -298,6 +295,28 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[TaskSumma
     }
     let failed = infos.iter().filter(|i| i.summary.state != TaskState::Done).count();
     if failed == 0 { Ok(()) } else { Err(format!("{failed} of {} tasks failed", infos.len())) }
+}
+
+/// What an agent answered, for the terminal: a quick quiz as a list of questions, "shall I
+/// start?" with how to say yes, or its words.
+pub fn print_answer(p: &str, text: &str) {
+    if let Some(quiz) = craftcrew_proto::questions::parse(text) {
+        let said = craftcrew_proto::questions::without_block(text);
+        if !said.is_empty() {
+            out(BOLD, &format!("{p} {said}"));
+        }
+        out(BOLD, &format!("{p} The agent asks before it starts:"));
+        print!("{}", craftcrew_proto::questions::plain_text(&quiz));
+        out(DIM, &format!("{p} Answer in the next message of the session (e.g. \"1a, 2: not sure\"); add files with --folder."));
+    } else if let Some(proposal) = craftcrew_proto::proposal::parse(text) {
+        let said = craftcrew_proto::proposal::without_block(text);
+        if !said.is_empty() {
+            out(BOLD, &format!("{p} {said}"));
+        }
+        print!("{}", craftcrew_proto::proposal::plain_text(&proposal));
+    } else {
+        out(BOLD, &format!("{p} {}", text.trim()));
+    }
 }
 
 fn log_dim(text: &str) {

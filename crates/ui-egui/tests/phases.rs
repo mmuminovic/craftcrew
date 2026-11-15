@@ -2,8 +2,9 @@
 //! Auto-accept and Auto-next (and what `sessions.send` gets), the big-request hint; the plan's
 //! card and its decisions; the phase strip in every state with the project's auto modes and
 //! "Cancel project"; a phase's card (Not done, files, previews, notes) and its decisions, Improve
-//! needing a comment; the later look at a phase approved automatically; "Send" as "Improve phase N";
-//! why an automatic run stopped; the summary once it is done.
+//! needing a comment; the later look at a phase approved automatically; "Send" while a decision
+//! waits (a plain message: talk about what waits, never a decision); a change the agent offers in
+//! such talk as "Improve with this"; why an automatic run stopped; the summary once it is done.
 
 // Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -253,8 +254,22 @@ fn the_plan_card_and_its_three_decisions() {
     // The strip: both phases pending, the plan waits.
     h.get_by_role_and_label(Role::Button, "Phase 1 logo: pending");
     h.get_by_label("The plan waits for your decision");
-    // Send improves the plan meanwhile.
-    h.get_by_role_and_label(Role::Button, "Improve the plan");
+    // The plan's criteria, what it builds on and what to look at first are on the card too.
+    h.get_by_label("Done when: One logo");
+    // Send is a message like any other meanwhile (the daemon answers it as talk about the plan):
+    // a question never reruns the plan. Templates and a new plan wait until this work is over.
+    h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}"));
+    assert!(h.query_by_role_and_label(Role::Button, "Improve the plan").is_none());
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Plan first").is_none() && h.query_by_role_and_label(Role::Button, "Template").is_none());
+    write(&mut h, "Why two phases?");
+    h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
+    until(&mut h, "asked", |_| !daemon.calls("sessions.send").is_empty());
+    let asked = daemon.calls("sessions.send").remove(0);
+    assert_eq!((asked["id"].clone(), asked["prompt"].clone()), (json!("s1"), json!("Why two phases?")), "{asked}");
+    assert!(asked.get("plan_first").is_none() && daemon.calls("phases.decide").is_empty(), "nothing was decided: {asked}");
+    until(&mut h, "sent", |a| !a.state.prompt.sending);
+    h.state_mut().state.open_session("s1");
+    until(&mut h, "back", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
 
     h.get_by_role_and_label(Role::Button, "Approve plan").click();
     until(&mut h, "approved", |_| !daemon.calls("phases.decide").is_empty());
@@ -314,7 +329,16 @@ fn the_strip_shows_every_state_and_the_projects_controls() {
     until(&mut h, "set_auto next", |_| daemon.calls("phases.set_auto").len() == 2);
     assert_eq!(daemon.calls("phases.set_auto")[1], json!({"session": "s1", "auto_next": true}));
     until(&mut h, "idle", |a| !a.state.sessions.phases.busy);
+    // Cancelling cannot be undone: it asks first.
     h.get_by_role_and_label(Role::Button, "Cancel project").click();
+    h.run_steps(3);
+    assert!(daemon.calls("phases.cancel").is_empty(), "not before the question is answered");
+    h.get_by_role_and_label(Role::Button, "Keep working").click();
+    h.run_steps(3);
+    assert!(daemon.calls("phases.cancel").is_empty() && !h.state().state.sessions.phases.confirm_cancel);
+    h.get_by_role_and_label(Role::Button, "Cancel project").click();
+    h.run_steps(3);
+    h.get_all_by_role_and_label(Role::Button, "Cancel project").last().unwrap().click();
     until(&mut h, "cancel", |_| !daemon.calls("phases.cancel").is_empty());
     assert_eq!(daemon.calls("phases.cancel")[0], json!({"session": "s1"}));
 }
@@ -353,20 +377,79 @@ fn a_phase_card_waits_for_its_decision_and_send_improves_it() {
     assert_eq!(h.state().state.zoom.as_deref(), Some("/tmp/none/sessions/s1/work/previews/phase-01/frame.png"));
     h.state_mut().state.zoom = None;
     h.run_steps(2);
-    // Send is "Improve phase 1": the text is the comment; without one it says what to do.
-    let send = h.get_by_role_and_label(Role::Button, "Improve phase 1");
-    send.click();
+    // Send is a plain message (talk about the phase), never a decision: Improve is on the card.
+    assert!(h.query_by_role_and_label(Role::Button, "Improve phase 1").is_none());
+    h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}"));
+    // The card's own buttons: Improve with its comment, then Approve.
+    h.get_by_role_and_label(Role::Button, "Improve").click();
     h.run_steps(2);
-    h.get_by_label("Write what should change: it goes as the comment of Improve.");
-    write(&mut h, "Thicker lines");
-    h.get_by_role_and_label(Role::Button, "Improve phase 1").click();
+    h.state_mut().state.sessions.phases.improve.as_mut().unwrap().text = "Thicker lines".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Send improvement").click();
     until(&mut h, "improved", |_| !daemon.calls("phases.decide").is_empty());
     assert_eq!(daemon.calls("phases.decide")[0], json!({"session": "s1", "target": 1, "decision": "improve", "comment": "Thicker lines"}));
-    until(&mut h, "cleared", |a| a.state.prompt.text.is_empty() && !a.state.prompt.sending);
-    // The card's own buttons.
+    until(&mut h, "idle", |a| !a.state.sessions.phases.busy);
     h.get_by_role_and_label(Role::Button, "Approve").click();
     until(&mut h, "approved", |_| daemon.calls("phases.decide").len() == 2);
     assert_eq!(daemon.calls("phases.decide")[1], json!({"session": "s1", "target": 1, "decision": "approve"}));
+}
+
+#[test]
+fn each_state_offers_only_what_can_be_decided_and_talk_can_hand_a_change_to_improve() {
+    let offer = "Thicker lines would read better at small sizes.\n\n```craftcrew-proposal\n{\"work\": \"Thicker lines on the fox, 6 px.\"}\n```";
+    let rep = report("The logo is drawn.", &[], &[]);
+    let p = project(
+        "phase_review",
+        vec![phase(1, "logo", "failed", 2, false, Some(rep.clone())), phase(2, "poster", "pending", 0, false, None)],
+        json!({}),
+    );
+    let answer = format!("Done.\n\n```craftcrew-phase\n{rep}\n```");
+    // The parts are what the daemon keeps with each task, not what a prompt looks like: an
+    // earlier project's run of "phase 1" is not this project's.
+    let part = |m: Value, phase: Value| {
+        let mut m = m;
+        m["task"]["phase"] = phase;
+        m
+    };
+    let messages = vec![
+        part(
+            message("old", "This is phase 1 of 1 of work in phases the user approved: **Old** (`old`).", Some(&answer)),
+            json!({"project": "pr0", "kind": "phase", "n": 1, "run": 1}),
+        ),
+        part(message("t1", "A fox logo and a poster", Some(PLAN)), json!({"project": "pr1", "kind": "plan"})),
+        part(message("p1v1", "This is phase 1 of 2 …", Some(&answer)), json!({"project": "pr1", "kind": "phase", "n": 1, "run": 1})),
+        part(message("p1v2", "This is phase 1 of 2 …", None), json!({"project": "pr1", "kind": "phase", "n": 1, "run": 2})),
+        part(message("talk", "Could the lines be thicker?", Some(offer)), json!({"project": "pr1", "kind": "talk"})),
+    ];
+    let daemon = FakeDaemon::new(info(p, messages), false);
+    let mut h = start(&daemon, true);
+    // The earlier project's report is shown as what was said, with no card of this project on it.
+    assert_eq!(h.query_all_by_label("Phase 1 · The logo (v1)").count(), 1, "only this project's first run");
+    h.get_by_label("Phase 1 · The logo (v2)");
+    // A run that did not finish runs again as it was, or with what should change; it cannot be approved.
+    assert!(h.query_by_role_and_label(Role::Button, "Approve").is_none());
+    h.get_by_role_and_label(Role::Button, "Improve");
+    h.get_by_role_and_label(Role::Button, "Decline");
+    // Talk about the phase: a plain message with its answer; the change it offers is one click.
+    h.get_by_label("Could the lines be thicker?");
+    h.get_by_label("Thicker lines would read better at small sizes.");
+    h.get_by_label("Thicker lines on the fox, 6 px.");
+    assert!(h.query_by_role_and_label(Role::Button, craftcrew_ui_egui::proposal_card::START).is_none());
+    h.get_by_role_and_label(Role::Button, craftcrew_ui_egui::proposal_card::IMPROVE).click_accesskit();
+    until(&mut h, "said yes", |_| !daemon.calls("sessions.send").is_empty());
+    let yes = daemon.calls("sessions.send").remove(0);
+    assert_eq!(yes["reply_to"], json!("talk"), "{yes}");
+    assert!(
+        yes["prompt"].as_str().unwrap().starts_with(craftcrew_proto::proposal::GO)
+            && yes["prompt"].as_str().unwrap().contains("Thicker lines on the fox, 6 px."),
+        "{yes}"
+    );
+    until(&mut h, "sent", |a| !a.state.prompt.sending);
+    h.state_mut().state.open_session("s1");
+    until(&mut h, "back", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
+    h.get_by_role_and_label(Role::Button, "Run again").click_accesskit();
+    until(&mut h, "again", |_| !daemon.calls("phases.decide").is_empty());
+    assert_eq!(daemon.calls("phases.decide")[0], json!({"session": "s1", "target": 1, "decision": "improve"}), "no comment: it runs again as it was");
 }
 
 #[test]

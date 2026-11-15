@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for Ramadan campaigns, iftar menus, prayer-time apps, Eid greetings and gifts: a calm dolly along an iftar table at dusk. No people, no generated Arabic writing. Prompts per model plus take checks.
 skills: video-prompts, product-scenes, ai-commercial, storyboard
 plan_first: false
+generator: true
 ---
 Write a seasonal Ramadan shot for the user's campaign: Ramadan campaigns, iftar menus, prayer-time apps, Eid greetings and gifts. 5–6 s, 9:16 / 4:5 / 16:9.
 

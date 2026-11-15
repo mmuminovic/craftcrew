@@ -4,6 +4,7 @@ category: Full campaigns
 description: Pick when you are opening a bakery, café, salon, shop or practice and want the neighbourhood to know: real photos of the space, a "coming soon" teaser, opening video, print poster and flyer, Google profile.
 skills: marketing-strategy, brand-kit, product-photo, ad-creative, promo-video, video-prompts, graphic-design, social-formats, carousel, creative-review, campaign-pack
 plan_first: true
+generator: true
 ---
 Run the opening campaign for the {{BUSINESS_TYPE}} "{{NAME}}" in {{CITY/NEIGHBOURHOOD}}, in phases.
 

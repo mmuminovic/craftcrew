@@ -241,6 +241,14 @@ pub fn plan_phase(id: &str, apps: &[&str]) -> serde_json::Value {
         "apps": apps, "preview": format!("{id}.png")})
 }
 
+/// A phase's answer with a report that names no file: what it says is all there is to check.
+pub fn plain_report(summary: &str) -> String {
+    format!(
+        "{summary}\n\n```craftcrew-phase\n{}\n```",
+        serde_json::json!({"summary": summary, "done": ["It is there"], "not_done": [], "files": [], "previews": [], "notes": []})
+    )
+}
+
 /// A phase's answer with its report.
 pub fn report_answer(summary: &str, not_done: &[&str], files: &[&str]) -> String {
     format!(

@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick to open on a location (a town, nature, a shop opening) or as the first shot of a brand film: a slow golden-hour drone glide. Prompts per video model plus take checks. 5–8 s, 16:9.
 skills: video-prompts, ai-commercial, storyboard
 plan_first: false
+generator: true
 ---
 Write a drone / establishing shot: an introduction to a location (a town, nature, a shop opening), or the first shot of a brand film. 5–8 s, 16:9 (9:16 crop).
 

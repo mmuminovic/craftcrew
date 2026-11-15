@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick when you have a product and an idea for a short vertical ad and want to see every shot on a storyboard before anything is generated. 15 s, 9:16 plus a 4:5 crop.
 skills: ad-creative, promo-video, storyboard, social-formats
 plan_first: false
+generator: true
 ---
 Create a storyboard for a 15-second vertical ad for {{PRODUCT}} ({{WHAT_IT_IS_IN_ONE_SENTENCE}}).
 

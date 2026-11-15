@@ -603,9 +603,59 @@ pub struct PromptState {
     /// The prompt template the message is shaped into (`template`, its id); off again once it is
     /// sent.
     pub template: Option<String>,
+    /// "Plan first" was turned on by the template chosen (one made for phases), not by the user:
+    /// it goes off again with the template.
+    pub plan_first_by_template: bool,
+    /// "Talk only": the agent only answers, read only and with no app's tools (`talk`); off again
+    /// once it is sent.
+    pub talk: bool,
+    /// The task the next message answers (its quiz, or what it offered to start): the message goes
+    /// on in exactly that conversation (`reply_to`); set by "Send answers" and "Start working".
+    pub reply_to: Option<String>,
+    /// What was being written in the other sessions (by session id; `""`: a new session): a
+    /// message started in one session is not sent to another.
+    pub drafts: std::collections::BTreeMap<String, Draft>,
+}
+
+/// A message being written in a session that is not the open one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Draft {
+    pub text: String,
+    pub folders: Vec<String>,
+    pub fresh: bool,
+    pub talk: bool,
 }
 
 impl PromptState {
+    /// Another session is opened (`to`; none: a new one) while `from` was open: what was being
+    /// written stays with `from`, and what was being written in `to` comes back. What holds for
+    /// one message only (the template, Plan first, an answer's target, an error) goes.
+    pub fn switch_session(&mut self, from: Option<&str>, to: Option<&str>) {
+        if from == to {
+            return;
+        }
+        let key = |id: Option<&str>| id.unwrap_or_default().to_owned();
+        let draft = Draft { text: std::mem::take(&mut self.text), folders: std::mem::take(&mut self.folders), fresh: self.fresh, talk: self.talk };
+        if draft == Draft::default() {
+            self.drafts.remove(&key(from));
+        } else {
+            self.drafts.insert(key(from), draft);
+        }
+        let back = self.drafts.remove(&key(to)).unwrap_or_default();
+        self.text = back.text;
+        self.folders = back.folders;
+        self.fresh = back.fresh && to.is_some();
+        self.talk = back.talk;
+        self.template = None;
+        self.plan_first = false;
+        self.plan_first_by_template = false;
+        self.auto_accept = None;
+        self.auto_next = None;
+        self.reply_to = None;
+        self.error = None;
+        self.confirming = false;
+    }
+
     /// Another agent: its own model and effort start from "Default".
     pub fn set_agent(&mut self, agent: AgentKind) {
         self.agent = Some(agent);
@@ -1192,16 +1242,29 @@ impl UiState {
                         self.prompt.folders.clear();
                         self.prompt.fresh = false;
                         self.prompt.plan_first = false;
+                        self.prompt.plan_first_by_template = false;
                         self.prompt.auto_accept = None;
                         self.prompt.auto_next = None;
                         self.prompt.template = None;
+                        self.prompt.talk = false;
+                        self.prompt.reply_to = None;
                         self.prompt.error = None;
+
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
                             self.tasks.insert(0, sent.task.clone());
                         }
                         self.sessions.sent(&sent);
+                        // What may not be what was meant (a skill a template names that is not
+                        // there, a model the CLI does not list) is said above the chat.
+                        if !sent.warnings.is_empty() {
+                            self.sessions.message = Some((false, format!("Sent. Note: {}", sent.warnings.join(" · "))));
+                        }
                     }
-                    Err(e) => self.prompt.error = Some(e),
+                    Err(e) => {
+                        // Not sent: the next try is an ordinary message unless a button says otherwise.
+                        self.prompt.reply_to = None;
+                        self.prompt.error = Some(e);
+                    }
                 }
             }
             LinkEvent::SessionRetried(result) => {
@@ -1374,7 +1437,10 @@ impl UiState {
         }
         let apps = self.prompt_apps();
         let per_app = self.session_mode() == craftcrew_proto::SessionMode::PerApp;
-        if per_app && apps.is_empty() {
+        // Talk needs no app, and neither does a message to work in phases that is going (an answer
+        // to the planner, talk about what waits).
+        let needs_apps = !self.prompt.talk && !self.open_project().is_some_and(|p| p.state.is_open());
+        if per_app && apps.is_empty() && needs_apps {
             return Err(NO_APP_PER_APP.into());
         }
         let mut params = json!({"prompt": text, "apps": apps, "agent": self.prompt_agent()});
@@ -1400,11 +1466,21 @@ impl UiState {
         if self.prompt.fresh && self.sessions.open.is_some() {
             params["fresh"] = json!(true);
         }
-        // Work in phases: a plan first, with the auto modes as chosen.
+        // Work in phases: a plan first, with the auto modes as chosen. With a template the choice
+        // is always said: one made for phases plans first unless the user turned that off.
         if self.prompt.plan_first {
             params["plan_first"] = json!(true);
             params["auto_accept"] = json!(self.prompt_auto_accept());
             params["auto_next"] = json!(self.prompt_auto_next());
+        } else if self.prompt.template.is_some() {
+            params["plan_first"] = json!(false);
+        }
+        if self.prompt.talk {
+            params["talk"] = json!(true);
+        }
+        // An answer to what the last message asked goes on in exactly its conversation.
+        if let Some(task) = &self.prompt.reply_to {
+            params["reply_to"] = json!(task);
         }
         // A new session's skills and narrator go with its first message.
         if self.sessions.open.is_none()
@@ -1479,6 +1555,9 @@ impl UiState {
     /// "New session": the Sessions screen with no session open; the next message starts one.
     pub fn new_session(&mut self) {
         self.screen = Screen::Sessions;
+        let from = self.sessions.open.clone();
+        self.prompt.switch_session(from.as_deref(), None);
+        self.sessions.quiz = None;
         self.sessions.open = None;
         self.sessions.lane = None;
         self.sessions.skills_open = false;
@@ -1492,6 +1571,9 @@ impl UiState {
     pub fn open_session(&mut self, id: &str) {
         self.screen = Screen::Sessions;
         if self.sessions.open.as_deref() != Some(id) {
+            let from = self.sessions.open.clone();
+            self.prompt.switch_session(from.as_deref(), Some(id));
+            self.sessions.quiz = None;
             self.sessions.open = Some(id.to_owned());
             self.sessions.lane = None;
             self.sessions.skills_open = false;
@@ -1598,6 +1680,57 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn what_is_being_written_stays_with_its_session() {
+        let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
+        state.prompt.text = "A poster for the sale".into();
+        state.prompt.folders = vec!["/u/logo.svg".into()];
+        state.prompt.template = Some("spec-hero".into());
+        state.prompt.plan_first = true;
+        state.prompt.error = Some("Write a message.".into());
+        // Another session: its own empty composer; nothing of the first one's message goes to it.
+        state.open_session("s2");
+        assert_eq!((state.prompt.text.as_str(), state.prompt.folders.len(), &state.prompt.template, state.prompt.plan_first), ("", 0, &None, false));
+        assert_eq!(state.prompt.error, None);
+        state.prompt.text = "Make it bigger".into();
+        state.prompt.talk = true;
+        state.prompt.reply_to = Some("t7".into());
+        // Back to a new session: what was being written there is there again.
+        state.new_session();
+        assert_eq!((state.prompt.text.as_str(), state.prompt.folders.clone()), ("A poster for the sale", vec!["/u/logo.svg".to_owned()]));
+        assert!(!state.prompt.talk && state.prompt.reply_to.is_none());
+        state.open_session("s2");
+        assert_eq!((state.prompt.text.as_str(), state.prompt.talk), ("Make it bigger", true));
+        assert!(state.prompt.drafts.contains_key("") && !state.prompt.drafts.contains_key("s2"));
+    }
+
+    #[test]
+    fn talk_only_a_reply_and_a_templates_plan_go_with_the_message() {
+        let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
+        state.sessions.new_mode = Some(craftcrew_proto::SessionMode::Single);
+        state.prompt.text = "What do you think?".into();
+        let plain = state.session_request().unwrap();
+        assert!(plain.get("talk").is_none() && plain.get("reply_to").is_none() && plain.get("plan_first").is_none(), "{plain}");
+        state.prompt.talk = true;
+        state.prompt.reply_to = Some("t7".into());
+        let request = state.session_request().unwrap();
+        assert_eq!((request["talk"].clone(), request["reply_to"].clone()), (json!(true), json!("t7")));
+        // With a template the choice of a plan is always said: one made for phases plans unless
+        // the user turned that off.
+        state.prompt.talk = false;
+        state.prompt.template = Some("campaign-launch".into());
+        assert_eq!(state.session_request().unwrap()["plan_first"], json!(false));
+        state.prompt.plan_first = true;
+        assert_eq!(state.session_request().unwrap()["plan_first"], json!(true));
+        // With an agent per app, work names its apps; talk needs none.
+        state.prompt.plan_first = false;
+        state.prompt.template = None;
+        state.sessions.new_mode = Some(craftcrew_proto::SessionMode::PerApp);
+        assert_eq!(state.session_request().unwrap_err(), NO_APP_PER_APP);
+        state.prompt.talk = true;
+        assert!(state.session_request().is_ok());
+    }
+
     fn agent(agent: AgentKind, login: AgentLogin) -> AgentStatus {
         AgentStatus {
             agent,
@@ -1626,6 +1759,9 @@ mod tests {
             fresh_reason: None,
             crew_role: None,
             crew_step: None,
+            intent: None,
+            phase: None,
+            template: None,
         }
     }
 

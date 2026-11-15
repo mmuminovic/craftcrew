@@ -3,8 +3,9 @@
 //! redesign (`craftcrew-redesign.fig` › `01-sessions`, `09-sessions-composer-app-picker`) it is one
 //! rounded card: the message; the chips (the template chosen, the files and folders); a row of
 //! options — the prompt template ([`crate::template_picker`]: the message is then shaped into its
-//! brief), the permission mode (`PermissionSelect`) and the switches "Fresh start", "Plan first",
-//! "Auto-accept", "Auto-next" (each with its label, wrapping as one); then the main row with "+"
+//! brief), the permission mode (`PermissionSelect`) and the switches "Talk only" (the agent only
+//! answers: nothing is made; without it, the agent tells talk from work itself), "Fresh start",
+//! "Plan first", "Auto-accept", "Auto-next" (each with its label, wrapping as one); then the main row with "+"
 //! (its menu: "Add files…", "Add folders…"), the apps (a button whose popover lists them with a
 //! check box each, [`app_picker`]), the agent with its model and effort (`model_picker`;
 //! "Default": Settings, else the CLI's), and "Send" (⌘ Enter) → `sessions.send` on the right. A
@@ -59,15 +60,22 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     let shortcut = ui.input_mut(|i| i.consume_shortcut(&SEND));
     let dangerous = state.prompt_permission().is_dangerous();
     // The next message of the open session, or the first of a new one.
-    let hint = if let Some(t) = state.prompt_template() {
+    // Work in phases that is going: what a message does now (it answers the planner, or is talk
+    // about what waits; deciding is on the cards).
+    let project_hint = state.open_project().and_then(crate::phases_view::composer_hint);
+    let in_project = project_hint.is_some();
+    let hint = if let Some(hint) = project_hint {
+        hint
+    } else if let Some(t) = state.prompt_template() {
         format!(
             "Describe what you want, in your own words: the agent shapes it into \"{}\". E.g. the product, the brand, the audience, what to stress.",
             t.name
         )
     } else if state.sessions.open.is_some() {
-        "Message this session… The agent continues where it left off, in the session's folder.".to_owned()
+        "Message this session: ask, discuss, or say what to make. The agent tells talk from work, and asks before it starts when it is not sure."
+            .to_owned()
     } else {
-        "Start a new session: what should be done? E.g. \"Make a poster with a logo and a photo, export a PNG.\" Or pick a Template.".to_owned()
+        "Start a new session: ask something, think an idea through, or say what to make. E.g. \"Make a poster with a logo and a photo, export a PNG.\" Or pick a Template.".to_owned()
     };
     ui.spacing_mut().item_spacing.y = 8.0;
     if let Some(fresh) = crate::sessions_screen::fresh_hint(state) {
@@ -109,7 +117,10 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         });
         // A big request: work in phases? The line changes the composer's height, which its panel
         // takes from the frame before: the frame is laid out again when it comes or goes.
-        let suggest = !state.prompt.plan_first && crate::phases_view::big_request(&state.prompt.text, state.prompt_apps().len()) && improves(state).is_none();
+        let suggest = !state.prompt.plan_first
+            && !state.prompt.talk
+            && !in_project
+            && crate::phases_view::big_request(&state.prompt.text, state.prompt_apps().len());
         let shown_id = egui::Id::new("craftcrew-composer-suggest");
         if ui.data(|d| d.get_temp::<bool>(shown_id)).unwrap_or(false) != suggest {
             ui.data_mut(|d| d.insert_temp(shown_id, suggest));
@@ -124,14 +135,13 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 }
             });
         }
-        // While a phase waits for a decision the text is Improve's comment: no template then.
-        let improving = improves(state).is_some();
-        chips_row(ui, state, !improving);
+        // While work in phases is going a message is an answer or talk: no template, no new plan.
+        chips_row(ui, state, !in_project);
         // How the agent works: the template and the permission, then the switches (each switch
         // wraps with its label on a narrow window).
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            if !improving {
+            if !in_project {
                 crate::template_picker::button(ui, state);
             }
             let mut permission = state.prompt_permission();
@@ -147,14 +157,21 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 let fresh = "The next message starts a fresh agent conversation, with the session's journal (crew.md), instead of continuing the last one: a smaller context, so every step reads less.";
                 ui.add(kit::Switch::new(&mut state.prompt.fresh, "Fresh start")).on_hover_text(fresh);
             }
-            phase_toggles(ui, state);
+            if !in_project {
+                let talk = "Talk only: the agent answers in words, read only and with no app's tools, so nothing is made or changed. Without it the agent tells talk from work itself, and asks before it starts when it is not sure.";
+                if ui.add(kit::Switch::new(&mut state.prompt.talk, "Talk only")).on_hover_text(talk).changed() && state.prompt.talk {
+                    // Talk plans nothing and shapes nothing.
+                    state.prompt.plan_first = false;
+                    crate::template_picker::clear(state);
+                }
+                phase_toggles(ui, state);
+            }
         });
         // The main row: the material, the apps, the agent with its model and effort, and "Send" on
         // the right. On a narrow column the model and effort go to a row of their own (with
         // "Send"), and "Send" under them when even that is too narrow.
         let row = ui.available_width();
-        // "Improve phase N" is wider than "Send".
-        let send_width = if improving { SEND_WIDTH + 90.0 } else { SEND_WIDTH };
+        let send_width = SEND_WIDTH;
         let models_width = models_width(state);
         let one_row = row >= MAIN_ROW_WIDTH + 8.0 + models_width + 16.0 + send_width;
         let room_for_send = one_row || row >= models_width + 16.0 + send_width;
@@ -197,7 +214,13 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
 /// saying on hover what it does.
 fn phase_toggles(ui: &mut egui::Ui, state: &mut UiState) {
     use crate::phases_view::{AUTO_ACCEPT_HINT, AUTO_NEXT_HINT, PLAN_FIRST_HINT};
-    ui.add(kit::Switch::new(&mut state.prompt.plan_first, "Plan first")).on_hover_text(PLAN_FIRST_HINT);
+    if ui.add(kit::Switch::new(&mut state.prompt.plan_first, "Plan first")).on_hover_text(PLAN_FIRST_HINT).changed() {
+        // The user's own choice now, whatever a template turned on.
+        state.prompt.plan_first_by_template = false;
+        if state.prompt.plan_first {
+            state.prompt.talk = false;
+        }
+    }
     let on = state.prompt.plan_first;
     let why = "With Plan first only.";
     let mut accept = state.prompt_auto_accept();
@@ -210,13 +233,6 @@ fn phase_toggles(ui: &mut egui::Ui, state: &mut UiState) {
     if r.on_hover_text(AUTO_NEXT_HINT).on_disabled_hover_text(why).changed() {
         state.prompt.auto_next = Some(next);
     }
-}
-
-/// What "Send" improves while the open session's work in phases waits for a decision: the
-/// session, the target and the button's words.
-fn improves(state: &UiState) -> Option<(String, crate::phases_view::Target, String)> {
-    let p = state.open_project()?;
-    Some((p.session.clone(), crate::phases_view::waiting(p)?, crate::phases_view::send_label(p)?))
 }
 
 /// About how wide the main row's controls are (the "+", the apps, Claude · Codex · Gemini).
@@ -253,21 +269,12 @@ fn material_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     });
 }
 
-/// "Send", which sets `send` when clicked; "Improve phase N" while a phase waits for a decision.
+/// "Send", which sets `send` when clicked.
 fn send_button(ui: &mut egui::Ui, state: &UiState, dangerous: bool, send: &mut bool) {
     let enabled = !state.prompt.sending && state.connection.shows_content();
-    let improve = improves(state).map(|(_, _, label)| label);
-    let label = match (&improve, state.prompt.sending) {
-        (_, true) => "Sending…".to_owned(),
-        (Some(words), false) => words.clone(),
-        (None, false) => format!("Send  {SEND_KEYS}"),
-    };
-    let hint = match &improve {
-        Some(words) => format!("{words}: your text is what should change ({SEND_KEYS})."),
-        None => format!("Sends the message to the session ({SEND_KEYS})."),
-    };
-    let title = improve.unwrap_or_else(|| "Send".to_owned());
-    let button = SendButton { label, title, sending: state.prompt.sending, dangerous };
+    let label = if state.prompt.sending { "Sending…".to_owned() } else { format!("Send  {SEND_KEYS}") };
+    let hint = format!("Sends the message to the session ({SEND_KEYS}).");
+    let button = SendButton { label, title: "Send".to_owned(), sending: state.prompt.sending, dangerous };
     if ui.add_enabled(enabled, button).on_hover_text(hint).clicked() {
         *send = true;
     }
@@ -280,7 +287,7 @@ const DANGER_FILL: Color32 = Color32::from_rgb(0xdc, 0x35, 0x45);
 /// spinner while sending. Its name stays "Send  ⌘ Enter".
 struct SendButton {
     label: String,
-    /// What it shows: "Send", or "Improve phase N".
+    /// What it shows.
     title: String,
     sending: bool,
     dangerous: bool,
@@ -289,7 +296,7 @@ struct SendButton {
 impl egui::Widget for SendButton {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let t = TOKENS;
-        // "Send" has its width; "Improve phase N" as wide as its words and the key caps need.
+        // As wide as its words and the key caps need, at least "Send"'s width.
         let words = ui.painter().layout_no_wrap(self.title.clone(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
         let width = SEND_WIDTH.max(words.size().x + 86.0);
         let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
@@ -691,32 +698,13 @@ fn request(state: &UiState) -> Result<Action, String> {
     state.session_request().map(Action::SendSession)
 }
 
-/// "Send": a reason not to, the dangerous-mode question, or the request. While a decision of the
-/// session's work in phases waits, it is "Improve" with the text as its comment.
+/// "Send": a reason not to, the dangerous-mode question, or the request. While work in phases
+/// waits for a decision the message goes to the session like any other: the daemon answers it as
+/// talk about what waits (deciding is the cards' Approve / Improve / Decline).
 pub fn submit(state: &mut UiState, actions: &mut Vec<Action>) {
-    if state.screen == Screen::Sessions
-        && let Some((session, target, _)) = improves(state)
-    {
-        let comment = state.prompt.text.trim().to_owned();
-        if comment.is_empty() {
-            state.prompt.error = Some("Write what should change: it goes as the comment of Improve.".into());
-            return;
-        }
-        state.prompt.error = None;
-        state.prompt.sending = true;
-        state.sessions.phases.busy = true;
-        actions.push(Action::Phases(crate::phases_view::PhasesCall::Decide {
-            session,
-            target,
-            decision: craftcrew_proto::PhaseDecision::Improve,
-            comment: Some(comment),
-            composer: true,
-        }));
-        return;
-    }
     match request(state) {
         Err(e) => state.prompt.error = Some(e),
-        Ok(_) if state.prompt_permission().is_dangerous() && state.defaults.confirm_dangerous => {
+        Ok(_) if state.prompt_permission().is_dangerous() && state.defaults.confirm_dangerous && !state.prompt.talk => {
             state.prompt.error = None;
             state.prompt.confirming = true;
             state.prompt.dont_ask = false;

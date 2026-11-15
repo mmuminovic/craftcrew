@@ -81,6 +81,18 @@ pub struct Task {
     pub crew_step: Option<String>,
     /// A `coordinator`: what its steps need of the message (JSON; `craftcrew_daemon::crew`).
     pub crew_json: Option<String>,
+    /// The conversation of its session it belongs to: `single`, `app:<id>`, `coordinator`, `plan`;
+    /// `None`: a task from before migration 19, or one outside a session.
+    pub lane: Option<String>,
+    /// What the user marked a session's message as: `talk` (talk only: nothing is made) or
+    /// `review` (written while a plan or a phase waits for a decision: answered, nothing changed);
+    /// `None`: the agent tells talk from work itself.
+    pub intent: Option<String>,
+    /// Its part in its session's work in phases: `plan:<project>`, `phase:<project>:<n>:<run>` or
+    /// `talk:<project>` (`craftcrew_proto::ipc::PhasePart`); `None`: none.
+    pub phase: Option<String>,
+    /// The prompt template the message was sent with (its id).
+    pub template: Option<String>,
 }
 
 /// How a task ended.
@@ -103,7 +115,7 @@ pub struct TaskFilter {
 
 pub const COLUMNS: &str = "id, batch_id, kind, mode, apps_json, agent, permission, permission_source, prompt, state, session_id, workdir, \
                        parent_task_id, created_at, started_at, finished_at, final_text, error, usage_json, model, effort, max_turns, headless, folders_json, crew_session_id, \
-                       fresh_reason, crew_role, crew_step, crew_json";
+                       fresh_reason, crew_role, crew_step, crew_json, lane, intent, phase, template";
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -136,6 +148,10 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         crew_role: row.get("crew_role")?,
         crew_step: row.get("crew_step")?,
         crew_json: row.get("crew_json")?,
+        lane: row.get("lane")?,
+        intent: row.get("intent")?,
+        phase: row.get("phase")?,
+        template: row.get("template")?,
     })
 }
 
@@ -263,6 +279,24 @@ pub fn set_task_crew(conn: &Connection, id: &str, role: &str, batch: &str, step:
     let changed = conn
         .prepare_cached("UPDATE tasks SET crew_role = ?2, batch_id = ?3, crew_step = ?4, crew_json = ?5 WHERE id = ?1")?
         .execute(params![id, role, batch, step, json])?;
+    found(changed, id)
+}
+
+/// The conversation of its session a task belongs to, and what the user marked it as.
+pub fn set_task_lane(conn: &Connection, id: &str, lane: &str, intent: Option<&str>) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET lane = ?2, intent = ?3 WHERE id = ?1")?.execute(params![id, lane, intent])?;
+    found(changed, id)
+}
+
+/// A task's part in its session's work in phases (`tasks.phase`).
+pub fn set_task_phase(conn: &Connection, id: &str, phase: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET phase = ?2 WHERE id = ?1")?.execute(params![id, phase])?;
+    found(changed, id)
+}
+
+/// The prompt template a message was sent with (`tasks.template`).
+pub fn set_task_template(conn: &Connection, id: &str, template: &str) -> Result<(), DbError> {
+    let changed = conn.prepare_cached("UPDATE tasks SET template = ?2 WHERE id = ?1")?.execute(params![id, template])?;
     found(changed, id)
 }
 

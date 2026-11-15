@@ -100,8 +100,9 @@ fn both_auto_modes_wait_to_the_end() {
     let phases = json!([plan_phase("logo", &["vectorcraft"]), plan_phase("poster", &["photocraft"])]);
     let s = sandbox_answering(&[
         claude_run("plan-1", &plan_answer(phases), true),
-        claude_run("w-1", &report_answer("The logo.", &[], &[]), true),
-        claude_run("w-2", &report_answer("The poster.", &[], &[]), true),
+        // (A report that names a file that is not there would stop the automatic run.)
+        claude_run("w-1", &common::plain_report("The logo."), true),
+        claude_run("w-2", &common::plain_report("The poster."), true),
     ]);
     let out =
         s.ok(&["session", "send", "--plan-first", "--auto-accept", "--auto-next", "--wait", "--single", "--apps", "vectorcraft,photocraft", "Both"]);

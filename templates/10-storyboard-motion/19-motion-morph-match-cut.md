@@ -4,6 +4,7 @@ category: Storyboard & motion
 description: Pick for a visual rhyme — a cup from above becomes a full moon, a wheel becomes a clock — as a clean match-cut or a morph with start and end frames. Prompts per video model plus take checks.
 skills: video-prompts, storyboard, spec-ad
 plan_first: false
+generator: true
 ---
 Write a morph or match-cut for the user's video: a visual rhyme (cup from above → full moon, wheel → clock, drop → planet). 2 × 3 s (match-cut) or 4–5 s (morph with start and end frame), 1:1 / 9:16.
 
