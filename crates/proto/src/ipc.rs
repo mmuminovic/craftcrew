@@ -298,6 +298,48 @@ pub struct SessionSummary {
     /// Its work in phases, the latest (`sessions.send {plan_first}`, `phases.get`); `None`: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Box<ProjectInfo>>,
+    /// What its messages are sent with until a message changes it (`sessions.send`).
+    #[serde(default, skip_serializing_if = "SessionSettings::is_empty")]
+    pub settings: SessionSettings,
+}
+
+/// What a session's messages are sent with: the choices of its last message. A message that
+/// leaves a choice out (or sends `null`) keeps the session's; one that names it changes it from
+/// that message on. `""` takes a template, model or effort off, `"default"` a permission.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
+    /// `None`: "Default" (`[agents.<agent>] model`, else the CLI's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// `None`: the default mode (per app as `[apps.<app>]` says).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<PermissionMode>,
+    /// The apps the agent may use; `None`: never chosen; empty: every installed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps: Option<Vec<CraftApp>>,
+    /// The prompt template every work message goes with (its id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// Talk only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub talk: bool,
+    /// Plan first: a message that is not about work in phases still going plans first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_accept: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_next: Option<bool>,
+}
+
+impl SessionSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A session's work in phases ("Plan first"): the plan the agent wrote, and its phases, each run
@@ -1972,6 +2014,7 @@ mod tests {
                 }],
                 narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
                 project: None,
+                settings: SessionSettings::default(),
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {

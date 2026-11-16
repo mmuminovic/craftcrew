@@ -35,11 +35,11 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
     NewTask, Session, Task, TaskOutcome, delete_session, get_session, get_task, insert_session, insert_task, list_sessions, pending_approvals,
-    rename_session, session_tasks, set_session_mode, set_session_narrator, set_session_skills, set_task_crew, set_task_crew_session,
-    set_task_folders, set_task_fresh_reason, set_task_lane, set_task_options, set_task_session, touch_session,
+    rename_session, session_tasks, set_session_mode, set_session_narrator, set_session_settings, set_session_skills, set_task_crew,
+    set_task_crew_session, set_task_folders, set_task_fresh_reason, set_task_lane, set_task_options, set_task_session, touch_session,
 };
 use craftcrew_core::runner::TaskSpec;
-use craftcrew_proto::ipc::{MessageAnswer, Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSummary};
+use craftcrew_proto::ipc::{MessageAnswer, Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSettings, SessionSummary};
 use craftcrew_proto::{AgentKind, CraftApp, Narrator, PermissionMode, PermissionSource, RunMode, SessionMode, TaskKind, TaskState};
 use serde::Deserialize;
 use serde_json::Value;
@@ -62,13 +62,18 @@ pub struct SendParams {
     /// The session; none: a new one, named after the prompt.
     pub id: Option<String>,
     pub prompt: String,
+    // What the message is sent with: left out (or `null`), the session's settings
+    // (`SessionSettings`, its last message's); named, the session's from this message on.
     /// The apps the agent may use; empty: every installed app.
     #[serde(default)]
-    pub apps: Vec<CraftApp>,
+    pub apps: Option<Vec<CraftApp>>,
     pub agent: Option<AgentKind>,
-    pub permission: Option<PermissionMode>,
-    /// `None`: the model of the conversation it goes on with (the same agent's), else
-    /// `[agents.<agent>] model`.
+    /// `"default"`: the default mode again (per app as `[apps.<app>]` says).
+    #[serde(default)]
+    pub permission: Option<PermissionArg>,
+    /// `""`: "Default" again (`[agents.<agent>] model`, else the CLI's). Another agent than the
+    /// session's starts from "Default" unless the message names one.
+    #[serde(default)]
     pub model: Option<String>,
     /// As `model`.
     #[serde(default)]
@@ -90,7 +95,8 @@ pub struct SendParams {
     pub narrator: Option<Narrator>,
     /// Work in phases: the agent writes a plan first, without the apps, and each phase runs and
     /// waits for the user's decision ([`crate::phases`]).
-    /// `None`: as the template says (`plan_first` of its frontmatter), else no.
+    /// `None`: as the template says when it is new to the session (`plan_first` of its
+    /// frontmatter), else the session's.
     #[serde(default)]
     pub plan_first: Option<bool>,
     /// With `plan_first`: approve the plan and every phase that ends well by themselves; `None`:
@@ -101,14 +107,15 @@ pub struct SendParams {
     /// `sessions.auto_next`.
     #[serde(default)]
     pub auto_next: Option<bool>,
-    /// A prompt template (`templates.list`) the message is shaped into: its brief goes to the
-    /// session folder, a note on it to the message, and its skills to the session's.
+    /// A prompt template (`templates.list`) the session's work goes with from this message on:
+    /// its brief goes to the session folder and a note on it to every work message, until a
+    /// message takes it off (`""`) or names another.
     #[serde(default)]
     pub template: Option<String>,
     /// Talk only: the agent answers in words, with no app's tools and read-only, whatever it would
-    /// make of the message itself. Without it the agent tells talk from work.
+    /// make of the message itself. Off (`false`), the agent tells talk from work.
     #[serde(default)]
-    pub talk: bool,
+    pub talk: Option<bool>,
     /// The message this one answers (the task that asked a quiz, or offered to start): it goes on
     /// in exactly that conversation — its agent, lane and apps, whatever else the message names —
     /// and never starts afresh.
@@ -118,6 +125,67 @@ pub struct SendParams {
     /// sent with (its apps, permission, model), not with its coordinator's own.
     #[serde(default)]
     pub retry_of: Option<String>,
+}
+
+/// `sessions.send {permission}`: a mode, or `"default"` to go back to the default one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionArg {
+    Default,
+    Mode(PermissionMode),
+}
+
+impl<'de> Deserialize<'de> for PermissionArg {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        if text == "default" {
+            return Ok(Self::Default);
+        }
+        serde_json::from_value(Value::String(text)).map(Self::Mode).map_err(serde::de::Error::custom)
+    }
+}
+
+/// What a message is sent with: what it names, else the session's (`old`). `template`: the
+/// template's id as resolved; `template_plans`: it is made for phases.
+fn settings_of(p: &SendParams, old: &SessionSettings, template: Option<&str>, template_plans: bool) -> Result<SessionSettings, String> {
+    let named_template = p.template.as_deref().is_some_and(|t| !t.trim().is_empty());
+    if p.talk == Some(true) && p.plan_first == Some(true) {
+        return Err("a talk-only message plans nothing: send it without Plan first, or without Talk only".into());
+    }
+    if p.talk == Some(true) && named_template {
+        return Err("a template shapes work: send it without Talk only, or without the template".into());
+    }
+    let new_template = template.is_some() && template != old.template.as_deref();
+    // One mode at a time: Talk, Plan first, or neither (work). A new template is work.
+    let talk = p.talk.unwrap_or(if p.plan_first == Some(true) || new_template { false } else { old.talk });
+    let plan_first = match p.plan_first {
+        Some(on) => on,
+        None if talk => false,
+        None if new_template => template_plans,
+        None => old.plan_first,
+    };
+    // Another agent: its own model and effort start from "Default" unless named.
+    let agent_changed = p.agent.is_some_and(|a| old.agent.is_some_and(|o| o != a));
+    let pick = |named: &Option<String>, kept: &Option<String>| match named {
+        Some(v) => Some(v.trim().to_owned()).filter(|v| !v.is_empty() && v != "default"),
+        None if agent_changed => None,
+        None => kept.clone(),
+    };
+    Ok(SessionSettings {
+        agent: p.agent.or(old.agent),
+        model: pick(&p.model, &old.model),
+        effort: pick(&p.effort, &old.effort),
+        permission: match p.permission {
+            Some(PermissionArg::Default) => None,
+            Some(PermissionArg::Mode(m)) => Some(m),
+            None => old.permission,
+        },
+        apps: p.apps.clone().or_else(|| old.apps.clone()),
+        template: template.map(str::to_owned),
+        talk,
+        plan_first,
+        auto_accept: p.auto_accept.or(old.auto_accept),
+        auto_next: p.auto_next.or(old.auto_next),
+    })
 }
 
 fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
@@ -144,6 +212,7 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         agents: if s.mode == SessionMode::PerApp { lanes(tasks) } else { Vec::new() },
         narrator: s.narrator.clone(),
         project: None,
+        settings: s.settings.clone(),
     }
 }
 
@@ -385,16 +454,29 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let narrator = p.narrator.clone().map(|n| crate::narration::check_narrator(d, n)).transpose()?;
-    let template = p.template.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|id| crate::templates::find(d, id)).transpose()?;
-    // Work in phases: asked for, or what the template is made for.
-    let plan_first = p.plan_first.unwrap_or_else(|| template.as_ref().is_some_and(|t| t.plan_first));
-    if p.talk && plan_first {
-        return Err("a talk-only message plans nothing: send it without Plan first, or without Talk only".into());
-    }
-    if p.talk && template.is_some() {
-        return Err("a template shapes work: send it without Talk only, or without the template".into());
-    }
     let existing = p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()).map(|id| session(d, id)).transpose()?;
+    // What the message is sent with: what it names, else what the session's messages were sent
+    // with. The template stays with the session's work until a message takes it off.
+    let old = existing.as_ref().map(|s| s.settings.clone()).unwrap_or_default();
+    let template_id = match p.template.as_deref().map(str::trim) {
+        Some("") => None,
+        Some(id) => Some(id.to_owned()),
+        None => old.template.clone(),
+    };
+    let template = match template_id.as_deref().map(|id| crate::templates::find(d, id)).transpose() {
+        Ok(t) => t,
+        // One the session kept that is gone since: the work goes on without it.
+        Err(e) if p.template.is_none() => {
+            log::warn!("session template: {e}");
+            None
+        }
+        Err(e) => return Err(e),
+    };
+    let settings = settings_of(&p, &old, template.as_ref().map(|t| t.id.as_str()), template.as_ref().is_some_and(|t| t.plan_first))?;
+    let plan_first = settings.plan_first;
+    let talk = settings.talk;
+    // Talk is not work: the template waits for the next work message.
+    let template = template.filter(|_| !talk);
     // A new session: the message's mode, else `sessions.default_mode`.
     let mode = p.mode.or(existing.as_ref().map(|s| s.mode)).unwrap_or(config.sessions.default_mode);
     let earlier = match &existing {
@@ -414,10 +496,9 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let asked = named(&p.reply_to).filter(|t| t.session_id.is_some());
     let retried = named(&p.retry_of);
     // A message sent again goes with the template it was sent with.
-    let template = match (template, retried.and_then(|t| t.template.as_deref())) {
-        (Some(t), _) => Some(t),
-        (None, Some(id)) => crate::templates::find(d, id).map_err(|e| log::warn!("retry: {e}")).ok(),
-        (None, None) => None,
+    let template = match retried {
+        Some(t) => t.template.as_deref().and_then(|id| crate::templates::find(d, id).map_err(|e| log::warn!("retry: {e}")).ok()),
+        None => template,
     };
     let brief_of = |t: &Task| -> Option<crate::crew::Brief> {
         (t.crew_role.as_deref() == Some(crate::crew::COORDINATOR)).then(|| serde_json::from_str(t.crew_json.as_deref()?).ok()).flatten()
@@ -425,24 +506,27 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     // A crew's message is sent again (or answered) with what it was sent with, not with its
     // coordinator's own (no app, read only).
     let brief = retried.and_then(brief_of).or_else(|| asked.and_then(brief_of));
-    let agent = asked.and_then(|t| t.agent).or(p.agent).unwrap_or(config.default_agent);
+    let agent = asked.and_then(|t| t.agent).or(settings.agent).unwrap_or(config.default_agent);
     // A reply keeps the model and effort of the conversation it goes on with (a crew's: its
     // message's), unless it names its own.
+    let named_model = p.model.as_ref().map(|_| settings.model.clone());
+    let named_effort = p.effort.as_ref().map(|_| settings.effort.clone());
     let (model, effort) = match (&brief, asked) {
         (Some(b), _) if retried.is_some() => (b.model.clone(), b.effort.clone()),
-        (Some(b), Some(_)) => (p.model.clone().or_else(|| b.model.clone()), p.effort.clone().or_else(|| b.effort.clone())),
-        (None, Some(t)) => (p.model.clone().or_else(|| t.model.clone()), p.effort.clone().or_else(|| t.effort.clone())),
-        _ => (p.model.clone(), p.effort.clone()),
+        (Some(b), Some(_)) => (named_model.unwrap_or_else(|| b.model.clone()), named_effort.unwrap_or_else(|| b.effort.clone())),
+        (None, Some(t)) => (named_model.unwrap_or_else(|| t.model.clone()), named_effort.unwrap_or_else(|| t.effort.clone())),
+        _ => (settings.model.clone(), settings.effort.clone()),
     };
     let permission = match &brief {
         Some(b) if retried.is_some() => b.permission,
-        _ => p.permission,
+        _ => settings.permission,
     };
     // What the CLI does not offer is refused before anything is stored.
     let mut warnings = crate::agent_models::check_choice(d, &config, agent, model.as_deref(), effort.as_deref())?;
     // The apps: the ones named; else those of the message answered or sent again; else every installed one.
+    let chosen_apps = settings.apps.clone().unwrap_or_default();
     let named_apps: Vec<CraftApp> = match (&brief, asked) {
-        _ if !p.apps.is_empty() => p.apps.clone(),
+        _ if !chosen_apps.is_empty() => chosen_apps,
         (Some(b), _) => b.apps.clone(),
         (None, Some(t)) => t.apps.clone(),
         (None, None) => Vec::new(),
@@ -470,6 +554,13 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         folders: p.folders.clone(),
     };
     let folders = crate::runner::material(d, &spec)?;
+    // What the session's next messages are sent with (a message sent again changes nothing).
+    let keep = |id: &str| -> Result<(), String> {
+        if retried.is_some() {
+            return Ok(());
+        }
+        d.db.with(|c| set_session_settings(c, id, &settings)).map_err(|e| e.to_string())
+    };
     // Work in phases that is not over: the message answers its plan's questions, or is talk about
     // what waits for the user's decision ([`crate::phases::message`]).
     if let Some(s) = &existing
@@ -479,6 +570,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             return Err(format!("{}; a template starts new work", crate::phases::busy_message(d, &project)));
         }
         let task = crate::phases::message(d, &config, s, &earlier, &project, p.prompt.trim(), p.plan_first == Some(true), folders)?;
+        keep(&s.id)?;
         let session = summary(d, &session(d, &s.id)?)?;
         return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
     }
@@ -489,6 +581,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             session(d, &made.id)?
         }
     };
+    keep(&s.id)?;
     // A template's skills go with its message's tasks, not into the session's own choice.
     if let Some(t) = &template {
         warnings.extend(crate::templates::warnings(d, t));
@@ -527,16 +620,16 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
             folders,
             parent,
             template: template_id,
-            auto_accept: p.auto_accept.unwrap_or(config.sessions.auto_accept),
-            auto_next: p.auto_next.unwrap_or(config.sessions.auto_next),
+            auto_accept: settings.auto_accept.unwrap_or(config.sessions.auto_accept),
+            auto_next: settings.auto_next.unwrap_or(config.sessions.auto_next),
         };
         let task = crate::phases::start(d, &config, start)?;
         let session = summary(d, &session(d, &s.id)?)?;
         return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
     }
     // Talk only: read only and with no app's tools, so nothing can start or change.
-    let intent = p.talk.then_some(INTENT_TALK);
-    let permission = if p.talk { Some(PermissionMode::Read) } else { permission };
+    let intent = talk.then_some(INTENT_TALK);
+    let permission = if talk { Some(PermissionMode::Read) } else { permission };
     let fresh = (p.fresh && asked.is_none()).then_some(FRESH_USER);
     // A coordinator's message: planned (or answered) with no app's tools, its steps get the apps.
     let coordinator = |lane: Lane| -> Result<Task, String> {
@@ -578,7 +671,7 @@ pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
                 s: &s,
                 earlier: &earlier,
                 agent,
-                apps: if p.talk { Vec::new() } else { task_apps.to_vec() },
+                apps: if talk { Vec::new() } else { task_apps.to_vec() },
                 prompt: prompt.clone(),
                 lane,
                 fresh,
@@ -781,6 +874,11 @@ pub(crate) fn insert_message(d: &Daemon, config: &Config, m: NewMessage<'_>) -> 
 }
 
 /// Which message of its session `task` is part of: its own, or its crew's (the coordinator's id).
+/// What makes `t` one message with others: a crew's tasks share their coordinator's.
+pub(crate) fn message_key_of(t: &Task) -> String {
+    message_key(t)
+}
+
 fn message_key(t: &Task) -> String {
     if t.crew_role.is_some() { t.batch_id.clone().unwrap_or_else(|| t.id.clone()) } else { t.id.clone() }
 }

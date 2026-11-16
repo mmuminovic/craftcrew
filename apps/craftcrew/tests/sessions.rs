@@ -216,8 +216,9 @@ fn talk_only_starts_nothing_and_a_reply_goes_to_who_asked() {
         let refused = c.call::<_, SessionSent>("sessions.send", &p).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
     }
-    // The next message is work again, with the apps, in the same conversation.
-    let work = send(&c, json!({"id": id, "prompt": "Make a poster", "agent": "claude", "apps": ["photocraft"]}));
+    // Talk stays the session's mode until a message turns it off: then it is work again, with the
+    // apps, in the same conversation.
+    let work = send(&c, json!({"id": id, "prompt": "Make a poster", "agent": "claude", "apps": ["photocraft"], "talk": false}));
     assert_eq!(
         (work.task.apps.as_slice(), work.task.permission, work.task.intent.as_deref()),
         (&[CraftApp::PhotoCraft][..], PermissionMode::Standard, None)

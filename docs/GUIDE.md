@@ -179,7 +179,8 @@ first message of a new one. The other screens have no prompt.
    Codex / Gemini), a model its CLI lists ("Default": the one in Settings, else the CLI's own;
    Claude also takes a full name under "Other…") and how hard it thinks.
 6. **Options** — **Template** (a ready brief to shape the message into, section 6.9: pick one,
-   then write what you want in your own words; the chosen one shows as a chip above the controls,
+   then write what you want in your own words; the chosen one shows as a chip above the controls
+   and stays for the session's next messages,
    × takes it off; one made for phases turns Plan first on, and off again when you take it off),
    **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
    **Auto-next** (of the next plan, or of the work in phases that is open), and the **permission
@@ -189,6 +190,16 @@ first message of a new one. The other screens have no prompt.
 
 Quiet lines above the bar say what holds for the next message: that it starts afresh, why an
 automatic run stopped, and — amber — that permissions are skipped (its **Change** opens Options).
+
+**What you choose stays with the session.** The agent, model, effort, apps, permission mode,
+template and mode (Talk / Plan first / Work) a message is sent with go with every next message of
+that session until a message changes them; opening the session again brings them back into the
+bar, and a new session starts from the defaults. Only Fresh start, the material you add and an
+answer to a quiz or an offer hold for one message. With a template, every later work message is
+told that it goes on with that template's work (its brief, fields, formats and checks) rather than
+starting it over; the chip's × takes the template off from the next message on. The same holds
+from the terminal and MCP: what `craftcrew session send` leaves out stays as the session's last
+message was sent (`--no-template`, `--work` and `--model default` change it back).
 
 A session is one conversation with **one agent for all** the apps it needs: each message continues
 the agent's own session (section 6.7). So there is no "Agent per app" or "Both" in the bar — those
@@ -647,6 +658,10 @@ whole campaign. CraftCrew has about 220 of them in twelve categories; you can ad
   write what you want in your own words — the product, the brand, the audience, what to stress —
   and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show
   <id>`, `craftcrew session send --template <id> "what you want"`.
+- **It stays with the session:** the next messages of the session go with the same template until
+  you take it off (× on the chip, `--no-template`) or pick another; each is told it goes on with
+  that work, not to start the brief over. A Talk message goes without it and leaves it for the next
+  work message.
 - **What the agent gets:** the message stays your own words (the chat shows them with a small
   "Template: …" under them); the whole brief is copied to the session folder
   (`work/templates/<id>.md`), and every agent that works on the message is told of it when it

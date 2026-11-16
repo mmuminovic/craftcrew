@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use craftcrew_proto::ipc::SessionSettings;
 use craftcrew_proto::{Narrator, SessionMode};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -27,6 +28,8 @@ pub struct Session {
     pub mode: SessionMode,
     /// The narrator its messages speak with; `None`: the settings' (migration 12).
     pub narrator: Option<Narrator>,
+    /// What its messages are sent with until a message changes it (migration 20).
+    pub settings: SessionSettings,
 }
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
@@ -41,6 +44,8 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         mode: row.get::<_, String>("mode")?.parse().unwrap_or_default(),
         // One a newer version wrote in a form this one cannot read: the settings' narrator.
         narrator: row.get::<_, Option<String>>("narrator_json")?.and_then(|j| serde_json::from_str(&j).ok()),
+        // Settings a newer version wrote in a form this one cannot read: none chosen.
+        settings: row.get::<_, Option<String>>("settings_json")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
     })
 }
 
@@ -87,6 +92,13 @@ pub fn set_session_skills(conn: &Connection, id: &str, skills: Option<&[String]>
 pub fn set_session_narrator(conn: &Connection, id: &str, narrator: Option<&Narrator>) -> Result<(), DbError> {
     let json = narrator.map(serde_json::to_string).transpose()?;
     let changed = conn.prepare_cached("UPDATE sessions SET narrator_json = ?2 WHERE id = ?1")?.execute(params![id, json])?;
+    if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// What the session's messages are sent with from its next message on.
+pub fn set_session_settings(conn: &Connection, id: &str, settings: &SessionSettings) -> Result<(), DbError> {
+    let json = serde_json::to_string(settings)?;
+    let changed = conn.prepare_cached("UPDATE sessions SET settings_json = ?2 WHERE id = ?1")?.execute(params![id, json])?;
     if changed == 0 { Err(DbError::SessionNotFound(id.to_owned())) } else { Ok(()) }
 }
 
@@ -171,6 +183,12 @@ mod tests {
             set_session_narrator(c, &s.id, None)?;
             assert_eq!(get_session(c, &s.id)?.and_then(|x| x.narrator), None);
             assert!(matches!(set_session_narrator(c, "nope", None), Err(DbError::SessionNotFound(_))));
+            // What its messages are sent with: nothing chosen until a message is sent (migration 20).
+            assert!(get_session(c, &s.id)?.is_some_and(|x| x.settings.is_empty()));
+            let settings = SessionSettings { template: Some("spec-hero-reveal".into()), talk: false, ..SessionSettings::default() };
+            set_session_settings(c, &s.id, &settings)?;
+            assert_eq!(get_session(c, &s.id)?.map(|x| x.settings), Some(settings));
+            assert!(matches!(set_session_settings(c, "nope", &SessionSettings::default()), Err(DbError::SessionNotFound(_))));
             // Deleting a session keeps its tasks, without a session.
             assert!(delete_session(c, &s.id)?);
             assert!(!delete_session(c, &s.id)?);

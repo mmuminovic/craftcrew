@@ -251,9 +251,10 @@ fn plan_first_and_the_auto_modes_go_with_the_message() {
         (json!(true), json!(true), json!(true)),
         "{sent}"
     );
-    // Once sent, the next message is a plain one again.
-    until(&mut h, "reset", |a| !a.state.prompt.plan_first && !a.state.prompt.sending);
-    assert_eq!(h.state().state.prompt.auto_next, None);
+    // Once sent, the session's next messages go the same way until the user changes it.
+    until(&mut h, "sent", |a| !a.state.prompt.sending);
+    assert!(h.state().state.prompt.plan_first);
+    assert_eq!(h.state().state.prompt.auto_next, Some(true));
 }
 
 #[test]
@@ -287,7 +288,7 @@ fn the_plan_card_and_its_three_decisions() {
     until(&mut h, "asked", |_| !daemon.calls("sessions.send").is_empty());
     let asked = daemon.calls("sessions.send").remove(0);
     assert_eq!((asked["id"].clone(), asked["prompt"].clone()), (json!("s1"), json!("Why two phases?")), "{asked}");
-    assert!(asked.get("plan_first").is_none() && daemon.calls("phases.decide").is_empty(), "nothing was decided: {asked}");
+    assert!(asked["plan_first"] == json!(false) && daemon.calls("phases.decide").is_empty(), "nothing was decided: {asked}");
     until(&mut h, "sent", |a| !a.state.prompt.sending);
     h.state_mut().state.open_session("s1");
     until(&mut h, "back", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));

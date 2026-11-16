@@ -338,7 +338,7 @@ pub fn chip(ui: &mut egui::Ui, state: &mut UiState) {
                 ui.label(kit::text(format!("Template: {}", row.name), font::small_strong(), t.text)).on_hover_ui(|ui| details(ui, &row));
                 let x = ui
                     .add(egui::Button::new(RichText::new("×").size(14.0).color(t.muted)).frame(false))
-                    .on_hover_text("No template: the message goes as you wrote it");
+                    .on_hover_text("No template: the session's work goes without it from the next message on");
                 if x.clicked() {
                     remove = true;
                 }

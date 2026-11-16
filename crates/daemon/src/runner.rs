@@ -605,9 +605,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         None
     } else if planning {
         // The planner's prompt is the user's request; only a template's brief is told with it.
-        crate::templates::of_task(d, task).map(|t| {
-            format!("{}\n{}", craftcrew_core::runner::NOTE_HEAD, craftcrew_core::templates::note(&t, craftcrew_core::templates::NoteFor::Planner))
-        })
+        crate::templates::note_of(d, task, craftcrew_core::templates::NoteFor::Planner)
+            .map(|note| format!("{}\n{}", craftcrew_core::runner::NOTE_HEAD, note))
     } else if let Some(note) = crate::phases::talk_note(d, task) {
         // Talk while a plan or a phase waits for the user's decision: what waits, and that
         // nothing is to be changed.
@@ -623,7 +622,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         let apps = if coordinating { crate::crew::message_apps(d, task) } else { task.apps.clone() };
         // The template the message was sent with: where its brief is and how to use it.
         let who = if coordinating { NoteFor::Coordinator } else { NoteFor::Agent };
-        let template = crate::templates::of_task(d, task).map(|t| craftcrew_core::templates::note(&t, who));
+        let template = crate::templates::note_of(d, task, who);
         crate::sessions::note(d, task, &apps, kind, coordinating).map(|note| note + template.as_deref().unwrap_or_default())
     };
     let prompt = match note {

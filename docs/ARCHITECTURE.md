@@ -420,6 +420,17 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   only, or work nobody waits on (a step, a phase: "do not ask"), what the user attached, the
   template it was sent with, and the journal's entries written since the conversation's last
   message. The stored prompt (`tasks.prompt`) stays the user's own words.
+- **Session settings** (`sessions.settings_json`, migration 20; `SessionSummary.settings`,
+  `SessionSettings`): what the session's messages are sent with — agent, model, effort,
+  permission, apps, template, talk, plan_first, auto_accept, auto_next. `sessions.send` takes what
+  the request names and keeps the rest from the session (`sessions::settings_of`), stores the result
+  (not for a `retry_of`), and the window's composer takes it when the session is opened
+  (`PromptState::take_settings`). Left out or `null` keeps; `""` takes a template, model or effort
+  off, `"default"` the permission; another agent starts from its Default model and effort. One
+  mode at a time: `talk`, `plan_first` or work; a new template is work (and plans first when made
+  for phases). A talk message goes without the template and keeps it for the next work message.
+  `fresh`, `folders`, `reply_to` and `retry_of` are the message's own. The window always sends
+  every choice as shown; the CLI and MCP send only what is given.
 - **Lanes** (`tasks.lane`, migration 19): `single` (the one agent for every app), `app:<id>` (an
   app's agent), `coordinator` (a crew's plans and answers), `plan` (the plan of work in phases). A
   message goes on only with a conversation of its own lane (`sessions::to_resume`): the one agent
@@ -656,9 +667,11 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `~/.craftcrew/templates/**/<id>.md`, one with a built-in's id replacing it. Frontmatter: `name`,
   `category`, `description`, `skills` (comma-separated), `plan_first`. `templates.list` (no
   bodies), `templates.get {id}` (with the body); `sessions.send {template}` copies the brief to
-  `<session>/work/templates/<id>.md` and keeps its id with the message's tasks (`tasks.template`,
+  `<session>/work/templates/<id>.md` and keeps its id with the message's tasks and the session's
+  settings (below) (`tasks.template`,
   `TaskSummary.template`): the prompt stays the user's words, and every agent that works on the
-  message is told of the brief in its note (`templates::note`, for an agent, a crew's coordinator
+  message is told of the brief in its note (`templates::note`; a later message of the session with
+  the same template is told it goes on with that work, `daemon::templates::note_of`; for an agent, a crew's coordinator
   or the planner: fill the `{{FIELDS}}` from the request, the material and `brand.json`; the
   brief's product, names and sample copy are examples to replace; choices listed as ASSUMPTION;
   nothing invented that can be checked in the real world; where the brief says to wait for the

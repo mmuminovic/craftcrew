@@ -1088,16 +1088,16 @@ enum SessionCommand {
         /// Message from a file
         #[arg(short = 'f', long = "file", value_name = "FILE")]
         file: Option<std::path::PathBuf>,
-        /// The apps the agent may use, separated by commas (default: every installed app; it starts only the ones it needs); --app for the one app of a message to an agent per app
+        /// The apps the agent may use, separated by commas (default: the session's, else every installed app; it starts only the ones it needs); --app for the one app of a message to an agent per app
         #[arg(long, alias = "app", value_name = "A,B", value_delimiter = ',')]
         apps: Vec<String>,
-        /// claude, codex or gemini (default: default_agent)
+        /// claude, codex or gemini (default: the session's, else default_agent)
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
-        /// Model (see `craftcrew agents models`); default: the last message's to the same agent, then [agents.<agent>] model
+        /// Model (see `craftcrew agents models`); default: the session's, then [agents.<agent>] model; "default" for that again
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
-        /// Effort (see `craftcrew agents models`); default: the last message's to the same agent, then [agents.<agent>] effort
+        /// Effort (see `craftcrew agents models`); default: the session's, then [agents.<agent>] effort; "default" for that again
         #[arg(long, value_name = "EFFORT")]
         effort: Option<String>,
         /// A folder or file with the material to work from (repeatable)
@@ -1106,9 +1106,12 @@ enum SessionCommand {
         /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)
         #[arg(long, value_name = "A,B", value_delimiter = ',')]
         skills: Option<Vec<String>>,
-        /// A prompt template (`craftcrew templates list`): the message says what you want, the agent shapes it into the template's brief and gets its skills
-        #[arg(long, value_name = "ID")]
+        /// A prompt template (`craftcrew templates list`): the message says what you want, the agent shapes it into the template's brief and gets its skills; the session's work goes with it until --no-template or another one
+        #[arg(long, value_name = "ID", conflicts_with = "no_template")]
         template: Option<String>,
+        /// The session's work goes without its template from this message on
+        #[arg(long)]
+        no_template: bool,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// The session's narrator from this message on: edge or elevenlabs (`craftcrew session narrator` changes it alone)
@@ -1135,9 +1138,12 @@ enum SessionCommand {
         /// With a --template made for phases: no plan, do it as one message
         #[arg(long)]
         no_plan: bool,
-        /// Talk only: the agent answers in words, read only and with no app's tools; nothing is made (without it, the agent tells talk from work itself)
-        #[arg(long, conflicts_with_all = ["plan_first", "template"])]
+        /// Talk only: the agent answers in words, read only and with no app's tools; nothing is made. The session's messages stay so until --work or --plan-first
+        #[arg(long, conflicts_with_all = ["plan_first", "template", "work"])]
         talk: bool,
+        /// Work again after --talk or --plan-first: the agent tells talk from work itself (the default of a new session)
+        #[arg(long, conflicts_with_all = ["plan_first", "no_plan"])]
+        work: bool,
         /// The task this message answers (the one that asked a quiz or offered to start): it goes on in exactly that conversation
         #[arg(long, value_name = "TASK")]
         reply_to: Option<String>,
@@ -2631,6 +2637,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             folders,
             skills,
             template,
+            no_template,
             permission,
             narrator,
             voice,
@@ -2641,6 +2648,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             plan_first,
             no_plan,
             talk,
+            work,
             reply_to,
             auto_accept,
             auto_next,
@@ -2665,8 +2673,15 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
                 .collect::<Result<Vec<_>, _>>()?;
             let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
             let prompt = run::read_prompt(prompt, file.as_deref())?;
-            let mut params = serde_json::json!({"id": id, "prompt": prompt, "apps": apps, "agent": agent, "model": model, "effort": effort,
+            // What is left out stays as the session's messages were sent (`null`: the session's).
+            let mut params = serde_json::json!({"id": id, "prompt": prompt, "agent": agent, "model": model, "effort": effort,
                 "permission": permission.explicit(), "folders": folders, "fresh": fresh});
+            if !apps.is_empty() {
+                params["apps"] = serde_json::json!(apps);
+            }
+            if no_template {
+                params["template"] = serde_json::json!("");
+            }
             if let Some(skills) = skills {
                 let skills: Vec<String> = skills.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect();
                 params["skills"] = serde_json::json!(skills);
@@ -2698,6 +2713,10 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             }
             if talk {
                 params["talk"] = serde_json::json!(true);
+            }
+            if work {
+                params["talk"] = serde_json::json!(false);
+                params["plan_first"] = serde_json::json!(false);
             }
             if let Some(task) = reply_to {
                 params["reply_to"] = serde_json::json!(task);

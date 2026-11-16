@@ -38,6 +38,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (17, include_str!("migrations/017_phased_work.sql")),
     (18, include_str!("migrations/018_auto_phases.sql")),
     (19, include_str!("migrations/019_task_lane.sql")),
+    (20, include_str!("migrations/020_session_settings.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]

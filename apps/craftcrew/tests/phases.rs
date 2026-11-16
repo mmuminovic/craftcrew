@@ -265,9 +265,13 @@ fn a_plan_then_its_phases_one_by_one() {
     ] {
         assert!(journal.contains(heading), "{heading}: {journal}");
     }
-    // Over: the session takes plain messages again.
-    let next = plain_send(&c, &sid).unwrap();
+    // Over: the session takes plain messages again once its messages go as work (Plan first stays
+    // the session's choice until a message changes it).
+    let next: SessionSent = c
+        .call("sessions.send", &json!({"id": sid, "prompt": "Something else", "apps": ["vectorcraft"], "agent": "claude", "plan_first": false}))
+        .unwrap();
     assert_eq!(next.session.project.as_ref().map(|p| p.state), Some(ProjectState::Done));
+    assert!(next.task.phase.is_none() && !next.session.settings.plan_first);
 }
 
 /// A plan block that cannot be used. (Words with no block are not a plan that is not valid: the

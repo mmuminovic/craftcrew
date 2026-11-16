@@ -208,7 +208,7 @@ fn summary(id: &str, count: usize) -> Value {
 
 fn task(id: &str, params: &Value, state: &str) -> Value {
     json!({"id": id, "kind": "agent", "state": state, "apps": params["apps"], "agent": params["agent"],
-        "permission": params.get("permission").cloned().unwrap_or(json!("standard")), "title": params["prompt"], "created_at": 0,
+        "permission": params.get("permission").filter(|p| *p != "default").cloned().unwrap_or(json!("standard")), "title": params["prompt"], "created_at": 0,
         "started_at": null, "finished_at": null, "session": "s1"})
 }
 
@@ -254,8 +254,9 @@ impl Handler for FakeDaemon {
                             ("final_text", json!("Done.")),
                             ("error", json!(null)),
                             ("usage", json!(null)),
-                            ("model", p.get("model").cloned().unwrap_or(json!(null))),
-                            ("effort", p.get("effort").cloned().unwrap_or(json!(null))),
+                            // "": Default (none named).
+                            ("model", p.get("model").filter(|m| *m != "").cloned().unwrap_or(json!(null))),
+                            ("effort", p.get("effort").filter(|e| *e != "").cloned().unwrap_or(json!(null))),
                             ("max_turns", json!(null)),
                         ] {
                             t[k] = v;
@@ -334,9 +335,12 @@ fn sending_standard_then_dangerous_with_its_question() {
     write(&mut h, "Draw a logo");
     h.get_by_role_and_label(Role::Button, &send_label()).click();
     until(&mut h, "the new session", |a| session_ready(a, 1));
+    // Every choice is said (the session keeps them for its next messages): Default model and
+    // effort, the default permission, no template, work.
     assert_eq!(
         last(&daemon, "sessions.send").unwrap(),
-        json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "mode": "single"})
+        json!({"prompt": "Draw a logo", "apps": ["vectorcraft", "photocraft"], "agent": "claude", "mode": "single", "model": "", "effort": "",
+            "permission": "default", "plan_first": false, "talk": false, "template": ""})
     );
     // Sent: the bar is empty again, and the screen stays on the session.
     assert_eq!(h.state().state.prompt.text, "");
@@ -382,7 +386,8 @@ fn sending_standard_then_dangerous_with_its_question() {
     until(&mut h, "dangerous sent", |a| count(&daemon, "sessions.send") == 2 && session_ready(a, 2));
     assert_eq!(
         last(&daemon, "sessions.send").unwrap(),
-        json!({"id": "s1", "prompt": "Close everything", "apps": ["vectorcraft", "photocraft"], "agent": "codex", "permission": "dangerous"})
+        json!({"id": "s1", "prompt": "Close everything", "apps": ["vectorcraft", "photocraft"], "agent": "codex", "permission": "dangerous",
+            "model": "", "effort": "", "plan_first": false, "talk": false, "template": ""})
     );
     until(&mut h, "config.set", |_| last(&daemon, "config.set").is_some());
     assert_eq!(last(&daemon, "config.set").unwrap(), json!({"key": "confirm_dangerous", "value": "false"}));
@@ -488,5 +493,5 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
     h.get_by_role_and_label(Role::Button, &send_label()).click();
     until(&mut h, "second", |a| session_ready(a, 2));
     let sent = last(&daemon, "sessions.send").unwrap();
-    assert_eq!((sent["model"].as_str(), sent.get("effort")), (Some("claude-opus-4-6-20260101"), None), "{sent}");
+    assert_eq!((sent["model"].as_str(), sent["effort"].as_str()), (Some("claude-opus-4-6-20260101"), Some("")), "{sent}");
 }

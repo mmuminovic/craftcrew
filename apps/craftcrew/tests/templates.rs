@@ -113,3 +113,88 @@ fn a_message_is_shaped_into_a_template() {
     let problems: Vec<String> = c.call("templates.problems", &Value::Null).unwrap();
     assert!(problems.len() == 1 && problems[0].contains("broken.md"), "{problems:?}");
 }
+
+#[test]
+fn a_sessions_choices_stay_until_a_message_changes_them() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let mine = s.home().join("templates");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(
+        mine.join("menu-board.md"),
+        "---\nname: Cafe menu board\ncategory: My templates\ndescription: Our A3 menu.\n---\nA menu for {{CAFE}}.\n",
+    )
+    .unwrap();
+    let c = daemon(&s);
+    let told = |prompt: &str| -> String {
+        let log = std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap();
+        log.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter_map(|r| r["stdin"].as_str().map(str::to_owned))
+            .rfind(|x| x.starts_with(prompt))
+            .unwrap_or_else(|| panic!("no run of {prompt}"))
+    };
+
+    // The first message chooses: an app, a permission, a template.
+    let first: SessionSent = c
+        .call(
+            "sessions.send",
+            &json!({"prompt": "Menu for this week", "agent": "claude", "mode": "single", "apps": ["vectorcraft"], "permission": "auto",
+                "template": "menu-board"}),
+        )
+        .unwrap();
+    let id = first.session.id.clone();
+    done(&c, &first.task.id);
+    let settings = &first.session.settings;
+    assert_eq!(
+        (settings.apps.clone(), settings.permission, settings.template.as_deref()),
+        (Some(vec![CraftApp::VectorCraft]), Some(craftcrew_proto::PermissionMode::Auto), Some("menu-board"))
+    );
+    assert!(told("Menu for this week").contains("The user sent this message with the template \"Cafe menu board\""));
+
+    // The next one names nothing: it goes with the same choices, and the agent is told it goes on
+    // with the template's work rather than starting it over.
+    let second: SessionSent = c.call("sessions.send", &json!({"id": id, "prompt": "Make the prices bigger"})).unwrap();
+    assert_eq!(
+        (second.task.apps.clone(), second.task.permission, second.task.template.as_deref()),
+        (vec![CraftApp::VectorCraft], craftcrew_proto::PermissionMode::Auto, Some("menu-board"))
+    );
+    done(&c, &second.task.id);
+    let note = told("Make the prices bigger");
+    assert!(note.contains("chosen with an earlier message") && note.contains("do not start the brief over"), "{note}");
+
+    // Talk: this message and the next go without the template and change nothing; the template
+    // waits for the next work message.
+    let talk: SessionSent = c.call("sessions.send", &json!({"id": id, "prompt": "Which font is that?", "talk": true})).unwrap();
+    assert_eq!(
+        (talk.task.template.as_deref(), talk.task.permission, talk.task.intent.as_deref()),
+        (None, craftcrew_proto::PermissionMode::Read, Some("talk"))
+    );
+    done(&c, &talk.task.id);
+    let still: SessionSent = c.call("sessions.send", &json!({"id": id, "prompt": "And the size?"})).unwrap();
+    assert_eq!(still.task.intent.as_deref(), Some("talk"), "talk stays until the session works again");
+    done(&c, &still.task.id);
+    let work: SessionSent = c.call("sessions.send", &json!({"id": id, "prompt": "Use it in the header", "talk": false})).unwrap();
+    assert_eq!((work.task.intent.as_deref(), work.task.template.as_deref()), (None, Some("menu-board")));
+    done(&c, &work.task.id);
+
+    // Changed in a message: from that message on. The template off, other apps, the default
+    // permission; then nothing named keeps those.
+    let changed: SessionSent = c
+        .call("sessions.send", &json!({"id": id, "prompt": "A photo for it", "apps": ["photocraft"], "template": "", "permission": "default"}))
+        .unwrap();
+    assert_eq!((changed.task.apps.clone(), changed.task.template.as_deref()), (vec![CraftApp::PhotoCraft], None));
+    done(&c, &changed.task.id);
+    let after: SessionSent = c.call("sessions.send", &json!({"id": id, "prompt": "Brighter"})).unwrap();
+    assert_eq!((after.task.apps.clone(), after.task.template.as_deref()), (vec![CraftApp::PhotoCraft], None));
+    assert_eq!((after.session.settings.permission, after.session.settings.template.as_deref()), (None, None));
+    done(&c, &after.task.id);
+    // The terminal goes the same way: `--no-template` and `--work` change, the rest stays.
+    let out = s.ok(&["session", "send", "--id", &id, "--template", "menu-board", "--detach", "Back to the menu"]);
+    assert!(out.contains("message"), "{out}");
+    let info: craftcrew_proto::ipc::SessionInfo = c.call("sessions.get", &json!({"id": id})).unwrap();
+    let last = info.messages.last().unwrap();
+    assert_eq!((last.task.summary.apps.clone(), last.task.summary.template.as_deref()), (vec![CraftApp::PhotoCraft], Some("menu-board")));
+    assert_eq!(info.summary.settings.template.as_deref(), Some("menu-board"));
+}

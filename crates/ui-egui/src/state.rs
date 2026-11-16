@@ -615,6 +615,9 @@ pub struct PromptState {
     /// What was being written in the other sessions (by session id; `""`: a new session): a
     /// message started in one session is not sent to another.
     pub drafts: std::collections::BTreeMap<String, Draft>,
+    /// The session whose settings (`SessionSummary.settings`) the composer takes once it is
+    /// loaded: what its messages were sent with stays until a message changes it.
+    pub settings_for: Option<String>,
 }
 
 /// A message being written in a session that is not the open one.
@@ -629,7 +632,8 @@ pub struct Draft {
 impl PromptState {
     /// Another session is opened (`to`; none: a new one) while `from` was open: what was being
     /// written stays with `from`, and what was being written in `to` comes back. What holds for
-    /// one message only (the template, Plan first, an answer's target, an error) goes.
+    /// one message only (an answer's target, an error) goes, and so do `from`'s template and mode:
+    /// `to`'s own choices come with it once it is loaded ([`Self::take_settings`]).
     pub fn switch_session(&mut self, from: Option<&str>, to: Option<&str>) {
         if from == to {
             return;
@@ -654,6 +658,23 @@ impl PromptState {
         self.reply_to = None;
         self.error = None;
         self.confirming = false;
+    }
+
+    /// What a session's next message is sent with: what its messages were sent with (`s`), or
+    /// for a session that has none yet (a new one) the defaults and every installed app.
+    pub fn take_settings(&mut self, s: &craftcrew_proto::ipc::SessionSettings, installed: &[CraftApp]) {
+        self.agent = s.agent;
+        self.model = s.model.clone();
+        self.effort = s.effort.clone();
+        self.other_model = false;
+        self.permission = s.permission;
+        self.apps = s.apps.clone().unwrap_or_else(|| installed.to_vec()).into_iter().collect();
+        self.template = s.template.clone();
+        self.talk = s.talk;
+        self.plan_first = s.plan_first;
+        self.plan_first_by_template = false;
+        self.auto_accept = s.auto_accept;
+        self.auto_next = s.auto_next;
     }
 
     /// Another agent: its own model and effort start from "Default".
@@ -1205,7 +1226,17 @@ impl UiState {
             LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
             LinkEvent::Sessions(list) => self.sessions.list = Some(list),
-            LinkEvent::SessionLoaded(result) => self.sessions.loaded(result),
+            LinkEvent::SessionLoaded(result) => {
+                // A session just opened: the composer takes what its messages were sent with.
+                if let Ok(info) = &result
+                    && self.prompt.settings_for.as_deref() == Some(info.summary.id.as_str())
+                {
+                    self.prompt.settings_for = None;
+                    let installed = self.installed_apps();
+                    self.prompt.take_settings(&info.summary.settings, &installed);
+                }
+                self.sessions.loaded(result);
+            }
             LinkEvent::Skills(list) => self.sessions.skills = Some(list),
             LinkEvent::Templates(list) => self.sessions.templates = Some(list),
             LinkEvent::SessionChanged(result) => {
@@ -1240,17 +1271,14 @@ impl UiState {
                 self.prompt.sending = false;
                 match result {
                     Ok(sent) => {
+                        // The words and the material were this message's; the choices (agent,
+                        // model, permission, apps, template, mode) stay for the session's next.
                         self.prompt.text.clear();
                         self.prompt.folders.clear();
                         self.prompt.fresh = false;
-                        self.prompt.plan_first = false;
-                        self.prompt.plan_first_by_template = false;
-                        self.prompt.auto_accept = None;
-                        self.prompt.auto_next = None;
-                        self.prompt.template = None;
-                        self.prompt.talk = false;
                         self.prompt.reply_to = None;
                         self.prompt.error = None;
+                        self.prompt.settings_for = None;
 
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
                             self.tasks.insert(0, sent.task.clone());
@@ -1358,6 +1386,11 @@ impl UiState {
         }
     }
 
+    /// The installed apps, as the Apps screen knows them.
+    pub fn installed_apps(&self) -> Vec<CraftApp> {
+        self.apps.iter().filter(|a| a.installed).map(|a| a.app).collect()
+    }
+
     /// The first time the apps are known, the prompt goes to every installed one.
     fn seed_prompt_apps(&mut self) {
         if !self.prompt.seeded && !self.apps.is_empty() {
@@ -1445,22 +1478,20 @@ impl UiState {
         if per_app && apps.is_empty() && needs_apps {
             return Err(NO_APP_PER_APP.into());
         }
+        // Every choice is said, as shown: the session keeps them for its next messages ("" and
+        // "default": Default again).
         let mut params = json!({"prompt": text, "apps": apps, "agent": self.prompt_agent()});
-        // "Default" sends nothing: the daemon's `[agents.<agent>]`, or the CLI's own.
-        if let Some(model) = self.prompt.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-            params["model"] = json!(model);
-        }
-        if let Some(effort) = &self.prompt.effort {
-            params["effort"] = json!(effort);
-        }
+        params["model"] = json!(self.prompt.model.as_deref().map(str::trim).unwrap_or_default());
+        params["effort"] = json!(self.prompt.effort.as_deref().unwrap_or_default());
         match &self.sessions.open {
             Some(id) => params["id"] = json!(id),
             // A new session's mode goes with its first message.
             None => params["mode"] = json!(self.session_mode()),
         }
-        if let Some(permission) = self.prompt.permission {
-            params["permission"] = json!(permission);
-        }
+        params["permission"] = match self.prompt.permission {
+            Some(permission) => json!(permission),
+            None => json!("default"),
+        };
         if !self.prompt.folders.is_empty() {
             params["folders"] = json!(self.prompt.folders);
         }
@@ -1468,18 +1499,13 @@ impl UiState {
         if self.prompt.fresh && self.sessions.open.is_some() {
             params["fresh"] = json!(true);
         }
-        // Work in phases: a plan first, with the auto modes as chosen. With a template the choice
-        // is always said: one made for phases plans first unless the user turned that off.
+        // The mode: Talk, Plan first (with the auto modes as chosen), or work.
+        params["plan_first"] = json!(self.prompt.plan_first);
         if self.prompt.plan_first {
-            params["plan_first"] = json!(true);
             params["auto_accept"] = json!(self.prompt_auto_accept());
             params["auto_next"] = json!(self.prompt_auto_next());
-        } else if self.prompt.template.is_some() {
-            params["plan_first"] = json!(false);
         }
-        if self.prompt.talk {
-            params["talk"] = json!(true);
-        }
+        params["talk"] = json!(self.prompt.talk);
         // An answer to what the last message asked goes on in exactly its conversation.
         if let Some(task) = &self.prompt.reply_to {
             params["reply_to"] = json!(task);
@@ -1495,8 +1521,9 @@ impl UiState {
         {
             params["narrator"] = json!(narrator);
         }
-        if let Some(template) = &self.prompt.template {
-            params["template"] = json!(template);
+        // Talk goes without the template, which stays for the next work message.
+        if !self.prompt.talk || self.prompt.template.is_none() {
+            params["template"] = json!(self.prompt.template.as_deref().unwrap_or_default());
         }
         Ok(params)
     }
@@ -1559,6 +1586,12 @@ impl UiState {
         self.screen = Screen::Sessions;
         let from = self.sessions.open.clone();
         self.prompt.switch_session(from.as_deref(), None);
+        // A new session starts from the defaults.
+        if from.is_some() {
+            let installed = self.installed_apps();
+            self.prompt.take_settings(&craftcrew_proto::ipc::SessionSettings::default(), &installed);
+        }
+        self.prompt.settings_for = None;
         self.sessions.quiz = None;
         self.sessions.open = None;
         self.sessions.lane = None;
@@ -1575,6 +1608,7 @@ impl UiState {
         if self.sessions.open.as_deref() != Some(id) {
             let from = self.sessions.open.clone();
             self.prompt.switch_session(from.as_deref(), Some(id));
+            self.prompt.settings_for = Some(id.to_owned());
             self.sessions.quiz = None;
             self.sessions.open = Some(id.to_owned());
             self.sessions.lane = None;
@@ -1711,19 +1745,49 @@ mod tests {
         let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
         state.sessions.new_mode = Some(craftcrew_proto::SessionMode::Single);
         state.prompt.text = "What do you think?".into();
+        // Every choice is said as shown, so the session keeps it for its next messages.
         let plain = state.session_request().unwrap();
-        assert!(plain.get("talk").is_none() && plain.get("reply_to").is_none() && plain.get("plan_first").is_none(), "{plain}");
+        assert!(plain.get("reply_to").is_none(), "{plain}");
+        assert_eq!(
+            (&plain["talk"], &plain["plan_first"], &plain["template"], &plain["model"], &plain["effort"], &plain["permission"]),
+            (&json!(false), &json!(false), &json!(""), &json!(""), &json!(""), &json!("default")),
+            "{plain}"
+        );
         state.prompt.talk = true;
         state.prompt.reply_to = Some("t7".into());
         let request = state.session_request().unwrap();
         assert_eq!((request["talk"].clone(), request["reply_to"].clone()), (json!(true), json!("t7")));
-        // With a template the choice of a plan is always said: one made for phases plans unless
-        // the user turned that off.
-        state.prompt.talk = false;
+        // Talk goes without the template, which the session keeps for its next work message.
         state.prompt.template = Some("campaign-launch".into());
+        assert!(state.session_request().unwrap().get("template").is_none());
+        state.prompt.talk = false;
+        assert_eq!(state.session_request().unwrap()["template"], json!("campaign-launch"));
         assert_eq!(state.session_request().unwrap()["plan_first"], json!(false));
         state.prompt.plan_first = true;
         assert_eq!(state.session_request().unwrap()["plan_first"], json!(true));
+        // An opened session's composer takes what its messages were sent with; a new one, the
+        // defaults.
+        state.prompt.template = None;
+        state.open_session("s5");
+        let settings = craftcrew_proto::ipc::SessionSettings {
+            agent: Some(AgentKind::Codex),
+            model: Some("gpt-6-luna".into()),
+            permission: Some(PermissionMode::Auto),
+            apps: Some(vec![CraftApp::PhotoCraft]),
+            template: Some("spec-hero-reveal".into()),
+            ..Default::default()
+        };
+        let info: craftcrew_proto::ipc::SessionInfo = serde_json::from_value(json!({"id": "s5", "title": "x", "workdir": "/w/s5",
+            "created_at": 0, "updated_at": 0, "message_count": 1, "state": "done", "agent": "codex", "settings": settings, "messages": []}))
+        .unwrap();
+        state.apply(LinkEvent::SessionLoaded(Ok(info)));
+        let p = &state.prompt;
+        assert_eq!(
+            (p.agent, p.model.as_deref(), p.permission, p.apps.iter().copied().collect::<Vec<_>>(), p.template.as_deref(), p.plan_first),
+            (Some(AgentKind::Codex), Some("gpt-6-luna"), Some(PermissionMode::Auto), vec![CraftApp::PhotoCraft], Some("spec-hero-reveal"), false)
+        );
+        state.new_session();
+        assert_eq!((state.prompt.agent, state.prompt.template.as_deref(), state.prompt.permission), (None, None, None));
         // With an agent per app, work names its apps; talk needs none.
         state.prompt.plan_first = false;
         state.prompt.template = None;

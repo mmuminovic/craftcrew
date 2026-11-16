@@ -559,6 +559,7 @@ fn sessions(s: &mut UiState) {
         agents: Vec::new(),
         narrator: None,
         project: None,
+        settings: Default::default(),
     };
     // A task of the session: (id, its apps, its part in a crew, its step), started `ago` ms ago.
     let task_of = |id: &str, apps: &[CraftApp], role: Option<&str>, step: Option<&str>, prompt: &str, state: TaskState, ago: i64| {
@@ -862,6 +863,7 @@ fn phases_session(
         agents: Vec::new(),
         narrator: None,
         project: project.map(Box::new),
+        settings: Default::default(),
     };
     (summary, messages)
 }

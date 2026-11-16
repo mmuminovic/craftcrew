@@ -101,16 +101,16 @@ pub fn definitions() -> Vec<Value> {
             "inputSchema": object(json!({"from": {"type": "string", "enum": APPS}, "to": {"type": "string", "enum": APPS},
                 "format": {"type": "string", "description": "As the source app names it: png, jpg, svg, pdf, …"},
                 "as": {"type": "string", "enum": ["place", "open"]}, "with_agent": {"type": "boolean"}}), &["from", "to", "format", "as"])}),
-        json!({"name": "session_send", "description": "Send a message to a CraftCrew session (without `session`: a new one) and wait for its answer. The agent tells talk from work: a question is answered in words and nothing is made; when it is not sure it says what it would make and waits for a yes (`proposed`, with how to say it); when it is work it may first ask a quick quiz (`questions`). With `talk` it only answers. With plan_first the work goes in phases: the agent first writes a plan with no app, then each phase runs and stops with a report (done, not done, files, previews) for a decision (decide_phase); follow that with session_phases.",
+        json!({"name": "session_send", "description": "Send a message to a CraftCrew session (without `session`: a new one) and wait for its answer. The agent tells talk from work: a question is answered in words and nothing is made; when it is not sure it says what it would make and waits for a yes (`proposed`, with how to say it); when it is work it may first ask a quick quiz (`questions`). With `talk` it only answers. With plan_first the work goes in phases: the agent first writes a plan with no app, then each phase runs and stops with a report (done, not done, files, previews) for a decision (decide_phase); follow that with session_phases. In a session, what a message leaves out (apps, agent, permission, template, talk, plan_first) stays as its last message was sent.",
             "inputSchema": object(json!({
                 "prompt": {"type": "string", "description": "What to do, as for a person."},
                 "session": {"type": "string", "description": "The session to go on with; none: a new one."},
-                "apps": {"type": "array", "items": {"type": "string", "enum": APPS}, "description": "The apps the agent may use; none: every installed one."},
+                "apps": {"type": "array", "items": {"type": "string", "enum": APPS}, "description": "The apps the agent may use; left out: the session's, else every installed one; []: every installed one."},
                 "folders": {"type": "array", "items": {"type": "string"}, "description": "Absolute paths of folders with the material to work from."},
-                "agent": {"type": "string", "enum": ["claude", "codex", "gemini"], "description": "Default: the user's settings."},
+                "agent": {"type": "string", "enum": ["claude", "codex", "gemini"], "description": "Default: the session's, else the user's settings."},
                 "permission": permission,
-                "template": {"type": "string", "description": "A prompt template's id (`craftcrew templates list`): the message is shaped into its brief. One made for phases turns plan_first on unless plan_first is false."},
-                "talk": {"type": "boolean", "description": "Talk only: the agent answers in words, read only and with no app's tools; nothing is made or changed."},
+                "template": {"type": "string", "description": "A prompt template's id (`craftcrew templates list`): the session's work goes with its brief from this message on; \"\" takes it off. One made for phases turns plan_first on unless plan_first is false."},
+                "talk": {"type": "boolean", "description": "Talk only: the agent answers in words, read only and with no app's tools; nothing is made or changed. The session stays so until talk is false."},
                 "plan_first": {"type": "boolean", "description": "Work in phases: a plan first, then each phase waits for a decision."},
                 "auto_accept": {"type": "boolean", "description": "With plan_first: the plan and every phase that ends well are approved by themselves. Default: the user's settings."},
                 "auto_next": {"type": "boolean", "description": "With plan_first: after an approval the next phase starts by itself. Default: the user's settings."},
@@ -496,12 +496,16 @@ impl Control {
             .map(|f| expand(f).display().to_string())
             .collect();
         let plan_first = args.get("plan_first").and_then(Value::as_bool).unwrap_or(false);
-        let mut req = json!({"prompt": prompt, "apps": args.get("apps").cloned().unwrap_or_else(|| json!([])), "folders": folders});
-        if let Some(template) = str_arg(args, "template") {
+        // What is left out stays as the session's last message was sent.
+        let mut req = json!({"prompt": prompt, "folders": folders});
+        if let Some(apps) = args.get("apps").filter(|a| a.is_array()) {
+            req["apps"] = apps.clone();
+        }
+        if let Some(template) = args.get("template").and_then(Value::as_str) {
             req["template"] = json!(template);
         }
-        if args.get("talk").and_then(Value::as_bool).unwrap_or(false) {
-            req["talk"] = json!(true);
+        if let Some(talk) = args.get("talk").and_then(Value::as_bool) {
+            req["talk"] = json!(talk);
         }
         if let Some(id) = str_arg(args, "session") {
             req["id"] = json!(id);

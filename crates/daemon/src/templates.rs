@@ -50,6 +50,26 @@ pub(crate) fn of_task(d: &Daemon, task: &craftcrew_core::repo::Task) -> Option<T
     find(d, id).map_err(|e| log::warn!("task {}: {e}", task.id)).ok()
 }
 
+/// What `task`'s agent is told of the template its message goes with (`who` it is): the brief
+/// and how to use it on the message that took the template, that the work goes on with it on
+/// every later one.
+pub(crate) fn note_of(d: &Daemon, task: &craftcrew_core::repo::Task, who: craftcrew_core::templates::NoteFor) -> Option<String> {
+    let t = of_task(d, task)?;
+    let mine = crate::sessions::message_key_of(task);
+    // An earlier message of the session worked with the same template (a plan only plans: its
+    // first phase still fills the brief).
+    let earlier = task.crew_session.as_deref().is_some_and(|s| {
+        d.db.with(|c| craftcrew_core::repo::session_tasks(c, s)).unwrap_or_default().iter().any(|o| {
+            o.created_at <= task.created_at
+                && o.id != task.id
+                && o.template.as_deref() == Some(t.id.as_str())
+                && crate::sessions::message_key_of(o) != mine
+                && !crate::phases::part_of(o).is_some_and(|p| p.kind == craftcrew_proto::ipc::PhasePartKind::Plan)
+        })
+    });
+    Some(craftcrew_core::templates::note(&t, who, !earlier))
+}
+
 /// What a message sent with `t` says may not be what was meant: a skill the template names that
 /// does not exist (it is left out).
 pub fn warnings(d: &Daemon, t: &Template) -> Vec<String> {

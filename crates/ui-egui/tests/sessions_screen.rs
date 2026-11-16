@@ -873,14 +873,22 @@ fn a_template_shapes_the_message() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
 
-    // Sent with the user's words and the template's id; the next message starts without one.
+    // Sent with the user's words and the template's id; the session's next messages go with it
+    // too, until the chip's × takes it off.
     h.state_mut().state.prompt.text = "A spot for our perfume Noor".into();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
     until(&mut h, "sent", |_| !daemon.calls("sessions.send").is_empty());
     let sent = &daemon.calls("sessions.send")[0];
     assert_eq!((sent["prompt"].clone(), sent["template"].clone()), (json!("A spot for our perfume Noor"), json!("spec-hero-reveal")));
-    until(&mut h, "cleared", |a| a.state.prompt.template.is_none());
+    until(&mut h, "sent", |a| !a.state.prompt.sending && a.state.prompt.text.is_empty());
+    assert_eq!(h.state().state.prompt.template.as_deref(), Some("spec-hero-reveal"));
+    h.get_by_role_and_label(Role::Label, "Template: Hero product reveal (15 s)");
+    h.get_by_role_and_label(Role::Button, "×").click();
+    h.run_steps(2);
+    assert_eq!(h.state().state.prompt.template, None);
+    h.state_mut().state.prompt.text = "Now without it".into();
+    assert_eq!(h.state().state.session_request().unwrap()["template"], json!(""), "taken off for the session's next messages");
 
     // A template made for phases turns Plan first on.
     options(&mut h);

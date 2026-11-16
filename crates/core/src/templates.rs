@@ -307,11 +307,22 @@ pub enum NoteFor {
 
 /// What an agent is told of the template its message was sent with, under the message
 /// (`crate::runner::session_note`): where the brief is ([`write_into`]) and how to use it.
-pub fn note(t: &Template, who: NoteFor) -> String {
+/// `first`: the message the session took the template with; later ones go on with that work.
+pub fn note(t: &Template, who: NoteFor, first: bool) -> String {
     let id = &t.id;
     let name = &t.name;
-    let mut text = format!("- The user sent this message with the template \"{name}\": `{FOLDER}/{id}.md` in the session folder. Read it first. ");
+    let mut text = if first {
+        format!("- The user sent this message with the template \"{name}\": `{FOLDER}/{id}.md` in the session folder. Read it first. ")
+    } else {
+        format!(
+            "- The session's work goes with the template \"{name}\" (`{FOLDER}/{id}.md` in the session folder), chosen with an earlier \
+             message, and this message goes on with that work: the brief, the fields as the work filled them (`brief.md` if it wrote \
+             one), its formats, file names, rules and checks still hold. Do what this message asks within them; do not start the brief \
+             over. "
+        )
+    };
     text.push_str(match who {
+        NoteFor::Agent if !first => "What the user asks for now wins over the template.\n",
         NoteFor::Agent => "It is a brief with {{FIELDS}}: fill every field from the user's words, the material and the brand (`brand.json` if there is one), and do the work as the brief lays it out. What the user asks for wins over the template.\n",
         NoteFor::Coordinator => "It is a brief with {{FIELDS}}, and the message is work: plan the steps from it. Every step's agent is told of the brief too and reads it itself, so a step's prompt says which part of the brief is that step's, not the brief again.\n",
         NoteFor::Planner => "It is a brief with {{FIELDS}}, and the message is a job: plan the phases from the brief's own phases or parts, merging neighbours when it has more than a plan may have. You only plan: every phase's agent is told of the brief and does its part of it.\n",
@@ -341,7 +352,7 @@ pub fn note(t: &Template, who: NoteFor) -> String {
 /// The user's `request` with the template's note under it: one text, for where there is no task
 /// to keep the template with.
 pub fn shape(t: &Template, request: &str) -> String {
-    format!("{}\n\n---\n{}", request.trim(), note(t, NoteFor::Agent).trim_end())
+    format!("{}\n\n---\n{}", request.trim(), note(t, NoteFor::Agent, true).trim_end())
 }
 
 #[cfg(test)]
@@ -594,6 +605,11 @@ mod tests {
         assert_eq!(path, dir.path().join("work/templates/spec-hero.md"));
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.starts_with("# Hero reveal (15 s)\n\n_A launch spot._\n\nMake a {{PRODUCT}}"));
+        let later = note(&t, NoteFor::Agent, false);
+        assert!(
+            later.contains("chosen with an earlier message") && later.contains("do not start the brief over") && !later.contains("Read it first"),
+            "{later}"
+        );
         let message = shape(&t, "  A spot for my perfume Noor.  ");
         assert!(
             message.starts_with(
@@ -604,8 +620,10 @@ mod tests {
         assert!(message.contains("fill every field") && message.contains("ASSUMPTION") && message.contains("web addresses"), "{message}");
         assert!(message.contains("never as content") && !message.contains("AI image or video tool"), "{message}");
         // Each who works on the message is told its own part; prompts for an AI tool are handed over.
-        assert!(note(&t, NoteFor::Coordinator).contains("plan the steps from it") && note(&t, NoteFor::Planner).contains("You only plan"));
+        assert!(
+            note(&t, NoteFor::Coordinator, true).contains("plan the steps from it") && note(&t, NoteFor::Planner, true).contains("You only plan")
+        );
         let generated = Template { generator: true, ..t };
-        assert!(note(&generated, NoteFor::Agent).contains("CraftCrew makes no picture or video from a prompt"));
+        assert!(note(&generated, NoteFor::Agent, true).contains("CraftCrew makes no picture or video from a prompt"));
     }
 }

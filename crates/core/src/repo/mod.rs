@@ -37,7 +37,7 @@ pub use releases::{ReleaseCheck, get_release_check, put_release, put_release_err
 pub use reviews::{delete_review, list_reviews, put_review};
 pub use sessions::{
     Session, delete_session, get_session, insert_session, list_sessions, rename_session, session_tasks, set_session_mode, set_session_narrator,
-    set_session_skills, set_task_crew_session, touch_session,
+    set_session_settings, set_session_skills, set_task_crew_session, touch_session,
 };
 pub use started_apps::{StartedApp, delete_started_app, list_started_apps, put_started_app};
 /// The columns of `tasks` a [`Task`] is read from.
