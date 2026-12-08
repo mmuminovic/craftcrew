@@ -4,7 +4,7 @@ id: 8f7bd492-9e9f-4c6b-9c09-95ab0ac6c58e
 slug: image-generation-skill-and-notes
 title: Skill `image-generation` i tekstovi koji govore istinu
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d

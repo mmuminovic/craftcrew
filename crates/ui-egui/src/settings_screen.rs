@@ -661,6 +661,8 @@ fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Actio
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
                 agent_row(ui, &mut state.settings, *kind, status, actions);
+                // What it can make from a prompt (the capabilities of the `doctor` report).
+                crate::generation_view::capability(ui, state, *kind);
                 agent_setup(ui, state.agent_jobs.get(kind), *kind, status, actions);
                 // A CLI known to be missing has no models to choose from yet.
                 if !status.is_some_and(|a| a.path.is_none()) {

@@ -26,8 +26,6 @@ const SIDE_WIDTH: f32 = 260.0;
 /// Files listed before "+ N more files".
 const FILES_SHOWN: usize = 8;
 pub(crate) const SHOT_SIZE: Vec2 = Vec2::new(132.0, 80.0);
-/// The widest a screenshot is shown large.
-const ZOOM_WIDTH: usize = 1800;
 
 /// Now, unix ms.
 fn now_ms() -> i64 {
@@ -261,7 +259,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             }
         }
     });
-    zoom(ui.ctx(), state, thumbs);
 }
 
 /// `text` on one line of at most `width` points, ending in "…" when it is cut.
@@ -504,7 +501,9 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::Alert, 16.0, t.warn);
-                ui.label(kit::text(format!("{} wants: {}", a.subject.label(), a.action), font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
+                // One more picture than the message's limit asks in its own words.
+                let title = crate::generation_view::approval_title(a).unwrap_or_else(|| format!("{} wants: {}", a.subject.label(), a.action));
+                ui.label(kit::text(title, font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
             });
             if let Some(reason) = &a.reason {
                 ui.label(kit::text(reason, font::body(), t.text));
@@ -599,6 +598,7 @@ pub(crate) fn plain_step(line: &str) -> Step {
         "narrate" => step("Recorded a narration".into(), first, code(args)),
         "narration_voices" => step("Looked up the narrator's voices".into(), first, StepDetail::None),
         "captions_merge" => step("Merged the clips' subtitles".into(), first, code(args)),
+        "transcribe" => step("Wrote down what is said in a recording".into(), first, code(args)),
         "apps_list" => step("Listed the apps".into(), first, StepDetail::None),
         "workspace_info" => step("Read the workspace's folders".into(), first, StepDetail::None),
         "Bash" => step("Ran a command".into(), first, StepDetail::Code(format!("$ {args}"))),
@@ -853,7 +853,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
     let size = vec2(w, (w * 0.66).round());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(10.0);
-        for path in &d.shots {
+        for (i, path) in d.shots.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
@@ -873,7 +873,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
                 StrokeKind::Inside,
             );
             if response.on_hover_text(format!("{name} — click to enlarge")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                state.zoom = Some(path.clone());
+                crate::viewer::open(state, &d.shots, i);
             }
         }
     });
@@ -990,41 +990,6 @@ fn continue_row(ui: &mut egui::Ui, d: &mut TaskDetail, actions: &mut Vec<Action>
             d.continue_text.clear();
         }
     });
-}
-
-/// A screenshot shown large; a click or Esc closes it.
-pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
-    let Some(path) = state.zoom.clone() else { return };
-    let screen = ctx.content_rect();
-    let response = egui::Modal::new(egui::Id::new("craftcrew-zoom"))
-        .frame(
-            Frame::NONE
-                .fill(TOKENS.panel)
-                .stroke(Stroke::new(1.0, TOKENS.line_strong))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(Margin::same(8)),
-        )
-        .show(ctx, |ui| {
-            let max = screen.size() * 0.85;
-            match thumbs.get_sized(ctx, &path, ZOOM_WIDTH) {
-                Some(texture) => {
-                    let size = texture.size_vec2();
-                    let scale = (max.x / size.x).min(max.y / size.y).min(1.0);
-                    ui.add(egui::Image::new((texture.id(), size * scale)).corner_radius(CornerRadius::same(8)).sense(Sense::click()))
-                        .on_hover_text(path.clone())
-                        .clicked()
-                }
-                None => {
-                    let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Could not read the screenshot." } else { "Loading screenshot…" };
-                    ui.label(RichText::new(text).color(TOKENS.muted));
-                    ui.label(RichText::new(path.as_str()).font(font::small()).color(TOKENS.faint));
-                    ui.add(Button::secondary("Close")).clicked()
-                }
-            }
-        });
-    if response.inner || response.should_close() {
-        state.zoom = None;
-    }
 }
 
 #[cfg(test)]

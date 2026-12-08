@@ -57,6 +57,12 @@ pub enum StepKind {
     /// A summary of the steps in `needs`, without AI: `summary.md` with a table (app, state,
     /// screenshots, last screenshot, final text) in the folder of the run's first task.
     Summary,
+    /// One operation on many image files, without AI, by an app's command line program:
+    /// `command` (`convert`, `resize`, `develop` or `actions`) and `params` (`inputs` and the
+    /// operation's own: `format`, `quality`, `long_edge`, `width`, `height`, `fit`, `enlarge`,
+    /// `preset`, `settings`, `actions`, `action`, `out`). The results are new files in the
+    /// step's task folder.
+    Images,
 }
 
 impl StepKind {
@@ -66,6 +72,7 @@ impl StepKind {
             Self::App => "app",
             Self::Transfer => "transfer",
             Self::Summary => "summary",
+            Self::Images => "images",
         }
     }
 
@@ -76,6 +83,7 @@ impl StepKind {
             Self::App => &["app", "command", "params"],
             Self::Transfer => &["from", "to", "format", "as"],
             Self::Summary => &[],
+            Self::Images => &["command", "params"],
         }
     }
 }
@@ -136,7 +144,7 @@ impl JsonSchema for Foreach {
 pub struct Step {
     /// The step's unique id (letters, digits, `_`, `-`), for `needs` and `{{steps.<id>.…}}`.
     pub id: String,
-    /// `agent`, `app`, `transfer` or `summary`.
+    /// `agent`, `app`, `transfer`, `summary` or `images`.
     pub kind: StepKind,
     /// [agent] The agent's apps (with `foreach` the default is `["{{app}}"]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -165,10 +173,12 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "app_schema")]
     pub app: Option<String>,
-    /// [app] A command from that app's `engine.commands`, e.g. `file.new`.
+    /// [app] A command from that app's `engine.commands`, e.g. `file.new`. [images] The
+    /// operation: `convert`, `resize`, `develop` or `actions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// [app] The command's parameters.
+    /// [app] The command's parameters. [images] `inputs` (files or folders) and the operation's
+    /// own parameters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<serde_json::Map<String, Value>>,
     /// [transfer] The app whose active document is exported.

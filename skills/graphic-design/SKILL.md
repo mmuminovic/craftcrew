@@ -94,8 +94,9 @@ picture, so the headline never covers what matters. Real product screens only, c
 part that matters and large enough that the UI text reads. Photos from PhotoCraft or LightCraft
 (skill `product-photo`), placed with `transfer`.
 
-**Generated pictures** (from an AI tool such as ArtCraft, brought by the user; prompts in
-`prompts.md`, skill `ad-creative`): no text or logo generated into them — the headline, the copy
+**Generated pictures** (made with `generate_image`, skill `image-generation`, or brought by the
+user from their own AI tool such as ArtCraft; prompts in `prompts.md`, skill `ad-creative`): no
+text or logo generated into them — the headline, the copy
 and the logo are set here, in the brand's fonts. Before using one, look at it zoomed in for
 generated errors: hands and fingers, eyes and teeth, a warped product or label, fake letters on
 signs and packaging, objects melting into each other. Fix them (PhotoCraft retouch, or another

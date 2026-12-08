@@ -52,3 +52,4 @@ Explain `{{TOPIC}}` to `{{AUDIENCE}}` in a narrated film of about `{{TARGET_LENG
 - `script.md` read against `source/`: every claim has its place in the source.
 - The captions read against the narration, names and numbers first.
 - The final measured: the planned size and frame rate, about −14 LUFS, true peak at most −1 dBTP; the missing-fonts check is empty.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

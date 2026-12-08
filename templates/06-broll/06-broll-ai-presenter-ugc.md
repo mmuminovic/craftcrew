@@ -75,4 +75,5 @@ Plan and lay cutaways over the finished AI-presenter video `{{BASE_VIDEO}}` for 
 - Every cut between words; the hook and the call to action on the presenter.
 - The coverage sum inside 35–45 %, or the reason stated.
 - Every chosen take and its verdict in `prompts.md`; captions match the speech; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, shot, source (photo or take), and the coverage in %.

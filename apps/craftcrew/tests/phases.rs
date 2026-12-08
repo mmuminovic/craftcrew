@@ -75,27 +75,49 @@ fn report(summary: &str, files: &[&str]) -> String {
 /// (`FAKE_WAIT_FILE`): [`hold`] takes it away before the run starts, [`release`] puts it back, so
 /// a test does something while the agent "works" without racing its delay.
 fn phases_daemon(runs: &[String], delay_ms: u64) -> (Sandbox, Client) {
+    let s = phases_sandbox(runs);
+    let c = start(&s, delay_ms, 0);
+    (s, c)
+}
+
+/// The sandbox of [`phases_daemon`], with no daemon running yet ([`start`]).
+fn phases_sandbox(runs: &[String]) -> Sandbox {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
-    let fixtures = s.tmp.path().join("answers");
-    answers(&fixtures, runs);
+    answers(&s.tmp.path().join("answers"), runs);
     std::fs::create_dir_all(s.tmp.path().join("go")).unwrap();
     for n in 1..=runs.len() {
         release(&s, n);
     }
     s.craftcrew(&["daemon", "--stop"]);
+    s
+}
+
+/// Starts the sandbox's daemon (none runs), whose `claude` goes on with the answers left. A run
+/// says `lines_first` lines of its answer before it waits for its `go/NN` (`FAKE_WAIT_AFTER`):
+/// with 1 it has said which session it is, so a run that is held is in the middle of its work.
+fn start(s: &Sandbox, delay_ms: u64, lines_first: usize) -> Client {
     let out = s
         .command(&["daemon"])
         .env("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl"))
-        .env("FAKE_FIXTURE_DIR_CLAUDE", &fixtures)
+        .env("FAKE_FIXTURE_DIR_CLAUDE", s.tmp.path().join("answers"))
         .env("FAKE_DELAY_MS_CLAUDE", delay_ms.to_string())
         .env("FAKE_WAIT_FILE_CLAUDE", s.tmp.path().join("go/{run}"))
+        .env("FAKE_WAIT_AFTER_CLAUDE", lines_first.to_string())
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
-    (s, c)
+    Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60))
+}
+
+/// The task `id` once its agent has said which session it is.
+fn at_work(c: &Client, id: &str, session: &str) {
+    let started = Instant::now();
+    while task(c, id).session_id.as_deref() != Some(session) {
+        assert!(started.elapsed() < Duration::from_secs(30), "task {id} never started {session}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The file run `n` of the sandbox's `claude` waits for.
@@ -208,7 +230,11 @@ fn a_plan_then_its_phases_one_by_one() {
     assert_eq!((sent.task.apps.len(), sent.task.permission), (0, PermissionMode::Read));
     let hub: Value = c.call("hub.list", &json!({"task_id": sent.task.id})).unwrap();
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run", "media_job"], "and the media tools, which need no app");
+    assert_eq!(
+        names,
+        ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run", "media_job"],
+        "and the tools that need no app: speech to text, image files and the media tools"
+    );
     assert_eq!(sent.session.project.as_ref().map(|p| p.state), Some(ProjectState::Planning));
 
     let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
@@ -220,7 +246,7 @@ fn a_plan_then_its_phases_one_by_one() {
     let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
     assert!(planner.contains("you plan the work in phases") && planner.contains("The apps the phases may use: VectorCraft, PhotoCraft"), "{planner}");
     // It is told how much fits in a phase: the turns each phase gets.
-    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 40 turns") && !planner.contains("{max_turns}"), "{planner}");
+    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 80 turns") && !planner.contains("{max_turns}"), "{planner}");
     // (A plain message now is talk about the plan: `talk_while_a_decision_waits`.)
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("decide on the plan first"));
     // The plan's task carries what it is, so nothing has to read it off its prompt.
@@ -793,6 +819,226 @@ fn a_phases_report_names_its_results_and_previews_in_the_manifest() {
     // The journal names what the report named first.
     let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
     assert!(journal.contains("**Files:** `assets/brief.md`, `work/brief.png`, `work/notes.txt`\n"), "{journal}");
+}
+
+/// A phase that uses up its turns goes on by itself in its conversation and ends with its report:
+/// one run of the phase for the user, one entry in the journal.
+#[test]
+fn a_phase_out_of_turns_goes_on_and_reports_once() {
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+            craftcrew_testkit::claude_out_of_turns("work-1", "Writing the brief.", 80),
+            claude("work-1", &report("The brief is written.", &[]), true),
+        ],
+        20,
+    );
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let ph = p.phases.first().unwrap();
+    assert_eq!((ph.state, ph.iteration), (PhaseState::Review, 1), "still its first run: {ph:#?}");
+    assert_eq!(ph.report.as_ref().map(|r| r.summary.as_str()), Some("The brief is written."));
+    let t = task(&c, ph.task.as_deref().unwrap());
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Done, None));
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 3, "{runs:#?}");
+    // It goes on in its conversation, told how a phase's answer ends.
+    let again = runs.last().unwrap();
+    assert_eq!(again["stdin"].as_str(), Some(GO_ON_PHASE));
+    assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("work-1"));
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Phase 01 brief (v1) · ").count(), 1, "{journal}");
+    assert!(!journal.contains("maximum number of turns"), "{journal}");
+}
+
+const GO_ON_PLAN: &str =
+    "Continue where you left off. End with the plan in its ```craftcrew-plan block (or your questions for the user), as your instructions say.";
+const GO_ON_PHASE: &str =
+    "Continue where you left off. End with the phase's report in its ```craftcrew-phase block, as you were told when it started.";
+
+/// The daemon stops while the plan is written, and again while a phase works. Each time it writes
+/// no end for the task; at its next start the task goes on in its conversation, told how its
+/// answer ends, and the work is where it was: the project still `planning`, the phase still
+/// working, one report in the end.
+#[test]
+fn a_daemon_that_stops_under_a_plan_or_a_phase_goes_on_at_its_next_start() {
+    let s = phases_sandbox(&[
+        // Each stopped in the middle: it has said which session it is, and no more.
+        claude("plan-1", "Never said.", true),
+        claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+        claude("work-1", "Never said.", true),
+        claude("work-1", &report("The brief is written.", &[]), true),
+    ]);
+    hold(&s, 1);
+    hold(&s, 3);
+    let c = start(&s, 20, 1);
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    at_work(&c, &sent.task.id, "plan-1");
+    drop(c);
+    s.ok(&["daemon", "--stop"]);
+
+    let c = start(&s, 20, 1);
+    // Not failed, and not started over: the same task writes on.
+    let p = project(&c, &sid);
+    assert_eq!((p.state, p.error.as_deref(), p.plan_task.as_deref()), (ProjectState::Planning, None, Some(sent.task.id.as_str())));
+    let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    assert_eq!(p.plan_task.as_deref(), Some(sent.task.id.as_str()));
+    let t = task(&c, &sent.task.id);
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Done, None));
+
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1 at work", |p| p.phases.first().is_some_and(|ph| ph.task.is_some()));
+    let work = p.phases.first().unwrap().task.clone().unwrap();
+    at_work(&c, &work, "work-1");
+    drop(c);
+    s.ok(&["daemon", "--stop"]);
+
+    let c = start(&s, 20, 1);
+    let p = project(&c, &sid);
+    let ph = p.phases.first().unwrap();
+    assert_eq!((p.state, ph.state, ph.iteration, ph.task.as_deref()), (ProjectState::Running, PhaseState::Running, 1, Some(work.as_str())));
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let ph = p.phases.first().unwrap();
+    assert_eq!((ph.state, ph.iteration, ph.task.as_deref()), (PhaseState::Review, 1, Some(work.as_str())), "still its first run: {ph:#?}");
+    assert_eq!(ph.report.as_ref().map(|r| r.summary.as_str()), Some("The brief is written."));
+
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 4, "{runs:#?}");
+    let said: Vec<(Option<&str>, Option<String>)> = runs.iter().map(|r| (r["stdin"].as_str(), after(&r["argv"], "--resume"))).collect();
+    assert_eq!(said.get(1), Some(&(Some(GO_ON_PLAN), Some("plan-1".to_owned()))));
+    assert_eq!(said.get(3), Some(&(Some(GO_ON_PHASE), Some("work-1".to_owned()))));
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    // One entry for the plan's task and one for the phase's: each is told once, as it ended.
+    assert_eq!(journal.matches(" · Claude · no app · done").count(), 2, "{journal}");
+    assert_eq!(journal.matches("## Phase 01 brief (v1) · ").count(), 1, "{journal}");
+    assert!(!journal.contains("interrupted"), "{journal}");
+}
+
+/// What the daemon's start finds of a run that was only marked: a phase "working" whose run has
+/// no task (the one it names is the run before's, or it names none). Nothing would ever end it,
+/// so it is marked as not finished, with a report that says so, and can be run again.
+#[test]
+fn a_phase_marked_as_working_with_no_task_is_repaired_at_the_start() {
+    use craftcrew_core::repo::{latest_project, list_phases, update_phase, update_project};
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(line(&["brief", "voice"])), true),
+            claude("w-1", &report("Brief.", &[]), true),
+            claude("w-1", &report("Brief, again.", &[]), true),
+        ],
+        20,
+    );
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let first = p.phases.first().unwrap().task.clone();
+    drop(c);
+
+    // As a daemon that stopped inside a move leaves it: phase `n` marked as working on its next
+    // run, the project with it, and no task made.
+    let mark = |n: usize| {
+        s.ok(&["daemon", "--stop"]);
+        let db = craftcrew_core::db::Db::open(s.home().join("craftcrew.db")).unwrap();
+        db.with(|c| {
+            let mut p = latest_project(c, &sid)?.unwrap();
+            let mut row = list_phases(c, &p.id)?.remove(n - 1);
+            row.state = PhaseState::Running;
+            row.iteration += 1;
+            row.report_json = None;
+            p.state = ProjectState::Running;
+            update_phase(c, &row)?;
+            update_project(c, &p)
+        })
+        .unwrap();
+    };
+    let never_started = "The phase did not start: CraftCrew stopped before its run began. Nothing was done.";
+
+    // Phase 1 still names the task of its first run.
+    mark(1);
+    let c = start(&s, 20, 0);
+    let p = project(&c, &sid);
+    let ph = p.phases.first().unwrap();
+    assert_eq!((p.state, ph.state, ph.iteration, &ph.task), (ProjectState::PhaseReview, PhaseState::Failed, 2, &first), "{p:#?}");
+    assert_eq!(ph.report.as_ref().map(|r| r.summary.as_str()), Some(never_started));
+    assert_eq!(p.stopped_reason.as_deref(), Some("phase 1 (brief) did not start: CraftCrew stopped before its run began"));
+    assert_eq!(runs(&s).len(), 2, "nothing ran by itself");
+    // It runs again like any phase that did not finish.
+    decide(&c, &sid, json!(1), "improve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1 again", state_is(ProjectState::PhaseReview));
+    let ph = p.phases.first().unwrap();
+    assert_eq!((ph.state, ph.iteration, ph.report.as_ref().map(|r| r.summary.as_str())), (PhaseState::Review, 3, Some("Brief, again.")));
+    drop(c);
+
+    // Phase 2 has never run: it names no task.
+    mark(2);
+    let c = start(&s, 20, 0);
+    let p = project(&c, &sid);
+    let ph = p.phases.get(1).unwrap();
+    assert_eq!((p.state, ph.state, ph.iteration, &ph.task), (ProjectState::PhaseReview, PhaseState::Failed, 1, &None), "{p:#?}");
+    assert_eq!(ph.report.as_ref().map(|r| r.summary.as_str()), Some(never_started));
+    assert_eq!(runs(&s).len(), 3);
+}
+
+/// `tasks.resume` of a task of work in phases puts the work back where that task's end took it
+/// from: the plan's task, the project to `planning`; a task of a phase's latest run, the phase to
+/// work. A task of a run the phase has left behind is refused, with what runs the phase again.
+#[test]
+fn a_resumed_task_takes_its_plan_or_its_phase_back_to_work() {
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", "The planner could not read the folder.", false),
+            claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+            claude("work-1", "The disk is full.", false),
+            claude("work-1", "The disk is still full.", false),
+            claude("work-1", &report("The brief is written.", &[]), true),
+        ],
+        20,
+    );
+    let resume = |id: &str| c.call::<_, craftcrew_proto::ipc::TaskSummary>("tasks.resume", &json!({"id": id})).map_err(|e| e.to_string());
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    let p = wait(&c, &sid, "the plan failed", state_is(ProjectState::Failed));
+    assert!(p.error.as_deref().is_some_and(|e| e.starts_with("The plan could not be made:")), "{p:#?}");
+
+    // The plan's task goes on: the project is planning again, and its plan is read.
+    resume(&sent.task.id).unwrap();
+    let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    assert_eq!((p.error, p.phases.len()), (None, 1));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1 failed", state_is(ProjectState::PhaseReview));
+    let v1 = p.phases.first().unwrap().task.clone().unwrap();
+    assert_eq!(p.phases.first().map(|ph| (ph.state, ph.iteration)), Some((PhaseState::Failed, 1)));
+    // Run again, it fails again: its first run's task is of a run the phase has left behind.
+    decide(&c, &sid, json!(1), "improve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1 failed again", |p| p.state == ProjectState::PhaseReview && p.phases.first().is_some_and(|ph| ph.iteration == 2));
+    let v2 = p.phases.first().unwrap().task.clone().unwrap();
+    assert_eq!(p.phases.first().map(|ph| ph.state), Some(PhaseState::Failed));
+    let refused = resume(&v1).unwrap_err();
+    assert!(
+        refused.contains(&format!("task {v1} is a part of run v1 of phase 1 (brief), and the phase has run again since (v2), so it cannot go on")),
+        "{refused}"
+    );
+    assert!(refused.contains(&format!("improve the phase to run it again (`craftcrew session decide {sid} 1 improve`)")), "{refused}");
+    assert_eq!(project(&c, &sid).state, ProjectState::PhaseReview, "nothing changed");
+
+    // The task of its latest run goes on: the phase works again, and its report is written.
+    resume(&v2).unwrap();
+    let p = wait(&c, &sid, "phase 1", |p| p.state == ProjectState::PhaseReview && p.phases.first().is_some_and(|ph| ph.state == PhaseState::Review));
+    let ph = p.phases.first().unwrap();
+    assert_eq!(
+        (ph.iteration, ph.task.as_deref(), ph.report.as_ref().map(|r| r.summary.as_str())),
+        (2, Some(v2.as_str()), Some("The brief is written."))
+    );
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 5, "{runs:#?}");
+    assert_eq!(runs.get(1).and_then(|r| r["stdin"].as_str()), Some(GO_ON_PLAN));
+    assert_eq!(runs.get(4).and_then(|r| r["stdin"].as_str()), Some(GO_ON_PHASE));
 }
 
 /// `ids` in a straight line: each builds on the one before.

@@ -4,7 +4,7 @@ id: ab1e0b30-e73a-4465-b6a9-3e1b5954e1cb
 slug: images-batch
 title: 'Serijska obrada bez AI-ja: `images_batch` i dva recepta'
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d

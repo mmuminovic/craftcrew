@@ -4,7 +4,7 @@ id: 49c7d92a-5bc0-4461-9380-f46af629b9fe
 slug: ui-pregled-rezultata
 title: 'UI: rezultati se vide u aplikaciji'
 order: 41
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

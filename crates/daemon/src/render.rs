@@ -25,6 +25,7 @@ use craftcrew_core::fetch::free_path;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::render::{RenderArgs, Rendered, png_size};
 use craftcrew_proto::capabilities::RenderTool;
+use craftcrew_proto::deps::DepId;
 use serde_json::json;
 
 use crate::Daemon;
@@ -114,10 +115,23 @@ pub fn candidates(home: Option<&Path>, path: &OsStr, var: &dyn Fn(&str) -> Optio
     found
 }
 
-/// The programs that render code, found or not, for `agents.capabilities`.
-pub fn tools() -> Vec<RenderTool> {
+/// The programs that render code, found or not, for `agents.capabilities`. FFmpeg is the one of
+/// the dependency registry ([`crate::deps::find`]): the same program the media tools run, never
+/// another copy found on the way.
+pub fn tools(d: &Daemon) -> Vec<RenderTool> {
     let browser = find_browser();
     let node = craftcrew_agents::auth::locate_program("node");
+    let ffmpeg = crate::deps::find(d, DepId::Ffmpeg);
+    let ffmpeg_note = match &ffmpeg {
+        Some(found) => format!(
+            "FFmpeg{}: frames into video, and cutting, joining and encoding (the media_run tool)",
+            found.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default()
+        ),
+        None => {
+            let why = crate::deps::status(d, DepId::Ffmpeg).and_then(|status| status.problem).unwrap_or_else(|| "FFmpeg was not found.".to_owned());
+            format!("{} `craftcrew deps` shows how to get it; without it there are no media tools.", why.trim())
+        }
+    };
     vec![
         RenderTool {
             name: "chromium".to_owned(),
@@ -132,6 +146,7 @@ pub fn tools() -> Vec<RenderTool> {
             note: if node.is_some() { "Node.js, for visuals built with JavaScript tools".to_owned() } else { "Node.js was not found".to_owned() },
             path: node.map(|p| p.display().to_string()),
         },
+        RenderTool { name: "ffmpeg".to_owned(), note: ffmpeg_note, path: ffmpeg.map(|found| found.path.display().to_string()) },
     ]
 }
 

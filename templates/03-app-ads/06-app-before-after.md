@@ -71,3 +71,4 @@ The parts add up to 15.0 s (1.5 + 7.5 + 3.0 + 3.0) and 450 frames; every cut fal
 - No third-party UI or logo in any frame; any timer matches `timings.txt`.
 - Text inside the safe band and legible at phone size (a frame rendered 360 px wide); no fallback font.
 - Muted, the difference is clear from the frames alone (frames at 2, 5, 8 and 11 s).
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

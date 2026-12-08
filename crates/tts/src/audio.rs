@@ -1,5 +1,5 @@
 //! WAV files: raw samples wrapped in a RIFF header, the length of a WAV, and MP3 → WAV through
-//! the system `afconvert`.
+//! `ffmpeg` (any system; the caller says where it is) or the system `afconvert` (macOS).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -111,10 +111,33 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
-/// `afconvert -f WAVE -d LEI16 <mp3> <wav>`: an MP3 made into a 16-bit WAV.
+/// `ffmpeg -i <mp3> -c:a pcm_s16le -f wav <wav>`: an MP3 made into a 16-bit WAV of the same
+/// sample rate and channels, on every system. `ffmpeg` is the program to run (the caller found
+/// it); a `wav` that exists is not written over.
+pub fn to_wav_with_ffmpeg(ffmpeg: &Path, mp3: &Path, wav: &Path) -> Result<(), TtsError> {
+    let out = craftcrew_proto::process::command(ffmpeg)
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-i"])
+        .arg(mp3)
+        .args(["-vn", "-c:a", "pcm_s16le", "-f", "wav"])
+        .arg(wav)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| TtsError::Io(format!("cannot run {}: {e}", ffmpeg.display())))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let reason = stderr.lines().map(str::trim).rfind(|line| !line.is_empty()).map_or_else(|| out.status.to_string(), str::to_owned);
+        return Err(TtsError::Io(format!("ffmpeg could not make {} into a WAV: {reason}", mp3.display())));
+    }
+    if !wav.is_file() {
+        return Err(TtsError::Io(format!("ffmpeg wrote no {}", wav.display())));
+    }
+    Ok(())
+}
+
+/// `afconvert -f WAVE -d LEI16 <mp3> <wav>`: an MP3 made into a 16-bit WAV (macOS).
 pub fn to_wav(tools: &AudioTools, mp3: &Path, wav: &Path) -> Result<(), TtsError> {
     if cfg!(windows) {
-        return Err(TtsError::Io(format!("making {} a WAV needs macOS's afconvert: not supported on Windows (it stays MP3)", mp3.display())));
+        return Err(TtsError::Io(format!("making {} a WAV needs FFmpeg here (macOS's afconvert is not on Windows)", mp3.display())));
     }
     let out = craftcrew_proto::process::command(&tools.afconvert)
         .args(["-f", "WAVE", "-d", "LEI16"])
@@ -254,6 +277,64 @@ mod tests {
 
         let missing = AudioTools { afconvert: tmp.path().join("no-such-tool"), ..AudioTools::system() };
         assert!(matches!(to_wav(&missing, &mp3, &wav), Err(TtsError::Io(m)) if m.contains("cannot run")));
+    }
+
+    #[test]
+    fn to_wav_with_ffmpeg_runs_the_program_it_is_given() {
+        let tmp = tempfile::tempdir().unwrap();
+        let args = tmp.path().join("args");
+        let last = "for a; do out=\"$a\"; done";
+        let ffmpeg = script(tmp.path(), &format!("echo \"$@\" > '{}'\n{last}\ncp \"$7\" \"$out\"", args.display()));
+        let mp3 = tmp.path().join("narration.mp3");
+        let wav = tmp.path().join("narration.wav");
+        fs::write(&mp3, b"mp3 bytes").unwrap();
+        to_wav_with_ffmpeg(&ffmpeg, &mp3, &wav).unwrap();
+        assert_eq!(fs::read(&wav).unwrap(), b"mp3 bytes");
+        // Never over a file (`-n`), the sound only, 16-bit samples at the MP3's own rate.
+        assert_eq!(
+            fs::read_to_string(&args).unwrap().trim(),
+            format!("-nostdin -hide_banner -loglevel error -n -i {} -vn -c:a pcm_s16le -f wav {}", mp3.display(), wav.display())
+        );
+
+        fs::remove_file(&wav).unwrap();
+        let failing = script(tmp.path(), "echo 'warming up' >&2\necho 'a.mp3: Invalid data found when processing input' >&2\nexit 1");
+        let e = to_wav_with_ffmpeg(&failing, &mp3, &wav).unwrap_err();
+        assert!(
+            matches!(&e, TtsError::Io(m) if m.starts_with("ffmpeg could not make") && m.ends_with("Invalid data found when processing input")),
+            "{e}"
+        );
+        let silent = script(tmp.path(), "exit 0");
+        assert!(matches!(to_wav_with_ffmpeg(&silent, &mp3, &wav), Err(TtsError::Io(m)) if m.contains("ffmpeg wrote no")));
+        let missing = tmp.path().join("no-such-tool");
+        assert!(matches!(to_wav_with_ffmpeg(&missing, &mp3, &wav), Err(TtsError::Io(m)) if m.contains("cannot run")));
+    }
+
+    /// With the real FFmpeg named by `CRAFTCREW_FFMPEG` (`CRAFTCREW_FFMPEG=… cargo test -p
+    /// craftcrew-tts -- --ignored real_ffmpeg`): an MP3 like Edge's (24 kHz mono, 48 kbit/s), made
+    /// by ffmpeg itself, becomes a 16-bit WAV of the same rate and length.
+    #[test]
+    #[ignore = "needs CRAFTCREW_FFMPEG set to a real FFmpeg"]
+    fn real_ffmpeg_makes_an_mp3_a_wav() {
+        let ffmpeg = PathBuf::from(std::env::var_os("CRAFTCREW_FFMPEG").expect("set CRAFTCREW_FFMPEG to the real program"));
+        let tmp = tempfile::tempdir().unwrap();
+        let (mp3, wav) = (tmp.path().join("line.mp3"), tmp.path().join("line.wav"));
+        let made = std::process::Command::new(&ffmpeg)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=24000:duration=2"])
+            .args(["-ac", "1", "-c:a", "libmp3lame", "-b:a", "48k"])
+            .arg(&mp3)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        to_wav_with_ffmpeg(&ffmpeg, &mp3, &wav).unwrap();
+        let bytes = fs::read(&wav).unwrap();
+        assert_eq!((u16_at(&bytes, 20), u16_at(&bytes, 22), u32_at(&bytes, 24), u16_at(&bytes, 34)), (Some(1), Some(1), Some(24_000), Some(16)));
+        let length = wav_duration_ms(&bytes).unwrap();
+        assert!((1950..=2150).contains(&length), "{length} ms");
+        println!("{} bytes of MP3 -> {} bytes of WAV, {length} ms, 24 kHz mono 16-bit", fs::metadata(&mp3).unwrap().len(), bytes.len());
+        // Never over a file that is there.
+        let e = to_wav_with_ffmpeg(&ffmpeg, &mp3, &wav).unwrap_err();
+        assert!(matches!(&e, TtsError::Io(m) if m.contains("File exists")), "{e}");
+        assert_eq!(fs::read(&wav).unwrap(), bytes);
     }
 
     #[test]

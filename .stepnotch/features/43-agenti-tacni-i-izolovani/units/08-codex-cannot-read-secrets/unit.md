@@ -2,16 +2,22 @@
 schema_version: 1
 id: b4c2aa24-3371-4fcb-8a82-5b5027be81d7
 slug: codex-cannot-read-secrets
-title: "Codex ne čita CraftCrewove tokene"
+title: Codex ne čita CraftCrewove tokene
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
+git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 acceptance:
-  - "Test: argumenti Codexa za Read, Standard i Auto nose zabranu čitanja tokena i `config.toml`; Dangerous ne nosi nijednu"
-  - "Provjera na instaliranom Codexu (bez prompta) je u izvještaju, ili piše zašto nije moguća"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - >-
+    Test: argumenti Codexa za Read, Standard i Auto nose zabranu čitanja tokena
+    i `config.toml`; Dangerous ne nosi nijednu
+  - >-
+    Provjera na instaliranom Codexu (bez prompta) je u izvještaju, ili piše
+    zašto nije moguća
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: normal
 tags:
   - agents
@@ -20,6 +26,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Ostatak iz talasa 1 (tvoj izvještaj za `material-read-only-and-secrets`): deny pravila pokrivaju Claude i Antigravity; Codex i
 dalje može pročitati `~/.craftcrew/tokens` i `config.toml`, jer ima vlastiti sistem dozvola (`filesystem.deny_read` u profilu).

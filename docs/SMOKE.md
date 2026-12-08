@@ -19,24 +19,35 @@ apps (`AGENTS.md`). This file records manual checks with the apps installed in
 ## How to check an agent's image tool (`cargo xtask smoke --generate`)
 
 CraftCrew makes a picture from a prompt only with an agent CLI's own image tool, on the user's
-subscription (docs/ARCHITECTURE.md › AI generation). What is known about those tools comes from
-the CLIs' files and documentation; four facts the hub tool `generate_image` rests on need one real
-run each to confirm. The run spends a little of the plan's image allowance, so **the user starts
-it, by hand**; no agent and no `ci` step does.
+subscription (docs/ARCHITECTURE.md › AI generation). Four facts the hub tool `generate_image`
+rests on need one real run each to confirm. **For Codex they are answered** (the section of
+2026-12-08 at the end of this file: codex-cli 0.171.0, one picture in 23 s, nothing asked), and
+`image_command` and `image_output` are built on those answers; for `agy` they are not, and it is
+not used as a generator. The run spends a little of the plan's image allowance, so **the user
+starts it, by hand**; no agent and no `ci` step does.
 
 ```sh
 cargo xtask smoke --generate codex     # ChatGPT plan, Codex's built-in image tool
 cargo xtask smoke --generate gemini    # Google AI plan, agy's generate_image
 ```
 
-Before: `craftcrew agents capabilities` says `image: yes` for that agent. With Codex's
-`image_generation` feature off the smoke sends nothing and says how to turn it on
-(`codex features enable image_generation`). No app needs to run, and the real `~/.craftcrew` and
-`~/CraftCrew` are not used; the run shows up as one conversation in the CLI's own history.
+Before: `craftcrew agents capabilities` says `image: yes` for that agent. A Codex that does not
+list the `image_generation` feature is too old: the smoke sends nothing and says so (`codex
+update`). No app needs to run, and the real `~/.craftcrew` and `~/CraftCrew` are not used. For
+Both runs show up as one conversation in the CLI's own history, and the picture stays in the CLI's
+own folder (for Codex `~/.codex/generated_images/<thread_id>/`).
 
 What it does: checks the sign-in (subscription only), sends **one** prompt asking for **one**
-picture (a red circle; the file is to stay where the tool saved it) with the flags of a standard
-task and no apps, waits at most 5 minutes, and appends a section to this file. Everything the CLI
+picture (a red circle; the file is to stay where the tool saved it), waits at most 5 minutes, and
+appends a section to this file. For Codex the command is the very one the hub's `generate_image`
+starts for a picture (`craftcrew_agents::codex::image_command`: a task's command with the image
+tool on, your own skills, plugins and MCP servers off, Codex's own skills on, no hub), so the run
+answers for that command too, and the section has a line "What `generate_image` reads from these
+events": the conversation, the folder CraftCrew's own reader (`image_output`) looks in, and the
+files the answer names. The picture under "Pictures that appeared" lying in that folder means the
+tool works as built; a picture somewhere else, or "conversation unknown", means the reader must be
+changed to what the run really did (answers 2 and 3). For `agy` the command is the one
+of a standard task without apps. Everything the CLI
 printed stays in the temporary folder the section names: `events.jsonl` (stdout), `stderr.txt`,
 `command.txt`. It deletes nothing, also not the picture.
 
@@ -818,3 +829,32 @@ agents work in `pdfcraft-cli mcp`, in the task folder.
 - Check `launchctl getenv <APP>_CONTROL_PORT` for each app: nothing is left.
 - Delete `$S`.
 - Write down here what happened, with the macOS version and the date.
+
+## 2026-12-08 02:27 UTC — `cargo xtask smoke --generate codex`: one picture from the real CLI
+
+- CLI: `~/.nvm/versions/node/v24.21.0/bin/codex`, version 0.171.0. `codex features list`: `image_generation` is on (stable).
+- Command, in `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-generate-codex-53738/work` (the prompt on stdin):
+
+  ```
+  ~/.nvm/versions/node/v24.21.0/bin/codex -c 'forced_login_method="chatgpt"' exec --json --skip-git-repo-check -C /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-generate-codex-53738/work --add-dir /var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-generate-codex-53738/exchange --sandbox workspace-write -c 'web_search="live"' -c features.plugins=false -
+  ```
+- Prompt: "This is a one-picture check. With your own built-in tool for making pictures, make exactly one picture: a plain red circle on a white background, square. Do not draw it with code, SVG or a shell command, and make no second picture. Leave the file where the tool saved it: do not move, copy or rename it. Then answer in three lines: the name of the tool you used, the full path of the file, and whether you were asked to allow anything. If you have no such tool, answer only `no image tool`."
+- End: exit status: 0, after 23 s.
+- Events (`/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-generate-codex-53738/events.jsonl`, 7 lines): `thread.started` 1, `turn.started` 1, `item.completed/agent_message` 2, `item.started/command_execution` 1, `item.completed/command_execution` 1, `turn.completed` 1.
+- Events about a picture:
+  - `item.completed/agent_message`: `{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll use the imagegen skill to create the single picture."}}`
+  - `item.started/command_execution`: `{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'","aggregated_output":"","exit_code":null,"status":"in_progress"}}`
+  - `item.completed/command_execution`: `{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'","aggregated_output":"---\nname: \"imagegen\"\ndescription: \"Generate or edit raster images when the task benefits from AI-created … (19710 characters)`
+  - `item.completed/agent_message`: `{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Tool: image_gen  \nPath: ~/.codex/generated_images/01a25379-e1a9-7982-b477-cd0cb4412cbd/exec-1b150f25-dc73-46cf-92f7-17ea6e340521.png  \nAsked to allow anything: No"}}`
+- Pictures that appeared (looked in `/var/folders/8v/xc75ppvs0sl4xpr5nxbccjc40000gn/T/craftcrew-generate-codex-53738`, `~/.codex` and at the paths the events name):
+  - `~/.codex/generated_images/01a25379-e1a9-7982-b477-cd0cb4412cbd/exec-1b150f25-dc73-46cf-92f7-17ea6e340521.png` (1254×1254, 1.0 MB): outside the run's folder
+- Lines about a permission:
+  - `stdout: {"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'","aggregated_output":"---\nname: \"imagegen\"\ndescription: \"Generate or edit raster images when the task benefits from AI-created … (19710 characters)`
+- The agent's answer: "Tool: image_gen   / Path: ~/.codex/generated_images/01a25379-e1a9-7982-b477-cd0cb4412cbd/exec-1b150f25-dc73-46cf-92f7-17ea6e340521.png   / Asked to allow anything: No"
+
+The four answers (write them here after reading `events.jsonl`):
+
+1. Image tool offered in a headless run (yes / no; its name): yes. `image_gen`, reached through Codex's own system skill `imagegen` (it read `~/.codex/skills/.system/imagegen/SKILL.md` first, so the system skills must stay on).
+2. The event that carries the picture (kind; the field with the path or the data): none. The JSON stream has no item for the tool call and no image data; the path is only in the text of the last `item.completed/agent_message`. The reliable way is the folder: `$CODEX_HOME/generated_images/<thread_id>/`, with `thread_id` from the `thread.started` event, taking the files that appeared during the run.
+3. Where the file landed (path; inside or outside the task's folder): `~/.codex/generated_images/<thread_id>/exec-<id>.png`, outside the task's folder (1254×1254 PNG, 1.0 MB for a square picture). CraftCrew copies it into the task's folder.
+4. Permission (asked or not; what the headless run did; the rule that would allow it): not asked; the run made the picture and ended with exit 0 after 23 s with the flags of a standard task. No rule is needed.

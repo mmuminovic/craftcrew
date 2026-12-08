@@ -884,10 +884,10 @@ impl Policy {
             (PermissionMode::Dangerous, _) | (_, ToolEffect::Read | ToolEffect::Look) => Decision::Allow,
             (_, ToolEffect::Fenced { why }) => Decision::Deny { reason: format!("{what}: {why}") },
             (PermissionMode::Read, ToolEffect::Write) => {
-                Decision::Deny { reason: format!("{what} writes a file; this task is read only. Tell the user.") }
+                Decision::Deny { reason: format!("{what} writes a file, and the Read only mode allows only reading") }
             }
             (PermissionMode::Read, ToolEffect::Risky { why, .. }) => {
-                Decision::Deny { reason: format!("{what}: {why}; this task is read only. Tell the user.") }
+                Decision::Deny { reason: format!("{what}: {why}, and the Read only mode allows only reading") }
             }
             (PermissionMode::Standard | PermissionMode::Auto, ToolEffect::Write) => Decision::Allow,
             (PermissionMode::Standard, ToolEffect::Risky { why, risk }) => {

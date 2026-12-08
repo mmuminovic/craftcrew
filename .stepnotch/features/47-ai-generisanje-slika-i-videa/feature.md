@@ -4,7 +4,7 @@ id: cb87abae-76ca-45ac-b936-364556c81492
 slug: ai-generisanje-slika-i-videa
 title: AI generisanje slika i videa kroz pretplate
 order: 47
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

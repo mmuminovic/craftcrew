@@ -54,6 +54,7 @@ pub struct Config {
     pub skills: Skills,
     pub sessions: Sessions,
     pub narration: Narration,
+    pub images: Images,
     pub hub: HubSettings,
     pub media: Media,
 }
@@ -81,6 +82,7 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+            images: Images::default(),
             hub: HubSettings::default(),
             media: Media::default(),
         }
@@ -290,6 +292,32 @@ pub struct Sessions {
     /// Work in phases, the default of a new project: after an approval (the user's or
     /// Auto-accept's) the next phase starts by itself; `false`: it waits for `phases.start_next`.
     pub auto_next: bool,
+    /// Most turns an agent may take in one run of a part of a session (a message, a step of a
+    /// crew, a phase), unless the message says its own; outside sessions: `max_turns`.
+    pub max_turns: u32,
+    /// How many times a part of a session that ran out of its turns goes on by itself, in the
+    /// same conversation, before it fails; `0`: it fails the first time.
+    pub auto_continue: u32,
+    /// A running part of a session whose agent gave no sign for this many minutes is marked as
+    /// stalled (it is not stopped); a job the hub follows may be silent for `hub.job_minutes`.
+    /// `0`: nothing is marked.
+    pub stall_minutes: u32,
+    /// A part of a session whose run takes longer than this many minutes is stopped (its end
+    /// reason: `timed_out`); the time it waits for the user's approval is not counted. `0`: no
+    /// limit.
+    pub max_minutes: u32,
+}
+
+impl Sessions {
+    /// How long a running part may be silent before it is marked as stalled; `None`: never.
+    pub fn stall_after(&self) -> Option<std::time::Duration> {
+        (self.stall_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.stall_minutes) * 60))
+    }
+
+    /// How long one run of a part may take; `None`: as long as it does.
+    pub fn run_limit(&self) -> Option<std::time::Duration> {
+        (self.max_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.max_minutes) * 60))
+    }
 }
 
 impl Default for Sessions {
@@ -303,7 +331,28 @@ impl Default for Sessions {
             phase_fresh: true,
             auto_accept: false,
             auto_next: false,
+            max_turns: 80,
+            auto_continue: 2,
+            stall_minutes: 20,
+            max_minutes: 0,
         }
+    }
+}
+
+/// `[images]`: pictures made from a prompt by an agent CLI's own image tool, on that agent's
+/// subscription (the hub's `generate_image`). A session's Options › Images may say otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Images {
+    /// Agents may make pictures with `generate_image`.
+    pub generate: bool,
+    /// How many pictures one message may make before the user is asked to allow each further one.
+    pub max_per_message: u32,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        Self { generate: true, max_per_message: crate::generate::MAX_PER_MESSAGE }
     }
 }
 
@@ -626,6 +675,19 @@ phase_fresh = true
 # CraftCrew goes from the plan to the last phase without stopping, and you review it afterwards.
 auto_accept = false
 auto_next = false
+# Most turns an agent may take in one run of a message, a step or a phase of a session (work in a
+# session is bigger than a single task; outside sessions: max_turns above).
+max_turns = 80
+# A part of a session that runs out of its turns is not a failure yet: it goes on by itself in the
+# same conversation, at most this many times. 0: it fails the first time, and you press Continue.
+auto_continue = 2
+# A part of a session whose agent gives no sign of life for this many minutes (no text, no tool
+# call, no progress of a job) is marked as stalled, so you see that it may hang; it is not stopped.
+# A job CraftCrew follows (an export, a render) may be silent for job_minutes of [hub]. 0: never.
+stall_minutes = 20
+# Stop a part of a session whose run takes longer than this many minutes (waiting for your
+# approval is not counted); what it made stays and Continue goes on. 0: no limit.
+max_minutes = 0
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -665,6 +727,15 @@ stability = 0.5
 # How closely the voice keeps to the original, 0 to 1.
 similarity = 0.75
 url = "https://api.elevenlabs.io"
+
+# Pictures from a prompt: an agent asks CraftCrew's generate_image tool, and CraftCrew has the
+# image tool of an agent CLI make it on that CLI's subscription (Codex on the ChatGPT plan), saves
+# it in assets/generated and logs the prompt in GENERATED.md there. No API key is used, ever.
+[images]
+# false: agents make no pictures from a prompt (a session's Options > Images can say otherwise).
+generate = true
+# Pictures one message may make before you are asked to allow each further one.
+max_per_message = 8
 
 # What the CraftCrew MCP hub lets one tool list and one answer cost the agent that reads them.
 [hub]
@@ -785,6 +856,12 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.phase_fresh", Kind::Bool),
     ("sessions.auto_accept", Kind::Bool),
     ("sessions.auto_next", Kind::Bool),
+    ("sessions.max_turns", COUNT),
+    ("sessions.auto_continue", Kind::Int { min: 0, max: 20 }),
+    ("sessions.stall_minutes", Kind::Int { min: 0, max: 1440 }),
+    ("sessions.max_minutes", Kind::Int { min: 0, max: 10_080 }),
+    ("images.generate", Kind::Bool),
+    ("images.max_per_message", Kind::Int { min: 0, max: 1000 }),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),

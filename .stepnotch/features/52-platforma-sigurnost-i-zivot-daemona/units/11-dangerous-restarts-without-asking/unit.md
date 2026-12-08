@@ -2,17 +2,21 @@
 schema_version: 1
 id: bd070aba-53e9-4222-bc64-610093fb9d37
 slug: dangerous-restarts-without-asking
-title: "Dangerous režim restartuje aplikaciju bez pitanja"
+title: Dangerous režim restartuje aplikaciju bez pitanja
 order: 11
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: c193cb9030adb4dea60fef1d2750fd8c1f9cff6f
+git_base: c193cb9030adb4dea60fef1d2750fd8c1f9cff6f
 acceptance:
-  - "Test huba za svaki režim: Dangerous restartuje bez odobrenja i piše audit red; Standard i Auto pitaju kao prije"
-  - "S postavkom na `true` i Dangerous pita (test)"
-  - "Tabela dozvola i Hard rule 4 u ARCHITECTURE govore isto što i kod"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    Test huba za svaki režim: Dangerous restartuje bez odobrenja i piše audit
+    red; Standard i Auto pitaju kao prije
+  - S postavkom na `true` i Dangerous pita (test)
+  - Tabela dozvola i Hard rule 4 u ARCHITECTURE govore isto što i kod
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-23: aplikacija otvorena bez kontrolnog kanala uvijek traži odobrenje za restart, u svakom režimu: rad u Dangerous režimu bez
 nadzora čeka `approval_timeout_s` i onda taj alat padne, iako tabela dozvola kaže "nothing is asked". Hard rule 4 kaže suprotno.

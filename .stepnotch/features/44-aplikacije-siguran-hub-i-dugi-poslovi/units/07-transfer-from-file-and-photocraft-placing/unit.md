@@ -2,17 +2,23 @@
 schema_version: 1
 id: fb17dbeb-a01c-4bfb-a09c-210bc10391eb
 slug: transfer-from-file-and-photocraft-placing
-title: "`transfer` iz fajla i postavljanje u PhotoCraft"
+title: '`transfer` iz fajla i postavljanje u PhotoCraft'
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
+git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 acceptance:
-  - "PNG iz `assets/references/` se jednim pozivom postavlja u VectorCraft i FigCraft (test)"
-  - "fake-craft test postavlja PNG u aktivni PhotoCraft dokument kroz `transfer`, bez taska agenta"
-  - "`tools/list` taska u prozoru nema `photocraft__doc_place`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    PNG iz `assets/references/` se jednim pozivom postavlja u VectorCraft i
+    FigCraft (test)
+  - >-
+    fake-craft test postavlja PNG u aktivni PhotoCraft dokument kroz `transfer`,
+    bez taska agenta
+  - '`tools/list` taska u prozoru nema `photocraft__doc_place`'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: normal
 tags:
   - apps-core
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-13 i IMG-01 (audit slika, critical): put za unos preuzetih i generisanih medija. `file.placeEmbedded` PhotoCraftova
 automatizacija odbija (67 od 67 poziva `photocraft__doc_place` palo); radi `app.open {path}` → `layer.copyToDocument {document,

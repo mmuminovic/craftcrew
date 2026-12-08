@@ -177,6 +177,12 @@ pub struct TaskSummary {
     /// own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Why its last run ended without finishing (`craftcrew_proto::ending`): on a task that
+    /// failed, was cancelled or waits for a limit, and on one that is back in the queue to go on
+    /// by itself (`queued` with `out_of_turns` or `interrupted`). None: it ended well, or has not
+    /// run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_reason: Option<crate::ending::EndReason>,
 }
 
 /// A task's part in its session's work in phases: a version of the plan (or its questions), a run
@@ -274,10 +280,16 @@ pub struct TemplateInfo {
     /// Big enough for phases: choosing it turns "Plan first" on.
     #[serde(default)]
     pub plan_first: bool,
-    /// Its brief has prompts for an AI image or video tool, which the user runs themselves:
-    /// CraftCrew writes the prompts and builds the rest, it makes no picture or video from a prompt.
+    /// Its brief has prompts for an AI image or video tool: the clips and the music the user makes
+    /// themselves from the prompts CraftCrew writes; the stills too, unless this computer has a
+    /// picture generator (`generator_note` says which it is).
     #[serde(default)]
     pub generator: bool,
+    /// With `generator`: what to tell the user of it, as things stand on this computer now
+    /// (`agents.capabilities`, `images.generate`): its pictures are made here, or everything is
+    /// theirs to generate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator_note: Option<String>,
     /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
     #[serde(default)]
     pub builtin: bool,
@@ -324,6 +336,11 @@ pub struct SessionSummary {
     /// What its messages are sent with until a message changes it (`sessions.send`).
     #[serde(default, skip_serializing_if = "SessionSettings::is_empty")]
     pub settings: SessionSettings,
+    /// How far its last message is, while that one works (`sessions.answer` has it for any
+    /// message): parts done, and what each of the others does or waits for. The seconds in it
+    /// are as of when this was sent: ask `sessions.answer` for them now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What a session's messages are sent with: the choices of its last message. A message that
@@ -357,6 +374,14 @@ pub struct SessionSettings {
     pub auto_accept: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with `generate_image`; `None`: as the settings say
+    /// (`images.generate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked; `None`:
+    /// `images.max_per_message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images_per_message: Option<u32>,
 }
 
 impl SessionSettings {
@@ -489,6 +514,10 @@ pub struct MessageAnswer {
     /// Every task of the message, oldest first.
     #[serde(default)]
     pub tasks: Vec<TaskSummary>,
+    /// How far it is: the parts done and, while it is open, what each of the others does or
+    /// waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What `sessions.send` made: the session (new, when none was named) and the message's task.
@@ -2116,6 +2145,7 @@ mod tests {
                 intent: None,
                 phase: None,
                 template: None,
+                end_reason: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),
@@ -2139,6 +2169,7 @@ mod tests {
                 narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
                 project: None,
                 settings: SessionSettings::default(),
+                progress: None,
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {

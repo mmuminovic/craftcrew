@@ -155,6 +155,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The checklist of the skill `motion-direction` passes; at most three full-frame hits.
 - [ ] Step lengths come from the narration's files; captions match the voice.
 - [ ] No fallback font (skill `typography`); exact size and length per format.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

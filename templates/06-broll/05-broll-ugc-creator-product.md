@@ -67,4 +67,5 @@ Lay b-roll cutaways over the finished UGC ad `{{BASE_VIDEO}}` by `{{CREATOR}}` f
 - Every cutaway traced to `creator-broll/`, `brand-footage/` or `product/`; no other person in any cutaway.
 - The coverage sum inside 40–50 %, or the reason stated; at least 1 s of face between cutaways.
 - Captions match the speech; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, shot, source, and the coverage in % per format.

@@ -313,11 +313,15 @@ fn details(ui: &mut egui::Ui, row: &TemplateInfo) {
         ui.label(kit::text("Works in phases: turns Plan first on.", font::small(), t.faint));
     }
     if row.generator {
-        ui.add(egui::Label::new(kit::text(GENERATOR_NOTE, font::small(), crate::kit::Tone::Warning.color())).wrap());
+        // The daemon's own words, by what this computer can generate; an older daemon sends none.
+        let note = row.generator_note.as_deref().unwrap_or(GENERATOR_NOTE);
+        ui.add(egui::Label::new(kit::text(note, font::small(), crate::kit::Tone::Warning.color())).wrap());
     }
 }
 
-/// Said of a template whose brief has prompts for an AI image or video tool.
+/// Said of a template whose brief has prompts for an AI image or video tool when the daemon
+/// does not say it itself (`TemplateInfo.generator_note`: with a picture generator on this
+/// computer, only the clips and the music are the user's to make).
 pub const GENERATOR_NOTE: &str =
     "Needs your AI image or video tool: CraftCrew writes the prompts and builds the rest in the apps, it makes no picture or video from a prompt.";
 
@@ -356,6 +360,7 @@ mod tests {
     fn template(id: &str, name: &str, category: &str, plan_first: bool) -> TemplateInfo {
         TemplateInfo {
             generator: false,
+            generator_note: None,
             id: id.into(),
             name: name.into(),
             category: category.into(),

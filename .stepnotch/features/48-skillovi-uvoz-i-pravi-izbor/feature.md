@@ -4,7 +4,7 @@ id: 84a0ea4d-7bc1-4887-aab8-26260780f471
 slug: skillovi-uvoz-i-pravi-izbor
 title: 'Skillovi: korisnikovi skillovi u CraftCrewu i pravi izbor po poslu'
 order: 48
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

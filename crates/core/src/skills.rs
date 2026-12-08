@@ -293,6 +293,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
+    ("image-generation", &[("SKILL.md", include_str!("../../../skills/image-generation/SKILL.md"))]),
     (
         "ai-commercial",
         &[
@@ -378,10 +379,10 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
     ("spec-ad", &["typography", "motion-direction", "copywriting"]),
-    ("storyboard", &["typography", "copywriting"]),
+    ("storyboard", &["typography", "copywriting", "image-generation"]),
     ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction"]),
     ("ugc-video", &["typography", "motion-direction", "copywriting"]),
-    ("product-scenes", &["typography"]),
+    ("product-scenes", &["typography", "image-generation"]),
     ("broll-cutaways", &["typography", "motion-direction"]),
     ("talking-head-edit", &["typography", "motion-direction", "captions"]),
     ("captions", &["typography"]),
@@ -403,7 +404,8 @@ const MEDIA_TOOLS: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill
 /// What a skill's work needs on the computer besides the apps: rows of the dependency registry
 /// (`craftcrew_core::deps`). A message whose skills (the session's choice and its template's)
 /// need a row that is missing says so before any agent starts (`sessions.send`), with the way to
-/// install it. A skill whose text tells the agent to call `media_run` belongs here.
+/// install it. A skill whose work is done with the media tools (its `SKILL.md` sends the agent to
+/// `media_tools`) belongs here; one that works in an app and only measures its export does not.
 pub const REQUIRES: &[(&str, &[DepId])] = &[("video-editing", MEDIA_TOOLS)];
 
 /// The registry rows the skills `names` need ([`REQUIRES`]), each once in the registry's order,
@@ -445,13 +447,14 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("delivery-handoff", &[]),
     ("explainer-video", &[CraftApp::EffectCraft]),
     ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
+    ("image-generation", &[]),
     ("logo-sting", &[CraftApp::EffectCraft]),
     ("lower-thirds", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("marketing-strategy", &[]),
     ("motion-direction", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("music-for-video", &[CraftApp::SoundCraft]),
     ("pdf-delivery", &[CraftApp::PdfCraft]),
-    ("photo-batch", &[CraftApp::LightCraft]),
+    ("photo-batch", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("photo-edit", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("photo-slideshow", &[CraftApp::FilmCraft]),
     ("pitch-deck", &[CraftApp::DeckCraft]),
@@ -2028,6 +2031,92 @@ mod tests {
         assert_eq!(logo, "craftcrew-basics technical-drawing typography revision-notes");
     }
 
+    /// A picture is made from a prompt with the hub's `generate_image`: the skill for it names
+    /// only tools the hub has, the skills that plan generated pictures point to it, and no skill
+    /// says any more that CraftCrew cannot make one.
+    #[test]
+    fn the_skills_know_that_a_picture_can_be_generated() {
+        const SKILL: &str = "image-generation";
+        let all = builtin();
+        let tools: Vec<String> = crate::hub::tool_definitions(CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        let own = all.iter().find(|s| s.name == SKILL).expect("the skill is built in");
+        let text = &own.files.iter().find(|(path, _)| path == SKILL_FILE).unwrap().1;
+        // Every tool it tells the agent to call is one the hub offers.
+        for tool in ["generate_image", "render_html", "fetch_file", "image_info"] {
+            assert!(text.contains(&format!("`{tool}`")), "the skill does not name `{tool}`");
+            assert!(tools.iter().any(|t| t == tool), "`{tool}` is not a hub tool: {tools:?}");
+        }
+        // The call as the tool takes it.
+        let tool = crate::hub::tool_definitions(CraftApp::ALL).into_iter().find(|t| t["name"] == "generate_image").unwrap();
+        for argument in ["prompt", "references", "size", "name"] {
+            assert!(tool["inputSchema"]["properties"].get(argument).is_some(), "generate_image has no `{argument}`");
+            assert!(text.contains(&format!("**`{argument}`**")), "the skill does not explain `{argument}`");
+        }
+        assert!(text.contains(&format!("`{}`", crate::generate::LOG)) && text.contains("`assets/generated/<name>.png`"));
+        assert!(text.contains(&format!("{} unless the user chose otherwise", crate::generate::MAX_PER_MESSAGE)), "the limit per message");
+        // What it must say: never a key, no text or logo in the picture, and what to do without a
+        // generator (build it, stock, hand the prompt over).
+        for part in [
+            "\n## Never a key\n",
+            "Never ask the user for an API key",
+            "\n## No text and no logo in the picture\n",
+            "\n## Without a generator\n",
+            "`handoff.md`",
+            "`assets/takes/`",
+            "**the user's real product**",
+            "Only stills.",
+        ] {
+            assert!(text.contains(part), "the skill has no {part:?}");
+        }
+
+        // The skills that plan generated pictures point to it…
+        for name in ["video-prompts", "ai-commercial", "product-scenes", "storyboard", "graphic-design", "ad-creative", "ugc-video"] {
+            let skill = all.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("{name} is not built in"));
+            assert!(companions(skill, &all).iter().any(|(n, _)| n == SKILL), "{name} does not name `{SKILL}`");
+            let body = &skill.files.iter().find(|(path, _)| path == SKILL_FILE).unwrap().1;
+            assert!(body.contains("`generate_image`"), "{name} does not name the tool");
+        }
+        // …and the two whose whole work is generated stills bring it, whatever else they name.
+        let apps = [CraftApp::PhotoCraft, CraftApp::FilmCraft];
+        for name in ["product-scenes", "storyboard"] {
+            let session = strings(&[name]);
+            let given = choose(&all, &Request { session: Some(&session), apps: &apps, ..Default::default() });
+            assert!(names(&given.skills).contains(&SKILL), "{name}: {:?}", names(&given.skills));
+        }
+        // By default it comes with the words of the message, for any app.
+        let asked =
+            choose(&all, &Request { apps: &[CraftApp::PhotoCraft], prompt: "Generate a background picture for our poster", ..Default::default() });
+        assert!(names(&asked.skills).contains(&SKILL), "{:?}", names(&asked.skills));
+        // A template names it like any other skill; turned off, it is not added on its own.
+        let off = strings(&[SKILL]);
+        let given =
+            choose(&all, &Request { apps: &[CraftApp::PhotoCraft], prompt: "Generate a background picture", disabled: &off, ..Default::default() });
+        assert!(!names(&given.skills).contains(&SKILL));
+
+        // No skill says that CraftCrew cannot make a picture. (A clip is another matter.)
+        for skill in &all {
+            for (path, body) in &skill.files {
+                let plain = body.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+                for denial in [
+                    "craftcrew does not generate pictures",
+                    "craftcrew does not generate them",
+                    "craftcrew does not make them",
+                    "craftcrew does not make pictures",
+                    "craftcrew makes no picture",
+                    "craftcrew cannot make a picture",
+                    "craftcrew cannot generate",
+                    "generated outside craftcrew",
+                    "which craftcrew does not drive",
+                ] {
+                    assert!(!plain.contains(denial), "{}/{path} still says \"{denial}\"", skill.name);
+                }
+            }
+        }
+    }
+
     /// What the user turned off is not given by default, not even the basics; their own skills
     /// always are; a template's skills come whole, with what they name, and replace the fit by apps.
     #[test]
@@ -2679,6 +2768,33 @@ mod tests {
         assert!(check_phases(&empty_cell).is_err());
     }
 
+    /// A skill that gives a loudness target has a checklist, and the checklist names the step
+    /// that reads the loudness of a finished file: the hub's `media_run` with the media tools
+    /// `probe` and `check`. No app measures an exported file.
+    #[test]
+    fn a_skill_with_a_loudness_target_names_the_media_check() {
+        let mut named = 0;
+        for (name, files) in BUILTIN {
+            let Some((_, body)) = files.iter().find(|(path, _)| *path == "SKILL.md") else { continue };
+            if !body.contains("LUFS") {
+                continue;
+            }
+            // The checklist: `## Checklist`, `## Check before you deliver`, `## 5. Check`.
+            let checklist = body
+                .split("\n## ")
+                .find(|section| {
+                    let title = section.lines().next().unwrap_or_default().trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+                    title == "Checklist" || title == "Check" || title == "Check before you deliver"
+                })
+                .unwrap_or_else(|| panic!("{name} gives a loudness target and has no checklist"));
+            for word in ["`media_run`", "`probe`", "`check`"] {
+                assert!(checklist.contains(word), "{name}: the checklist does not name {word}");
+            }
+            named += 1;
+        }
+        assert!(named >= 8, "{named} skills name the check");
+    }
+
     /// No built-in skill asks a command to wait: the hub follows an export or a render as a job,
     /// and a request that waits answers `timeout` at the channel's deadline while the work goes on.
     #[test]
@@ -2700,16 +2816,18 @@ mod tests {
     /// CraftCrew tools that exist, and a valid `## Phases` table where it has one.
     #[test]
     fn what_a_skill_needs_on_the_computer() {
-        // A skill that sends the agent to the media tools needs them; one that only mentions
-        // them for a case ("when your tool list has media_tools") does not.
+        // A skill whose work is done with the media tools (its SKILL.md sends the agent to
+        // `media_tools` for them) needs them. One that works in an app and only measures its
+        // export with `probe`, or names them for a case in another file, does not: the hub says
+        // what is missing when that call comes.
         for (name, text) in
             BUILTIN.iter().filter_map(|(name, files)| files.iter().find(|(path, _)| *path == "SKILL.md").map(|(_, text)| (*name, *text)))
         {
             let listed = REQUIRES.iter().any(|(skill, _)| *skill == name);
             assert_eq!(
-                text.contains("media_run"),
+                text.contains("media_tools"),
                 listed,
-                "{name}: a skill whose SKILL.md tells the agent to call media_run has a line in skills::REQUIRES, and only such a skill"
+                "{name}: a skill whose SKILL.md sends the agent to media_tools has a line in skills::REQUIRES, and only such a skill"
             );
         }
         for (skill, rows) in REQUIRES {

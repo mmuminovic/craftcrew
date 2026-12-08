@@ -2,18 +2,24 @@
 schema_version: 1
 id: 56146248-5dc9-49d3-b8a8-d8fb931b7a4b
 slug: settings-media-tools
-title: "Settings › Media tools i upozorenje prije slanja"
+title: Settings › Media tools i upozorenje prije slanja
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
+git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 acceptance:
-  - "kittest pokriva stanja: nedostaje, instalira se s korakom, instalirano, neuspjelo"
-  - "Screenshot grupe je u izvještaju"
-  - "Sesija koja je izabrala `video-editing` bez `ffmpeg` dobija upozorenje prije starta agenta (test)"
-  - "UI crate i dalje zavisi samo od `craftcrew-proto` i `craftcrew-ipc`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    kittest pokriva stanja: nedostaje, instalira se s korakom, instalirano,
+    neuspjelo
+  - Screenshot grupe je u izvještaju
+  - >-
+    Sesija koja je izabrala `video-editing` bez `ffmpeg` dobija upozorenje prije
+    starta agenta (test)
+  - UI crate i dalje zavisi samo od `craftcrew-proto` i `craftcrew-ipc`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: high
 tags:
   - ffmpeg-deps
@@ -22,6 +28,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Instalacija mora biti jedan klik, bez ičega iza korisnikovih leđa; i korisnik mora saznati da nešto nedostaje prije nego agent
 potroši korake pretplate.

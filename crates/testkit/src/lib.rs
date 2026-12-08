@@ -24,6 +24,7 @@ pub mod fake_browser;
 pub mod fake_craft;
 pub mod fake_deps;
 pub mod fake_ffmpeg_skill;
+pub mod fake_image;
 pub mod fake_media;
 pub mod fake_tts;
 pub mod media;
@@ -62,6 +63,25 @@ pub use spawn::{
 /// --json` print (`success`, `mcp-tools`, `max-turns` / `error`, `limit`), for `FAKE_FIXTURE`.
 pub fn agent_fixture(agent: craftcrew_proto::AgentKind, name: &str) -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures")).join(agent.as_str()).join(format!("{name}.jsonl"))
+}
+
+/// What `claude -p --output-format stream-json` prints for a run that used up its turns (`max`)
+/// in the conversation `session`: it starts, says `said`, and ends with `error_max_turns`, as
+/// `fixtures/claude/max-turns.jsonl` does. For a run of `FAKE_FIXTURE_DIR` (write it as
+/// `NN.jsonl`), where each run needs a session and an answer of its own.
+pub fn claude_out_of_turns(session: &str, said: &str, max: u32) -> String {
+    use serde_json::json;
+    let usage = json!({"input_tokens": 12, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 31_000, "output_tokens": 180, "service_tier": "standard"});
+    let lines = [
+        json!({"type": "system", "subtype": "init", "cwd": "/tmp", "session_id": session, "tools": ["Read"], "mcp_servers": [], "model": "claude-opus-5-5",
+            "permissionMode": "default", "apiKeySource": "none", "claude_code_version": "2.1.296", "output_style": "default", "uuid": "0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"}),
+        json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "id": "msg_01Turns", "type": "message", "role": "assistant",
+            "content": [{"type": "text", "text": said}], "stop_reason": null, "stop_sequence": null, "usage": usage},
+            "parent_tool_use_id": null, "session_id": session, "uuid": "00000000-0000-4000-8000-000000000001"}),
+        json!({"type": "result", "subtype": "error_max_turns", "is_error": true, "duration_ms": 1591, "duration_api_ms": 1530, "num_turns": max,
+            "stop_reason": null, "session_id": session, "total_cost_usd": 0, "usage": usage, "errors": [format!("Reached maximum number of turns ({max})")]}),
+    ];
+    lines.iter().map(serde_json::Value::to_string).collect::<Vec<_>>().join("\n") + "\n"
 }
 
 /// `fixtures/real/<agent>.jsonl`: what the real CLI printed (`cargo xtask record-fixtures`).

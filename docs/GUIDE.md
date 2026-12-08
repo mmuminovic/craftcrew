@@ -219,6 +219,28 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 
+### Looking at pictures
+
+A click on a picture (a screenshot in a message or a task, a preview of a phase) opens the
+**viewer** over the window:
+
+- its name, which one it is of how many, its pixels and its size on disk;
+- **←** and **→** (or the round buttons at the sides) go through the pictures of that message,
+  task or phase; **Esc** closes;
+- **Fit** and **100%** (the keys **0** and **1**), the wheel zooms where the pointer is, a drag
+  moves the picture, a double click goes between the two; a transparent picture lies on a
+  checkerboard;
+- **Compare** puts a second picture beside it (**Side by side**, moved and zoomed together) or
+  under a line you drag (**Slider**): the version before it, else the picture before it, or any
+  other one from the **with …** menu;
+- pictures that are versions of one another — `logo-v1.png` and `logo-v2.png`, or the same name
+  in `vectorcraft/v1/` and `vectorcraft/v2/` — are one tile with their count in the strip at the
+  bottom, with a chip per version and **Compare last two**;
+- **Show in Finder**, **Transfer to…** (the Transfer screen with this file), **Use as material**
+  (the picture joins the next message's material; the button then reads **In the material** and
+  takes it out again) and **Change this…** (the composer gets the picture and the start of the
+  request, "Change logo.png: ").
+
 ## 5. A first task, step by step
 
 1. Open VectorCraft from CraftCrew (Apps → Start) or let the task start it.
@@ -289,8 +311,35 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
 - **Turns:** an agent may take at most `max_turns` steps per task (40 by default). If it runs out,
   the task says so; press **Continue** (or `craftcrew continue <id> "continue"`) and raise the limit
   for big multi-app jobs: `craftcrew config set max_turns 100`.
+- **Turns in a session:** a message, a step of a crew and a phase each get `sessions.max_turns`
+  (80). One that runs out is not a failure yet: CraftCrew sends it on by itself in the same
+  conversation, at most `sessions.auto_continue` times (2), so a step that needed a little more
+  still finishes and the steps that need it still run. Only then it fails, saying how often it
+  went on; **Continue** (or `craftcrew resume <id>`) gives it the same again. For bigger work in
+  one go: `craftcrew config set sessions.max_turns 120`. `sessions.auto_continue 0` turns it off.
 - **Plan limits:** when your subscription's usage limit is reached, the task waits ("waiting for
   plan limit") and continues by itself after the reset; the other agent keeps working.
+- **When CraftCrew stops in the middle:** a message, a step or a phase of a session that was
+  working goes on by itself the next time CraftCrew starts, in the same conversation, and the
+  rest of its message follows (the next steps, the answer, the phase's report). If CraftCrew
+  stops under the same one a second time it is marked as interrupted, and **Continue** (or
+  `craftcrew resume <id>`) goes on. A task outside a session is marked as interrupted the first
+  time.
+- **A message that looks stuck:** a part of a session whose agent gives no sign of life for
+  `sessions.stall_minutes` (20) — no text, no tool call, no progress of an export — is marked as
+  **stalled**, with the tool call it made last. It is not stopped: a slow model or a long script
+  may still be working, and the mark goes away with its next sign; cancel it if it hangs. An
+  export or render CraftCrew follows reports its progress and may be quiet for `job_minutes`
+  (60). `craftcrew session list` shows how far a working message is ("2 of 3 done") and, for a
+  part that has not started, what it waits for (its app, the steps it needs, the agent's usage
+  limit). To stop any run after a fixed time, set `sessions.max_minutes`
+  (`craftcrew config set sessions.max_minutes 120`): the part fails as timed out, what it made
+  stays, and **Continue** goes on.
+- **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
+  that were skipped for it run, and the message gets a new answer (the old one stays in the
+  history). A phase's task takes its phase back to work and its report is written again. What has
+  been built on since is not reopened: a step of an earlier message asks for a new message, a
+  task of an earlier run of a phase for **Improve**.
 
 ### 6.6 Transfers
 
@@ -429,6 +478,53 @@ coordinator: talk it answers itself, with no plan and no app started.
   a sound or a font to start from, and save it with `fetch_file` into the session's
   `assets/references/`, with where it came from and its license in `SOURCES.md` there. Check the
   licenses before you publish.
+- **Pictures from code.** What is laid out rather than drawn (a quote card, a chart, a price
+  table, a title card, a diagram) the agent can write as an HTML or SVG file and turn into a PNG
+  of the exact size with `render_html`: the page is rendered by a Chromium browser on this
+  computer (Chrome, Chromium, Edge or Brave), headless, with its own empty profile and no
+  network, so everything the page shows comes from the session's folder. The picture lands next
+  to the page and is then used in the apps like any other. Without such a browser the agent is
+  told so and builds the picture in an app instead (`craftcrew agents capabilities` shows which
+  browser was found).
+- **Pictures from a prompt.** When a picture has to be invented (a scene, a background, a key
+  frame, an illustration), the agent asks `generate_image`, and CraftCrew has it made by an agent
+  CLI's own image tool, on **your** subscription: today that is Codex on a ChatGPT plan. No API
+  key is used and none is ever asked for; Claude's agents ask the same tool, so a picture can be
+  made whoever does the work. `craftcrew agents capabilities` says whether this computer has a
+  generator.
+  - Each picture is saved in the session's `assets/generated/`, never over a file, and
+    `GENERATED.md` there lists every one with its prompt, references and time. Codex keeps its
+    own copy in `~/.codex/generated_images/`; CraftCrew copies from there and removes nothing.
+  - A picture takes from about twenty seconds to a few minutes. You ask for a shape (square,
+    landscape, portrait); the generator chooses the pixels, and the agent cuts the picture to
+    the exact size in the app.
+  - A message makes at most **8** pictures (`images.max_per_message`); each further one asks you
+    first (in **Auto** it is refused, in **Dangerously skip permissions** nothing is asked).
+    `images.generate = false` turns generating off; a session can say otherwise for itself.
+  - Pictures count against your plan's own image allowance. When it is used up the agent is told
+    when it resets and goes on without generating.
+  - Words, logos and your real product are never generated: text is set in the apps and the
+    product is your photo (skill `image-generation`).
+  - Without a generator the agent builds the picture another way (from code, in an app, from
+    stock) or hands you the prompt, as it does for video.
+  - **In the window.** Every generated picture is a card in the conversation: the picture (a
+    click opens the viewer), "Generated by Codex", its real size, which picture of the message
+    it is and how long it took, the prompt with **Copy prompt**, and **Use as material** (it
+    joins your next message's material). **Options › Images** in the composer has **Generate
+    images** and **Limit per message** for this session's next messages (the session keeps
+    them); with no generator the switch is off and says why. One more picture than the limit
+    asks in the approvals at the bottom of the chat ("One more picture? It would be picture 9 of
+    this message; the limit is 8."). **Settings › Subscriptions** shows for each agent
+    **Images: yes / no / unknown** with how or why, **Video: no**, and "Makes CraftCrew's
+    pictures" on the agent whose image tool is run.
+  - **Clips you make.** When a session asked you for clips (its `handoff.md`), the end of its
+    conversation has a card with the state ("Waiting for your clips (2 of 3)"), every clip with
+    its takes and **Copy prompt**, **Reveal folder** (`assets/takes/`) and **Continue with these
+    takes**, which sends the new files on as the session's next message without touching what
+    you are writing in the composer.
+- **Video from a prompt is yours to make.** No agent CLI makes a clip on a subscription: the
+  agent writes the prompts into `handoff.md`, you run them in your own tool and put the clips in
+  the session's `assets/takes/`, and the session goes on with them.
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.
@@ -562,7 +658,7 @@ through CraftCrew's tools in the apps.
   - `ad-creative` — what an ad or post says before it is designed: the strategy in one sentence
     with a human insight, the obvious ideas set aside, the awareness stage, 3–5 angles, 15–20
     headlines, concepts with a key visual that pass a filter (the competitor's logo test) and a
-    recommendation, prompts for pictures you generate elsewhere (ArtCraft), a layout from a library of proven static templates (founder message, product grid,
+    recommendation, prompts for the generated pictures (made with `generate_image`, or by you in your own tool), a layout from a library of proven static templates (founder message, product grid,
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`; which format to make first (the ones that open new audiences and the ones that
@@ -669,6 +765,11 @@ through CraftCrew's tools in the apps.
     approved;
   - `video-prompts` — the motion prompt per clip for the AI video tool you bring (such as
     ArtCraft), in the shape the model reads, 2–3 takes judged, everything logged in `prompts.md`;
+  - `image-generation` — a picture from a prompt with `generate_image`: when to generate and
+    when to build it in the apps, the prompt and the references, a few takes and choosing one,
+    never text, a logo or your real product in the picture, never an API key, and what to do
+    when this computer has no generator; it comes with every template whose brief has prompts
+    for an AI tool;
   - `ai-commercial` — a product commercial from generated stills and clips: a look bible, one
     approved presenter reference, the real product as the reference and its label composited,
     never generated, stills approved before image-to-video, the edit in FilmCraft;
@@ -790,11 +891,13 @@ them in seventeen categories; you can add your own.
   safe zones, loudness, checks), never one job's content: the product, brand, market, language,
   occasion and every line of copy are fields filled from your words and material. Each lists its
   inputs, what it delivers, the order of work and the checks the agent runs before it hands over.
-- **Templates that need your AI tool.** CraftCrew makes no picture, video or music from a prompt:
-  its agents work in the ArtCraft apps. A template whose brief hands prompts to an AI image,
-  video or music tool says so in the list (hover it in the window; `*` in `craftcrew templates
-  list`): the agent writes the prompts to a file for you, builds everything that can be built in
-  the apps, and says what is still to generate and where to put it.
+- **Templates that need an AI tool.** A template whose brief has prompts for an AI image, video
+  or music tool says so in the list (hover it in the window; `*` in `craftcrew templates list`),
+  in the words that fit this computer. With a picture generator (above: Pictures from a prompt)
+  its stills are made in the session, and only the clips and the music are yours to generate.
+  Without one, everything is: the agent writes the prompts to a file for you, builds everything
+  that can be built in the apps, and says what is still to generate and where to put it. No
+  video and no music is ever made from a prompt by CraftCrew.
 - **Skills:** the template's skills go with that message's agents only; the session's own choice
   of skills stays as it is. The window says so above the chat when a template names a skill that
   does not exist.
@@ -834,6 +937,31 @@ craftcrew run "Make a poster for Sarajevo Jazz: logo in VectorCraft, photo in Ph
 ```sh
 craftcrew run "Export every open document as PDF and take a screenshot" --all --mode per_app
 ```
+
+**A folder of photos without AI**
+
+When only the files change (another format, another size, one ready look), no agent is needed:
+the installed command line program of PhotoCraft or LightCraft does the whole folder.
+
+```sh
+craftcrew images convert ~/CraftCrew/shoot --format webp --quality 82
+craftcrew images resize  ~/CraftCrew/shoot --long-edge 1600                       # proportions kept, never enlarged
+craftcrew images resize  ~/CraftCrew/shoot --width 1080 --height 1350 --fit fill  # exactly 1080 × 1350, cut from the middle
+craftcrew images develop ~/CraftCrew/raw --preset <preset id> --long-edge 2048    # LightCraft, RAW files too
+craftcrew images actions ~/CraftCrew/shoot --actions ~/CraftCrew/border.json      # a recorded PhotoCraft action list
+craftcrew recipe run resize-folder --var folder=$HOME/CraftCrew/shoot --var long_edge=1600
+```
+
+Each run is a task of its own (`craftcrew tasks`, `craftcrew cancel <id>`), and the results are new
+files in its folder, `~/CraftCrew/tasks/<id>/<converted|resized|developed|actions>/`, named
+`<name>_<width>x<height>.<format>`. A name that is taken gets `-2`: nothing is ever written over, and
+the folder you gave is not touched. The command prints a row per file; one that fails does not stop
+the others, is listed with the program's reason (also in `errors.txt` beside the results), and makes
+the exit code 5. The files are read only inside `~/CraftCrew`. `convert`, `resize` and `actions` need
+`photocraft-cli`, `develop` needs `lightcraft-cli`: without the program nothing runs and the message
+says how to install it (`craftcrew install-cli photocraft`). An action list can run any PhotoCraft
+command, so `actions` asks for your approval in the standard mode. Agents have the same batch as the
+tool `images_batch`, and its results then go into their task's or session's folder.
 
 **Work from a folder of material**
 
@@ -906,6 +1034,8 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `report-pack` | Data (`--var data=…`) to a checked GridCraft workbook, a DeckCraft deck with charts of the same numbers, and one combined PDF in PdfCraft. |
 | `proposal-pdf` | A proposal written and laid out in WordCraft (`.docx`, `.pdf`), finished in PdfCraft. |
 | `product-render` | A product modelled in SolidCraft, its material in MaterialCraft, labelled in TextureCraft, renders finished in PhotoCraft. |
+| `convert-folder` | Every image of a folder in another format (`--var format=webp --var quality=82`), in the task's folder. Without AI; needs `photocraft-cli`. |
+| `resize-folder` | Every image of a folder at a longer side you give (`--var long_edge=1600`), proportions kept, never enlarged, in the task's folder. Without AI; needs `photocraft-cli`. |
 | `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
 
 ```sh
@@ -934,7 +1064,7 @@ default = "Sarajevo Jazz"
 
 [[steps]]
 id = "logo"
-kind = "agent"                 # agent | app (one command) | transfer | summary
+kind = "agent"                 # agent | app (one command) | transfer | summary | images (a batch on files)
 apps = ["vectorcraft"]
 prompt = "Draw a logo for {{vars.title}} and export it as PNG."
 
@@ -961,7 +1091,10 @@ Steps without `needs` between them run at the same time; `foreach` repeats a ste
 `{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on, and `{{workspace}}` is the
 workspace folder as a whole path. An agent step may name its `agent` (`claude`, `codex` or
 `gemini`), work `headless = true` (no app windows, on copies in its task folder) and take an
-`input` file to work on a copy of; any step may carry a `fail_message` for the user.
+`input` file to work on a copy of; any step may carry a `fail_message` for the user. A step of
+`kind = "images"` is a batch on image files without AI (see "A folder of photos without AI" in
+§ 7): `command` is `convert`, `resize`, `develop` or `actions`, and `params` holds `inputs` and the
+operation's own values, as in `params = { inputs = ["{{vars.folder}}"], long_edge = 1600 }`.
 `recipes/schema.json` gives completion in editors.
 
 ## 9. Using CraftCrew from your own Claude (MCP)
@@ -1050,7 +1183,13 @@ The most useful ones:
 | `sessions.coordinator_effort` | `""` | the coordinator's effort; empty: the message's own |
 | `sessions.auto_accept` | `false` | work in phases, for new projects: the plan and every phase that ends well are approved by themselves (section 6.7) |
 | `sessions.auto_next` | `false` | work in phases, for new projects: after an approval the next phase starts by itself (section 6.7) |
+| `sessions.max_turns` | `80` | turns per run of a message, a step or a phase of a session (section 6.5) |
+| `sessions.auto_continue` | `2` | how many times a part of a session that ran out of turns goes on by itself before it fails; `0`: never (section 6.5) |
+| `sessions.stall_minutes` | `20` | a running part of a session whose agent gives no sign of life for this long is marked as stalled (not stopped); `0`: never (section 6.5) |
+| `sessions.max_minutes` | `0` | stop a part of a session whose run takes longer than this many minutes (it fails as timed out and can be continued); `0`: no limit (section 6.5) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
+| `images.generate` | `true` | agents may make a picture from a prompt with `generate_image` (Codex's own image tool, on your ChatGPT plan; no key); `false`: never. A session can say otherwise (Options › Images) |
+| `images.max_per_message` | `8` | how many pictures one message may make before each further one asks you; `0`: every picture asks. In "Auto" the pictures past the limit are refused, in "Dangerously skip permissions" nothing is asked |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
 | `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |
@@ -1108,4 +1247,5 @@ craftcrew config set max_turns 100
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
 | Tasks stay queued and nothing starts | `craftcrew doctor`: if it starts with "Settings (config.toml) … the settings cannot be used", fix the line it names in `~/.craftcrew/config.toml`; the tasks start by themselves. |
 | A setting you changed in `config.toml` has no effect | Its name may be typed wrong: `craftcrew doctor` lists settings it does not know, with the one you probably meant. |
+| "Speech to text is not ready: Speech model is missing" | An agent wanted the words of a recording (for captions, removing pauses, picking short clips) and whisper.cpp or its model is not installed. Install it in Settings › Media tools or with `craftcrew deps install whisper whisper-model` (the model is a download of about 150 MB), then send the message again. Nothing is sent anywhere: the recording is transcribed on this computer, into an `.srt`, a `.words.json` and a `.txt` in the session's assets. |
 | Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. For a more detailed daemon log, start it with `CRAFTCREW_LOG=debug craftcrew daemon` (after `craftcrew daemon --stop`). |

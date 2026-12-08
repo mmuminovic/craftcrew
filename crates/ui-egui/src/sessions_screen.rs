@@ -613,7 +613,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     {
         state.sessions.view = Some(v);
     }
-    crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
     confirm_delete(ui.ctx(), state, actions);
     confirm_retry(ui.ctx(), state, actions);
 }
@@ -937,6 +936,7 @@ fn conversation(
             .show(ui, |ui| approvals(ui, &pending, actions));
     }
     let retry = !view.working() && !state.sessions.retrying && state.connection.shows_content();
+    let (handoff, working) = (view.info.handoff.clone(), view.working());
     egui::ScrollArea::vertical().id_salt(("session", summary.id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
         // Room for the scroll bar on the right.
         ui.set_max_width(ui.available_width() - 12.0);
@@ -977,6 +977,11 @@ fn conversation(
                     crew_message(ui, state, crew, thumbs, markdown, answerable, &ctx, actions);
                 }
             }
+            ui.add_space(8.0);
+        }
+        // The clips the session asked the user for, and which are there.
+        if let Some(handoff) = &handoff {
+            crate::generation_view::handoff(ui, state, &summary, handoff, working, actions);
             ui.add_space(8.0);
         }
     });
@@ -1304,6 +1309,7 @@ fn message(
             });
         }
         activity(ui, m, busy(task.state));
+        crate::generation_view::pictures(ui, state, thumbs, &m.events, actions);
         shots(ui, state, thumbs, m);
         if failed(task.state) && task.phase.is_none() && phased.part().is_none() {
             let session = task.session.clone().unwrap_or_default();
@@ -1482,8 +1488,10 @@ fn shots(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, m: &Se
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-        for path in shots {
-            shot(ui, state, thumbs, path);
+        for (i, path) in shots.iter().enumerate() {
+            if shot(ui, thumbs, path) {
+                crate::viewer::open(state, &shots, i);
+            }
         }
     });
 }
@@ -1857,6 +1865,10 @@ fn crew_message(
                 });
             }
         }
+        // The pictures the crew's agents generated.
+        for m in crew.steps.iter().chain(crew.merge.iter()) {
+            crate::generation_view::pictures(ui, state, thumbs, &m.events, actions);
+        }
         // A phase done by a crew: its report, from the answer.
         if phased.part().is_some() && !crew.open() {
             phased.card(ui, state, thumbs, &task.id, answer, actions);
@@ -2027,7 +2039,7 @@ fn run_stats(ui: &mut egui::Ui, task: &TaskInfo) {
     .on_hover_text("What the agent CLI reported for this step; nothing is billed per token.");
 }
 
-pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
+pub(crate) fn shot(ui: &mut egui::Ui, thumbs: &mut Thumbnails, path: &str) -> bool {
     let t = TOKENS;
     let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
     let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
@@ -2056,9 +2068,7 @@ pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnai
         }
     };
     let hint = if failed { format!("{name} — cannot be previewed here") } else { format!("{name} — click to enlarge") };
-    if response.on_hover_text(hint).clicked() {
-        state.zoom = Some(path.to_owned());
-    }
+    response.on_hover_text(hint).clicked()
 }
 
 /// The files of the session's folder, on the right: a tile by type, the name cut in the middle,
