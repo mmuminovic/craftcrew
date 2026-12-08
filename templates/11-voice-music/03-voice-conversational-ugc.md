@@ -84,4 +84,5 @@ The windows (23.8 s), five airs of 0.4 s and one of 0.6 s (2.6 s) and the end ca
 - No line in the first person about using or buying the product; every feature found in `proof.txt` or the user's words.
 - Captions match the spoken words, in the real spelling, one or two words each.
 - With `{{VIDEO}}`: each version exactly its length; the timeline screenshot shows each cutaway starting while the word that names it is heard; a frame at 360 px wide with a caption is legible.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, line, words, budget, duration, window, rate, file.

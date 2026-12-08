@@ -53,4 +53,5 @@ Cut a recap of `{{SUBJECT}}` of about `{{TARGET_LENGTH}}` from the raw clips in 
 - A frame from every shot: sharp, exposed, the subject inside the safe area; no shot repeated.
 - The clips look like one film: frames of neighbours side by side, the same white and the same skin.
 - Size, rate, codecs, loudness (within 1 LU of −14 LUFS) and true peak (at most −1 dBTP) of each final, measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: shot, source clip, from–to, bar; and the readings per format.

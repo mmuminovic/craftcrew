@@ -151,6 +151,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       zoomed in shows the planned letter shapes).
 - [ ] Burned-in export made with `burnCaptions: true`; the side file opens and its times match.
 - [ ] Active word, if used: one accent color, the line does not move while it is read.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

@@ -43,10 +43,18 @@ sizes and safe areas).
    A delivery of another shape gets its own sequence later (› Another format).
 4. **Heavy sources** (4K, long recordings, high bit rates): `media.createProxies` with `items` and
    `preset: "h264_half"`; you cut on the proxies and the export uses the originals.
-5. **The words.** For anything with speech: `transcript.models` (is a speech model there?), then
-   `transcript.generate` with `items` and `language` (`"auto"` when you do not know), and
-   `transcript.inspect` for the text with times. Without a model, say so: `transcript.downloadModel`
-   is a download the user decides on. The transcript is your map: every cut below is found in it.
+5. **The words.** For anything with speech: the tool `transcribe` with the recording's `path`
+   (and `language` when you know it) writes an `.srt`, a `.words.json` (every word with
+   `start_ms` and `end_ms`) and a `.txt` into the assets folder, with the speech model on this
+   computer and without an app; read the `.txt` first. Give FilmCraft the same words:
+   `transcript.set` with `item` (the clip's id in `project.inspect`) and `transcript` (the path
+   of the `.words.json`; the hub sends the words in FilmCraft's ticks), then `transcript.inspect`
+   shows them on the timeline and the transcript commands of › Shorten and clean work on them.
+   FilmCraft's own `transcript.generate` with `items` and `language` does the same when
+   `transcript.models` shows a speech model there. When `transcribe` says the speech model is
+   missing, tell the user what it says (they install it in Settings › Media tools):
+   `transcript.downloadModel` is a download the user decides on too. The transcript is your map:
+   every cut below is found in it.
 
 ## 2. In the app or with a media tool
 
@@ -180,14 +188,21 @@ Rhythm (pacing, the beat grid, speed changes): [reference.md](reference.md) › 
 - **The finals:** one `file.exportMedia` per delivery with `path`, `format`, and what its row in
   [reference.md](reference.md) › Platforms says (`width`, `height`, `fps`, `bitrateKbps`,
   `loudnessLufs`). Several at once: `export.queue.add` for each, then `export.queue.start`.
-- **Never send `wait: true`.** An export is a job: CraftCrew follows it and answers when the file
-  is written, or tells you it is still running and how to ask again. A file that exists is not
-  yet a finished file.
-- **Check every finished file with the media tools**, and put the readings in the summary:
-  `probe` (frame size, rate, length, codecs: do they match the row?), `check` (loudness and true
-  peak against the target, black or silent stretches, the length against the cut), `look` (a
-  frame at the start, the middle and the last second: no black first frame, captions inside the
-  frame, nothing cut off).
+- **Send no `wait`** (never send `wait: true`). CraftCrew follows the export: the answer comes
+  when the file is complete, for up to an hour. When the answer says the export is still running,
+  wait for it with `app_wait` (`app: "filmcraft"` and the `job` or the `path` of the answer) and
+  never start the same export a second time. A file that exists is not yet a finished file.
+- **Check every finished file with the media tools**, and put the readings in the summary.
+  Each is one `media_run`: the tool `probe` with `inputs` (frame size, rate, length, codecs: do
+  they match the row?); the tool `check` with `input`, `platform` (the delivery's row, see
+  [reference.md](reference.md) › Platforms) and `content: true` (loudness and true peak against
+  the target, black, frozen and silent stretches, the first frame); the tool `look` (a frame at
+  the start, the middle and the last second: no black first frame, captions inside the frame,
+  nothing cut off). `check` answers with a row per reading, each PASS, WARN or FAIL with the
+  value, what was expected and how to fix it: fix every FAIL and check the new file again; fix
+  or explain a WARN (the `subtitles` row only says the file carries no subtitle track). When
+  `media_tools` lists no tools, say that the file was not measured: never write a number nobody
+  read.
 - Save the project into the session's folder (`file.saveAs` with `path`): the user can open the
   cut and change it.
 
@@ -211,8 +226,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] Captions match the words, stay inside the safe area and never cover a face.
 - [ ] The voice is clear above the music everywhere; the music comes back between sentences.
 - [ ] One look for the whole video; skin looks like skin; no shot visibly off from its neighbours.
-- [ ] Each file measured: size, rate and length as its platform's row; loudness within 1 LU of
-      the target, true peak at most −1 dBTP; no black frame at the start, no silence at the end.
+- [ ] Each file measured with `media_run` (the media tools `probe` and `check` with its
+      `platform` and `content: true`): size, rate and length as its platform's row; loudness
+      within 1 LU of the target, true peak at most −1 dBTP; no black frame at the start, no
+      silence at the end; no FAIL left.
 - [ ] The preview was looked at, frame by frame at the cuts, before the finals were exported.
 
 ## Names

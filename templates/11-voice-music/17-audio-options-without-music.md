@@ -58,4 +58,5 @@ Make three soundtracks for the same video, `{{VIDEO}}`, for `{{AUDIENCE}}` (and 
 - Option B made only with `vocal/` and `vocal-license.txt`, and named with its license in `review.md`.
 - No hit within the moments marked in `cue-sheet.md` (markers against the hits in an Edit window screenshot).
 - The check bounces' readings per option: integrated LUFS, true peak, peak; no clipping.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: option, file, length, tracks used, LUFS, true peak, video.

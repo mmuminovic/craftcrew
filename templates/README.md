@@ -96,6 +96,11 @@ What the agent verifies itself before it hands over, with how.
   shared how-to, and the template says which skill to use instead of copying it.
 - Only steps the agent can do in the apps and the session folder; checks it can verify (a render
   at phone size, measured loudness, frame numbers, contrast, a file's size and format).
+- A template that exports a video or a sound file and asks for anything measured names the step
+  that measures it in **Checks**: `media_run` with the media tools `probe` (size, frame rate,
+  length, codecs) and `check` (`platform`, or `custom` with the brief's own `lufs`, `tp` and
+  `aspect`; `content: true` for black, frozen and silent stretches). "Measured loudness" alone
+  is not a check: nothing in the apps reads it for a finished file.
 - The numbers add up: durations sum to the length, frames = seconds × fps, a grid fits its
   canvas, a beat grid matches its tempo.
 

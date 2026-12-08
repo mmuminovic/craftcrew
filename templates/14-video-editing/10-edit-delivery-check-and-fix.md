@@ -49,3 +49,4 @@ Check the finished video `{{SOURCE_VIDEO}}` against the delivery specification `
 - The file size under `{{MAX_FILE_SIZE}}` when one is given.
 - Subtitle files in `captions/` open, and their last cue ends before the video does.
 - `report.md` ends with a table: file, reading, required, measured, pass or fail, fixed or open.
+- Every exported video read with CraftCrew's media tools, the readings in the summary: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, the summary says the file was not measured, never a guessed number.

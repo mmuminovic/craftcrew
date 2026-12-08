@@ -93,4 +93,5 @@ The unboxing arc of the skill ugc-video, 25.0 s:
 - With takes: every frame of every take checked for a child or child's hands; the open box compared with its photo side by side.
 - Age range, contents and certificate on screen compared with `facts.md`.
 - With takes: the cut measured at 25.0 s; frame 0 a face with the hook text; text legible at 360 px wide; loudness normalized to −14 LUFS at export.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, length, size, file, poster, the labels for the upload.

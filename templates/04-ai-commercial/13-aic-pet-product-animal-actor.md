@@ -105,4 +105,5 @@ At the animal's eye level: the animal <the signature action with the product>, r
 - Frames at 0.0, 0.5, 1.0 and 2.0 s of each hook side by side: the hooks differ.
 - The silence before the twist measured in the mix.
 - Exported lengths measured: 15.0 s each; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, hook, format, file, poster, generated shots, AI-content labels.

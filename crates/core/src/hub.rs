@@ -22,6 +22,7 @@
 //! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`, `.words.json`) in the assets folder (a session's `assets/`) |
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
 //! | `captions_merge` | the `.srt` files of several clips as one, each moved to its clip's start and numbered again ([`crate::captions`]) |
+//! | `transcribe` | the speech of a video or sound file as an `.srt`, a `.words.json` and a `.txt` in the assets folder ([`crate::transcript`]) |
 //! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
 //! | `image_info` | what image files are (pixel size, format, color mode, bits, ppi, ICC profile, alpha, bytes), read from their headers ([`crate::image_info`]); in every mode |
 //! | `images_batch` | one operation on many image files without an agent per file: convert, resize, develop with a preset, or a recorded action list, done by the app's installed command line program; the results are new files in the task's folder ([`craftcrew_proto::images`]) |
@@ -98,6 +99,13 @@ pub trait HubBackend {
     fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String>;
     /// The voices of `provider` (default: the task's narrator, then the settings), of `language`.
     fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String>;
+    /// Write the speech of `req.source` as `<out_dir>/<name>.srt`, `.words.json` and `.txt`, never
+    /// over a file, and write it to the audit ([`crate::transcript`]). An error is already what
+    /// the agent should be told (a missing program or speech model, with how to install it).
+    fn transcribe(&mut self, req: &crate::transcript::TranscribeArgs, out_dir: &Path) -> Result<craftcrew_proto::transcript::Transcribed, String> {
+        let _ = (req, out_dir);
+        Err("Speech to text is not available here.".into())
+    }
     /// The PNG `full` as an answer carries it: the part and scale `view` asks for, within
     /// `limits` (the file itself is not changed). Here, where nothing can scale a picture, the
     /// file as it is.
@@ -495,7 +503,15 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
         .filter(|t| {
             matches!(
                 t["name"].as_str(),
-                Some("apps_list" | "workspace_info" | "image_info" | "images_batch" | crate::media::TOOLS_TOOL | crate::media::RUN_TOOL)
+                Some(
+                    "apps_list"
+                        | "workspace_info"
+                        | crate::transcript::TOOL
+                        | "image_info"
+                        | "images_batch"
+                        | crate::media::TOOLS_TOOL
+                        | crate::media::RUN_TOOL
+                )
             )
         })
         .collect()
@@ -571,6 +587,12 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                            "at_s": {"type": "number", "minimum": 0, "description": "Where the clip starts in the cut, in seconds (0 for the first)."}},
                            "required": ["srt", "at_s"]}},
                    "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default captions. A taken name gets -2, -3, …"}}), &["clips"]),
+               "annotations": {"readOnlyHint": false}}),
+        json!({"name": crate::transcript::TOOL, "description": "Turn the speech of a video or sound file into text with the speech model on this computer (whisper.cpp; nothing is sent anywhere): writes <name>.srt (subtitles), <name>.words.json (when each word is heard, in milliseconds: the same form narrate writes) and <name>.txt (plain text) into the assets folder (see workspace_info), never over another file. Returns the three files, the language and the length. Use it to find what is said where before cutting, for captions, for removing pauses and for picking short clips; it needs no app. In FilmCraft, run transcript.set with {\"item\": <the clip's project item id>, \"transcript\": \"<the .words.json>\"}: the hub sends the words in FilmCraft's ticks, and transcript.removePauses, transcript.removeFillers and transcript.createCaptions then work on them. A long recording takes a while (about a minute for ten); the program or the model missing is an error that says how the user installs it.",
+               "inputSchema": object(json!({
+                   "path": {"type": "string", "description": "The video or sound file: absolute, or relative to the task folder or the assets folder. It must be in this task's folders or its material."},
+                   "language": {"type": "string", "description": "The language spoken, as two letters (en, de, bs). Leave it out when you do not know: the model finds out, and a wrong guess shows in the text."},
+                   "name": {"type": "string", "description": "The files' name without extension (letters, digits, - and _); default: the recording's name. A taken name gets -2, -3, …"}}), &["path"]),
                "annotations": {"readOnlyHint": false}}),
         json!({"name": "fetch_file", "description": "Download one file you found on the web (a reference photo, a template, a mock-up, a stock image or video, a texture, a sound effect or music, a font, a PDF) into the references folder (references/ in the assets folder, see workspace_info), never over another file, and note where it came from in SOURCES.md there. Give the file's own address, not the page's (an image's src, a download link). Only images, audio, video, fonts and PDF; at most 200 MB. Prefer free-to-use sources (Unsplash, Pexels, Pixabay, Openverse, Wikimedia Commons, Freesound, Google Fonts) and pass the page and the license. Returns the saved path: open it in the app.",
                "inputSchema": object(json!({
@@ -664,6 +686,12 @@ enum HubCall {
     },
     /// Merge the clips' subtitle files into one in the assets folder.
     CaptionsMerge(crate::captions::MergeArgs),
+    /// `transcribe`: checked when it runs, where the task's material is known.
+    Transcribe {
+        path: String,
+        language: Option<String>,
+        name: Option<String>,
+    },
     /// Download a file from the web into the references folder.
     Fetch(FetchArgs),
     /// What image files are, from their headers.
@@ -694,6 +722,7 @@ impl HubCall {
             | Self::Narrate(_)
             | Self::NarrationVoices { .. }
             | Self::CaptionsMerge(_)
+            | Self::Transcribe { .. }
             | Self::Fetch(_)
             | Self::ImageInfo { .. } => None,
             // Done by the app's command line program: its window is neither needed nor started.
@@ -899,6 +928,8 @@ impl Hub {
                 };
                 let read_only = self.allowed(backend, app, &method, &params, class.as_ref())?;
                 let what = AppCall::new(&method, &params).command().map_or(method.clone(), |(id, _)| id.to_owned());
+                // FilmCraft's `transcript.set` may name a `.words.json` instead of carrying the words.
+                let params = self.with_words(backend, app, &method, params)?;
                 let reply = backend.call(app, &method, params, read_only)?;
                 Ok(self.bounded(backend, app, &what, reply))
             }
@@ -1111,6 +1142,42 @@ impl Hub {
                 }
                 Ok(json_text(&answer))
             }
+            HubCall::Transcribe { path, language, name } => {
+                // It needs no app: decided like a media tool that writes new files into the task's
+                // folders, and it reads what the media tools may read.
+                let (mode, folders) = self.media_scope(backend);
+                let task = &self.task;
+                let args = crate::transcript::args(&path, language.as_deref(), name.as_deref(), &[&task.workdir, &task.assets])?;
+                let effect = if crate::transcript::inside(&args.source, &folders.readable) {
+                    crate::policy::MediaEffect::Write
+                } else {
+                    crate::policy::MediaEffect::Fenced {
+                        why: format!("{} is outside this task's folders and its material (see workspace_info)", args.source.display()),
+                    }
+                };
+                match self.policy.media(mode, crate::transcript::TOOL, &effect) {
+                    Decision::Allow => {}
+                    Decision::Deny { reason } | Decision::NeedsApproval { reason, .. } => {
+                        return Err(format!("Not allowed in mode \"{}\": {reason}. Nothing was transcribed; tell the user.", mode.label()));
+                    }
+                }
+                let made = backend.transcribe(&args, &task.assets)?;
+                for file in [&made.srt, &made.words, &made.text] {
+                    backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
+                }
+                let mut answer = json!({
+                    "srt": made.srt, "words": made.words, "text": made.text, "language": made.language, "word_count": made.word_count,
+                    "duration_s": (made.duration_ms as f64 / 100.0).round() / 10.0, "model": made.model, "source": args.source,
+                    "note": "Read the text before you rely on it: names, numbers and rare words are where a speech model errs. Correct the files, not your memory of them.",
+                });
+                if task.apps.contains(&CraftApp::FilmCraft) {
+                    answer["filmcraft"] = json!(format!(
+                        "After importing the recording: app_execute transcript.set with {{\"item\": <its project item id>, \"transcript\": \"{}\"}}; then transcript.inspect, transcript.removePauses, transcript.removeFillers and transcript.createCaptions work on these words.",
+                        made.words.display()
+                    ));
+                }
+                Ok(json_text(&answer))
+            }
             HubCall::Screenshot { app, view } => {
                 let dir = self.task.workdir.join("screenshots");
                 let out = reserve_numbered(&dir, app)?;
@@ -1277,6 +1344,7 @@ impl Hub {
                 language: text("language").filter(|l| !l.trim().is_empty()),
             },
             "captions_merge" => HubCall::CaptionsMerge(crate::captions::merge_args(args)?),
+            crate::transcript::TOOL => HubCall::Transcribe { path: need("path")?, language: text("language"), name: text("name") },
             crate::media::TOOLS_TOOL => HubCall::MediaTools { tool: text("tool").map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) },
             crate::media::RUN_TOOL => HubCall::MediaRun { tool: need("tool")?.trim().to_owned(), arguments: object("arguments")? },
             "transfer" => {
@@ -1416,6 +1484,24 @@ impl Hub {
                 ChannelState::Responds | ChannelState::NoAnswer => Ok(()),
             },
         }
+    }
+
+    /// `params` of a channel call as it is sent: FilmCraft's `transcript.set` that names a
+    /// `.words.json` of this task (what `transcribe` or `narrate` wrote) as its `transcript` gets
+    /// the words themselves in its place, in FilmCraft's ticks ([`crate::transcript::film_import`]).
+    /// The agent could not write them out: an hour of speech is some nine thousand words.
+    fn with_words(&self, backend: &mut dyn HubBackend, app: CraftApp, method: &str, mut params: Value) -> Result<Value, String> {
+        let named =
+            app == CraftApp::FilmCraft && AppCall::new(method, &params).command().is_some_and(|(id, p)| crate::transcript::names_words_file(id, p));
+        if !named {
+            return Ok(params);
+        }
+        let (mode, folders) = self.media_scope(backend);
+        let roots = (mode != PermissionMode::Dangerous).then_some(folders.readable.as_slice());
+        if let Some(inner) = params.get_mut("params") {
+            crate::transcript::film_import(inner, &[&self.task.assets, &self.task.workdir], roots)?;
+        }
+        Ok(params)
     }
 
     /// One batch on image files for the task, decided by its permission mode like a media tool
@@ -2253,6 +2339,7 @@ mod tests {
                 "narrate",
                 "narration_voices",
                 "captions_merge",
+                "transcribe",
                 "fetch_file",
                 "image_info",
                 "images_batch",
@@ -2276,13 +2363,15 @@ mod tests {
         assert_eq!(tool("app_tool")["inputSchema"]["required"], json!(["app", "tool"]));
         assert_eq!(tool("app_tools")["annotations"]["readOnlyHint"], json!(true));
         assert!(tool("app_commands")["description"].as_str().unwrap().contains("Call it before working"));
+        assert_eq!(tool("transcribe")["inputSchema"]["required"], json!(["path"]));
+        assert_eq!(tool("transcribe")["annotations"]["readOnlyHint"], json!(false));
     }
 
     #[test]
     fn no_apps_no_app_tools() {
         let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        // Reading image files, batch work on them and the media tools need no app.
-        assert_eq!(names, ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"]);
+        // Speech to text, reading image files, batch work on them and the media tools need no app.
+        assert_eq!(names, ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"]);
     }
 
     fn task(apps: &[CraftApp], workdir: &Path) -> HubTask {
@@ -3596,6 +3685,237 @@ mod tests {
         assert!(!dir.join("captions.srt").exists());
     }
 
+    /// A backend with FilmCraft running and speech to text that "hears" three words: it records
+    /// what was asked of both.
+    struct Transcribing {
+        mode: PermissionMode,
+        material: Vec<PathBuf>,
+        asked: Vec<(crate::transcript::TranscribeArgs, PathBuf)>,
+        sent: Vec<(String, Value)>,
+        events: Vec<AgentEvent>,
+        fail: Option<String>,
+    }
+
+    impl Transcribing {
+        fn new(mode: PermissionMode) -> Self {
+            Self { mode, material: vec![], asked: vec![], sent: vec![], events: vec![], fail: None }
+        }
+    }
+
+    impl HubBackend for Transcribing {
+        fn mode(&self, _: CraftApp) -> PermissionMode {
+            self.mode
+        }
+        fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
+            Ok(AppStatus {
+                app,
+                state: AppState::RunningWithChannel,
+                installed: true,
+                path: Some("/Applications/FilmCraft.app".into()),
+                version: Some("0.20.1".into()),
+                running: true,
+                pid: Some(1),
+                control_port: Some(9876),
+                channel: craftcrew_proto::ipc::ChannelState::Responds,
+                cli_version: Some("0.20.1".into()),
+                problem: None,
+                started_by_craftcrew: true,
+                source: craftcrew_proto::AppSource::Release,
+                commit: None,
+            })
+        }
+        fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Ok(())
+        }
+        fn call(&mut self, _: CraftApp, method: &str, params: Value, _: bool) -> Result<Value, String> {
+            self.sent.push((method.to_owned(), params));
+            Ok(json!({"item": 7, "words": 2}))
+        }
+        fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+            Err("no list here".into())
+        }
+        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+            Err("no window".into())
+        }
+        fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            Ok((1, ApprovalDecision::Approved))
+        }
+        fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no restarts here".into())
+        }
+        fn event(&mut self, event: AgentEvent) {
+            self.events.push(event);
+        }
+        fn official_tools(&mut self, _: CraftApp) -> Official {
+            Official::NoCli
+        }
+        fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+            Err("no official tools here".into())
+        }
+        fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+            Err("no narrator".into())
+        }
+        fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+            Ok(vec![])
+        }
+        fn task_mode(&self) -> PermissionMode {
+            self.mode
+        }
+        fn material_folders(&self) -> Vec<PathBuf> {
+            self.material.clone()
+        }
+        fn transcribe(
+            &mut self,
+            req: &crate::transcript::TranscribeArgs,
+            out_dir: &Path,
+        ) -> Result<craftcrew_proto::transcript::Transcribed, String> {
+            self.asked.push((req.clone(), out_dir.to_owned()));
+            if let Some(e) = &self.fail {
+                return Err(e.clone());
+            }
+            let file = |ending: &str| out_dir.join(format!("{}.{ending}", req.name));
+            Ok(craftcrew_proto::transcript::Transcribed {
+                srt: file("srt"),
+                words: file("words.json"),
+                text: file("txt"),
+                language: req.language.clone().or(Some("en".into())),
+                duration_ms: 61_240,
+                word_count: 3,
+                model: Some("base".into()),
+            })
+        }
+    }
+
+    /// A task folder with `talk.mp4`, a material folder with `interview.mov` and a file outside both.
+    fn transcribe_lab(apps: &[CraftApp]) -> (tempfile::TempDir, PathBuf, Hub) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        for dir in ["w/tasks/t", "material", "elsewhere"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["w/tasks/t/talk.mp4", "material/interview.mov", "elsewhere/private.mp4"] {
+            std::fs::write(root.join(file), b"x").unwrap();
+        }
+        let mut task = task(apps, &root.join("w/tasks/t"));
+        task.workspace = root.join("w");
+        task.exchange = root.join("w/exchange");
+        (tmp, root, Hub::new(task))
+    }
+
+    #[test]
+    fn transcribe_reads_the_tasks_files_and_writes_into_the_assets_folder() {
+        let (_tmp, root, hub) = transcribe_lab(&[CraftApp::FilmCraft]);
+        let dir = root.join("w/tasks/t");
+        let mut backend = Transcribing::new(PermissionMode::Standard);
+        backend.material = vec![root.join("material")];
+
+        let r = hub.call(&mut backend, "transcribe", &json!({"path": "talk.mp4", "language": "en-GB"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let (req, out_dir) = backend.asked.remove(0);
+        assert_eq!((req.source, req.language.as_deref(), req.name.as_str()), (dir.join("talk.mp4"), Some("en"), "talk"));
+        assert_eq!(out_dir, dir, "the assets folder");
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(answer["srt"], json!(dir.join("talk.srt")));
+        assert_eq!(answer["words"], json!(dir.join("talk.words.json")));
+        assert_eq!(answer["text"], json!(dir.join("talk.txt")));
+        assert_eq!((answer["language"].as_str(), answer["word_count"].as_u64(), answer["duration_s"].as_f64()), (Some("en"), Some(3), Some(61.2)));
+        // A FilmCraft task is told how the words get into the app.
+        let how = answer["filmcraft"].as_str().unwrap();
+        assert!(how.contains("transcript.set") && how.contains("talk.words.json"), "{how}");
+        let written: Vec<&str> =
+            backend.events.iter().filter_map(|e| if let AgentEvent::FileWritten { path } = e { Some(path.as_str()) } else { None }).collect();
+        assert_eq!(written.len(), 3);
+        assert!(written.iter().all(|p| p.starts_with(dir.to_str().unwrap())), "{written:?}");
+
+        // The user's material is read too; a file that is neither the task's nor material is not.
+        let material = root.join("material/interview.mov");
+        let r = hub.call(&mut backend, "transcribe", &json!({"path": material, "name": "interview-1"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert_eq!((backend.asked[0].0.name.as_str(), backend.asked[0].0.language.as_deref()), ("interview-1", None));
+        let outside = root.join("elsewhere/private.mp4");
+        let r = hub.call(&mut backend, "transcribe", &json!({"path": outside}));
+        let said = text_of(&r);
+        assert!(r.is_error && said.starts_with("Not allowed in mode \"Standard\": media tool `transcribe`:"), "{said}");
+        assert!(said.contains("private.mp4 is outside this task's folders and its material"), "{said}");
+        let r = hub.call(&mut backend, "transcribe", &json!({}));
+        assert!(r.is_error && text_of(&r).contains("`transcribe` needs `path`"), "{}", text_of(&r));
+        assert_eq!(backend.asked.len(), 1, "nothing was listened to for either");
+
+        // What is missing comes to the agent as the backend said it.
+        backend.fail = Some("Speech to text is not ready on this computer: the speech model is missing.".into());
+        let r = hub.call(&mut backend, "transcribe", &json!({"path": "talk.mp4"}));
+        assert!(r.is_error && text_of(&r).contains("the speech model is missing"), "{}", text_of(&r));
+    }
+
+    #[test]
+    fn transcribe_by_mode_and_without_an_app() {
+        // Read only: nothing is listened to.
+        let (_tmp, root, hub) = transcribe_lab(&[CraftApp::FilmCraft]);
+        let mut read = Transcribing::new(PermissionMode::Read);
+        let r = hub.call(&mut read, "transcribe", &json!({"path": "talk.mp4"}));
+        let said = text_of(&r);
+        assert!(r.is_error && said.contains("media tool `transcribe` writes a file, and the Read only mode allows only reading"), "{said}");
+        assert!(read.asked.is_empty());
+        // Dangerous: any file of the computer.
+        let mut dangerous = Transcribing::new(PermissionMode::Dangerous);
+        let r = hub.call(&mut dangerous, "transcribe", &json!({"path": root.join("elsewhere/private.mp4")}));
+        assert!(!r.is_error, "{}", text_of(&r));
+
+        // A task without apps (a coordinator, a talk-only message) has the tool, in its own mode.
+        let (_tmp, _, hub) = transcribe_lab(&[]);
+        let mut backend = Transcribing::new(PermissionMode::Standard);
+        let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        assert!(names.contains(&"transcribe".to_owned()), "{names:?}");
+        let r = hub.call(&mut backend, "transcribe", &json!({"path": "talk.mp4"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert!(answer.get("filmcraft").is_none(), "{answer}");
+        let mut read = Transcribing::new(PermissionMode::Read);
+        assert!(hub.call(&mut read, "transcribe", &json!({"path": "talk.mp4"})).is_error);
+    }
+
+    #[test]
+    fn filmcraft_gets_the_words_of_a_words_file_in_ticks() {
+        let (_tmp, root, hub) = transcribe_lab(&[CraftApp::FilmCraft]);
+        let dir = root.join("w/tasks/t");
+        let words = json!({"language": "en", "duration_ms": 2000, "words": [{"text": "Hello", "start_ms": 100, "end_ms": 400}, {"text": "world.", "start_ms": 450, "end_ms": 800}]});
+        std::fs::write(dir.join("talk.words.json"), words.to_string()).unwrap();
+        std::fs::write(root.join("elsewhere/other.words.json"), words.to_string()).unwrap();
+        let mut backend = Transcribing::new(PermissionMode::Auto);
+
+        let set = |transcript: Value| json!({"app": "filmcraft", "command": "transcript.set", "params": {"item": 7, "transcript": transcript}});
+        let r = hub.call(&mut backend, "app_execute", &set(json!("talk.words.json")));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let (method, params) = backend.sent.remove(0);
+        assert_eq!(method, "engine.execute");
+        assert_eq!(
+            params,
+            json!({"command": "transcript.set", "params": {"item": 7, "transcript": {
+                "language": "en",
+                "speakers": [{"name": "Speaker 1"}],
+                "words": [
+                    {"text": "Hello", "start": 25_401_600_000u64, "end": 101_606_400_000u64, "speaker": 0},
+                    {"text": "world.", "start": 114_307_200_000u64, "end": 203_212_800_000u64, "speaker": 0},
+                ],
+            }}})
+        );
+
+        // The words themselves go as the agent wrote them; so does every other command.
+        let own = json!({"language": "en", "words": [{"text": "Hi", "start": 0, "end": 254_016_000u64}]});
+        assert!(!hub.call(&mut backend, "app_execute", &set(own.clone())).is_error);
+        assert_eq!(backend.sent.remove(0).1["params"]["transcript"], own);
+        let other = json!({"app": "filmcraft", "command": "captions.import", "params": {"path": "talk.words.json", "transcript": "talk.words.json"}});
+        assert!(!hub.call(&mut backend, "app_execute", &other).is_error);
+        assert_eq!(backend.sent.remove(0).1["params"]["transcript"], "talk.words.json");
+
+        // A words file outside the task's folders is not read, and nothing is sent.
+        let r = hub.call(&mut backend, "app_execute", &set(json!(root.join("elsewhere/other.words.json"))));
+        assert!(r.is_error && text_of(&r).contains("outside this task's folders"), "{}", text_of(&r));
+        let r = hub.call(&mut backend, "app_execute", &set(json!("missing.words.json")));
+        assert!(r.is_error && text_of(&r).contains("does not exist"), "{}", text_of(&r));
+        assert!(backend.sent.is_empty());
+    }
+
     #[test]
     fn narrate_is_refused_in_read_mode_and_checked_before_speaking() {
         let hub = Hub::new(task(&[CraftApp::FilmCraft], Path::new("/w/tasks/t"))).with_max_narration_chars(10);
@@ -3787,7 +4107,7 @@ mod tests {
         let (_tmp, _, hub) = media_lab();
         let mut backend = Media::new(PermissionMode::Read);
         let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        assert_eq!(names, ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"]);
+        assert_eq!(names, ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"]);
         let list: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "media_tools", &json!({})))).unwrap();
         assert_eq!(list["tools"][0], json!({"tool": "probe", "does": "probe a media file.", "role": "reads", "reads_only": true}));
         assert_eq!(list["tools"].as_array().unwrap().len(), 3);

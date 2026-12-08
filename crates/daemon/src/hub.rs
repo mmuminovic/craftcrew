@@ -189,6 +189,14 @@ impl HubBackend for DaemonHub<'_> {
         crate::narration::voices(self.d, provider, language, false)
     }
 
+    fn transcribe(
+        &mut self,
+        req: &craftcrew_core::transcript::TranscribeArgs,
+        out_dir: &Path,
+    ) -> Result<craftcrew_proto::transcript::Transcribed, String> {
+        crate::transcribe::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }

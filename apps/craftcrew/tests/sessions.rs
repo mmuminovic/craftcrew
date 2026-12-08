@@ -208,8 +208,8 @@ fn talk_only_starts_nothing_and_a_reply_goes_to_who_asked() {
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names,
-        ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"],
-        "and the tools that need no app: image files and the media tools"
+        ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"],
+        "and the tools that need no app: speech to text, image files and the media tools"
     );
     done(&c, &talk.task.id);
     let told = runs_of(&s, "What can PhotoCraft export?");
