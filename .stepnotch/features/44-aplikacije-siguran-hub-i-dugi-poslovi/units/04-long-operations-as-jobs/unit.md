@@ -4,7 +4,7 @@ id: 63876530-f15d-4c1d-8de0-583592aac6a2
 slug: long-operations-as-jobs
 title: Dugi exporti i renderi kao poslovi koje hub prati
 order: 4
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: e0545bcb31693bb94053c497a25f267f82afc754
 git_base: e0545bcb31693bb94053c497a25f267f82afc754

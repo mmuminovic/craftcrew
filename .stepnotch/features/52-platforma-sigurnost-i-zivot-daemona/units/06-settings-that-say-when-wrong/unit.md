@@ -4,7 +4,7 @@ id: 3e07b06a-3d18-47e8-8cf8-dce911cc3222
 slug: settings-that-say-when-wrong
 title: Postavke koje kažu kad su pogrešne
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: e0545bcb31693bb94053c497a25f267f82afc754
 git_base: e0545bcb31693bb94053c497a25f267f82afc754

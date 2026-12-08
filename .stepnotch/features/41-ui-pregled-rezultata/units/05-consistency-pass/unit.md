@@ -4,7 +4,7 @@ id: e981be7b-68b8-4ca9-b207-42515269d3fd
 slug: consistency-pass
 title: 'Dosljednost: brojači, vrijeme, boje, imena'
 order: 5
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: e0545bcb31693bb94053c497a25f267f82afc754
 git_base: e0545bcb31693bb94053c497a25f267f82afc754
