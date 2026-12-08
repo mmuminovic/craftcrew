@@ -2,17 +2,19 @@
 schema_version: 1
 id: 8f7bd492-9e9f-4c6b-9c09-95ab0ac6c58e
 slug: image-generation-skill-and-notes
-title: "Skill `image-generation` i tekstovi koji govore istinu"
+title: Skill `image-generation` i tekstovi koji govore istinu
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "Test skillova prolazi s novim alatom"
-  - "Test bilješke pokriva oba stanja (generator postoji / ne postoji)"
-  - "Nijedan skill ne kaže da CraftCrew ne može napraviti sliku tamo gdje može"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - Test skillova prolazi s novim alatom
+  - Test bilješke pokriva oba stanja (generator postoji / ne postoji)
+  - Nijedan skill ne kaže da CraftCrew ne može napraviti sliku tamo gdje može
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: normal
 tags:
   - ai-generation
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 GEN-01, 09, 11, 13: 84 templatea s `generator: true` i `agent.md` kažu agentu da CraftCrew "ne pravi sliku ni video". Poslije
 `generate_image` to više nije tačno za slike.

@@ -4,7 +4,7 @@ id: 3f0c0683-9afd-445d-8b91-0b6508904bd4
 slug: images-with-the-prompt
 title: Slike uz prompt
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
