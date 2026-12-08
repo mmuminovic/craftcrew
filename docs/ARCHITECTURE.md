@@ -1170,6 +1170,25 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
   by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
   agent. `generate_image` is built on those answers.
+## Reading image files
+
+The hub's `image_info {paths: [..]}` (`craftcrew_core::image_info`): what image files are, so an agent
+checks its exports and the user's material ("exact pixel size, sRGB, 300 ppi, under 500 KB") without a
+shell tool, which `standard` mode does not give it. Per file `{path, width, height, format, mode, bits,
+ppi, icc, alpha, bytes}`, a JPEG also `subsampling`, and `orientation` (the EXIF number) when a viewer
+turns the picture; `width` and `height` are the pixels as stored. Read from the header in Rust, with a
+few small reads however large the file is and no other program: PNG (`IHDR`, `pHYs`, `iCCP`, `sRGB`,
+`tRNS`), JPEG (the frame header, JFIF, EXIF, the ICC segments), WebP (`VP8 `, `VP8L`, `VP8X`), TIFF (the
+first directory; BigTIFF is refused), GIF, PSD/PSB (the header and the resolution and profile
+resources), AVIF and HEIC (the primary item's `ispe`, `clap`, `irot`, `pixi`, `colr`). `icc` is the
+embedded profile's own description, or what the file says without one, marked so (`sRGB (tagged, no
+profile)`), or `null`; nothing is assumed for an untagged file. A camera RAW file is refused by its
+extension (its header holds a preview). `paths` are files or folders (a folder: its images in name
+order, subfolders included, hidden names and links left out), at most 500 files in one answer; each
+must be, after links and `..` are resolved, inside the workspace or one of the task's material folders
+(`HubBackend::material_folders`), otherwise the call is refused and nothing is read. A file that is not
+an image is an entry with `error`. It changes nothing, so it is allowed in every permission mode,
+`read` too, starts no app and asks no approval; like every hub tool it is offered to a task with apps.
 
 ## Folders
 

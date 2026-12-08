@@ -11,6 +11,7 @@ pub mod db;
 pub mod fetch;
 pub mod handoff;
 pub mod hub;
+pub mod image_info;
 pub mod journal;
 pub mod layout;
 pub mod legacy;

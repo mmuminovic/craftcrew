@@ -123,8 +123,10 @@ what comes back and offers them to continue; stop there and wait for the takes.
    light and palette against the bible. Keep the best take, note why, ask for a new one for a shot
    that fails. Show the chosen stills as one contact sheet (PhotoCraft, filter `"contact sheet"`).
 2. **The label comes from the packshot, never from the model.** On every still where the label or
-   logo shows, in PhotoCraft: `app.open` the still, `file.placeEmbedded` the real packshot, cut it
-   out (`select.subject` or `layer.removeBackground`), fit it to the generated product
+   logo shows, in PhotoCraft: `app.open` the still, bring in the real packshot (`app.open` it too,
+   then `layer.copyToDocument` into the still's document and close the packshot's; skill
+   `craftcrew-basics` › Placing an image into PhotoCraft), cut it out (`select.subject` or
+   `layer.removeBackground`), fit it to the generated product
    (`edit.transform`, `edit.perspectiveWarp`, `edit.transform.warp` for a curved label), match its
    light with adjustment layers (curves, color balance), add the contact shadow, clean generated
    letters left around it (`paint.spotHealing`, `edit.contentAwareFill`), then `app.save` the

@@ -13,7 +13,7 @@ Make a `{{LISTING_TYPE}}` sign for `{{BRAND}}` in VectorCraft, read from a passi
 - `{{LISTING_TYPE}}` — "for sale" or "for rent", worded in `{{LANGUAGE}}` as the market writes it (required).
 - `{{PHONE}}` — from `info.txt` (required).
 - `{{LISTING_FACT}}` — one fact such as the floor area or the number of rooms (optional; only from `info.txt`).
-- `{{URL}}` — the listing (optional; from `info.txt`); `{{QR_FILE}}` — a vector QR code for it, made by the user (optional).
+- `{{URL}}` — the listing (optional; from `info.txt`); `{{QR_FILE}}` — the user's own QR code for it as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{SIGN_SIZE}}` — the sign's size (default: 1000×700 mm landscape).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}` — from `brand/` or `brand.json`; high contrast; the font open and strong, with 1 and 7, 6 and 8 clearly distinct.
 - `{{LANGUAGE}}`, `{{MARKET}}` — of the words and the phone format (default: from the user's words).
@@ -52,6 +52,7 @@ Make a `{{LISTING_TYPE}}` sign for `{{BRAND}}` in VectorCraft, read from a passi
 
 ## Craft rules
 
+- A QR code is generated, never drawn by hand: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: `{{URL}}` exactly, `rect`) in a small document of its own, exported as a PDF and placed in VectorCraft with `file.place`, so it stays vector; its reply's `content` is what the code holds. Without DesignCraft in the session the sign goes without the code and `handoff.md` says so.
 - The phone number is the sign: never smaller for the sake of a logo or a slogan.
 - No photo of the property (it is right behind the sign) and no generated images.
 - The fact is exactly as `info.txt` states it; no "luxury", "best price" or other claims.
@@ -63,3 +64,4 @@ Make a `{{LISTING_TYPE}}` sign for `{{BRAND}}` in VectorCraft, read from a passi
 - The distance test: render the sign about 170 px wide (at roughly one arcminute per pixel, what normal eyesight resolves from 20 m); the listing type and the number read.
 - Contrast of text to background at least 7:1, measured.
 - Nothing in the hole zones; the hole layer does not print (checked in the PDF).
+- The QR code, when the sign has one: a generated one holds `{{URL}}` character by character (the `content` that `object.qrCode` answered); it is at least 80 mm with its quiet zone.

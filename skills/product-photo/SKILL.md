@@ -66,7 +66,12 @@ names below are examples; they change between versions).
    color. Then match the off frames to the chosen look with Color Grading midtones, per photo.
 6. **Export the developed photos.** Full size: `app.export` with `ids`, quality 100, sRGB, `dir` in
    the session's folder (a folder per series, `<product>-<color>`). For retouching: `format: "tiff"`
-   or `"png"`.
+   or `"png"`. LightCraft's command list shows `app.export` without its parameters: they are those
+   of the official `lightcraft__export` tool, which lists every one (`longEdge`, `width`, `height`,
+   `fit`, `quality`, `limitKb`, `ppi`, `colorSpace`, `sharpen`, `naming`, `conflict`, `preset`);
+   use that tool when it is offered. Without any size the export is 3000 px on the long edge:
+   pass `longEdge: 0` for full size. `export.presets` lists the saved export settings and
+   `export.savePreset` keeps yours for the next series.
 7. **Background and retouch (PhotoCraft)**, when the set needs it. For each photo (`app.open` with
    `path`):
    - select the product (filter `"select subject object mask"`); check the selection: Select Subject
@@ -100,7 +105,8 @@ names below are examples; they change between versions).
    pair from its reference; check the font in this app with the list command from `docs/APPS.md`
    › Fonts (`typography`, reference › Per app). In PhotoCraft take the style from
    `type.fonts {family}`. Never put text on the web shop and marketplace crops.
-10. **Check the files and look at the whole set together.** Every file: the exact size, quality,
+10. **Check the files and look at the whole set together.** `image_info` on the results folder
+    answers for every file its pixels, `icc`, `ppi` and `bytes`. Every file: the exact size, quality,
     sRGB, the resolution the user's documents use (LightCraft writes 240 ppi; reference › Files),
     no photo left with a crop in LightCraft, and no export older than a later change of its
     photo's settings (export it again). Then a contact sheet of every result (LightCraft
@@ -133,7 +139,8 @@ file names in ASCII (no accents). JPG (sRGB) for photos: quality 100 for finals 
       after they chose).
 - [ ] The product's color matches across the set (and the real product, if the user gave a reference).
 - [ ] No halo or leftover background at the edges; the shadow is soft and consistent.
-- [ ] Same framing and margin per channel; exact pixel sizes (no 1599 × 1999); products centered.
+- [ ] Same framing and margin per channel; exact pixel sizes (no 1599 × 1999), sRGB and the file
+      size each channel asks for, read with `image_info`; products centered.
 - [ ] Sharp at 100%, no grain, no stair-stepped edges or moiré; no retouch that changes the product.
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
 - [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for

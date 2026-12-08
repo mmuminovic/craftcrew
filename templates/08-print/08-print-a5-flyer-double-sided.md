@@ -14,7 +14,7 @@ Make a double-sided A5 flyer for `{{BRAND}}` in DesignCraft: the front attracts 
 - `{{OFFER}}` and `{{DEADLINE}}` — only when `info.txt` states a real offer and its end date.
 - `{{REASONS}}` — three reasons to act, each true by the material (optional; default: from `info.txt`).
 - `{{PRICE_LIST}}`, `{{ADDRESS}}`, `{{OPENING_HOURS}}`, `{{PHONE}}`, `{{URL}}` — only from `info.txt`.
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) made by the user for the tracked link (optional).
+- `{{QR_FILE}}` — the user's own QR code for the tracked link as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
 - `{{LANGUAGE}}` — of the text (default: the language of the user's words).
 - `{{PRINTER_SPEC}}` — the printer's spec, including the paper (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
@@ -30,7 +30,7 @@ Make a double-sided A5 flyer for `{{BRAND}}` in DesignCraft: the front attracts 
 2. `{{SLUG}}_flyer_A5.designcraft` and `_flyer_A5_print.pdf` (two pages, bleed and crop marks).
 3. `{{SLUG}}_flyer_front.png` and `_flyer_back.png` for online use.
 4. `review.md` — preflight and the checks below with their results.
-5. `handoff.md` — the tracked link to encode in the QR (when `{{QR_FILE}}` is missing), the paper to confirm, a printed proof to read at arm's length and to scan.
+5. `handoff.md` — the tracked link the QR code holds, the paper to confirm, a printed proof to read at arm's length and to scan.
 
 ## Work plan
 
@@ -61,6 +61,7 @@ Make a double-sided A5 flyer for `{{BRAND}}` in DesignCraft: the front attracts 
 
 ## Craft rules
 
+- The QR code is generated, never drawn by hand and never left as a placeholder: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: the tracked link exactly, `rect`: its place and size) makes it as vector art in a dark swatch, and its reply's `content` is what the code holds.
 - One message on the front; the back answers "why", "how much" and "where".
 - A flyer that goes home needs a reason to be kept: a price list, a schedule or a real offer.
 - Photos only real ones of this business; a generic photo is never shown as the user's product or premises.
@@ -71,5 +72,5 @@ Make a double-sided A5 flyer for `{{BRAND}}` in DesignCraft: the front attracts 
 - The arm's-length test: render each page about 1200 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 0.6 m); the headline reads at once, the 10 pt body without strain.
 - A 100 % crop of the 8 pt and 10 pt text at 300 ppi: sharp, not too light against its background.
 - Every price, phone number, address and opening hour compared with `info.txt` character by character.
-- The QR code: if you can decode it from a render, the decoded link equals the tracked link; otherwise `review.md` says "not decoded".
+- The QR code: a generated one holds the tracked link character by character (the `content` that `object.qrCode` answered); for `{{QR_FILE}}`, the link decoded from a render equals the tracked link, otherwise `review.md` says "not decoded".
 - `preflight.run` and `font.list` clean; in PdfCraft two pages, each with the bleed, every font embedded.

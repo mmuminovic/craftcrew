@@ -125,6 +125,16 @@ Check every command and its parameters with `app_commands` for the installed ver
 - **VectorCraft:** an artboard per format, guides at the margins, the same type scale.
 - **PhotoCraft:** photo work first (crop, retouch, scrim, cut-outs), then the type in FigCraft or
   VectorCraft; text set in PhotoCraft only for photo-led posts.
+- **DesignCraft** for print: pages at the printed size with bleed, the print PDF from it.
+- **A QR code is generated, never drawn and never left as a placeholder:** DesignCraft
+  `object.qrCode` with `type: "url"`, `content` (the exact link, tracking included) and `rect`
+  (where and how large); the reply's `content` is what the code holds: compare it with the link
+  character by character. It is vector art in a swatch `color`: dark on a light background, a quiet
+  zone of four modules all round, its side at least the scanning distance ÷ 10 (in the hand 25 mm,
+  from 1 m 100 mm). A shorter link makes a coarser code that scans from farther. For a layout in
+  another app, make the code in a small DesignCraft document, export it as a PDF (it stays vector)
+  and place that file; where the app places only images, as a PNG of at least 1200 px a side,
+  never scaled up afterwards. A scan with a phone from the printed proof is the user's: say so.
 - Start from the template's layout (reference › Layouts), not from an empty frame.
 
 ### A picture from code (`render_html`)

@@ -21,6 +21,7 @@
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
 //! | `captions_merge` | the `.srt` files of several clips as one, each moved to its clip's start and numbered again ([`crate::captions`]) |
 //! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
+//! | `image_info` | what image files are (pixel size, format, color mode, bits, ppi, ICC profile, alpha, bytes), read from their headers ([`crate::image_info`]); in every mode |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
@@ -95,6 +96,12 @@ pub trait HubBackend {
     fn render_html(&mut self, req: &RenderArgs, out_dir: &Path) -> Result<Rendered, String> {
         let _ = (req, out_dir);
         Err("Rendering pages is not available here.".into())
+    }
+
+    /// The folders of the task's material (the user's own files and folders, outside the
+    /// workspace): `image_info` reads there too.
+    fn material_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
 }
 
@@ -210,7 +217,9 @@ Unless the user chose them, pick the language (the one the voice-over is in) and
 (narration_voices with that language) yourself, and pass both on every clip. \
 When a real reference would make the result much better (a template, a mock-up, a stock photo, a texture, a sound effect, \
 a font), find it on the web and save it with fetch_file into the references folder, then open and edit it in the apps; \
-prefer free-to-use sources and pass the page and the license.";
+prefer free-to-use sources and pass the page and the license. \
+To check an image file (exact pixel size, color mode, bits, ppi, ICC profile, alpha, bytes), call image_info with the files \
+or their folder: it reads the headers itself, in every permission mode, so no shell tool is needed for that.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
 /// (a session's coordinator, which only plans) gets none that work in an app.
@@ -286,6 +295,11 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "source": {"type": "string", "description": "The page the file was found on."},
                    "license": {"type": "string", "description": "Its license as the page states it (CC0, Unsplash License, CC BY 4.0, …)."}}), &["url"]),
                "annotations": {"readOnlyHint": false, "openWorldHint": true}}),
+        json!({"name": "image_info", "description": "What image files are, read from their headers without opening an app: per file {path, width, height (pixels as stored), format (png, jpeg, webp, tiff, gif, psd, psb, avif, heic), mode (rgb, gray, indexed, cmyk, lab, bitmap, …), bits (per channel), ppi, icc (the embedded color profile's name; null: none), alpha, bytes}; a JPEG also its chroma subsampling, and orientation when a viewer turns the picture. Use it to check your exports and the user's material (exact pixel size, sRGB, 300 ppi, file size) instead of a shell tool. Works in every permission mode, changes nothing. Paths inside ~/CraftCrew or the task's material folders; a relative path is taken from the task folder. A file that is not an image answers with `error`.",
+               "inputSchema": object(json!({
+                   "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                             "description": "Image files, or folders (every image in them, subfolders included). At most 500 files in one answer."}}), &["paths"]),
+               "annotations": {"readOnlyHint": true}}),
         json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
                    "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
@@ -333,6 +347,10 @@ enum HubCall {
     CaptionsMerge(crate::captions::MergeArgs),
     /// Download a file from the web into the references folder.
     Fetch(FetchArgs),
+    /// What image files are, from their headers.
+    ImageInfo {
+        paths: Vec<String>,
+    },
 }
 
 impl HubCall {
@@ -346,7 +364,8 @@ impl HubCall {
             | Self::Narrate(_)
             | Self::NarrationVoices { .. }
             | Self::CaptionsMerge(_)
-            | Self::Fetch(_) => None,
+            | Self::Fetch(_)
+            | Self::ImageInfo { .. } => None,
             Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -574,6 +593,12 @@ impl Hub {
                     "note": "Open it in the app that edits it; say in your answer what you took from where.",
                 })))
             }
+            // Reading only: allowed in every mode, inside the workspace and the task's material.
+            HubCall::ImageInfo { paths } => {
+                let mut roots = vec![self.task.workspace.clone()];
+                roots.extend(backend.material_folders());
+                Ok(json_text(&crate::image_info::answer(&paths, &self.task.workdir, &roots)?))
+            }
             HubCall::NarrationVoices { provider, language } => {
                 let voices = backend.narration_voices(provider, language.as_deref())?;
                 let total = voices.len();
@@ -701,6 +726,22 @@ impl Hub {
                 let name = crate::fetch::file_name(given.as_deref(), &url)?;
                 let opt = |key: &str| text(key).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
                 HubCall::Fetch(FetchArgs { url, name, source: opt("source"), license: opt("license") })
+            }
+            "image_info" => {
+                // One path as a string is taken as a list of one.
+                let paths: Vec<String> = match args.get("paths") {
+                    Some(Value::String(one)) => vec![one.clone()],
+                    Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    _ => Vec::new(),
+                };
+                let paths: Vec<String> = paths.into_iter().filter(|p| !p.trim().is_empty()).collect();
+                if paths.is_empty() {
+                    return Err("`image_info` needs `paths`: a list of image files or folders".into());
+                }
+                if paths.len() > crate::image_info::MAX_FILES {
+                    return Err(format!("`image_info` takes at most {} paths; give their folder instead", crate::image_info::MAX_FILES));
+                }
+                HubCall::ImageInfo { paths }
             }
             "narration_voices" => HubCall::NarrationVoices {
                 provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
@@ -1132,6 +1173,7 @@ mod tests {
                 "narration_voices",
                 "captions_merge",
                 "fetch_file",
+                "image_info",
                 "transfer"
             ]
         );
@@ -1139,7 +1181,9 @@ mod tests {
         assert_eq!(tools[11]["inputSchema"]["required"], json!(["clips"]));
         assert_eq!(tools[11]["inputSchema"]["properties"]["clips"]["items"]["required"], json!(["srt", "at_s"]));
         assert_eq!(tools[12]["inputSchema"]["required"], json!(["url"]));
-        assert_eq!(tools[13]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tools[13]["inputSchema"]["required"], json!(["paths"]));
+        assert_eq!(tools[13]["annotations"]["readOnlyHint"], json!(true));
+        assert_eq!(tools[14]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tools[9]["inputSchema"]["required"], json!(["text"]));
         assert_eq!(tools[10]["annotations"]["readOnlyHint"], json!(true));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
@@ -1419,6 +1463,112 @@ mod tests {
         let info: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "workspace_info", &json!({})))).unwrap();
         assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/filmcraft/v2"), Some("/w/sessions/s1/assets")));
         assert_eq!(info["results_by_app"], json!({"filmcraft": "/w/sessions/s1/filmcraft/v2"}));
+    }
+
+    #[test]
+    fn image_info_reads_in_every_mode_inside_the_tasks_folders_and_starts_no_app() {
+        struct Reading {
+            mode: PermissionMode,
+            material: Vec<PathBuf>,
+            touched: Vec<&'static str>,
+        }
+        impl HubBackend for Reading {
+            fn mode(&self, _: CraftApp) -> PermissionMode {
+                self.mode
+            }
+            fn app_status(&mut self, _: CraftApp) -> Result<AppStatus, String> {
+                self.touched.push("app_status");
+                Err("no app".into())
+            }
+            fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+                self.touched.push("start_app");
+                Err("no app".into())
+            }
+            fn call(&mut self, _: CraftApp, _: &str, _: Value, _: bool) -> Result<Value, String> {
+                self.touched.push("call");
+                Err("no app".into())
+            }
+            fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+                Err("no app".into())
+            }
+            fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+                Err("no app".into())
+            }
+            fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+                self.touched.push("ask_approval");
+                Err("no".into())
+            }
+            fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn event(&mut self, _: AgentEvent) {}
+            fn official_tools(&mut self, _: CraftApp) -> Official {
+                Official::NoCli
+            }
+            fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+                Err("no".into())
+            }
+            fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+                Err("no".into())
+            }
+            fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+                Ok(Vec::new())
+            }
+            fn material_folders(&self) -> Vec<PathBuf> {
+                self.material.clone()
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (workspace, material, private) = (dir.path().join("CraftCrew"), dir.path().join("Shoot"), dir.path().join("Private"));
+        let workdir = workspace.join("sessions/s1");
+        for folder in [&workdir.join("photocraft/v1"), &material, &private] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        // The smallest GIF header: 3 × 2 pixels, no color table.
+        let gif = b"GIF89a\x03\0\x02\0\0\0\0;";
+        for file in [workdir.join("photocraft/v1/hero.gif"), material.join("raw.gif"), private.join("secret.gif")] {
+            std::fs::write(file, gif).unwrap();
+        }
+        let mut t = task(&[CraftApp::PhotoCraft], &workdir);
+        t.workspace = workspace.clone();
+        let hub = Hub::new(t);
+
+        // Read only: the tool changes nothing, so it answers; no app is asked or started for it.
+        let mut backend = Reading { mode: PermissionMode::Read, material: vec![material.clone()], touched: Vec::new() };
+        let r = hub.call(&mut backend, "image_info", &json!({"paths": ["photocraft/v1", material.join("raw.gif")]}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let got: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(got["count"], 2);
+        assert_eq!(
+            got["files"][0],
+            json!({"path": workdir.join("photocraft/v1/hero.gif"), "width": 3, "height": 2, "format": "gif", "mode": "indexed", "bits": 8,
+                   "ppi": null, "icc": null, "alpha": false, "bytes": 14})
+        );
+        assert_eq!(got["files"][1]["path"], json!(material.join("raw.gif")));
+        assert!(backend.touched.is_empty(), "{:?}", backend.touched);
+
+        // Outside the workspace and the material: refused, in every mode.
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Dangerous] {
+            backend.mode = mode;
+            let r = hub.call(&mut backend, "image_info", &json!({"paths": [private.join("secret.gif")]}));
+            assert!(r.is_error && text_of(&r).contains("outside this task's folders"), "{mode:?}: {}", text_of(&r));
+            let r = hub.call(&mut backend, "image_info", &json!({"paths": ["../../../Private"]}));
+            assert!(r.is_error && text_of(&r).contains("outside this task's folders"), "{mode:?}: {}", text_of(&r));
+        }
+        // A folder that is not the task's material is outside too.
+        backend.material.clear();
+        assert!(hub.call(&mut backend, "image_info", &json!({"paths": [material.join("raw.gif")]})).is_error);
+
+        // One path as a string is taken; none is an error that says what to pass.
+        let r = hub.call(&mut backend, "image_info", &json!({"paths": "photocraft/v1/hero.gif"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        for nothing in [json!({}), json!({"paths": []}), json!({"paths": [" "]})] {
+            let r = hub.call(&mut backend, "image_info", &nothing);
+            assert!(r.is_error && text_of(&r).contains("needs `paths`"), "{}", text_of(&r));
+        }
+        let many: Vec<String> = (0..=crate::image_info::MAX_FILES).map(|i| format!("{i}.png")).collect();
+        assert!(text_of(&hub.call(&mut backend, "image_info", &json!({"paths": many}))).contains("at most 500"));
     }
 
     #[test]

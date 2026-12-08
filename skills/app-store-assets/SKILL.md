@@ -45,8 +45,11 @@ Check every command and its parameters with `app_commands` for the installed ver
 4. Make the iPhone set first, then the other sizes as copies of the frames, re-laid out (not
    stretched): iPad, Android phone. Then the Play feature graphic (1024 × 500): logo, app name,
    one line, no small text, nothing important near the edges.
-5. Export each frame: `file.export` with `ids`, `format: "png"` and `path`. Store screenshots must
-   have no transparency: every frame has a solid background fill.
+5. Export the set in one call: name each frame as its file (› Names), give the frames their export
+   setting once (`export.add` with `ids` and `setting`: `format: "png"`, `size: "1x"`,
+   `colorProfile: "srgb"`), then `file.exportLayers` with `dir` writes them all; one frame alone:
+   `file.export` with `ids`, `format: "png"` and `path`. Store screenshots must have no
+   transparency: every frame has a solid background fill.
 6. Look at each one with `app_screenshot`, and once zoomed out: in the store they are shown small.
    Then the fonts: `text.missingFonts {}` must list nothing, and a zoomed `app_screenshot` of a
    headline shows the planned letter shapes (`typography`, step 7). A fallback font is an error:
@@ -73,7 +76,8 @@ no price or "best" claims. Use the skill `promo-video` for the edit (FilmCraft o
 
 ## Checklist
 
-- [ ] Exact pixel sizes; PNG or JPG; no transparency.
+- [ ] Exact pixel sizes; PNG or JPG; no transparency (`image_info` on the folder: `width`,
+      `height`, `format` and `alpha: false` for every screenshot).
 - [ ] Same layout, fonts and colors on every screen; the order tells one story.
 - [ ] Headlines readable when the screenshot is shown small.
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).

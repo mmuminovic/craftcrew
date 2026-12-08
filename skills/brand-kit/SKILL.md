@@ -32,7 +32,12 @@ format of a campaign use the same colors, fonts and logo.
 2. **Logo.** Open each logo in VectorCraft (vector) or PhotoCraft (raster) — check the open command
    with `app_commands` (filter `"open"`). Note which versions exist: full and mark only, for light
    and for dark backgrounds. If only one exists, say so; make a version for the other background
-   only when the user asks.
+   only when the user asks. When the kit has the logo only as one file, or the user asks for the
+   logo files, write the set in one call into `logo/` in the session's folder: VectorCraft
+   `document.exportForScreens` with `folder` and `exportPreset: "Logo Package"` (one of
+   `document.exportPresets.list`), or with `formats` rows of your own (`svg`, `pdf`, and `png` at
+   `scale` 1 and 2 and `width` 512). The files are named after the artboards: name those first
+   (`<brand>-logo`, `<brand>-mark`, `<brand>-logo-dark`).
 3. **Colors.** Read them, do not guess:
    - vector files: `app_call` with `document.inspect` (VectorCraft, DesignCraft, FigCraft) lists
      fills, swatches and styles;

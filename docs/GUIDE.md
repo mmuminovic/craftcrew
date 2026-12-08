@@ -299,6 +299,16 @@ A transfer exports the active document of one app to `~/CraftCrew/exchange/` and
 that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
 screenshot of the target.
 
+**Placing an image into PhotoCraft.** With its window, PhotoCraft refuses the Place commands
+(Place Embedded, Place Linked) under automation, so an image is placed in three calls: `app.open
+{path}` opens it as a document of its own; `layer.copyToDocument {document: <the target's index>,
+source: <the opened image's index>, center: true}` (or `at: [x, y]`) copies it into the target as
+a new layer; `file.close {document: <the opened image's index>, save: "discard"}` closes the
+opened image (the file itself is untouched; closing may ask for your approval). Agents are told
+this in their instructions and in the skill `craftcrew-basics`; in a recipe of your own, give the
+placing to an agent step. PhotoCraft's `app.save` takes a JPEG `quality` of 0–12 (12 the best),
+not 0–100.
+
 ### 6.7 Sessions
 
 A **session** is a conversation: you write a message, the agent answers or works, you write the
@@ -599,6 +609,15 @@ through CraftCrew's tools in the apps.
     a RAW shoot: you tune one photo per color, the agent matches the rest of each series to it and
     asks when a series splits into two colors), backgrounds, shadow, retouch and crops per channel
     (also 1600 × 2000 in 100 px margins), checked file by file; the originals stay as they are;
+  - `photo-edit` — one photo fixed from start to finish: straightened and cropped, exposure and
+    color in LightCraft, then the pixels in PhotoCraft (dust, an unwanted object, the background
+    removed or replaced, a larger size within its limits), a named version before every step that
+    cannot be undone, a before/after board, exports for the web, social or print, each checked;
+  - `photo-batch` — the same thing done to a whole folder (resize, convert, rename, one look, a
+    size limit): three sample photos through the whole chain first, then all, with a manifest of
+    what went in and came out;
+  - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
+    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
   - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
@@ -710,7 +729,8 @@ through CraftCrew's tools in the apps.
 A template is a ready, detailed brief for one kind of work: a one-take 2.5D spot, a Reels ad, an
 App Store preview, an AI commercial, a UGC review, b-roll over a talking head, product scenes, a
 poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
-whole campaign. CraftCrew has about 220 of them in twelve categories; you can add your own.
+whole campaign, a photo to fix or a folder of photos to make ready. CraftCrew has about 220 of
+them in thirteen categories; you can add your own.
 
 - **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then

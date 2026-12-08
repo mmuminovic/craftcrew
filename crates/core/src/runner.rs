@@ -635,9 +635,16 @@ pub const APP_NOTES: &[(CraftApp, &str)] = &[
     (
         CraftApp::PhotoCraft,
         "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
-     `file.saveACopy`, `file.export.*`, `layer.exportAs`). Open with the `app_call` method `app.open {\"path\": …}`, and save \
-     and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
-     flattened), with paths in ~/CraftCrew; send to another app with the `transfer` tool.",
+     `file.saveACopy`, `file.export.*`, `layer.exportAs`, `file.placeEmbedded`, `file.placeLinked`). Open with the `app_call` \
+     method `app.open {\"path\": …}`, and save and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
+     flattened; a JPEG's `quality` is 0–12, Photoshop's scale with 12 the best, not 0–100). To place an image into a \
+     document: `app.open` the image (it opens as a document of its own), copy it over with `layer.copyToDocument \
+     {\"document\": <the target's index>, \"source\": <the opened image's index>, \"center\": true}` (or `\"at\": [x, y]`), \
+     then close the opened image with `file.close {\"document\": <its index>, \"save\": \"discard\"}` (the file itself is \
+     untouched; closing may ask for approval); `app_inspect` lists the open documents and their indexes. The official tools \
+     `doc_place`, `doc_select`, `doc_close`, `doc_export_layers` and `doc_replace_smart_object`, and `format`, `quality` and \
+     `index` of `doc_save` / `doc_export`, work only in a headless task, never with the window: use the methods above. \
+     Keep every path in ~/CraftCrew; send to another app with the `transfer` tool.",
     ),
     (
         CraftApp::FilmCraft,
@@ -1255,6 +1262,22 @@ mod tests {
         t.apps = vec![EffectCraft];
         let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
         assert!(text.contains(&format!("- {effect}\n")) && !text.contains("file.bounce_mix") && !text.contains("jobs.cancel"), "{text}");
+    }
+
+    /// What PhotoCraft's note must keep saying: the way to place that works under automation, the
+    /// JPEG quality scale, and the official tools that need a headless task.
+    #[test]
+    fn the_photocraft_note() {
+        let note = APP_NOTES.iter().find(|(app, _)| *app == PhotoCraft).map(|(_, note)| *note).unwrap();
+        for part in ["`app.open`", "`layer.copyToDocument", "\"center\": true", "`file.close {", "\"save\": \"discard\"", "`app_inspect`"] {
+            assert!(note.contains(part), "the placing recipe lacks {part}: {note}");
+        }
+        assert!(note.contains("`quality` is 0–12") && note.contains("not 0–100"), "{note}");
+        assert!(note.contains("`file.placeEmbedded`") && note.contains("refuses"), "{note}");
+        for tool in ["`doc_place`", "`doc_select`", "`doc_close`", "`doc_export_layers`", "`doc_replace_smart_object`"] {
+            assert!(note.contains(tool), "{tool}: {note}");
+        }
+        assert!(note.contains("only in a headless task"), "{note}");
     }
 
     #[test]
