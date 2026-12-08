@@ -481,12 +481,16 @@ fn schedule(d: &Arc<Daemon>) {
         // Taken only while it still waits: one cancelled since the queue was read is not started.
         let claimed = {
             let _claim = d.runner.claim.lock().unwrap_or_else(PoisonError::into_inner);
+            // The list of what runs here is held over the claim: whoever reads the task as
+            // `running` finds it in the list too (its signs of life, `Runner::activity`), never
+            // a running task this runner knows nothing of yet.
+            let mut running = d.runner.running.lock().unwrap_or_else(PoisonError::into_inner);
             let claimed = d.db.with(|c| claim_task(c, &id)).unwrap_or_else(|e| {
                 log::warn!("task {id}: {e}");
                 false
             });
             if claimed {
-                d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Running::default());
+                running.insert(id.clone(), Running::default());
             }
             claimed
         };
