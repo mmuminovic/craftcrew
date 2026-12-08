@@ -355,6 +355,31 @@ pub fn state() -> UiState {
         vc.previous = Some("0.8.2".into());
     }
     s.agents = vec![agent(AgentKind::Claude, "claude.ai"), agent(AgentKind::Codex, "ChatGPT"), agent(AgentKind::Gemini, "Google account")];
+    // What `doctor` says each agent can make from a prompt.
+    {
+        use craftcrew_proto::capabilities::{AgentCapabilities, Capability, CapabilitySource};
+        s.capabilities = vec![
+            AgentCapabilities::none(AgentKind::Claude, CapabilitySource::Known, "Claude Code has no image tool: it writes SVG and HTML."),
+            AgentCapabilities {
+                agent: AgentKind::Codex,
+                image: Capability::Yes,
+                video: Capability::No,
+                how: Some("image_gen, on the ChatGPT plan's limits".into()),
+                reason: None,
+                checked: CapabilitySource::Cli,
+                cli_version: Some("0.171.0".into()),
+            },
+            AgentCapabilities {
+                agent: AgentKind::Gemini,
+                image: Capability::Yes,
+                video: Capability::No,
+                how: Some("generate_image, on the Google account".into()),
+                reason: None,
+                checked: CapabilitySource::Assumed,
+                cli_version: None,
+            },
+        ];
+    }
     s.catalogs = catalogs();
     s.agent_defaults.insert(AgentKind::Codex, crate::state::AgentChoice { model: "gpt-6-sol".into(), effort: String::new() });
     s.tasks = vec![
@@ -835,6 +860,54 @@ fn sessions(s: &mut UiState) {
             "A whole launch campaign, from strategy to delivery, phase by phase.",
             &["campaign-plan"],
             true,
+        ),
+        template(
+            "photo-single-fix",
+            "Fix one photo (straighten, light, color, clean-up)",
+            "Photo editing",
+            "One photo made right for its use, with a before/after board. The original stays untouched.",
+            &["photo-edit"],
+            false,
+        ),
+        template(
+            "photo-portrait-retouch",
+            "Portrait retouch (natural, for a profile or a team page)",
+            "Photo editing",
+            "A portrait cleaned up the way a careful photographer would; the person unchanged.",
+            &["photo-edit"],
+            false,
+        ),
+        template(
+            "photo-background-replace",
+            "Background replaced or cleaned",
+            "Photo editing",
+            "The subject cut out cleanly and set on a new or tidied background.",
+            &["photo-edit"],
+            false,
+        ),
+        template(
+            "edit-talking-head-shorten-caption",
+            "Talking head shortened and captioned",
+            "Video editing",
+            "A recording of a person talking, tightened and captioned for social.",
+            &["video-editing"],
+            false,
+        ),
+        template(
+            "edit-reformat-finished-video",
+            "Finished video into other formats",
+            "Video editing",
+            "One finished video delivered as 9:16, 1:1 and 16:9, reframed shot by shot.",
+            &["video-editing"],
+            false,
+        ),
+        template(
+            "edit-clean-level-sound",
+            "Sound of a video cleaned and leveled",
+            "Video editing",
+            "Noise down, voices level, loudness to the platform's target.",
+            &["video-editing"],
+            false,
         ),
     ]);
 }

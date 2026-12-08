@@ -161,7 +161,8 @@ fn a_video_shows_its_poster_and_length_and_plays_in_the_system_s_player() {
     let poster = daemon.poster.display().to_string();
     // The daemon was asked what the file holds and for a picture of it; the picture is drawn.
     until(&mut h, "the poster", |a| a.thumbs.loaded_sized(&poster, POSTER_PIXELS));
-    assert_eq!(daemon.calls("media.info").first(), Some(&json!({"path": video})));
+    // (The sound beside it is asked about too, in either order.)
+    assert!(daemon.calls("media.info").contains(&json!({"path": video})));
     assert_eq!(daemon.calls("media.poster"), [json!({"path": video, "max_px": 640})], "asked once");
     let card = h.get_by_role_and_label(Role::Button, "Play promo.mp4").rect();
     assert!(card.width() > 150.0 && card.height() > 100.0, "a card, not a chip: {card:?}");

@@ -904,6 +904,9 @@ pub struct UiState {
     pub composer_top: Option<f32>,
     /// What the daemon said about the videos and sounds on screen, and the sound playing.
     pub media: crate::media::Media,
+    /// From `doctor` (`agents.capabilities`): what each agent CLI can make from a prompt; empty
+    /// until it answers, and with a daemon from before it.
+    pub capabilities: Vec<craftcrew_proto::capabilities::AgentCapabilities>,
     /// From `doctor` (the cache of `updates.list`): the version "Install" offers.
     pub updates: Vec<AppUpdate>,
     /// The last lines of each task's stream, by task id.
@@ -1051,6 +1054,7 @@ impl UiState {
             }
             LinkEvent::Doctor(report) => {
                 self.agents = report.agents;
+                self.capabilities = report.capabilities;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
                 // since then are newer.
                 if self.apps.is_empty() {
@@ -1741,6 +1745,7 @@ impl UiState {
         self.sessions.view = None;
         self.sessions.renaming = None;
         self.sessions.message = None;
+        self.sessions.intent = None;
     }
 
     /// Open session `id` on the Sessions screen.

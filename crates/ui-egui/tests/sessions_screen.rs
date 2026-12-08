@@ -43,7 +43,7 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
     }
 }
 
-/// Opens the composer's Options (the template, the switches, the permission mode). The composer
+/// Opens the composer's Options (the switches, the permission mode). The composer
 /// settles first: a chip row (a template's) makes it taller over a few frames.
 fn options(h: &mut Harness<'static, CraftCrewApp>) {
     h.run_steps(6);
@@ -167,6 +167,10 @@ fn a_session_is_a_conversation() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list", |a| a.state.sessions.list.as_ref().is_some_and(|l| l.len() == 2) && a.state.prompt.seeded);
     h.get_by_role_and_label(Role::Button, "New session");
+    // What a session is stays folded until asked for.
+    assert!(h.query_by_label("Each session is independent of the others.").is_none());
+    h.get_by_role_and_label(Role::Button, "How sessions work").click();
+    h.run_steps(3);
     h.get_by_label("Each session is independent of the others.");
     // A new session has an agent per app unless "One agent" is chosen (`sessions.default_mode`);
     // there is no "Both".
@@ -850,9 +854,8 @@ fn a_template_shapes_the_message() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list and the templates", |a| a.state.sessions.list.is_some() && a.state.sessions.templates.is_some() && a.state.prompt.seeded);
 
-    // Options' Template row opens the list by category; a chip narrows it; a click chooses one and
-    // closes it. (The popover takes its place in its first frames.)
-    options(&mut h);
+    // The composer's Template button opens the list by category in one click; a chip narrows it; a
+    // click chooses one and closes it. (The popover takes its place in its first frames.)
     h.get_by_role_and_label(Role::Button, "Template").click();
     h.run_steps(4);
     h.get_by_label("Honest review (30 s)");
@@ -866,12 +869,9 @@ fn a_template_shapes_the_message() {
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.template.as_deref(), Some("spec-hero-reveal"));
     assert!(!h.state().state.prompt.plan_first);
-    // A chip above the controls says it, and Options' row.
+    // A chip above the controls says it, and the button.
     h.get_by_role_and_label(Role::Label, "Template: Hero product reveal (15 s)");
-    options(&mut h);
     h.get_by_role_and_label(Role::Button, "Template: Hero product reveal (15 s)");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
 
     // Sent with the user's words and the template's id; the session's next messages go with it
     // too, until the chip's × takes it off.
@@ -891,7 +891,8 @@ fn a_template_shapes_the_message() {
     assert_eq!(h.state().state.session_request().unwrap()["template"], json!(""), "taken off for the session's next messages");
 
     // A template made for phases turns Plan first on.
-    options(&mut h);
+    // (The composer settles first: without the chip row it gets shorter over a few frames.)
+    h.run_steps(6);
     h.get_by_role_and_label(Role::Button, "Template").click();
     h.run_steps(4);
     h.get_by_label("Mobile app launch").click();

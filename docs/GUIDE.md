@@ -155,6 +155,36 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
   sessions, tasks and settings stay. A release without a built app shows the command that updates
   from its source (`install.sh --ref <tag>`).
 
+### The start of a session
+
+**New session** shows what a session can start as. A card sets up the composer in one click and
+leaves the keyboard in it:
+
+| Card | Apps | Mode | Template |
+|---|---|---|---|
+| **Edit a photo** | LightCraft, PhotoCraft | Work | "Fix one photo"; the other photo templates are listed under the cards |
+| **Edit a video** | FilmCraft, SoundCraft | Work | none chosen; the video-editing templates are listed under the cards |
+| **Generate an image** | none (one agent) | Work | none |
+| **Generate a video** | FilmCraft, SoundCraft | Work | none chosen; the templates that write prompts are listed |
+| **Make an ad** | every installed app | Plan first | none chosen; the ad templates are listed |
+| **Just talk** | as they are | Talk | none |
+
+Only installed apps are chosen; when none of a card's apps is installed the screen says which to
+install. Under the cards, **Start from a template** lists three templates of the card's kind (one
+click chooses, a click on the chosen one takes it off) and **All templates** opens the whole list
+on that kind. Everything a card set can still be changed in the composer.
+
+The two cards that generate say what the agents on this computer can really do (`craftcrew
+agents capabilities`). **Generate an image** names the agent whose CLI has an image tool and
+switches the composer to it (the picture is made on that agent's subscription); when no agent has
+one it says so, and the agent builds the picture from code (SVG, HTML) or writes prompts for
+your own tool. **Generate a video** is a hand-off, since no agent CLI makes video on a
+subscription: the agent writes a prompt per clip, you make the clips in your own tool and put
+them in the session's `assets/takes`, and the agent cuts the video from them.
+
+Below: a place to drop the material (or click it to choose files), and **How sessions work**,
+folded. The session's mode, skills and narrator are beside the title.
+
 ### Prompt bar (Sessions screen only)
 
 The bar sends the next message of the session open on the left — or, after **New session**, the
@@ -175,14 +205,15 @@ first message of a new one. The other screens have no prompt.
    changed. *Plan first*: it plans the whole job, you approve it, then it works in phases
    (section 6.8). *Work* (the default): the agent decides itself whether you are talking or asking
    for work. While work in phases is open in the session the switch is hidden.
-5. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
+5. **Template** — one click opens the list of ready briefs to shape the message into (section
+   6.9): pick one, then write what you want in your own words. The chosen one shows as a chip
+   above the controls and stays for the session's next messages, × takes it off; one made for
+   phases turns Plan first on, and off again when you take it off. Hidden while work in phases is
+   open.
+6. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
    Codex / Gemini), a model its CLI lists ("Default": the one in Settings, else the CLI's own;
    Claude also takes a full name under "Other…") and how hard it thinks.
-6. **Options** — **Template** (a ready brief to shape the message into, section 6.9: pick one,
-   then write what you want in your own words; the chosen one shows as a chip above the controls
-   and stays for the session's next messages,
-   × takes it off; one made for phases turns Plan first on, and off again when you take it off),
-   **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
+7. **Options** — **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
    **Auto-next** (of the next plan, or of the work in phases that is open), and the **permission
    mode** of this message — Read only / Standard / Auto / Dangerously skip permissions
    (section 6.2). A dot on Options says something in it differs from the defaults.
@@ -744,7 +775,7 @@ poster or a billboard, a static social ad, a storyboard or a motion prompt, a vo
 whole campaign, a photo to fix or a folder of photos to make ready. CraftCrew has about 220 of
 them in thirteen categories; you can add your own.
 
-- **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
+- **Use one:** on the Sessions screen, **Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
   write what you want in your own words — the product, the brand, the audience, what to stress —
   and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show

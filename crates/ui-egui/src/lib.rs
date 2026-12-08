@@ -16,6 +16,7 @@ pub mod demo;
 pub mod files;
 pub mod history_view;
 pub mod icons;
+pub mod intents;
 pub mod kit;
 pub mod link;
 pub mod media;

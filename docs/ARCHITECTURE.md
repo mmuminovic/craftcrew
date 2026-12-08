@@ -659,13 +659,23 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `v<N>/<app>/` by message, the layout before).
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
+- **The start of a session** (`crates/ui-egui/src/intents.rs`, `sessions_screen::new_session`): six
+  cards (`Intent`: edit a photo, edit a video, generate an image, generate a video, make an ad,
+  just talk). `intents::choose` sets the composer's apps (the installed ones of the intent's),
+  its mode, a template where one fits the whole intent, and for a picture the agent whose
+  `agents.capabilities` say it can make one (then also "One agent" for the new session, since a
+  message with no app is refused with an agent per app); the keyboard goes to the composer. The
+  two generating cards word themselves from `UiState.capabilities` (`DoctorReport.capabilities`).
+  Under the cards the intent's template categories (`Intent::categories`), three rows and "All
+  templates"; a drop zone; "How sessions work", folded.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
   The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes. Its one row (`prompt_bar::composer`): **+**
   material, the Apps popover, the mode switch **Talk | Plan first | Work** (`prompt_bar::Mode`,
   `talk`/`plan_first`; hidden while work in phases is open), the model chip (agent, model, effort
-  in one popover), **Options** (`OPTIONS_POPUP`: Template, Fresh start, Auto-accept/Auto-next —
+  in one popover), **Template** (`template_picker::button`, one click to the list; not while work
+  in phases is open), **Options** (`OPTIONS_POPUP`: Fresh start, Auto-accept/Auto-next —
   of the next plan or, via `phases.set_auto`, of the open project — and the message's permission
   mode), Send. Quiet `kit::hint_line`s above it: a fresh start, why an automatic run stopped,
   skipped permissions (its "Change" opens Options). The session's header has its settings
@@ -842,7 +852,8 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
   or music tool, which CraftCrew is not — the picker and `templates list` mark it, and the agent
   is told to hand the prompts over and say what is still to generate. `templates.problems`: the
-  user's files left out, with why. The composer's Options › **Template** row (`template_picker::popover_at`): search,
+  user's files left out, with why. The composer's **Template** button (`template_picker::button`; `template_picker::open`
+  opens it from elsewhere on a category; the list gets the height the window leaves): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
   cleared after sending; one made for phases turns Plan first on, and off again with it. CLI:
   `craftcrew templates list [SEARCH]`, `templates show <id>`, `session send --template <id>

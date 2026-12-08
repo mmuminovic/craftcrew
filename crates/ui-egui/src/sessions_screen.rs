@@ -98,6 +98,10 @@ pub struct SessionsState {
     /// The mode of a new session (sent with its first message, like its skills); `None`: the
     /// default one (`sessions.default_mode`).
     pub new_mode: Option<SessionMode>,
+    /// What the new session is for, once a card of the start screen was clicked.
+    pub intent: Option<crate::intents::Intent>,
+    /// "How sessions work" is unfolded on the start screen.
+    pub how_open: bool,
     /// The narrator of a new session (sent with its first message); `None`: the settings'.
     pub new_narrator: Option<Narrator>,
     /// The narrator choices are shown.
@@ -883,25 +887,71 @@ fn session_row(ui: &mut egui::Ui, state: &mut UiState, s: &SessionSummary) {
     }
 }
 
+/// What "How sessions work" says, unfolded.
+const HOW: [(Icon, &str); 5] = [
+    (
+        Icon::Spark,
+        "Ask, think an idea through, or say what to make: the agent tells talk from work, and when it is not sure it answers and asks before it starts anything.",
+    ),
+    (Icon::Folder, "The session gets its own folder, and every file it makes is saved there."),
+    (Icon::Message, "Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files."),
+    (Icon::Layers, "Each session is independent of the others."),
+    (
+        Icon::Grid,
+        "The chosen apps are the ones the agent may use: it starts only the ones the task needs. With none chosen it may use any installed app.",
+    ),
+];
+
+/// The start of a session: what it is for (a card sets the apps, the mode and a template, and the
+/// keyboard goes to the composer), the intent's templates one click away, a place to drop the
+/// material, the session's own settings, and how sessions work, folded.
 fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     egui::ScrollArea::vertical().id_salt("new-session").auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(8.0);
-        ui.label(kit::text("New session", font::title(), t.text));
-        ui.add_space(2.0);
-        ui.label(kit::text("Write the first message below. The session gets its own folder, and every file it makes is saved there.", font::body(), t.muted));
-        ui.add_space(12.0);
-        // Goes with the first message, like the skills and the narrator.
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+        // The title, and what goes with the first message like the skills and the narrator: the
+        // session's mode, its skills, its narrator. Beside the title when there is room, under it
+        // on a narrow column. Their choices open right under, above the cards.
+        // Room for the scroll bar on the right, and no wider than reads well.
+        ui.set_max_width((ui.available_width() - 12.0).min(760.0));
+        let width = ui.available_width();
+        let beside = width >= 680.0;
+        let mode = |ui: &mut egui::Ui, state: &mut UiState| {
             if let Some(mode) = mode_switch(ui, state.session_mode(), true) {
                 state.sessions.new_mode = Some(mode);
             }
+        };
+        let skills = |ui: &mut egui::Ui, state: &mut UiState| {
             let chosen = state.sessions.new_skills.clone();
             skills_button(ui, state, chosen.as_deref());
+        };
+        let narrator = |ui: &mut egui::Ui, state: &mut UiState| {
             let narrator = state.sessions.new_narrator.clone();
             narrator_button(ui, state, narrator.as_ref());
+        };
+        ui.allocate_ui_with_layout(Vec2::new(width, 32.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.label(kit::text("New session", font::title(), t.text));
+            if beside {
+                // From the right edge, so in reverse.
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    narrator(ui, state);
+                    skills(ui, state);
+                    mode(ui, state);
+                });
+            }
         });
+        ui.add_space(2.0);
+        ui.label(kit::text("Pick what you want to do, or just write the first message below.", font::body(), t.muted));
+        if !beside {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                mode(ui, state);
+                skills(ui, state);
+                narrator(ui, state);
+            });
+        }
         if state.sessions.skills_open {
             ui.add_space(8.0);
             let chosen = state.sessions.new_skills.clone();
@@ -916,34 +966,89 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
                 state.sessions.new_narrator = choice;
             }
         }
-        ui.add_space(16.0);
-        kit::card().show(ui, |ui| {
-            ui.set_width(ui.available_width().min(640.0));
-            ui.spacing_mut().item_spacing.y = 10.0;
-            for (icon, text) in [
-                (
-                    Icon::Spark,
-                    "Ask, think an idea through, or say what to make: the agent tells talk from work, and when it is not sure it answers and asks before it starts anything.",
-                ),
-                (Icon::Folder, "The session gets its own folder, and every file it makes is saved there."),
-                (Icon::Message, "Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files."),
-                (Icon::Layers, "Each session is independent of the others."),
-                (
-                    Icon::Grid,
-                    "The chosen apps are the ones the agent may use: it starts only the ones the task needs. With none chosen it may use any installed app.",
-                ),
-            ] {
-                ui.horizontal(|ui| {
-                    icons::show(ui, icon, 16.0, t.accent_text);
-                    ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
-                });
-            }
-        });
+        ui.add_space(12.0);
+        crate::intents::cards(ui, state);
         if let Some((ok, text)) = &state.sessions.message {
             ui.add_space(8.0);
-            ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger }));
+            ui.add(egui::Label::new(kit::text(text, font::small(), if *ok { t.ok } else { t.danger_text })).wrap());
         }
+        crate::intents::suggestions(ui, state);
+        ui.add_space(14.0);
+        drop_zone(ui, state, actions);
+        ui.add_space(10.0);
+        let open = state.sessions.how_open;
+        let fold = ui
+            .add(Button::ghost("How sessions work").small().icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }))
+            .on_hover_text("What a session is, where its files go and what the chosen apps mean.");
+        if fold.clicked() {
+            state.sessions.how_open = !open;
+        }
+        if state.sessions.how_open {
+            ui.add_space(6.0);
+            kit::card().show(ui, |ui| {
+                ui.set_width((ui.available_width()).min(728.0));
+                ui.spacing_mut().item_spacing.y = 10.0;
+                for (icon, text) in HOW {
+                    ui.horizontal(|ui| {
+                        icons::show(ui, icon, 16.0, t.accent_text);
+                        ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
+                    });
+                }
+            });
+        }
+        ui.add_space(8.0);
     });
+}
+
+/// Where the material goes: a click opens the system's chooser, and files or folders dropped
+/// anywhere on the window land here too. Says what is attached.
+fn drop_zone(ui: &mut egui::Ui, state: &UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let size = Vec2::new(ui.available_width().min(760.0), 64.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let attached = state.prompt.folders.len();
+    let label = match attached {
+        0 => "Drop files or folders here, or click to choose".to_owned(),
+        1 => "1 file or folder attached: drop or choose more".to_owned(),
+        n => format!("{n} files and folders attached: drop or choose more"),
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+    let over = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+    let lit = over || response.hovered();
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(crate::theme::CARD_RADIUS), if lit { mix(t.accent, t.panel, 0.10) } else { t.panel });
+    // A dashed frame: the corners are cut by the dashes, which reads as "drop here".
+    let stroke = Stroke::new(1.0, if lit { t.accent } else { t.line_strong });
+    let r = rect.shrink(0.5);
+    for (a, b) in
+        [(r.left_top(), r.right_top()), (r.right_top(), r.right_bottom()), (r.right_bottom(), r.left_bottom()), (r.left_bottom(), r.left_top())]
+    {
+        painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 6.0, 4.0));
+    }
+    let text = painter.layout_no_wrap(label.clone(), font::body_strong(), t.text);
+    let sub = painter.layout_no_wrap(
+        "Photos, videos, logos, a brief: the agent reads them and the apps open them. Results go to the session's folder.".to_owned(),
+        font::small(),
+        t.faint,
+    );
+    let wide = sub.size().x + 60.0 <= rect.width();
+    let top = rect.center().y - if wide { 17.0 } else { text.size().y / 2.0 };
+    let total = 16.0 + 8.0 + text.size().x;
+    let x = rect.center().x - total / 2.0;
+    icons::paint(
+        painter,
+        Rect::from_min_size(egui::pos2(x, top + 1.0), Vec2::splat(16.0)),
+        Icon::Clip,
+        if lit { t.accent_text } else { t.muted },
+        1.6,
+    );
+    painter.galley(egui::pos2(x + 24.0, top), text, t.text);
+    if wide {
+        painter.galley(egui::pos2(rect.center().x - sub.size().x / 2.0, top + 20.0), sub, t.faint);
+    }
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        actions.push(Action::PickMaterial(crate::shell::Pick::Files));
+    }
 }
 
 fn conversation(
