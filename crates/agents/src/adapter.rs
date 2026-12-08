@@ -145,6 +145,12 @@ pub trait LineParser: Send {
     fn stop_reason(&self) -> Option<&str> {
         None
     }
+
+    /// The run ended (or is being stopped) because the agent used up its turns: not a failure of
+    /// the work, and its conversation can go on.
+    fn out_of_turns(&self) -> bool {
+        false
+    }
 }
 
 /// The adapter for `kind`.

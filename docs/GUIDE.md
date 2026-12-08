@@ -311,8 +311,35 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
 - **Turns:** an agent may take at most `max_turns` steps per task (40 by default). If it runs out,
   the task says so; press **Continue** (or `craftcrew continue <id> "continue"`) and raise the limit
   for big multi-app jobs: `craftcrew config set max_turns 100`.
+- **Turns in a session:** a message, a step of a crew and a phase each get `sessions.max_turns`
+  (80). One that runs out is not a failure yet: CraftCrew sends it on by itself in the same
+  conversation, at most `sessions.auto_continue` times (2), so a step that needed a little more
+  still finishes and the steps that need it still run. Only then it fails, saying how often it
+  went on; **Continue** (or `craftcrew resume <id>`) gives it the same again. For bigger work in
+  one go: `craftcrew config set sessions.max_turns 120`. `sessions.auto_continue 0` turns it off.
 - **Plan limits:** when your subscription's usage limit is reached, the task waits ("waiting for
   plan limit") and continues by itself after the reset; the other agent keeps working.
+- **When CraftCrew stops in the middle:** a message, a step or a phase of a session that was
+  working goes on by itself the next time CraftCrew starts, in the same conversation, and the
+  rest of its message follows (the next steps, the answer, the phase's report). If CraftCrew
+  stops under the same one a second time it is marked as interrupted, and **Continue** (or
+  `craftcrew resume <id>`) goes on. A task outside a session is marked as interrupted the first
+  time.
+- **A message that looks stuck:** a part of a session whose agent gives no sign of life for
+  `sessions.stall_minutes` (20) — no text, no tool call, no progress of an export — is marked as
+  **stalled**, with the tool call it made last. It is not stopped: a slow model or a long script
+  may still be working, and the mark goes away with its next sign; cancel it if it hangs. An
+  export or render CraftCrew follows reports its progress and may be quiet for `job_minutes`
+  (60). `craftcrew session list` shows how far a working message is ("2 of 3 done") and, for a
+  part that has not started, what it waits for (its app, the steps it needs, the agent's usage
+  limit). To stop any run after a fixed time, set `sessions.max_minutes`
+  (`craftcrew config set sessions.max_minutes 120`): the part fails as timed out, what it made
+  stays, and **Continue** goes on.
+- **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
+  that were skipped for it run, and the message gets a new answer (the old one stays in the
+  history). A phase's task takes its phase back to work and its report is written again. What has
+  been built on since is not reopened: a step of an earlier message asks for a new message, a
+  task of an earlier run of a phase for **Improve**.
 
 ### 6.6 Transfers
 
@@ -1102,6 +1129,10 @@ The most useful ones:
 | `sessions.coordinator_effort` | `""` | the coordinator's effort; empty: the message's own |
 | `sessions.auto_accept` | `false` | work in phases, for new projects: the plan and every phase that ends well are approved by themselves (section 6.7) |
 | `sessions.auto_next` | `false` | work in phases, for new projects: after an approval the next phase starts by itself (section 6.7) |
+| `sessions.max_turns` | `80` | turns per run of a message, a step or a phase of a session (section 6.5) |
+| `sessions.auto_continue` | `2` | how many times a part of a session that ran out of turns goes on by itself before it fails; `0`: never (section 6.5) |
+| `sessions.stall_minutes` | `20` | a running part of a session whose agent gives no sign of life for this long is marked as stalled (not stopped); `0`: never (section 6.5) |
+| `sessions.max_minutes` | `0` | stop a part of a session whose run takes longer than this many minutes (it fails as timed out and can be continued); `0`: no limit (section 6.5) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |

@@ -23,7 +23,13 @@
 //!   agent "works" (write a file the answer names, cancel the task) makes the file when it is
 //!   done, instead of racing a `FAKE_DELAY_MS`. `{run}` in the path is the two-digit number of
 //!   the `FAKE_FIXTURE_DIR` fixture the run took (`00` without one), so each run can have a file
-//!   of its own.
+//!   of its own. `FAKE_WAIT_AFTER` (a number): the run prints that many lines of its answer first
+//!   and waits then — with 1, an agent that has said which session it is and is in the middle of
+//!   its work (what a test stops the daemon under).
+//! - `FAKE_IDLE_MS` (a number): the run says nothing for that long, once, at the same place (after
+//!   the `FAKE_WAIT_AFTER` lines, once its `FAKE_WAIT_FILE` is there): an agent that hangs in the
+//!   middle of its work — after a tool call, with `FAKE_WAIT_AFTER` up to that line — and then
+//!   goes on.
 //! - `FAKE_WRITE_FILES` (a JSON object `{"<path>": "<source>"}`): before it answers, the run
 //!   "generates" those files, as an agent that made a picture or a clip would. A path is taken
 //!   from the folder the run started in (the task's folder) unless it is absolute; folders on the
@@ -629,11 +635,28 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         }
     };
 
+    let mut stdout = std::io::stdout().lock();
+    let mut print = |line: &str| {
+        if let Some(d) = delay {
+            std::thread::sleep(d);
+        }
+        writeln!(stdout, "{line}").and_then(|()| stdout.flush()).is_ok()
+    };
+    // What it says before it waits (`FAKE_WAIT_AFTER`).
+    let first = env("FAKE_WAIT_AFTER").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(lines.len());
+    let (before, rest) = lines.split_at(first);
+    // The reader may have gone (a cancelled run): stop quietly.
+    if !before.iter().all(|line| print(line)) {
+        return ExitCode::from(exit);
+    }
     if let Some(file) = env("FAKE_WAIT_FILE")
         && let Err(e) = wait_for_file(Path::new(&file.replace("{run}", &run_number)), WAIT_FILE_MAX)
     {
         eprintln!("fake-agent: {e}");
         return ExitCode::from(3);
+    }
+    if let Some(idle) = env("FAKE_IDLE_MS").and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(idle));
     }
     if let Some(files) = env("FAKE_WRITE_FILES")
         && let Err(e) = write_files(&files, Path::new(&cwd), &run_number)
@@ -641,15 +664,8 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         eprintln!("fake-agent: {e}");
         return ExitCode::from(4);
     }
-    let mut stdout = std::io::stdout().lock();
-    for line in lines {
-        if let Some(d) = delay {
-            std::thread::sleep(d);
-        }
-        // The reader may have gone (a cancelled run): stop quietly.
-        if writeln!(stdout, "{line}").and_then(|()| stdout.flush()).is_err() {
-            return ExitCode::from(exit);
-        }
+    if !rest.iter().all(|line| print(line)) {
+        return ExitCode::from(exit);
     }
     if let Some(text) = env("FAKE_STDERR") {
         eprintln!("{text}");

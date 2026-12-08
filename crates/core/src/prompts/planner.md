@@ -33,7 +33,9 @@ The session's folder, where every file of the session is: `{folder}`.
 4. **A phase has a budget.** The phases run one after the other, each as one sitting of one agent:
    at most {max_turns} turns (a turn is one message with tool calls; opening a document, every
    change, every export and every look at the result take one or more). A phase that runs out of
-   turns fails. So give a phase what fits with room to spare: one deliverable (a script; a set of
+   turns is sent on by CraftCrew a few times in the same conversation, which costs time and
+   context; one that still does not finish fails. So give a phase what fits with room to spare:
+   one deliverable (a script; a set of
    key frames; a rough cut; the finals), and a series (frames, sizes, variants) only when one
    batch command or script makes it. A job that needs more gets more phases, not a bigger one.
    Waiting for an export or a render costs almost nothing: CraftCrew's hub waits for it.
