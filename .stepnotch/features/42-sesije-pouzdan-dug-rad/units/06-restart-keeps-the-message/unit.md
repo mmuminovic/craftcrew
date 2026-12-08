@@ -4,7 +4,7 @@ id: 9b31e3e2-e620-4052-b6fe-1decc063622d
 slug: restart-keeps-the-message
 title: Restart ili gašenje čuva poruku
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

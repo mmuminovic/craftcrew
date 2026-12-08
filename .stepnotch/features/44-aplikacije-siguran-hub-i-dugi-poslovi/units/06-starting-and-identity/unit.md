@@ -2,17 +2,21 @@
 schema_version: 1
 id: ba650edc-c6ee-4e89-b856-dd4f784d7590
 slug: starting-and-identity
-title: "Pokretanje aplikacije i provjera identiteta"
+title: Pokretanje aplikacije i provjera identiteta
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: decccd962105769c705c9f1799824e6df4bb867a
+git_base: decccd962105769c705c9f1799824e6df4bb867a
 acceptance:
-  - "fake-craft koji 3 s kaže \"still starting\" daje listu komandi i nijedan pao prvi poziv (test)"
-  - "Tuđi slušalac na portu daje `RunningWithoutChannel` (test)"
-  - "Jedan `ps` po pozivu huba"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    fake-craft koji 3 s kaže "still starting" daje listu komandi i nijedan pao
+    prvi poziv (test)
+  - Tuđi slušalac na portu daje `RunningWithoutChannel` (test)
+  - Jedan `ps` po pozivu huba
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: normal
 tags:
   - apps-core
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-06, APP-12, APP-15: prvi pozivi padaju kad se aplikacija sporo diže; na portu može slušati tuđi proces; `ps` se zove više
 puta po pozivu huba.

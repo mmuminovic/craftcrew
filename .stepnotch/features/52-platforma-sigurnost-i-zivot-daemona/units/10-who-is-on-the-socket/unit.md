@@ -2,17 +2,23 @@
 schema_version: 1
 id: d134c345-8f54-4e64-8546-b286669d326b
 slug: who-is-on-the-socket
-title: "Ko je na socketu i ko je odlučio; audit koji pokazuje diranje"
+title: Ko je na socketu i ko je odlučio; audit koji pokazuje diranje
 order: 10
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: decccd962105769c705c9f1799824e6df4bb867a
+git_base: decccd962105769c705c9f1799824e6df4bb867a
 acceptance:
-  - "Sirova veza bez `hello` dobija grešku za `config.set` (test)"
-  - "Audit pokazuje `craftcrew-mcp` za odluku donesenu kroz MCP alat; promjena postavke dozvola je u `craftcrew audit`"
-  - "Brisanje reda nakon uklanjanja triggera čini da `--verify` padne i imenuje mjesto; stari redovi se čitaju"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - Sirova veza bez `hello` dobija grešku za `config.set` (test)
+  - >-
+    Audit pokazuje `craftcrew-mcp` za odluku donesenu kroz MCP alat; promjena
+    postavke dozvola je u `craftcrew audit`
+  - >-
+    Brisanje reda nakon uklanjanja triggera čini da `--verify` padne i imenuje
+    mjesto; stari redovi se čitaju
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-03, PLT-07, PLT-06: `hello` je opcion, pa sirova veza može odobriti vlastiti zahtjev ili postaviti `default_permission` na
 `dangerous` bez audita; svako odobrenje se bilježi kao `by: "user"`; audit čuvaju dva triggera s porukama na srpskom koje svako
