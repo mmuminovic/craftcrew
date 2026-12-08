@@ -104,6 +104,8 @@ fn hello_status_and_permissions() {
             "hello",
             "hub.call",
             "hub.list",
+            "media.info",
+            "media.poster",
             "permissions.resolve",
             "phases.cancel",
             "phases.decide",

@@ -18,6 +18,7 @@ mod doctor;
 mod fetch;
 mod hub;
 mod install;
+mod media_info;
 mod methods;
 mod narration;
 mod official;

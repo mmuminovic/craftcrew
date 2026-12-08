@@ -88,6 +88,7 @@ macro_rules! named_enum {
 }
 
 // After `named_enum!`, which it uses.
+pub mod media;
 pub mod tts;
 pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
 

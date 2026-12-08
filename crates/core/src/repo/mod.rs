@@ -43,9 +43,9 @@ pub use started_apps::{StartedApp, delete_started_app, list_started_apps, put_st
 /// The columns of `tasks` a [`Task`] is read from.
 pub use tasks::COLUMNS as TASK_COLUMNS;
 pub use tasks::{
-    ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, requeue_task, resolve_task_id,
-    set_task_crew, set_task_folders, set_task_fresh_reason, set_task_headless, set_task_lane, set_task_options, set_task_phase, set_task_session,
-    set_task_state, set_task_template,
+    ID_LEN, NewTask, Task, TaskFilter, TaskOutcome, delete_task, finish_task, get_task, insert_task, list_tasks, material_paths, requeue_task,
+    resolve_task_id, set_task_crew, set_task_folders, set_task_fresh_reason, set_task_headless, set_task_lane, set_task_options, set_task_phase,
+    set_task_session, set_task_state, set_task_template,
 };
 pub use updates::{NewUpdate, UpdateRecord, get_update, insert_update, list_updates, set_update_result};
 

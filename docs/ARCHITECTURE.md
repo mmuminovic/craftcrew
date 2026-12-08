@@ -864,6 +864,37 @@ turns the music down under the voice.
   words). The last two exist only when the provider told when the words are heard. SRT reading,
   writing and merging is in `craftcrew_proto::captions` (plain text, no I/O).
 
+## Media info and posters
+
+A finished video or sound file is more than a tile with its extension: the daemon reads what it
+holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`, types in
+`craftcrew_proto::media`).
+
+- **`media.info {path}`** → `MediaInfo {kind, width?, height?, duration_s?, fps?, video_codec?,
+  audio_codec?, channels?, bytes}` through `ffprobe -print_format json -show_format -show_streams`
+  (20 s at most). `kind` is `video`, `audio` (a cover picture inside a sound file does not make it
+  a video) or `image` (one still picture: no length, no frame rate). Width and height are as shown:
+  a video stored on its side (a phone held upright, `rotation` ±90) has them swapped. What the
+  file does not have is left out of the answer.
+- **`media.poster {path, max_px?}`** → `MediaPoster {png_path}`: one frame from a tenth into the
+  video (the first frame when the file cannot be sought), its longer side at most `max_px`
+  (default 640, kept within 64–2048, never enlarged), through `ffmpeg` (60 s at most). A sound
+  file answers the error "no picture: … is a sound file". Posters are kept in
+  `~/.craftcrew/cache/posters/<key>.png`, the key 128 bits of FNV-1a over the file's real path, its
+  time of change, its size and `max_px`: asked again, neither program runs; a changed file gets a
+  new picture. A picture is written beside its place and renamed; at most 500 are kept (the oldest
+  go).
+- **Which files:** only inside the workspace or what any task was given as material
+  (`tasks.folders_json`: a folder, or that one file; `repo::material_paths`), after following
+  links, so a link in the workspace to a file outside it is refused ("… is outside the workspace
+  and the folders given as material").
+- **The programs** are looked for by this module itself for now: `CRAFTCREW_FFPROBE` /
+  `CRAFTCREW_FFMPEG` (when set, nothing else is tried: tests give the testkit's stand-ins
+  `fake_ffprobe` / `fake_ffmpeg`, or a path that does not exist for "not installed"), then
+  `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
+  them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
+  dependency registry (`craftcrew_core::deps`) replaces this lookup.
+
 ## References from the web
 
 The hub's `fetch_file {url, name?, source?, license?}` (`craftcrew_core::fetch`, the download in
@@ -890,7 +921,7 @@ never watermarked files, other brands' assets or stock passed off as the user's 
   Portable installs; builds from source as `apps/<app>/<version>-src/`), `src/` (the clones apps are
   built from, `craftcrew_craft::source`: `git clone`, the release's tag, `cargo build --release
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
-  build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
+  build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `cache/` (downloads, voice lists, and `posters/`: the pictures `media.poster` makes of videos), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
