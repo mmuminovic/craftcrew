@@ -68,6 +68,9 @@ pub const API_VARS: &[&str] = &[
     "GOOGLE_CLOUD_PROJECT",
 ];
 
+/// The variables `FAKE_ARGS_OUT` gives the values of, as `tool_env` (none of them is a secret).
+pub const TOOL_ENV_VARS: &[&str] = &["MCP_TOOL_TIMEOUT", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "MCP_TIMEOUT"];
+
 /// How long a run waits for its `FAKE_WAIT_FILE` before it gives up.
 pub const WAIT_FILE_MAX: Duration = Duration::from_secs(120);
 
@@ -676,7 +679,10 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     if let Some(out) = env("FAKE_ARGS_OUT") {
         let api_vars: serde_json::Map<String, Value> =
             API_VARS.iter().map(|v| ((*v).to_owned(), Value::Bool(std::env::var_os(v).is_some()))).collect();
-        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "images": images_got(agent, args, &stdin)});
+        // The deadlines for MCP tool calls it was started with (Claude Code reads them there).
+        let tool_env: serde_json::Map<String, Value> =
+            TOOL_ENV_VARS.iter().filter_map(|v| std::env::var(v).ok().map(|value| ((*v).to_owned(), Value::String(value)))).collect();
+        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "images": images_got(agent, args, &stdin), "tool_env": tool_env});
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }

@@ -643,7 +643,11 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         return fail(format!("{}: {e}", system_file.display()));
     }
     let craftcrew = craftcrew_binary();
-    let mcp_config = match write_mcp_config(&prompts, &task.id, &craftcrew) {
+    // The agent's CLI waits for one answer of the hub a little longer than the hub can take: a
+    // followed export (`[hub] job_minutes`) or a question waiting for the user's approval.
+    let tool_deadline =
+        craftcrew_agents::adapter::tool_deadline(config.hub.job_limit().max(std::time::Duration::from_secs(config.approval_timeout_s)));
+    let mcp_config = match write_mcp_config(&prompts, &task.id, &craftcrew, tool_deadline) {
         Ok(p) => p,
         Err(e) => return fail(format!("MCP configuration: {e}")),
     };
@@ -656,7 +660,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     // `agy` reads its MCP servers and settings from the folder it works in.
     let protected = craftcrew_agents::permissions::Protected { read_only: &read_dirs, secret_dirs: &secret_dirs, secret_files: &secret_files };
     if agent == AgentKind::Gemini
-        && let Err(e) = craftcrew_agents::gemini::write_workspace_files(&dir, &craftcrew, &task.id, task.permission, &protected)
+        && let Err(e) = craftcrew_agents::gemini::write_workspace_files(&dir, &craftcrew, &task.id, task.permission, &protected, tool_deadline)
     {
         return fail(format!("Gemini's MCP configuration: {e}"));
     }
@@ -721,6 +725,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.effort = effort;
     opts.mcp_config_path = Some(mcp_config);
     opts.mcp_hub = Some(McpHub { craftcrew, task_id: task.id.clone() });
+    opts.mcp_tool_deadline = tool_deadline;
     opts.append_system_prompt_file = Some(system_file);
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;

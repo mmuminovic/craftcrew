@@ -6,6 +6,7 @@
 //!       [<the user's MCP servers off>]
 //!       -c mcp_servers.craftcrew.command="<craftcrew>" -c mcp_servers.craftcrew.args=["mcp","--task","<id>"]
 //!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
+//!       -c mcp_servers.craftcrew.tool_timeout_sec=3900
 //!       [-c features.plugins=false [-c skills.config=[{path="…/SKILL.md",enabled=false},…]]]
 //!       [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //!       (with pictures: `--image <file>` for each after the mode flags, new and resumed alike,
@@ -90,6 +91,10 @@ use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 /// Codex's live web search, for `exec` and `exec resume` alike (codex-cli 0.163.0).
 pub const WEB_SEARCH: &str = "web_search=\"live\"";
 
+/// The key of an MCP server's settings for how long one tool call may take, in seconds (60 when
+/// left out: "Override the default 60s per-tool timeout for an MCP server").
+pub const TOOL_TIMEOUT_KEY: &str = "tool_timeout_sec";
+
 /// The CraftCrew hub's name among Codex's MCP servers: never turned off.
 pub const HUB_SERVER: &str = "craftcrew";
 
@@ -152,6 +157,8 @@ impl AgentAdapter for CodexAdapter {
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.args=[{}]", list.join(","))]);
             let vars: Vec<String> = HUB_ENV_VARS.iter().map(|v| toml_string(v)).collect();
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.env_vars=[{}]", vars.join(","))]);
+            // Codex gives up on a tool after 60 s unless told; the hub follows an export for an hour.
+            args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.{TOOL_TIMEOUT_KEY}={}", opts.mcp_tool_deadline.as_secs())]);
         }
         // The user's plugins and skills off; the CLI's own skills and the folder's stay.
         if opts.isolate_skills {
@@ -574,7 +581,7 @@ mod tests {
                 [r#"mcp_servers={"chrome.devtools"={enabled=false}}"#, "mcp_servers.node_repl.enabled=false", "mcp_servers.rea.enabled=false"],
                 "resume={resume:?}"
             );
-            assert_eq!(hub(&args), 3, "the hub's own settings follow");
+            assert_eq!(hub(&args), 4, "the hub's own settings follow");
             assert_eq!(args.last().map(String::as_str), Some("-"), "the prompt still comes on stdin");
             assert_eq!(args.iter().any(|a| a == "resume"), resume.is_some());
 
@@ -582,13 +589,13 @@ mod tests {
             (o.isolate_skills, o.isolate_mcp) = (true, false);
             let args = CodexAdapter.build_command(&o).args;
             assert_eq!((settings(&args, "features.").len(), settings(&args, "skills.").len()), (1, 1));
-            assert_eq!(settings(&args, "mcp_servers").len(), 3, "only the hub: {args:?}");
+            assert_eq!(settings(&args, "mcp_servers").len(), 4, "only the hub: {args:?}");
 
             // Only the servers switch.
             (o.isolate_skills, o.isolate_mcp) = (false, true);
             let args = CodexAdapter.build_command(&o).args;
             assert!(settings(&args, "features.").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
-            assert_eq!(settings(&args, "mcp_servers").len(), 6);
+            assert_eq!(settings(&args, "mcp_servers").len(), 7, "three of the user's off, four of the hub");
 
             // Isolation off: not one of the flags, whatever the user has.
             (o.isolate_skills, o.isolate_mcp) = (false, false);
@@ -685,6 +692,8 @@ mod tests {
                 "-c",
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-c",
+                "mcp_servers.craftcrew.tool_timeout_sec=3900",
+                "-c",
                 "features.plugins=false",
                 "-",
             ])
@@ -719,6 +728,8 @@ mod tests {
                 r#"mcp_servers.craftcrew.args=["mcp","--task","abc123"]"#,
                 "-c",
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
+                "-c",
+                "mcp_servers.craftcrew.tool_timeout_sec=3900",
                 "-c",
                 "features.plugins=false",
                 "-m",

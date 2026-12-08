@@ -482,3 +482,55 @@ fn the_installed_codex_lists_only_its_own_and_the_folders_skills() {
     assert!(others.is_empty(), "skills that are neither Codex's own nor the folder's: {others:?}");
     assert!(files.contains(&probe.join("SKILL.md")), "the folder's own skill stays: {files:?}");
 }
+
+/// Codex waits for the hub a little longer than the hub can take (60 s otherwise): the hub's
+/// `tool_timeout_sec`, for a new and a resumed session.
+#[test]
+fn the_deadline_for_the_hubs_answers_is_among_the_hubs_settings() {
+    let lab = Lab::new();
+    for resume in [false, true] {
+        let mut opts = lab.opts(&[]);
+        opts.mcp_hub = Some(craftcrew_agents::adapter::McpHub { craftcrew: "/usr/local/bin/craftcrew".into(), task_id: "abc123".into() });
+        opts.resume_session_id = resume.then(|| "00000000-0000-7000-8000-000000000000".into());
+        let args = CodexAdapter.build_command(&opts).args;
+        assert!(args.windows(2).any(|w| w[0] == "-c" && w[1] == "mcp_servers.craftcrew.tool_timeout_sec=3900"), "{args:?}");
+        // `[hub] job_minutes = 90`.
+        opts.mcp_tool_deadline = craftcrew_agents::adapter::tool_deadline(std::time::Duration::from_secs(90 * 60));
+        let args = CodexAdapter.build_command(&opts).args;
+        assert!(args.windows(2).any(|w| w[0] == "-c" && w[1] == "mcp_servers.craftcrew.tool_timeout_sec=5700"), "{args:?}");
+        // Without a hub there is no server to set it for.
+        opts.mcp_hub = None;
+        assert!(!CodexAdapter.build_command(&opts).args.iter().any(|a| a.contains("tool_timeout_sec")));
+    }
+}
+
+/// The installed `codex` reads the hub's deadline from the settings the adapter builds: `codex
+/// <the -c settings> mcp get craftcrew --json` shows the server as a run would have it. Nothing
+/// is asked of a model.
+#[test]
+fn the_installed_codex_reads_the_hubs_tool_timeout() {
+    let Some(codex) = on_path("codex") else {
+        eprintln!("codex is not on PATH: test skipped");
+        return;
+    };
+    let lab = Lab::new();
+    let mut opts = lab.opts(&[]);
+    opts.bin = None;
+    opts.mcp_hub = Some(craftcrew_agents::adapter::McpHub { craftcrew: "/usr/local/bin/craftcrew".into(), task_id: "abc123".into() });
+    let built = CodexAdapter.build_command(&opts).args;
+    // The hub's settings as built, then the question instead of `exec`.
+    let mut args: Vec<String> =
+        built.windows(2).filter(|w| w[0] == "-c" && w[1].starts_with("mcp_servers.craftcrew.")).flat_map(|w| w.to_vec()).collect();
+    assert_eq!(args.len(), 8, "command, args, env_vars, tool_timeout_sec: {args:?}");
+    args.extend(["mcp", "get", "craftcrew", "--json"].map(str::to_owned));
+    let extra_env = path_with_bin_dir(&codex).into_iter().collect();
+    let mut p =
+        spawn_agent_process(&codex, &args, SpawnOptions { cwd: Some(lab.task_dir()), stdin: AgentStdin::Bytes(Vec::new()), extra_env }).unwrap();
+    let (mut out, mut err) = (String::new(), String::new());
+    p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    p.child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert!(p.child.wait().unwrap().success(), "{out}{err}");
+    let server: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}{err}"));
+    assert_eq!(server["tool_timeout_sec"].as_f64(), Some(3900.0), "{server}");
+    assert_eq!(server["transport"]["args"], json!(["mcp", "--task", "abc123"]));
+}

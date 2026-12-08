@@ -48,6 +48,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
 use serde_json::{Value, json};
@@ -132,13 +133,17 @@ impl AgentAdapter for ClaudeAdapter {
 }
 
 /// The MCP configuration with the CraftCrew hub as the only server: `craftcrew mcp --task <id>`.
-pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
-    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id]}}})
+/// `tool_deadline` is the server's `timeout` (milliseconds): the wall-clock limit of one call,
+/// and the least Claude Code waits for a server that says nothing (30 minutes for a stdio server
+/// otherwise), so a followed export is not given up on.
+pub fn mcp_config(craftcrew: &Path, task_id: &str, tool_deadline: Duration) -> Value {
+    let timeout = u64::try_from(tool_deadline.as_millis()).unwrap_or(u64::MAX);
+    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id], "timeout": timeout}}})
 }
 
 /// Write [`mcp_config`] to `<prompts_dir>/<task>.mcp.json` (only the user may read it) and
 /// return its path, for [`AgentRunOptions::mcp_config_path`].
-pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> std::io::Result<PathBuf> {
+pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path, tool_deadline: Duration) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
     std::fs::create_dir_all(prompts_dir)?;
     let path = prompts_dir.join(format!("{task_id}.mcp.json"));
@@ -151,7 +156,7 @@ pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> 
         options.mode(0o600);
     }
     let mut file = options.open(&path)?;
-    file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id)).as_bytes())?;
+    file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id, tool_deadline)).as_bytes())?;
     Ok(path)
 }
 
@@ -480,13 +485,20 @@ mod tests {
     #[test]
     fn the_hub_is_the_only_server() {
         let dir = tempfile::tempdir().unwrap();
-        let path =
-            write_mcp_config(&dir.path().join("prompts"), "abc123", Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew")).unwrap();
+        let path = write_mcp_config(
+            &dir.path().join("prompts"),
+            "abc123",
+            Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew"),
+            Duration::from_secs(3900),
+        )
+        .unwrap();
         assert_eq!(path, dir.path().join("prompts/abc123.mcp.json"));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
             v,
-            json!({"mcpServers": {"craftcrew": {"command": "/Applications/CraftCrew.app/Contents/MacOS/craftcrew", "args": ["mcp", "--task", "abc123"]}}})
+            json!({"mcpServers": {"craftcrew": {
+                "command": "/Applications/CraftCrew.app/Contents/MacOS/craftcrew", "args": ["mcp", "--task", "abc123"], "timeout": 3_900_000,
+            }}})
         );
         use std::os::unix::fs::PermissionsExt as _;
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);

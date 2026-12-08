@@ -43,6 +43,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
 use serde_json::{Value, json};
@@ -172,21 +173,34 @@ pub fn workspace_settings_for(mode: PermissionMode, dir: &Path, protected: &Prot
 }
 
 /// The workspace MCP configuration ([`MCP_CONFIG_FILE`]) with the CraftCrew hub as its only server:
-/// `craftcrew mcp --task <id>`.
-pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
-    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id]}}})
+/// `craftcrew mcp --task <id>`. `tool_deadline` is the server's `timeoutSeconds`
+/// (`https://antigravity.google/docs/mcp`: "for connecting to the server and listing its tools,
+/// and for each tool call"; 3 minutes for a tool call when left out), so a followed export is
+/// not given up on.
+pub fn mcp_config(craftcrew: &Path, task_id: &str, tool_deadline: Duration) -> Value {
+    json!({"mcpServers": {"craftcrew": {
+        "command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id], "timeoutSeconds": tool_deadline.as_secs(),
+    }}})
 }
 
 /// Writes [`MCP_CONFIG_FILE`] and [`WORKSPACE_SETTINGS_FILE`] in `dir` (the task's or session's
 /// folder), only the user may read them, and lists them in `.agents/`[`MANAGED_LIST`]. A file of
 /// that name CraftCrew did not write stays as it is, and the error says so.
-pub fn write_workspace_files(dir: &Path, craftcrew: &Path, task_id: &str, mode: PermissionMode, protected: &Protected<'_>) -> std::io::Result<()> {
+pub fn write_workspace_files(
+    dir: &Path,
+    craftcrew: &Path,
+    task_id: &str,
+    mode: PermissionMode,
+    protected: &Protected<'_>,
+    tool_deadline: Duration,
+) -> std::io::Result<()> {
     let agents = dir.join(AGENTS_DIR);
     std::fs::create_dir_all(&agents)?;
     let list = agents.join(MANAGED_LIST);
     let mut managed: Vec<String> =
         std::fs::read_to_string(&list).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
-    let files = [(MCP_CONFIG_FILE, mcp_config(craftcrew, task_id)), (WORKSPACE_SETTINGS_FILE, workspace_settings_for(mode, dir, protected))];
+    let files =
+        [(MCP_CONFIG_FILE, mcp_config(craftcrew, task_id, tool_deadline)), (WORKSPACE_SETTINGS_FILE, workspace_settings_for(mode, dir, protected))];
     for (rel, _) in &files {
         let path = dir.join(rel);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -571,7 +585,15 @@ mod tests {
         let s = workspace_settings_for(PermissionMode::Dangerous, Path::new("/Users/ana/CraftCrew/tasks/abc123"), &protected);
         assert_eq!(s, json!({"permissions": {"allow": ["mcp(craftcrew/*)"]}}));
         let dir = tempfile::tempdir().unwrap();
-        write_workspace_files(dir.path(), Path::new("/usr/local/bin/craftcrew"), "abc123", PermissionMode::Dangerous, &protected).unwrap();
+        write_workspace_files(
+            dir.path(),
+            Path::new("/usr/local/bin/craftcrew"),
+            "abc123",
+            PermissionMode::Dangerous,
+            &protected,
+            Duration::from_secs(3900),
+        )
+        .unwrap();
         let written: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(WORKSPACE_SETTINGS_FILE)).unwrap()).unwrap();
         assert!(written["permissions"].get("deny").is_none(), "{written}");
         // And the flags hold nothing but the CLI's own dangerous one after the folders.
@@ -589,9 +611,12 @@ mod tests {
     fn the_workspace_files_are_craftcrews_own() {
         let dir = tempfile::tempdir().unwrap();
         let craftcrew = Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew");
-        write_workspace_files(dir.path(), craftcrew, "abc123", PermissionMode::Standard, &Protected::default()).unwrap();
+        write_workspace_files(dir.path(), craftcrew, "abc123", PermissionMode::Standard, &Protected::default(), Duration::from_secs(3900)).unwrap();
         let mcp: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE)).unwrap()).unwrap();
-        assert_eq!(mcp, json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", "abc123"]}}}));
+        assert_eq!(
+            mcp,
+            json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", "abc123"], "timeoutSeconds": 3900}}})
+        );
         let settings: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(WORKSPACE_SETTINGS_FILE)).unwrap()).unwrap();
         assert_eq!(settings, workspace_settings(PermissionMode::Standard));
         #[cfg(unix)]
@@ -601,7 +626,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         // The next task replaces them.
-        write_workspace_files(dir.path(), craftcrew, "def456", PermissionMode::Read, &Protected::default()).unwrap();
+        write_workspace_files(dir.path(), craftcrew, "def456", PermissionMode::Read, &Protected::default(), Duration::from_secs(3900)).unwrap();
         assert!(std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE)).unwrap().contains("def456"));
         let list = std::fs::read_to_string(dir.path().join(AGENTS_DIR).join(MANAGED_LIST)).unwrap();
         assert_eq!(list.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(), ["mcp_config.json", "settings.json"]);
@@ -610,7 +635,8 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(other.path().join(AGENTS_DIR)).unwrap();
         std::fs::write(other.path().join(MCP_CONFIG_FILE), "{\"mcpServers\": {}}").unwrap();
-        let e = write_workspace_files(other.path(), craftcrew, "abc123", PermissionMode::Standard, &Protected::default()).unwrap_err();
+        let e = write_workspace_files(other.path(), craftcrew, "abc123", PermissionMode::Standard, &Protected::default(), Duration::from_secs(3900))
+            .unwrap_err();
         assert!(e.to_string().contains("is not CraftCrew's"), "{e}");
         assert_eq!(std::fs::read_to_string(other.path().join(MCP_CONFIG_FILE)).unwrap(), "{\"mcpServers\": {}}");
         assert!(!other.path().join(WORKSPACE_SETTINGS_FILE).exists(), "nothing written when one is not ours");

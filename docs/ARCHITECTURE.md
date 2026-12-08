@@ -166,6 +166,18 @@ You → craftcrew (window) / craftcrew (terminal)
   `AgentEvent::Progress {text, done?, total?}` at each look. A job is followed for `[hub]`
   `job_minutes` = 60; past that the answer says how to go on, and `app_wait {app, job?, path?,
   timeout_s?}` follows work that already runs (`docs/APPS.md` › Long jobs).
+- **The agent's CLI waits that long too.** Each CLI gives up on an MCP tool call on its own, far
+  sooner than an export takes: Codex after 60 s, `agy` after 3 minutes, Claude Code when a stdio
+  server has said nothing for 30 minutes. A task therefore gets a deadline for the hub's answers
+  a little over the longest the hub takes (`craftcrew_agents::adapter::tool_deadline`: the larger
+  of `[hub] job_minutes` and `approval_timeout_s`, plus 5 minutes; 65 minutes as installed), so
+  the hub's own "still running" answer arrives before the CLI's timeout does:
+
+  | CLI | Where the deadline goes |
+  |---|---|
+  | Codex | `-c mcp_servers.craftcrew.tool_timeout_sec=3900`, on `exec` and `exec resume` |
+  | Claude Code | `"timeout": 3900000` in the hub's entry of `--mcp-config`, and `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (milliseconds) in its environment, over a value of the user's own |
+  | Gemini (`agy`) | `"timeoutSeconds": 3900` in the hub's entry of the task's `.agents/mcp_config.json` (the same value is its limit for connecting to the server) |
 - **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
   (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
   characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and

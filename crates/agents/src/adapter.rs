@@ -3,6 +3,7 @@
 //! the same way for all: spawn through `spawn_agent_process`, prompt on stdin, events out.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use craftcrew_proto::{AgentEvent, AgentKind, PermissionMode};
 
@@ -65,6 +66,9 @@ pub struct AgentRunOptions {
     /// Codex: `--image <file>`; Claude: image blocks of its stream-json input; `agy` takes no
     /// pictures, so it is told where the files are and to open them itself.
     pub images: Vec<PromptImage>,
+    /// How long the CLI waits for one answer of the hub before it gives up on the call
+    /// ([`tool_deadline`]): a little over the longest the hub takes to answer.
+    pub mcp_tool_deadline: Duration,
     pub append_system_prompt_file: Option<PathBuf>,
     /// A JSON Schema file the final answer must follow.
     pub output_schema: Option<PathBuf>,
@@ -98,12 +102,31 @@ impl AgentRunOptions {
             codex_user_skills: Vec::new(),
             codex_user_mcp_servers: Vec::new(),
             images: Vec::new(),
+            mcp_tool_deadline: tool_deadline(HUB_LONGEST_ANSWER),
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,
             extra_env: Vec::new(),
         }
     }
+}
+
+/// The longest the hub takes to answer one call unless the settings say otherwise: it follows an
+/// export or a render itself for `[hub] job_minutes` (60) and answers only then.
+pub const HUB_LONGEST_ANSWER: Duration = Duration::from_secs(60 * 60);
+
+/// What an agent CLI waits beyond the hub's own limit, so the hub's answer ("still running after
+/// 60 minutes") arrives before the CLI gives up on the call.
+pub const TOOL_DEADLINE_MARGIN: Duration = Duration::from_secs(5 * 60);
+
+/// The deadline an agent CLI gets for one call of the hub, when the hub's longest answer takes
+/// `longest` (a followed job, a question waiting for the user's approval): a little over it.
+///
+/// Without it each CLI has its own, shorter than an export: Codex gives up on a tool after 60 s
+/// (`tool_timeout_sec`), `agy` after 3 minutes (`timeoutSeconds`), and Claude Code when a stdio
+/// server has said nothing for 30 minutes (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`).
+pub fn tool_deadline(longest: Duration) -> Duration {
+    longest.max(Duration::from_secs(60)) + TOOL_DEADLINE_MARGIN
 }
 
 /// The CraftCrew MCP hub for one task: `<craftcrew> mcp --task <id>`.
@@ -283,6 +306,16 @@ mod tests {
         assert_eq!(image_media_type(b"GIF89a"), None);
         assert_eq!(image_media_type(b"<svg xmlns"), None);
         assert_eq!(image_media_type(b""), None);
+    }
+
+    #[test]
+    fn the_deadline_is_a_little_over_the_longest_answer() {
+        assert_eq!(tool_deadline(HUB_LONGEST_ANSWER), Duration::from_secs(65 * 60));
+        assert_eq!(tool_deadline(Duration::from_secs(90 * 60)), Duration::from_secs(95 * 60));
+        // Never under a CLI's own shortest default.
+        assert_eq!(tool_deadline(Duration::ZERO), Duration::from_secs(6 * 60));
+        let opts = AgentRunOptions::new("/t", "/w", "x", craftcrew_proto::PermissionMode::Standard);
+        assert_eq!(opts.mcp_tool_deadline, Duration::from_secs(3900));
     }
 
     #[test]
