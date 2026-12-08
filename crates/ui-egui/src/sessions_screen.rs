@@ -1145,14 +1145,16 @@ fn conversation(
                 fresh_divider(ui, &line);
             }
             let project = summary.project.as_deref();
+            // The session's summary tells how far its last message is, while that is open.
+            let progress = summary.progress.as_ref().filter(|_| all.get(last_of_all).is_some_and(|l| std::ptr::eq(l, item)));
             match item {
                 Item::One(m) => {
-                    let ctx = Phased { project, placed: crate::phases_view::part(messages, m, project), workdir: &summary.workdir };
+                    let ctx = Phased { project, placed: crate::phases_view::part(messages, m, project), workdir: &summary.workdir, progress };
                     message(ui, state, m, &files, thumbs, markdown, retry, answerable, &ctx, actions);
                 }
                 Item::Crew(crew) => {
                     let placed = crew.first().and_then(|m| crate::phases_view::part(messages, m, project));
-                    let ctx = Phased { project, placed, workdir: &summary.workdir };
+                    let ctx = Phased { project, placed, workdir: &summary.workdir, progress };
                     crew_message(ui, state, crew, &files, thumbs, markdown, answerable, &ctx, actions);
                 }
             }
@@ -1345,6 +1347,8 @@ struct Phased<'a> {
     /// What the message is in work in phases, and whether in the newest one.
     placed: Option<crate::phases_view::Placed>,
     workdir: &'a str,
+    /// What the daemon tells of the message while it is open (the session's last one only).
+    progress: Option<&'a craftcrew_proto::progress::MessageProgress>,
 }
 
 impl Phased<'_> {
@@ -1472,7 +1476,7 @@ fn message(
                 TaskState::Limited => Some("The plan's limit was reached; it goes on by itself when the limit resets."),
                 _ => None,
             };
-            let mut line = crate::progress::Line::of(&m.events, waiting, crate::tasks_screen::duration(task));
+            let mut line = crate::progress::Line::of(&m.events, waiting, crate::tasks_screen::duration(task)).told(phased.progress, false);
             if let (Some(crate::phases_view::Part::Phase { n, .. }), Some(phases)) = (phased.part(), phased.phases()) {
                 let steps = line.steps.take();
                 line.steps = Some([Some(format!("phase {n} of {phases}")), steps].into_iter().flatten().collect::<Vec<_>>().join(" · "));
@@ -2146,13 +2150,20 @@ fn crew_message(
                 ui.label(kit::text(text, font::body(), t.muted));
             });
         }
-        // The answer.
+        // The answer; while something of the message works, how far it is. A step that runs
+        // again after the answer (resumed, continued) makes the message open once more: the
+        // answer under the line is then the earlier one.
         let answer = crew.merge.and_then(|m| m.task.final_text.as_deref());
+        let working = crew.open() && !planning;
+        if working {
+            crate::progress::show(ui, &crew_line(crew, &plan).told(phased.progress, true));
+        }
         if let Some(text) = answer {
+            if working {
+                ui.label(kit::text(EARLIER_ANSWER, font::small(), t.muted));
+            }
             let said = phased.prose(text);
             ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
-        } else if crew.open() && !planning {
-            crate::progress::show(ui, &crew_line(crew, &plan));
         }
         // Why it ended without an answer: its plan or its answer failed, or it was cancelled.
         let ended = crew.merge.or(crew.coordinators.last().copied());
@@ -2197,6 +2208,9 @@ fn crew_message(
     });
 }
 
+/// Above a crew's answer while a step of it works again.
+pub const EARLIER_ANSWER: &str = "A step is working again, so a new answer follows. The answer so far:";
+
 /// The line of a crew's message while its steps run or its answer is written: the step that works
 /// now (its app, and what it does or how far its followed job is), how many steps are done, how
 /// long the whole message has run.
@@ -2210,7 +2224,7 @@ pub fn crew_line(crew: &Crew<'_>, plan: &[PlanStep]) -> crate::progress::Line {
         crew.merge.filter(|m| busy(m.task.summary.state)).or_else(|| crew.steps.iter().copied().find(|m| m.task.summary.state == TaskState::Running));
     let Some(m) = running else {
         let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
-        return crate::progress::Line { doing: doing.to_owned(), steps, elapsed, fraction: None, working: true };
+        return crate::progress::Line { doing: doing.to_owned(), steps, elapsed, fraction: None, working: true, parts: Vec::new() };
     };
     let own = crate::progress::Line::of(&m.events, None, None);
     let doing = if crew.merge.is_some_and(|merge| std::ptr::eq(merge, m)) {
@@ -2223,7 +2237,7 @@ pub fn crew_line(crew: &Crew<'_>, plan: &[PlanStep]) -> crate::progress::Line {
             (None, None) => own.doing.clone(),
         }
     };
-    crate::progress::Line { doing, steps, elapsed, fraction: own.fraction, working: true }
+    crate::progress::Line { doing, steps, elapsed, fraction: own.fraction, working: true, parts: Vec::new() }
 }
 
 /// The crew's plan: "⌄ Plan · 3 steps … 2 of 3 done", then a card per step (folded with the

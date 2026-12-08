@@ -783,6 +783,23 @@ fn sessions(s: &mut UiState) {
     );
     let mut open = summary("jz8k2q", "Sarajevo Jazz poster", 6, TaskState::Running, 60_000);
     open.mode = SessionMode::PerApp;
+    // What the daemon tells of its working message: in a call that waits for the export.
+    open.progress = Some(craftcrew_proto::progress::MessageProgress {
+        done: 0,
+        total: 1,
+        parts: vec![craftcrew_proto::progress::PartProgress {
+            task: Some("dmo030".into()),
+            name: "message".into(),
+            app: Some(CraftApp::PhotoCraft),
+            agent: Some(AgentKind::Claude),
+            state: TaskState::Running,
+            tool: Some("app_wait".into()),
+            in_call: true,
+            idle_s: Some(95),
+            stalled: false,
+            waits: None,
+        }],
+    });
     let lane = |app: CraftApp, messages: u32, last: &str, context: u64, state: TaskState| SessionAgent {
         app,
         agent: AgentKind::Claude,

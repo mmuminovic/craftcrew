@@ -33,6 +33,8 @@ pub struct Row {
     /// How far its followed job is, when it says.
     pub fraction: Option<f32>,
     pub state: TaskState,
+    /// Its agent has been silent for longer than the stall limit.
+    pub stalled: bool,
 }
 
 impl Row {
@@ -45,6 +47,10 @@ impl Row {
 /// What the task does now: its followed job, else its last line, else its state alone.
 fn doing(state: &UiState, task: &TaskSummary) -> String {
     let (_, _, label, _) = kit::task_state(task.state);
+    // What the daemon tells of it comes first: stalled, or what holds it.
+    if let Some(part) = told(state, &task.id) {
+        return format!("{label} · {}", part.text);
+    }
     if task.state != TaskState::Running {
         return label.to_owned();
     }
@@ -57,6 +63,11 @@ fn doing(state: &UiState, task: &TaskSummary) -> String {
         Some(now) => format!("{label} · {now}"),
         None => label.to_owned(),
     }
+}
+
+/// What the daemon tells of `task` that is worth saying first (its session's progress).
+fn told(state: &UiState, task: &str) -> Option<crate::progress::Part> {
+    state.sessions.list.iter().flatten().filter_map(|s| s.progress.as_ref()).find_map(|p| crate::progress::notable(p, task))
 }
 
 /// The tasks that work or wait, in the list's order (newest first).
@@ -80,6 +91,7 @@ pub fn rows(state: &UiState) -> Vec<Row> {
                 elapsed: crate::tasks_screen::duration(task),
                 fraction: state.jobs.get(&task.id).and_then(|job| job.fraction).filter(|_| task.state == TaskState::Running),
                 state: task.state,
+                stalled: told(state, &task.id).is_some_and(|p| p.state == crate::progress::PartState::Stalled),
             }
         })
         .collect()
@@ -171,6 +183,7 @@ fn task_row(ui: &mut egui::Ui, state: &UiState, row: &Row) -> egui::Response {
         painter.rect_filled(rect, CornerRadius::same(RADIUS), t.raised);
     }
     let dot = match row.state {
+        _ if row.stalled => t.warn,
         TaskState::Running => t.accent,
         TaskState::WaitingApproval | TaskState::Limited => t.warn,
         _ => t.faint,

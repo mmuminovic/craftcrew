@@ -7,8 +7,10 @@
 //! line that updates and the lists stay short.
 
 use craftcrew_proto::AgentEvent;
+use craftcrew_proto::progress::{MessageProgress, PartProgress};
 use egui::{CornerRadius, Rect, Sense, Vec2, vec2};
 
+use crate::icons::Icon;
 use crate::kit;
 use crate::state::{StreamLine, stream_lines};
 use crate::theme::{TOKENS, font};
@@ -79,6 +81,54 @@ pub fn lines(events: &[AgentEvent]) -> Vec<StreamLine> {
         .collect()
 }
 
+/// How a part of a message stands, for its mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartState {
+    Working,
+    /// It has not started, or waits for the user.
+    Waiting,
+    /// Its agent has been silent for longer than `sessions.stall_minutes`.
+    Stalled,
+}
+
+/// One part of a message that has not ended, as the daemon tells it (`MessageProgress`): "step
+/// poster (PhotoCraft): waits for step logo".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub text: String,
+    pub state: PartState,
+}
+
+/// Seconds of silence from which a part that works is worth a line of its own.
+const QUIET_S: u64 = 60;
+
+fn part(p: &PartProgress) -> Part {
+    let state = if p.stalled {
+        PartState::Stalled
+    } else if p.waits.is_some() || p.state != craftcrew_proto::TaskState::Running {
+        PartState::Waiting
+    } else {
+        PartState::Working
+    };
+    Part { text: p.line(), state }
+}
+
+/// The parts of a message worth a line each. A crew's: every part that has not ended (what each
+/// step does or waits for). One agent's message has one part, and the line above already says
+/// what it does: it gets a line only when it is stalled, silent for a while, or held by something.
+pub fn parts(progress: &MessageProgress, crew: bool) -> Vec<Part> {
+    progress.parts.iter().filter(|p| crew || p.stalled || p.waits.is_some() || p.idle_s.is_some_and(|s| s >= QUIET_S)).map(part).collect()
+}
+
+/// What the sidebar's list says of a task the daemon told something notable about: stalled, or
+/// what it waits for (the part's line without its name).
+pub fn notable(progress: &MessageProgress, task: &str) -> Option<Part> {
+    let p = progress.parts.iter().find(|p| p.task.as_deref() == Some(task)).filter(|p| p.stalled || p.waits.is_some())?;
+    let line = p.line();
+    let text = line.split_once(": ").map_or(line.as_str(), |(_, rest)| rest).to_owned();
+    Some(Part { text, state: part(p).state })
+}
+
 /// The line of a message that is working.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -92,6 +142,8 @@ pub struct Line {
     pub fraction: Option<f32>,
     /// Whether it works now (a spinner) or waits (queued, for an approval, for the limit).
     pub working: bool,
+    /// What the daemon tells of the message's open parts, a line each under this one.
+    pub parts: Vec<Part>,
 }
 
 impl Line {
@@ -110,7 +162,25 @@ impl Line {
             elapsed,
             fraction: job.and_then(|j| j.fraction).filter(|_| waiting.is_none()),
             working: waiting.is_none(),
+            parts: Vec::new(),
         }
+    }
+
+    /// With what the daemon tells of the message (`SessionSummary.progress`): its parts, and for
+    /// a crew the count of its steps as the daemon counts them.
+    #[must_use]
+    pub fn told(mut self, progress: Option<&MessageProgress>, crew: bool) -> Self {
+        let Some(progress) = progress else { return self };
+        self.parts = parts(progress, crew);
+        if crew && progress.total > 1 {
+            self.steps = Some(format!("{} of {} steps done", progress.done, progress.total));
+        }
+        self
+    }
+
+    /// One of its parts looks stalled.
+    pub fn stalled(&self) -> bool {
+        self.parts.iter().any(|p| p.state == PartState::Stalled)
     }
 
     /// "42%", when the job says how far it is.
@@ -164,6 +234,22 @@ pub fn show(ui: &mut egui::Ui, line: &Line) {
             painter.rect_filled(rect, CornerRadius::same(2), t.line);
             let done = Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, BAR));
             painter.rect_filled(done, CornerRadius::same(2), t.accent);
+        }
+        for part in &line.parts {
+            let (icon, color, hint) = match part.state {
+                PartState::Stalled => (
+                    Icon::Alert,
+                    t.warn_text,
+                    "Its agent has given no sign of life for longer than the stall limit of the Settings. It is not stopped: it may still be thinking. If it stays silent, stop the message and continue it.",
+                ),
+                PartState::Waiting => (Icon::Clock, t.muted, "It has not started yet: this is what it waits for."),
+                PartState::Working => (Icon::Spark, t.muted, "A part of this message that works now."),
+            };
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                crate::icons::show(ui, icon, 14.0, if part.state == PartState::Stalled { t.warn } else { t.faint });
+                ui.add(egui::Label::new(kit::text(&part.text, font::small(), color)).wrap()).on_hover_text(hint);
+            });
         }
     });
 }

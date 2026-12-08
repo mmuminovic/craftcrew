@@ -1637,8 +1637,26 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
   minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
   every other request after 60 s.
+- **How far long work is, in the window** (`crates/ui-egui/src/progress.rs`, `running.rs`,
+  `health.rs`). A view keeps one `AgentEvent::Progress` per run of them (`progress::push` for an
+  event that arrives, `progress::collapse` for a task or session as loaded): an hour-long export
+  reports about 780 times and is one line of the activity. The line of a working message
+  (`progress::Line`, drawn by `progress::show`) says what the agent does now (the followed job's
+  text while its report is the task's last event, else its last step), the steps so far, the
+  elapsed time, and a bar (an accessibility node with the role of a progress indicator and the
+  fraction as its value) when the report has `done` and `total`; a crew's line is
+  `sessions_screen::crew_line`. `Line::told` adds what the daemon tells of the message
+  (`SessionSummary.progress`, the session's last message only): the open parts in
+  `MessageProgress`'s own words, a stalled one marked. A crew whose step works again after its
+  answer shows the line above the earlier answer. `UiState.jobs` keeps the job each working task
+  is in for the sidebar's list (`running::rows`, the popover `running::POPUP`); a row leads to
+  `open_session` or to the task. `health::Health` is `doctor`'s `settings`, `narration`, API
+  variable names, the user's own MCP servers and `deps`, with `Push::Settings` applied since;
+  `Health::findings` words them and `health::card` draws Settings › Health (the media tools get
+  one line there: their rows and installs belong to Settings › Media tools). The Stop button of a
+  message sets `Dialog::StopMessage` as the shortcut does.
 - The window's shortcuts, with ⌘ on a Mac and Ctrl elsewhere (`crates/ui-egui/src/shell.rs`
-  `shortcuts`; how they and the file manager's name are written per platform is in
+  `shortcuts`; how they, the file manager's name and "this Mac" are written per platform is in
   `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
   results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
   the open session's running message after asking, Enter sends the message.

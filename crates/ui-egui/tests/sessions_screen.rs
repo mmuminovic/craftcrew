@@ -652,6 +652,25 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     h.get_by_label("Draw a fox logo");
     h.get_by_label("Warmer colors");
 
+    // A step goes on after the answer (Continue on it): the message works again, says how far it
+    // is, and the answer under the line is the one so far.
+    assert!(h.query_by_label(craftcrew_ui_egui::sessions_screen::EARLIER_ANSWER).is_none());
+    let step = |state: &str| {
+        let mut again = part("c2", "Make a square badge of logo.svg.", &["vectorcraft"], Some(("step", Some("badge"))), state, None);
+        again["task"]["started_at"] = json!(0);
+        craftcrew_proto::ipc::Push::Task(serde_json::from_value(again["task"].clone()).unwrap())
+    };
+    handle.push(&step("running"));
+    until(&mut h, "the step works again", |a| a.state.sessions.view.as_ref().is_some_and(craftcrew_ui_egui::sessions_screen::SessionView::working));
+    h.get_by_label(craftcrew_ui_egui::sessions_screen::EARLIER_ANSWER);
+    h.get_by_label("The badge could not be made, so there is no poster yet.");
+    assert_eq!(h.query_all_by_label_contains("0 of 2 steps done").count(), 1);
+    // It ends as it was: the session is read again, the line goes.
+    handle.push(&step("failed"));
+    until(&mut h, "ended", |a| a.state.sessions.view.as_ref().is_some_and(|v| !v.working()));
+    h.run_steps(4);
+    assert!(h.query_by_label(craftcrew_ui_egui::sessions_screen::EARLIER_ANSWER).is_none());
+
     // The lanes are in the session's settings: each app's agent with its messages, context and
     // state.
     let settings = |h: &mut Harness<'static, CraftCrewApp>| {

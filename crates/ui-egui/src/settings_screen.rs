@@ -1091,6 +1091,25 @@ fn limits(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         setting(ui, "Max agent turns", None, false, |ui| {
             number(ui, s, "max_turns", 1..=500, "", actions);
         });
+        // Long work in a session: when a silent agent is marked, and when a run is stopped.
+        setting(
+            ui,
+            "Mark as stalled after",
+            Some("A message's agent that gives no sign of life for this long is marked as stalled; it is not stopped. 0: never."),
+            false,
+            |ui| {
+                number(ui, s, "sessions.stall_minutes", 0..=1440, " min", actions);
+            },
+        );
+        setting(
+            ui,
+            "Stop a run after",
+            Some("A message's agent that runs longer than this is stopped; Continue goes on from where it was. 0: no limit."),
+            false,
+            |ui| {
+                number(ui, s, "sessions.max_minutes", 0..=10_080, " min", actions);
+            },
+        );
         setting(ui, "Release checks", None, true, |ui| {
             number(ui, s, "updates.keep_old_versions", 0..=20, "", actions);
             ui.label(kit::text("old versions to keep", font::small(), t.muted));

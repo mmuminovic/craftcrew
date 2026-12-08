@@ -247,7 +247,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
 | **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. An app set to build from source (Settings › Per app › Source, or `craftcrew build <app>`) is marked "from source": its update builds the new release's tag (git and Rust needed), shows the build's steps, and "Open build log" opens its log. |
-| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
+| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, the limits of long work, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. At the bottom, **Health**: what `craftcrew doctor` found on this computer in one line each — whether `config.toml` reads (an unusable file stops every task, and is also said on every screen the moment it happens), the free Edge voices, `afconvert` and `afplay` (without `afplay` voice previews and sounds make no sound), API key variables found in the environment (their names; agents never get them), your own MCP servers that Antigravity and Codex load, and whether the media tools are ready. **Check again** asks anew. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 
 ### Looking at pictures
@@ -365,7 +365,20 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
   part that has not started, what it waits for (its app, the steps it needs, the agent's usage
   limit). To stop any run after a fixed time, set `sessions.max_minutes`
   (`craftcrew config set sessions.max_minutes 120`): the part fails as timed out, what it made
-  stays, and **Continue** goes on.
+  stays, and **Continue** goes on. Both limits are also in Settings › Limits (**Mark as stalled
+  after**, **Stop a run after**).
+- **How far a working message is, in the window:** a message that works has one line: what its
+  agent does now, the steps so far and how long it has run ("Cutting the silences. · 4 steps ·
+  1 min 35 s"); a crew's says the step that works and "2 of 3 steps done", work in phases adds
+  "phase 2 of 4". An export or render CraftCrew follows adds its percentage and a bar that
+  moves; however many reports the job sends, it is one line of the activity. Under the line are
+  the parts the daemon tells of: for a crew every step that has not ended (what it does, or what
+  it waits for), for one agent only what is worth knowing (stalled, silent for a while, held by a
+  busy app or a usage limit). The **Stop** button of a message asks first, like its shortcut.
+- **What works now, from any screen:** the number beside **Tasks** in the sidebar is a button:
+  it lists every task that runs or waits with what it does, how far its followed job is and how
+  long it has run. A row opens the task's session (the task itself when it has none); **All
+  tasks** opens the Tasks screen.
 - **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
   that were skipped for it run, and the message gets a new answer (the old one stays in the
   history). A phase's task takes its phase back to work and its report is written again. What has
