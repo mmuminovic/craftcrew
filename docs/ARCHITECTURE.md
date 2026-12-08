@@ -950,7 +950,7 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Home (`~`) | `$HOME` | `$HOME` | `%USERPROFILE%` (`std::env::home_dir`) |
 | Apps | `.app` from the DMG | portable `tar.gz` in `~/.craftcrew/apps` | portable zip in `~/.craftcrew/apps` |
 | Process group of apps and agents | `setpgid` | same | `CREATE_NEW_PROCESS_GROUP` |
-| Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T`, then `/F` |
+| Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T` for the process tree; when it cannot close it (a console program: "can only be terminated forcefully") `taskkill /F /T` at once, otherwise after the same waits while `tasklist` still shows the process (built and unit-tested, never run on Windows) |
 | Is an app running, `--force` | `ps`, `kill` | same | PowerShell `Get-CimInstance Win32_Process` (kept 0.8 s), `tasklist`, `taskkill /F` |
 | Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
 | Finding `claude` / `codex` / `agy` | the name on `PATH` and the usual folders (`agy`: `~/.local/bin`) | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`, `agy.exe`), then the name; `agy` also in `%LOCALAPPDATA%\agy\bin` |

@@ -13,7 +13,9 @@
 //! Events arrive on [`AgentRun::events`] (an `mpsc` channel, closed when the run is over), so a
 //! consumer reads them to the end and then calls [`AgentRun::wait`]. [`AgentRun::cancel`] stops
 //! the whole process group: SIGINT, SIGTERM after [`CancelTimings::term_after`], SIGKILL after
-//! [`CancelTimings::kill_after`] more.
+//! [`CancelTimings::kill_after`] more. A soft signal that cannot be delivered while the group is
+//! still there (Windows: `taskkill` without `/F` on a console program) goes straight to the forced
+//! end.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -22,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_proto::{AgentEvent, AgentKind};
 
@@ -180,26 +182,112 @@ fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
     }
 }
 
-/// Stop the process group `pid` on a thread of its own: SIGINT, then SIGTERM and SIGKILL after
-/// `timings`, until the group is gone.
-fn stop_group(pid: u32, timings: CancelTimings) {
-    let escalate = move || {
-        for (signal, wait) in
-            [(GroupSignal::Interrupt, timings.term_after), (GroupSignal::Terminate, timings.kill_after), (GroupSignal::Kill, Duration::ZERO)]
-        {
-            if signal_process_group(pid, signal).is_err() {
-                return; // the group is gone
-            }
-            let started = Instant::now();
-            while started.elapsed() < wait {
-                if !group_exists(pid) {
-                    return;
+/// How often the escalation looks whether the group is gone.
+const STOP_POLL: Duration = Duration::from_millis(50);
+
+/// What stopping a process group needs from the system. The real one is [`OsGroup`]; the tests
+/// give their own, so the order of the escalation is checked without a process and without
+/// waiting.
+trait GroupControl {
+    /// Sends `signal`. `NotFound`: the group is gone; another error: it could not be delivered.
+    fn signal(&mut self, signal: GroupSignal) -> std::io::Result<()>;
+    /// Whether the group still has a process.
+    fn exists(&mut self) -> bool;
+    fn pause(&mut self, time: Duration);
+}
+
+/// The process group `pid` ([`signal_process_group`], [`group_exists`]).
+struct OsGroup(u32);
+
+impl GroupControl for OsGroup {
+    fn signal(&mut self, signal: GroupSignal) -> std::io::Result<()> {
+        signal_process_group(self.0, signal)
+    }
+
+    fn exists(&mut self) -> bool {
+        group_exists(self.0)
+    }
+
+    fn pause(&mut self, time: Duration) {
+        std::thread::sleep(time);
+    }
+}
+
+/// How an escalation ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stopped {
+    /// The group went away by itself after a soft signal, or was not there.
+    Gone,
+    /// The group was ended by force.
+    Killed,
+    /// Even the forced end could not be delivered and the group is still there.
+    Failed,
+}
+
+/// Stops a group: [`GroupSignal::Interrupt`], [`GroupSignal::Terminate`] after
+/// `timings.term_after`, [`GroupSignal::Kill`] after `timings.kill_after` more, each only while
+/// the group is still there. The forced end is always reached unless the group goes away first:
+///
+/// - a soft signal that was delivered is given its time, and when the group outlives it the next
+///   one follows;
+/// - a soft signal that could **not** be delivered while the group is still there goes straight
+///   to the forced end, without waiting. That is every cancel on Windows, where a console program
+///   cannot be asked to close ("can only be terminated forcefully"). Reading that failure as
+///   "the group is gone" left the whole process tree running.
+fn escalate(group: &mut dyn GroupControl, timings: CancelTimings) -> Stopped {
+    for (signal, wait) in [(GroupSignal::Interrupt, timings.term_after), (GroupSignal::Terminate, timings.kill_after)] {
+        match group.signal(signal) {
+            Ok(()) => {
+                if gone_within(group, wait) {
+                    return Stopped::Gone;
                 }
-                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Stopped::Gone,
+            Err(e) => {
+                // A group of nothing but ended processes refuses a signal too (macOS: EPERM).
+                if !group.exists() {
+                    return Stopped::Gone;
+                }
+                log::info!("stopping: {signal:?} could not be sent ({e}); ending the group by force");
+                break;
             }
         }
+    }
+    match group.signal(GroupSignal::Kill) {
+        Ok(()) => Stopped::Killed,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Stopped::Gone,
+        Err(_) if !group.exists() => Stopped::Gone,
+        Err(e) => {
+            log::warn!("stopping: the group could not be ended by force: {e}");
+            Stopped::Failed
+        }
+    }
+}
+
+/// Waits up to `wait` for the group to go, looking every [`STOP_POLL`]; whether it went.
+fn gone_within(group: &mut dyn GroupControl, wait: Duration) -> bool {
+    let mut waited = Duration::ZERO;
+    loop {
+        if !group.exists() {
+            return true;
+        }
+        if waited >= wait {
+            return false;
+        }
+        let step = STOP_POLL.min(wait - waited);
+        group.pause(step);
+        waited += step;
+    }
+}
+
+/// Stop the process group `pid` on a thread of its own ([`escalate`]): SIGINT, then SIGTERM and
+/// SIGKILL after `timings`, until the group is gone; on Windows `taskkill /T`, then `/F`.
+fn stop_group(pid: u32, timings: CancelTimings) {
+    let stop = move || {
+        let end = escalate(&mut OsGroup(pid), timings);
+        log::debug!("stopping: group {pid}: {end:?}");
     };
-    if let Err(e) = std::thread::Builder::new().name("agent-stop".into()).spawn(escalate) {
+    if let Err(e) = std::thread::Builder::new().name("agent-stop".into()).spawn(stop) {
         log::warn!("stopping: the thread did not start ({e}); sending SIGKILL now");
         let _ = signal_process_group(pid, GroupSignal::Kill);
     }
@@ -430,5 +518,149 @@ fn finish(
         final_text,
         limit: summary.limit,
         stderr_tail,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+
+    /// One thing the escalation did.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Did {
+        Sent(GroupSignal),
+        Waited(Duration),
+    }
+
+    /// A process group played by a script: how each signal is answered, and after how much
+    /// waiting (if ever) the group goes away by itself.
+    struct Scripted {
+        /// The answer to each signal in turn (`None` when the script ran out: delivered).
+        answers: VecDeque<Result<(), std::io::ErrorKind>>,
+        /// The group is gone once this much was waited; `None`: it stays until ended by force.
+        gone_after: Option<Duration>,
+        waited: Duration,
+        killed: bool,
+        did: Vec<Did>,
+    }
+
+    impl Scripted {
+        fn new(answers: &[Result<(), std::io::ErrorKind>], gone_after: Option<Duration>) -> Self {
+            Self { answers: answers.iter().copied().collect(), gone_after, waited: Duration::ZERO, killed: false, did: Vec::new() }
+        }
+
+        /// What was sent, in order.
+        fn sent(&self) -> Vec<GroupSignal> {
+            self.did.iter().filter_map(|d| if let Did::Sent(s) = d { Some(*s) } else { None }).collect()
+        }
+
+        /// The waiting between the signals, joined: one entry per signal that was waited after.
+        fn waits(&self) -> Vec<Duration> {
+            let mut waits = Vec::new();
+            let mut current: Option<Duration> = None;
+            for d in &self.did {
+                match d {
+                    Did::Waited(t) => current = Some(current.unwrap_or_default() + *t),
+                    Did::Sent(_) => waits.extend(current.take()),
+                }
+            }
+            waits.extend(current);
+            waits
+        }
+    }
+
+    impl GroupControl for Scripted {
+        fn signal(&mut self, signal: GroupSignal) -> std::io::Result<()> {
+            self.did.push(Did::Sent(signal));
+            let answer = self.answers.pop_front().unwrap_or(Ok(()));
+            if answer.is_ok() && signal == GroupSignal::Kill {
+                self.killed = true;
+            }
+            answer.map_err(|kind| std::io::Error::new(kind, "scripted"))
+        }
+
+        fn exists(&mut self) -> bool {
+            !self.killed && self.gone_after.is_none_or(|t| self.waited < t)
+        }
+
+        fn pause(&mut self, time: Duration) {
+            self.waited += time;
+            self.did.push(Did::Waited(time));
+        }
+    }
+
+    const TIMINGS: CancelTimings = CancelTimings { term_after: Duration::from_secs(5), kill_after: Duration::from_secs(10) };
+    use GroupSignal::{Interrupt, Kill, Terminate};
+
+    /// Windows: `taskkill` without `/F` cannot close a console program ("can only be terminated
+    /// forcefully"), and the process is still there. The forced end follows at once. Before, the
+    /// failure was read as "the group is gone" and nothing more was sent.
+    #[test]
+    fn a_soft_signal_that_fails_goes_straight_to_the_forced_end() {
+        let mut group = Scripted::new(&[Err(std::io::ErrorKind::Other)], None);
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Killed);
+        assert_eq!(group.sent(), [Interrupt, Kill]);
+        assert!(group.waits().is_empty(), "no waiting for a signal that never arrived: {:?}", group.did);
+        assert!(group.killed);
+    }
+
+    /// The soft signals are delivered but the process stays (it ignores them, or on Windows it
+    /// has a window and does not close): each gets its time, then the forced end.
+    #[test]
+    fn a_group_that_stays_is_ended_by_force_after_both_waits() {
+        let mut group = Scripted::new(&[], None);
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Killed);
+        assert_eq!(group.sent(), [Interrupt, Terminate, Kill]);
+        assert_eq!(group.waits(), [TIMINGS.term_after, TIMINGS.kill_after]);
+        assert_eq!(group.did.last(), Some(&Did::Sent(Kill)), "nothing after the forced end");
+        // The first soft signal is delivered, the second is not: force without the second wait.
+        let mut group = Scripted::new(&[Ok(()), Err(std::io::ErrorKind::PermissionDenied)], None);
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Killed);
+        assert_eq!(group.sent(), [Interrupt, Terminate, Kill]);
+        assert_eq!(group.waits(), [TIMINGS.term_after]);
+    }
+
+    /// A group that goes away is left alone: nothing is sent to a pid that may be someone else's.
+    #[test]
+    fn a_group_that_goes_gets_no_further_signal() {
+        // After the first signal, within its time.
+        let mut group = Scripted::new(&[], Some(Duration::from_millis(120)));
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Gone);
+        assert_eq!(group.sent(), [Interrupt]);
+        assert_eq!(group.waits(), [Duration::from_millis(150)], "seen at the next look, every 50 ms");
+        // Only after the second.
+        let mut group = Scripted::new(&[], Some(TIMINGS.term_after + Duration::from_secs(1)));
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Gone);
+        assert_eq!(group.sent(), [Interrupt, Terminate]);
+        // Already gone when cancelled.
+        let mut group = Scripted::new(&[Err(std::io::ErrorKind::NotFound)], None);
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Gone);
+        assert_eq!(group.sent(), [Interrupt]);
+        // Gone between the waits: the next signal finds nothing.
+        let mut group = Scripted::new(&[Ok(()), Err(std::io::ErrorKind::NotFound)], None);
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Gone);
+        assert_eq!(group.sent(), [Interrupt, Terminate]);
+        // A signal refused by a group that has only ended processes left (macOS) is not a reason
+        // for force.
+        let mut group = Scripted::new(&[Err(std::io::ErrorKind::PermissionDenied)], Some(Duration::ZERO));
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Gone);
+        assert_eq!(group.sent(), [Interrupt]);
+    }
+
+    /// The forced end itself can fail (access denied): that is said, not taken for success.
+    #[test]
+    fn a_forced_end_that_fails_is_reported() {
+        let denied = Err(std::io::ErrorKind::PermissionDenied);
+        let mut group = Scripted::new(&[denied, denied], None);
+        assert_eq!(escalate(&mut group, TIMINGS), Stopped::Failed);
+        assert_eq!(group.sent(), [Interrupt, Kill]);
+        // Zero timings (a test's, or a caller in a hurry) still send all three in order.
+        let mut group = Scripted::new(&[], None);
+        let now = CancelTimings { term_after: Duration::ZERO, kill_after: Duration::ZERO };
+        assert_eq!(escalate(&mut group, now), Stopped::Killed);
+        assert_eq!(group.sent(), [Interrupt, Terminate, Kill]);
+        assert!(group.waits().is_empty());
     }
 }
