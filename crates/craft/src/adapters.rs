@@ -378,7 +378,8 @@ impl CraftAdapter for EffectCraft {
             "json" => vec![Call::command("file.exportLottie", json!({"path": to}))],
             video if EFFECTCRAFT_VIDEO.contains(&video) => vec![
                 Call::command("renderQueue.add", json!({"format": video, "output": to})),
-                Call::command("renderQueue.render", json!({"wait": true})),
+                // A long command: the control client starts it and follows the queue.
+                Call::command("renderQueue.render", json!({})),
             ],
             other => return unsupported_format(self.app(), other, self.export_formats()),
         };
@@ -425,10 +426,10 @@ impl CraftAdapter for FilmCraft {
                 "aac" => "m4a",
                 other => other,
             };
-            // Waits for the export (`wait` is false by default: a job).
+            // A job: the control client follows it to its end (`jobs.list`).
             return Plan::Calls(vec![Call::command(
                 "file.exportMedia",
-                json!({"path": p(&with_ext(path, ext)), "format": format, "range": "entire", "wait": true}),
+                json!({"path": p(&with_ext(path, ext)), "format": format, "range": "entire"}),
             )]);
         }
         unsupported_format(self.app(), format, self.export_formats())
@@ -955,7 +956,7 @@ mod tests {
         assert_eq!(lc, Plan::Calls(vec![Call::command("app.export", json!({"path": "/r/photo.jpg", "format": "jpeg"}))]));
         let fc = adapter(CraftApp::FilmCraft).export(Path::new("/r/film"), "h264");
         assert!(
-            matches!(&fc, Plan::Calls(c) if c[0] == Call::command("file.exportMedia", json!({"path": "/r/film.mp4", "format": "h264", "range": "entire", "wait": true})))
+            matches!(&fc, Plan::Calls(c) if c[0] == Call::command("file.exportMedia", json!({"path": "/r/film.mp4", "format": "h264", "range": "entire"})))
         );
         assert!(matches!(adapter(CraftApp::EffectCraft).export(Path::new("/r/x"), "prores"), Plan::Calls(c) if c.len() == 2));
         assert!(!adapter(CraftApp::VectorCraft).export(Path::new("/r/x"), "mp4").is_supported());

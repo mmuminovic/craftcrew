@@ -25,7 +25,9 @@ use serde_json::{Value, json};
 use crate::hub::{Hub, HubBackend, reserve_numbered, short};
 use crate::policy::Classification;
 
-/// How long an export may take to show up on disk (VectorCraft writes in the background).
+/// How long an export may take to show up on disk once the app answered (VectorCraft writes in
+/// the background). A long export or render of the video and audio apps is over by then: it is
+/// followed as a job before the answer comes ([`HubBackend::call`]), however long it takes.
 pub const EXPORT_WAIT: Duration = Duration::from_secs(120);
 
 /// Why a transfer did not happen.

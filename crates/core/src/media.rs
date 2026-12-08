@@ -24,7 +24,7 @@ use craftcrew_mcp::ToolResult;
 use craftcrew_proto::Risk;
 use serde_json::{Value, json};
 
-use crate::policy::{MediaEffect, normalize, resolve};
+use crate::policy::{MediaEffect, lexical, resolve};
 
 /// The hub tool that lists the media tools.
 pub const TOOLS_TOOL: &str = "media_tools";
@@ -225,8 +225,8 @@ pub struct Checked {
 
 /// Whether `path` is in one of `roots`, with `..` and symlinks resolved.
 fn inside(path: &Path, roots: &[PathBuf]) -> bool {
-    let real = resolve(&normalize(path));
-    roots.iter().any(|root| real.starts_with(resolve(&normalize(root))))
+    let real = resolve(&lexical(path));
+    roots.iter().any(|root| real.starts_with(resolve(&lexical(root))))
 }
 
 fn is_output_key(key: &str) -> bool {
@@ -274,7 +274,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
     }
     let absolute = |text: &str| {
         let path = Path::new(text);
-        normalize(&if path.is_absolute() { path.to_path_buf() } else { folders.home.join(path) })
+        lexical(&if path.is_absolute() { path.to_path_buf() } else { folders.home.join(path) })
     };
     let mut effect = match role {
         Role::Reads => MediaEffect::Read,
