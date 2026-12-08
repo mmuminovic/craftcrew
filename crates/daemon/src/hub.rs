@@ -154,7 +154,7 @@ impl HubBackend for DaemonHub<'_> {
             let root = self.root()?;
             return crate::official::headless_call(self.d, &self.task.id, app, &root, tool, arguments);
         }
-        crate::official::call(self.d, app, tool, arguments)
+        crate::official::call(self.d, &self.task.id, app, tool, arguments)
     }
 
     fn headless(&self) -> bool {
@@ -182,6 +182,33 @@ impl HubBackend for DaemonHub<'_> {
     /// of each material file (a headless task: their copies in its folder).
     fn material_folders(&self) -> Vec<PathBuf> {
         craftcrew_core::runner::material_dirs(&craftcrew_core::runner::material_folders(&self.task, self.d.paths.workspace()))
+    }
+
+    /// The task's own choice, otherwise the settings' default.
+    fn task_mode(&self) -> PermissionMode {
+        let source = self.task.permission_source.as_deref().and_then(|s| s.parse::<PermissionSource>().ok());
+        match source {
+            Some(PermissionSource::Explicit | PermissionSource::RecipeStep) => self.task.permission,
+            _ => resolve_permission(None, None, &[], &self.config).0,
+        }
+    }
+
+    fn media_tools(&mut self, server: &craftcrew_core::media::Server<'_>) -> Result<Vec<Value>, String> {
+        crate::media::tools(self.d, &self.task.id, server)
+    }
+
+    fn media_examples(&mut self, tool: &str) -> Option<Value> {
+        crate::media::examples(self.d, &self.task.id, tool)
+    }
+
+    fn media_call(&mut self, server: &craftcrew_core::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+        crate::media::call(self.d, &self.task.id, server, tool, arguments)
+    }
+
+    fn audit(&mut self, action: &str, details: &Value) {
+        if let Err(e) = self.d.db.with(|c| craftcrew_core::repo::insert_audit(c, action, Some(&self.task.id), details)) {
+            log::warn!("task {}: the audit record of {action} was not written: {e}", self.task.id);
+        }
     }
 }
 
