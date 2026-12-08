@@ -65,10 +65,15 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   A line in `COMPANIONS` there is for a companion the skill must get whether its text names it
   or not, and it comes before the ones that are only named: `typography` with every skill that
   puts text on a piece, `copywriting` with the ones that write the words of theirs,
-  `motion-direction` with the video skills, `captions` with the editing skills. At most four in
-  a line (as many as come with a skill a session chose).
+  `motion-direction` with the video skills, `captions` with the editing skills. At most five in
+  a line (as many as come with a skill a session chose; `ai-commercial` has five).
 - `NOTICE.md` (the licences of adapted material) is listed as a file of every skill that says
   "NOTICE.md next to this file"; a working folder holds it once.
+
+After adding or changing skills, templates or recipes that name app commands, run `craftcrew
+skills check` on a machine with the apps installed: it reports every name that is not a command
+of the installed versions, with file and line (write a command as a code span that starts with
+its id, and name its app right beside it: "FilmCraft `timeline.place`").
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents are given only when a session or a

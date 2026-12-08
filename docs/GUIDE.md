@@ -532,10 +532,11 @@ through CraftCrew's tools in the apps.
   in phases, the agent builds its plan from it.
 - **Which ones the agent gets.** Not all of them: an agent reads the description of every skill
   it is given before it opens one, so a long list hides the right one. A session that chose none
-  (**Default skills**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
+  (**Skills · auto**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
   the message — the ones for its apps (a FilmCraft message gets the video skills, not the ones
-  for decks or drawings) and the ones its words fit ("a content calendar" brings
-  `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
+  for decks or drawings), first the ones its words fit ("a content calendar" brings
+  `campaign-plan`), then each app's everyday ones (the ad and the edit before the logo sting,
+  also when the message is not in English) — and the few skills those point to (`typography`, `social-formats`…): at
   most eleven built-in ones. A template brings exactly the skills it names, and what they point
   to. Choose them yourself under **Skills** when you want another set: your choice is given
   whole.
@@ -778,6 +779,19 @@ through CraftCrew's tools in the apps.
     keys, so that part will not work), **asks to sign in**, **sends usage data**.
   - `craftcrew skills import claude:<name> [--as <new-name>]` copies a text skill into
     `~/.craftcrew/skills`, where it is yours like any other and no longer follows the original.
+- **Do the commands still exist?** Apps rename commands between versions, and a skill goes on
+  naming the old one. `craftcrew skills check` reads every skill, template and recipe (built-in
+  and yours; `craftcrew skills check <name>` only that one) and holds each app command it names
+  against the command lists of the versions you have installed:
+
+  ```
+  skill badge-maker
+    ~/.craftcrew/skills/badge-maker/SKILL.md:8: `shape.rectangel` is not a command of any installed app (VectorCraft has `shape.rectangle`)
+  ```
+
+  It ends with 1 when it finds one. `--notes` also lists what it could not decide (an app the
+  text names has no whole command list here); an app whose list was never read is named with
+  the command that reads it. No app is started.
 - A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
   touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 

@@ -162,8 +162,9 @@ Brave); without one the tool says so, and the layout is built in the apps instea
 - The same rules as any layout here: the grid, the type scale, one focal point, the brand's
   colors and fonts.
 - The PNG lands in the assets folder and comes back in the answer: **look at it**, fix the page,
-  render again (a new file each time, never over the last). Place it in FigCraft, PhotoCraft or
-  VectorCraft with `file.import` when it is one piece of a bigger design.
+  render again (a new file each time, never over the last). When it is one piece of a bigger
+  design, place it: FigCraft `file.import`, VectorCraft `file.place`, PhotoCraft as skill
+  `craftcrew-basics` says (› Placing an image into PhotoCraft).
 
 ## Look, fix, look again (at least two rounds)
 

@@ -786,12 +786,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
     session with a narrator; the user's own skills; and, when no template names what is needed,
     up to 7 built-in ones for the task: those that share an app with it (`skills::APPS`, the apps
     each skill's work is done in) and those for any app that two or more of the prompt's words
-    fit (words of its name and description), the closest fit first — words, then the task's apps
+    fit (words of its name and description), the closest fit first — words, then the everyday
+    skills of the apps (`skills::STAPLES`: `promo-video` and `spec-ad` before `logo-sting` when
+    the words decide nothing, as with a message that is not in English), then the task's apps
     it is for, then how few apps it is for.
   - *Companions:* the skills those name (`skills::companions`: every other skill whose name
     stands in backticks in one of its files, by how often, and the ones `skills::COMPANIONS`
     lists, first), the most named first, leaving out one for apps the task may not use: up to 11
-    built-in skills in all for a default choice, 4 more beside a session's or a template's. A
+    built-in skills in all for a default choice, 5 more beside a session's or a template's. A
     test fails when a skill names another that is not its companion, or calls something a skill
     that is none.
   - Nothing `[skills] disabled` names is added on CraftCrew's own account, and everything but
@@ -856,18 +858,19 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
   session that chose only `promo-video` still gets the font rules (`typography`), how things move
-  (`motion-direction`), how its lines are written (`copywriting`) and the one other it names most. `skills::COMPANIONS` lists the ones a
+  (`motion-direction`), how its lines are written (`copywriting`) and the two others it names most. `skills::COMPANIONS` lists the ones a
   skill needs whether its text names them or not, and they come before any that is only named:
   `typography` with every skill that puts text on a piece, `copywriting` with the ones that write
   the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
   `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
-  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`
-  and `ugc-video`; `ai-commercial`, whose line is full, names it in its text instead),
+  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`,
+  `ugc-video` and `ai-commercial`),
   `motion-direction` with the video skills (`promo-video`, `spec-ad`,
   `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
   `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
-  one of them), `captions` with the editing skills. A line there holds at most four, as many as
-  come with a session's choice, so every one of a line does come (a test). The companion is
+  one of them), `captions` with the editing skills. A line there holds at most five, as many as
+  come with a session's choice (`NAMED_COMPANIONS`; the fullest line is `ai-commercial`'s), so
+  every one of a line does come (a test). The companion is
   added to what the agent gets (its folder, Gemini's `## Skills`), not to the session's choice;
   it is the user's skill of that name when there is one, nothing when there is none, and never
   one `[skills] disabled` names (the user turned it off). The runner logs "skill typography
@@ -915,6 +918,24 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   "Auto" goes back, "Hide" folds it. CLI: `craftcrew skills list [--all] [--search <text>]`,
   `skills import <id>… [--as <name>]`, `skills preview [--prompt …] [--apps …] [--template …]`,
   `craftcrew session send --skills a,claude:b` (`none`: no skills).
+- **The check of command names** (`craftcrew_core::skill_check`, `skills.check {only?}`,
+  `craftcrew skills check [<NAME>…] [--notes] [--json]`): every app command a skill, a template
+  or a recipe names, built-in and the user's, against the stored command lists of the installed
+  versions (`capabilities`; no app is asked or started, and an installed version without a list
+  is named with how to read one). A command name is the id a code span starts with
+  (`` `file.export {path}` ``: lowercase first, with a dot, not a file name, not a `ui.…` or
+  `engine.…` method of the channel, not a field of `brand.json`), and the `command` of a
+  recipe's app step. Findings, each with its file and line and the nearest commands there are:
+  a name no installed app has (while some have commands that start the same); a recipe step's
+  command its app lacks; a command of other apps than every app the skill names (the apps its
+  files name and its `skills::APPS` row); a command named right beside an app that lacks it
+  ("VectorCraft with `file.import`", "`x` in EffectCraft"). A text cannot be tied to one app
+  for certain, so where an app the skill names has no list, or only one read without its
+  window's commands (`source = "cli"` for an app agents use in its window), the finding is a
+  note (`certain: false`, shown with `--notes`) and does not fail the command; a name whose
+  first part no list has is only counted. The command ends with 1 when a finding is certain.
+  The check needs the user's installed apps, so it is run by hand (after a batch of new skills,
+  after app updates), not by `cargo xtask ci`.
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 - **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
   Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by

@@ -185,11 +185,11 @@ fn a_visual_skill_brings_typography() {
     assert!(native.join("promo-video/SKILL.md").is_file() && native.join("typography/reference.md").is_file());
     let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("Shorter, in Codex\n\n---\nCraftCrew's note"))).unwrap();
     let stdin = codex["stdin"].as_str().unwrap();
-    assert!(stdin.contains("5 how-tos for common jobs are in") && !stdin.contains("`typography` — "), "{stdin}");
+    assert!(stdin.contains("6 how-tos for common jobs are in") && !stdin.contains("`typography` — "), "{stdin}");
     // What promo-video names most, of the ones the task's apps can use.
     let mut given: Vec<String> = std::fs::read_dir(&native).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     given.sort();
-    assert_eq!(given, ["NOTICE.md", "ad-creative", "copywriting", "graphic-design", "promo-video", "typography"]);
+    assert_eq!(given, ["NOTICE.md", "ad-creative", "copywriting", "graphic-design", "promo-video", "social-formats", "typography"]);
 
     // Turned off by the user: not added.
     s.ok(&["config", "set", "skills.disabled", "typography"]);

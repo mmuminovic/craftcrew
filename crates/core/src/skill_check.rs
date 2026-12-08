@@ -77,19 +77,40 @@ const EXTENSIONS: &[&str] = &[
 ];
 /// The control channel's own methods: every app has them, no list names them.
 const CHANNEL: &[&str] = &["ui", "engine"];
-/// Fields of `brand.json`, written in the skills the way commands are.
+/// Fields of `brand.json` (skill `brand-kit`), written in the skills the way commands are. A
+/// test holds the list to the file's example.
 const BRAND_FIELDS: &[&str] = &[
-    "fonts.heading",
-    "fonts.body",
-    "fonts.captions",
     "colors.primary",
     "colors.secondary",
     "colors.accent",
     "colors.background",
     "colors.text",
-    "logo.",
-    "rules.",
-    "tone.",
+    "fonts.heading",
+    "fonts.body",
+    "fonts.captions",
+    "logo.full_light",
+    "logo.full_dark",
+    "logo.mark_light",
+    "logo.mark_dark",
+    "tone.voice",
+    "tone.means",
+    "tone.rules",
+    "tone.use",
+    "tone.avoid",
+    "tone.cta",
+    "tone.samples",
+    "tone.channels",
+    "tone.source",
+    "rules.clearspace",
+    "rules.min_logo_px",
+    "rules.never",
+    "motion.character",
+    "motion.durations_ms",
+    "motion.ease",
+    "motion.overshoot",
+    "motion.logo",
+    "motion.sound",
+    "motion.source",
 ];
 
 /// A command name in a text.
@@ -287,10 +308,7 @@ fn names(apps: impl IntoIterator<Item = CraftApp>) -> String {
 
 /// `fonts.heading`, `fonts.captions.apps.filmcraft`, `rules.min_logo_px`: a place in `brand.json`.
 fn is_brand_field(id: &str) -> bool {
-    BRAND_FIELDS.iter().any(|field| match field.strip_suffix('.') {
-        Some(_) => id.starts_with(field),
-        None => id == *field || id.strip_prefix(field).is_some_and(|rest| rest.starts_with('.')),
-    })
+    BRAND_FIELDS.iter().any(|field| id == *field || id.strip_prefix(field).is_some_and(|rest| rest.starts_with('.')))
 }
 
 /// What a name turned out to be.
@@ -569,6 +587,25 @@ mod tests {
         // The command of a step is its app's: FilmCraft's `file.import` in a PhotoCraft step is wrong.
         let wrong = "[[steps]]\nid = \"a\"\nkind = \"app\"\napp = \"photocraft\"\ncommand = \"file.import\"\n";
         assert_eq!(check(&[doc("recipe y", "y.toml", wrong)], &lists()).findings[0].kind, FindingKind::NotInApp);
+    }
+
+    /// The fields of `brand.json` are the ones its skill shows: a new block there is added here,
+    /// or its fields are taken for commands that do not exist.
+    #[test]
+    fn the_fields_of_the_brand_file_are_the_ones_its_skill_shows() {
+        let (_, files) = crate::skills::BUILTIN.iter().find(|(name, _)| *name == "brand-kit").unwrap();
+        let (_, reference) = files.iter().find(|(path, _)| *path == "reference.md").unwrap();
+        let example = reference.split("```json\n").nth(1).and_then(|rest| rest.split("\n```").next()).unwrap();
+        let brand: serde_json::Value = serde_json::from_str(example).unwrap();
+        let mut seen = 0;
+        for (block, value) in brand.as_object().unwrap() {
+            for field in value.as_object().map(|o| o.keys().collect::<Vec<_>>()).unwrap_or_default() {
+                assert!(is_brand_field(&format!("{block}.{field}")), "{block}.{field} is not in BRAND_FIELDS");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, BRAND_FIELDS.len(), "BRAND_FIELDS names a field the example does not have");
+        assert!(is_brand_field("fonts.captions.apps.filmcraft") && !is_brand_field("fonts.list") && !is_brand_field("motion.sketch"));
     }
 
     #[test]
