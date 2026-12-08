@@ -10,7 +10,7 @@
 mod client;
 mod server;
 
-pub use client::{McpError, McpProcess, ServerSpec, StdioClient};
+pub use client::{CallOptions, McpError, McpProcess, Progress, ServerSpec, StdioClient};
 pub use server::{
     INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, MODERN_VERSION, PARSE_ERROR, PROTOCOL_VERSION, SUPPORTED_VERSIONS, Server,
     ToolResult, Tools,

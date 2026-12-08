@@ -89,6 +89,7 @@ macro_rules! out {
 mod agents_cmd;
 mod approval_prompt;
 mod daemon_client;
+mod deps_cmd;
 mod exit;
 mod mcp_bridge;
 mod mcp_control;
@@ -767,6 +768,33 @@ enum Command {
         #[command(subcommand)]
         action: AgentsCommand,
     },
+    /// Media tools: FFmpeg, Python, the tool pack and the rest they need, as found on this machine
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps [--json]\n       craftcrew deps <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        after_help = "Rows: ffmpeg (with ffprobe; a build with captions, titles and stabilizing), python (3.10 or newer),\n\
+                      ffmpeg-skill (the pinned tool pack), whisper, whisper-model, caption-font, and homebrew on macOS.\n\
+                      A row is ok, missing, too old, incomplete (found, but lacks something the tools use) or not readable.\n\
+                      An exact program can be named with CRAFTCREW_FFMPEG, CRAFTCREW_FFPROBE, CRAFTCREW_PYTHON,\n\
+                      CRAFTCREW_WHISPER, CRAFTCREW_WHISPER_MODEL, CRAFTCREW_CAPTION_FONT, CRAFTCREW_FFMPEG_SKILL and\n\
+                      CRAFTCREW_BREW in the daemon's environment."
+    )]
+    Deps {
+        /// Print as JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: Option<DepsCommand>,
+    },
     /// Skills: how-tos agents get in their working folder (.claude/skills)
     #[command(
         help_template = HELP_TEMPLATE,
@@ -984,6 +1012,62 @@ enum TtsKeyCommand {
         /// Do not ask for confirmation
         #[arg(long)]
         yes: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DepsCommand {
+    /// Look again: every row, or the ones named
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps check [ID…] [--deep] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "The exit code is 1 when a required row (ffmpeg, python, ffmpeg-skill) cannot be used."
+    )]
+    Check {
+        /// ffmpeg, python, ffmpeg-skill, whisper, whisper-model, caption-font, homebrew (none: all)
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        ids: Vec<String>,
+        /// Also run the slower checks: the tool pack's own doctor, whether whisper starts, Homebrew's version
+        #[arg(long)]
+        deep: bool,
+        /// Print as JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Install what is missing: shows the plan, asks once, then runs it
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps install <ID…|--missing> [--yes] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "A row is installed in one of three ways: a package manager command CraftCrew runs itself (Homebrew,\n\
+                      winget, scoop), a command opened in a terminal window you finish yourself (anything that asks for a\n\
+                      password, Homebrew's own installer), or a download checked against a pinned SHA-256 and unpacked\n\
+                      under ~/.craftcrew/tools. Nothing runs before you agree. A row that needs Homebrew is not installed\n\
+                      while Homebrew is missing: `craftcrew deps install homebrew` opens its installer. Each step is\n\
+                      logged in ~/.craftcrew/logs/deps/<id>-install.log and written to the audit (`craftcrew audit`)."
+    )]
+    Install {
+        /// ffmpeg, python, ffmpeg-skill, whisper, whisper-model, caption-font, homebrew
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        ids: Vec<String>,
+        /// Every row that is not ok
+        #[arg(long)]
+        missing: bool,
+        /// Do not ask before installing
+        #[arg(long)]
+        yes: bool,
+        /// As JSON: the plan and the result with --yes, the plan alone (nothing installed) without
+        #[arg(long)]
+        json: bool,
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
@@ -1808,6 +1892,13 @@ where
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Build { app, git_ref, yes, .. }) => parse_app(&app).and_then(|app| cmd_build(app, git_ref.as_deref(), yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
+        Some(Command::Deps { action: None, json, .. }) => daemon().and_then(|c| deps_cmd::list(c, json)),
+        Some(Command::Deps { action: Some(DepsCommand::Check { ids, deep, json, .. }), .. }) => {
+            daemon().and_then(|c| deps_cmd::check(c, &ids, deep, json))
+        }
+        Some(Command::Deps { action: Some(DepsCommand::Install { ids, missing, yes, json, .. }), .. }) => {
+            daemon().and_then(|c| deps_cmd::install(c, &ids, missing, yes, json))
+        }
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
         Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),
@@ -2619,7 +2710,7 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
     format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
 }
 
-/// Agents, what they can make, apps, the narrator, updates and the shell, in that order.
+/// Agents, what they can make, apps, the narrator, the media tools, updates and the shell, in that order.
 fn describe_doctor(r: &DoctorReport) -> String {
     let mut text = describe_settings(&r.settings);
     text.push_str("Agents (subscription only, no API keys)\n");
@@ -2651,6 +2742,7 @@ fn describe_doctor(r: &DoctorReport) -> String {
         }
     }
     text.push_str(&describe_narration(&r.narration));
+    text.push_str(&deps_cmd::doctor_section(&r.deps));
     text.push_str("\nUpdates\n");
     let newer: Vec<&AppUpdate> = r.updates.iter().filter(|u| matches!(u.state, UpdateState::UpdateAvailable | UpdateState::Available)).collect();
     for u in &newer {

@@ -122,6 +122,8 @@ impl Sandbox {
             // Releases are read for a Mac, also when the tests run on Linux; a test may say otherwise.
             ("CRAFTCREW_PLATFORM".into(), "macos-aarch64".into()),
             ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),
+            // The media tools' programs are looked for nowhere: never the ones really installed.
+            ("CRAFTCREW_DEPS_SEARCH".into(), String::new()),
             ("FAKE_AUTH_FILE".into(), path(&self.tmp.path().join("fake-auth"))),
             ("FAKE_AGENT_LOG".into(), path(&self.tmp.path().join("agents.jsonl"))),
             ("FAKE_CRAFT_LOG".into(), path(&self.tmp.path().join("requests.jsonl"))),

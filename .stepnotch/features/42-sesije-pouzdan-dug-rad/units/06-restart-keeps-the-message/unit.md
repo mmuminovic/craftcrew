@@ -2,17 +2,21 @@
 schema_version: 1
 id: 9b31e3e2-e620-4052-b6fe-1decc063622d
 slug: restart-keeps-the-message
-title: "Restart ili gašenje čuva poruku"
+title: Restart ili gašenje čuva poruku
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Test: daemon stane dok radi korak 1 od 2 i krene: korak 1 nastavlja razgovor, korak 2 radi, jedan odgovor"
-  - "Isto za fazu i za plan koji se piše (projekat ostaje `planning`)"
-  - "Faza `running` bez taska se popravi u `reconcile` (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - >-
+    Test: daemon stane dok radi korak 1 od 2 i krene: korak 1 nastavlja
+    razgovor, korak 2 radi, jedan odgovor
+  - Isto za fazu i za plan koji se piše (projekat ostaje `planning`)
+  - Faza `running` bez taska se popravi u `reconcile` (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: normal
 tags:
   - sessions
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-03, SES-04, SES-07: poslije restarta prekinuti korak pada, zavisni se preskoče i odgovor se napiše; uredno gašenje daemona
 označi taskove "cancelled", što poništi projekat čiji se plan piše; `tasks.resume` i "Continue" ne rade ništa korisno za korak ili fazu.

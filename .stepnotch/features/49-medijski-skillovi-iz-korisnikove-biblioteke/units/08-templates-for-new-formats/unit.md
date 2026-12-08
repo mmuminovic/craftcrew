@@ -2,16 +2,20 @@
 schema_version: 1
 id: a5a6ed59-cff3-4e4a-98f5-2a53703c7c82
 slug: templates-for-new-formats
-title: "Templatei za nove formate"
+title: Templatei za nove formate
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Svaki template imenuje skillove koji postoje; testovi templatea prolaze"
-  - "Tri nove kategorije imaju najmanje po 5 templatea, a `14-video-editing` najmanje 3 nova"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - Svaki template imenuje skillove koji postoje; testovi templatea prolaze
+  - >-
+    Tri nove kategorije imaju najmanje po 5 templatea, a `14-video-editing`
+    najmanje 3 nova
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: high
 tags:
   - ext-skills-media
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XSM-10: svih 218 templatea su reklame i kampanje; nijedan za montažu, YouTube, explainere, demo, data video ni overlaye. Bez
 templatea korisnik ne vidi da aplikacija to zna.
