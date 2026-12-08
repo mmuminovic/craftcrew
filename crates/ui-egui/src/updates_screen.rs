@@ -524,7 +524,7 @@ fn more_menu(ui: &mut Ui, state: &UiState, app: CraftApp, update: &AppUpdate, en
             }
         }
         if let Some(path) = status.path.clone() {
-            if menu_item(ui, Icon::Folder, "Reveal in Finder", true).on_hover_text(&path).clicked() {
+            if menu_item(ui, Icon::Folder, &crate::platform::in_file_manager("Reveal"), true).on_hover_text(&path).clicked() {
                 actions.push(Action::Reveal(path.clone()));
                 ui.close();
             }

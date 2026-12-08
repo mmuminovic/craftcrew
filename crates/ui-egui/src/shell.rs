@@ -171,16 +171,48 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     actions
 }
 
-/// ⌘N: a new session; ⌘K: the search.
+/// The keys of the screens with the command key, in the sidebar's order (⌘1 is Sessions, ⌘8
+/// Audit).
+pub const SCREEN_KEYS: [(Key, Screen); 8] = [
+    (Key::Num1, Screen::Sessions),
+    (Key::Num2, Screen::Tasks),
+    (Key::Num3, Screen::Recipes),
+    (Key::Num4, Screen::Transfer),
+    (Key::Num5, Screen::Apps),
+    (Key::Num6, Screen::Updates),
+    (Key::Num7, Screen::Settings),
+    (Key::Num8, Screen::Audit),
+];
+
+/// A screen's shortcut as people read it (`⌘2`); Settings has `⌘,` too.
+pub fn screen_keys(screen: Screen) -> String {
+    let number = SCREEN_KEYS.iter().position(|(_, s)| *s == screen).map_or(0, |i| i + 1);
+    let keys = crate::platform::keys(&number.to_string());
+    if screen == Screen::Settings { format!("{keys} or {}", crate::platform::keys(",")) } else { keys }
+}
+
+/// The window's shortcuts, all with the command key: N a new session (the composer takes the
+/// keyboard), K the search, 1–8 the screens, `,` the settings, `.` stops the message the open
+/// session works on (it asks first).
 fn shortcuts(ctx: &egui::Context, state: &mut UiState) {
-    let new = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
-    let find = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
-    if ctx.input_mut(|i| i.consume_shortcut(&new)) && state.connection.shows_content() {
+    let pressed = |key: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)));
+    if pressed(Key::N) && state.connection.shows_content() {
         state.new_session();
     }
-    if ctx.input_mut(|i| i.consume_shortcut(&find)) {
+    if pressed(Key::K) {
         state.search.focus = true;
         state.search.open = true;
+    }
+    for (key, screen) in SCREEN_KEYS {
+        if pressed(key) {
+            state.screen = screen;
+        }
+    }
+    if pressed(Key::Comma) {
+        state.screen = Screen::Settings;
+    }
+    if pressed(Key::Period) {
+        state.ask_stop_message();
     }
 }
 
@@ -210,11 +242,11 @@ fn sidebar(ui: &mut egui::Ui, state: &mut UiState) {
     });
     ui.add_space(12.0);
     let enabled = state.connection.shows_content();
-    let hint = "A new, independent session with its own folder; the next message starts it (⌘N).";
+    let hint = format!("A new, independent session with its own folder; the next message starts it ({}).", crate::platform::keys("N"));
     let new = if folded {
         ui.add_enabled(enabled, IconButton::new(Icon::Plus, "New session").size(40.0).filled())
     } else {
-        ui.add_enabled(enabled, Button::primary("New session").icon(Icon::Plus).kbd("⌘N").width(ui.available_width()))
+        ui.add_enabled(enabled, Button::primary("New session").icon(Icon::Plus).kbd(crate::platform::keys("N")).width(ui.available_width()))
     };
     if new.on_hover_text(hint).clicked() {
         state.new_session();
@@ -286,11 +318,12 @@ fn menu_item(ui: &mut egui::Ui, selected: bool, screen: Screen, count: Option<us
                 painter.text(response.rect.right_center() - vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, n.to_string(), font::small(), t.faint);
             }
         });
+    let keys = screen_keys(screen);
     if folded {
         let label = count.map_or_else(|| screen.label().to_owned(), |n| format!("{} · {n}", screen.label()));
-        response.on_hover_text(label)
+        response.on_hover_text(format!("{label} ({keys})"))
     } else {
-        response
+        response.on_hover_text(keys)
     }
 }
 
@@ -362,6 +395,11 @@ fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     ui.allocate_rect(bar, Sense::hover());
 }
 
+/// The search field's id (who has the keyboard).
+pub const SEARCH_FIELD: &str = "craftcrew-search";
+/// The most sessions and the most tasks the search shows.
+const SEARCH_LIMIT: usize = 6;
+
 /// The search field (⌘K); its results open under it ([`search_results`]).
 fn search_field(ui: &mut egui::Ui, state: &mut UiState, width: f32) {
     let t = TOKENS;
@@ -376,8 +414,32 @@ fn search_field(ui: &mut egui::Ui, state: &mut UiState, width: f32) {
             ui.set_height(32.0);
             ui.horizontal_centered(|ui| {
                 icons::show(ui, Icon::Search, 16.0, t.faint);
+                // The arrows move through the results and Enter opens the one they are on; taken
+                // before the field, which would end its editing on Enter.
+                let field_id = egui::Id::new(SEARCH_FIELD);
+                // Escape closes the results; egui has taken the keyboard from the field by now (it
+                // does so at the start of the frame), so who has it is not asked.
+                if state.search.open && ui.input(|i| i.key_pressed(Key::Escape)) {
+                    state.search.open = false;
+                }
+                if state.search.open && ui.memory(|m| m.has_focus(field_id)) {
+                    let count = state.search_results(&state.search.query, SEARCH_LIMIT).len();
+                    let key = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+                    if count > 0 {
+                        let at = state.search.selected.min(count - 1);
+                        if key(Key::ArrowDown) {
+                            state.search.selected = (at + 1) % count;
+                        }
+                        if key(Key::ArrowUp) {
+                            state.search.selected = (at + count - 1) % count;
+                        }
+                        if key(Key::Enter) {
+                            state.search.choose = true;
+                        }
+                    }
+                }
                 let edit = egui::TextEdit::singleline(&mut state.search.query)
-                    .id(egui::Id::new("craftcrew-search"))
+                    .id(field_id)
                     .hint_text(kit::text("Search sessions, tasks and files", font::body(), t.faint))
                     .frame(egui::Frame::NONE)
                     .desired_width((width - 90.0).max(40.0))
@@ -390,12 +452,11 @@ fn search_field(ui: &mut egui::Ui, state: &mut UiState, width: f32) {
                 if field.changed() || field.gained_focus() {
                     state.search.open = true;
                 }
-                if field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                    state.search.open = false;
-                    field.surrender_focus();
+                if field.changed() {
+                    state.search.selected = 0;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    kit::kbd(ui, "⌘K");
+                    kit::kbd(ui, &crate::platform::keys("K"));
                 });
             });
         })
@@ -410,8 +471,10 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
         return;
     }
     let Some(anchor) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("craftcrew-search-rect"))) else { return };
-    let hits = state.search_results(&state.search.query, 6);
-    let mut chosen = None;
+    let hits = state.search_results(&state.search.query, SEARCH_LIMIT);
+    let selected = state.search.selected.min(hits.len().saturating_sub(1));
+    // Enter in the field: the result the arrows are on.
+    let mut chosen = if std::mem::take(&mut state.search.choose) { hits.get(selected).cloned() } else { None };
     let area = egui::Area::new(egui::Id::new("craftcrew-search-results"))
         .order(egui::Order::Foreground)
         .fixed_pos(anchor.left_bottom() + vec2(0.0, 6.0))
@@ -424,7 +487,7 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
                     ui.add_space(4.0);
                 }
                 let mut last = "";
-                for hit in &hits {
+                for (n, hit) in hits.iter().enumerate() {
                     let (group, icon, title, sub) = match hit {
                         SearchHit::Session { title, messages, .. } => (
                             "Sessions",
@@ -445,8 +508,8 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
                         last = group;
                     }
                     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &title));
-                    if response.hovered() {
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, n == selected, &title));
+                    if response.hovered() || n == selected {
                         ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), t.hover);
                     }
                     icons::paint(ui.painter(), Rect::from_min_size(rect.left_center() + vec2(10.0, -8.0), Vec2::splat(16.0)), icon, t.muted, 1.6);
@@ -457,12 +520,19 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
                         chosen = Some(hit.clone());
                     }
                 }
+                if !hits.is_empty() {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(kit::text("↑ ↓ to move · Enter to open · Esc to close", font::caption_regular(), t.faint));
+                    });
+                }
             });
         });
     // A click elsewhere closes it.
     if ctx.input(|i| i.pointer.any_click())
         && !area.response.hovered()
-        && !ctx.memory(|m| m.has_focus(egui::Id::new("craftcrew-search")))
+        && !ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_FIELD)))
         && chosen.is_none()
     {
         state.search.open = false;
@@ -477,6 +547,9 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
         }
         state.search.open = false;
         state.search.query.clear();
+        state.search.selected = 0;
+        // The keyboard goes with the choice (a session: to its composer).
+        ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_FIELD)));
     }
 }
 

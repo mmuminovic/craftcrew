@@ -94,7 +94,7 @@ pub fn state_badge(a: &AppStatus) -> (Tone, String, String) {
         AppState::RunningWithoutChannel => (
             Tone::Warning,
             "No channel".into(),
-            format!("{name} is open without CraftCrew's channel (from the Dock or Finder): \"Restart with channel\" connects it."),
+            format!("{name} is open without CraftCrew's channel (from {}): \"Restart with channel\" connects it.", crate::platform::launchers("or")),
         ),
         AppState::NotRunning => {
             (Tone::Neutral, "Not running".into(), format!("{name} is installed and not running; agents start it when they need it."))
@@ -594,7 +594,7 @@ fn more_menu(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, update: &App
         }
         if let Some(path) = a.path.clone() {
             any = true;
-            if crate::updates_screen::menu_item(ui, Icon::Folder, "Reveal in Finder", true).on_hover_text(&path).clicked() {
+            if crate::updates_screen::menu_item(ui, Icon::Folder, &crate::platform::in_file_manager("Reveal"), true).on_hover_text(&path).clicked() {
                 actions.push(Action::Reveal(path.clone()));
                 ui.close();
             }
@@ -815,14 +815,41 @@ pub fn dialog(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Action
                     }
                 });
             }
+            Dialog::StopMessage { task, title } => {
+                dialog_title(ui, Icon::Stop, Tone::Danger, "Stop this message?");
+                ui.add(
+                    egui::Label::new(kit::text(
+                        "The agent gets Ctrl+C, then SIGTERM if it does not stop. Changes it already made stay; the session can take another message.",
+                        font::body(),
+                        t.muted,
+                    ))
+                    .wrap(),
+                );
+                if !title.is_empty() {
+                    kit::inset().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(egui::Label::new(kit::text(kit::middle_truncate(title, 120), font::small(), t.text)).wrap());
+                    });
+                }
+                dialog_buttons(ui, |ui| {
+                    if ui.add(Button::new(Kind::Danger, "Stop the message").icon(Icon::Stop)).clicked() {
+                        actions.push(Action::Cancel(task.clone()));
+                        close = true;
+                    }
+                    if ui.add(Button::secondary("Keep working")).clicked() {
+                        close = true;
+                    }
+                });
+            }
             Dialog::Restart(app) => {
                 let name = app.display_name();
                 dialog_title(ui, Icon::Refresh, Tone::Accent, &format!("Restart {name} with the channel?"));
                 ui.add(
                     egui::Label::new(kit::text(
                         format!(
-                            "{name} is open without CraftCrew's channel (from the Dock or Finder). CraftCrew closes it as if you chose Quit, \
-                             then opens it with the channel."
+                            "{name} is open without CraftCrew's channel (from {}). CraftCrew closes it as if you chose Quit, \
+                             then opens it with the channel.",
+                            crate::platform::launchers("or")
                         ),
                         font::body(),
                         t.muted,

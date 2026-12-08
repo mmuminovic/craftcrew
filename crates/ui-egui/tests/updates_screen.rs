@@ -256,7 +256,7 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     // Rollback, from the row's More menu: its own question; cancelled, nothing happens.
     h.get_by_role_and_label(Role::Button, "More actions for VectorCraft").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Reveal in Finder");
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Reveal"));
     h.get_by_role_and_label(Role::Button, "Roll back to 0.8.0").click();
     until(&mut h, "rollback plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     h.get_by_label("Roll back VectorCraft from 0.9.0 to 0.8.0?");

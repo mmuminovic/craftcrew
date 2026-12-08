@@ -884,7 +884,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
                 kit::file_tile(ui, folder, true, 22.0);
                 ui.add(egui::Label::new(kit::text(kit::short_name(folder), font::body(), t.text)).truncate()).on_hover_text(folder);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(kit::IconButton::new(Icon::Reveal, "Open the folder in Finder").size(24.0)).clicked() {
+                    if ui.add(kit::IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Open the folder")).size(24.0)).clicked() {
                         actions.push(Action::OpenFolder(folder.clone()));
                     }
                 });
@@ -913,7 +913,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 if hovered {
-                    if ui.add(kit::IconButton::new(Icon::Reveal, "Show in Finder").size(24.0)).clicked() {
+                    if ui.add(kit::IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(24.0)).clicked() {
                         actions.push(Action::Reveal(f.path.clone()));
                     }
                     if !f.dir
@@ -942,7 +942,11 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
         }
     }
     ui.add_space(4.0);
-    if ui.add(Button::secondary("Open in Finder").icon(Icon::Folder).width(ui.available_width())).on_hover_text(d.info.workdir.clone()).clicked() {
+    if ui
+        .add(Button::secondary(crate::platform::in_file_manager("Open")).icon(Icon::Folder).width(ui.available_width()))
+        .on_hover_text(d.info.workdir.clone())
+        .clicked()
+    {
         actions.push(Action::OpenFolder(d.info.workdir.clone()));
     }
 }

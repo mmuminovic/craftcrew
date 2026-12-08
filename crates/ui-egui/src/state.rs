@@ -275,6 +275,10 @@ pub struct SearchState {
     pub open: bool,
     /// ⌘K asked for the field's focus.
     pub focus: bool,
+    /// The result the arrow keys are on (from the top); Enter opens it.
+    pub selected: usize,
+    /// Enter was pressed in the field: open the selected result.
+    pub choose: bool,
 }
 
 /// One result of the top bar's search.
@@ -803,6 +807,8 @@ pub enum Dialog {
     Install(InstallPlan),
     /// "Stop all": cancel every task that runs or waits.
     StopAll,
+    /// Stop the message the open session works on (its task, and what it is called).
+    StopMessage { task: String, title: String },
     /// A newer CraftCrew: what it is, and "Update and restart".
     SelfUpdate,
 }
@@ -873,6 +879,8 @@ pub struct UiState {
     /// What the window has to say about what it asked for: errors (they stay) and short
     /// confirmations (they leave by themselves).
     pub notices: crate::notices::Notices,
+    /// The composer asks for the keyboard at its next frame (a new session, a session opened).
+    pub focus_composer: bool,
     /// Where the Sessions screen's composer began in the last frame (its top, in points): the
     /// notices sit above it there.
     pub composer_top: Option<f32>,
@@ -1631,6 +1639,7 @@ impl UiState {
     /// "New session": the Sessions screen with no session open; the next message starts one.
     pub fn new_session(&mut self) {
         self.screen = Screen::Sessions;
+        self.focus_composer = true;
         let from = self.sessions.open.clone();
         self.prompt.switch_session(from.as_deref(), None);
         // A new session starts from the defaults.
@@ -1652,6 +1661,7 @@ impl UiState {
     /// Open session `id` on the Sessions screen.
     pub fn open_session(&mut self, id: &str) {
         self.screen = Screen::Sessions;
+        self.focus_composer = true;
         if self.sessions.open.as_deref() != Some(id) {
             let from = self.sessions.open.clone();
             self.prompt.switch_session(from.as_deref(), Some(id));
@@ -1666,6 +1676,19 @@ impl UiState {
             self.sessions.message = None;
             self.sessions.reload = true;
         }
+    }
+
+    /// The shortcut that stops the open session's running message: asks first (the dialog).
+    /// `false` when no message of the session on screen is working.
+    pub fn ask_stop_message(&mut self) -> bool {
+        if self.screen != Screen::Sessions || self.dialog.is_some() {
+            return false;
+        }
+        let open = self.sessions.open.as_deref();
+        let Some(task) = self.sessions.view.as_ref().filter(|v| open == Some(v.id())).and_then(|v| v.running()) else { return false };
+        let title = task.title.lines().next().unwrap_or_default().to_owned();
+        self.dialog = Some(Dialog::StopMessage { task: task.id.clone(), title });
+        true
     }
 
     /// What the top bar's search finds for `query`: sessions by title, tasks by title (at most
@@ -1739,6 +1762,13 @@ impl UiState {
             })).collect::<Vec<_>>(),
             "apps": self.apps.iter().map(|a| json!({"app": a.app, "state": a.state, "version": a.version})).collect::<Vec<_>>(),
             "tasks": {"total": self.tasks.len(), "active": self.active_tasks()},
+            "dialog": self.dialog.as_ref().map(|d| match d {
+                Dialog::Restart(_) => "restart",
+                Dialog::Install(_) => "install",
+                Dialog::StopAll => "stop_all",
+                Dialog::StopMessage { .. } => "stop_message",
+                Dialog::SelfUpdate => "self_update",
+            }),
             "notice": self.notices.last_text(),
             "notices": self.notices.iter().map(|n| json!({"tone": n.tone.id(), "text": n.text, "details": n.details})).collect::<Vec<_>>(),
             "prompt": {

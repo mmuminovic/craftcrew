@@ -139,6 +139,15 @@ impl SessionView {
         })
     }
 
+    /// The message the session works on now (for a crew its first task, which stands for the
+    /// whole message): what "Cancel" on it stops.
+    pub fn running(&self) -> Option<&TaskSummary> {
+        items(&self.info.messages).iter().rev().find_map(|item| match item {
+            Item::One(m) => busy(m.task.summary.state).then_some(&m.task.summary),
+            Item::Crew(crew) => crew.open().then(|| crew.first().map(|m| &m.task.summary)).flatten(),
+        })
+    }
+
     /// The approvals the session waits for, oldest first.
     pub fn pending(&self) -> Vec<&ApprovalInfo> {
         self.info.messages.iter().flat_map(|m| &m.approvals).collect()
@@ -1237,10 +1246,11 @@ fn message(
         _ => None,
     };
     // A message waiting for the plan's limit can be cancelled too: it holds the session meanwhile.
+    let stop_hint = format!("Stops the agent ({} asks first, then stops it).", crate::platform::keys("."));
     let cancel = busy(task.state).then_some(if task.state == TaskState::Limited {
         "Cancels this message instead of waiting for the limit to reset, so the session can take another one (e.g. to the other agent)."
     } else {
-        "Stops the agent."
+        stop_hint.as_str()
     });
     answer_header(ui, state, task, label, role, task.state, cancel, actions);
     answer_card(ui, |ui| {
@@ -1354,7 +1364,10 @@ fn result_files(ui: &mut egui::Ui, m: &SessionMessage, files: &[FileEntry], acti
                 })
                 .response
                 .interact(Sense::click());
-            if r.on_hover_text(format!("{} — show in Finder", f.path)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if r.on_hover_text(format!("{} — show in {}", f.path, crate::platform::file_manager()))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 actions.push(Action::Reveal(f.path.clone()));
             }
         }
@@ -1547,9 +1560,10 @@ fn more_menu(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary
             ui.close();
         }
         let files = if state.sessions.files_open { "Hide files".to_owned() } else { format!("Show files · {}", view.files.len()) };
-        let files_button = ui
-            .add(Button::ghost(files).icon(Icon::Panel).width(208.0))
-            .on_hover_text("The files of the session's folder, on the right: a tile by type, the size; Transfer to… and Show in Finder.");
+        let files_button = ui.add(Button::ghost(files).icon(Icon::Panel).width(208.0)).on_hover_text(format!(
+            "The files of the session's folder, on the right: a tile by type, the size; Transfer to… and {}.",
+            crate::platform::in_file_manager("Show")
+        ));
         if files_button.clicked() {
             state.sessions.files_open = !state.sessions.files_open;
             ui.close();
@@ -2068,7 +2082,11 @@ fn files(ui: &mut egui::Ui, entries: &[FileEntry], workdir: &str, state: &mut Ui
         .show_separator_line(false)
         .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 0, top: 8, bottom: 0 }))
         .show(ui, |ui| {
-            if ui.add(Button::secondary("Open folder in Finder").icon(Icon::Folder).width(ui.available_width())).on_hover_text(workdir).clicked() {
+            if ui
+                .add(Button::secondary(crate::platform::in_file_manager("Open folder")).icon(Icon::Folder).width(ui.available_width()))
+                .on_hover_text(workdir)
+                .clicked()
+            {
                 actions.push(Action::OpenFolder(workdir.to_owned()));
             }
         });
@@ -2110,7 +2128,7 @@ fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, actions: &mut
     if hovered {
         child.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if ui.add(IconButton::new(Icon::Reveal, "Show in Finder").size(28.0)).clicked() {
+            if ui.add(IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(28.0)).clicked() {
                 actions.push(Action::Reveal(f.path.clone()));
             }
             if !f.dir && ui.add(IconButton::new(Icon::Swap, "Transfer to…").size(28.0)).clicked() {

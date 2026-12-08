@@ -21,6 +21,7 @@ pub mod notices;
 pub mod notify;
 pub mod permission_select;
 pub mod phases_view;
+pub mod platform;
 pub mod prompt_bar;
 pub mod proposal_card;
 pub mod quiz;
@@ -64,7 +65,7 @@ struct PendingScreenshot {
 const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// How long a screenshot may wait for a presented frame.
-const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(8);
+const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(7);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
 const SCREENSHOT_SETTLE_FRAMES: u32 = 3;
 

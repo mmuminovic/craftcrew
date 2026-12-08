@@ -946,7 +946,7 @@ pub fn path_chip(ui: &mut Ui, name: &str, full: &str) -> Option<PathAction> {
                 if ui.add(IconButton::new(Icon::Copy, format!("Copy {full}")).size(20.0)).clicked() {
                     ui.ctx().copy_text(full.to_owned());
                 }
-                if ui.add(IconButton::new(Icon::Reveal, format!("Reveal {name} in Finder")).size(20.0)).clicked() {
+                if ui.add(IconButton::new(Icon::Reveal, crate::platform::in_file_manager(&format!("Reveal {name}"))).size(20.0)).clicked() {
                     action = Some(PathAction::Reveal);
                 }
             });

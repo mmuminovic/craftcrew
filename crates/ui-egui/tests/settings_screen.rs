@@ -268,7 +268,8 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("Reset to default");
 
     // VectorCraft: the channel always on; folders it may read.
-    top(h.query_all_by_role_and_label(Role::CheckBox, "also from the Dock and Finder")).click();
+    let from = format!("also from {}", craftcrew_ui_egui::platform::launchers("and"));
+    top(h.query_all_by_role_and_label(Role::CheckBox, &from)).click();
     until(&mut h, "always_on", |_| daemon.last("apps.always_on").is_some());
     assert_eq!(daemon.last("apps.always_on").unwrap(), json!({"app": "vectorcraft", "on": true}));
     h.get_by_label("On: channel on port 7979, also from the Dock");

@@ -1203,8 +1203,11 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.always_on");
                         let mut on = s.flag(&key).unwrap_or(false);
-                        let hint = "Also when you open the app from the Dock or Finder (launchctl setenv; lasts until logout, the daemon applies it again).";
-                        let check = ui.add_enabled_ui(status.installed, |ui| kit::checkbox(ui, &mut on, "also from the Dock and Finder")).inner;
+                        let hint = format!(
+                            "Also when you open the app from {} (launchctl setenv; lasts until logout, the daemon applies it again).",
+                            crate::platform::launchers("or")
+                        );
+                        let check = ui.add_enabled_ui(status.installed, |ui| kit::checkbox(ui, &mut on, &format!("also from {}", crate::platform::launchers("and")))).inner;
                         if check.on_hover_text(hint).on_disabled_hover_text("The app is not installed.").changed() {
                             actions.push(Action::AlwaysOn(app, on));
                         }

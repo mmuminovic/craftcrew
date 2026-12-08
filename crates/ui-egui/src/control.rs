@@ -13,6 +13,11 @@
 //!   dangerous-mode question)
 //! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
 //! - `ui.wheel {x, y, dx?, dy}`: mouse wheel notches over a point (`dy` < 0 scrolls down)
+//! - `ui.key {key, modifiers?: [..]}`: a key pressed and released, as egui names it (`N`, `1`,
+//!   `Enter`, `ArrowDown`, `Escape`, `Comma`, `Period`); modifiers `command` (⌘ on a Mac, Ctrl
+//!   elsewhere), `ctrl`, `shift`, `alt`
+//! - `ui.text {text}`: text typed into whatever has the keyboard
+//! - `ui.notify {tone?, text, details?}`: a notice as the window shows them (`ok`, `info`, `error`)
 //! - `ui.resize {width, height}`, `ui.focus`
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -152,6 +157,29 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
             ctx.request_repaint();
             ok(Value::Null)
         }
+        "ui.key" => {
+            let Some(name) = s("key") else { return err("`key` is missing") };
+            let Some(key) = egui::Key::from_name(name) else { return err(format!("unknown key `{name}`")) };
+            let modifiers = match modifiers(p.get("modifiers")) {
+                Ok(m) => m,
+                Err(e) => return err(e),
+            };
+            for pressed in [true, false] {
+                app.synthetic.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            }
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
+        "ui.text" => {
+            let Some(text) = s("text") else { return err("`text` is missing") };
+            // As typing does: no line breaks or control characters (Enter is a key).
+            let typed: String = text.chars().filter(|c| !c.is_control()).collect();
+            if !typed.is_empty() {
+                app.synthetic.push(egui::Event::Text(typed));
+            }
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
         "ui.resize" => {
             let w = p.get("width").and_then(Value::as_f64).unwrap_or(1280.0) as f32;
             let h = p.get("height").and_then(Value::as_f64).unwrap_or(800.0) as f32;
@@ -173,6 +201,29 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
         }
         other => err(format!("unknown method `{other}`")),
     }
+}
+
+/// `ui.key`'s `modifiers`: a list of names (or one name); `command` is ⌘ on a Mac and Ctrl
+/// elsewhere, as the window's shortcuts are.
+fn modifiers(v: Option<&Value>) -> Result<egui::Modifiers, String> {
+    let names: Vec<&str> = match v {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(one)) => one.split('+').collect(),
+        Some(Value::Array(list)) => list.iter().map(|n| n.as_str().ok_or("`modifiers` is a list of names")).collect::<Result<_, _>>()?,
+        Some(_) => return Err("`modifiers` is a list of names".into()),
+    };
+    let mut out = egui::Modifiers::NONE;
+    for name in names {
+        out |= match name.trim().to_lowercase().as_str() {
+            "command" | "cmd" | "meta" => egui::Modifiers::COMMAND,
+            "ctrl" | "control" => egui::Modifiers::CTRL,
+            "shift" => egui::Modifiers::SHIFT,
+            "alt" | "option" => egui::Modifiers::ALT,
+            "" => egui::Modifiers::NONE,
+            other => return Err(format!("unknown modifier `{other}`")),
+        };
+    }
+    Ok(out)
 }
 
 /// The PNG of an egui capture.
@@ -235,6 +286,26 @@ mod tests {
         assert_eq!(r["result"]["screen"], "updates");
         assert_eq!(run(&mut app, "ui.set", json!({"screen": "x"}))["ok"], false);
         assert!(run(&mut app, "no.method", json!({}))["error"].as_str().unwrap().contains("unknown method"));
+        // Keys and text become egui input, in order.
+        assert_eq!(run(&mut app, "ui.key", json!({"key": "K", "modifiers": ["command"]}))["ok"], true);
+        assert_eq!(run(&mut app, "ui.text", json!({"text": "jazz\n"}))["ok"], true);
+        assert_eq!(run(&mut app, "ui.key", json!({"key": "ArrowDown", "modifiers": "shift+alt"}))["ok"], true);
+        let mut raw = egui::RawInput::default();
+        app.raw_input_hook(&mut raw);
+        assert_eq!(raw.events.len(), 5, "{:?}", raw.events);
+        assert_eq!(
+            raw.events[0],
+            egui::Event::Key { key: egui::Key::K, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }
+        );
+        assert!(matches!(raw.events[1], egui::Event::Key { pressed: false, .. }));
+        assert_eq!(raw.events[2], egui::Event::Text("jazz".into()), "a line break is a key, not text");
+        assert!(
+            matches!(raw.events[3], egui::Event::Key { key: egui::Key::ArrowDown, modifiers, .. } if modifiers == egui::Modifiers::SHIFT | egui::Modifiers::ALT)
+        );
+        for bad in [json!({}), json!({"key": "NoSuchKey"}), json!({"key": "K", "modifiers": ["hyper"]}), json!({"key": "K", "modifiers": 3})] {
+            assert_eq!(run(&mut app, "ui.key", bad.clone())["ok"], false, "{bad}");
+        }
+        assert_eq!(run(&mut app, "ui.text", json!({}))["ok"], false);
         // A notice put there from outside, to look at it.
         let r = run(&mut app, "ui.notify", json!({"tone": "error", "text": "Could not load the sessions.", "details": "sessions.list: x"}));
         assert_eq!(r["result"], json!([{"tone": "error", "text": "Could not load the sessions.", "details": "sessions.list: x"}]));

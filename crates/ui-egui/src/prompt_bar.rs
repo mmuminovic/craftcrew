@@ -43,10 +43,13 @@ pub const PROMPT_MAX_HEIGHT: f32 = 160.0;
 pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 
 /// [`SEND`] as people read it.
-pub const SEND_KEYS: &str = if cfg!(target_os = "macos") { "⌘ Enter" } else { "Ctrl+Enter" };
+pub const SEND_KEYS: &str = crate::platform::SEND_KEYS;
 
 /// [`SEND`] as the Send button shows it, as key caps.
-const SEND_CAPS: &[&str] = if cfg!(target_os = "macos") { &["⌘", "↵"] } else { &["Ctrl", "↵"] };
+const SEND_CAPS: [&str; 2] = crate::platform::enter_caps();
+
+/// The id of the composer's text field (who has the keyboard).
+pub const FIELD: &str = "craftcrew-prompt-field";
 
 /// The id of the Options popover (the amber line's "Change" opens it).
 const OPTIONS_POPUP: &str = "craftcrew-composer-options";
@@ -84,7 +87,7 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     if dangerous && kit::hint_line(ui, Tone::Warning, Icon::Alert, DANGER_BANNER, Some("Change")) {
         egui::Popup::open_id(ui.ctx(), egui::Id::new(OPTIONS_POPUP));
     }
-    let field_id = egui::Id::new("craftcrew-prompt-field");
+    let field_id = egui::Id::new(FIELD);
     let focused = ui.memory(|m| m.has_focus(field_id));
     let mut send = shortcut;
     let card = Frame::NONE
@@ -97,7 +100,7 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         ui.spacing_mut().item_spacing.y = 10.0;
         // A long prompt scrolls instead of pushing the window's content away.
         egui::ScrollArea::vertical().id_salt("craftcrew-prompt-scroll").max_height(PROMPT_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-            ui.add(
+            let field = ui.add(
                 egui::TextEdit::multiline(&mut state.prompt.text)
                     .id(field_id)
                     .hint_text(kit::text(hint, font::body(), t.faint))
@@ -106,6 +109,10 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                     .desired_width(f32::INFINITY)
                     .frame(egui::Frame::NONE),
             );
+            // A new session, or one just opened: the keyboard is here, ready to write.
+            if std::mem::take(&mut state.focus_composer) {
+                field.request_focus();
+            }
         });
         // A big request: work in phases? The line changes the composer's height, which its panel
         // takes from the frame before: the frame is laid out again when it comes or goes.
