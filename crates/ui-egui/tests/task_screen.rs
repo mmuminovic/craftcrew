@@ -197,12 +197,12 @@ fn the_task_screen_end_to_end() {
     h.run_steps(2);
     assert_eq!(h.state().state.zoom, None);
 
-    // Files: shown in Finder (the row's buttons show under the pointer).
+    // Files: shown in the file manager (the row's buttons show under the pointer).
     h.get_by_label("logo.svg").hover();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Show in Finder").click();
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Show")).click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Open in Finder").click();
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Open")).click();
     h.run_steps(1);
     let started = Instant::now();
     let opened = loop {

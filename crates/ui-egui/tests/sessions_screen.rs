@@ -340,7 +340,7 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     let prompt = h.get_by_label("Draw a fox logo").rect();
     assert!(file.left() > prompt.right(), "{file:?} is not right of {prompt:?}");
     h.get_by_label("Files");
-    h.get_by_role_and_label(Role::Button, "Open folder in Finder");
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Open folder"));
 
     // A failed message says why and can be sent again, as it was; what is being typed stays.
     h.get_by_label("Error: claude exited with status 1");

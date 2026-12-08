@@ -177,7 +177,7 @@ fn every_setting_is_saved_through_the_daemon() {
     // Claude and Gemini (its row too, though this daemon does not report it).
     assert_eq!(h.query_all_by_label("Plan limit not reached").count(), 2);
     // Gemini's own concurrency (`concurrency.gemini`).
-    assert!(h.query_all_by_label("Gemini").count() >= 2, "its row and the default agent's choice");
+    assert!(h.query_all_by_label("Antigravity").count() >= 2, "its row and the default agent's choice");
     assert!(h.query_all_by_role(Role::SpinButton).any(|n| n.accesskit_node().numeric_value() == Some(5.0)), "concurrency.gemini");
     assert!(h.query_all(egui_kittest::kittest::By::new().label_contains("Plan limit reached")).count() == 1, "Codex waits");
 
@@ -197,7 +197,7 @@ fn every_setting_is_saved_through_the_daemon() {
     // The agent.
     top(h.query_all_by_role_and_label(Role::Button, "Codex")).click();
     until(&mut h, "default_agent", |a| a.state.defaults.agent == AgentKind::Codex);
-    top(h.query_all_by_role_and_label(Role::Button, "Gemini")).click();
+    top(h.query_all_by_role_and_label(Role::Button, "Antigravity")).click();
     until(&mut h, "default_agent gemini", |a| a.state.defaults.agent == AgentKind::Gemini);
     assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "default_agent", "value": "gemini"}));
 
@@ -273,7 +273,8 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("Reset to default");
 
     // VectorCraft: the channel always on; folders it may read.
-    top(h.query_all_by_role_and_label(Role::CheckBox, "also from the Dock and Finder")).click();
+    let from = format!("also from {}", craftcrew_ui_egui::platform::launchers("and"));
+    top(h.query_all_by_role_and_label(Role::CheckBox, &from)).click();
     until(&mut h, "always_on", |_| daemon.last("apps.always_on").is_some());
     assert_eq!(daemon.last("apps.always_on").unwrap(), json!({"app": "vectorcraft", "on": true}));
     h.get_by_label("On: channel on port 7979, also from the Dock");

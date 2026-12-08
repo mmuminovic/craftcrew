@@ -42,11 +42,12 @@ pub struct Tokens {
     /// Text and icons on the accent.
     pub on_accent: Color32,
     pub ok: Color32,
-    /// Amber: warnings, and the permission mode that skips every question.
+    /// Amber: warnings.
     pub warn: Color32,
     /// Amber text on the dark surfaces.
     pub warn_text: Color32,
-    /// Red: only what destroys or failed.
+    /// Red: only what destroys or failed, and the permission mode that skips every question
+    /// (`danger_badge::look`).
     pub danger: Color32,
     /// Red text on the dark surfaces.
     pub danger_text: Color32,
@@ -107,6 +108,34 @@ pub const TOKENS: Tokens = Tokens {
 pub const RADIUS: u8 = 8;
 /// Corner radius of cards (L).
 pub const CARD_RADIUS: u8 = 12;
+
+/// What a file is, for the colour of its tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Folder,
+    Image,
+    /// SVG, PDF, EPS and VectorCraft's own.
+    Vector,
+    /// FigCraft's.
+    Design,
+    Video,
+    /// Sound and captions.
+    Audio,
+    Other,
+}
+
+/// Each kind of file's colour, for its tile (`PNG`, `SVG`, a folder).
+pub const fn file_color(kind: FileKind) -> Color32 {
+    match kind {
+        FileKind::Folder => Color32::from_rgb(0x9a, 0x8f, 0xff),
+        FileKind::Image => Color32::from_rgb(0x2d, 0xd4, 0xbf),
+        FileKind::Vector => Color32::from_rgb(0xfb, 0x92, 0x3c),
+        FileKind::Design => Color32::from_rgb(0xa3, 0xe6, 0x35),
+        FileKind::Video => Color32::from_rgb(0xfb, 0x71, 0x85),
+        FileKind::Audio => Color32::from_rgb(0xfa, 0xcc, 0x15),
+        FileKind::Other => Color32::from_rgb(0x94, 0xa3, 0xb8),
+    }
+}
 
 /// Each app's colour, for its icon tile (`Vc`, `Ph`, …): the design's `app/*` colours.
 pub fn app_color(app: CraftApp) -> Color32 {

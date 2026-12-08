@@ -1230,6 +1230,24 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   (`--no-fail-fast`); every step runs, and the end lists each step's time and the failed tests.
   `-p <crate>` narrows clippy and tests to that crate. Two whole runs on one machine wait for
   each other (`/tmp/craftcrew-ci.lock`).
+- The window's control channel (`crates/ui-egui/src/control.rs`, served on 127.0.0.1 by
+  `apps/craftcrew-app/src/control_server.rs`), one JSON object per line: `ui.state`,
+  `ui.set {screen, task}`, `ui.prompt`, `ui.click`, `ui.move`, `ui.wheel`, `ui.resize`, `ui.focus`,
+  `ui.screenshot {path?, data?}`; for the keyboard `ui.key {key, modifiers?}` (a key pressed and
+  released, named as egui names it: `N`, `1`, `Enter`, `ArrowDown`, `Escape`, `Comma`, `Period`;
+  modifiers `command` (⌘ on a Mac, Ctrl elsewhere), `ctrl`, `shift`, `alt`, as a list or joined
+  with `+`) and `ui.text {text}` (typed into whatever has the keyboard; line breaks are dropped,
+  Enter is a key); `ui.notify {tone?, text, details?}` shows a notice (`ok`, `info`, `error`).
+  `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
+  minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
+  every other request after 60 s.
+- The window's shortcuts, with ⌘ on a Mac and Ctrl elsewhere (`crates/ui-egui/src/shell.rs`
+  `shortcuts`; how they and the file manager's name are written per platform is in
+  `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
+  results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
+  the open session's running message after asking, Enter sends the message.
+- Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
+  `no-api`.
 
 ## Platforms
 

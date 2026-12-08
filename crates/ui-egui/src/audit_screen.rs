@@ -17,7 +17,6 @@ use crate::theme::{TOKENS, font, mix};
 /// Days shown before "Show N more from …".
 const DAYS_SHOWN: usize = 3;
 const ROW_HEIGHT: f32 = 40.0;
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// Which records the screen shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,50 +56,6 @@ impl AuditFilter {
             AuditFilter::Approvals => action == "approval",
             AuditFilter::Installs => matches!(action, "install" | "update" | "install_cli" | "rollback" | "build"),
         }
-    }
-}
-
-/// `(year, month, day)` of a count of days since 1970-01-01 (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month, day)
-}
-
-/// `2026-10-12 18:34 UTC` for unix ms.
-pub fn utc(ms: i64) -> String {
-    let secs = ms.div_euclid(1000);
-    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let (year, month, day) = civil(days);
-    format!("{year:04}-{month:02}-{day:02} {:02}:{:02} UTC", rest / 3600, (rest % 3600) / 60)
-}
-
-/// `18:34` (UTC) for unix ms.
-pub fn utc_time(ms: i64) -> String {
-    let rest = ms.div_euclid(1000).rem_euclid(86_400);
-    format!("{:02}:{:02}", rest / 3600, (rest % 3600) / 60)
-}
-
-/// The UTC day of unix ms.
-fn day_of(ms: i64) -> i64 {
-    ms.div_euclid(86_400_000)
-}
-
-/// `12 Oct 2026`, with "Today · " or "Yesterday · " in front when it is (`today` is a UTC day).
-pub fn day_label(day: i64, today: i64) -> String {
-    let (year, month, d) = civil(day);
-    let month = usize::try_from(month - 1).ok().and_then(|m| MONTHS.get(m)).copied().unwrap_or("?");
-    let date = format!("{d} {month} {year}");
-    match today - day {
-        0 => format!("Today · {date}"),
-        1 => format!("Yesterday · {date}"),
-        _ => date,
     }
 }
 
@@ -150,7 +105,7 @@ pub fn describe(r: &AuditRecord) -> Event {
             let agent = d.get("agent").and_then(Value::as_str).map_or_else(|| "An agent".to_owned(), capitalized);
             let title =
                 if apps.is_empty() { format!("{agent} ran without asking") } else { format!("{agent} ran in {} without asking", apps.join(" + ")) };
-            event(Icon::Alert, Tone::Danger, title, source.unwrap_or_default().to_owned(), "Skip permissions")
+            event(Icon::Alert, crate::danger_badge::TONE, title, source.unwrap_or_default().to_owned(), crate::danger_badge::SKIP)
         }
         "approval" => {
             let (what, tone, icon) = match s(d, "decision") {
@@ -245,7 +200,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             let count = records.iter().filter(|r| f.shows(&r.action)).count();
             let mut chip = Chip::new(f.label()).count(count).selected(state.audit_filter == f);
             if let Some(icon) = f.icon() {
-                chip = if f == AuditFilter::Dangerous { chip.icon_colored(icon, t.danger) } else { chip.icon(icon) };
+                chip = if f == AuditFilter::Dangerous { chip.icon_colored(icon, crate::danger_badge::look().strong) } else { chip.icon(icon) };
             }
             if ui.add(chip).clicked() {
                 state.audit_filter = f;
@@ -277,6 +232,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     });
     ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
     ui.add_space(14.0);
+    if let Some(error) = state.audit_error.clone().filter(|_| state.audit.as_ref().is_none_or(Vec::is_empty)) {
+        // Nothing to show and the last ask failed: say so; "Retry" asks again.
+        if kit::load_error(ui, &error) {
+            state.audit_error = None;
+            state.audit = None;
+        }
+        return;
+    }
     if state.audit.is_none() {
         ui.label(kit::text("Loading the audit log…", font::body(), t.muted));
         return;
@@ -300,17 +263,17 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         });
         return;
     }
-    // By day, newest first.
+    // By day of the computer's own time zone, newest first.
+    let clock = state.clock.clone();
     let mut days: Vec<(i64, Vec<(&AuditRecord, Event)>)> = Vec::new();
     for (r, e) in shown {
-        let day = day_of(r.ts);
+        let day = clock.day(r.ts);
         match days.last_mut() {
             Some((d, rows)) if *d == day => rows.push((r, e)),
             _ => days.push((day, vec![(r, e)])),
         }
     }
-    let today =
-        day_of(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)));
+    let today = clock.day(crate::clock::now_ms());
     let days_id = egui::Id::new("craftcrew-audit-days");
     let mut days_shown: usize = ui.data(|d| d.get_temp(days_id)).unwrap_or(DAYS_SHOWN);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -323,7 +286,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 let cols = columns(width);
                 // The header.
                 row(ui, 34.0, None, |ui| {
-                    for (title, w) in ["Event", "Type", "Task", "Time (UTC)"].into_iter().zip(cols) {
+                    for (title, w) in ["Event", "Type", "Task", "Time"].into_iter().zip(cols) {
                         cell(ui, w, |ui| {
                             kit::caption(ui, title);
                         });
@@ -332,7 +295,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 for (day, rows) in days.iter().take(days_shown) {
                     // The day's band.
                     row(ui, 30.0, Some(mix(t.raised, t.panel, 0.55)), |ui| {
-                        ui.label(kit::text(day_label(*day, today), font::body_strong(), t.text));
+                        ui.label(kit::text(crate::clock::day_label(*day, today), font::body_strong(), t.text));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let n = rows.len();
                             ui.label(kit::text(if n == 1 { "1 event".to_owned() } else { format!("{n} events") }, font::small(), t.faint));
@@ -347,7 +310,9 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     }
                 }
                 if let Some((day, rows)) = days.get(days_shown) {
-                    let (year_less, _) = day_label(*day, today).split_once(" 20").map_or((day_label(*day, today), ""), |(a, b)| (a.to_owned(), b));
+                    let (year_less, _) = crate::clock::day_label(*day, today)
+                        .split_once(" 20")
+                        .map_or((crate::clock::day_label(*day, today), ""), |(a, b)| (a.to_owned(), b));
                     let label =
                         format!("Show {} more from {}", rows.len(), year_less.trim_start_matches("Today · ").trim_start_matches("Yesterday · "));
                     ui.add_space(4.0);
@@ -417,7 +382,8 @@ fn event_row(ui: &mut egui::Ui, state: &mut UiState, r: &AuditRecord, e: &Event,
             }
         });
         cell(ui, cols[3], |ui| {
-            ui.label(kit::text(utc_time(r.ts), font::mono(), t.muted)).on_hover_text(utc(r.ts));
+            // Local time, as everywhere in the window; the record's moment in UTC on hover.
+            ui.label(kit::text(state.clock.time(r.ts), font::mono(), t.muted)).on_hover_text(state.clock.hover(r.ts));
         });
     });
     if ui.rect_contains_pointer(response.rect) {
@@ -430,18 +396,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-
-    #[test]
-    fn utc_dates() {
-        assert_eq!(utc(0), "1970-01-01 00:00 UTC");
-        assert_eq!(utc(1_791_830_051_000), "2026-10-12 18:34 UTC");
-        assert_eq!(utc(951_782_400_000), "2000-02-29 00:00 UTC");
-        assert_eq!(utc_time(1_791_830_051_000), "18:34");
-        let day = day_of(1_791_830_051_000);
-        assert_eq!(day_label(day, day), "Today · 12 Oct 2026");
-        assert_eq!(day_label(day, day + 1), "Yesterday · 12 Oct 2026");
-        assert_eq!(day_label(day, day + 5), "12 Oct 2026");
-    }
 
     #[test]
     fn records_read_well() {

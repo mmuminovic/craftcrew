@@ -32,16 +32,14 @@ pub fn permission_select_sized(ui: &mut egui::Ui, id_salt: &str, mode: &mut Perm
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
     let painter = ui.painter();
-    let (fill, stroke, color) = if dangerous {
-        (mix(t.danger, t.raised, 0.1), mix(t.danger, t.bg, 0.55), mix(t.danger, Color32::WHITE, 0.65))
-    } else {
-        (if response.hovered() { t.hover } else { t.raised }, t.line_strong, t.text)
-    };
+    let look = crate::danger_badge::look();
+    let (fill, stroke, color) =
+        if dangerous { (look.fill, look.stroke, look.text) } else { (if response.hovered() { t.hover } else { t.raised }, t.line_strong, t.text) };
     painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
     painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, stroke), StrokeKind::Inside);
     let mut x = rect.left() + 12.0;
     if dangerous {
-        icons::paint(painter, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)), Icon::Alert, t.danger, 1.6);
+        icons::paint(painter, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)), Icon::Alert, look.strong, 1.6);
         x += lead;
     }
     painter.galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
@@ -57,7 +55,7 @@ pub fn permission_select_sized(ui: &mut egui::Ui, id_salt: &str, mode: &mut Perm
             if item.hovered() || selected {
                 ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), if selected { mix(t.accent, t.raised, 0.18) } else { t.hover });
             }
-            let color = if option.is_dangerous() { t.danger } else { t.text };
+            let color = if option.is_dangerous() { look.text } else { t.text };
             ui.painter().text(rect.left_top() + vec2(10.0, 7.0), egui::Align2::LEFT_TOP, option.label(), font::body_strong(), color);
             ui.painter().text(
                 rect.left_bottom() + vec2(10.0, -7.0),

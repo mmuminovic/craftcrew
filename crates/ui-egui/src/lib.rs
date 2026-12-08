@@ -9,6 +9,7 @@
 
 pub mod apps_screen;
 pub mod audit_screen;
+pub mod clock;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
@@ -17,9 +18,11 @@ pub mod icons;
 pub mod kit;
 pub mod link;
 pub mod model_picker;
+pub mod notices;
 pub mod notify;
 pub mod permission_select;
 pub mod phases_view;
+pub mod platform;
 pub mod prompt_bar;
 pub mod proposal_card;
 pub mod quiz;
@@ -63,7 +66,7 @@ struct PendingScreenshot {
 const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// How long a screenshot may wait for a presented frame.
-const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(8);
+const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(7);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
 const SCREENSHOT_SETTLE_FRAMES: u32 = 3;
 
@@ -107,6 +110,8 @@ pub struct CraftCrewApp {
     picker: Option<std::path::PathBuf>,
     /// The chooser's answer, when it is open.
     picking: Option<std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>>,
+    /// The recipe variable the chooser's answer is for ("Browse…"); `None`: the prompt's material.
+    picking_for: Option<String>,
     /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
     notifier: Option<notify::Notifier>,
     told: notify::Told,
@@ -144,6 +149,7 @@ impl CraftCrewApp {
             opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| OPENER.into()).into(),
             picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).map(Into::into),
             picking: None,
+            picking_for: None,
         }
     }
 
@@ -224,7 +230,10 @@ impl CraftCrewApp {
                 };
                 match started {
                     Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                    Err(e) => self.state.notice = Some(format!("Open {app} yourself: {e}")),
+                    Err(e) => self
+                        .state
+                        .notices
+                        .error(format!("CraftCrew was updated but could not open itself again. Open {app} yourself."), Some(e.to_string())),
                 }
             }
             _ => {}
@@ -236,18 +245,28 @@ impl CraftCrewApp {
         let dropped: Vec<std::path::PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect());
         if !dropped.is_empty() {
-            self.state.add_material(dropped);
+            self.state.take_dropped(dropped);
         }
         if let Some(rx) = &self.picking {
             match rx.try_recv() {
                 Ok(chosen) => {
                     self.picking = None;
-                    match chosen {
-                        Ok(paths) => self.state.add_material(paths),
-                        Err(e) => self.state.prompt.error = Some(e),
+                    // For a recipe's variable ("Browse…"): the first one chosen is its value.
+                    match (chosen, self.picking_for.take()) {
+                        (Ok(paths), Some(name)) => {
+                            if let Some(path) = paths.first() {
+                                self.state.recipes.vars.insert(name, state::path_text(path));
+                            }
+                        }
+                        (Ok(paths), None) => self.state.add_material(paths),
+                        (Err(e), Some(_)) => self.state.notices.error(e, None),
+                        (Err(e), None) => self.state.prompt.error = Some(e),
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.picking = None;
+                    self.picking_for = None;
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
@@ -427,7 +446,7 @@ impl CraftCrewApp {
                             Err(e) => LinkEvent::Failed { method: "apps.stop_started".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                    None => self.state.notices.error("The daemon is not connected.", None),
                 },
                 Action::StopAll => match &self.link {
                     Some(link) => link.call("tasks.cancel_all", json!({}), |r| {
@@ -436,7 +455,7 @@ impl CraftCrewApp {
                             Err(e) => LinkEvent::Failed { method: "tasks.cancel_all".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                    None => self.state.notices.error("The daemon is not connected.", None),
                 },
                 Action::Transfer(params) => match &self.link {
                     Some(link) => link.call("transfer", params, |r| {
@@ -580,6 +599,13 @@ impl CraftCrewApp {
                     None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
                 },
                 Action::PickMaterial(kind) => self.pick_material(kind),
+                Action::PickRecipeVar(name, kind) => {
+                    // One chooser at a time: a second "Browse…" while one is open does nothing.
+                    if self.picking.is_none() {
+                        self.picking_for = Some(name);
+                        self.pick_material(kind);
+                    }
+                }
                 Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {
                     Some(link) => link.updates(true),
@@ -1059,8 +1085,13 @@ const OPENER: &str = if cfg!(target_os = "macos") {
 
 fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
     if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
-        state.notice = Some(format!("{}: {e}", tool.display()));
+        could_not_open(state, tool, &e);
     }
+}
+
+/// The system's opener did not start: said in plain words, the program and its error in "Details".
+fn could_not_open(state: &mut UiState, tool: &std::path::Path, e: &std::io::Error) {
+    state.notices.error("Could not open it: the system's file manager did not start.", Some(format!("{}: {e}", tool.display())));
 }
 
 /// `path` selected in its folder: `open -R` on macOS, `explorer /select,` on Windows; elsewhere the
@@ -1073,7 +1104,7 @@ fn reveal(tool: &std::path::Path, path: &str, state: &mut UiState) {
         use std::os::windows::process::CommandExt as _;
         // Explorer reads `/select,"<path>"` itself; quoting the whole argument, as `arg` does, breaks it.
         if let Err(e) = std::process::Command::new(tool).raw_arg(format!("/select,\"{path}\"")).spawn() {
-            state.notice = Some(format!("{}: {e}", tool.display()));
+            could_not_open(state, tool, &e);
         }
     }
     #[cfg(not(any(target_os = "macos", windows)))]
