@@ -375,6 +375,12 @@ mod tests {
         assert_eq!(args(CraftApp::FilmCraft, None), "mcp --bridge 127.0.0.1:7000");
         // FilmCraft's token goes through the environment, never on the command line.
         assert_eq!(args(CraftApp::FilmCraft, Some("/t/filmcraft.token")), "mcp --bridge 127.0.0.1:7000");
+        // VectorCraft's `--allow-plugin-grants` lets a plug-in's grants take effect "with nobody
+        // approving them": no server of any app is ever started with it.
+        for app in CraftApp::ALL {
+            let all = [mcp_args(*app, 7000, Some(PathBuf::from("/t/token"))), headless_args(*app, std::path::Path::new("/w/task"))].concat();
+            assert!(!all.iter().any(|a| a.contains("allow-plugin-grants")), "{app}: {all:?}");
+        }
     }
 
     #[test]

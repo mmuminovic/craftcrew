@@ -418,6 +418,56 @@ fn a_new_file_in_a_sensitive_place_is_risky() {
     assert_eq!(Policy::new(&lab.workspace).sensitive(&home.join(".zshrc")), None, "another folder's dot-file");
 }
 
+/// Commands the newer app versions brought that run code, fetch from the network or delete, and
+/// the writes whose file the parameters name.
+#[test]
+fn newer_commands_that_run_code_download_or_delete() {
+    let lab = lab();
+    let ws = |f: &str| lab.workspace.join(f).display().to_string();
+    let out = |f: &str| lab.outside.join(f).display().to_string();
+    const CHANGE: Expect = ['D', 'A', 'A', 'A'];
+    const RISKY: Expect = ['D', 'N', 'D', 'A'];
+    let rows: Vec<(CraftApp, Call, Expect, &str)> = vec![
+        // VectorCraft: JavaScript against the open documents.
+        (VectorCraft, command("script.run", json!({"source": "app.activeDocument.close()"})), RISKY, "script.run"),
+        (VectorCraft, command("ui.runScript", json!({"path": ws("a.js")})), RISKY, "ui.runScript"),
+        (VectorCraft, command("ui.runInstalledScript", json!({"path": "Cleanup.js"})), RISKY, "ui.runInstalledScript"),
+        // EffectCraft: the plug-in library, helper programs, the Scripts folders.
+        (EffectCraft, command("library.install", json!({"id": "glow"})), RISKY, "library.install"),
+        (EffectCraft, command("library.update", json!({"id": "glow"})), RISKY, "library.update"),
+        (EffectCraft, command("library.preview", json!({"id": "glow"})), RISKY, "library.preview"),
+        (EffectCraft, command("library.refresh", json!({"catalog": "https://example.com/c.json"})), RISKY, "library.refresh"),
+        (EffectCraft, command("effect.plugins.install", json!({"path": ws("x.wasm")})), RISKY, "effect.plugins.install"),
+        (EffectCraft, command("effect.helpers.load", json!({})), RISKY, "effect.helpers.load"),
+        (EffectCraft, command("effect.helpers.scan", json!({})), RISKY, "effect.helpers.scan"),
+        (EffectCraft, command("file.runStartupScripts", json!({})), RISKY, "file.runStartupScripts"),
+        (EffectCraft, command("file.runShutdownScripts", json!({})), RISKY, "file.runShutdownScripts"),
+        (EffectCraft, command("library.list", json!({})), ['A', 'A', 'A', 'A'], "library.list only reads"),
+        // LightCraft.
+        (LightCraft, command("lens.downloadDatabase", json!({})), RISKY, "lens.downloadDatabase"),
+        (LightCraft, command("app.export", json!({"dir": lab.outside, "conflict": "overwrite"})), RISKY, "export over files of a folder outside"),
+        (LightCraft, command("app.export", json!({"dir": lab.outside})), CHANGE, "export into a folder outside, new names"),
+        (
+            LightCraft,
+            command("app.export", json!({"dir": out("album"), "conflict": "overwrite"})),
+            CHANGE,
+            "a folder that is not there has nothing to replace",
+        ),
+        (LightCraft, command("app.export", json!({"dir": ws("album"), "conflict": "overwrite"})), CHANGE, "export inside ~/CraftCrew"),
+        // FigCraft.
+        (FigCraft, command("font.download", json!({"family": "Inter"})), RISKY, "font.download"),
+        (FigCraft, command("file.save", json!({"path": out("exists.svg"), "overwrite": true})), RISKY, "save over a file outside"),
+        (FigCraft, command("file.save", json!({"path": ws("screen.fig"), "overwrite": true})), CHANGE, "save inside ~/CraftCrew"),
+        // DesignCraft.
+        (DesignCraft, command("layout.alternate.delete", json!({"layout": "A5"})), RISKY, "layout.alternate.delete"),
+        (DesignCraft, command("links.unembed", json!({"asset": 3})), RISKY, "links.unembed where the app chooses"),
+        (DesignCraft, command("links.unembed", json!({"asset": 3, "dir": ws("links")})), CHANGE, "links.unembed into ~/CraftCrew"),
+    ];
+    for (app, call, expect, what) in rows {
+        check(&lab, app, call, expect, what);
+    }
+}
+
 /// Real input that quits or closes is risky as the command it stands for.
 #[test]
 fn quit_and_close_keys_and_the_button_that_drops_changes() {

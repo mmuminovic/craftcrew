@@ -219,7 +219,14 @@ impl CraftAdapter for VectorCraft {
             return unsupported_format(self.app(), format, self.export_formats());
         }
         // The document keeps its own path.
-        Plan::Calls(vec![Call::command("document.export", json!({"path": p(&with_ext(path, format)), "format": format}))])
+        let mut params = json!({"path": p(&with_ext(path, format)), "format": format});
+        // A picture at one pixel per point, said outright: without `ppi` and `scale` a newer
+        // VectorCraft (0.24+) renders at the document's raster effects resolution (often 300
+        // ppi), and the next app would get a picture four times the size the document says.
+        if VECTORCRAFT_RASTER.contains(&format) {
+            params["scale"] = json!(1);
+        }
+        Plan::Calls(vec![Call::command("document.export", params)])
     }
     fn import_or_place(&self, path: &Path) -> Plan {
         Plan::Calls(vec![Call::command("file.place", json!({"path": p(path)}))])
@@ -228,6 +235,9 @@ impl CraftAdapter for VectorCraft {
         Plan::Calls(vec![Call::command("file.saveAs", json!({"path": p(path)}))])
     }
 }
+
+/// VectorCraft's export formats that are pictures of pixels (`document.export {scale}` applies).
+const VECTORCRAFT_RASTER: &[&str] = &["png", "jpg", "webp", "gif", "tiff", "bmp", "psd"];
 
 struct PhotoCraft;
 
@@ -950,6 +960,9 @@ mod tests {
     fn formats_and_extensions() {
         let vc = adapter(CraftApp::VectorCraft).export(Path::new("/r/logo"), "svg");
         assert_eq!(vc, Plan::Calls(vec![Call::command("document.export", json!({"path": "/r/logo.svg", "format": "svg"}))]));
+        // A picture says its size: one pixel per point, whatever the document's raster effects resolution.
+        let png = adapter(CraftApp::VectorCraft).export(Path::new("/r/logo"), "png");
+        assert_eq!(png, Plan::Calls(vec![Call::command("document.export", json!({"path": "/r/logo.png", "format": "png", "scale": 1}))]));
         let pc = adapter(CraftApp::PhotoCraft).export(Path::new("/r/photo.png"), "jpg");
         assert_eq!(pc, Plan::Calls(vec![Call::method("app.save", json!({"path": "/r/photo.jpg"}))]));
         let lc = adapter(CraftApp::LightCraft).export(Path::new("/r/photo"), "jpg");

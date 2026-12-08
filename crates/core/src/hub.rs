@@ -1559,6 +1559,32 @@ impl Hub {
         self.settle(backend, app, key, params, self.policy.input_over_dialog(mode, app, &dialog))
     }
 
+    /// EffectCraft's `renderQueue.render` names no file: it writes what the queue's items say, so
+    /// by the call alone it is risky ("render outputs are not checked"). Here they are checked:
+    /// the queue is read, and when every item has an output and each is inside the task's own
+    /// folders, the render is decided as a change (Standard does not ask, Auto does not refuse).
+    /// `None`: not that command, a mode where it makes no difference, or not every output is
+    /// known to be there; the call is then decided as it always was.
+    fn render_in_the_task(&self, backend: &mut dyn HubBackend, app: CraftApp, key: &str) -> Option<Classification> {
+        if app != CraftApp::EffectCraft || key != "renderQueue.render" {
+            return None;
+        }
+        if !matches!(backend.mode(app), PermissionMode::Standard | PermissionMode::Auto) {
+            return None;
+        }
+        let queue = backend.call(app, "engine.execute", json!({"command": "renderQueue.list", "params": {}}), true).ok()?;
+        let outputs = queue_outputs(&queue)?;
+        let task = &self.task;
+        let mut own = vec![task.workdir.clone(), task.results.clone(), task.assets.clone(), task.exchange.clone()];
+        own.extend(task.results_by_app.iter().map(|(_, dir)| dir.clone()));
+        let own: Vec<PathBuf> = own.iter().map(|dir| crate::policy::resolve(&crate::policy::lexical(dir))).collect();
+        let inside = |path: &PathBuf| {
+            let real = crate::policy::resolve(&crate::policy::lexical(path));
+            path.is_absolute() && own.iter().any(|dir| real.starts_with(dir))
+        };
+        outputs.iter().all(inside).then_some(Classification { kind: CommandKind::Modify, risk: None, note: None })
+    }
+
     /// The folders inside the workspace an allowed call writes into, made before it is sent: an
     /// app does not make them, and "no such folder" was the most common failed call.
     fn make_folders(&self, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) {
@@ -1591,6 +1617,9 @@ impl Hub {
         let list = if crate::policy::batch_steps(step_params).is_empty() { None } else { backend.commands(app, None).ok() };
         let steps = |id: &str| list.as_ref().and_then(|l| l.commands.iter().find(|c| c.id == id)).map(Classification::from);
         self.input_guard(backend, app, key, step_params)?;
+        // A render whose every output is in the task's own folders is a plain change.
+        let checked = self.render_in_the_task(backend, app, key);
+        let class = checked.as_ref().or(class);
         let read_only = match self.policy.decide_with(mode, app, &call, class, &steps) {
             Decision::Allow => {
                 let kind = class.map_or_else(|| craftcrew_craft::capabilities::classify(app, key).kind, |c| c.kind);
@@ -1943,6 +1972,18 @@ fn outline(value: &Value) -> Value {
         }
     }
     size(value, 2)
+}
+
+/// The output file of every item of a render queue (`renderQueue.list`: `{items: [{output, …}]}`;
+/// also a bare list, and `queue` / `renderQueue` for `items`, `path` / `outputPath` / `file` for
+/// `output`). `None`: no items, or an item without an output: what the render writes is not known.
+fn queue_outputs(queue: &Value) -> Option<Vec<PathBuf>> {
+    let items = ["items", "queue", "renderQueue"].iter().find_map(|k| queue.get(*k).and_then(Value::as_array)).or_else(|| queue.as_array())?;
+    if items.is_empty() {
+        return None;
+    }
+    let output = |item: &Value| ["output", "path", "outputPath", "file"].iter().find_map(|k| item.get(*k).and_then(Value::as_str)).map(PathBuf::from);
+    items.iter().map(output).collect()
 }
 
 /// JSON on one line: for long answers, where indentation would only cost the model.
@@ -2773,6 +2814,57 @@ mod tests {
         dangerous.reply = Some(json!({"dialog": "saveChanges"}));
         assert!(!hub.call(&mut dangerous, "app_ui", &click).is_error);
         assert_eq!(methods(&dangerous), ["ui.click"], "nothing is checked in Dangerous");
+    }
+
+    /// An EffectCraft render writes what its queue says. With every output in the task's own
+    /// folders it is a change like an export there; with one elsewhere, or a queue that does not
+    /// say, it is asked about (Standard) or refused (Auto) as before.
+    #[test]
+    fn a_render_into_the_tasks_folders_is_not_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let workdir = tmp.path().join("CraftCrew/tasks/t");
+        std::fs::create_dir_all(&workdir).unwrap();
+        let mut t = task(&[CraftApp::EffectCraft], &workdir);
+        t.workspace = tmp.path().join("CraftCrew");
+        let hub = Hub::new(t);
+        let render = json!({"app": "effectcraft", "command": "renderQueue.render", "params": {}});
+        let methods = |b: &Recording| b.sent.iter().map(|(m, p)| p["command"].as_str().unwrap_or(m).to_owned()).collect::<Vec<_>>();
+        let inside = json!({"rendering": false, "items": [
+            {"index": 1, "output": workdir.join("renders/spot.mp4"), "status": "queued"},
+            {"index": 2, "output": workdir.join("renders/spot-alpha.mov"), "status": "queued"}]});
+        let outside = json!({"items": [{"index": 1, "output": workdir.join("a.mp4")}, {"index": 2, "output": tmp.path().join("Desktop/b.mp4")}]});
+
+        for mode in [PermissionMode::Standard, PermissionMode::Auto] {
+            let mut backend = Recording::new(mode);
+            backend.reply = Some(inside.clone());
+            let r = hub.call(&mut backend, "app_execute", &render);
+            assert!(!r.is_error, "{mode}: {:?}", texts(&r));
+            assert!(backend.asked.is_empty(), "{mode}");
+            assert_eq!(methods(&backend), ["renderQueue.list", "renderQueue.render"], "{mode}");
+        }
+        // One output outside the task's folders; no items; an item that names no file; a link out.
+        std::os::unix::fs::symlink(tmp.path(), workdir.join("out")).unwrap();
+        let linked = json!({"items": [{"output": workdir.join("out/b.mp4")}]});
+        for queue in [outside, json!({"items": []}), json!({"items": [{"index": 1, "status": "queued"}]}), json!({"ok": true}), linked] {
+            let mut backend = Recording::new(PermissionMode::Standard);
+            backend.reply = Some(queue.clone());
+            let r = hub.call(&mut backend, "app_execute", &render);
+            assert!(r.is_error && texts(&r)[0].contains("The user did not allow this"), "{queue}: {:?}", texts(&r));
+            assert_eq!(backend.asked, ["renderQueue.render"], "{queue}");
+            assert_eq!(methods(&backend), ["renderQueue.list"], "{queue}: the render was not sent");
+            let mut auto = Recording::new(PermissionMode::Auto);
+            auto.reply = Some(queue.clone());
+            let r = hub.call(&mut auto, "app_execute", &render);
+            assert!(r.is_error && texts(&r)[0].contains("render outputs are not checked"), "{queue}: {:?}", texts(&r));
+        }
+        // Dangerous asks nothing and looks at nothing; Read refuses without looking.
+        let mut dangerous = Recording::new(PermissionMode::Dangerous);
+        assert!(!hub.call(&mut dangerous, "app_execute", &render).is_error);
+        assert_eq!(methods(&dangerous), ["renderQueue.render"]);
+        let mut read = Recording::new(PermissionMode::Read);
+        assert!(hub.call(&mut read, "app_execute", &render).is_error && read.sent.is_empty());
+        // Another app's command of that name is not EffectCraft's queue.
+        assert_eq!(queue_outputs(&json!([{"path": "/a.mp4"}])), Some(vec![PathBuf::from("/a.mp4")]));
     }
 
     /// `app_wait` only asks: it runs in every mode, sends nothing to the app, and hands the job,
