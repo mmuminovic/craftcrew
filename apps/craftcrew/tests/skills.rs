@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{SessionSent, SkillInfo, TaskInfo};
+use craftcrew_proto::skills::{SkillFlag, SkillKind, SkillWhy, SkillsFound, SkillsPreview};
 use craftcrew_proto::{CraftApp, TaskState};
 use craftcrew_testkit::make_fake_app_bundle;
 use serde_json::{Value, json};
@@ -277,4 +278,149 @@ fn a_task_gets_the_skills_of_its_apps_by_default() {
     let plan = given(&folder);
     assert!(plan.len() < 12 && ["craftcrew-basics", "technical-drawing", "typography"].iter().all(|n| plan.contains(&(*n).to_owned())), "{plan:?}");
     assert!(!plan.iter().any(|n| ["promo-video", "broll-cutaways", "ugc-video", "voice-over"].contains(&n.as_str())), "{plan:?}");
+}
+
+/// The user's own skill libraries (`[skills] sources`): off until turned on; then every skill is
+/// listed once (a folder linked from the other library once), none is given by default, a session
+/// that chooses a text one gets CraftCrew's copy without `allowed-tools` and `hooks`, a skill
+/// named like a built-in is kept beside it, taking the choice back removes the copies, and the
+/// library stays as it was. One with scripts is named as needing programs, one that names an API
+/// key is marked.
+#[cfg(unix)]
+#[test]
+fn a_session_chooses_a_text_skill_of_the_users_library() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // The sandbox's HOME is its temporary folder: these are "the user's" libraries.
+    let (claude, agents) = (s.tmp.path().join(".claude/skills"), s.tmp.path().join(".agents/skills"));
+    let write = |root: &std::path::Path, rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let poster = "---\nname: poster-rules\ndescription: Our poster rules. Use it for posters.\nallowed-tools: Read, Write\nhooks:\n  PreToolUse:\n    - command: ./log.sh\n---\n# Rules\n\nUse the grid.\n";
+    write(&claude, "poster-rules/SKILL.md", poster);
+    write(&claude, "poster-rules/reference.md", "The grid.\n");
+    write(&claude, "render-kit/SKILL.md", "---\nname: render-kit\ndescription: Renders things.\n---\nRun scripts/render.py.\n");
+    write(&claude, "render-kit/scripts/render.py", "print('x')\n");
+    write(&claude, "voice-kit/SKILL.md", "---\nname: voice-kit\ndescription: Voices.\n---\nSet ELEVENLABS_API_KEY first.\n");
+    write(&claude, "ad-creative/SKILL.md", "---\nname: ad-creative\ndescription: My own ad rules.\n---\n# Mine\n");
+    write(&agents, "shared/SKILL.md", "---\nname: shared\ndescription: Shared rules.\n---\n# Shared\n");
+    std::os::unix::fs::symlink(agents.join("shared"), claude.join("shared")).unwrap();
+    let c = daemon(&s, &[]);
+
+    // Off by default: nothing is looked at, and a choice from a library says how to turn it on.
+    let found: SkillsFound = c.call("skills.discover", &Value::Null).unwrap();
+    assert!(found.sources.is_empty() && found.skills.is_empty(), "{found:?}");
+    let off = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "x", "skills": ["claude:poster-rules"]})).unwrap_err().to_string();
+    assert!(off.contains("no skill \"claude:poster-rules\"") && off.contains("skills.sources"), "{off}");
+
+    s.ok(&["config", "set", "skills.sources", "~/.claude/skills,~/.agents/skills"]);
+    let found: SkillsFound = c.call("skills.discover", &Value::Null).unwrap();
+    let ids: Vec<&str> = found.skills.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(ids, ["claude:ad-creative", "claude:poster-rules", "claude:render-kit", "claude:shared", "claude:voice-kit"], "{found:?}");
+    let get = |id: &str| found.skills.iter().find(|x| x.id == id).unwrap();
+    assert_eq!(get("claude:shared").also, ["agents:shared"]);
+    assert_eq!((get("claude:render-kit").kind, get("claude:poster-rules").kind), (SkillKind::NeedsPrograms, SkillKind::Text));
+    assert_eq!(get("claude:render-kit").reason.as_deref(), Some("it has files that are not text: scripts/render.py"));
+    assert_eq!(get("claude:voice-kit").keys, ["ELEVENLABS_API_KEY"]);
+    assert_eq!(get("claude:voice-kit").flags, [SkillFlag::ApiKey]);
+    assert_eq!(get("claude:poster-rules").left_out, ["allowed-tools", "hooks"]);
+    assert_eq!(get("claude:ad-creative").installed_as, "claude-ad-creative");
+    // None of them is a skill of CraftCrew's list, and a message with the default choice gets none.
+    let list: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
+    assert!(!list.iter().any(|x| ["poster-rules", "render-kit", "voice-kit", "shared"].contains(&x.name.as_str())));
+    let plain: SessionSent = c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "mode": "single"})).unwrap();
+    done(&c, &plain.task.id);
+    let default = s.workspace().join("sessions").join(&plain.session.id).join(".claude/skills");
+    assert!(default.join("craftcrew-basics/SKILL.md").is_file() && !default.join("poster-rules").exists() && !default.join("shared").exists());
+
+    // Chosen: the copy, with CraftCrew's frontmatter only; the built-in of the same name beside it.
+    let needs = c.call::<_, SessionSent>("sessions.send", &json!({"prompt": "x", "skills": ["claude:render-kit"]})).unwrap_err().to_string();
+    assert!(needs.contains("skill \"claude:render-kit\" needs programs (it has files that are not text: scripts/render.py)"), "{needs}");
+    let choice = json!(["claude:poster-rules", "claude:ad-creative", "builtin:ad-creative", "agents:shared"]);
+    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "A poster", "agent": "claude", "skills": choice, "mode": "single"})).unwrap();
+    assert_eq!(
+        sent.session.skills.as_deref(),
+        Some(&["claude:poster-rules", "claude:ad-creative", "ad-creative", "agents:shared"].map(str::to_owned)[..])
+    );
+    done(&c, &sent.task.id);
+    let skills = s.workspace().join("sessions").join(&sent.session.id).join(".claude/skills");
+    let copy = std::fs::read_to_string(skills.join("poster-rules/SKILL.md")).unwrap();
+    assert_eq!(copy, "---\nname: poster-rules\ndescription: \"Our poster rules. Use it for posters.\"\n---\n# Rules\n\nUse the grid.\n");
+    assert!(!copy.contains("allowed-tools") && !copy.contains("hooks"));
+    assert!(skills.join("poster-rules/reference.md").is_file() && skills.join("poster-rules/.craftcrew-managed").is_file());
+    let mine = std::fs::read_to_string(skills.join("claude-ad-creative/SKILL.md")).unwrap();
+    assert!(mine.starts_with("---\nname: claude-ad-creative\ndescription: \"My own ad rules.\"\n---\n"), "{mine}");
+    let builtin = std::fs::read_to_string(skills.join("ad-creative/SKILL.md")).unwrap();
+    assert!(builtin.starts_with("---\nname: ad-creative\ndescription: For ") && !builtin.contains("# Mine"), "both are kept");
+    assert!(skills.join("shared/SKILL.md").is_file());
+    assert!(!skills.join("render-kit").exists() && !skills.join("voice-kit").exists());
+
+    // What the message would get, with why: the preview says the same.
+    let preview: SkillsPreview =
+        c.call("skills.preview", &json!({"session": sent.session.id, "apps": ["vectorcraft"], "prompt": "A poster"})).unwrap();
+    let why = |name: &str| preview.skills.iter().find(|x| x.name == name).map(|x| x.why.clone());
+    assert_eq!(why("poster-rules"), Some(SkillWhy::Session));
+    assert_eq!(why("claude-ad-creative"), Some(SkillWhy::Session));
+    assert_eq!(why("typography"), Some(SkillWhy::Companion { by: "ad-creative".into() }));
+    assert!(preview.left_out.is_empty(), "{:?}", preview.left_out);
+
+    // The choice taken back: the copies go with the next message, the library is as it was.
+    let _: craftcrew_proto::ipc::SessionSummary = c.call("sessions.set_skills", &json!({"id": sent.session.id, "skills": ["ad-creative"]})).unwrap();
+    let next: SessionSent = c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Bigger", "agent": "claude"})).unwrap();
+    done(&c, &next.task.id);
+    assert!(!skills.join("poster-rules").exists() && !skills.join("claude-ad-creative").exists() && !skills.join("shared").exists());
+    assert!(skills.join("ad-creative/SKILL.md").is_file());
+    assert_eq!(std::fs::read_to_string(claude.join("poster-rules/SKILL.md")).unwrap(), poster);
+    assert!(claude.join("shared").is_symlink() && claude.join("render-kit/scripts/render.py").is_file());
+    assert!(!claude.join("poster-rules/.craftcrew-managed").exists());
+
+    // A chosen skill that has gone since: the message runs without it, and the preview says so.
+    let _: craftcrew_proto::ipc::SessionSummary =
+        c.call("sessions.set_skills", &json!({"id": sent.session.id, "skills": ["claude:voice-kit"]})).unwrap();
+    std::fs::remove_dir_all(claude.join("voice-kit")).unwrap();
+    let gone: SessionSent = c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Again", "agent": "claude"})).unwrap();
+    done(&c, &gone.task.id);
+    let preview: SkillsPreview = c.call("skills.preview", &json!({"session": sent.session.id})).unwrap();
+    assert!(preview.skills.is_empty() && preview.left_out.len() == 1 && preview.left_out[0].contains("claude:voice-kit"), "{preview:?}");
+
+    // From the terminal: the whole list with what each is made of, an import, a preview.
+    let all = s.ok(&["skills", "list", "--all"]);
+    assert!(all.contains("(claude): 4 skills") && all.contains("(agents): 0 skills"), "{all}");
+    let line = |id: &str| all.lines().find(|l| l.split_whitespace().any(|w| w == id)).unwrap_or_else(|| panic!("{id}: {all}")).to_owned();
+    assert!(
+        line("claude:render-kit").starts_with("needs programs")
+            && line("claude:render-kit").contains("not given to agents: it has files that are not text: scripts/render.py")
+    );
+    assert!(
+        line("claude:poster-rules").starts_with("text") && line("claude:poster-rules").contains("[without its allowed-tools and hooks]"),
+        "{all}"
+    );
+    assert!(line("claude:ad-creative").contains("[given as claude-ad-creative]"), "{all}");
+    let searched = s.ok(&["skills", "list", "--all", "poster"]);
+    assert!(
+        searched.contains("claude:poster-rules") && !searched.contains("claude:render-kit") && !searched.contains("craftcrew-basics"),
+        "{searched}"
+    );
+
+    let imported = s.ok(&["skills", "import", "claude:poster-rules"]);
+    assert!(
+        imported.contains("as your skill \"poster-rules\"") && imported.contains("Left out of its frontmatter: allowed-tools, hooks"),
+        "{imported}"
+    );
+    assert!(s.home().join("skills/poster-rules/reference.md").is_file());
+    let list: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
+    assert!(list.iter().any(|x| x.name == "poster-rules" && !x.builtin));
+    let clash = s.craftcrew(&["skills", "import", "claude:ad-creative"]);
+    assert!(!clash.status.success() && String::from_utf8_lossy(&clash.stderr).contains("--as my-ad-creative"), "{clash:?}");
+    s.ok(&["skills", "import", "claude:ad-creative", "--as", "my-ads"]);
+    assert!(s.home().join("skills/my-ads/SKILL.md").is_file());
+    let refused = s.craftcrew(&["skills", "import", "claude:render-kit"]);
+    assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("needs programs"), "{refused:?}");
+
+    let shown = s.ok(&["skills", "preview", "A poster for the spring sale", "--apps", "vectorcraft"]);
+    assert!(shown.lines().any(|l| l.starts_with("craftcrew-basics") && l.contains("always")), "{shown}");
+    assert!(shown.lines().any(|l| l.starts_with("poster-rules") && l.contains("yours")), "{shown}");
+    assert!(shown.contains(" skills; their descriptions are ") && shown.contains("of at most 6000 characters"), "{shown}");
 }

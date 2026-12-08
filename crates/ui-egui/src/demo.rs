@@ -321,6 +321,7 @@ pub fn state() -> UiState {
         "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
         "updates": {"check_every_hours": 6, "keep_old_versions": 2},
         "ui": {"control_port": 7990},
+        "skills": {"disabled": [], "sources": ["~/.claude/skills", "~/.agents/skills"]},
         "narration": {
             "provider": "edge", "max_chars": 5000,
             "edge": {"language": "bs-BA", "voice": "bs-BA-VesnaNeural", "rate": "+0%", "pitch": "+0Hz"},
@@ -702,6 +703,7 @@ fn sessions(s: &mut UiState) {
         skill("brand-kit", "The brand's colors, fonts and logo in brand.json, for every file of a campaign.", true),
         skill("promo-video", "A short promo video for social media, from structure to export.", false),
     ]);
+    s.settings.skills = s.sessions.skills.clone().unwrap_or_default();
     let template = |id: &str, name: &str, category: &str, description: &str, skills: &[&str], plan_first: bool| craftcrew_proto::ipc::TemplateInfo {
         generator: false,
         id: id.into(),

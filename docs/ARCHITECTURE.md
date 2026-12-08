@@ -704,7 +704,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   (`narrate`'s `note` says so). A coordinator gets neither. `craftcrew session narrator <SESSION>
   edge|elevenlabs|default [--voice] [--language]`, `craftcrew session send --narrator … [--voice]
   [--language]`. `craftcrew run` and recipes use the settings' narrator. In the window, "Narrator · …"
-  beside "Skills · N" opens a panel (`sessions_screen::narrator_panel`, lists from
+  beside the Skills chip opens a panel (`sessions_screen::narrator_panel`, lists from
   `voice_picker.rs`, shared with Settings › Narrator): the default, or a provider (ElevenLabs only
   with a key), language and voice, Preview. An open session's change goes to
   `sessions.set_narrator` at once; a new session's goes with its first message. The open session's
@@ -813,12 +813,48 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   one `[skills] disabled` names (the user turned it off). The runner logs "skill typography
   added for promo-video". A skill that only came along does not make a message one with a
   voice-over (› Narration).
+- **The user's skill libraries** (`craftcrew_core::skill_sources`, `craftcrew_daemon::skills`):
+  `[skills] sources` (empty by default; Settings offers `~/.claude/skills` and
+  `~/.agents/skills`) names folders of skills the user keeps for other agents. They are only
+  read. `skills.discover` lists each skill once as `<source>:<name>` (`claude:…`, `agents:…`,
+  another folder by its name; a pair that is one folder through a link is one entry with the
+  other id in `also`) with its description, licence, number of files, kind and flags:
+  - kind `text` when every file is `.md`, `.json`, `.csv` or `.txt` (or `LICENSE`, `NOTICE`,
+    `COPYING`), no `allowed-tools` asks for `Bash`, no link leaves the folder and it is within
+    64 files of 1 MiB; anything else is `needs programs` with the reason (the first files that
+    are not text). Only a text skill may be chosen or imported: a skill is something the agent
+    reads, and nothing here runs a skill's scripts.
+  - flags from the text: names an API key (the variable names are listed; CraftCrew gives
+    agents no keys), asks to sign in, sends usage data. A flag is a warning, not a refusal.
+  - A scan is kept per folder until its files change (count, size, newest change).
+
+  A session chooses one by its id (`sessions.set_skills`, `--skills claude:x`; `builtin:<name>`
+  is the built-in of that name even when the user has their own); none is ever given without
+  that choice, by default or as a companion. The agent's copy is written into the working
+  folder like any skill, with CraftCrew's own frontmatter (`name` and `description` only:
+  `allowed-tools`, `hooks` and the rest are left out, and `left_out` says so), under its own
+  name, or `<source>-<name>` when a built-in or own skill has that name, so both stay. Removing
+  the choice removes the copy with the next message; the source is never written. A chosen
+  skill that is gone or no longer text is left out with a line in the task's log, and
+  `sessions.set_skills` refuses one that cannot be given, with why. `skills.import {id, name?}`
+  copies a text skill into `~/.craftcrew/skills` (then it is the user's own and given like one);
+  a name that is taken is refused unless another is given.
 - `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
-  task gets it"); the Settings screen turns each on or off by default, the Sessions screen
-  chooses per session ("Skills · N": folded by default and when another session opens; open, it
-  lists the skills the agent gets, "Show all N" every skill, at most 200 pt tall with the rest
-  scrolled, "Hide" folds it); `craftcrew skills list`, `craftcrew session send --skills a,b`
-  (`none`: no skills).
+  task gets it") and `skills.preview {apps, prompt, template, session?, skills?, default?}`
+  (`craftcrew_proto::skills::SkillsPreview`: the skills a message with those apps, words and
+  template would be given, each with why — chosen, the template's, always, for the narrator,
+  yours, fits the message, with another — the characters of their descriptions against the
+  budget, how many there were to choose from; the same `daemon::skills::pick` the runner calls,
+  so the window cannot say something else than the agent gets). The window (`skills_view` in
+  the UI crate, the screens only call it): Settings › Skills turns each skill on or off and
+  says what on means (may be given for a message it fits, not "every task gets it"), and lists
+  "Your Claude skills" with a search and a mark for the kind and each flag; the Sessions screen
+  chooses per session: "Skills · auto" with no choice (open, it shows what the message being
+  written would get and why), "Skills · N" with one; "Show all N" lists every skill and the
+  text skills of the libraries with a search, at most 200 pt tall with the rest scrolled,
+  "Auto" goes back, "Hide" folds it. CLI: `craftcrew skills list [--all] [--search <text>]`,
+  `skills import <id>… [--as <name>]`, `skills preview [--prompt …] [--apps …] [--template …]`,
+  `craftcrew session send --skills a,claude:b` (`none`: no skills).
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 - **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
   Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by

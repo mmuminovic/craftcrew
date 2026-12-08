@@ -216,42 +216,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     });
 }
 
-/// The skills, each with a check box: off ones are in `skills.disabled`.
+/// The skills, each on or off, and the user's own skill libraries (`skills_view`).
 fn skills(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    let t = TOKENS;
-    let s = &mut state.settings;
-    group(
-        ui,
-        Icon::Book,
-        "Skills",
-        "How-tos agents get in their working folder (.claude/skills); add your own in ~/.craftcrew/skills/<name>/SKILL.md",
-        |ui| {
-            if s.skills.is_empty() {
-                ui.label(RichText::new("No skills.").size(12.0).color(t.muted));
-            }
-            let disabled = s.list("skills.disabled");
-            let mut changed = None;
-            for skill in &s.skills {
-                ui.horizontal(|ui| {
-                    let mut on = !disabled.contains(&skill.name);
-                    let label = if skill.builtin { skill.name.clone() } else { format!("{} (yours)", skill.name) };
-                    if kit::checkbox(ui, &mut on, &label).on_hover_text(&skill.description).changed() {
-                        let mut list: Vec<String> = disabled.iter().filter(|n| **n != skill.name).cloned().collect();
-                        if !on {
-                            list.push(skill.name.clone());
-                        }
-                        changed = Some(list);
-                    }
-                    ui.add(egui::Label::new(RichText::new(&skill.description).size(11.5).color(t.muted)).truncate());
-                });
-            }
-            if let Some(list) = changed {
-                let value = format!("[{}]", list.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
-                actions.push(Action::SetConfig("skills.disabled".into(), value));
-            }
-            result(ui, s, "skills.disabled");
-        },
-    );
+    let sub = "How-tos an agent is given for the messages they fit; add your own in ~/.craftcrew/skills/<name>/SKILL.md";
+    crate::skills_view::settings(ui, state, actions, |ui, body| group(ui, Icon::Book, "Skills", sub, |ui| body(ui)), &result);
 }
 
 /// Where an ElevenLabs key is made.

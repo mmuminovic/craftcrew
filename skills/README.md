@@ -63,7 +63,15 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   "NOTICE.md next to this file"; a working folder holds it once.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
-it. `[skills] disabled` in `config.toml` lists the ones agents do not get.
+it. `[skills] disabled` in `config.toml` lists the ones agents are given only when a session or a
+template names them.
+
+Skills kept for other agents (`[skills] sources`, e.g. `~/.claude/skills`) are listed by
+`craftcrew skills list --all` as `<source>:<name>`. A session may choose the ones that are only
+text (`.md`, `.json`, `.csv`, `.txt`); its copy has CraftCrew's frontmatter (`name`,
+`description`), without `allowed-tools` and `hooks`. One with scripts is listed as "needs
+programs" and is not given. `craftcrew skills import <id>` copies a text one into
+`~/.craftcrew/skills`. The sources are only read.
 
 - At most 64 text files of 1 MiB each; a file that is not text (an image, a font) is left out,
   and so is anything whose name starts with a dot.

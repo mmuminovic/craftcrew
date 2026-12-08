@@ -18,6 +18,7 @@ pub mod proposal;
 pub mod questions;
 pub mod results;
 pub mod settings;
+pub mod skills;
 pub mod text;
 
 /// A value that is not one of an enum's names.

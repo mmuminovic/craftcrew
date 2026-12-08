@@ -3,13 +3,12 @@
 //! live like `craftcrew run`.
 //! Work in phases: `session send --plan-first [--auto-accept] [--auto-next] [--wait]`, `session phases`,
 //! `session decide`, `session next`, `session auto` and `session cancel-project` (`phases.*`).
-//! `craftcrew skills list` (`skills.list`, `skills.problems`), `craftcrew templates list` / `show` (`templates.list`,
-//! `templates.get`).
+//! `craftcrew templates list` / `show` (`templates.list`, `templates.get`).
 
 use std::time::{Duration, Instant};
 
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{MessageAnswer, PhaseInfo, PhasePartKind, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo, TemplateInfo};
+use craftcrew_proto::ipc::{MessageAnswer, PhaseInfo, PhasePartKind, ProjectInfo, SessionInfo, SessionSent, SessionSummary, TemplateInfo};
 use craftcrew_proto::phases::{PhaseReport, plain_text_plan, plain_text_report};
 use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TaskState, TtsProvider};
 use serde_json::{Value, json};
@@ -129,30 +128,6 @@ fn short_tokens(n: u64) -> String {
             if tenths.is_multiple_of(10) { format!("{}M", tenths / 10) } else { format!("{}.{}M", tenths / 10, tenths % 10) }
         }
     }
-}
-
-/// `craftcrew skills list`.
-pub fn skills(client: &Client, json: bool) -> Result<(), String> {
-    let skills: Vec<SkillInfo> = client.call("skills.list", &Value::Null).map_err(|e| e.to_string())?;
-    if json {
-        outln!("{}", serde_json::to_string_pretty(&skills).map_err(|e| e.to_string())?);
-        return Ok(());
-    }
-    if skills.is_empty() {
-        outln!("No skills.");
-    }
-    for s in &skills {
-        let mark = if s.enabled { "on " } else { "off" };
-        let from = if s.builtin { "built-in" } else { "yours" };
-        outln!("{mark}  {:<22} {from:<9} {}", s.name, s.description);
-    }
-    outln!("Turn one off: `craftcrew config set skills.disabled <NAME>,<NAME>`; your own go in ~/.craftcrew/skills/<NAME>/SKILL.md.");
-    // The user's folders that are not skills: named, with why, instead of silently missing.
-    let problems: Vec<String> = client.call("skills.problems", &Value::Null).unwrap_or_default();
-    for problem in &problems {
-        eprintln!("⚠ not a skill: {problem}");
-    }
-    Ok(())
 }
 
 /// `craftcrew templates list [SEARCH]`: by category, each with its id, name and skills.

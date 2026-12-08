@@ -414,9 +414,9 @@ coordinator: talk it answers itself, with no plan and no app started.
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
   (`.claude/skills/` for Claude, `.agents/skills/` for Codex and Gemini; hidden from the file
-  list): each agent picks the one that fits by itself. **Skills · N** in the session's header (or above a new session) chooses
-  them for this session; the choice counts from the next message, and **Default skills** goes back
-  to the ones on in Settings › Skills. Add your own (section 6.8).
+  list): the ones that fit each message (**Skills · auto**). **Skills** in the session's settings (or above a new session) shows
+  which those are and chooses them for this session (**Skills · N**); the choice counts from the next message, and **Auto** goes back
+  to the ones that fit. Add your own, or use the ones you keep for Claude Code (section 6.8).
 - **Quick questions before it starts.** When a request can go clearly different ways (the look,
   the hook of a video, the format) or your own material would make the result far better (a photo
   of the real product, your logo, footage), the agent may answer with a short quiz instead of
@@ -537,7 +537,7 @@ through CraftCrew's tools in the apps.
   for decks or drawings) and the ones its words fit ("a content calendar" brings
   `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
   most eleven built-in ones. A template brings exactly the skills it names, and what they point
-  to. Choose them yourself with **Skills · N** when you want another set: your choice is given
+  to. Choose them yourself under **Skills** when you want another set: your choice is given
   whole.
 - Before every task CraftCrew copies the skills to the agent's working folder
   (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
@@ -718,9 +718,32 @@ through CraftCrew's tools in the apps.
   skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
   description, a name that is not the folder's, a link that leaves the skill).
 - **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>` (on:
-  agents may get it by default; off: only a session or a template that names it); per
-  session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
-  (`none` for none). `craftcrew skills list` shows them all.
+  an agent may be given it for a message it fits; off: only a session or a template that names
+  it). `craftcrew skills list` shows them all.
+- **Per session:** the Sessions screen says **Skills · auto** until you choose: for every
+  message the agent gets the skills that fit it, and the open panel shows which those are for
+  the message you are writing, each with why (always, fits the message, with another, the
+  template's, yours). Tick or untick one and the session has a choice, **Skills · N**: exactly
+  those for every message, until **Auto**. From the command line: `craftcrew session send
+  --skills <a>,<b>` (`none` for none), and `craftcrew skills preview --prompt "…" --apps
+  filmcraft` to see what a message would be given without sending it.
+- **Your Claude skills:** if you keep skills for Claude Code or other agents, CraftCrew can
+  offer them to a session. Settings › Skills › **Look in my skill folders** (or `craftcrew
+  config set skills.sources ~/.claude/skills,~/.agents/skills`; any folder of skills works)
+  lists them with a search; `craftcrew skills list --all` does the same. The folders are only
+  read, and none of these skills is given to an agent unless a session chooses it.
+  - **text** skills (only `.md`, `.json`, `.csv` and `.txt` files) can be chosen: tick
+    `claude:<name>` under Skills › Show all, or `--skills claude:<name>`. The agent gets a copy
+    in the session's folder without the skill's `allowed-tools` and `hooks`: a skill is text to
+    read and grants nothing. One named like a CraftCrew skill is given as `claude-<name>`, so
+    both are there. Take the tick off and the copy is gone with the next message.
+  - **needs programs** (scripts, a `package.json`, `allowed-tools: Bash`, anything that is not
+    text) are listed with the reason and cannot be chosen: agents work only through the
+    CraftCrew tools.
+  - Marks say what a skill's text asks for: **names an API key** (CraftCrew gives agents no
+    keys, so that part will not work), **asks to sign in**, **sends usage data**.
+  - `craftcrew skills import claude:<name> [--as <new-name>]` copies a text skill into
+    `~/.craftcrew/skills`, where it is yours like any other and no longer follows the original.
 - A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
   touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 
@@ -1008,7 +1031,8 @@ The most useful ones:
 | `apps_lifecycle.quit_on_daemon_stop` | `true` | quit the apps CraftCrew started (not yours) when the daemon stops |
 | `apps_lifecycle.idle_quit_minutes` | `0` | quit them after this many minutes with no task running; `0`: never; the next task starts them again |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
-| `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
+| `skills.disabled` | `[]` | skills agents are not given unless a session or a template names them (section 6.8) |
+| `skills.sources` | `[]` | folders of your own skills a session may choose from, e.g. `~/.claude/skills`, `~/.agents/skills`; only read (section 6.8) |
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |

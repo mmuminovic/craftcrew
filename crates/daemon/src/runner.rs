@@ -788,24 +788,21 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 /// its message was sent with; and what those name. Not every skill: an agent reads the description
 /// of each one it is given before it opens any.
 pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> craftcrew_core::skills::Chosen {
-    let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
     let session =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
     // A message sent with a template gets the template's skills, whatever the session chose.
     let template = crate::templates::skills_of(d, task);
     // A session with a narrator has voice-overs to make.
     let wanted: Vec<String> = crate::narration::task_narrator(d, task).map(|_| "voice-over".to_owned()).into_iter().collect();
-    let chosen = craftcrew_core::skills::choose(
-        &skills,
-        &craftcrew_core::skills::Request {
-            session: session.as_deref(),
-            template: &template,
-            wanted: &wanted,
-            apps: &task.apps,
-            prompt: &task.prompt,
-            disabled: &config.skills.disabled,
-        },
+    let picked = crate::skills::pick(
+        d,
+        config,
+        &crate::skills::Ask { session: session.as_deref(), template: &template, wanted: &wanted, apps: &task.apps, prompt: &task.prompt },
     );
+    for problem in &picked.left_out {
+        log::warn!("task {}: a chosen skill is left out: {problem}", task.id);
+    }
+    let (chosen, of) = (picked.chosen, picked.of);
     for (companion, by) in &chosen.added {
         log::info!("task {}: skill {companion} added for {by}", task.id);
     }
@@ -814,7 +811,7 @@ pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::
         "task {}: {} of {} skills, {} characters of descriptions: {}",
         task.id,
         names.len(),
-        skills.len(),
+        of,
         craftcrew_core::skills::listing(&chosen.skills),
         names.join(", ")
     );

@@ -237,6 +237,9 @@ impl Default for Ui {
 pub struct Skills {
     /// Skills agents do not get unless a session chooses them (by name).
     pub disabled: Vec<String>,
+    /// The user's own skill libraries (`~/.claude/skills`, `~/.agents/skills`): folders a session
+    /// may choose text skills from (`craftcrew_core::skill_sources`). Empty: none is looked at.
+    pub sources: Vec<String>,
 }
 
 /// `[apps_lifecycle]`: when CraftCrew quits the apps it started itself (never the ones the user
@@ -520,6 +523,10 @@ notifications = false
 [skills]
 # Skills agents do not get, by name, e.g. ["promo-video"].
 disabled = []
+# Your own skill libraries, e.g. ["~/.claude/skills", "~/.agents/skills"]: a session may choose
+# the skills there that are only text (`craftcrew skills list --all`). They are only read, and
+# none is given to an agent unless a session chooses it. Empty: no library is looked at.
+sources = []
 
 # Sessions: conversations in one folder (~/CraftCrew/sessions/<id>).
 [sessions]
@@ -673,6 +680,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("apps_lifecycle.idle_quit_minutes", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
+    ("skills.sources", Kind::TextList),
     ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),

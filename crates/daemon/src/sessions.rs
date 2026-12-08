@@ -436,20 +436,9 @@ pub fn set_narrator(d: &Daemon, id: &str, narrator: Option<Narrator>) -> Result<
     Ok(summary)
 }
 
-/// `list` without repeats, each a known skill.
+/// `list` without repeats, each a skill there is (`crate::skills::check_choice`).
 fn check_skills(d: &Daemon, list: Vec<String>) -> Result<Vec<String>, String> {
-    let (known, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
-    let mut out: Vec<String> = Vec::new();
-    for name in list.into_iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()) {
-        if !known.iter().any(|k| k.name == name) {
-            let names: Vec<&str> = known.iter().map(|k| k.name.as_str()).collect();
-            return Err(format!("no skill \"{name}\"; there are: {}", names.join(", ")));
-        }
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    Ok(out)
+    crate::skills::check_choice(d, list)
 }
 
 /// `sessions.delete`: off the list; its tasks and its folder stay. Not while a message runs.

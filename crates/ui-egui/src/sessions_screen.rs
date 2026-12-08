@@ -1633,16 +1633,16 @@ fn settings_popover(ui: &mut egui::Ui, state: &mut UiState, summary: &SessionSum
                 actions.push(Action::SetSessionMode(summary.id.clone(), mode));
             }
         });
-        let skills = state.sessions.skills.as_ref().map(|all| effective_skills(all, summary.skills.as_deref()).len());
+        let skills = state.sessions.skills.as_ref().map(|_| crate::skills_view::summary(summary.skills.as_deref()));
         let narrator = narrator_label(state, summary.narrator.as_ref(), false);
         let mut open_skills = false;
         let mut open_narrator = false;
         row(ui, "Skills", &mut |ui| {
-            let label = skills.map_or_else(|| "…".to_owned(), |n| if n == 1 { "1 skill".to_owned() } else { format!("{n} skills") });
+            let label = skills.clone().unwrap_or_else(|| "…".to_owned());
             let link = ui.add(Chip::new(label).trailing(Icon::ChevronRight).height(26.0));
             open_skills = link
                 .on_hover_text(
-                    "How-tos the agent gets in the session's folder; it uses the one a message fits. A change counts from the next message.",
+                    "How-tos the agent gets in the session's folder. Auto: the ones that fit each message. A change counts from the next message.",
                 )
                 .clicked();
         });
@@ -2202,25 +2202,9 @@ fn confirm_retry(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Act
     }
 }
 
-/// The skills the agent gets: the chosen ones, or those on by default.
-pub fn effective_skills(all: &[SkillInfo], chosen: Option<&[String]>) -> Vec<String> {
-    match chosen {
-        Some(names) => all.iter().filter(|s| names.contains(&s.name)).map(|s| s.name.clone()).collect(),
-        None => all.iter().filter(|s| s.enabled).map(|s| s.name.clone()).collect(),
-    }
-}
-
-/// "Skills · N": shows or hides the choices.
+/// "Skills · auto" / "Skills · N": shows or hides the choices (`skills_view`).
 fn skills_button(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&[String]>) {
-    let Some(all) = state.sessions.skills.as_ref() else { return };
-    let count = effective_skills(all, chosen).len();
-    let label = format!("Skills · {count}");
-    let hint = "How-tos the agent gets in the session's folder; it uses the one a message fits. A change counts from the next message.";
-    let chip = Chip::new(label).selected(state.sessions.skills_open).height(30.0);
-    if ui.add(chip).on_hover_text(hint).clicked() {
-        state.sessions.skills_open = !state.sessions.skills_open;
-        state.sessions.skills_all = false;
-    }
+    crate::skills_view::chip(ui, state, chosen);
 }
 
 /// What the Narrator button says: the session's narrator, or "default"; shorter when narrow.
@@ -2336,69 +2320,11 @@ fn narrator_panel(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&Narrat
     changed
 }
 
-/// A check box for every skill and "Default skills": `Some(choice)` when it changed (`None` in it:
-/// the default ones).
+/// A session's skill choices: `Some(choice)` when it changed (`None` in it: auto again)
+/// (`skills_view`).
 fn skills_panel(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&[String]>) -> Option<Option<Vec<String>>> {
-    let t = TOKENS;
-    let all = state.sessions.skills.as_ref()?;
-    let current = effective_skills(all, chosen);
-    // The ones the agent gets; every skill only when asked for, so a long list does not push
-    // the chat away.
-    let every = state.sessions.skills_all || current.is_empty();
-    let shown: Vec<&SkillInfo> = all.iter().filter(|s| every || current.contains(&s.name)).collect();
-    let more = all.len().saturating_sub(current.len());
-    let mut changed = None;
-    let mut toggle_all = false;
-    let mut hide = false;
-    kit::inset().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
-        if all.is_empty() {
-            ui.label(kit::text("No skills.", font::small(), t.muted));
-        }
-        egui::ScrollArea::vertical().id_salt("session-skills").max_height(SKILLS_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for skill in &shown {
-                ui.horizontal(|ui| {
-                    let mut on = current.contains(&skill.name);
-                    if kit::checkbox(ui, &mut on, &skill.name).on_hover_text(&skill.description).changed() {
-                        let mut list: Vec<String> = current.iter().filter(|n| **n != skill.name).cloned().collect();
-                        if on {
-                            list.push(skill.name.clone());
-                        }
-                        changed = Some(Some(list));
-                    }
-                    ui.add(egui::Label::new(kit::text(&skill.description, font::small(), t.faint)).truncate());
-                });
-            }
-        });
-        ui.horizontal(|ui| {
-            let note = if chosen.is_some() { "Chosen for this session." } else { "The default skills (Settings › Skills)." };
-            ui.label(kit::text(note, font::small(), t.muted));
-            if chosen.is_some() && ui.add(Button::ghost("Default skills").small()).on_hover_text("Back to the skills on in Settings.").clicked() {
-                changed = Some(None);
-            }
-            if more > 0 && !current.is_empty() {
-                let label = if state.sessions.skills_all { "Only the ones in use".to_owned() } else { format!("Show all {}", all.len()) };
-                toggle_all = ui.add(Button::ghost(label).small()).clicked();
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                hide = ui.add(Button::ghost("Hide").small()).clicked();
-            });
-        });
-    });
-    if toggle_all {
-        state.sessions.skills_all = !state.sessions.skills_all;
-    }
-    if hide {
-        state.sessions.skills_open = false;
-        state.sessions.skills_all = false;
-    }
-    changed
+    crate::skills_view::panel(ui, state, chosen)
 }
-
-/// The skill choices are at most this tall; more scroll.
-const SKILLS_MAX_HEIGHT: f32 = 200.0;
 
 #[cfg(test)]
 mod tests {

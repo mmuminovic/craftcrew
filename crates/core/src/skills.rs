@@ -35,8 +35,8 @@ pub const MAX_NAME: usize = 64;
 pub const MAX_DESCRIPTION: usize = 1024;
 
 /// Limits for the user's own skills: files per skill and bytes per file.
-const MAX_FILES: usize = 64;
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_FILES: usize = 64;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The built-in skills: name and files (path in the skill's folder → text).
 pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
@@ -774,7 +774,7 @@ pub fn parse_frontmatter(text: &str) -> Result<(String, String), String> {
 /// belong to the key above them: the text of a folded (`>`) or block (`|`) scalar, the rest of a
 /// plain or quoted value, or a nested map (`metadata:`), whose keys are therefore never taken for
 /// the skill's own. The pieces are joined with single spaces.
-fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     // Whether the last key is still open for indented lines.
     let mut open = false;
@@ -897,13 +897,18 @@ fn read_user_skill(dir: &Path) -> Result<Skill, String> {
     if name != folder {
         return Err(format!("its name is \"{name}\", but the folder is \"{folder}\""));
     }
+    Ok(Skill { name, description, builtin: false, files: read_folder(dir)? })
+}
+
+/// The text files of the skill in `dir`, by their path in it, within the limits.
+pub(crate) fn read_folder(dir: &Path) -> Result<Vec<(String, String)>, String> {
     // Where the skill really is: its folder may itself be a link to a skill kept elsewhere, and a
     // link inside it may point only to something inside it.
     let real = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut files = Vec::new();
     collect_files(&Roots { shown: dir, real: &real }, dir, false, &mut files)?;
     files.sort();
-    Ok(Skill { name, description, builtin: false, files })
+    Ok(files)
 }
 
 /// A skill's folder as the user names it and as it really is (links resolved).
@@ -970,7 +975,7 @@ pub fn enabled(skills: Vec<Skill>, disabled: &[String]) -> Vec<Skill> {
 }
 
 /// A path inside a skill's folder that stays inside it.
-fn safe_relative(path: &str) -> Option<&Path> {
+pub(crate) fn safe_relative(path: &str) -> Option<&Path> {
     let p = Path::new(path);
     (!path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))).then_some(p)
 }
