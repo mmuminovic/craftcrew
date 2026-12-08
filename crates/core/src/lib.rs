@@ -16,6 +16,7 @@ pub mod paths;
 pub mod permissions;
 pub mod policy;
 pub mod repo;
+pub mod results;
 pub mod runner;
 pub mod skills;
 pub mod templates;

@@ -140,6 +140,9 @@ pub struct Daemon {
     phases_lock: Mutex<()>,
     /// One sender at a time per session ([`Daemon::session_lock`]).
     session_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// One writer at a time of a message's results manifest (`sessions::journal`): a crew's steps
+    /// end at once and share one.
+    results_lock: Mutex<()>,
     /// The crew messages that were cancelled (their coordinators' ids): nothing more of them
     /// starts, whatever ends afterwards (`crew::cancel_message`).
     crew_cancelled: Mutex<std::collections::HashSet<String>>,
@@ -251,6 +254,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         crew_lock: Mutex::new(()),
         phases_lock: Mutex::new(()),
         session_locks: Mutex::new(HashMap::new()),
+        results_lock: Mutex::new(()),
         crew_cancelled: Mutex::new(std::collections::HashSet::new()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),

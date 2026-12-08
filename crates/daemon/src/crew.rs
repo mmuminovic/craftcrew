@@ -50,7 +50,8 @@ pub const MAX_STEPS: usize = 8;
 const RESULT_MAX: usize = 1500;
 /// The characters of a step's prompt in the plan every step is shown.
 const PLAN_PROMPT_MAX: usize = 200;
-/// The files of the session folder the coordinator is shown, at most.
+/// The files of the session folder the coordinator is shown by name, at most (the newest
+/// results; the rest are counted by folder).
 const FOLDER_FILES_MAX: usize = 60;
 
 /// What the steps need of the message (`tasks.crew_json` of the coordinator).
@@ -402,7 +403,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
         tasks.iter().any(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(step.id.as_str()) && t.state.is_terminal() && !busy(t.state))
     });
     if ended {
-        let mut prompt = merge_prompt(&s, &steps, first, &tasks);
+        let mut prompt = merge_prompt(&s, &steps, n, first, &tasks);
         // A phase of work in phases ends with its report.
         if let Some(note) = crate::phases::merge_note(first) {
             prompt.push_str(&note);
@@ -523,18 +524,16 @@ fn plan_lines(steps: &[Step]) -> String {
         .join("\n")
 }
 
-/// The result of the step task `t`, with the files it made in the session folder.
-fn result_of(s: &Session, t: &Task) -> String {
+/// The result of the step task `t` of message `n`, with the files it made in the session folder:
+/// its own in the message's results manifest (written when it ended), the results first — not
+/// what another step working at the same time made.
+fn result_of(s: &Session, n: usize, t: &Task) -> String {
     let text = match (&t.final_text, &t.error) {
         (Some(text), _) if !text.trim().is_empty() => cut(text, RESULT_MAX),
         (_, Some(error)) => format!("It did not finish: {}", cut(error, 300)),
         _ => format!("(no answer; {})", t.state.label()),
     };
-    let files = match t.started_at {
-        Some(from) => craftcrew_core::journal::changed_files_between(&s.workdir, from, t.finished_at.unwrap_or(i64::MAX)),
-        None => Vec::new(),
-    };
-    let files = if files.is_empty() { "none".to_owned() } else { files.iter().take(30).map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ") };
+    let files = craftcrew_core::results::files_line(&crate::sessions::results_of(s, n, &t.id));
     format!("{text}\n\nFiles it made or changed: {files}")
 }
 
@@ -560,18 +559,18 @@ fn step_prompt(s: &Session, steps: &[Step], step: &Step, n: usize, tasks: &[Task
     for need in &step.needs {
         let app = steps.iter().find(|s| &s.id == need).map_or("", |s| s.app.display_name());
         if let Some(t) = step_task(tasks, need) {
-            text.push_str(&format!("\nThe result of step `{need}` ({app}):\n\n{}\n", result_of(s, t)));
+            text.push_str(&format!("\nThe result of step `{need}` ({app}):\n\n{}\n", result_of(s, n, t)));
         }
     }
     text
 }
 
 /// The answer's prompt: every step's result, and what to write.
-fn merge_prompt(s: &Session, steps: &[Step], first: &Task, tasks: &[Task]) -> String {
+fn merge_prompt(s: &Session, steps: &[Step], n: usize, first: &Task, tasks: &[Task]) -> String {
     let mut text = String::from("The steps of your plan have ended.\n");
     for step in steps {
         let Some(t) = step_task(tasks, &step.id) else { continue };
-        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.app.display_name(), t.state.label(), result_of(s, t)));
+        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.app.display_name(), t.state.label(), result_of(s, n, t)));
     }
     text.push_str(&format!(
         "\nNow write the answer to the user's message (\"{}\"): what was done, where the files are (in the session folder) and what did not \
@@ -618,13 +617,13 @@ pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
             craftcrew_core::journal::FILE
         ));
     }
-    let files = craftcrew_core::journal::changed_files(&folder, 0);
-    if !files.is_empty() {
-        let mut list: Vec<String> = files.iter().take(FOLDER_FILES_MAX).map(|f| format!("- `{f}`")).collect();
-        if files.len() > FOLDER_FILES_MAX {
-            list.push(format!("- … and {} more", files.len() - FOLDER_FILES_MAX));
-        }
-        text.push_str(&format!("\n## Files in the session folder\n\n{}\n", list.join("\n")));
+    // The newest results by name, whatever else is there: a folder full of pieces (frames, cut-outs)
+    // is counted, so it never hides what the next steps build on.
+    if let Some(list) = craftcrew_core::results::overview(&folder, FOLDER_FILES_MAX) {
+        text.push_str(&format!(
+            "\n## Files in the session folder\n\nThe results first (in the apps' version folders), the newest at the top; then everything else, \
+             by folder:\n\n{list}\n"
+        ));
     }
     text
 }

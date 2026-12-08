@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, TaskInfo};
+use craftcrew_proto::results::{FileKind, FileRole, SessionResults};
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
 use craftcrew_testkit::{agent_fixture, make_fake_app_bundle};
 use serde_json::{Value, json};
@@ -352,6 +353,62 @@ fn every_message_is_in_the_session_journal() {
     assert!(journal.contains(&format!("<!-- craftcrew task {} -->\n## Message 2 · ", second.task.id)), "{journal}");
     assert!(journal.contains(" · Codex · VectorCraft · failed\n") && journal.contains("**Result:** did not finish: "), "{journal}");
     assert!(journal.contains("My note: keep the orange."), "{journal}");
+}
+
+/// What a message made is kept as data: 300 frames in `assets/` and one cut are 301 files with
+/// their kinds, and the journal names the cut first and counts the frames.
+#[test]
+fn what_a_message_made_is_in_its_results_manifest() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::FilmCraft, "0.13.0").unwrap();
+    let c = daemon(&s, &[("FAKE_DELAY_MS_CLAUDE", "250".into())]);
+    let first = send(&c, json!({"prompt": "Cut the clip from the frames", "apps": ["filmcraft"], "agent": "claude", "mode": "single"}));
+    let folder = s.workspace().join("sessions").join(&first.session.id);
+    // The message's folders are made before its agent starts: the files are written while it works.
+    let started = Instant::now();
+    while !(folder.join("filmcraft/v1").is_dir() && folder.join("assets").is_dir()) {
+        assert!(started.elapsed() < Duration::from_secs(30), "the folders of the message were not made");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for i in 0..300 {
+        std::fs::write(folder.join(format!("assets/frame-{i:04}.png")), b"png").unwrap();
+    }
+    std::fs::write(folder.join("filmcraft/v1/cut.mp4"), vec![0u8; 4096]).unwrap();
+    std::fs::write(folder.join("screenshots/01-filmcraft.png"), b"shot").unwrap();
+    done(&c, &first.task.id);
+
+    assert!(folder.join(".craftcrew/results/1.json").is_file());
+    let results: SessionResults = c.call("sessions.results", &json!({"id": first.session.id, "message": 1})).unwrap();
+    assert_eq!((results.session.as_str(), results.manifests.len()), (first.session.id.as_str(), 1));
+    let m = &results.manifests[0];
+    assert_eq!((m.message, m.tasks.as_slice(), m.files.len()), (1, [first.task.id.clone()].as_slice(), 301));
+    let cut = m.files.iter().find(|f| f.path == "filmcraft/v1/cut.mp4").unwrap();
+    assert_eq!(
+        (cut.kind, cut.role, cut.app, cut.version, cut.bytes, cut.task.as_deref()),
+        (FileKind::Video, FileRole::Result, Some(CraftApp::FilmCraft), Some(1), 4096, Some(first.task.id.as_str()))
+    );
+    let frames: Vec<_> = m.files.iter().filter(|f| f.path.starts_with("assets/frame-")).collect();
+    assert_eq!(frames.len(), 300);
+    assert!(frames.iter().all(|f| (f.kind, f.role, f.app, f.bytes) == (FileKind::Image, FileRole::Asset, None, 3) && f.mtime > 0));
+    // The journal names the result and counts the pieces: the cut is not lost behind the frames.
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.contains("**Files:** `filmcraft/v1/cut.mp4`, 300 files in `assets/`\n"), "{journal}");
+
+    // By one of the message's tasks, and every message of the session.
+    let by_task: SessionResults = c.call("sessions.results", &json!({"id": first.session.id, "message": first.task.id})).unwrap();
+    assert_eq!(by_task, results);
+    let second = send(&c, json!({"id": first.session.id, "prompt": "Thanks", "talk": true}));
+    done(&c, &second.task.id);
+    let all: SessionResults = c.call("sessions.results", &json!({"id": first.session.id})).unwrap();
+    assert_eq!(all.manifests.iter().map(|m| (m.message, m.files.len())).collect::<Vec<_>>(), [(1, 301), (2, 0)], "talk made nothing");
+    // A file deleted since is not served; a message with no manifest has none; an unknown task is an error.
+    std::fs::remove_file(folder.join("assets/frame-0000.png")).unwrap();
+    let now: SessionResults = c.call("sessions.results", &json!({"id": first.session.id, "message": 1})).unwrap();
+    assert_eq!(now.manifests[0].files.len(), 300);
+    let none: SessionResults = c.call("sessions.results", &json!({"id": first.session.id, "message": 9})).unwrap();
+    assert!(none.manifests.is_empty());
+    let unknown = c.call::<_, SessionResults>("sessions.results", &json!({"id": first.session.id, "message": "nope00"})).unwrap_err();
+    assert!(unknown.to_string().contains("has no task \"nope00\""), "{unknown}");
 }
 
 #[test]

@@ -607,3 +607,65 @@ fn cancel_all_leaves_no_answer_of_a_crew_in_the_queue() {
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Just the logo", "apps": ["vectorcraft"], "agent": "claude"}));
     assert!(next.is_ok(), "{next:?}");
 }
+
+/// Two steps work at once, each in its own app: each one's journal entry and each file's task in
+/// the manifest are its own, though both were written while both steps ran.
+#[test]
+fn steps_working_at_once_do_not_list_each_others_version_folders() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw a logo.", "needs": []},
+        {"id": "photo", "app": "photocraft", "prompt": "Retouch the photo.", "needs": []}
+    ]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude("a-1", "Done.", true),
+            claude("b-1", "Done.", true),
+            claude("coord-1", "Both are made.", true),
+        ],
+        400,
+    );
+    let sent = send_both(&c, "A logo and a photo");
+    both_steps_running(&c, &sent.session.id);
+    let folder = std::path::PathBuf::from(&sent.session.workdir);
+    let started = Instant::now();
+    while !(folder.join("vectorcraft/v1").is_dir() && folder.join("photocraft/v1").is_dir()) {
+        assert!(started.elapsed() < Duration::from_secs(30), "the steps' folders were not made");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::fs::write(folder.join("vectorcraft/v1/logo.svg"), "<svg/>").unwrap();
+    std::fs::write(folder.join("photocraft/v1/photo.jpg"), "jpg").unwrap();
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert!(tasks.iter().all(|t| t.summary.state == TaskState::Done), "{:?}", tasks.iter().map(|t| t.summary.state).collect::<Vec<_>>());
+    let (logo, photo) = (step(&tasks, "logo"), step(&tasks, "photo"));
+
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    let entry = |id: &str| {
+        let from = journal.find(&format!("<!-- craftcrew task {id} -->")).unwrap_or_else(|| panic!("no entry of {id}: {journal}"));
+        let rest = &journal[from..];
+        let files = rest.find("**Files:**").unwrap();
+        rest[files..].lines().next().unwrap().to_owned()
+    };
+    assert_eq!(entry(&logo.summary.id), "**Files:** `vectorcraft/v1/logo.svg`");
+    assert_eq!(entry(&photo.summary.id), "**Files:** `photocraft/v1/photo.jpg`");
+    // The plan and the answer made nothing.
+    assert_eq!(entry(&sent.task.id), "**Files:** none");
+
+    let results: craftcrew_proto::results::SessionResults =
+        c.call("sessions.results", &json!({"id": sent.session.id, "message": logo.summary.id})).unwrap();
+    let m = &results.manifests[0];
+    assert_eq!(m.message, 1, "one manifest for the whole message");
+    assert_eq!(m.tasks.len(), 4, "the plan, both steps, the answer: {:?}", m.tasks);
+    assert_eq!(
+        m.files.iter().map(|f| (f.path.as_str(), f.task.as_deref())).collect::<Vec<_>>(),
+        [("photocraft/v1/photo.jpg", Some(photo.summary.id.as_str())), ("vectorcraft/v1/logo.svg", Some(logo.summary.id.as_str())),]
+    );
+    // The answer is asked for with each step's own files.
+    let merge = run_with(&runs(&s), "The steps of your plan have ended.");
+    let asked = merge["stdin"].as_str().unwrap();
+    assert!(
+        asked.contains("Files it made or changed: `vectorcraft/v1/logo.svg`\n")
+            && asked.contains("Files it made or changed: `photocraft/v1/photo.jpg`\n"),
+        "{asked}"
+    );
+}

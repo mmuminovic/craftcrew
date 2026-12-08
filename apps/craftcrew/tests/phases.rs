@@ -717,6 +717,48 @@ fn the_answer_to_the_planner_and_its_material_reach_the_phases() {
     assert!(prompt.contains(&material.display().to_string()), "its note names the material: {prompt}");
 }
 
+/// What a phase's report calls a result and a preview is that in the message's results manifest,
+/// with the phase and the run that made it.
+#[test]
+fn a_phases_report_names_its_results_and_previews_in_the_manifest() {
+    let said = "The brief is written.";
+    let answer = format!(
+        "{said}\n\n```craftcrew-phase\n{}\n```",
+        json!({"summary": said, "done": ["It is there"], "not_done": [], "files": ["assets/brief.md"], "previews": ["work/brief.png"], "notes": []})
+    );
+    let (_s, c) = phases_daemon(&[claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true), claude("work-1", &answer, true)], 300);
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    let folder = PathBuf::from(&sent.session.workdir);
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    // While the phase's agent works (a file from before its task started is not its own).
+    let p = wait(&c, &sid, "phase 1 to start", |p| p.phases.first().is_some_and(|ph| ph.task.is_some()));
+    let running = p.phases.first().and_then(|ph| ph.task.clone()).unwrap();
+    let started = Instant::now();
+    while task(&c, &running).summary.state == TaskState::Queued {
+        assert!(started.elapsed() < Duration::from_secs(30), "the phase never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(20));
+    write_when_there(&folder, "assets", "brief.md");
+    write_when_there(&folder, "work", "brief.png");
+    write_when_there(&folder, "work", "notes.txt");
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let task_id = p.phases.first().and_then(|ph| ph.task.clone()).unwrap();
+    let results: craftcrew_proto::results::SessionResults = c.call("sessions.results", &json!({"id": sid, "message": task_id})).unwrap();
+    let files = &results.manifests[0].files;
+    let of =
+        |path: &str| files.iter().find(|f| f.path == path).map(|f| (f.role, f.named, f.phase, f.run, f.task.as_deref() == Some(task_id.as_str())));
+    use craftcrew_proto::results::FileRole;
+    assert_eq!(of("assets/brief.md"), Some((FileRole::Result, true, Some(1), Some(1), true)), "{files:#?}");
+    assert_eq!(of("work/brief.png"), Some((FileRole::Preview, true, Some(1), Some(1), true)), "{files:#?}");
+    assert_eq!(of("work/notes.txt"), Some((FileRole::Work, false, Some(1), Some(1), true)), "{files:#?}");
+    // The journal names what the report named first.
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.contains("**Files:** `assets/brief.md`, `work/brief.png`, `work/notes.txt`\n"), "{journal}");
+}
+
 /// `ids` in a straight line: each builds on the one before.
 fn line(ids: &[&str]) -> Value {
     Value::Array(ids.iter().map(|id| phase(id, &[], &[])).collect())

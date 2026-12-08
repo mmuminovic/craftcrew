@@ -1265,7 +1265,8 @@ mod tests {
         let mut journal = String::from("# Session journal\n");
         for (n, t) in [(2, &m2), (3, &m3)] {
             journal.push('\n');
-            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &["logo.svg".to_owned()]));
+            let files = [craftcrew_proto::results::ResultFile { path: "logo.svg".into(), ..Default::default() }];
+            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &files));
         }
         let earlier = [m1, m2, m3];
 

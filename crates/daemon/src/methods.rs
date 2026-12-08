@@ -223,6 +223,15 @@ struct SessionAnswerParams {
     task: Option<String>,
 }
 
+/// `sessions.results {id, message}`: `message` (its number, or the id of one of its tasks) missing
+/// for every message of the session.
+#[derive(Deserialize)]
+struct SessionResultsParams {
+    id: String,
+    #[serde(default)]
+    message: Option<crate::sessions::MessageRef>,
+}
+
 /// `sessions.set_mode {id, mode}`.
 #[derive(Deserialize)]
 struct SessionModeParams {
@@ -692,6 +701,10 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
     });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
+    r.add("sessions.results", |d, _, p| {
+        let SessionResultsParams { id, message } = params("sessions.results", p)?;
+        to_value(crate::sessions::results(d, &id, message)?)
+    });
     r.add("sessions.answer", |d, _, p| {
         let SessionAnswerParams { id, task } = params("sessions.answer", p)?;
         to_value(crate::sessions::answer(d, &id, task.as_deref())?)

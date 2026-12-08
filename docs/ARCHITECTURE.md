@@ -547,19 +547,46 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   waiting and one interrupted when the daemon stopped), the daemon appends one entry
   (`sessions::journal`, called before the end is stored, so the next message finds it): a marker
   `<!-- craftcrew task <id> -->`, then `## Message <n> · <local time> · <agent> · <apps> · <state>`,
-  `**Asked:**` (≤ 300 characters), `**Result:**` (the final text, ≤ 1200, or "did not finish:
-  <error>") and `**Files:**` — the files of the folder changed since the task started, relative,
-  sorted, without folders starting with a dot, `screenshots/` and `crew.md`, at most 30 ("… and N
-  more"). A new journal starts with a `# Session journal` header. The daemon is its only writer and
+  `**Asked:**` (≤ 600 characters), `**Result:**` (the final text, its beginning and its end,
+  ≤ 1600, or "did not finish: <error>") and `**Files:**` — the task's own files in its message's
+  results manifest (below; `results::files_line`): the results by name first (at most 30), then
+  the rest by folder, named where a folder has up to four and counted otherwise ("300 files in
+  `assets/`"), so no result is lost behind a long list. A new journal starts with a
+  `# Session journal` header. The daemon is its only writer and
   only appends: a note the user writes between entries stays (an entry ends with its `**Files:**`
   line; what follows up to the next marker belongs to no entry). A journal that cannot be written
   is logged; the task does not fail for it.
 - What an agent is told of the journal: `session_context` gets its text and the tasks the agent
   remembers (this one, and the earlier messages with the same agent `session_id`), and adds
   `## Session journal` with the newest entries of the others (`journal::tail`, at most
-  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). The question/answer recap above is
+  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). A task that ended more than once
+  (stopped by a limit and gone on, resumed) is told once, as it ended last; the decisions on it
+  (work in phases) all stay. The question/answer recap above is
   kept only for earlier messages the journal has no entry for, so a session from before the
   journal works as it did.
+- **What a message made, as data** (`craftcrew_core::results`, types in
+  `craftcrew_proto::results`). When a task of a session ends, `sessions::journal` writes its files
+  into the manifest of its message, `.craftcrew/results/<n>.json` in the session folder (`n`: the
+  message's number; a crew's plan, steps and answer share one; written whole and renamed, one
+  writer at a time, `Daemon::results_lock`): `ResultsManifest {schema, session, message, tasks,
+  updated_at, files}`, each file a `ResultFile {path, kind, bytes, mtime, app, version, role,
+  named, task, phase, run}`. `kind` is the extension's (`image` | `video` | `audio` | `document` |
+  `project` | `other`; `FileKind::of`); `app`, `version` and `role` come from the place
+  (`layout::place`: `result` in `<app>/v<K>/`, `asset` in `assets/`, `work` in `work/`, else
+  `other`), and a phase report's `files` and `previews` make what they name a `result` or a
+  `preview` (`named: true`), wherever it is and whenever it was made. A task's files are the ones
+  changed since it started (`results::scan`: no dot folders, no `screenshots/`, not `crew.md`) —
+  but in an app's folder only when the task works in that app, so two steps of a crew working at
+  once never list each other's version folders, and a file another task of the message recorded
+  and nobody changed since stays that task's. Files gone since (an empty version removed, a
+  declined one moved) leave the manifest at the next write. What is in a file (dimensions,
+  duration) is not read here: `image_info` and `media.info` do that.
+  `sessions.results {id, message?}` → `SessionResults {session, manifests}`: the manifest of the
+  message named (its number, or the id of one of its tasks), or of every message that has one,
+  oldest first, each with only the files that are still there, as they are on disk now. Messages
+  from before the manifests have none. A crew's step is shown the files of the steps it needs
+  from the manifest (each step's own), and the coordinator's `## Files in the session folder` is
+  `results::overview`: the newest results by name (at most 60), everything else by folder.
 - **The session folder is sorted** (`craftcrew_core::layout`), so the user finds every app's
   files: `<app>/v<K>/` the results made in that app, one version per message that made something
   in it (`photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest
