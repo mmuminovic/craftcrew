@@ -613,7 +613,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     {
         state.sessions.view = Some(v);
     }
-    crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
     confirm_delete(ui.ctx(), state, actions);
     confirm_retry(ui.ctx(), state, actions);
 }
@@ -1481,8 +1480,10 @@ fn shots(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, m: &Se
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-        for path in shots {
-            shot(ui, state, thumbs, path);
+        for (i, path) in shots.iter().enumerate() {
+            if shot(ui, thumbs, path) {
+                crate::viewer::open(state, &shots, i);
+            }
         }
     });
 }
@@ -2026,7 +2027,7 @@ fn run_stats(ui: &mut egui::Ui, task: &TaskInfo) {
     .on_hover_text("What the agent CLI reported for this step; nothing is billed per token.");
 }
 
-pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
+pub(crate) fn shot(ui: &mut egui::Ui, thumbs: &mut Thumbnails, path: &str) -> bool {
     let t = TOKENS;
     let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
     let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
@@ -2055,9 +2056,7 @@ pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnai
         }
     };
     let hint = if failed { format!("{name} — cannot be previewed here") } else { format!("{name} — click to enlarge") };
-    if response.on_hover_text(hint).clicked() {
-        state.zoom = Some(path.to_owned());
-    }
+    response.on_hover_text(hint).clicked()
 }
 
 /// The files of the session's folder, on the right: a tile by type, the name cut in the middle,

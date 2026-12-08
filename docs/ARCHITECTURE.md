@@ -1243,6 +1243,9 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   modifiers `command` (⌘ on a Mac, Ctrl elsewhere), `ctrl`, `shift`, `alt`, as a list or joined
   with `+`) and `ui.text {text}` (typed into whatever has the keyboard; line breaks are dropped,
   Enter is a key); `ui.notify {tone?, text, details?}` shows a notice (`ok`, `info`, `error`).
+  `ui.view {paths, index?, compare?}` opens the picture viewer on those files (`compare`: `side`
+  or `slider`, with the version or picture before the shown one; an empty list closes it), and
+  `ui.state` has `viewer` (`path`, `index`, `count`, `compare`) while it is open.
   `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
   minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
   every other request after 60 s.

@@ -219,6 +219,28 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 
+### Looking at pictures
+
+A click on a picture (a screenshot in a message or a task, a preview of a phase) opens the
+**viewer** over the window:
+
+- its name, which one it is of how many, its pixels and its size on disk;
+- **←** and **→** (or the round buttons at the sides) go through the pictures of that message,
+  task or phase; **Esc** closes;
+- **Fit** and **100%** (the keys **0** and **1**), the wheel zooms where the pointer is, a drag
+  moves the picture, a double click goes between the two; a transparent picture lies on a
+  checkerboard;
+- **Compare** puts a second picture beside it (**Side by side**, moved and zoomed together) or
+  under a line you drag (**Slider**): the version before it, else the picture before it, or any
+  other one from the **with …** menu;
+- pictures that are versions of one another — `logo-v1.png` and `logo-v2.png`, or the same name
+  in `vectorcraft/v1/` and `vectorcraft/v2/` — are one tile with their count in the strip at the
+  bottom, with a chip per version and **Compare last two**;
+- **Show in Finder**, **Transfer to…** (the Transfer screen with this file), **Use as material**
+  (the picture joins the next message's material; the button then reads **In the material** and
+  takes it out again) and **Change this…** (the composer gets the picture and the start of the
+  request, "Change logo.png: ").
+
 ## 5. A first task, step by step
 
 1. Open VectorCraft from CraftCrew (Apps → Start) or let the task start it.

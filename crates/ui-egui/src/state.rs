@@ -919,8 +919,8 @@ pub struct UiState {
     pub open_task: Option<String>,
     /// The open task, once loaded.
     pub detail: Option<TaskDetail>,
-    /// The screenshot shown large (Tasks screen).
-    pub zoom: Option<String>,
+    /// The picture viewer, while it is open ([`crate::viewer`]).
+    pub viewer: Option<crate::viewer::ViewerState>,
     /// The Tasks screen's history: filters, page, today's numbers.
     pub history: HistoryState,
     /// The audit log, once loaded.
@@ -1840,6 +1840,15 @@ impl UiState {
                 Dialog::StopMessage { .. } => "stop_message",
                 Dialog::SelfUpdate => "self_update",
             }),
+            "viewer": self.viewer.as_ref().map(|v| json!({
+                "path": v.current(),
+                "index": v.index,
+                "count": v.paths.len(),
+                "compare": v.compare.as_ref().map(|c| json!({
+                    "with": c.with,
+                    "mode": match c.mode { crate::viewer::CompareMode::Side => "side", crate::viewer::CompareMode::Slider => "slider" },
+                })),
+            })),
             "notice": self.notices.last_text(),
             "notices": self.notices.iter().map(|n| json!({"tone": n.tone.id(), "text": n.text, "details": n.details})).collect::<Vec<_>>(),
             "prompt": {
