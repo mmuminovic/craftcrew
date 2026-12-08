@@ -363,6 +363,62 @@ fn the_question_in_a_terminal() {
     agent.client.close();
 }
 
+/// An app opened from the Dock, and a task in Dangerous mode: the hub restarts it with its
+/// channel without asking (the regular quit), and says so in the audit and in the task's
+/// events. With `ask_before_restart_in_dangerous` it asks first, as the other modes do.
+#[test]
+fn a_dangerous_task_restarts_the_app_without_asking_unless_the_setting_says_ask() {
+    let (s, apps, _) = sandbox_with_apps();
+    let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let open_from_the_dock = || {
+        let mut child = Command::new(vc.join("Contents/MacOS/VectorCraft")).stderr(Stdio::null()).spawn().unwrap();
+        let dock = std::thread::spawn(move || child.wait().unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        dock
+    };
+    let dock = open_from_the_dock();
+    let task = new_task_in(&s, PermissionMode::Dangerous);
+    let mut agent = Agent::new(&s, &task);
+    let r = agent.client.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert!(s.ok(&["approvals", "--all"]).contains("No approval requests."), "nothing was asked");
+    assert!(s.osascript_log().contains("VectorCraft.app\" to quit"), "quit regularly: {}", s.osascript_log());
+    assert!(dock.join().unwrap().code().is_none(), "the one from the Dock was quit");
+    let row = db(&s).with(|c| list_audit(c, Some("app_restart"), None)).unwrap().remove(0);
+    assert_eq!(row.task_id.as_deref(), Some(task.as_str()));
+    assert_eq!(
+        row.details,
+        json!({"app": "vectorcraft", "mode": "dangerous", "asked": false, "why": "open without the control channel", "result": "ok", "error": null})
+    );
+    let shown = s.ok(&["audit"]);
+    assert!(shown.contains("vectorcraft was open without the control channel: restarted with it, without asking (dangerous mode)"), "{shown}");
+    let events = db(&s).with(|c| craftcrew_core::repo::list_events(c, &task, 0, None)).unwrap();
+    assert!(
+        events.iter().any(|e| e.kind == "progress"
+            && e.payload["text"].as_str().is_some_and(
+                |t| t.starts_with("VectorCraft was open without CraftCrew's control channel: restarted it with the channel, without asking")
+            )),
+        "{events:?}"
+    );
+    agent.client.close();
+
+    // The user who wants the question gets it: the same task asks now.
+    s.ok(&["apps", "stop", "vectorcraft"]);
+    s.ok(&["config", "set", "ask_before_restart_in_dangerous", "true"]);
+    let dock = open_from_the_dock();
+    let call = Agent::new(&s, &task).call_in_background("app_inspect", json!({"app": "vectorcraft"}));
+    let a = wait_pending(&s);
+    assert_eq!((a.action.as_str(), a.task_id.as_str()), ("apps.restart", task.as_str()));
+    s.ok(&["approve", &a.id.to_string()]);
+    let (r, agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert!(dock.join().unwrap().code().is_none());
+    assert_eq!(db(&s).with(|c| list_audit(c, Some("app_restart"), None)).unwrap().len(), 1, "an asked restart is an approval in the audit");
+    // The change of the setting is in the audit too.
+    assert!(s.ok(&["audit"]).contains("ask_before_restart_in_dangerous: false → true · by craftcrew"));
+    agent.client.close();
+}
+
 #[test]
 fn an_approved_restart_brings_the_app_back_with_its_channel() {
     let (s, apps, _) = sandbox_with_apps();

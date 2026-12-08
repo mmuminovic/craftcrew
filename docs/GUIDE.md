@@ -276,7 +276,7 @@ A click on a picture (a screenshot in a message or a task, a preview of a phase)
 | **Read only** | Look only: read files and app state, take screenshots. Nothing is changed. |
 | **Standard** (default) | All app commands; risky actions ask you first. The agent may edit files only inside `~/CraftCrew`. |
 | **Auto** | All commands; risky actions are refused without asking. |
-| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude and Gemini get `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. |
+| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude and Gemini get `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. An app you opened yourself (it has no control channel) is restarted with the channel without asking too; it quits the normal way, so it still asks you about unsaved changes. |
 
 The mode comes from (first match wins): your choice for this task → a recipe step's mode → the
 app's `default_permission` → the global `default_permission`. `craftcrew permissions --app
@@ -1127,6 +1127,7 @@ The most useful ones:
 | `default_mode` | `per_app` | `per_app` or `single` |
 | `default_permission` | `standard` | `read`, `standard`, `auto`, `dangerous` |
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
+| `ask_before_restart_in_dangerous` | `false` | `true`: a task in Dangerously skip permissions mode asks before it restarts an app you opened yourself (the other modes always ask) |
 | `max_turns` | `40` | turns per task |
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
 | `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers: Claude Code with `--strict-mcp-config`, Codex with each server of `~/.codex/config.toml` turned off for the run (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
@@ -1215,7 +1216,8 @@ message and of tasks that have not ended. `prune` uses one number for both setti
   `~/CraftCrew`.
 - Dangerous mode, installs, updates, rollbacks, approval decisions (with the program the answer
   came through) and every change of a permission setting (`default_permission`,
-  `apps.<app>.default_permission`, `confirm_dangerous`: from what to what, by whom) are in the
+  `apps.<app>.default_permission`, `confirm_dangerous`, `ask_before_restart_in_dangerous`: from what
+  to what, by whom) and an app restarted without asking in Dangerous mode are in the
   audit log (`craftcrew audit`, Audit screen), which cannot be edited or deleted. Each record
   carries the hash of the one before it: `craftcrew audit --verify` follows them and, if a record
   was changed or removed around CraftCrew, ends with code 1 and names it.
@@ -1224,7 +1226,7 @@ message and of tasks that have not ended. `prune` uses one number for both setti
 
 | Problem | What to do |
 |---|---|
-| "… is running without the control channel" | The app was opened from the Dock. CraftCrew offers to restart it with the channel (it quits normally, asking about unsaved changes); or set `apps.<app>.always_on`. |
+| "… is running without the control channel" | The app was opened from the Dock. CraftCrew asks to restart it with the channel (it quits normally, asking about unsaved changes); a task in Dangerously skip permissions mode restarts it without asking and writes that to the audit (to be asked there too: `craftcrew config set ask_before_restart_in_dangerous true`). Or set `apps.<app>.always_on`, and it has the channel however it is opened. |
 | Screenshot fails: "no frame was presented" | The screen is locked or the app window is minimized or covered. Unlock or bring the window forward. |
 | "The agent used up its maximum number of turns" | Press **Continue**; raise `max_turns` for big jobs. |
 | A task waits with "waiting for plan limit" | Your subscription limit was reached; it continues by itself after the reset. |

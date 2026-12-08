@@ -8,7 +8,8 @@
 //!   run at once, and its default model and effort (`[agents.<agent>]`, from the models its CLI
 //!   offers, `agents.models`; "Refresh models" asks the CLI again).
 //! - **Global**: agent, way of working, permission mode (`PermissionSelect`, "Dangerously skip
-//!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
+//!   permissions" too), `confirm_dangerous`, `ask_before_restart_in_dangerous`, concurrency,
+//!   approval timeout, release checks.
 //! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
 //!   channel token (PhotoCraft, FilmCraft).
 //! - **Skills**: the how-tos agents get in their working folder, each on or off
@@ -992,6 +993,21 @@ fn permissions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
             }
             result(ui, s, "confirm_dangerous");
         });
+        // An app the user opened themselves has no control channel; a task in Dangerous mode
+        // restarts it with one without asking, unless this is on.
+        setting(
+            ui,
+            "Ask before restarting an app",
+            Some("In Skip permissions mode an app you opened yourself is restarted without asking (it still asks about unsaved changes)"),
+            false,
+            |ui| {
+                let mut on = s.flag("ask_before_restart_in_dangerous").unwrap_or(false);
+                if kit::toggle(ui, &mut on, "Ask before restarting an app in \"Dangerously skip permissions\" mode").changed() {
+                    actions.push(Action::SetConfig("ask_before_restart_in_dangerous".into(), on.to_string()));
+                }
+                result(ui, s, "ask_before_restart_in_dangerous");
+            },
+        );
         setting(ui, "Approval timeout", Some("After that, the risky action is denied"), true, |ui| {
             number(ui, s, "approval_timeout_s", 10..=86_400, " s", actions);
         });

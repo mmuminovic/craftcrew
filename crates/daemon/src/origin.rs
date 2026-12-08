@@ -68,10 +68,10 @@ pub fn asks_for_dangerous(params: &Value) -> bool {
 }
 
 /// Whether `key` of `config.toml` decides what agents may do without asking: `default_permission`,
-/// `apps.<app>.default_permission`, `confirm_dangerous`, `apps_lifecycle.ask_before_restart_in_dangerous`.
+/// `apps.<app>.default_permission`, `confirm_dangerous`, `ask_before_restart_in_dangerous`.
 pub fn is_permission_setting(key: &str) -> bool {
     let key = key.trim();
-    matches!(key, "default_permission" | "confirm_dangerous" | "apps_lifecycle.ask_before_restart_in_dangerous")
+    matches!(key, "default_permission" | "confirm_dangerous" | "ask_before_restart_in_dangerous")
         || key.strip_prefix("apps.").and_then(|rest| rest.split_once('.')).is_some_and(|(_, name)| name == "default_permission")
 }
 
@@ -118,7 +118,7 @@ mod tests {
             "confirm_dangerous",
             "apps.photocraft.default_permission",
             " apps.vectorcraft.default_permission ",
-            "apps_lifecycle.ask_before_restart_in_dangerous",
+            "ask_before_restart_in_dangerous",
         ] {
             assert!(is_permission_setting(key), "{key}");
         }

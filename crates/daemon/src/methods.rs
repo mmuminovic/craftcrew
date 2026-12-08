@@ -1020,7 +1020,9 @@ fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<cr
     Ok(started)
 }
 
-/// Quit `app` regularly and start it with its channel, the user having approved it.
+/// Quit `app` regularly and start it with its channel: the user approved it, or the task runs
+/// in Dangerous mode (`Hub::ready`). Never by force: an app that asks about unsaved changes stays
+/// open, and this is an error.
 pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     restart(d, app, true, false)
 }

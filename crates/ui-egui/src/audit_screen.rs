@@ -126,6 +126,20 @@ pub fn describe(r: &AuditRecord) -> Event {
             };
             event(icon, tone, format!("{what}: {} {}", app_name(d), s(d, "action")), by(d), "Approval")
         }
+        // A task in Dangerous mode restarted an app that was open without its channel.
+        "app_restart" => {
+            let failed = d.get("error").and_then(Value::as_str);
+            let detail = match failed {
+                None => "it was open without the control channel · it quit the regular way".to_owned(),
+                Some(e) => format!("it was open without the control channel · {e}"),
+            };
+            let title = if failed.is_some() {
+                format!("{} could not be restarted", app_name(d))
+            } else {
+                format!("{} restarted without asking", app_name(d))
+            };
+            event(Icon::Alert, crate::danger_badge::TONE, title, detail, "App restart")
+        }
         // A setting that decides what agents may do without asking was changed.
         "permission_setting" => {
             let shown = |key: &str| d.get(key).and_then(Value::as_str).unwrap_or("not set");
@@ -436,6 +450,14 @@ mod tests {
         let e =
             describe(&r("permission_setting", json!({"key": "apps.photocraft.default_permission", "from": "read", "to": null, "by": "craftcrew"})));
         assert_eq!((e.title.as_str(), e.tone), ("apps.photocraft.default_permission: read → not set", Tone::Neutral));
+        let e = describe(&r(
+            "app_restart",
+            json!({"app": "photocraft", "mode": "dangerous", "asked": false, "why": "open without the control channel", "result": "ok", "error": null}),
+        ));
+        assert_eq!(
+            (e.title.as_str(), e.detail.as_str(), e.kind.as_str(), e.tone),
+            ("PhotoCraft restarted without asking", "it was open without the control channel · it quit the regular way", "App restart", Tone::Danger)
+        );
         let e = describe(&r("update", json!({"app": "vectorcraft", "from": "0.9.0", "to": "0.10.0", "result": "ok"})));
         assert_eq!((e.title.as_str(), e.detail.as_str(), e.kind.as_str()), ("VectorCraft updated", "0.9.0 → 0.10.0", "Update"));
         let e = describe(&r("update", json!({"app": "vectorcraft", "from": "0.12.0", "to": "0.14.0", "result": "failed"})));

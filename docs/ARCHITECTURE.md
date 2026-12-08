@@ -51,8 +51,12 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    chosen per task, per app and globally. Dangerous mode is fully supported and not locked —
    it is only clearly marked (red badge) and written to the audit log.
 4. **Nothing happens behind the user's back.** Installing/updating an app, restarting an app
-   that is already open (possible unsaved changes) and deleting files always ask for
-   confirmation.
+   that is already open (possible unsaved changes) and deleting files ask for confirmation.
+   The one exception is the mode in which the user chose to be asked nothing (rule 3): a task
+   in Dangerous mode restarts an app that is open without the control channel itself, and
+   says so in the audit (`app_restart`) and in the task's events. The app is quit the regular
+   way, never by force, so it still asks the user about unsaved changes;
+   `ask_before_restart_in_dangerous = true` brings the question back (§ Permission modes).
 5. **Tests don't use the subscription and don't touch the real apps.** They use `fake-agent`
    (fake `claude`/`codex`/`agy`) and `fake-craft` (a fake ArtCraft app with a control channel) from
    `craftcrew-testkit`. Real calls only in the manual `cargo xtask smoke`.
@@ -129,8 +133,9 @@ You → craftcrew (window) / craftcrew (terminal)
   built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it). For
   Codex see § Skills › What else an agent would load.
 - **Apps start when they are first used.** A task starts no app before its agent runs: the hub
-  starts an app with its channel (or asks to restart one opened without it) the first time a tool
-  names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
+  starts an app with its channel (or asks to restart one opened without it; in Dangerous mode it
+  restarts it without asking) the first time a tool names it, so the task's apps are the ones
+  the agent *may* use and only the ones it needs open.
   `tools/list` and `apps_list` start nothing: an app's official tools are offered from the list
   stored for its version, or asked of it when it already runs; when the hub starts an app it reads
   and stores them, so later tasks get them from the start.
@@ -177,7 +182,8 @@ You → craftcrew (window) / craftcrew (terminal)
   `region` and `scale` show a part in more detail, and the answer's `shown` says how the copy maps
   to the saved picture.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
-  channel only after confirmation.
+  channel only after confirmation (the approval `apps.restart`), except for a task in Dangerous
+  mode, which is asked nothing (§ Permission modes › An app open without the control channel).
 
 ## CraftCrew's own update
 
@@ -212,7 +218,7 @@ release without the zip names no command: the release page has the installer.
 | `read` — Read only | `--permission-mode plan [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
 | `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash [<deny>] --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
 | `auto` — Auto | `--permission-mode auto [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
-| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
+| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked: not before the restart of an app open without the control channel either (below) |
 
 - `<list>` for Claude in standard mode: `Read Glob Grep Skill WebSearch WebFetch Edit(//<home>/CraftCrew/**)
   Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
@@ -274,6 +280,21 @@ release without the zip names no command: the release page has the installer.
   review (`craftcrew app <app> review <id> --as edit|risky`, or the Updates screen's **Allow** =
   edit and **Ask me first** = risky, with a line above them saying what each does) holds for every
   version of the app from then on.
+- **An app open without the control channel** (the user opened it from the Dock) must be
+  restarted with the channel before a tool can use it (`Hub::ready`, the first time a tool names
+  the app). Read only, Standard and Auto ask the user (the approval `apps.restart`; no answer
+  within `approval_timeout_s`: the tool fails and the app stays as it is). **Dangerous** restarts
+  it without asking, since the table says nothing is asked and an unattended task would
+  otherwise wait for an answer nobody gives: the hub calls `HubBackend::restart_app` at once,
+  writes the audit row `app_restart {app, mode, asked: false, why, result, error}` with the
+  task's id (`hub::APP_RESTART`) and a `Progress` event that says the app was open without the
+  channel and was restarted without asking. In every mode the quit is the regular one
+  (`manage::restart` without `force`): an app with unsaved changes asks the user and stays
+  open, and then the tool fails with that as its error (the audit row has `result: "failed"`);
+  nothing is ever quit by force. The setting `ask_before_restart_in_dangerous` (default
+  `false`, at the top of `config.toml` beside `confirm_dangerous`, since `[apps]` holds one
+  table per app; `HubBackend::ask_before_restart_in_dangerous`) makes Dangerous ask like the
+  others; changing it is a `permission_setting` audit row.
 - **Mode choice:** chosen for the task (`--permissions`, `--read-only`, `--dangerously-skip-permissions`
   / `--yolo`) > recipe step > `[apps.<app>].default_permission` > `default_permission`. An agent
   working in several apps without a choice for the task gets the strictest of their modes, and
@@ -1823,7 +1844,7 @@ source the daemon is built from, made by `crates/daemon/build.rs`) says which bu
   the socket at all is decided by the socket file's mode (0600, the user's own processes).
 - **Who decided.** An approval's audit row carries `by` (that name) instead of a fixed "user",
   and so does a command review (`app_review`). A change of `default_permission`,
-  `apps.<app>.default_permission`, `confirm_dangerous` or `apps_lifecycle.ask_before_restart_in_dangerous`
+  `apps.<app>.default_permission`, `confirm_dangerous` or `ask_before_restart_in_dangerous`
   through `config.set` / `config.unset` writes the audit row `permission_setting {key, from, to,
   by}` (`null`: not set; nothing when the value is the same) (`craftcrew_daemon::origin`).
 - **An agent gives itself nothing.** Every agent process of a task is started with

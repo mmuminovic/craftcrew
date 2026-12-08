@@ -3263,6 +3263,13 @@ fn audit_details(r: &AuditRecord) -> String {
             by()
         );
     }
+    if r.action == craftcrew_core::hub::APP_RESTART {
+        let app = text("app").unwrap_or("?");
+        return match text("error") {
+            None => format!("{app} was open without the control channel: restarted with it, without asking (dangerous mode)"),
+            Some(e) => format!("{app} was open without the control channel and could not be restarted (nothing asked, nothing forced): {e}"),
+        };
+    }
     if r.action == "permission_setting" {
         let shown = |key: &str| text(key).unwrap_or("not set");
         return format!("{}: {} → {}{}", text("key").unwrap_or("?"), shown("from"), shown("to"), by());

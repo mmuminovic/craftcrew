@@ -30,6 +30,10 @@ pub struct Config {
     pub default_permission: PermissionMode,
     /// The desktop app asks before running in `dangerous` mode; the CLI never asks.
     pub confirm_dangerous: bool,
+    /// A task in `dangerous` mode still asks before an app that is open without the control
+    /// channel is restarted with it (`Hub::ready`). `false` (the default): it restarts the app
+    /// itself, the regular way, and writes it to the audit; the other modes always ask.
+    pub ask_before_restart_in_dangerous: bool,
     /// Most turns an agent may take in one task.
     pub max_turns: u32,
     /// Seconds to wait for the user to approve a risky action before refusing it.
@@ -69,6 +73,7 @@ impl Default for Config {
             default_mode: RunMode::PerApp,
             default_permission: PermissionMode::Standard,
             confirm_dangerous: true,
+            ask_before_restart_in_dangerous: false,
             max_turns: 40,
             approval_timeout_s: 300,
             isolate_mcp: true,
@@ -535,6 +540,11 @@ default_mode = "per_app"
 default_permission = "standard"
 # The desktop app asks for confirmation before working in dangerous mode (the CLI does not ask).
 confirm_dangerous = true
+# An app you opened yourself (from the Dock) has no control channel, and CraftCrew must restart it
+# to work in it. A task in dangerous mode does that without asking: the app quits the regular way
+# (it still asks you about unsaved changes, and is never quit by force) and the restart is in the
+# audit. true: ask first, as the other modes always do.
+ask_before_restart_in_dangerous = false
 # Most turns an agent may take in one task.
 max_turns = 40
 # How many seconds to wait for you to approve a risky action before it is denied.
@@ -794,6 +804,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("default_mode", Kind::Choice(RunMode::NAMES)),
     ("default_permission", Kind::Choice(PermissionMode::NAMES)),
     ("confirm_dangerous", Kind::Bool),
+    ("ask_before_restart_in_dangerous", Kind::Bool),
     ("max_turns", COUNT),
     ("approval_timeout_s", COUNT),
     ("isolate_mcp", Kind::Bool),
@@ -1448,6 +1459,9 @@ mod tests {
         set(&paths, "concurrency.global", "5").unwrap();
         set(&paths, "app_dirs", "/Applications, ~/Apps").unwrap();
         set(&paths, "confirm_dangerous", "false").unwrap();
+        assert!(!load_config(&paths).unwrap().ask_before_restart_in_dangerous, "not asked unless the user says so");
+        set(&paths, "ask_before_restart_in_dangerous", "true").unwrap();
+        assert!(load_config(&paths).unwrap().ask_before_restart_in_dangerous);
         set(&paths, "updates.release_url", "file:///tmp/{app}.json").unwrap();
         let text = file(&paths);
         assert!(text.contains("global = 5   # in total"), "{text}");
@@ -1527,6 +1541,7 @@ mod tests {
             ("default_mode", "both", "allowed values: per_app, single"),
             ("apps.lightcraft.default_permission", "all", "allowed values: read, standard, auto, dangerous"),
             ("confirm_dangerous", "yes", "allowed values: true, false"),
+            ("ask_before_restart_in_dangerous", "1", "allowed values: true, false"),
             ("max_turns", "0", "a whole number from 1 to 4294967295 expected"),
             ("concurrency.global", "three", "a whole number from 1"),
             ("ui.control_port", "70000", "a whole number from 1 to 65535 expected"),
