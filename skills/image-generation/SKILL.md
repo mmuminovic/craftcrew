@@ -63,9 +63,11 @@ or two. Calls run one after another.
   keep its shape, proportions and colors. Image 2 is the look: keep its light and palette"). A
   picture on the web is saved with `fetch_file` first. One person, one product, one look: pass
   the same references in the same order to every picture of a set.
-- **`size`**: `square`, `landscape`, `portrait` or a ratio (`16:9`, `4:5`). The generator has
-  only a few sizes of its own: ask for the shape, with room around the subject, and make the
-  exact pixels in the app (crop, extend, resize). `image_info` says what came back.
+- **`size`**: `square`, `landscape`, `portrait` or a ratio (`16:9`, `4:5`). Only the shape is
+  asked for: the generator chooses its own pixels (a square came as 1254 × 1254), so ask with
+  room around the subject and make the exact size in the app (crop, extend, resize). The answer
+  has the real `width` and `height`, and says so when the picture did not come in the shape you
+  asked for; `image_info` reads it again later.
 - **`name`**: the file's name without extension, by what it is (`hero`, `kf03-pour`,
   `bg-kitchen`). The picture is saved as `assets/generated/<name>.png` in the session's folder;
   a second one of the same name becomes `<name>-2`, nothing is ever replaced.

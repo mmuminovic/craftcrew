@@ -548,7 +548,7 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "prompt": {"type": "string", "description": "What the picture shows, in full sentences; at most 4000 characters."},
                    "references": {"type": "array", "maxItems": crate::generate::MAX_REFERENCES, "items": {"type": "string"},
                        "description": "PNG, JPEG or WebP files to go by, in the order the prompt names them: paths inside the task's folders or its material; a relative path is taken from the task folder."},
-                   "size": {"type": "string", "description": "The shape: auto (default), square, landscape or portrait; a ratio such as 16:9 or pixels such as 1536x1024 are taken as the nearest of them. The generator makes a few fixed sizes: crop and scale in the app."},
+                   "size": {"type": "string", "description": "The shape: auto (default), square, landscape or portrait; a ratio such as 16:9 or pixels such as 1536x1024 are taken as the nearest of them. The generator chooses its own pixel size (a square came as 1254 x 1254): the answer has the real one; crop and scale in the app."},
                    "name": {"type": "string", "description": "The picture's file name without extension (letters, digits, - and _); default image. A taken name gets -2, -3, …"}}), &["prompt"]),
                "annotations": {"readOnlyHint": false, "openWorldHint": true}}),
         json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
@@ -1702,12 +1702,18 @@ impl Hub {
         shape: Shape,
         name: String,
     ) -> Result<ToolResult, String> {
-        // The strictest mode of the task's apps, as the agent itself gets.
-        let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
-        if mode == PermissionMode::Read {
-            return Err("generate_image makes a file and uses the user's plan allowance; this task is read only (permission mode \"Read only\"). \
-                 Tell the user what you would generate."
-                .into());
+        // Decided as a media tool is (`Policy::media`), in the strictest mode of the task's apps:
+        // a picture is a new file in the task's own folders, so it is refused only when the task
+        // is read only. Past the message's count it is a risky call (below).
+        let (mode, _) = self.media_scope(backend);
+        let tool = crate::generate::ACTION;
+        if let Decision::Deny { reason } | Decision::NeedsApproval { reason, .. } = self.policy.media(mode, tool, &crate::policy::MediaEffect::Write)
+        {
+            return Err(format!(
+                "Not allowed in mode \"{}\": {reason}. generate_image makes a file and uses the user's plan allowance. No picture was made; \
+                 tell the user what you would generate.",
+                mode.label()
+            ));
         }
         let budget = backend.image_budget();
         if !budget.allowed {
@@ -1721,18 +1727,28 @@ impl Hub {
         let references = references.iter().map(|r| crate::generate::reference_path(r, &self.task.workdir, &roots)).collect::<Result<Vec<_>, _>>()?;
         let args = GenerateArgs { prompt, references, shape, name };
 
+        // Past the count: asked in Standard, refused in Auto, never asked in Dangerous.
         let n = budget.made.saturating_add(1);
-        if budget.made >= budget.max && mode != PermissionMode::Dangerous {
-            let over = format!("this message has made {} of the {} pictures a message may make", budget.made, budget.max);
-            if mode == PermissionMode::Auto {
-                return Err(format!(
-                    "Not allowed in mode \"{}\": {over}, and one more needs the user's approval, which this mode never asks for. No picture was \
-                     made. Work with the pictures you have, or tell the user which ones are still missing.",
-                    mode.label()
-                ));
-            }
+        let over = format!("this message has made {} of the {} pictures a message may make", budget.made, budget.max);
+        let past = crate::policy::MediaEffect::Risky {
+            why: format!("{over}, and each further one uses more of the user's plan allowance"),
+            risk: craftcrew_proto::Risk::Outside,
+        };
+        let decision = if budget.made >= budget.max { self.policy.media(mode, tool, &past) } else { Decision::Allow };
+        if let Decision::Deny { reason } = &decision {
+            return Err(format!(
+                "Not allowed in mode \"{}\": {reason}. No picture was made. Work with the pictures you have, or tell the user which ones are \
+                 still missing.",
+                mode.label()
+            ));
+        }
+        if matches!(decision, Decision::NeedsApproval { .. }) {
+            // The question is carried by the task's first app; a task without one cannot ask.
             let Some(app) = self.task.apps.first().copied() else {
-                return Err(format!("{over}. No picture was made; tell the user which ones are still missing."));
+                return Err(format!(
+                    "One more picture needs the user's approval ({over}), and a task without an app cannot ask for one. No picture was made; \
+                     tell the user which ones are still missing."
+                ));
             };
             let ask = ApprovalAsk {
                 app,
@@ -1761,6 +1777,13 @@ impl Hub {
             }
         }
 
+        // What runs, on the task's row, before the generator answers: a picture takes from some
+        // twenty seconds to a few minutes.
+        backend.event(AgentEvent::Progress {
+            text: format!("generate_image {}: picture {n} of this message is being made", args.name),
+            done: None,
+            total: None,
+        });
         let made = backend.generate_image(&args, &crate::layout::generated_dir(&self.task.assets))?;
         backend.event(AgentEvent::Generated {
             path: made.path.display().to_string(),
@@ -1774,20 +1797,34 @@ impl Hub {
         });
         backend.event(AgentEvent::FileWritten { path: made.path.display().to_string() });
         let left = budget.max.saturating_sub(n);
-        let mut answer = json!({
+        let count = if left > 0 {
+            format!("Picture {n} of this message; {left} more before the user is asked.")
+        } else {
+            format!("Picture {n} of this message: the limit of {} is reached, each further one needs the user's approval.", budget.max)
+        };
+        // The generator chooses its own pixels: the real size is what counts, and a picture that
+        // did not come in the shape asked for is said to be so.
+        let size = if args.shape.fits(made.width, made.height) {
+            format!(
+                "It is {} × {} px: the generator chooses its own size, so cut or scale it in the app when an exact size is needed.",
+                made.width, made.height
+            )
+        } else {
+            format!(
+                "It is {} × {} px, NOT the {} picture that was asked for: crop it in the app, or make it again with the shape described in the prompt.",
+                made.width,
+                made.height,
+                args.shape.as_str()
+            )
+        };
+        let answer = json!({
             "path": made.path, "width": made.width, "height": made.height, "bytes": made.bytes, "format": made.format,
+            "size_asked": args.shape.as_str(),
             "generator": made.generator, "seconds": made.seconds,
             "log": made.path.with_file_name(crate::generate::LOG),
             "made_in_this_message": n, "limit": budget.max,
-            "note": if left > 0 {
-                format!("Picture {n} of this message; {left} more before the user is asked. Look at it before you use it.")
-            } else {
-                format!("Picture {n} of this message: the limit of {} is reached, each further one needs the user's approval. Look at it before you use it.", budget.max)
-            },
+            "note": format!("{count} {size} Look at it before you use it."),
         });
-        if let Some(revised) = &made.revised_prompt {
-            answer["revised_prompt"] = json!(revised);
-        }
         let mut result = json_text(&answer);
         // The picture itself, so the agent sees what was made (a large one is opened from the path).
         if made.bytes <= RENDER_INLINE_MAX
@@ -3646,7 +3683,6 @@ mod tests {
                 generator: craftcrew_proto::AgentKind::Codex,
                 generator_version: Some("0.171.0".into()),
                 seconds: 21,
-                revised_prompt: Some("A glass jar of honey on a table.".into()),
             })
         }
     }
@@ -3690,15 +3726,19 @@ mod tests {
             (answer["generator"].as_str(), answer["made_in_this_message"].as_u64(), answer["limit"].as_u64()),
             (Some("codex"), Some(3), Some(8))
         );
-        assert_eq!(answer["revised_prompt"], "A glass jar of honey on a table.");
-        assert!(answer["note"].as_str().unwrap().contains("5 more before the user is asked"), "{answer}");
-        // `Generated` for the conversation, then `FileWritten` like every file the hub makes.
+        // The real size, and that the generator chose it; the count of this message.
+        let note = answer["note"].as_str().unwrap();
+        assert_eq!(answer["size_asked"], "landscape");
+        assert!(note.contains("5 more before the user is asked") && note.contains("It is 96 × 64 px: the generator chooses its own size"), "{note}");
+        // What runs is said before the generator answers; then `Generated` for the conversation
+        // and `FileWritten` like every file the hub makes.
         let events: Vec<&AgentEvent> =
-            backend.events.iter().filter(|e| matches!(e, AgentEvent::Generated { .. } | AgentEvent::FileWritten { .. })).collect();
+            backend.events.iter().filter(|e| !matches!(e, AgentEvent::ToolCall { .. } | AgentEvent::ToolResult { .. })).collect();
         let path = session.join("assets/generated/hero.png").display().to_string();
         assert_eq!(
             events,
             [
+                &AgentEvent::Progress { text: "generate_image hero: picture 3 of this message is being made".into(), done: None, total: None },
                 &AgentEvent::Generated {
                     path: path.clone(),
                     prompt: "A glass jar of honey.".into(),
@@ -3712,6 +3752,11 @@ mod tests {
                 &AgentEvent::FileWritten { path }
             ]
         );
+
+        // A picture that did not come in the shape asked for is said to be so.
+        let r = hub.call(&mut backend, "generate_image", &json!({"prompt": "A tall jar.", "size": "portrait"}));
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert!(answer["note"].as_str().unwrap().contains("It is 96 × 64 px, NOT the portrait picture that was asked for"), "{answer}");
 
         // Checked before anything is generated.
         std::fs::write(session.join("assets/notes.txt"), "not a picture").unwrap();
@@ -3728,7 +3773,7 @@ mod tests {
             let r = hub.call(&mut backend, "generate_image", &args);
             assert!(r.is_error && text_of(&r).contains(why), "{args}: {}", text_of(&r));
         }
-        assert_eq!(backend.made.len(), 1, "nothing more was generated");
+        assert_eq!(backend.made.len(), 2, "nothing more was generated");
     }
 
     #[test]
@@ -3739,8 +3784,12 @@ mod tests {
         // Read only: nothing is made, and the budget is not even looked at.
         let mut read = Generating::new(PermissionMode::Read, 0);
         let r = hub.call(&mut read, "generate_image", &ask);
-        assert!(r.is_error && text_of(&r).contains("read only"), "{}", text_of(&r));
-        assert!(read.made.is_empty() && read.asks.is_empty());
+        assert!(
+            r.is_error && text_of(&r).contains("Not allowed in mode \"Read only\"") && text_of(&r).contains("tell the user what you would generate"),
+            "{}",
+            text_of(&r)
+        );
+        assert!(read.made.is_empty() && read.asks.is_empty() && !read.events.iter().any(|e| matches!(e, AgentEvent::Progress { .. })));
 
         // Turned off for this work (Options › Images, or the settings): its own words.
         let mut off = Generating::new(PermissionMode::Dangerous, 0);
@@ -3782,8 +3831,17 @@ mod tests {
         // "Auto" never asks: past the limit it is refused. A limit of 0 asks for every picture.
         let mut auto = Generating::new(PermissionMode::Auto, 8);
         let r = hub.call(&mut auto, "generate_image", &ask);
-        assert!(r.is_error && text_of(&r).contains("Not allowed in mode"), "{}", text_of(&r));
+        assert!(
+            r.is_error && text_of(&r).contains("Not allowed in mode \"Auto\"") && text_of(&r).contains("this message has made 8 of the 8 pictures"),
+            "{}",
+            text_of(&r)
+        );
         assert!(auto.asks.is_empty() && auto.made.is_empty());
+        // A task without an app has nobody to carry the question: refused, in its own words.
+        let bare = Hub::new(task(&[], Path::new("/w/tasks/t")));
+        let mut alone = Generating::new(PermissionMode::Standard, 8);
+        let r = bare.call(&mut alone, "generate_image", &ask);
+        assert!(r.is_error && alone.made.is_empty() && alone.asks.is_empty(), "{}", text_of(&r));
         let mut none = Generating::new(PermissionMode::Standard, 0);
         none.budget.max = 0;
         assert!(!hub.call(&mut none, "generate_image", &ask).is_error);

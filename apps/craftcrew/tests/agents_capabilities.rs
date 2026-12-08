@@ -61,7 +61,7 @@ fn three_agents_with_the_image_tool_on() {
     assert_eq!((gemini.image, gemini.video), (Capability::No, Capability::No));
     assert!(gemini.reason.as_deref().unwrap().contains("not signed in"), "{gemini:?}");
     assert_eq!(all.image_maker(), Some(AgentKind::Codex));
-    assert_eq!(all.render.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["chromium", "node"]);
+    assert_eq!(all.render.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["chromium", "node", "ffmpeg"]);
 
     // Signed in: assumed, since `agy` has nothing to ask.
     std::fs::create_dir_all(s.tmp.path().join(".gemini/antigravity-cli")).unwrap();
@@ -85,7 +85,7 @@ fn three_agents_with_the_image_tool_on() {
         "{text}"
     );
     assert!(text.contains("\n  Codex:       images ✓  video ✗  Codex's built-in image_gen tool"), "{text}");
-    assert!(text.contains("\nPictures from code\n  chromium:    "), "{text}");
+    assert!(text.contains("\nPictures and clips from code\n  chromium:    "), "{text}");
     assert!(text.contains("\nPictures are made by Codex; "), "{text}");
     assert!(!s.craftcrew(&["agents", "capabilities", "gpt"]).status.success(), "an unknown agent");
 }
@@ -244,4 +244,28 @@ fn the_browser_named_by_the_variable_is_the_one_reported() {
     assert!(chromium.note.starts_with("No Chromium browser was found"), "{chromium:?}");
     let text = s.ok(&["agents", "capabilities"]);
     assert!(text.contains("\n  chromium:    ✗ not found\n"), "{text}");
+}
+
+/// FFmpeg in the list is the dependency registry's (`craftcrew deps`), found or not.
+#[test]
+fn ffmpeg_is_the_one_of_the_dependency_registry() {
+    use craftcrew_testkit::fake_deps::{FfmpegBuild, fake_ffmpeg};
+    // The sandbox looks nowhere for media programs: none.
+    let s = lab(&[]);
+    let all = capabilities(&s, &["claude"]);
+    let ffmpeg = all.render.iter().find(|t| t.name == "ffmpeg").unwrap();
+    assert_eq!(ffmpeg.path, None);
+    assert!(ffmpeg.note.contains("`craftcrew deps` shows how to get it"), "{ffmpeg:?}");
+    assert!(s.ok(&["agents", "capabilities"]).contains("\n  ffmpeg:      ✗ not found\n"));
+
+    // The one the registry is pointed at: its path and version, as `craftcrew deps` has them.
+    let dir = tempfile::tempdir().unwrap();
+    let program = fake_ffmpeg(dir.path(), "9.1", FfmpegBuild::Full).unwrap();
+    let s = lab(&[("CRAFTCREW_FFMPEG", program.display().to_string())]);
+    let all = capabilities(&s, &["claude"]);
+    let ffmpeg = all.render.iter().find(|t| t.name == "ffmpeg").unwrap();
+    assert_eq!(ffmpeg.path.as_deref(), program.to_str());
+    assert!(ffmpeg.note.starts_with("FFmpeg 9.1: ") && ffmpeg.note.contains("media_run"), "{ffmpeg:?}");
+    let deps: Vec<craftcrew_proto::deps::DepStatus> = serde_json::from_str(&s.ok(&["deps", "check", "ffmpeg", "--json"])).unwrap();
+    assert_eq!(deps[0].path.as_deref(), program.to_str());
 }

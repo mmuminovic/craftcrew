@@ -2,21 +2,25 @@
 //! image tool on that agent's subscription (docs/ARCHITECTURE.md › AI generation). CraftCrew
 //! calls no image service and holds no key for one.
 //!
-//! The generator is Codex (`image_gen` on the ChatGPT plan). `agy` has a tool too, but nothing
-//! about it is confirmed by a run yet, so it is not used. For one picture:
+//! The generator is Codex (`image_gen` on the ChatGPT plan; one real run is recorded in
+//! docs/SMOKE.md, 2026-12-08). `agy` has a tool too, but no run of it has been made (it needs the
+//! user's sign-in in a browser), so it is not used. For one picture:
 //!
 //! 1. Codex must be installed, signed in through the subscription and of a version that lists the
 //!    `image_generation` feature ([`generator`]); else the error says which of these is missing.
-//! 2. One short run of it is started ([`craftcrew_agents::codex::image_command`]): only the image
-//!    tool, nothing of the user's configuration, no hub, a read-only sandbox in an empty scratch
-//!    folder, the cleaned environment of every agent. One run at a time, however many tasks ask.
-//!    It ends at [`TIMEOUT`], and at once when the task that asked for it ended.
-//! 3. What it left is read ([`craftcrew_agents::codex::image_output`], which holds what no real
-//!    run has confirmed yet) and the picture is looked for ([`find_picture`]): a file the output
-//!    names, else a new picture in Codex's own folder or in the scratch folder. It must be a PNG,
-//!    JPEG or WebP by its own bytes.
-//! 4. The picture is **copied** into `assets/generated/<name>.<ext>` (never over a file; the
-//!    CLI's own copy stays where it is), `GENERATED.md` there gets its entry, and the audit a row.
+//! 2. One short run of it is started ([`craftcrew_agents::codex::image_command`]): a task's own
+//!    command with the image tool on, without the hub, in an empty scratch folder, the user's own
+//!    skills, plugins and MCP servers off and Codex's own skills on (its `imagegen` skill is how
+//!    it reaches the tool), the cleaned environment of every agent. One run at a time, however
+//!    many tasks ask. It ends at [`TIMEOUT`], and at once when the task that asked for it ended.
+//! 3. No event of the run carries the picture: Codex saves it in its own
+//!    `$CODEX_HOME/generated_images/<thread_id>/` ([`craftcrew_agents::codex::image_output`]).
+//!    The picture is the file that appeared there during the run ([`find_picture`]); it must be
+//!    a PNG, JPEG or WebP by its own bytes.
+//! 4. The picture is **copied** into `assets/generated/<name>.<ext>` (never over a file; nothing
+//!    of Codex's is moved or deleted), `GENERATED.md` there gets its entry, and the audit a row.
+//!    Its size is whatever the generator chose (1254 × 1254 for a square in the real run): the
+//!    answer has the real one, and fitting it is the agent's work in the app.
 //!
 //! A plan limit in the run's output is told as such ([`craftcrew_agents::detect_limit`]); it is
 //! not recorded as the agent's limit, since the allowance for pictures is not the one for tasks.
@@ -172,10 +176,11 @@ fn sweep(scratch_root: &Path) {
     }
 }
 
-/// The generator's `CODEX_HOME`: the variable, else `~/.codex`.
-fn codex_home() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    var("CODEX_HOME").or_else(|| var("HOME").or_else(|| var("USERPROFILE")).map(|home| home.join(".codex")))
+/// The user's home folder and the generator's `CODEX_HOME` (the variable, else `~/.codex`).
+fn homes() -> Option<(PathBuf, PathBuf)> {
+    let home = std::env::home_dir()?;
+    let codex_home = craftcrew_agents::codex::codex_home(&home, std::env::var_os("CODEX_HOME").as_deref());
+    Some((home, codex_home))
 }
 
 /// When `path`, a file with something in it, was last written.
@@ -208,24 +213,26 @@ pub(crate) fn snapshot(folders: &[PathBuf]) -> HashSet<PathBuf> {
     found.into_iter().collect()
 }
 
-/// The file the run made, of what its output says (`output`): the first file it names that was
-/// not there `before` the run and was written since `since`; else the newest file in the folders
-/// it points to (and in its own `scratch` folder) that was not there before. Whether it is a
-/// picture is the caller's check.
+/// The file the run made: of the files that were not there `before` the run, in the folder of
+/// the run's own conversation (`output.folders`) or in its `scratch` folder, the one the agent's
+/// answer names, else the newest. Whether it is a picture is the caller's check.
 ///
-/// The second way is a guess (it is only taken when the run named no file): a picture that
-/// another Codex conversation of the user's saved in the same folder in the same minute would be
-/// taken for this run's.
+/// A file is never taken on the answer's word alone: a path outside those folders is not looked
+/// at, whatever the agent says. With a `thread_id` in the output the folder is this run's alone;
+/// without one (no real run has printed none) it is all of Codex's `generated_images`, and then
+/// a picture that another Codex conversation of the user's saved there in the same minute could
+/// be taken for this run's.
 pub(crate) fn find_picture(output: &ImageOutput, before: &HashSet<PathBuf>, scratch: &Path, since: SystemTime) -> Option<PathBuf> {
-    let is_new = |path: &Path| !before.contains(path) && written(path).is_some_and(|at| at >= since);
-    if let Some(named) = output.named.iter().find(|p| is_new(p)) {
-        return Some(named.clone());
-    }
     let mut found = Vec::new();
     for dir in output.folders.iter().map(PathBuf::as_path).chain([scratch]) {
         files(dir, DEPTH, &mut found);
     }
-    found.into_iter().filter(|p| !before.contains(p)).filter_map(|p| written(&p).map(|at| (at, p))).max_by_key(|(at, _)| *at).map(|(_, path)| path)
+    let new: Vec<(SystemTime, PathBuf)> =
+        found.into_iter().filter(|p| !before.contains(p)).filter_map(|p| written(&p).filter(|at| *at >= since).map(|at| (at, p))).collect();
+    if let Some(named) = output.named.iter().find(|named| new.iter().any(|(_, p)| p == *named)) {
+        return Some(named.clone());
+    }
+    new.into_iter().max_by_key(|(at, _)| *at).map(|(_, path)| path)
 }
 
 /// `<dir>/<name>.<ext>`, or `<name>-2`, `-3`, … when taken; the file is made (empty) so that two
@@ -286,16 +293,21 @@ pub(crate) fn generate(
     stop: &dyn Fn() -> bool,
 ) -> Result<Generated, String> {
     std::fs::create_dir_all(scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    // Without a home folder there is nowhere Codex could be signed in; the run says so itself.
+    let (home, codex_home) = homes().map_or_else(|| (None, scratch.to_owned()), |(home, codex_home)| (Some(home), codex_home));
+    // The user's own skills and servers stay out, as in a task; Codex's own skills stay.
+    let user = home.as_deref().map(|home| craftcrew_agents::codex::user_extras(home, &codex_home)).unwrap_or_default();
     let spec = image_command(&ImageRun {
         cwd: scratch.to_owned(),
         prompt: generator_prompt(req),
         references: req.references.clone(),
         bin: Some(generator.bin.clone()),
+        user_skills: user.skills,
+        user_mcp_servers: user.mcp_servers,
     });
-    let home = codex_home().unwrap_or_else(|| scratch.to_owned());
-    // What is in the generator's own folder already is not this run's picture; a file a run names
-    // must also be written after the run started (two seconds of slack for a coarse clock).
-    let before = snapshot(&image_output("", &home).folders);
+    // What is in Codex's folder of generated pictures already is not this run's picture; its
+    // file must also be written after the run started (two seconds of slack for a coarse clock).
+    let before = snapshot(&image_output("", &codex_home, home.as_deref()).folders);
     let since = SystemTime::now().checked_sub(Duration::from_secs(2)).unwrap_or(SystemTime::UNIX_EPOCH);
     let options = SpawnOptions {
         cwd: Some(scratch.to_owned()),
@@ -304,8 +316,14 @@ pub(crate) fn generate(
     };
     let run = run_to_end(&generator.bin, &spec.args, options, limit, stop)
         .map_err(|e| format!("The picture generator could not be started: {e}. {INSTEAD}"))?;
-    let output = image_output(&run.stdout, &home);
-    log::info!("generate: {} ended ({}) after {} s, naming {} file(s)", generator.bin.display(), run.status, run.took.as_secs(), output.named.len());
+    let output = image_output(&run.stdout, &codex_home, home.as_deref());
+    log::info!(
+        "generate: {} ended ({}) after {} s, conversation {}",
+        generator.bin.display(),
+        run.status,
+        run.took.as_secs(),
+        output.thread.as_deref().unwrap_or("unknown")
+    );
     // A run that was stopped, failed or said it cannot left nothing to trust, whatever is on the
     // disk.
     let refused = output.answer.as_deref().and_then(cannot).is_some();
@@ -342,7 +360,6 @@ pub(crate) fn generate(
         generator: generator.agent,
         generator_version: generator.version.clone(),
         seconds: u32::try_from(run.took.as_secs()).unwrap_or(u32::MAX),
-        revised_prompt: output.revised_prompt,
     })
 }
 
@@ -445,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_is_the_named_file_or_the_newest_new_one() {
+    fn the_picture_is_a_new_file_of_the_runs_own_conversation() {
         let tmp = tempfile::tempdir().unwrap();
         let (own, scratch) = (tmp.path().join("codex/generated_images"), tmp.path().join("scratch"));
         std::fs::create_dir_all(own.join("t0")).unwrap();
@@ -455,29 +472,48 @@ mod tests {
         let before = snapshot(std::slice::from_ref(&own));
         assert_eq!(before, HashSet::from([own.join("t0/old.png")]));
         let since = SystemTime::now() - Duration::from_secs(5);
+        // What the run printed: its conversation is `t1`.
         let output = |named: &[&Path]| ImageOutput {
+            thread: Some("t1".into()),
             named: named.iter().map(|p| p.to_path_buf()).collect(),
-            folders: vec![own.clone()],
+            folders: vec![own.join("t1")],
             ..ImageOutput::default()
         };
 
         // Nothing new yet: what was there before is never the picture, named or not.
         assert_eq!(find_picture(&output(&[]), &before, &scratch, since), None);
         assert_eq!(find_picture(&output(&[&own.join("t0/old.png")]), &before, &scratch, since), None);
-        // A named file that is not there does not count; a new file in the folder does.
+        // The file that appeared in the conversation's folder, whatever the answer says.
         std::fs::create_dir_all(own.join("t1")).unwrap();
-        std::fs::write(own.join("t1/ig_1.png"), b"one").unwrap();
-        assert_eq!(find_picture(&output(&[&tmp.path().join("nowhere.png")]), &before, &scratch, since), Some(own.join("t1/ig_1.png")));
-        // The named one wins over anything else that is new.
-        std::fs::write(scratch.join("other.png"), b"two").unwrap();
-        assert_eq!(find_picture(&output(&[&own.join("t1/ig_1.png")]), &before, &scratch, since), Some(own.join("t1/ig_1.png")));
-        // Without a name, a new file in the scratch folder counts as well; an empty file never.
-        std::fs::remove_file(own.join("t1/ig_1.png")).unwrap();
+        std::fs::write(own.join("t1/exec-1.png"), b"one").unwrap();
+        assert_eq!(find_picture(&output(&[]), &before, &scratch, since), Some(own.join("t1/exec-1.png")));
+        assert_eq!(find_picture(&output(&[&tmp.path().join("nowhere.png")]), &before, &scratch, since), Some(own.join("t1/exec-1.png")));
+        // A new picture of another conversation, saved in the same minute, is not this run's;
+        // and a new file somewhere else is not taken on the answer's word.
+        std::fs::create_dir_all(own.join("t2")).unwrap();
+        std::fs::write(own.join("t2/exec-1.png"), b"another conversation").unwrap();
+        std::fs::write(tmp.path().join("private.png"), b"not the run's").unwrap();
+        for named in [own.join("t2/exec-1.png"), tmp.path().join("private.png")] {
+            assert_eq!(find_picture(&output(&[&named]), &before, &scratch, since), Some(own.join("t1/exec-1.png")));
+        }
+        std::fs::remove_file(own.join("t1/exec-1.png")).unwrap();
+        assert_eq!(find_picture(&output(&[&tmp.path().join("private.png")]), &before, &scratch, since), None);
+        // Of two new files the named one is taken, else the newest; a copy the agent left in the
+        // run's own folder counts as well; an empty file never.
+        std::fs::write(own.join("t1/exec-1.png"), b"one").unwrap();
         std::fs::write(own.join("t1/empty.png"), b"").unwrap();
-        assert_eq!(find_picture(&output(&[]), &before, &scratch, since), Some(scratch.join("other.png")));
-        // A named file written before the run started is not its picture.
+        std::fs::write(scratch.join("copy.png"), b"two").unwrap();
+        assert_eq!(find_picture(&output(&[&own.join("t1/exec-1.png")]), &before, &scratch, since), Some(own.join("t1/exec-1.png")));
+        assert_eq!(find_picture(&output(&[&scratch.join("copy.png")]), &before, &scratch, since), Some(scratch.join("copy.png")));
+        std::fs::remove_file(own.join("t1/exec-1.png")).unwrap();
+        assert_eq!(find_picture(&output(&[]), &before, &scratch, since), Some(scratch.join("copy.png")));
+        // A file written before the run started is not its picture.
         let later = SystemTime::now() + Duration::from_secs(60);
-        assert_eq!(find_picture(&output(&[&scratch.join("other.png")]), &snapshot(&[own.clone(), scratch.clone()]), &scratch, later), None);
+        assert_eq!(find_picture(&output(&[&scratch.join("copy.png")]), &before, &scratch, later), None);
+
+        // Without a conversation in the output (never seen) all of Codex's folder is looked in.
+        let all = ImageOutput { folders: vec![own.clone()], ..ImageOutput::default() };
+        assert_eq!(find_picture(&all, &before, &tmp.path().join("no-scratch"), since), Some(own.join("t2/exec-1.png")));
     }
 
     #[test]
@@ -506,7 +542,7 @@ mod tests {
     fn each_way_of_leaving_no_picture_has_its_own_words() {
         let g = Generator { agent: AgentKind::Codex, bin: "/bin/codex".into(), version: None };
         let limit = Duration::from_secs(300);
-        let why = |run: &Finished| why_not(&g, run, &image_output(&run.stdout, Path::new("/c")), limit);
+        let why = |run: &Finished| why_not(&g, run, &image_output(&run.stdout, Path::new("/c"), None), limit);
 
         let hit = r#"{"type":"error","message":"You've hit your usage limit. Upgrade to Plus to continue using Codex, or try again at Oct 14th, 2026 3:05 PM."}"#;
         let e = why(&finished(false, hit, ""));
@@ -534,8 +570,12 @@ mod tests {
         // Only the shape of the arguments: the run itself is covered by the CLI's tests with the
         // stand-in Codex.
         let req = GenerateArgs { prompt: "A jar".into(), references: vec!["/s/a.png".into()], shape: Shape::Square, name: "jar".into() };
-        let spec =
-            image_command(&ImageRun { cwd: "/c/generate/1".into(), prompt: generator_prompt(&req), references: req.references.clone(), bin: None });
+        let spec = image_command(&ImageRun {
+            cwd: "/c/generate/1".into(),
+            prompt: generator_prompt(&req),
+            references: req.references.clone(),
+            ..ImageRun::default()
+        });
         assert!(spec.args.windows(2).any(|w| w == ["-C", "/c/generate/1"]) && spec.args.windows(2).any(|w| w == ["-i", "/s/a.png"]));
         assert!(spec.stdin.as_deref().unwrap().contains("Make it square"));
     }

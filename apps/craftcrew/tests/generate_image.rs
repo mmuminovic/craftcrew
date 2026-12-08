@@ -145,6 +145,13 @@ const JAR: &str = "A glass jar of honey on a wooden table, soft morning light, s
 fn claudes_call_gives_a_picture_in_the_sessions_assets_with_its_log_audit_row_and_event() {
     let (s, apps, _) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    // What the user's own Codex has: a skill, an MCP server, and the CLI's own `imagegen` skill.
+    let codex_home = s.tmp.path().join(".codex");
+    for dir in ["skills/mine", "skills/.system/imagegen"] {
+        std::fs::create_dir_all(codex_home.join(dir)).unwrap();
+        std::fs::write(codex_home.join(dir).join("SKILL.md"), "---\nname: x\ndescription: x\n---\n").unwrap();
+    }
+    std::fs::write(codex_home.join("config.toml"), "[mcp_servers.figma]\ncommand = \"figma-mcp\"\n").unwrap();
     let calls = json!([{"tool": "generate_image", "arguments": {"prompt": JAR, "size": "square", "name": "hero"}}]);
     let lab = Lab::with(s, &[("FAKE_MCP_CALLS_CLAUDE", calls.to_string())]);
     let c = Client::connect(&lab.s.socket()).unwrap().with_timeout(Duration::from_secs(60));
@@ -186,30 +193,46 @@ fn claudes_call_gives_a_picture_in_the_sessions_assets_with_its_log_audit_row_an
     );
     let written: Vec<Value> = lab.events(&sent.task.id, "file_written");
     assert!(written.iter().any(|e| e["path"].as_str() == picture.to_str()), "{written:?}");
+    // What runs was said before the generator answered.
+    let progress = lab.events(&sent.task.id, "progress");
+    assert!(progress.iter().any(|e| e["text"] == "generate_image hero: picture 1 of this message is being made"), "{progress:?}");
     // The stream a client reads has it too.
     let stream: Vec<Value> = c.call("tasks.events", &json!({"id": sent.task.id})).unwrap();
     assert!(stream.iter().any(|e| e["event"]["type"] == "generated"), "{stream:?}");
 
-    // The generator's run: only the image tool, nothing of the user's, a folder of its own under
-    // the cache (gone again), the prompt on stdin, and no API key.
+    // The generator's run: a task's command with the image tool on (what the real run that made
+    // a picture was started with), a folder of its own under the cache (gone again), the prompt
+    // on stdin, no hub and no API key.
     let runs = lab.image_runs();
     assert_eq!(runs.len(), 1);
     let args = argv(&runs[0]);
-    for flag in
-        ["exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "forced_login_method=\"chatgpt\"", "features.plugins=false"]
-    {
+    for flag in ["exec", "--json", "--skip-git-repo-check", "forced_login_method=\"chatgpt\"", "features.plugins=false"] {
         assert!(args.contains(&flag), "{flag}: {args:?}");
     }
-    assert!(args.windows(2).any(|w| w == ["--sandbox", "read-only"]), "{args:?}");
-    assert!(!args.iter().any(|a| a.contains("mcp_servers") || a.contains("bypass")), "{args:?}");
+    assert!(args.windows(2).any(|w| w == ["--sandbox", "workspace-write"]), "{args:?}");
+    for never in ["--ephemeral", "--ignore-user-config", "--ignore-rules", "--add-dir", "features.image_generation=false"] {
+        assert!(!args.contains(&never), "{never}: {args:?}");
+    }
+    assert!(!args.iter().any(|a| a.contains("mcp_servers.craftcrew") || a.contains("bypass")), "{args:?}");
+    // The user's own skill and server are off for it; Codex's own skills stay on, since
+    // `imagegen` is how it reaches its image tool.
+    assert!(args.contains(&"mcp_servers.figma.enabled=false"), "{args:?}");
+    let skills_off: Vec<&&str> = args.iter().filter(|a| a.starts_with("skills.config=")).collect();
+    assert_eq!(skills_off.len(), 1, "{args:?}");
+    assert!(skills_off[0].contains("/.codex/skills/mine/SKILL.md") && !skills_off[0].contains(".system"), "{skills_off:?}");
+    assert!(!args.iter().any(|a| a.contains(".system")), "{args:?}");
     let scratch = Path::new(runs[0]["cwd"].as_str().unwrap());
     assert!(scratch.starts_with(lab.s.home().canonicalize().unwrap().join("cache/generate")), "{scratch:?}");
     assert!(!scratch.exists(), "the scratch folder is removed");
     let stdin = runs[0]["stdin"].as_str().unwrap();
     assert!(stdin.contains(JAR) && stdin.contains("Make exactly one picture") && stdin.contains("square"), "{stdin}");
     assert!(runs[0]["api_vars"].as_object().unwrap().values().all(|v| v == false), "{:?}", runs[0]["api_vars"]);
-    // The CLI's own copy stays where it saved it: nothing of the user's Codex is removed.
-    assert!(lab.codex_folder().is_dir());
+    // The CLI's own copy stays where it saved it, in its conversation's folder: nothing of the
+    // user's Codex is moved or removed.
+    let conversations: Vec<PathBuf> = std::fs::read_dir(lab.codex_folder()).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(conversations.len(), 1, "{conversations:?}");
+    assert_eq!(std::fs::read(conversations[0].join("exec-1.png")).unwrap(), bytes);
+    assert!(codex_home.join("skills/.system/imagegen/SKILL.md").is_file() && codex_home.join("skills/mine/SKILL.md").is_file());
 
     // The session's own choice (Options › Images), from this message on: off. Claude's call is
     // answered with that, and nothing is started.
@@ -254,7 +277,9 @@ fn a_name_that_is_taken_other_formats_and_a_picture_nothing_names() {
         (answer["format"].as_str(), answer["generator"].as_str(), answer["made_in_this_message"].as_u64()),
         (Some("png"), Some("codex"), Some(1))
     );
-    assert_eq!(answer["revised_prompt"], "A test pattern of colored bars.");
+    // The real size, which the generator chose.
+    assert_eq!((answer["width"].as_u64(), answer["height"].as_u64(), answer["size_asked"].as_str()), (Some(96), Some(64), Some("auto")));
+    assert!(answer["note"].as_str().unwrap().contains("It is 96 × 64 px: the generator chooses its own size"), "{answer}");
     // The picture itself comes back too, so the agent sees what was made.
     let image = r.content.iter().find(|c| c["type"] == "image").expect("the picture itself");
     assert_eq!(image["mimeType"], "image/png");
@@ -271,14 +296,22 @@ fn a_name_that_is_taken_other_formats_and_a_picture_nothing_names() {
     assert!(!c.call_tool("generate_image", json!({"prompt": JAR})).unwrap().is_error);
     assert!(dir.join("generated/image-2.png").is_file());
 
-    // The run's output names no file (no item of the tool, an answer without a path): the new
-    // picture in Codex's own folder is found. And when only the answer names it.
-    for how in ["unnamed", "answer"] {
+    // However the run answers, the picture is the file that appeared in its conversation's
+    // folder: an answer without a path, the real run's answer (three lines, the path with `~`),
+    // two new files of which the answer names one, and an answer that names a new picture
+    // somewhere else, which is never taken.
+    // (In a task of their own: a message makes eight pictures before the user is asked.)
+    let (other, other_dir) = new_task(&lab.s, PermissionMode::Standard);
+    let mut second = lab.mcp(&other);
+    for how in ["unnamed", "tilde", "two", "elsewhere"] {
         lab.next(how);
-        let r = c.call_tool("generate_image", json!({"prompt": JAR, "name": how})).unwrap();
+        let r = second.call_tool("generate_image", json!({"prompt": JAR, "name": how})).unwrap();
         assert!(!r.is_error, "{how}: {}", text(&r));
-        assert_eq!(std::fs::read(dir.join(format!("generated/{how}.png"))).unwrap(), std::fs::read(media_fixture("image.png")).unwrap());
+        let made = std::fs::read(other_dir.join(format!("generated/{how}.png"))).unwrap();
+        assert_eq!(made, std::fs::read(media_fixture("image.png")).unwrap(), "{how}");
     }
+    assert!(lab.s.tmp.path().join("elsewhere.webp").is_file() && !other_dir.join("generated/elsewhere.webp").exists());
+    assert_eq!(lab.events(&other, "generated").len(), 4);
 
     // A reference of the task goes to the run as `-i`, by its full path; one outside it does not.
     std::fs::copy(media_fixture("image.jpg"), dir.join("product.jpg")).unwrap();
@@ -290,6 +323,9 @@ fn a_name_that_is_taken_other_formats_and_a_picture_nothing_names() {
     let reference = dir.canonicalize().unwrap().join("product.jpg");
     assert!(last.windows(2).any(|w| w[0] == "-i" && Path::new(w[1]) == reference), "{last:?}");
     assert!(runs.last().unwrap()["stdin"].as_str().unwrap().contains("portrait"), "{:?}", runs.last());
+    // The stand-in's picture is 96 × 64 whatever was asked: the answer says it is not portrait.
+    let answer: Value = serde_json::from_str(&text(&r)).unwrap();
+    assert!(answer["note"].as_str().unwrap().contains("NOT the portrait picture that was asked for"), "{answer}");
     let outside = lab.s.tmp.path().join("private.png");
     std::fs::copy(media_fixture("image.png"), &outside).unwrap();
     let r = c.call_tool("generate_image", json!({"prompt": JAR, "references": [outside]})).unwrap();
@@ -298,10 +334,10 @@ fn a_name_that_is_taken_other_formats_and_a_picture_nothing_names() {
 
     // One log for all of them, one audit row and one event each.
     let log = std::fs::read_to_string(dir.join("generated/GENERATED.md")).unwrap();
-    assert_eq!(log.matches("\n## ").count(), 7, "{log}");
+    assert_eq!(log.matches("\n## ").count(), 5, "{log}");
     assert!(log.contains("product.jpg"), "the reference is in the log: {log}");
-    assert_eq!(lab.audit().len(), 7);
-    assert_eq!(lab.events(&task, "generated").len(), 7);
+    assert_eq!(lab.audit().len(), 9);
+    assert_eq!(lab.events(&task, "generated").len(), 5);
 }
 
 /// Each way of not getting a picture says what happened in its own words, and leaves no file, no
@@ -346,7 +382,11 @@ fn read_mode_refuses_before_anything_is_started() {
     let (task, dir) = new_task(&lab.s, PermissionMode::Read);
     let mut c = lab.mcp(&task);
     let r = c.call_tool("generate_image", json!({"prompt": JAR})).unwrap();
-    assert!(r.is_error && text(&r).contains("this task is read only"), "{}", text(&r));
+    assert!(
+        r.is_error && text(&r).contains("Not allowed in mode \"Read only\"") && text(&r).contains("tell the user what you would generate"),
+        "{}",
+        text(&r)
+    );
     assert!(lab.image_runs().is_empty() && !dir.join("generated").exists());
 }
 

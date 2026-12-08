@@ -444,7 +444,11 @@ coordinator: talk it answers itself, with no plan and no app started.
   made whoever does the work. `craftcrew agents capabilities` says whether this computer has a
   generator.
   - Each picture is saved in the session's `assets/generated/`, never over a file, and
-    `GENERATED.md` there lists every one with its prompt, references and time.
+    `GENERATED.md` there lists every one with its prompt, references and time. Codex keeps its
+    own copy in `~/.codex/generated_images/`; CraftCrew copies from there and removes nothing.
+  - A picture takes from about twenty seconds to a few minutes. You ask for a shape (square,
+    landscape, portrait); the generator chooses the pixels, and the agent cuts the picture to
+    the exact size in the app.
   - A message makes at most **8** pictures (`images.max_per_message`); each further one asks you
     first (in **Auto** it is refused, in **Dangerously skip permissions** nothing is asked).
     `images.generate = false` turns generating off; a session can say otherwise for itself.

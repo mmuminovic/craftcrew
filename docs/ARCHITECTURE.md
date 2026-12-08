@@ -1236,17 +1236,22 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     every run, new and resumed. A picture made behind the hub's back would land in
     `$CODEX_HOME/generated_images`, outside the task, with no log and no count.
   - **One run per picture** (`craftcrew_agents::codex::image_command`): `codex -c
-    forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check --ephemeral
-    --ignore-user-config --ignore-rules -C <scratch> --sandbox read-only -c
-    features.image_generation=true -c features.plugins=false -c model_reasoning_effort="low" -`,
-    the prompt on stdin (`generate::generator_prompt`: make exactly one picture, no other work,
-    answer with the file's path or `CANNOT: <why>`). Nothing of the user's configuration, no hub,
-    no session kept, the cleaned environment of every agent (no API key reaches it), an empty
-    folder under `cache/generate/<id>/` (removed afterwards). One run at a time in the whole
-    daemon. 300 s at most (`CRAFTCREW_GENERATE_TIMEOUT_MS`), and it is stopped at once when the
-    task that asked ends.
-  - **What is checked first** (`Hub::generate`, before anything starts): the mode (refused in
-    Read only), the switch (`images.generate`, or the session's `generate_images`), the prompt
+    forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check -C <scratch>
+    --sandbox workspace-write [-c mcp_servers.<name>.enabled=false]… -c features.plugins=false
+    [-c skills.config=[…]] -c features.image_generation=true -`, the prompt on stdin
+    (`generate::generator_prompt`: make exactly one picture with your own image tool, no other
+    work, answer with the file's path or `CANNOT: <why>`). It is a task's own command without the
+    hub, the exchange folder and the web search, with the image tool on: the command a real run
+    made a picture with. The user's own skills, plugins and MCP servers are off as in a task;
+    **Codex's own skills (`~/.codex/skills/.system`) stay on**, since its `imagegen` skill is how
+    it reaches `image_gen` (the real run read it first; a test holds that nothing under `.system`
+    is ever turned off). The cleaned environment of every agent (no API key reaches it), an empty
+    folder under `cache/generate/<id>/` as the working root (removed afterwards). One run at a
+    time in the whole daemon. 300 s at most (`CRAFTCREW_GENERATE_TIMEOUT_MS`), and it is stopped
+    at once when the task that asked ends.
+  - **What is checked first** (`Hub::generate`, before anything starts): the mode, decided as a
+    media tool that writes a new file in the task's own folders (`Policy::media` with
+    `MediaEffect::Write`: refused in Read only, allowed otherwise), the switch (`images.generate`, or the session's `generate_images`), the prompt
     (1–4000 characters), `size` (`auto`, `square`, `landscape`, `portrait`, a ratio like `16:9` or
     pixels like `1536x1024`: only the shape goes on, as words in the prompt), `name` (a file name
     without extension; `image`), and up to 4 `references`: PNG, JPEG or WebP files of at most
@@ -1254,40 +1259,56 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   - **The limit per message**: `images.max_per_message` (8), or the session's
     `images_per_message`. The pictures of a message are the `generate_image` audit rows of its
     tasks (the task and those with its `batch_id`). Past the limit each further picture asks the
-    user (`ApprovalAsk` with action `generate_image` in the task's first app; "always for this
-    task" lifts the limit for the task). Standard: asked; Auto: refused without asking;
-    "Dangerously skip permissions": never asked. A limit of 0 asks for every picture.
+    user: it is a risky media call (`Policy::media` with `MediaEffect::Risky`), so Standard asks
+    (`ApprovalAsk` with action `generate_image` in the task's first app; "always for this task"
+    lifts the limit for the task; a task without an app cannot ask and is refused), Auto refuses
+    without asking, and "Dangerously skip permissions" never asks. A limit of 0 asks for every
+    picture.
   - **The result**: the file the run made must be a PNG, JPEG or WebP by its own bytes
     (`image_info`) and at most 50 MB; it is **copied** (the CLI's own copy stays) to
     `<assets>/generated/<name>.<ext>` (`layout::generated_dir`; `-2`, … when taken, never over a
     file). `GENERATED.md` beside it gets an entry (file, size, generator and its version, time,
-    seconds, the references, the prompt, the prompt as the tool rewrote it), the audit a row
-    (`generate_image`: task, generator, file, prompt, references, size, seconds), and the task
-    the events `Generated {path, prompt, generator, width, height, n, max, seconds}` and
-    `FileWritten`. The answer carries the path, the size, the count and the picture itself (up to
-    3 MB).
+    seconds, the references, the prompt), the audit a row (`generate_image`: task, generator,
+    file, prompt, references, size, seconds), and the task the events `Progress` (before the
+    generator starts: "generate_image <name>: picture n of this message is being made"),
+    `Generated {path, prompt, generator, width, height, n, max, seconds}` and `FileWritten`. The
+    answer carries the path, the count and the picture itself (up to 3 MB).
+  - **The size is the generator's.** Only the shape is asked for, in words; the pixels are what
+    Codex chose (1254 × 1254 for a square in the real run). The answer has the real `width` and
+    `height`, `size_asked`, and a note that says so, loudly when the picture did not come in the
+    shape asked for (`Shape::fits`). CraftCrew does not crop or scale it: fitting it to an exact
+    size is the agent's work in the app (or with `media_run`), where it sees what it cuts.
   - **Errors, each its own**: no generator; turned off; read only; the limit (asked, refused,
     not answered); the plan's limit (`detect_limit` on the run's output, with when it resets; it
     is not recorded as the agent's limit, since the allowance for pictures is not the one for
     tasks); the run said `CANNOT:`; it failed; it ran out of time; it left no file; the file is
     not a picture. None of them leaves a file, a log entry, an audit row or an event.
-  - **Not confirmed by a real run yet.** What `codex exec` prints for a picture and where it
-    saves it were read from Codex's binary and its `imagegen` skill, not seen in a run. All of it
-    is in one function, `craftcrew_agents::codex::image_output` (the item `image_generation` with
-    `saved_path` and `revised_prompt`; the folder `$CODEX_HOME/generated_images`), and the command
-    in `image_command`. So that neither fact is relied on alone, the picture is looked for in
-    this order (`generate::find_picture`): a file the tool's item names, a picture path in the
-    agent's answer, a picture path in any other event, and only then the newest file that was not
-    in Codex's folder (or the scratch folder) before the run. The last is a guess: a picture
-    another Codex conversation of the user's saved in the same minute would be taken. Also open:
-    whether the tool is offered under `--sandbox read-only` and with `--ephemeral`, and whether
-    `-i` files reach it as references.
+  - **What a real run showed** (codex-cli 0.171.0 on a ChatGPT plan, docs/SMOKE.md, 2026-12-08:
+    one picture in 23 s, exit 0, nothing asked), all of it in one function,
+    `craftcrew_agents::codex::image_output`:
+    - *No event carries the picture.* The stream had `thread.started`, `turn.started`, two
+      `agent_message` items, one `command_execution` (the `cat` of the `imagegen` skill) and
+      `turn.completed`: no item for the tool's call, no image data, no rewritten prompt.
+    - *The file* was `$CODEX_HOME/generated_images/<thread_id>/exec-<id>.png`, `thread_id` being
+      the one of `thread.started`: outside the run's folder.
+    - So the picture is the file that **appeared during the run in that conversation's folder**
+      (`generate::find_picture`: not there in the snapshot taken before the run, written since it
+      started; of several, the one the agent's last message names, else the newest). A copy the
+      agent left in the run's own scratch folder counts as well. A path the answer names anywhere
+      else is never taken: the answer chooses among the run's files, it does not point to one.
+      The file is copied; nothing in the user's `~/.codex` is moved or deleted.
+    - Still not seen in a run: a reference (`-i`; Codex's skill says its tool takes pictures
+      visible in the conversation), a user who has turned the feature off in their own settings
+      (then `-c features.image_generation=true` must turn it on), and a stream without
+      `thread.started` (then all of `generated_images` is looked in, where a picture another
+      Codex conversation saved in the same minute could be taken).
   - `cargo xtask smoke --generate codex` (`xtask/src/generate.rs`) starts exactly this command
     once against the real CLI and records the command, the events, what `image_output` read from
     them, the pictures that appeared, the lines about a permission and the time in
     `docs/SMOKE.md`. It spends a little of the plan's image allowance: the user runs it, never
     `ci` or an agent. `--generate gemini` records the same for `agy`, with the adapter's ordinary
-    command, for the generator that is still to come.
+    command, for the generator that is still to come: `agy` needs the user's sign-in in a
+    browser, no run of it has been made, and the capabilities say "not confirmed by a run".
   - Tests use the stand-in `codex` (`craftcrew_testkit::fake_image`, `FAKE_IMAGE`): it writes a
     fixture where the real CLI is said to save and prints the events as they are expected.
 - **The texts follow the probe.** Nothing an agent or the user reads says that CraftCrew cannot

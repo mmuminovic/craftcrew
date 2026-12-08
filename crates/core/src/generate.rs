@@ -30,8 +30,9 @@ pub const ACTION: &str = "generate_image";
 /// the extension each is saved under.
 pub const FORMATS: &[(&str, &str)] = &[("png", "png"), ("jpeg", "jpg"), ("webp", "webp")];
 
-/// The shape asked for. A generator makes a few fixed sizes, so this is a wish it gets in words;
-/// the answer says what the picture really is.
+/// The shape asked for. A generator chooses its own pixel size (Codex gave 1254 × 1254 for a
+/// square), so this is a wish it gets in words; the answer says what the picture really is, and
+/// an exact size is cut in the app or with a media tool afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Shape {
     /// The generator chooses.
@@ -87,9 +88,20 @@ impl Shape {
     fn wish(self) -> Option<&'static str> {
         match self {
             Self::Auto => None,
-            Self::Square => Some("Make it square (1:1), 1024 × 1024 pixels if you can choose."),
-            Self::Landscape => Some("Make it landscape (3:2, wider than tall), 1536 × 1024 pixels if you can choose."),
-            Self::Portrait => Some("Make it portrait (2:3, taller than wide), 1024 × 1536 pixels if you can choose."),
+            Self::Square => Some("Make it square (1:1)."),
+            Self::Landscape => Some("Make it landscape (3:2, wider than tall)."),
+            Self::Portrait => Some("Make it portrait (2:3, taller than wide)."),
+        }
+    }
+
+    /// Whether a picture of `width` × `height` pixels has this shape.
+    pub fn fits(self, width: u32, height: u32) -> bool {
+        let ratio = f64::from(width.max(1)) / f64::from(height.max(1));
+        match self {
+            Self::Auto => true,
+            Self::Square => (0.95..=1.05).contains(&ratio),
+            Self::Landscape => ratio > 1.05,
+            Self::Portrait => ratio < 0.95,
         }
     }
 }
@@ -136,8 +148,6 @@ pub struct Generated {
     pub generator_version: Option<String>,
     /// How long the generator took.
     pub seconds: u32,
-    /// The prompt as the generator rewrote it, when it says.
-    pub revised_prompt: Option<String>,
 }
 
 /// The generator's name for people.
@@ -223,8 +233,9 @@ pub fn reference_path(given: &str, base: &Path, roots: &[PathBuf]) -> Result<Pat
 /// one CLI, so it holds for any generator; the references are attached by the caller.
 pub fn generator_prompt(args: &GenerateArgs) -> String {
     let mut text = String::from(
-        "Make exactly one picture with your built-in image generation tool, from the description below, and do nothing else: run no \
-         command, write no file or code, search nothing, ask nothing, and make no second picture. Do not draw it with code or SVG.\n",
+        "Make exactly one picture with your own built-in image generation tool (your `imagegen` skill says how to call it; you may read \
+         that skill), from the description below, and do nothing else: run no other command, write no file or code, search nothing, ask \
+         nothing, and make no second picture. Do not draw it with code or SVG.\n",
     );
     if let Some(wish) = args.shape.wish() {
         text.push_str(wish);
@@ -274,9 +285,6 @@ pub fn log_entry(made: &Generated, args: &GenerateArgs, when: &str) -> String {
         entry.push_str(&format!("- References: {}\n", list.join(", ")));
     }
     entry.push_str(&format!("\nPrompt:\n\n{}\n", fenced(&args.prompt)));
-    if let Some(revised) = made.revised_prompt.as_deref().map(str::trim).filter(|r| !r.is_empty() && *r != args.prompt) {
-        entry.push_str(&format!("\nAs the generator rewrote it:\n\n{}\n", fenced(revised)));
-    }
     entry
 }
 
@@ -428,7 +436,6 @@ mod tests {
             generator: AgentKind::Codex,
             generator_version: Some("0.171.0".into()),
             seconds: 41,
-            revised_prompt: Some("A glass jar of golden honey".into()),
         };
         let mut asked = args(Shape::Portrait, &["/t/assets/product.png"]);
         asked.prompt = "A jar of honey, label ```x``` hidden".into();
@@ -440,7 +447,7 @@ mod tests {
         assert!(entry.contains("- Size: 1024 × 1536 px, png (asked for: portrait)\n- References: `/t/assets/product.png`\n"), "{entry}");
         // The fence is longer than the backticks in the prompt.
         assert!(entry.contains("Prompt:\n\n````\nA jar of honey, label ```x``` hidden\n````\n"), "{entry}");
-        assert!(entry.contains("As the generator rewrote it:\n\n```\nA glass jar of golden honey\n```\n"), "{entry}");
+        assert!(entry.ends_with("````\n"), "{entry}");
 
         append_log(tmp.path(), &entry).unwrap();
         append_log(tmp.path(), "## second.png\n").unwrap();
@@ -448,8 +455,9 @@ mod tests {
         assert!(log.starts_with(LOG_HEAD) && log.matches("# Generated pictures").count() == 1, "{log}");
         assert!(log.find("## jar.png").unwrap() < log.find("## second.png").unwrap());
 
-        // The same prompt back from the generator is not written twice.
-        let same = Generated { revised_prompt: Some(asked.prompt.clone()), ..made };
-        assert!(!log_entry(&same, &asked, "now").contains("rewrote"));
+        // The real size is what the log has, whatever was asked; the shapes by their sides.
+        assert!(Shape::Square.fits(1254, 1254) && !Shape::Square.fits(1536, 1024));
+        assert!(Shape::Landscape.fits(1536, 1024) && !Shape::Landscape.fits(1024, 1024) && Shape::Portrait.fits(1024, 1536));
+        assert!(Shape::Auto.fits(1, 900) && !Shape::Portrait.fits(made.height, made.width));
     }
 }

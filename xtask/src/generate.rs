@@ -2,8 +2,10 @@
 //! on the user's subscription. Run by hand only, by the user (it spends a little of the
 //! subscription's image allowance), never from `cargo xtask ci` and never by an agent.
 //!
-//! Four facts CraftCrew's `generate_image` rests on are known only from the CLIs' files and
-//! documentation (docs/ARCHITECTURE.md › AI generation). This run records what answers them:
+//! Four facts CraftCrew's `generate_image` rests on (docs/ARCHITECTURE.md › AI generation). For
+//! Codex they were answered by the run of 2026-12-08 (docs/SMOKE.md, codex-cli 0.171.0) and the
+//! hub's command and reader were made to fit; a new run checks them again after a CLI update.
+//! For `agy` none is answered yet. This run records what answers them:
 //!
 //! 1. whether the CLI offers its image tool in a headless run (`codex exec`, `agy` in print mode);
 //! 2. which event of the `--json` / `stream-json` output carries the picture;
@@ -28,7 +30,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use craftcrew_agents::adapter::{AgentRunOptions, CommandSpec, get_adapter};
 use craftcrew_agents::capabilities::{CODEX_NO_IMAGE_FEATURE, ImageFeature, ask_features, image_feature};
-use craftcrew_agents::codex::{ImageRun, image_command, image_output};
+use craftcrew_agents::codex::{CodexUserExtras, ImageRun, image_command, image_output, user_extras};
 use craftcrew_agents::spawn::{AgentStdin, GroupSignal, SpawnOptions, path_with_bin_dir, spawn_agent_process};
 use craftcrew_proto::{AgentKind, PermissionMode};
 use serde_json::Value;
@@ -70,14 +72,34 @@ pub fn agent(name: &str) -> Result<AgentKind, String> {
     }
 }
 
-/// The command, with [`PROMPT`] on stdin. Codex: the very command the hub's `generate_image`
-/// starts for a picture ([`image_command`]: the image tool on, nothing of the user's
-/// configuration, a read-only sandbox, no session kept), so the run answers for it. `agy`, which
-/// is no generator yet: what the adapter builds for a standard task in `dir/work`, without the
-/// hub.
+/// What the user's Codex would load of their own (skills, MCP servers): turned off for the run,
+/// as the hub does.
+fn users_codex_extras() -> CodexUserExtras {
+    match (home(), own_folder(AgentKind::Codex)) {
+        (Some(home), Some(codex_home)) => user_extras(&home, &codex_home),
+        _ => CodexUserExtras::default(),
+    }
+}
+
+/// Codex's command: the very one the hub's `generate_image` starts for a picture
+/// ([`image_command`]: a task's command with the image tool on, the user's own skills and servers
+/// `own` off, Codex's own skills on, no hub), so the run answers for it.
+pub fn codex_command(bin: &Path, dir: &Path, own: &CodexUserExtras) -> CommandSpec {
+    image_command(&ImageRun {
+        cwd: dir.join("work"),
+        prompt: PROMPT.to_owned(),
+        bin: Some(bin.to_owned()),
+        user_skills: own.skills.clone(),
+        user_mcp_servers: own.mcp_servers.clone(),
+        ..ImageRun::default()
+    })
+}
+
+/// The command, with [`PROMPT`] on stdin. Codex: [`codex_command`]. `agy`, which is no generator
+/// yet: what the adapter builds for a standard task in `dir/work`, without the hub.
 pub fn command(agent: AgentKind, bin: &Path, dir: &Path) -> CommandSpec {
     if agent == AgentKind::Codex {
-        return image_command(&ImageRun { cwd: dir.join("work"), prompt: PROMPT.to_owned(), references: Vec::new(), bin: Some(bin.to_owned()) });
+        return codex_command(bin, dir, &users_codex_extras());
     }
     let mut opts = AgentRunOptions::new(dir.join("work"), dir, PROMPT, PermissionMode::Standard);
     opts.bin = Some(bin.to_owned());
@@ -400,15 +422,13 @@ pub fn section(date: &str, cli: &Cli, dir: &Path, o: &Outcome, pictures: &[Pictu
     // What the hub's own reader makes of this output: the files `generate_image` would take.
     if cli.agent == AgentKind::Codex {
         let codex_home = own_folder(AgentKind::Codex).unwrap_or_else(|| dir.to_owned());
-        let read = image_output(&o.stdout, &codex_home);
-        let named = if read.named.is_empty() {
-            "no file".to_owned()
-        } else {
-            read.named.iter().map(|p| format!("`{}`{}", p.display(), if p.is_file() { "" } else { " (not there)" })).collect::<Vec<_>>().join(", ")
-        };
+        let read = image_output(&o.stdout, &codex_home, home().as_deref());
+        let there = |p: &PathBuf| format!("`{}`{}", p.display(), if p.exists() { "" } else { " (not there)" });
+        let named = if read.named.is_empty() { "no file".to_owned() } else { read.named.iter().map(there).collect::<Vec<_>>().join(", ") };
         t.push_str(&format!(
-            "- What `generate_image` reads from these events (`image_output`): {named}; rewritten prompt: {}; error: {}.\n",
-            read.revised_prompt.as_deref().map_or_else(|| "none".to_owned(), |r| format!("\"{}\"", shortened(r))),
+            "- What `generate_image` reads from these events (`image_output`): conversation {}; it looks in {}; the answer names {named}; error: {}.\n",
+            read.thread.as_deref().map_or_else(|| "**unknown** (no `thread.started`)".to_owned(), |id| format!("`{id}`")),
+            read.folders.iter().map(there).collect::<Vec<_>>().join(", "),
             read.error.as_deref().map_or_else(|| "none".to_owned(), |e| format!("\"{}\"", shortened(e))),
         ));
     }
@@ -538,14 +558,17 @@ pub fn cmd(root: &Path, agent: AgentKind) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// The real run's events (docs/SMOKE.md, 2026-12-08), shortened.
     const CODEX_EVENTS: &str = concat!(
         r#"{"type":"thread.started","thread_id":"t1"}"#,
         "\n",
         r#"{"type":"turn.started"}"#,
         "\n",
-        r#"{"type":"item.completed","item":{"id":"item_0","type":"image_generation","saved_path":"/nowhere/generated_images/t1/ig_1.png","revised_prompt":"A red circle"}}"#,
+        r#"{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll use the imagegen skill to create the single picture."}}"#,
         "\n",
-        r#"{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"image_gen\n/nowhere/generated_images/t1/ig_1.png\nI was not asked to allow anything."}}"#,
+        r#"{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'","aggregated_output":"---\nname: \"imagegen\"\n---\n","exit_code":0,"status":"completed"}}"#,
+        "\n",
+        r#"{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"image_gen\n/nowhere/generated_images/t1/exec-1.png\nI was not asked to allow anything."}}"#,
         "\n",
         r#"{"type":"turn.completed","usage":{"input_tokens":1}}"#,
         "\n"
@@ -572,18 +595,37 @@ mod tests {
     #[test]
     fn the_command_is_the_adapters_own_with_the_prompt_on_stdin() {
         let dir = Path::new("/tmp/run");
-        let codex = command(AgentKind::Codex, Path::new("/bin/codex"), dir);
+        let own = CodexUserExtras {
+            skills: vec!["/h/.agents/skills/mine/SKILL.md".into()],
+            mcp_servers: vec!["figma".into()],
+            ..CodexUserExtras::default()
+        };
+        let codex = codex_command(Path::new("/bin/codex"), dir, &own);
         assert_eq!(codex.bin, Path::new("/bin/codex"));
         let args = codex.args.join(" ");
         // Codex: the command of the hub's `generate_image`, flag for flag.
-        assert!(args.contains("forced_login_method=\"chatgpt\"") && args.contains("exec --json") && args.contains("--sandbox read-only"), "{args}");
-        assert!(args.contains("--ephemeral --ignore-user-config --ignore-rules") && args.contains("-c features.image_generation=true"), "{args}");
-        let hubs =
-            image_command(&ImageRun { cwd: dir.join("work"), prompt: PROMPT.to_owned(), references: Vec::new(), bin: Some("/bin/codex".into()) });
+        assert!(
+            args.contains("forced_login_method=\"chatgpt\"") && args.contains("exec --json") && args.contains("--sandbox workspace-write"),
+            "{args}"
+        );
+        assert!(args.contains("-c features.plugins=false") && args.ends_with("-c features.image_generation=true -"), "{args}");
+        let hubs = image_command(&ImageRun {
+            cwd: dir.join("work"),
+            prompt: PROMPT.to_owned(),
+            bin: Some("/bin/codex".into()),
+            user_skills: own.skills.clone(),
+            user_mcp_servers: own.mcp_servers.clone(),
+            ..ImageRun::default()
+        });
         assert_eq!(codex, hubs);
-        assert!(args.contains("-C /tmp/run/work") && args.ends_with(" -"), "{args}");
-        assert!(!args.contains("mcp_servers") && !args.contains("bypass"), "{args}");
+        assert!(
+            args.contains("-C /tmp/run/work") && args.contains("mcp_servers.figma.enabled=false") && args.contains("/h/.agents/skills/mine/SKILL.md"),
+            "{args}"
+        );
+        assert!(!args.contains("mcp_servers.craftcrew") && !args.contains("bypass") && !args.contains(".system"), "{args}");
         assert_eq!(codex.stdin.as_deref(), Some(PROMPT));
+        // The user's own run is the same command with what their Codex has.
+        assert_eq!(command(AgentKind::Codex, Path::new("/bin/codex"), dir).stdin.as_deref(), Some(PROMPT));
 
         let agy = command(AgentKind::Gemini, Path::new("/bin/agy"), dir);
         let args = agy.args.join(" ");
@@ -604,13 +646,16 @@ mod tests {
             [
                 ("thread.started".to_owned(), 1),
                 ("turn.started".to_owned(), 1),
-                ("item.completed/image_generation".to_owned(), 1),
-                ("item.completed/agent_message".to_owned(), 1),
+                ("item.completed/agent_message".to_owned(), 2),
+                ("item.completed/command_execution".to_owned(), 1),
                 ("turn.completed".to_owned(), 1)
             ]
         );
         let about = picture_events(CODEX_EVENTS);
-        assert_eq!(about.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["item.completed/image_generation", "item.completed/agent_message"]);
+        assert_eq!(
+            about.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["item.completed/agent_message", "item.completed/command_execution", "item.completed/agent_message"]
+        );
         assert_eq!(last_message(CODEX_EVENTS).unwrap().lines().next(), Some("image_gen"));
         assert_eq!(listed_tools(CODEX_EVENTS), None);
         assert!(permission_lines(CODEX_EVENTS, "").is_empty());
@@ -684,14 +729,14 @@ mod tests {
     fn a_run_is_recorded_with_its_command_events_picture_and_time() {
         let tmp = tempfile::tempdir().unwrap();
         let own = tmp.path().join("own");
-        std::fs::create_dir_all(own.join("generated_images")).unwrap();
-        let picture = own.join("generated_images/ig_1.png");
+        // As the real CLI does it: the conversation's own folder, and no event for the picture.
+        std::fs::create_dir_all(own.join("generated_images/t1")).unwrap();
+        let picture = own.join("generated_images/t1/exec-1.png");
         std::fs::write(tmp.path().join("seed.png"), png(1024, 1024)).unwrap();
         let body = format!(
             "cat > \"$PWD/prompt.txt\"\n/bin/cp '{seed}' '{picture}'\necho 'approval: never' >&2\n\
              echo '{{\"type\":\"thread.started\",\"thread_id\":\"t1\"}}'\n\
-             echo '{{\"type\":\"item.completed\",\"item\":{{\"type\":\"image_generation\",\"saved_path\":\"{picture}\"}}}}'\n\
-             echo '{{\"type\":\"item.completed\",\"item\":{{\"type\":\"agent_message\",\"text\":\"image_gen\"}}}}'",
+             echo '{{\"type\":\"item.completed\",\"item\":{{\"type\":\"agent_message\",\"text\":\"image_gen {picture}\"}}}}'",
             seed = tmp.path().join("seed.png").display(),
             picture = picture.display()
         );
@@ -702,7 +747,7 @@ mod tests {
         let text = record(&cli, &dir, std::slice::from_ref(&own), Duration::from_secs(20), "2026-01-01 00:00 UTC").unwrap();
         // The stand-in got the prompt on stdin, in the run's work folder.
         assert_eq!(std::fs::read_to_string(dir.join("work/prompt.txt")).unwrap(), PROMPT);
-        assert!(std::fs::read_to_string(dir.join("events.jsonl")).unwrap().contains("saved_path"));
+        assert!(std::fs::read_to_string(dir.join("events.jsonl")).unwrap().contains("thread.started"));
         assert_eq!(std::fs::read_to_string(dir.join("stderr.txt")).unwrap(), "approval: never\n");
         assert!(std::fs::read_to_string(dir.join("command.txt")).unwrap().contains("exec --json"));
 
@@ -711,12 +756,13 @@ mod tests {
             "version 0.0.0-test. `codex features list`: `image_generation` is on (stable).",
             "-c 'forced_login_method=\"chatgpt\"' exec --json",
             "- End: exit status: 0, after ",
-            "`thread.started` 1, `item.completed/image_generation` 1, `item.completed/agent_message` 1.",
-            "  - `item.completed/image_generation`: ",
-            "- What `generate_image` reads from these events (`image_output`): `",
-            "ig_1.png` (1024×1024, 1 kB): outside the run's folder",
+            "`thread.started` 1, `item.completed/agent_message` 1.",
+            "  - `item.completed/agent_message`: ",
+            "- What `generate_image` reads from these events (`image_output`): conversation `t1`; it looks in `",
+            "; the answer names `",
+            "exec-1.png` (1024×1024, 1 kB): outside the run's folder",
             "  - `stderr: approval: never`",
-            "- The agent's answer: \"image_gen\"",
+            "- The agent's answer: \"image_gen ",
             "1. Image tool offered in a headless run",
             "4. Permission (asked or not",
         ] {
