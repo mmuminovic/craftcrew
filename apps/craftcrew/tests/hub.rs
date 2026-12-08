@@ -93,7 +93,9 @@ fn every_tool_against_a_fake_app() {
             "narrate",
             "narration_voices",
             "fetch_file",
-            "transfer"
+            "transfer",
+            "media_tools",
+            "media_run"
         ]
     );
     // fetch_file checks the address before anything is downloaded: never this computer.

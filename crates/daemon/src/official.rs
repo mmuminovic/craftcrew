@@ -144,8 +144,14 @@ fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialS
         return Err(format!("{} does not run with CraftCrew's control channel", app.display_name()));
     }
     let port = status.control_port.unwrap_or_else(|| scan.port(app));
-    let spec =
-        ServerSpec { command: cli, args: mcp_args(app, port, scan.token_file(app)), envs: mcp_envs(app, &scan), timeout: CALL_TIMEOUT, cwd: None };
+    let spec = ServerSpec {
+        command: cli,
+        args: mcp_args(app, port, scan.token_file(app)),
+        envs: mcp_envs(app, &scan),
+        timeout: CALL_TIMEOUT,
+        cwd: None,
+        clean_env: false,
+    };
     let mut servers = d.official.lock().unwrap_or_else(PoisonError::into_inner);
     // The map holds the spec next to the server, so checking it never waits for a call.
     if let Some((started_for, s)) = servers.get(&app)
@@ -282,7 +288,7 @@ fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::P
     // An app used only headless (PdfCraft) works on what other apps made: it may read the whole
     // workspace (every task's and session's results), and writes only in its task folder.
     let args = if app.works_headless() { headless_args_reading(app, root, d.paths.workspace()) } else { headless_args(app, root) };
-    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT, cwd: None };
+    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT, cwd: None, clean_env: false };
     log::info!("task {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
     sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));

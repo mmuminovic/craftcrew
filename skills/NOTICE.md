@@ -291,3 +291,18 @@ Copyright (c) 2026 Every Media, Inc.
 Copyright (c) 2026 NOVO SpA
 Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
 ```
+
+## ffmpeg-skill (MIT)
+
+The hub's media tools (`media_tools`, `media_run`) run **ffmpeg-skill** by kajisho5
+(https://github.com/kajisho5/ffmpeg-skill), version 4.40.11: its MCP server and the Python tools
+behind it, unchanged. CraftCrew does not ship it: it is downloaded from the npm registry at the
+user's request into `~/.craftcrew/tools/` (its SHA-256 checked), or the user names their own copy
+(`[media] skill_dir`). No skill here copies its text.
+
+It is used under the MIT License (the text is above, under marketingskills), with this copyright
+line:
+
+```text
+Copyright (c) 2026 kajisho5
+```

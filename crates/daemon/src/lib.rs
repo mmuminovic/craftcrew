@@ -19,6 +19,7 @@ mod doctor;
 mod fetch;
 mod hub;
 mod install;
+mod media;
 mod methods;
 mod narration;
 mod official;
@@ -155,6 +156,8 @@ pub struct Daemon {
     narration: narration::State,
     /// What the dependency registry last found on this machine (`deps`).
     deps: deps::State,
+    /// The media engine's server per task (`media`).
+    media: media::State,
     methods: Vec<String>,
 }
 
@@ -248,6 +251,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         runner: runner::Runner::default(),
         narration: narration::State::default(),
         deps: deps::State::default(),
+        media: media::State::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.

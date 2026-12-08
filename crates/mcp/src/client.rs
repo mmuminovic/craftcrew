@@ -151,7 +151,30 @@ impl StdioClient {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
+        Self::spawn(command, args, envs, cwd, false, timeout)
+    }
+
+    /// The server `spec` describes.
+    pub fn start_spec(spec: &ServerSpec) -> Result<Self, McpError> {
+        Self::spawn(&spec.command, &spec.args, &spec.envs, spec.cwd.as_deref(), spec.clean_env, spec.timeout)
+    }
+
+    fn spawn<I, S>(
+        command: &Path,
+        args: I,
+        envs: &[(String, String)],
+        cwd: Option<&Path>,
+        clean_env: bool,
+        timeout: Duration,
+    ) -> Result<Self, McpError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
         let mut process = craftcrew_proto::process::command(command);
+        if clean_env {
+            process.env_clear();
+        }
         process
             .args(args)
             .envs(envs.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -367,6 +390,8 @@ pub struct ServerSpec {
     pub timeout: Duration,
     /// The server's working folder; `None`: the caller's.
     pub cwd: Option<PathBuf>,
+    /// The server gets `envs` and nothing else: no variable of this process reaches it.
+    pub clean_env: bool,
 }
 
 /// An MCP server process kept running: started on first use, and started again when it has
@@ -397,7 +422,7 @@ impl McpProcess {
                 log::warn!("MCP server {} crashed; starting it again", self.spec.command.display());
                 dead.close();
             }
-            let started = StdioClient::start_in(&self.spec.command, &self.spec.args, &self.spec.envs, self.spec.cwd.as_deref(), self.spec.timeout)?;
+            let started = StdioClient::start_spec(&self.spec)?;
             self.starts += 1;
             self.client = Some(started);
         }

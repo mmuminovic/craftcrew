@@ -173,6 +173,37 @@ impl HubBackend for DaemonHub<'_> {
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
+
+    /// The task's own choice, otherwise the settings' default.
+    fn task_mode(&self) -> PermissionMode {
+        let source = self.task.permission_source.as_deref().and_then(|s| s.parse::<PermissionSource>().ok());
+        match source {
+            Some(PermissionSource::Explicit | PermissionSource::RecipeStep) => self.task.permission,
+            _ => resolve_permission(None, None, &[], &self.config).0,
+        }
+    }
+
+    fn material(&self) -> Vec<PathBuf> {
+        craftcrew_core::runner::material_dirs(&craftcrew_core::runner::material_folders(&self.task, self.d.paths.workspace()))
+    }
+
+    fn media_tools(&mut self, server: &craftcrew_core::media::Server<'_>) -> Result<Vec<Value>, String> {
+        crate::media::tools(self.d, &self.task.id, server)
+    }
+
+    fn media_examples(&mut self, tool: &str) -> Option<Value> {
+        crate::media::examples(self.d, &self.task.id, tool)
+    }
+
+    fn media_call(&mut self, server: &craftcrew_core::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+        crate::media::call(self.d, &self.task.id, server, tool, arguments)
+    }
+
+    fn audit(&mut self, action: &str, details: &Value) {
+        if let Err(e) = self.d.db.with(|c| craftcrew_core::repo::insert_audit(c, action, Some(&self.task.id), details)) {
+            log::warn!("task {}: the audit record of {action} was not written: {e}", self.task.id);
+        }
+    }
 }
 
 /// Official tools that run a command by id, inspect the document, take a picture.

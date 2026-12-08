@@ -716,6 +716,11 @@ pub fn ffprobe(d: &Daemon) -> Option<PathBuf> {
     row.ffprobe
 }
 
+/// What `program args` prints on its standard output when it ends well within `timeout`.
+pub(crate) fn output_of(program: &Path, args: &[&str], envs: &[(&str, &std::ffi::OsStr)], timeout: Duration) -> Option<String> {
+    ask(program, args, envs, timeout).filter(|answer| answer.success).map(|answer| answer.stdout)
+}
+
 /// The `PATH` every media process is started with: the folders of the FFmpeg, Python and whisper
 /// the registry found, then the daemon's own. The tool pack takes `ffmpeg` from `PATH` only, so
 /// this is what makes it use the full build.

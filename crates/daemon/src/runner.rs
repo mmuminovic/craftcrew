@@ -428,6 +428,7 @@ fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, er
     }
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     crate::official::end_headless(d, id);
+    crate::media::end(d, id);
     push_task(d, id);
     log::info!("task {id}: {state}");
     // A part of a crew's message: the message goes on.
@@ -840,6 +841,7 @@ pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
         let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: task.usage };
         crate::sessions::journal(d, id, &outcome);
         d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())?;
+        crate::media::end(d, id);
         push_task(d, id);
         crate::crew::advance(d, id);
         crate::phases::advance(d, id);

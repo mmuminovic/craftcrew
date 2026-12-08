@@ -648,7 +648,10 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
   that fails is logged.
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
-  scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
+  scripts: agents still work only through the CraftCrew tools, and never run a program
+  themselves. Media programs (FFmpeg) run only through the hub's media tools (`media_tools`,
+  `media_run`; § Media tools: the media engine): a skill names those tools and their arguments,
+  never a command line. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
 - **Per session:** `sessions.skills_json` (migration 8) holds the skills a session chose
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
@@ -942,6 +945,57 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   `CRAFTCREW_FFMPEG_SKILL`) names a folder used instead of the pinned copy, e.g.
   `~/.claude/skills/ffmpeg-skill`; CraftCrew only reads it. A folder without `mcp/server.py` reads
   `missing` (it is not replaced by the pinned copy behind the user's back).
+
+## Media tools: the media engine
+
+No agent can run a media program itself (Claude has no Bash, `agy` refuses a shell, skills carry no
+scripts). The hub does it for them, for every agent, in every mode, with or without an app:
+
+- **Two hub tools** (`craftcrew_core::media`), also for a task without apps:
+  `media_tools {tool?}` lists every tool of the tool pack in one line with its role (`reads`,
+  `looks`, `writes`), or gives one tool's arguments (its input schema) and examples;
+  `media_run {tool, arguments}` runs one. The pack is `ffmpeg-skill` (probe, check, look, cut, fit,
+  caption, audio, loudness, graphics, export, render and about thirty more).
+- **The engine** (`craftcrew_daemon::media`) is the pack's own MCP server, one per task, started on
+  first use as `<python> -B <tool pack>/mcp/server.py` in the task's folder (in a session: the
+  session's) and stopped with the task (`McpProcess`: its own process group, § How CraftCrew talks
+  to the ArtCraft apps); none is started for a task that has ended. Its environment is the agents' (no API keys), with `PATH` from the
+  dependency registry (`deps::media_path`), `FFMPEG_SKILL_ROOTS` (the task's folders, the material
+  and the workspace), `FFMPEG_SKILL_TIMEOUT` (9 minutes per FFmpeg run), `FFMPEG_SKILL_MCP_FULL=1`
+  and `PYTHONDONTWRITEBYTECODE=1`. A call may take 10 minutes and is given up when the task is
+  cancelled. `CRAFTCREW_MEDIA_SERVER` names a program started instead (the tests'
+  `fake-ffmpeg-skill`).
+- **Paths are the hub's to check**, before the server hears of the call: the pack's schemas do not
+  say which argument is a path, so an argument in `media::OUTPUT_KEYS` (or `write_…`, `…_out`) is
+  written, one in `media::INPUT_KEYS` is read, and any other absolute path is read. A relative path
+  of a listed argument is taken from the task's folder and sent absolute. A raw `argv` is refused
+  (it cannot be checked). A tool that writes and is given no `output` would write next to its
+  input: when that input is not in the task's folders, the call is refused and asks for `output`.
+  A `look` without `output` goes to `<task>/screenshots/NN-look.png` and comes back as images.
+- **The policy** (`Policy::media`, a tool without an app; the strictest mode of the task's apps, a
+  task without apps: its own):
+
+  | Mode | Reads (`probe`, `check`) | `look` into `screenshots/` | A new file in the task's folders | Over a file, or outside the task's folders | Reading outside the task's folders, the material and the workspace |
+  |---|---|---|---|---|---|
+  | `read` | allowed | allowed | refused | refused | refused |
+  | `standard` | allowed | allowed | allowed | risky: refused for now, with what to do instead | refused |
+  | `auto` | allowed | allowed | allowed | refused | refused |
+  | `dangerous` | allowed | allowed | allowed | allowed | allowed |
+
+  In `dangerous` nothing is fenced (no `FFMPEG_SKILL_ROOTS`, a raw `argv` is taken), and every call
+  is in the audit. The approvals of a risky media call (`standard`) are a later unit; until then it
+  is refused and the agent is told to write a new file in the task's folders.
+- **What a call leaves:** `ToolCall` and `ToolResult` events as for every hub tool; a `FileWritten`
+  event per file the call wrote (the outputs its arguments named and the files its answer names,
+  when they are new); one audit record `media_run {tool, mode, fenced, role, ok, files}` per call
+  that is not a plain reading.
+- **A missing dependency** (FFmpeg, Python or the tool pack, by the registry) is a sentence for the
+  agent (what is missing, that the user installs it in Settings › Media tools or with `craftcrew
+  deps install --missing`, and not to try another way) and, once per task, an `Error` event of the
+  task for the user.
+- **Known limits:** a side file a tool names after one of its inputs (not after its output) may
+  land next to that input, inside the folders the server may touch; a call longer than 10 minutes
+  needs the background jobs that come later.
 
 ## Folders
 

@@ -35,6 +35,24 @@ pub fn fake_craft_bin() -> Result<PathBuf, TestkitError> {
     .map_err(TestkitError::Build)
 }
 
+/// Path of the `fake-ffmpeg-skill` binary (the stand-in for the media tool pack's server, for
+/// `CRAFTCREW_MEDIA_SERVER`), built like [`fake_craft_bin`].
+pub fn fake_ffmpeg_skill_bin() -> Result<PathBuf, TestkitError> {
+    static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        escargot::CargoBuild::new()
+            .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .package("craftcrew-testkit")
+            .bin("fake-ffmpeg-skill")
+            .current_release()
+            .run()
+            .map(|run| run.path().to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .clone()
+    .map_err(TestkitError::Build)
+}
+
 /// Path of the `fake-agent` binary, built like [`fake_craft_bin`].
 pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
     static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();

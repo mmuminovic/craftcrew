@@ -15,8 +15,9 @@
 //!   server from its own configuration (`--mcp-config <file|json>` for Claude, `-c
 //!   mcp_servers.<name>.command=…`, `.args=…`, `.env=…` for Codex), sends `initialize`, then
 //!   `tools/call` for each, and prints the events the real CLI would (Claude `tool_use` /
-//!   `tool_result`, Codex `mcp_tool_call` items) around the results. Not for `agy` yet: its MCP
-//!   configuration is a file in the task folder, which the runner does not write yet.
+//!   `tool_result`, Codex `mcp_tool_call` items) around the results. `agy` takes its server
+//!   from `.agents/mcp_config.json` in its working folder, makes the calls and prints its plain
+//!   answer (its stream has no fixture for tool steps yet).
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
 //!
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
@@ -154,8 +155,19 @@ pub fn mcp_servers(agent: &str, args: &[String]) -> Result<Vec<McpServer>, Strin
     match agent {
         "claude" => claude_servers(args),
         "codex" => codex_servers(args),
+        "gemini" => gemini_servers(),
         other => Err(format!("unknown agent {other}")),
     }
+}
+
+/// `agy` has no flag for MCP servers: it reads `.agents/mcp_config.json` in its working folder
+/// (`{"mcpServers": {name: {command, args?, env?}}}`), which CraftCrew writes for the task.
+fn gemini_servers() -> Result<Vec<McpServer>, String> {
+    let file = Path::new(".agents").join("mcp_config.json");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let config: Value = serde_json::from_str(&text).map_err(|e| format!("{}: invalid JSON: {e}", file.display()))?;
+    let Some(map) = config.get("mcpServers").and_then(Value::as_object) else { return Ok(Vec::new()) };
+    map.iter().map(|(name, s)| server_from_json(name, s, false)).collect()
 }
 
 /// `--mcp-config <file|json>…`: `{"mcpServers": {name: {command, args?, env?}}}`.
@@ -512,8 +524,14 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
             });
             match outcomes {
                 Ok((servers, outcomes)) => {
-                    let stream = if agent == "codex" { codex_stream(&outcomes) } else { claude_stream(&cwd, &servers, &outcomes) };
-                    stream.iter().map(Value::to_string).collect()
+                    // `agy`'s stream has no fixture for tool steps yet: its calls are made, and
+                    // its answer is the plain one (the hub records each call itself).
+                    if agent == "gemini" {
+                        GEMINI_OK.lines().map(str::to_owned).collect()
+                    } else {
+                        let stream = if agent == "codex" { codex_stream(&outcomes) } else { claude_stream(&cwd, &servers, &outcomes) };
+                        stream.iter().map(Value::to_string).collect()
+                    }
                 }
                 Err(e) => {
                     eprintln!("fake-agent: {e}");

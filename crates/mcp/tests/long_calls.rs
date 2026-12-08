@@ -15,7 +15,7 @@ use craftcrew_mcp::{CallOptions, McpError, McpProcess, Progress, ServerSpec, Std
 use serde_json::json;
 
 fn spec(timeout: Duration, cwd: Option<PathBuf>) -> ServerSpec {
-    ServerSpec { command: craftcrew_testkit::fake_craft_bin().unwrap(), args: vec!["mcp".into()], envs: Vec::new(), timeout, cwd }
+    ServerSpec { command: craftcrew_testkit::fake_craft_bin().unwrap(), args: vec!["mcp".into()], envs: Vec::new(), timeout, cwd, clean_env: false }
 }
 
 /// Whether the process `pid` runs (a zombie waiting to be reaped does not count).

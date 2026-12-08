@@ -13,6 +13,7 @@ pub mod hub;
 pub mod journal;
 pub mod layout;
 pub mod legacy;
+pub mod media;
 pub mod paths;
 pub mod permissions;
 pub mod policy;
