@@ -1,0 +1,30 @@
+#:schema ./schema.json
+name = "Folder to contact sheets"
+description = "A contact sheet for every video in a folder: frames with their timecodes on one picture, to see what is in each clip without opening it; then the list of the sheets with their sizes. No app and no AI."
+permission = "standard"
+
+[vars.folder]
+type = "folder"
+description = "The folder with the videos"
+
+[vars.tiles]
+description = "The frames on a sheet, as columns x rows"
+default = "4x3"
+
+# One sheet for each video, whatever its name. The sheets go into this step's folder.
+[[steps]]
+id = "sheets"
+kind = "tool"
+tool = "media_run"
+run = "look"
+foreach = { files = "{{vars.folder}}/*.{mp4,mov,m4v,mkv,webm}" }
+arguments = { input = "{{item}}", tiles = "{{vars.tiles}}", output = "{{item.stem}}_sheet.png" }
+on_fail = "continue"
+
+# What was made: each sheet with its width and height.
+[[steps]]
+id = "list"
+kind = "tool"
+tool = "image_info"
+needs = ["sheets"]
+arguments = { paths = ["{{steps.sheets.folder}}"] }

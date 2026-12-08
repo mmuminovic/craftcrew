@@ -280,10 +280,16 @@ pub struct TemplateInfo {
     /// Big enough for phases: choosing it turns "Plan first" on.
     #[serde(default)]
     pub plan_first: bool,
-    /// Its brief has prompts for an AI image or video tool, which the user runs themselves:
-    /// CraftCrew writes the prompts and builds the rest, it makes no picture or video from a prompt.
+    /// Its brief has prompts for an AI image or video tool: the clips and the music the user makes
+    /// themselves from the prompts CraftCrew writes; the stills too, unless this computer has a
+    /// picture generator (`generator_note` says which it is).
     #[serde(default)]
     pub generator: bool,
+    /// With `generator`: what to tell the user of it, as things stand on this computer now
+    /// (`agents.capabilities`, `images.generate`): its pictures are made here, or everything is
+    /// theirs to generate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator_note: Option<String>,
     /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
     #[serde(default)]
     pub builtin: bool,
@@ -368,6 +374,14 @@ pub struct SessionSettings {
     pub auto_accept: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with `generate_image`; `None`: as the settings say
+    /// (`images.generate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked; `None`:
+    /// `images.max_per_message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images_per_message: Option<u32>,
 }
 
 impl SessionSettings {
@@ -1827,6 +1841,13 @@ pub struct RecipeVarInfo {
     /// `None`: it must be given.
     #[serde(default)]
     pub default: Option<String>,
+    /// What its value is, as the recipe says (`type`): `text`, `file`, `folder` or `choice`.
+    /// Empty from a daemon that does not say (the window then reads the name and description).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The values of a `choice`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 /// A step as the recipe writes it.

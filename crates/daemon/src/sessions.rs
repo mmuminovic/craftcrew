@@ -112,6 +112,14 @@ pub struct SendParams {
     /// `sessions.auto_next`.
     #[serde(default)]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with the hub's `generate_image` from this message on;
+    /// `None`: the session's, else `images.generate`.
+    #[serde(default)]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked, from this message on;
+    /// `None`: the session's, else `images.max_per_message`.
+    #[serde(default)]
+    pub images_per_message: Option<u32>,
     /// A prompt template (`templates.list`) the session's work goes with from this message on:
     /// its brief goes to the session folder and a note on it to every work message, until a
     /// message takes it off (`""`) or names another.
@@ -190,6 +198,8 @@ fn settings_of(p: &SendParams, old: &SessionSettings, template: Option<&str>, te
         plan_first,
         auto_accept: p.auto_accept.or(old.auto_accept),
         auto_next: p.auto_next.or(old.auto_next),
+        generate_images: p.generate_images.or(old.generate_images),
+        images_per_message: p.images_per_message.or(old.images_per_message),
     })
 }
 
@@ -504,20 +514,9 @@ pub fn set_narrator(d: &Daemon, id: &str, narrator: Option<Narrator>) -> Result<
     Ok(summary)
 }
 
-/// `list` without repeats, each a known skill.
+/// `list` without repeats, each a skill there is (`crate::skills::check_choice`).
 fn check_skills(d: &Daemon, list: Vec<String>) -> Result<Vec<String>, String> {
-    let (known, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
-    let mut out: Vec<String> = Vec::new();
-    for name in list.into_iter().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()) {
-        if !known.iter().any(|k| k.name == name) {
-            let names: Vec<&str> = known.iter().map(|k| k.name.as_str()).collect();
-            return Err(format!("no skill \"{name}\"; there are: {}", names.join(", ")));
-        }
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    Ok(out)
+    crate::skills::check_choice(d, list)
 }
 
 /// `sessions.delete`: off the list; its tasks and its folder stay. Not while a message runs.

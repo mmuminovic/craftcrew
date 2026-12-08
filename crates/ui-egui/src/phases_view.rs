@@ -799,8 +799,21 @@ pub fn phase_card(
                 let path = Path::new(workdir).join(f).display().to_string();
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    kit::file_tile(ui, f, false, 20.0);
+                    // A sound plays and stops here; a video plays in the system's player.
+                    let entry = crate::files::FileEntry::new(workdir, f, 0, crate::files::FileRole::Result);
+                    match entry.kind {
+                        crate::files::FileKind::Audio => {
+                            crate::media::sound_button(ui, state, &entry, 22.0, actions);
+                        }
+                        crate::files::FileKind::Video => crate::media::video_tile(ui, state, thumbs, &entry, 22.0, actions),
+                        _ => {
+                            kit::file_tile(ui, f, false, 20.0);
+                        }
+                    }
                     ui.label(kit::text(f, font::small(), t.text)).on_hover_text(&path);
+                    if let Some(length) = crate::media::length_of(state, &entry) {
+                        ui.label(kit::text(length, font::small(), t.faint));
+                    }
                     if ui.add(crate::kit::IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(24.0)).clicked() {
                         actions.push(Action::Reveal(path.clone()));
                     }
@@ -813,10 +826,20 @@ pub fn phase_card(
         if !r.previews.is_empty() {
             ui.label(kit::text("Previews", font::small_strong(), t.muted));
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(8.0);
+                // The pictures among them, for the viewer's arrows.
                 let previews: Vec<String> = r.previews.iter().map(|f| Path::new(workdir).join(f).display().to_string()).collect();
-                for (i, path) in previews.iter().enumerate() {
-                    if crate::sessions_screen::shot(ui, thumbs, path) {
-                        crate::viewer::open(state, &previews, i);
+                for (i, f) in r.previews.iter().enumerate() {
+                    // A preview may be a clip or a sound, not only a frame.
+                    let entry = crate::files::FileEntry::new(workdir, f, 0, crate::files::FileRole::Preview);
+                    match entry.kind {
+                        crate::files::FileKind::Video => crate::media::video_card(ui, state, thumbs, &entry, actions),
+                        crate::files::FileKind::Audio => crate::media::sound_row(ui, state, &entry, actions),
+                        _ => {
+                            if crate::sessions_screen::shot(ui, thumbs, &entry.path) {
+                                crate::viewer::open(state, &previews, i);
+                            }
+                        }
                     }
                 }
             });

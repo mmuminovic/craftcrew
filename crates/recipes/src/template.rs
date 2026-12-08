@@ -1,8 +1,10 @@
 //! Templates in a recipe's texts: `{{vars.<name>}}`, `{{steps.<id>.output}}` (a step's final
-//! text), `{{steps.<id>.files}}` (the files it made, one per line), `{{app}}` (the app of a
-//! `foreach` over apps), `{{item}}` (the value of a `foreach`) and `{{workspace}}` (`~/CraftCrew`,
-//! absolute: apps need whole paths). Spaces inside the braces are allowed (`{{ app }}`); anything else in braces is
-//! an error.
+//! text), `{{steps.<id>.files}}` (the files it made, one per line), `{{steps.<id>.folder}}` (the
+//! folder its files are in), `{{app}}` (the app of a `foreach` over apps), `{{item}}` (the value
+//! of a `foreach`; of one over files the file's whole path), `{{item.name}}` and `{{item.stem}}`
+//! (its file name with and without the extension), `{{index}}` (which instance of the `foreach`
+//! it is, from 1) and `{{workspace}}` (`~/CraftCrew`, absolute: apps need whole paths). Spaces
+//! inside the braces are allowed (`{{ app }}`); anything else in braces is an error.
 
 /// What a template refers to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -10,8 +12,16 @@ pub enum Ref {
     Var(String),
     Output(String),
     Files(String),
+    /// The folder a step's files are in.
+    Folder(String),
     App,
     Item,
+    /// The item as a file: its name.
+    ItemName,
+    /// Its name without the extension.
+    ItemStem,
+    /// Which instance of the `foreach`, from 1.
+    Index,
     Workspace,
 }
 
@@ -22,17 +32,26 @@ impl Ref {
             Ref::Var(name) => format!("{{{{vars.{name}}}}}"),
             Ref::Output(id) => format!("{{{{steps.{id}.output}}}}"),
             Ref::Files(id) => format!("{{{{steps.{id}.files}}}}"),
+            Ref::Folder(id) => format!("{{{{steps.{id}.folder}}}}"),
             Ref::App => "{{app}}".to_owned(),
             Ref::Item => "{{item}}".to_owned(),
+            Ref::ItemName => "{{item.name}}".to_owned(),
+            Ref::ItemStem => "{{item.stem}}".to_owned(),
+            Ref::Index => "{{index}}".to_owned(),
             Ref::Workspace => "{{workspace}}".to_owned(),
         }
+    }
+
+    /// One of the instance of a `foreach` over values or files.
+    pub fn of_item(&self) -> bool {
+        matches!(self, Ref::Item | Ref::ItemName | Ref::ItemStem | Ref::Index)
     }
 
     /// The step it reads from.
     pub fn step(&self) -> Option<&str> {
         match self {
-            Ref::Output(id) | Ref::Files(id) => Some(id),
-            Ref::Var(_) | Ref::App | Ref::Item | Ref::Workspace => None,
+            Ref::Output(id) | Ref::Files(id) | Ref::Folder(id) => Some(id),
+            Ref::Var(_) | Ref::App | Ref::Item | Ref::ItemName | Ref::ItemStem | Ref::Index | Ref::Workspace => None,
         }
     }
 }
@@ -61,6 +80,9 @@ fn reference(inner: &str) -> Result<Ref, String> {
     match expr {
         "app" => return Ok(Ref::App),
         "item" => return Ok(Ref::Item),
+        "item.name" => return Ok(Ref::ItemName),
+        "item.stem" => return Ok(Ref::ItemStem),
+        "index" => return Ok(Ref::Index),
         "workspace" => return Ok(Ref::Workspace),
         _ => {}
     }
@@ -69,9 +91,11 @@ fn reference(inner: &str) -> Result<Ref, String> {
         ["vars", name] if name_ok(name) => Ok(Ref::Var((*name).to_owned())),
         ["steps", id, "output"] if name_ok(id) => Ok(Ref::Output((*id).to_owned())),
         ["steps", id, "files"] if name_ok(id) => Ok(Ref::Files((*id).to_owned())),
-        ["steps", id, other] if name_ok(id) => Err(format!("`{{{{{expr}}}}}`: a step has only `output` and `files`, not `{other}`")),
+        ["steps", id, "folder"] if name_ok(id) => Ok(Ref::Folder((*id).to_owned())),
+        ["steps", id, other] if name_ok(id) => Err(format!("`{{{{{expr}}}}}`: a step has only `output`, `files` and `folder`, not `{other}`")),
+        ["item", other] => Err(format!("`{{{{{expr}}}}}`: an item has only `name` and `stem`, not `{other}`")),
         _ => Err(format!(
-            "`{{{{{expr}}}}}` is not a known template (there are `{{{{vars.<name>}}}}`, `{{{{steps.<id>.output}}}}`, `{{{{steps.<id>.files}}}}`, `{{{{app}}}}`, `{{{{item}}}}` and `{{{{workspace}}}}`)"
+            "`{{{{{expr}}}}}` is not a known template (there are `{{{{vars.<name>}}}}`, `{{{{steps.<id>.output}}}}`, `{{{{steps.<id>.files}}}}`, `{{{{steps.<id>.folder}}}}`, `{{{{app}}}}`, `{{{{item}}}}`, `{{{{item.name}}}}`, `{{{{item.stem}}}}`, `{{{{index}}}}` and `{{{{workspace}}}}`)"
         )),
     }
 }
@@ -150,7 +174,12 @@ mod tests {
         assert_eq!(parse("no templates").unwrap(), [Part::Text("no templates")]);
         assert_eq!(refs("{{steps.a.output}}{{steps.a.output}}").unwrap().len(), 2);
         assert!(parse("{{vars.x").unwrap_err().message.contains("without `}}`"));
-        assert!(parse("{{steps.a.result}}").unwrap_err().message.contains("only `output` and `files`"));
+        assert!(parse("{{steps.a.result}}").unwrap_err().message.contains("only `output`, `files` and `folder`"));
+        assert!(parse("{{item.size}}").unwrap_err().message.contains("only `name` and `stem`"));
+        let of_files: Vec<Ref> =
+            refs("{{steps.cut.folder}}/{{item.stem}}_{{ index }}.mp4 {{item.name}}").unwrap().into_iter().map(|(r, _)| r).collect();
+        assert_eq!(of_files, [Ref::Folder("cut".into()), Ref::ItemStem, Ref::Index, Ref::ItemName]);
+        assert!(of_files.iter().skip(1).all(Ref::of_item) && of_files[0].step() == Some("cut"));
         let e = parse("ab {{something}}").unwrap_err();
         assert!(e.message.contains("is not a known template") && e.offset == 3, "{e:?}");
         assert!(parse("{{vars.}}").is_err());

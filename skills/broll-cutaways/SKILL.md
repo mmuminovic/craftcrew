@@ -48,15 +48,17 @@ are examples; they change between versions), and run them with `app_execute`.
    (`timeline.place` with `matchSequence: true`, so the sequence takes its size and rate). `sequence.inspect`: write the
    base's exact length and frame rate into `cutaways.md`. Lock V1 and A1 (`timeline.setTrack`
    with `locked: true`) so nothing moves them.
-2. **The words and their times.** `transcript.generate` with `items` (the base) and `language`,
-   then `transcript.inspect`: the words with `start` and `end` in ticks (254 016 000 000 a
-   second; divide). `transcript.search` with `query` finds a word. If it reports no speech
-   model (`transcript.models` lists them), use the tool `transcribe` with the base's `path`: it
-   writes an `.srt`, a `.txt` and a `.words.json` with every word's `start_ms` and `end_ms`,
-   and `transcript.set` with `item` (the base's id in `project.inspect`) and `transcript` (the
-   path of that `.words.json`) puts those words into FilmCraft, so `transcript.inspect` and
-   `transcript.search` work. Downloading FilmCraft's own model (`transcript.downloadModel`) may
-   need the user's approval. From an `.srt` the user gave: `captions.import` with `path`,
+2. **The words and their times.** The tool `transcribe` with the base's `path` (and `language`
+   when you know it) writes an `.srt`, a `.words.json` (every word with `start_ms` and
+   `end_ms`) and a `.txt` into the assets folder, with the speech model on this computer and
+   without an app. Give FilmCraft the same words: `transcript.set` with `item` (the base's id
+   in `project.inspect`) and `transcript` (the path of the `.words.json`; the hub sends the
+   words in FilmCraft's ticks), then `transcript.inspect` shows the words with `start` and
+   `end` in ticks (254 016 000 000 a second; divide) and `transcript.search` with `query`
+   finds a word. FilmCraft's own `transcript.generate` with `items` (the base) and `language`
+   does the same when `transcript.models` shows a speech model there. When `transcribe` says
+   the speech model is missing, tell the user what it says (they install it in Settings ›
+   Media tools): `transcript.downloadModel` is a download the user decides on too. From an `.srt` the user gave: `captions.import` with `path`,
    then `captions.list` for the timings (whole lines, not words: cut on line boundaries, or at a
    pause inside a line you can hear). Check a few times against the picture (`file.exportFrame`
    at a word's start).

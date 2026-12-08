@@ -1,0 +1,38 @@
+#:schema ./schema.json
+name = "Captions and loudness"
+description = "For every video in a folder: captions written from its speech and burned in, then the sound brought to one loudness. No app and no AI: the media tools do it on this Mac."
+permission = "standard"
+
+[vars.folder]
+type = "folder"
+description = "The folder with the videos"
+
+[vars.language]
+description = "The language spoken, as a code (en, de, bs…); empty: found from the sound"
+default = ""
+
+[vars.lufs]
+description = "The loudness to bring the sound to, in LUFS: -14 for social video and YouTube, -16 for a podcast, -23 for broadcast"
+default = "-14"
+
+# One call for each video, whatever its name ("My clip 1.mp4" is one file). The captioned copies
+# go into this step's folder: the videos in the folder are read, never changed.
+[[steps]]
+id = "captions"
+kind = "tool"
+tool = "media_run"
+run = "caption"
+foreach = { files = "{{vars.folder}}/*.{mp4,mov,m4v,mkv,webm}" }
+arguments = { input = "{{item}}", transcribe = true, language = "{{vars.language}}", output = "{{item.stem}}_captioned.mp4" }
+# A video without speech fails alone: the others go on.
+on_fail = "continue"
+fail_message = "Captions are written from the speech by a speech-to-text program on this Mac: `craftcrew deps` shows whether one is installed"
+
+[[steps]]
+id = "loudness"
+kind = "tool"
+tool = "media_run"
+run = "loudness"
+needs = ["captions"]
+foreach = { files = "{{steps.captions.folder}}/*_captioned.mp4" }
+arguments = { input = "{{item}}", lufs = "{{vars.lufs}}", output = "{{item.stem}}_loud.mp4" }

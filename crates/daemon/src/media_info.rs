@@ -89,6 +89,11 @@ fn roots(d: &Daemon) -> Result<Vec<PathBuf>, String> {
     Ok(roots)
 }
 
+/// The real path of `path` when the daemon may read it (`media.play` plays only such files).
+pub(crate) fn allowed_file(d: &Daemon, path: &Path) -> Result<PathBuf, String> {
+    allowed(path, &roots(d)?)
+}
+
 /// The real path of `path` when it is a file inside one of `roots` (a folder, or the file
 /// itself). Links are followed first, so one that points out of the roots does not count.
 fn allowed(path: &Path, roots: &[PathBuf]) -> Result<PathBuf, String> {

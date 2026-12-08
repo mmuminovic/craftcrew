@@ -454,6 +454,37 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
   fails doesn't stop the others.
+- `kind = "tool"` (no AI, no app) calls one of the hub's tools for files, `STEP_TOOLS`: `tool = "media_run"` with
+  `run` (the media tool: `caption`, `cut`, `export`, `look`…) and `arguments` (that tool's own, as its reference
+  names them), or `tool = "image_info"` with `arguments = { paths = [...] }`. A step is one task (`AppCommand`, no
+  apps, no agent) in the run's mode; the instances of its `foreach` are called one after another through that
+  task's hub (`hub::for_task`), so the mode, the folders and the audit are the ones an agent's call would get, and
+  one media server serves them all. The task reads its own folder, the workspace, the run's `file` and `folder`
+  variables and the step's `folders`; it writes only in its own folder, so an `output` that is a bare name lands
+  there and the user's files are never changed. An argument that is one template and fills to nothing is left
+  out (`language = "{{vars.language}}"` with an empty variable), and one that fills to a number is sent as a
+  number. A call that fails does not stop the others: the step fails with `<file>: <reason>` for each, and its
+  folder and files are still passed on (`on_fail = "continue"`). A call that would need an approval is refused,
+  as there is no agent to wait for it.
+- `when = "{{…}} == 'text'"` (or `!=`) on any step: two texts compared after the templates are filled, quotes
+  optional. When it does not hold the step ends as skipped ("`when` does not hold (…)"), and the steps that need
+  it are skipped with it, as after any skipped step. It may read `vars` and the steps in `needs`; not `{{item}}`.
+- `foreach = { files = "<folder>/<pattern>" }`: one instance for each file, `{{item}}` its whole path,
+  `{{item.name}}` and `{{item.stem}}` its name with and without the extension, `{{index}}` its number from 1
+  (`craftcrew_recipes::files`: `*`, `?` and `{a,b}` in the file's name only, letter case ignored, hidden files
+  left out, not into subfolders, in the order a person counts: `clip 2` before `clip 10`). A folder alone is all
+  its files. No file: the step is skipped. A `foreach` text that reads what a step passed on
+  (`{{steps.<id>.files}}`, `{{steps.<id>.output}}`) is cut into lines only, so `My clip 1.mp4` stays one value; a
+  list the recipe or a variable writes is cut at commas and spaces as before.
+- Variables have a `type`: `text` (the default), `file`, `folder` (a whole path that must be there, checked
+  before the run starts and in the dry run: `resolve::path_vars`; the CLI makes a relative one whole) or `choice`
+  with `choices` (the value must be one of them). `recipes.list` gives `kind` and `choices` with each variable
+  (`RecipeVarInfo`), and the window offers "Browse…" or the choices by them.
+- An agent step may also name `skills` (given as a session's choice is: `recipes::step_skills`, read by the
+  runner's `selected_skills` through the run), `template` (stored as the task's template, so its note and skills
+  come with it), `model`, `effort` and `folders` (material it may read). A skill or template that does not exist
+  is said before the run starts. These go to the queue through `runner::submit_for` and
+  `core::runner::enqueue_for_step`, which ties the new tasks to their step in the same transaction.
 - Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`,
   `logo-everywhere`, `better-of-two`, `resize-for-platforms`, `creative-audit`, and for delivery `pitch-deck`
   (DeckCraft → PdfCraft), `report-pack` (GridCraft → DeckCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft) and
@@ -461,8 +492,11 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   agent which skill to follow, but say enough to work without it; their steps are agents, one app each, and pass files
   through `{{steps.<id>.files}}`). A step is skipped when one of its apps is not installed, so these use one app per step
   (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
-  earlier steps' files, and writes only in its task folder.
-- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
+  earlier steps' files, and writes only in its task folder. For media flows: `captions-and-loudness` and
+  `folder-to-contact-sheet` (tool steps only) and `video-to-shorts` (tool steps around one agent step in FilmCraft,
+  read-only, which answers with the ranges to cut).
+- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`,
+  `{{steps.<id>.folder}}` (the folder of the step's first task, where a tool step's results are)
   (the step must be in `needs`, directly or through another step), `{{app}}` (only with a
   `foreach` over apps), `{{item}}` (the value of a `foreach`; over apps it is the app) and
   `{{workspace}}` (the workspace folder as an absolute path: apps need whole paths). `{{app}}`
@@ -476,7 +510,8 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   - a step starts as soon as its `needs` are done, unless one of its apps already has
     `concurrency.per_app` steps of this run;
   - an agent step goes into the task queue, an app step is the hub's `app_execute` (policy and
-    approvals), and a transfer step is a transfer;
+    approvals), a transfer step is a transfer, and a tool step is the hub's `media_run` or
+    `image_info` for a task of its own;
   - a mode chosen for the run replaces all steps, otherwise the step's or recipe's mode applies
     (the "recipe step" level), then the default;
   - a task waiting for approval holds the whole recipe in `waiting_approval`;
@@ -890,13 +925,26 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `v<N>/<app>/` by message, the layout before).
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
+- **The start of a session** (`crates/ui-egui/src/intents.rs`, `sessions_screen::new_session`): six
+  cards (`Intent`: edit a photo, edit a video, generate an image, generate a video, make an ad,
+  just talk). `intents::choose` sets the composer's apps (the installed ones of the intent's),
+  its mode and a template where one fits the whole intent; for a picture it chooses no app (so
+  "One agent" for the new session, since a message with no app is refused with an agent per app)
+  and turns on `PromptState.generate_images` when there is a generator and the switch is off; the
+  composer's agent is never changed. The keyboard goes to the composer. The two generating cards
+  word themselves from `UiState.capabilities` (one field for the whole window: `Option<Capabilities>`
+  from `DoctorReport.capabilities`) by `generation_view::maker`, the same rule as Options › Images
+  and the rows of Settings › Subscriptions, and the card's hover is `capability_text` per agent.
+  Under the cards the intent's template categories (`Intent::categories`), three rows and "All
+  templates"; a drop zone; "How sessions work", folded.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
   The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes. Its one row (`prompt_bar::composer`): **+**
   material, the Apps popover, the mode switch **Talk | Plan first | Work** (`prompt_bar::Mode`,
   `talk`/`plan_first`; hidden while work in phases is open), the model chip (agent, model, effort
-  in one popover), **Options** (`OPTIONS_POPUP`: Template, Fresh start, Auto-accept/Auto-next —
+  in one popover), **Template** (`template_picker::button`, one click to the list; not while work
+  in phases is open), **Options** (`OPTIONS_POPUP`: Fresh start, Auto-accept/Auto-next —
   of the next plan or, via `phases.set_auto`, of the open project — and the message's permission
   mode), Send. Quiet `kit::hint_line`s above it: a fresh start, why an automatic run stopped,
   skipped permissions (its "Change" opens Options). The session's header has its settings
@@ -937,7 +985,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   (`narrate`'s `note` says so). A coordinator gets neither. `craftcrew session narrator <SESSION>
   edge|elevenlabs|default [--voice] [--language]`, `craftcrew session send --narrator … [--voice]
   [--language]`. `craftcrew run` and recipes use the settings' narrator. In the window, "Narrator · …"
-  beside "Skills · N" opens a panel (`sessions_screen::narrator_panel`, lists from
+  beside the Skills chip opens a panel (`sessions_screen::narrator_panel`, lists from
   `voice_picker.rs`, shared with Settings › Narrator): the default, or a provider (ElevenLabs only
   with a key), language and voice, Preview. An open session's change goes to
   `sessions.set_narrator` at once; a new session's goes with its first message. The open session's
@@ -964,12 +1012,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
     session with a narrator; the user's own skills; and, when no template names what is needed,
     up to 7 built-in ones for the task: those that share an app with it (`skills::APPS`, the apps
     each skill's work is done in) and those for any app that two or more of the prompt's words
-    fit (words of its name and description), the closest fit first — words, then the task's apps
+    fit (words of its name and description), the closest fit first — words, then the everyday
+    skills of the apps (`skills::STAPLES`: `promo-video` and `spec-ad` before `logo-sting` when
+    the words decide nothing, as with a message that is not in English), then the task's apps
     it is for, then how few apps it is for.
   - *Companions:* the skills those name (`skills::companions`: every other skill whose name
     stands in backticks in one of its files, by how often, and the ones `skills::COMPANIONS`
     lists, first), the most named first, leaving out one for apps the task may not use: up to 11
-    built-in skills in all for a default choice, 4 more beside a session's or a template's. A
+    built-in skills in all for a default choice, 5 more beside a session's or a template's. A
     test fails when a skill names another that is not its companion, or calls something a skill
     that is none.
   - Nothing `[skills] disabled` names is added on CraftCrew's own account, and everything but
@@ -1043,29 +1093,84 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
   session that chose only `promo-video` still gets the font rules (`typography`), how things move
-  (`motion-direction`), how its lines are written (`copywriting`) and the one other it names most. `skills::COMPANIONS` lists the ones a
+  (`motion-direction`), how its lines are written (`copywriting`) and the two others it names most. `skills::COMPANIONS` lists the ones a
   skill needs whether its text names them or not, and they come before any that is only named:
   `typography` with every skill that puts text on a piece, `copywriting` with the ones that write
   the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
   `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
-  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`
-  and `ugc-video`; `ai-commercial`, whose line is full, names it in its text instead),
+  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`,
+  `ugc-video` and `ai-commercial`),
   `motion-direction` with the video skills (`promo-video`, `spec-ad`,
   `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
   `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
-  one of them), `captions` with the editing skills. A line there holds at most four, as many as
-  come with a session's choice, so every one of a line does come (a test). The companion is
+  one of them), `captions` with the editing skills. A line there holds at most five, as many as
+  come with a session's choice (`NAMED_COMPANIONS`; the fullest line is `ai-commercial`'s), so
+  every one of a line does come (a test). The companion is
   added to what the agent gets (its folder, Gemini's `## Skills`), not to the session's choice;
   it is the user's skill of that name when there is one, nothing when there is none, and never
   one `[skills] disabled` names (the user turned it off). The runner logs "skill typography
   added for promo-video". A skill that only came along does not make a message one with a
   voice-over (› Narration).
+- **The user's skill libraries** (`craftcrew_core::skill_sources`, `craftcrew_daemon::skills`):
+  `[skills] sources` (empty by default; Settings offers `~/.claude/skills` and
+  `~/.agents/skills`) names folders of skills the user keeps for other agents. They are only
+  read. `skills.discover` lists each skill once as `<source>:<name>` (`claude:…`, `agents:…`,
+  another folder by its name; a pair that is one folder through a link is one entry with the
+  other id in `also`) with its description, licence, number of files, kind and flags:
+  - kind `text` when every file is `.md`, `.json`, `.csv` or `.txt` (or `LICENSE`, `NOTICE`,
+    `COPYING`), no `allowed-tools` asks for `Bash`, no link leaves the folder and it is within
+    64 files of 1 MiB; anything else is `needs programs` with the reason (the first files that
+    are not text). Only a text skill may be chosen or imported: a skill is something the agent
+    reads, and nothing here runs a skill's scripts.
+  - flags from the text: names an API key (the variable names are listed; CraftCrew gives
+    agents no keys), asks to sign in, sends usage data. A flag is a warning, not a refusal.
+  - A scan is kept per folder until its files change (count, size, newest change).
+
+  A session chooses one by its id (`sessions.set_skills`, `--skills claude:x`; `builtin:<name>`
+  is the built-in of that name even when the user has their own); none is ever given without
+  that choice, by default or as a companion. The agent's copy is written into the working
+  folder like any skill, with CraftCrew's own frontmatter (`name` and `description` only:
+  `allowed-tools`, `hooks` and the rest are left out, and `left_out` says so), under its own
+  name, or `<source>-<name>` when a built-in or own skill has that name, so both stay. Removing
+  the choice removes the copy with the next message; the source is never written. A chosen
+  skill that is gone or no longer text is left out with a line in the task's log, and
+  `sessions.set_skills` refuses one that cannot be given, with why. `skills.import {id, name?}`
+  copies a text skill into `~/.craftcrew/skills` (then it is the user's own and given like one);
+  a name that is taken is refused unless another is given.
 - `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
-  task gets it"); the Settings screen turns each on or off by default, the Sessions screen
-  chooses per session ("Skills · N": folded by default and when another session opens; open, it
-  lists the skills the agent gets, "Show all N" every skill, at most 200 pt tall with the rest
-  scrolled, "Hide" folds it); `craftcrew skills list`, `craftcrew session send --skills a,b`
-  (`none`: no skills).
+  task gets it") and `skills.preview {apps, prompt, template, session?, skills?, default?}`
+  (`craftcrew_proto::skills::SkillsPreview`: the skills a message with those apps, words and
+  template would be given, each with why — chosen, the template's, always, for the narrator,
+  yours, fits the message, with another — the characters of their descriptions against the
+  budget, how many there were to choose from; the same `daemon::skills::pick` the runner calls,
+  so the window cannot say something else than the agent gets). The window (`skills_view` in
+  the UI crate, the screens only call it): Settings › Skills turns each skill on or off and
+  says what on means (may be given for a message it fits, not "every task gets it"), and lists
+  "Your Claude skills" with a search and a mark for the kind and each flag; the Sessions screen
+  chooses per session: "Skills · auto" with no choice (open, it shows what the message being
+  written would get and why), "Skills · N" with one; "Show all N" lists every skill and the
+  text skills of the libraries with a search, at most 200 pt tall with the rest scrolled,
+  "Auto" goes back, "Hide" folds it. CLI: `craftcrew skills list [--all] [--search <text>]`,
+  `skills import <id>… [--as <name>]`, `skills preview [--prompt …] [--apps …] [--template …]`,
+  `craftcrew session send --skills a,claude:b` (`none`: no skills).
+- **The check of command names** (`craftcrew_core::skill_check`, `skills.check {only?}`,
+  `craftcrew skills check [<NAME>…] [--notes] [--json]`): every app command a skill, a template
+  or a recipe names, built-in and the user's, against the stored command lists of the installed
+  versions (`capabilities`; no app is asked or started, and an installed version without a list
+  is named with how to read one). A command name is the id a code span starts with
+  (`` `file.export {path}` ``: lowercase first, with a dot, not a file name, not a `ui.…` or
+  `engine.…` method of the channel, not a field of `brand.json`), and the `command` of a
+  recipe's app step. Findings, each with its file and line and the nearest commands there are:
+  a name no installed app has (while some have commands that start the same); a recipe step's
+  command its app lacks; a command of other apps than every app the skill names (the apps its
+  files name and its `skills::APPS` row); a command named right beside an app that lacks it
+  ("VectorCraft with `file.import`", "`x` in EffectCraft"). A text cannot be tied to one app
+  for certain, so where an app the skill names has no list, or only one read without its
+  window's commands (`source = "cli"` for an app agents use in its window), the finding is a
+  note (`certain: false`, shown with `--notes`) and does not fail the command; a name whose
+  first part no list has is only counted. The command ends with 1 when a finding is certain.
+  The check needs the user's installed apps, so it is run by hand (after a batch of new skills,
+  after app updates), not by `cargo xtask ci`.
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 - **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
   Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by
@@ -1086,10 +1191,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   (`daemon::templates::skills_of`, which `skills::choose` takes whole), not into the session's choice; an unknown skill is a warning
   (`SessionSent.warnings`, shown above the chat). `plan_first`: `sessions.send` plans first with
   such a template unless the request says `plan_first: false`. `generator` (the frontmatter's, else
-  a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
-  or music tool, which CraftCrew is not — the picker and `templates list` mark it, and the agent
-  is told to hand the prompts over and say what is still to generate. `templates.problems`: the
-  user's files left out, with why. The composer's Options › **Template** row (`template_picker::popover_at`): search,
+  a `### AI generator prompt` section in the brief): the brief has prompts for an AI image, video
+  or music tool. The picker and `templates list` mark it with `TemplateInfo.generator_note`, and
+  the agent's note says what is made here (`templates::note` with `Making`): with a picture
+  generator the stills go through `generate_image` and only clips and music are handed over;
+  without one all of it is (AI generation › The texts follow the probe). Such a message also
+  gets the skill `image-generation` (`runner::selected_skills`), unless the user turned it off. `templates.problems`: the
+  user's files left out, with why. The composer's **Template** button (`template_picker::button`; `template_picker::open`
+  opens it from elsewhere on a category; the list gets the height the window leaves): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
   cleared after sending; one made for phases turns Plan first on, and off again with it. CLI:
   `craftcrew templates list [SEARCH]`, `templates show <id>`, `session send --template <id>
@@ -1322,6 +1431,20 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   Tests give the testkit's stand-ins through `CRAFTCREW_FFMPEG` / `CRAFTCREW_FFPROBE`
   (`fake_media::fake_ffmpeg` / `fake_ffprobe`, which answer the registry's `-version`, `-filters`
   and `-encoders`), or a path that does not exist for "not installed".
+- **Hearing a sound: `media.play {path}`** → `MediaPlaying {playing, path}`, **`media.playing`** →
+  `MediaPlaying {playing}` and **`media.stop`** → `MediaStopped {stopped}`
+  (`craftcrew_daemon::media_play`, types in `craftcrew_proto::playback`): the window's play and
+  stop beside a narration or a track. The file is played as a voice preview is (`afplay` in the
+  narrator's one player slot, `CRAFTCREW_AFPLAY` in tests), so one sound is heard at a time: a new
+  one stops the one before, a preview included, and `tts.preview_stop` stops it too. The same
+  files as `media.info` and no others. macOS only for now; elsewhere the answer is an error and the
+  window opens the system's player instead.
+- **In the window** (`craftcrew-ui-egui`, `media.rs`): a video a message made is a card with its
+  poster, its length and a play mark (a click hands the file to the system's player), a sound a
+  row with play, stop and its length; the files panel, a task's files and a phase's report show
+  the same in small. What a file holds is asked for when it is first drawn, four calls at a time,
+  and kept by path and size. An error that says FFmpeg is not ready stops the asking for 20 s and
+  turns the card into a plain tile with "Install media tools" (the Settings).
 
 ## Speech to text
 
@@ -1410,8 +1533,10 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   - Codex has a built-in image tool (`image_gen`, on the ChatGPT plan's limits) behind the feature
     `image_generation`. `codex features list` prints `<name> <stage> <true|false>` per line (a stage
     may be several words); that line is the check, asked with the cleaned environment and
-    `forced_login_method="chatgpt"`. On → `image: yes`; off or not listed → `no` with what to do;
-    the command fails or prints nothing recognizable → `unknown`.
+    `forced_login_method="chatgpt"`. Listed (on, or off in the user's settings: the run that makes
+    a picture turns the feature on itself, and `how` says so) → `image: yes`; not listed → `no`
+    with what to do (`codex update`); the command fails or prints nothing recognizable →
+    `unknown`.
   - `agy` has a `generate_image` tool and no command that says so: installed and signed in with a
     Google account → `image: yes`, `checked: assumed`.
   - Claude Code has no image tool: `no`, `checked: known`. It writes SVG and HTML.
@@ -1476,13 +1601,130 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
     (the files that came in, and the clips still to come). The message it sends has then seen
     them. Nothing is watched: the state is read from the folder when asked.
-- **Not confirmed by a run yet**: that `codex exec` and `agy` in print mode offer their image
-  tool, which event carries the picture, where the file lands and whether a permission is asked.
-  `cargo xtask smoke --generate codex|gemini` (`xtask/src/generate.rs`) sends one prompt for one
-  picture to the real CLI and records the command, the events, the pictures that appeared, the
-  lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
-  by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
-  agent. `generate_image` is built on those answers.
+- **A picture from a prompt** (hub tool `generate_image {prompt, references?, size?, name?}`;
+  `craftcrew_core::generate`, `craftcrew_daemon::generate`). Every agent asks the hub, Claude and
+  Codex alike; the hub has the picture made by the one CLI that can, on that CLI's subscription.
+  - **The generator is Codex**: installed, signed in with a ChatGPT account, and of a version that
+    lists the `image_generation` feature. Each of the three missing is its own error ("No picture
+    generator is available on this computer: …"), which names what to do instead (`render_html`,
+    `fetch_file`, the prompt in `handoff.md`). `agy` is not used yet.
+  - **A task's own Codex run never has the image tool**: `CodexAdapter::build_command` adds `-c
+    features.image_generation=false` (what `--disable image_generation` sets; the key, because
+    Codex refuses to start for a feature flag it does not know and ignores an unknown key) to
+    every run, new and resumed. A picture made behind the hub's back would land in
+    `$CODEX_HOME/generated_images`, outside the task, with no log and no count.
+  - **One run per picture** (`craftcrew_agents::codex::image_command`): `codex -c
+    forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check -C <scratch>
+    --sandbox workspace-write [-c mcp_servers.<name>.enabled=false]… -c features.plugins=false
+    [-c skills.config=[…]] -c features.image_generation=true -`, the prompt on stdin
+    (`generate::generator_prompt`: make exactly one picture with your own image tool, no other
+    work, answer with the file's path or `CANNOT: <why>`). It is a task's own command without the
+    hub, the exchange folder and the web search, with the image tool on: the command a real run
+    made a picture with. The user's own skills, plugins and MCP servers are off as in a task;
+    **Codex's own skills (`~/.codex/skills/.system`) stay on**, since its `imagegen` skill is how
+    it reaches `image_gen` (the real run read it first; a test holds that nothing under `.system`
+    is ever turned off). The cleaned environment of every agent (no API key reaches it), an empty
+    folder under `cache/generate/<id>/` as the working root (removed afterwards). One run at a
+    time in the whole daemon. 300 s at most (`CRAFTCREW_GENERATE_TIMEOUT_MS`), and it is stopped
+    at once when the task that asked ends.
+  - **What is checked first** (`Hub::generate`, before anything starts): the mode, decided as a
+    media tool that writes a new file in the task's own folders (`Policy::media` with
+    `MediaEffect::Write`: refused in Read only, allowed otherwise), the switch (`images.generate`, or the session's `generate_images`), the prompt
+    (1–4000 characters), `size` (`auto`, `square`, `landscape`, `portrait`, a ratio like `16:9` or
+    pixels like `1536x1024`: only the shape goes on, as words in the prompt), `name` (a file name
+    without extension; `image`), and up to 4 `references`: PNG, JPEG or WebP files of at most
+    20 MB inside the task's folders or its material, resolved through links.
+  - **The limit per message**: `images.max_per_message` (8), or the session's
+    `images_per_message`. The pictures of a message are the `generate_image` audit rows of its
+    tasks (the task and those with its `batch_id`). Past the limit each further picture asks the
+    user: it is a risky media call (`Policy::media` with `MediaEffect::Risky`), so Standard asks
+    (`ApprovalAsk` with action `generate_image` in the task's first app; "always for this task"
+    lifts the limit for the task; a task without an app cannot ask and is refused), Auto refuses
+    without asking, and "Dangerously skip permissions" never asks. A limit of 0 asks for every
+    picture.
+  - **The result**: the file the run made must be a PNG, JPEG or WebP by its own bytes
+    (`image_info`) and at most 50 MB; it is **copied** (the CLI's own copy stays) to
+    `<assets>/generated/<name>.<ext>` (`layout::generated_dir`; `-2`, … when taken, never over a
+    file). `GENERATED.md` beside it gets an entry (file, size, generator and its version, time,
+    seconds, the references, the prompt), the audit a row (`generate_image`: task, generator,
+    file, prompt, references, size, seconds), and the task the events `Progress` (before the
+    generator starts: "generate_image <name>: picture n of this message is being made"),
+    `Generated {path, prompt, generator, width, height, n, max, seconds}` and `FileWritten`. The
+    answer carries the path, the count and the picture itself (up to 3 MB).
+  - **The size is the generator's.** Only the shape is asked for, in words; the pixels are what
+    Codex chose (1254 × 1254 for a square in the real run). The answer has the real `width` and
+    `height`, `size_asked`, and a note that says so, loudly when the picture did not come in the
+    shape asked for (`Shape::fits`). CraftCrew does not crop or scale it: fitting it to an exact
+    size is the agent's work in the app (or with `media_run`), where it sees what it cuts.
+  - **Errors, each its own**: no generator; turned off; read only; the limit (asked, refused,
+    not answered); the plan's limit (`detect_limit` on the run's output, with when it resets; it
+    is not recorded as the agent's limit, since the allowance for pictures is not the one for
+    tasks); the run said `CANNOT:`; it failed; it ran out of time; it left no file; the file is
+    not a picture. None of them leaves a file, a log entry, an audit row or an event.
+  - **What a real run showed** (codex-cli 0.171.0 on a ChatGPT plan, docs/SMOKE.md, 2026-12-08:
+    one picture in 23 s, exit 0, nothing asked), all of it in one function,
+    `craftcrew_agents::codex::image_output`:
+    - *No event carries the picture.* The stream had `thread.started`, `turn.started`, two
+      `agent_message` items, one `command_execution` (the `cat` of the `imagegen` skill) and
+      `turn.completed`: no item for the tool's call, no image data, no rewritten prompt.
+    - *The file* was `$CODEX_HOME/generated_images/<thread_id>/exec-<id>.png`, `thread_id` being
+      the one of `thread.started`: outside the run's folder.
+    - So the picture is the file that **appeared during the run in that conversation's folder**
+      (`generate::find_picture`: not there in the snapshot taken before the run, written since it
+      started; of several, the one the agent's last message names, else the newest). A copy the
+      agent left in the run's own scratch folder counts as well. A path the answer names anywhere
+      else is never taken: the answer chooses among the run's files, it does not point to one.
+      The file is copied; nothing in the user's `~/.codex` is moved or deleted.
+    - Still not seen in a run: a reference (`-i`; Codex's skill says its tool takes pictures
+      visible in the conversation), a user who has turned the feature off in their own settings
+      (then `-c features.image_generation=true` must turn it on), and a stream without
+      `thread.started` (then all of `generated_images` is looked in, where a picture another
+      Codex conversation saved in the same minute could be taken).
+  - `cargo xtask smoke --generate codex` (`xtask/src/generate.rs`) starts exactly this command
+    once against the real CLI and records the command, the events, what `image_output` read from
+    them, the pictures that appeared, the lines about a permission and the time in
+    `docs/SMOKE.md`. It spends a little of the plan's image allowance: the user runs it, never
+    `ci` or an agent. `--generate gemini` records the same for `agy`, with the adapter's ordinary
+    command, for the generator that is still to come: `agy` needs the user's sign-in in a
+    browser, no run of it has been made, and the capabilities say "not confirmed by a run".
+  - Tests use the stand-in `codex` (`craftcrew_testkit::fake_image`, `FAKE_IMAGE`): it writes a
+    fixture where the real CLI is said to save and prints the events as they are expected.
+- **In the window** (`crates/ui-egui/src/generation_view.rs`; the screens only call it):
+  `pictures` draws a card per `AgentEvent::Generated` of a message (and of a crew's steps), with
+  "Use as material" (`viewer::use_as_material`) and the viewer on a click; `options` is "Images"
+  in the composer's Options (`PromptState.generate_images` / `images_per_message`, sent as the
+  `sessions.send` params of the same names only once chosen, taken back from
+  `SessionSettings`; the defaults are `images.generate` and `images.max_per_message`);
+  `approval_title` words the approval of action `generate_image`; `capability` is the row of an
+  agent in Settings › Subscriptions; `handoff` is the card of `SessionInfo.handoff`, whose
+  "Continue with these takes" sends `continue_message` as `{id, prompt}` (the daemon keeps the
+  session's agent, apps and mode). `generation_view::maker` says who makes the pictures: the
+  daemon runs Codex unless Codex's row says no (`UiState.capabilities`, from
+  `DoctorReport.capabilities`); another agent's "yes" is shown in its row and never used.
+- **The texts follow the probe.** Nothing an agent or the user reads says that CraftCrew cannot
+  make a picture where it can, or that it can where it cannot:
+  - `daemon::generate::maker` is who makes pictures now (`None` with `images.generate = false`);
+    the CLI is asked at most every 30 s for this, since every list of templates and every message
+    sent with one needs it. `generate_image` itself asks anew each time.
+  - `templates::note(t, who, first, making)`: for a `generator` brief, `Making {pictures:
+    Some(Pictures {by, per_message})}` tells the agent that stills are made here (by whom, how
+    many a message, to read the skill first, to hand a still over when the tool cannot) and that
+    clips, music and voices never are; `Making::default()` (no generator, turned off for the
+    session, a read-only message, a task without an app) tells it to hand everything over. The
+    hand-off lines (`handoff.md`, `assets/takes/`) are in both.
+  - `TemplateInfo.generator_note` (`templates::generator_note`) is the same for people: the
+    picker shows it under a generator template, `craftcrew templates list` as its footnote and
+    `templates show` in its head.
+  - The skill `image-generation` (any app): when to generate and when to build, the call,
+    the limit, no text, logo or real product in a picture, never a key, and the order of things
+    to do without a generator (`render_html` or the apps, stock through `fetch_file`, the prompt
+    in `handoff.md`). `video-prompts`, `ai-commercial`, `product-scenes`, `storyboard`,
+    `graphic-design`, `ad-creative` and `ugc-video` name it; `product-scenes` and `storyboard`
+    bring it (`COMPANIONS`). A test in `skills.rs` forbids the sentences that said CraftCrew
+    makes no picture.
+  - `prompts/agent.md` names `generate_image` under "Material that makes it better" and has
+    the rule "Never a key": no key or token of an AI service is asked for, read or used, and no
+    such service is called by hand.
 ## Reading image files
 
 The hub's `image_info {paths: [..]}` (`craftcrew_core::image_info`): what image files are, so an agent
@@ -1806,8 +2048,26 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
   minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
   every other request after 60 s.
+- **How far long work is, in the window** (`crates/ui-egui/src/progress.rs`, `running.rs`,
+  `health.rs`). A view keeps one `AgentEvent::Progress` per run of them (`progress::push` for an
+  event that arrives, `progress::collapse` for a task or session as loaded): an hour-long export
+  reports about 780 times and is one line of the activity. The line of a working message
+  (`progress::Line`, drawn by `progress::show`) says what the agent does now (the followed job's
+  text while its report is the task's last event, else its last step), the steps so far, the
+  elapsed time, and a bar (an accessibility node with the role of a progress indicator and the
+  fraction as its value) when the report has `done` and `total`; a crew's line is
+  `sessions_screen::crew_line`. `Line::told` adds what the daemon tells of the message
+  (`SessionSummary.progress`, the session's last message only): the open parts in
+  `MessageProgress`'s own words, a stalled one marked. A crew whose step works again after its
+  answer shows the line above the earlier answer. `UiState.jobs` keeps the job each working task
+  is in for the sidebar's list (`running::rows`, the popover `running::POPUP`); a row leads to
+  `open_session` or to the task. `health::Health` is `doctor`'s `settings`, `narration`, API
+  variable names, the user's own MCP servers and `deps`, with `Push::Settings` applied since;
+  `Health::findings` words them and `health::card` draws Settings › Health (the media tools get
+  one line there: their rows and installs belong to Settings › Media tools). The Stop button of a
+  message sets `Dialog::StopMessage` as the shortcut does.
 - The window's shortcuts, with ⌘ on a Mac and Ctrl elsewhere (`crates/ui-egui/src/shell.rs`
-  `shortcuts`; how they and the file manager's name are written per platform is in
+  `shortcuts`; how they, the file manager's name and "this Mac" are written per platform is in
   `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
   results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
   the open session's running message after asking, Enter sends the message.

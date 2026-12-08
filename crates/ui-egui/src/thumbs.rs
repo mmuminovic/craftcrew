@@ -179,7 +179,12 @@ impl Thumbnails {
 
     /// Whether the thumbnail of `path` is ready.
     pub fn loaded(&self, path: &str) -> bool {
-        matches!(self.entries.get(&(path.to_owned(), MAX_WIDTH)).map(|e| &e.state), Some(State::Ready(_)))
+        self.loaded_sized(path, MAX_WIDTH)
+    }
+
+    /// Whether `path` at most `max_width` wide is ready.
+    pub fn loaded_sized(&self, path: &str, max_width: usize) -> bool {
+        matches!(self.entries.get(&(path.to_owned(), max_width)).map(|e| &e.state), Some(State::Ready(_)))
     }
 
     /// Whether `path` could not be read.

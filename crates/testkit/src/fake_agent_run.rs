@@ -38,6 +38,9 @@
 //!   file to copy, or `text:<content>` for a text file. A file that cannot be written fails the
 //!   run (exit 4).
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
+//! - `codex exec` with the image tool on (`-c features.image_generation=true`) is not a task: it
+//!   "makes" one picture, as `FAKE_IMAGE` says ([`crate::fake_image`]); the arguments are still
+//!   written to `FAKE_ARGS_OUT`.
 //!
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
 //! `FAKE_FIXTURE_GEMINI` (`agy` is the `gemini` agent), …
@@ -584,6 +587,10 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     }
 
     let delay = env("FAKE_DELAY_MS").and_then(|v| v.parse::<u64>().ok()).map(Duration::from_millis);
+    // The run that makes one picture for the hub's `generate_image`: see `crate::fake_image`.
+    if agent == "codex" && crate::fake_image::is_image_run(args) {
+        return crate::fake_image::main(env("FAKE_IMAGE").as_deref(), delay);
+    }
     let mut exit: u8 = env("FAKE_EXIT").and_then(|v| v.parse().ok()).unwrap_or(0);
     // The number of the `FAKE_FIXTURE_DIR` fixture this run took, for `{run}` in `FAKE_WAIT_FILE`.
     let mut run_number = "00".to_owned();

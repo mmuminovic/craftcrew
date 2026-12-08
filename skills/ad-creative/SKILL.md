@@ -149,8 +149,10 @@ steps below as its own brief.
    Proof: proof.md #3 (founder's story, told by the user)
    ```
 
-   **A visual generated outside CraftCrew** (an AI image or video tool such as ArtCraft, which
-   CraftCrew does not drive): write its prompt into `prompts.md` in English, one per concept, in
+   **A generated visual.** A still is made with `generate_image` when this computer has a
+   generator (skill `image-generation`: when to generate, the limit per message, and what to do
+   without one); a video clip always comes from the user's own AI video tool (such as ArtCraft).
+   Either way write its prompt into `prompts.md` in English, one per concept, in
    this order: the subject and the moment, the expression, the setting and the details that tell
    the story, the shot (framing, angle, lens), the light, the style and palette (from
    `brand.json`), where the empty space for the text stays, the aspect ratio. **No text, headline
@@ -173,7 +175,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 | `brief` | the brief, `proof.md` and the strategy sentence | the strategy sentence and the proof | one benefit and a human insight; every claim has a source |
 | `ideas` | the "Avoid" list, the angles and 15–20 headlines in `concepts.md` | the best 8–10 headlines | at least three different angles |
 | `concepts` | three concepts that differ, each with its key visual, template, filter and video hook | the concept table with the filter | every concept passed the filter, the competitor's logo test included |
-| `finals` | the copy per placement, `prompts.md` for pictures made elsewhere, the recommendation and the hand-off skill | `concepts.md` and the recommendation | the checklist passes; every line within its limit |
+| `finals` | the copy per placement, `prompts.md` for the generated pictures, the recommendation and the hand-off skill | `concepts.md` and the recommendation | the checklist passes; every line within its limit |
 
 ## Checklist
 

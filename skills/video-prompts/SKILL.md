@@ -13,7 +13,9 @@ any of them is made**, and a clip planned on a storyboard waits until its panel 
 
 What the video says, its hooks and its shots come from `promo-video` (`script.md`) and
 `storyboard` (`storyboard.md`); the key frames and their consistency rules from `storyboard` and
-`graphic-design` › Generated pictures. This skill writes only the motion.
+`graphic-design` › Generated pictures. A start frame is a still: it can be made here with
+`generate_image` (skill `image-generation`); the clip itself cannot. This skill writes only the
+motion.
 
 ## What a clip starts from
 

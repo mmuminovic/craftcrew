@@ -197,6 +197,11 @@ pub(crate) fn push_task(d: &Daemon, id: &str) {
 
 /// `tasks.enqueue`.
 pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
+    submit_for(d, spec, None)
+}
+
+/// [`submit`]; with `step`, for that step of a recipe run (`crate::recipes`).
+pub(crate) fn submit_for(d: &Daemon, spec: &TaskSpec, step: Option<&craftcrew_core::runner::StepOrigin<'_>>) -> Result<Vec<TaskSummary>, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let folders = material(d, spec)?;
     let spec = &TaskSpec { folders: folders.clone(), ..spec.clone() };
@@ -211,7 +216,14 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
     {
         return Err(format!("{}: not a file", input.display()));
     }
-    let tasks = d.db.with(|c| Ok(enqueue(c, spec, &config))).map_err(|e| e.to_string())??;
+    let tasks =
+        d.db.with(|c| {
+            Ok(match step {
+                Some(origin) => craftcrew_core::runner::enqueue_for_step(c, spec, &config, origin),
+                None => enqueue(c, spec, &config),
+            })
+        })
+        .map_err(|e| e.to_string())??;
     // Each task works on its own copy of the input, in its folder.
     if let Some(input) = &spec.input {
         for t in &tasks {
@@ -1088,24 +1100,32 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 /// its message was sent with; and what those name. Not every skill: an agent reads the description
 /// of each one it is given before it opens any.
 pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> craftcrew_core::skills::Chosen {
-    let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
     let session =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
+    // A recipe's agent step names its skills as a session does.
+    let session = session.or_else(|| crate::recipes::step_skills(d, task));
     // A message sent with a template gets the template's skills, whatever the session chose.
-    let template = crate::templates::skills_of(d, task);
+    let mut template = crate::templates::skills_of(d, task);
+    // A brief with prompts for an AI tool: the skill that says how a picture is generated here,
+    // and what to do when it cannot be.
+    const GENERATING: &str = "image-generation";
+    if crate::templates::of_task(d, task).is_some_and(|t| t.generator)
+        && !template.iter().any(|s| s == GENERATING)
+        && !config.skills.disabled.iter().any(|s| s == GENERATING)
+    {
+        template.push(GENERATING.to_owned());
+    }
     // A session with a narrator has voice-overs to make.
     let wanted: Vec<String> = crate::narration::task_narrator(d, task).map(|_| "voice-over".to_owned()).into_iter().collect();
-    let chosen = craftcrew_core::skills::choose(
-        &skills,
-        &craftcrew_core::skills::Request {
-            session: session.as_deref(),
-            template: &template,
-            wanted: &wanted,
-            apps: &task.apps,
-            prompt: &task.prompt,
-            disabled: &config.skills.disabled,
-        },
+    let picked = crate::skills::pick(
+        d,
+        config,
+        &crate::skills::Ask { session: session.as_deref(), template: &template, wanted: &wanted, apps: &task.apps, prompt: &task.prompt },
     );
+    for problem in &picked.left_out {
+        log::warn!("task {}: a chosen skill is left out: {problem}", task.id);
+    }
+    let (chosen, of) = (picked.chosen, picked.of);
     for (companion, by) in &chosen.added {
         log::info!("task {}: skill {companion} added for {by}", task.id);
     }
@@ -1114,7 +1134,7 @@ pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::
         "task {}: {} of {} skills, {} characters of descriptions: {}",
         task.id,
         names.len(),
-        skills.len(),
+        of,
         craftcrew_core::skills::listing(&chosen.skills),
         names.join(", ")
     );

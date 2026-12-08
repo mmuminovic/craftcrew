@@ -13,24 +13,32 @@ pub mod clock;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
+pub mod files;
+pub mod generation_view;
+pub mod health;
 pub mod history_view;
 pub mod icons;
+pub mod intents;
 pub mod kit;
 pub mod link;
+pub mod media;
 pub mod model_picker;
 pub mod notices;
 pub mod notify;
 pub mod permission_select;
 pub mod phases_view;
 pub mod platform;
+pub mod progress;
 pub mod prompt_bar;
 pub mod proposal_card;
 pub mod quiz;
 pub mod recipe_run;
 pub mod recipes_screen;
+pub mod running;
 pub mod sessions_screen;
 pub mod settings_screen;
 pub mod shell;
+pub mod skills_view;
 pub mod state;
 pub mod task_detail;
 pub mod tasks_screen;
@@ -66,6 +74,11 @@ struct PendingScreenshot {
 /// How often the releases are asked for while notifications are on.
 const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
 
+/// How often the daemon is asked whether the sound it plays is still heard.
+const PLAYING_EVERY: Duration = Duration::from_millis(500);
+/// The least time between two readings of an open folder.
+const SCAN_EVERY: Duration = Duration::from_millis(700);
+
 /// How long a screenshot may wait for a presented frame.
 const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(7);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
@@ -92,6 +105,11 @@ pub struct CraftCrewApp {
     loaded_task: Option<String>,
     /// The session last asked for (`sessions.get`).
     loaded_session: Option<String>,
+    /// When the open session's and the open task's folders were last read.
+    session_scanned: Option<Instant>,
+    task_scanned: Option<Instant>,
+    /// When the daemon was last asked whether a sound still plays.
+    playing_asked: Option<Instant>,
     /// `updates.list` was asked since connecting (once the Updates screen is opened).
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
@@ -138,6 +156,9 @@ impl CraftCrewApp {
             markdown: egui_commonmark::CommonMarkCache::default(),
             loaded_task: None,
             loaded_session: None,
+            session_scanned: None,
+            task_scanned: None,
+            playing_asked: None,
             updates_asked: false,
             settings_asked: false,
             last_screen: state::Screen::Apps,
@@ -330,6 +351,9 @@ impl CraftCrewApp {
         self.collect_screenshots(&ctx);
         self.load_open_task();
         self.load_sessions();
+        skills_view::load(&mut self.state, self.link.as_ref());
+        self.scan_folders(&ctx);
+        self.ask_media(&ctx);
         // Dragging files or folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
@@ -597,6 +621,7 @@ impl CraftCrewApp {
                 Action::Reveal(path) => reveal(&self.opener, &path, &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::OpenLink(url) => open_in_finder(&self.opener, &[&url], &mut self.state),
+                Action::Open(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::SelfUpdate => match &self.link {
                     Some(link) => link.self_update(true),
                     None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
@@ -852,7 +877,7 @@ impl CraftCrewApp {
             if sessions.open != self.loaded_session || sessions.view.is_none() {
                 self.loaded_session = sessions.open.clone();
                 if let Some(info) = sessions.open.as_deref().and_then(demo::session) {
-                    sessions.view = Some(crate::sessions_screen::SessionView::new(info));
+                    sessions.view = Some(demo::session_view(info));
                 }
             }
             return;
@@ -884,6 +909,74 @@ impl CraftCrewApp {
                     Some(LinkEvent::SessionLoaded(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
                 });
             }
+        }
+    }
+
+    /// The folders of the open session and of the open task, read again when they changed: by
+    /// the link, on its threads, one reading of each at a time and not more often than
+    /// [`SCAN_EVERY`] (an agent writing frames changes its folder many times a second).
+    fn scan_folders(&mut self, ctx: &egui::Context) {
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        let now = Instant::now();
+        let due = |last: Option<Instant>| last.is_none_or(|at| now.duration_since(at) >= SCAN_EVERY);
+        if let Some(view) = self.state.sessions.view.as_mut().filter(|v| v.stale && !v.scanning) {
+            if due(self.session_scanned) {
+                (view.stale, view.scanning) = (false, true);
+                self.session_scanned = Some(now);
+                link.scan_session(view.id(), &view.info.summary.workdir);
+            } else {
+                ctx.request_repaint_after(SCAN_EVERY);
+            }
+        }
+        if let Some(d) = self.state.detail.as_mut().filter(|d| d.stale && !d.scanning) {
+            if due(self.task_scanned) {
+                (d.stale, d.scanning) = (false, true);
+                self.task_scanned = Some(now);
+                link.scan_task(d.id(), d.info.summary.session.as_deref(), &d.info.workdir);
+            } else {
+                ctx.request_repaint_after(SCAN_EVERY);
+            }
+        }
+    }
+
+    /// What the screens want to know about videos and sounds (`media.info`, `media.poster`), the
+    /// sound to play or stop, and, while one plays, whether it is still heard.
+    fn ask_media(&mut self, ctx: &egui::Context) {
+        if let Some(again) = self.state.media.tick() {
+            ctx.request_repaint_after(again);
+        }
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        for want in self.state.media.take(true) {
+            let (method, params) = want.request();
+            let parsed = |r: Result<serde_json::Value, String>| r;
+            match want {
+                media::Want::Info(path, size) => link.call(method, params, move |r| {
+                    let result = parsed(r).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+                    Some(LinkEvent::Media(media::MediaEvent::Info { path, size, result }))
+                }),
+                media::Want::Poster(path, size) => link.call(method, params, move |r| {
+                    let result = parsed(r).and_then(|v| {
+                        serde_json::from_value::<craftcrew_proto::media::MediaPoster>(v)
+                            .map(|p| p.png_path.display().to_string())
+                            .map_err(|e| e.to_string())
+                    });
+                    Some(LinkEvent::Media(media::MediaEvent::Poster { path, size, result }))
+                }),
+                media::Want::Play(path) => {
+                    link.call(method, params, move |r| r.err().map(|error| LinkEvent::Media(media::MediaEvent::PlayFailed { path, error })));
+                }
+                // Stopping what already ended is no error.
+                media::Want::Stop => link.call(method, params, |_| None),
+            }
+        }
+        // A sound of an unknown length ends when the daemon says nothing is heard any more.
+        let now = Instant::now();
+        if self.state.media.playing.is_some() && self.playing_asked.is_none_or(|at| now.duration_since(at) >= PLAYING_EVERY) {
+            self.playing_asked = Some(now);
+            link.call("media.playing", json!(null), |r| {
+                let heard = r.ok().and_then(|v| v.get("playing").and_then(serde_json::Value::as_bool))?;
+                Some(LinkEvent::Media(media::MediaEvent::Playing(heard)))
+            });
         }
     }
 

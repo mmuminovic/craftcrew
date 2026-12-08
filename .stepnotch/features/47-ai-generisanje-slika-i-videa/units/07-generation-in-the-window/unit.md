@@ -4,7 +4,7 @@ id: 02c42888-03d9-4ad5-b6b0-7da8ec11ef1b
 slug: generation-in-the-window
 title: 'Generisanje u prozoru: kartica, opcija Images, mogućnosti'
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429

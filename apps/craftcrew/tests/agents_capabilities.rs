@@ -61,7 +61,7 @@ fn three_agents_with_the_image_tool_on() {
     assert_eq!((gemini.image, gemini.video), (Capability::No, Capability::No));
     assert!(gemini.reason.as_deref().unwrap().contains("not signed in"), "{gemini:?}");
     assert_eq!(all.image_maker(), Some(AgentKind::Codex));
-    assert_eq!(all.render.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["chromium", "node"]);
+    assert_eq!(all.render.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["chromium", "node", "ffmpeg"]);
 
     // Signed in: assumed, since `agy` has nothing to ask.
     std::fs::create_dir_all(s.tmp.path().join(".gemini/antigravity-cli")).unwrap();
@@ -85,7 +85,7 @@ fn three_agents_with_the_image_tool_on() {
         "{text}"
     );
     assert!(text.contains("\n  Codex:       images ✓  video ✗  Codex's built-in image_gen tool"), "{text}");
-    assert!(text.contains("\nPictures from code\n  chromium:    "), "{text}");
+    assert!(text.contains("\nPictures and clips from code\n  chromium:    "), "{text}");
     assert!(text.contains("\nPictures are made by Codex; "), "{text}");
     assert!(!s.craftcrew(&["agents", "capabilities", "gpt"]).status.success(), "an unknown agent");
 }
@@ -93,14 +93,15 @@ fn three_agents_with_the_image_tool_on() {
 #[test]
 fn the_image_tool_turned_off_or_not_listed() {
     let s = lab(&[("FAKE_FEATURES_CODEX", "off".into())]);
+    // Off in the user's Codex settings: the tool is there, and the run that makes a picture
+    // turns it on itself, so Codex still counts.
     let c = codex(&s, &[]);
-    assert_eq!((c.image, c.checked), (Capability::No, CapabilitySource::Cli));
-    assert!(c.reason.as_deref().unwrap().contains("codex features enable image_generation"), "{c:?}");
-    assert_eq!(capabilities(&s, &[]).image_maker(), None);
+    assert_eq!((c.image, c.checked, c.reason.as_deref()), (Capability::Yes, CapabilitySource::Cli, None));
+    assert!(c.how.as_deref().unwrap().contains("off in your Codex settings"), "{c:?}");
+    assert_eq!(capabilities(&s, &[]).image_maker(), Some(AgentKind::Codex));
     let text = s.ok(&["agents", "capabilities"]);
-    assert!(text.contains("\n  Codex:       images ✗  video ✗  Image generation is turned off in Codex"), "{text}");
     assert!(
-        text.ends_with("No agent on this computer makes a picture from a prompt: prompts are written for your own image or video tool.\n"),
+        text.contains("\n  Codex:       images ✓  video ✗  Codex's built-in image_gen tool (image_generation: stable; off in your Codex settings"),
         "{text}"
     );
 
@@ -168,8 +169,8 @@ fn the_feature_list_is_kept_a_day_and_per_version_but_the_sign_in_is_not() {
     let file = s.home().join("cache/agents/codex-features.json");
     assert!(file.is_file());
 
-    // Kept: the CLI's new answer is not read…
-    std::fs::write(list.path(), "image_generation  stable  false\n").unwrap();
+    // Kept: the CLI's new answer (a list without the feature, as an older Codex gives) is not read…
+    std::fs::write(list.path(), "hooks  stable  true\n").unwrap();
     assert_eq!(codex(&s, &[]).image, Capability::Yes);
     assert_eq!(feature_calls(&s), 1);
     // …until --refresh.
@@ -185,7 +186,7 @@ fn the_feature_list_is_kept_a_day_and_per_version_but_the_sign_in_is_not() {
     assert_eq!(feature_calls(&s), 3);
 
     // Older than a day: asked again.
-    std::fs::write(list.path(), "image_generation  stable  false\n").unwrap();
+    std::fs::write(list.path(), "hooks  stable  true\n").unwrap();
     let mut kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     kept["fetched_at"] = (kept["fetched_at"].as_i64().unwrap() - 25 * 3_600_000).into();
     std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
@@ -243,4 +244,28 @@ fn the_browser_named_by_the_variable_is_the_one_reported() {
     assert!(chromium.note.starts_with("No Chromium browser was found"), "{chromium:?}");
     let text = s.ok(&["agents", "capabilities"]);
     assert!(text.contains("\n  chromium:    ✗ not found\n"), "{text}");
+}
+
+/// FFmpeg in the list is the dependency registry's (`craftcrew deps`), found or not.
+#[test]
+fn ffmpeg_is_the_one_of_the_dependency_registry() {
+    use craftcrew_testkit::fake_deps::{FfmpegBuild, fake_ffmpeg};
+    // The sandbox looks nowhere for media programs: none.
+    let s = lab(&[]);
+    let all = capabilities(&s, &["claude"]);
+    let ffmpeg = all.render.iter().find(|t| t.name == "ffmpeg").unwrap();
+    assert_eq!(ffmpeg.path, None);
+    assert!(ffmpeg.note.contains("`craftcrew deps` shows how to get it"), "{ffmpeg:?}");
+    assert!(s.ok(&["agents", "capabilities"]).contains("\n  ffmpeg:      ✗ not found\n"));
+
+    // The one the registry is pointed at: its path and version, as `craftcrew deps` has them.
+    let dir = tempfile::tempdir().unwrap();
+    let program = fake_ffmpeg(dir.path(), "9.1", FfmpegBuild::Full).unwrap();
+    let s = lab(&[("CRAFTCREW_FFMPEG", program.display().to_string())]);
+    let all = capabilities(&s, &["claude"]);
+    let ffmpeg = all.render.iter().find(|t| t.name == "ffmpeg").unwrap();
+    assert_eq!(ffmpeg.path.as_deref(), program.to_str());
+    assert!(ffmpeg.note.starts_with("FFmpeg 9.1: ") && ffmpeg.note.contains("media_run"), "{ffmpeg:?}");
+    let deps: Vec<craftcrew_proto::deps::DepStatus> = serde_json::from_str(&s.ok(&["deps", "check", "ffmpeg", "--json"])).unwrap();
+    assert_eq!(deps[0].path.as_deref(), program.to_str());
 }

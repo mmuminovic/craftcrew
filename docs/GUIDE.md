@@ -157,6 +157,39 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
   sessions, tasks and settings stay. A release without a built app shows the command that updates
   from its source (`install.sh --ref <tag>`).
 
+### The start of a session
+
+**New session** shows what a session can start as. A card sets up the composer in one click and
+leaves the keyboard in it:
+
+| Card | Apps | Mode | Template |
+|---|---|---|---|
+| **Edit a photo** | LightCraft, PhotoCraft | Work | "Fix one photo"; the other photo templates are listed under the cards |
+| **Edit a video** | FilmCraft, SoundCraft | Work | none chosen; the video-editing templates are listed under the cards |
+| **Generate an image** | none (one agent) | Work | none |
+| **Generate a video** | FilmCraft, SoundCraft | Work | none chosen; the templates that write prompts are listed |
+| **Make an ad** | every installed app | Plan first | none chosen; the ad templates are listed |
+| **Just talk** | as they are | Talk | none |
+
+Only installed apps are chosen; when none of a card's apps is installed the screen says which to
+install (a video can still be worked on with the media tools alone, and it says that). Under the cards, **Start from a template** lists three templates of the card's kind (one
+click chooses, a click on the chosen one takes it off) and **All templates** opens the whole list
+on that kind. Everything a card set can still be changed in the composer.
+
+The two cards that generate say what the agents on this computer can really do (`craftcrew
+agents capabilities`). **Generate an image** says who makes the picture: Codex's image tool, on
+your ChatGPT subscription, whichever agent you write to (the agent of the composer stays as it
+is), and the card turns on **Options › Images › Generate images** for the session, so the card
+and the Options always say the same. When Codex has no image tool the card says there is no
+generator on this computer, and the agent builds the picture from code (SVG, HTML) or writes
+prompts for your own tool; Antigravity's own image tool is shown in its row in the Settings and
+never used. **Generate a video** is a hand-off, since no agent CLI makes video on a
+subscription: the agent writes a prompt per clip, you make the clips in your own tool and put
+them in the session's `assets/takes`, and the agent cuts the video from them.
+
+Below: a place to drop the material (or click it to choose files), and **How sessions work**,
+folded. The session's mode, skills and narrator are beside the title.
+
 ### Prompt bar (Sessions screen only)
 
 The bar sends the next message of the session open on the left — or, after **New session**, the
@@ -177,14 +210,15 @@ first message of a new one. The other screens have no prompt.
    changed. *Plan first*: it plans the whole job, you approve it, then it works in phases
    (section 6.8). *Work* (the default): the agent decides itself whether you are talking or asking
    for work. While work in phases is open in the session the switch is hidden.
-5. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
+5. **Template** — one click opens the list of ready briefs to shape the message into (section
+   6.9): pick one, then write what you want in your own words. The chosen one shows as a chip
+   above the controls and stays for the session's next messages, × takes it off; one made for
+   phases turns Plan first on, and off again when you take it off. Hidden while work in phases is
+   open.
+6. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
    Codex / Gemini), a model its CLI lists ("Default": the one in Settings, else the CLI's own;
    Claude also takes a full name under "Other…") and how hard it thinks.
-6. **Options** — **Template** (a ready brief to shape the message into, section 6.9: pick one,
-   then write what you want in your own words; the chosen one shows as a chip above the controls
-   and stays for the session's next messages,
-   × takes it off; one made for phases turns Plan first on, and off again when you take it off),
-   **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
+7. **Options** — **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
    **Auto-next** (of the next plan, or of the work in phases that is open), and the **permission
    mode** of this message — Read only / Standard / Auto / Dangerously skip permissions
    (section 6.2). A dot on Options says something in it differs from the defaults.
@@ -212,13 +246,13 @@ start separate, parallel agents that could not continue one conversation. They s
 
 | Screen | What it is for |
 |---|---|
-| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) and **More**: **Rename**, **Show files** (the session folder's files, on the right), **Cancel project…**, **Delete** (the files stay). |
+| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) **Files · N** (what the session made and the rest of its folder, on the right), **Open folder** and **More**: **Rename**, **Cancel project…**, **Delete** (the files stay). |
 | **Apps** | Every app, in groups (Images & design, Video & audio, Documents, 3D & CAD): installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
 | **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. An app set to build from source (Settings › Per app › Source, or `craftcrew build <app>`) is marked "from source": its update builds the new release's tag (git and Rust needed), shows the build's steps, and "Open build log" opens its log. |
-| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
+| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, the limits of long work, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. At the bottom, **Health**: what `craftcrew doctor` found on this computer in one line each — whether `config.toml` reads (an unusable file stops every task, and is also said on every screen the moment it happens), the free Edge voices, `afconvert` and `afplay` (without `afplay` voice previews and sounds make no sound), API key variables found in the environment (their names; agents never get them), your own MCP servers that Antigravity and Codex load, and whether the media tools are ready. **Check again** asks anew. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks, approval decisions and changed permission settings, each with who did it. |
 
 ### Looking at pictures
@@ -340,7 +374,20 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
   part that has not started, what it waits for (its app, the steps it needs, the agent's usage
   limit). To stop any run after a fixed time, set `sessions.max_minutes`
   (`craftcrew config set sessions.max_minutes 120`): the part fails as timed out, what it made
-  stays, and **Continue** goes on.
+  stays, and **Continue** goes on. Both limits are also in Settings › Limits (**Mark as stalled
+  after**, **Stop a run after**).
+- **How far a working message is, in the window:** a message that works has one line: what its
+  agent does now, the steps so far and how long it has run ("Cutting the silences. · 4 steps ·
+  1 min 35 s"); a crew's says the step that works and "2 of 3 steps done", work in phases adds
+  "phase 2 of 4". An export or render CraftCrew follows adds its percentage and a bar that
+  moves; however many reports the job sends, it is one line of the activity. Under the line are
+  the parts the daemon tells of: for a crew every step that has not ended (what it does, or what
+  it waits for), for one agent only what is worth knowing (stalled, silent for a while, held by a
+  busy app or a usage limit). The **Stop** button of a message asks first, like its shortcut.
+- **What works now, from any screen:** the number beside **Tasks** in the sidebar is a button:
+  it lists every task that runs or waits with what it does, how far its followed job is and how
+  long it has run. A row opens the task's session (the task itself when it has none); **All
+  tasks** opens the Tasks screen.
 - **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
   that were skipped for it run, and the message gets a new answer (the old one stays in the
   history). A phase's task takes its phase back to work and its report is written again. What has
@@ -461,17 +508,29 @@ coordinator: talk it answers itself, with no plan and no app started.
 - **Retry.** A message that failed (or was cancelled) has **↻ Retry** under it: it sends the same
   message again, with the same apps, agent, permission and material, as the next message of the
   session. What you are typing in the bar stays.
-- **Files on the right.** More › **Show files · N** lists everything in the session's folder on
-  the right of the chat (Show, Transfer to…); the panel can be made wider, and **Hide files** in
-  the same menu puts it away.
+- **What a message made, in its answer.** The pictures a message made are shown under its answer
+  as thumbnails with their names (results first; a click enlarges one), its other files as chips
+  (a click shows the file in the file manager; a secondary click offers Transfer to…). An answer
+  shows six at most; **+N more** opens the session's files.
+- **Videos and sounds.** A video a message made is a card with a frame of it, its length and a
+  play mark: a click plays it in your system's player, the icon beside its name shows it in the
+  file manager. A sound (a narration, a track) is a row with **play** and **stop** and its
+  length; one sound plays at a time. The session's files, a task's files and a phase's report
+  show the same in small. This needs FFmpeg: without it a video is a plain tile that still plays
+  and says **Install media tools**, which opens the Settings.
+- **Files on the right.** **Files · N** in the session's header lists what the agents made and
+  everything else in the session's folder, with what is in its subfolders: the results' folders
+  first, pictures as thumbnails, each file with its folder and size (Show, Transfer to…). The
+  panel can be made wider; the same button (or the ✕) puts it away. On a small window it opens
+  over the chat.
 - **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
   (`.claude/skills/` for Claude, `.agents/skills/` for Codex and Gemini; hidden from the file
-  list): each agent picks the one that fits by itself. **Skills · N** in the session's header (or above a new session) chooses
-  them for this session; the choice counts from the next message, and **Default skills** goes back
-  to the ones on in Settings › Skills. Add your own (section 6.8).
+  list): the ones that fit each message (**Skills · auto**). **Skills** in the session's settings (or above a new session) shows
+  which those are and chooses them for this session (**Skills · N**); the choice counts from the next message, and **Auto** goes back
+  to the ones that fit. Add your own, or use the ones you keep for Claude Code (section 6.8).
 - **Quick questions before it starts.** When a request can go clearly different ways (the look,
   the hook of a video, the format) or your own material would make the result far better (a photo
   of the real product, your logo, footage), the agent may answer with a short quiz instead of
@@ -484,6 +543,53 @@ coordinator: talk it answers itself, with no plan and no app started.
   a sound or a font to start from, and save it with `fetch_file` into the session's
   `assets/references/`, with where it came from and its license in `SOURCES.md` there. Check the
   licenses before you publish.
+- **Pictures from code.** What is laid out rather than drawn (a quote card, a chart, a price
+  table, a title card, a diagram) the agent can write as an HTML or SVG file and turn into a PNG
+  of the exact size with `render_html`: the page is rendered by a Chromium browser on this
+  computer (Chrome, Chromium, Edge or Brave), headless, with its own empty profile and no
+  network, so everything the page shows comes from the session's folder. The picture lands next
+  to the page and is then used in the apps like any other. Without such a browser the agent is
+  told so and builds the picture in an app instead (`craftcrew agents capabilities` shows which
+  browser was found).
+- **Pictures from a prompt.** When a picture has to be invented (a scene, a background, a key
+  frame, an illustration), the agent asks `generate_image`, and CraftCrew has it made by an agent
+  CLI's own image tool, on **your** subscription: today that is Codex on a ChatGPT plan. No API
+  key is used and none is ever asked for; Claude's agents ask the same tool, so a picture can be
+  made whoever does the work. `craftcrew agents capabilities` says whether this computer has a
+  generator.
+  - Each picture is saved in the session's `assets/generated/`, never over a file, and
+    `GENERATED.md` there lists every one with its prompt, references and time. Codex keeps its
+    own copy in `~/.codex/generated_images/`; CraftCrew copies from there and removes nothing.
+  - A picture takes from about twenty seconds to a few minutes. You ask for a shape (square,
+    landscape, portrait); the generator chooses the pixels, and the agent cuts the picture to
+    the exact size in the app.
+  - A message makes at most **8** pictures (`images.max_per_message`); each further one asks you
+    first (in **Auto** it is refused, in **Dangerously skip permissions** nothing is asked).
+    `images.generate = false` turns generating off; a session can say otherwise for itself.
+  - Pictures count against your plan's own image allowance. When it is used up the agent is told
+    when it resets and goes on without generating.
+  - Words, logos and your real product are never generated: text is set in the apps and the
+    product is your photo (skill `image-generation`).
+  - Without a generator the agent builds the picture another way (from code, in an app, from
+    stock) or hands you the prompt, as it does for video.
+  - **In the window.** Every generated picture is a card in the conversation: the picture (a
+    click opens the viewer), "Generated by Codex", its real size, which picture of the message
+    it is and how long it took, the prompt with **Copy prompt**, and **Use as material** (it
+    joins your next message's material). **Options › Images** in the composer has **Generate
+    images** and **Limit per message** for this session's next messages (the session keeps
+    them); with no generator the switch is off and says why. One more picture than the limit
+    asks in the approvals at the bottom of the chat ("One more picture? It would be picture 9 of
+    this message; the limit is 8."). **Settings › Subscriptions** shows for each agent
+    **Images: yes / no / unknown** with how or why, **Video: no**, and "Makes CraftCrew's
+    pictures" on the agent whose image tool is run.
+  - **Clips you make.** When a session asked you for clips (its `handoff.md`), the end of its
+    conversation has a card with the state ("Waiting for your clips (2 of 3)"), every clip with
+    its takes and **Copy prompt**, **Reveal folder** (`assets/takes/`) and **Continue with these
+    takes**, which sends the new files on as the session's next message without touching what
+    you are writing in the composer.
+- **Video from a prompt is yours to make.** No agent CLI makes a clip on a subscription: the
+  agent writes the prompts into `handoff.md`, you run them in your own tool and put the clips in
+  the session's `assets/takes/`, and the session goes on with them.
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.
@@ -587,12 +693,13 @@ through CraftCrew's tools in the apps.
   in phases, the agent builds its plan from it.
 - **Which ones the agent gets.** Not all of them: an agent reads the description of every skill
   it is given before it opens one, so a long list hides the right one. A session that chose none
-  (**Default skills**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
+  (**Skills · auto**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
   the message — the ones for its apps (a FilmCraft message gets the video skills, not the ones
-  for decks or drawings) and the ones its words fit ("a content calendar" brings
-  `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
+  for decks or drawings), first the ones its words fit ("a content calendar" brings
+  `campaign-plan`), then each app's everyday ones (the ad and the edit before the logo sting,
+  also when the message is not in English) — and the few skills those point to (`typography`, `social-formats`…): at
   most eleven built-in ones. A template brings exactly the skills it names, and what they point
-  to. Choose them yourself with **Skills · N** when you want another set: your choice is given
+  to. Choose them yourself under **Skills** when you want another set: your choice is given
   whole.
 - Before every task CraftCrew copies the skills to the agent's working folder
   (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
@@ -617,7 +724,7 @@ through CraftCrew's tools in the apps.
   - `ad-creative` — what an ad or post says before it is designed: the strategy in one sentence
     with a human insight, the obvious ideas set aside, the awareness stage, 3–5 angles, 15–20
     headlines, concepts with a key visual that pass a filter (the competitor's logo test) and a
-    recommendation, prompts for pictures you generate elsewhere (ArtCraft), a layout from a library of proven static templates (founder message, product grid,
+    recommendation, prompts for the generated pictures (made with `generate_image`, or by you in your own tool), a layout from a library of proven static templates (founder message, product grid,
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`; which format to make first (the ones that open new audiences and the ones that
@@ -724,6 +831,11 @@ through CraftCrew's tools in the apps.
     approved;
   - `video-prompts` — the motion prompt per clip for the AI video tool you bring (such as
     ArtCraft), in the shape the model reads, 2–3 takes judged, everything logged in `prompts.md`;
+  - `image-generation` — a picture from a prompt with `generate_image`: when to generate and
+    when to build it in the apps, the prompt and the references, a few takes and choosing one,
+    never text, a logo or your real product in the picture, never an API key, and what to do
+    when this computer has no generator; it comes with every template whose brief has prompts
+    for an AI tool;
   - `ai-commercial` — a product commercial from generated stills and clips: a look bible, one
     approved presenter reference, the real product as the reference and its label composited,
     never generated, stills approved before image-to-video, the edit in FilmCraft;
@@ -807,9 +919,45 @@ through CraftCrew's tools in the apps.
   skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
   description, a name that is not the folder's, a link that leaves the skill).
 - **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>` (on:
-  agents may get it by default; off: only a session or a template that names it); per
-  session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
-  (`none` for none). `craftcrew skills list` shows them all.
+  an agent may be given it for a message it fits; off: only a session or a template that names
+  it). `craftcrew skills list` shows them all.
+- **Per session:** the Sessions screen says **Skills · auto** until you choose: for every
+  message the agent gets the skills that fit it, and the open panel shows which those are for
+  the message you are writing, each with why (always, fits the message, with another, the
+  template's, yours). Tick or untick one and the session has a choice, **Skills · N**: exactly
+  those for every message, until **Auto**. From the command line: `craftcrew session send
+  --skills <a>,<b>` (`none` for none), and `craftcrew skills preview --prompt "…" --apps
+  filmcraft` to see what a message would be given without sending it.
+- **Your Claude skills:** if you keep skills for Claude Code or other agents, CraftCrew can
+  offer them to a session. Settings › Skills › **Look in my skill folders** (or `craftcrew
+  config set skills.sources ~/.claude/skills,~/.agents/skills`; any folder of skills works)
+  lists them with a search; `craftcrew skills list --all` does the same. The folders are only
+  read, and none of these skills is given to an agent unless a session chooses it.
+  - **text** skills (only `.md`, `.json`, `.csv` and `.txt` files) can be chosen: tick
+    `claude:<name>` under Skills › Show all, or `--skills claude:<name>`. The agent gets a copy
+    in the session's folder without the skill's `allowed-tools` and `hooks`: a skill is text to
+    read and grants nothing. One named like a CraftCrew skill is given as `claude-<name>`, so
+    both are there. Take the tick off and the copy is gone with the next message.
+  - **needs programs** (scripts, a `package.json`, `allowed-tools: Bash`, anything that is not
+    text) are listed with the reason and cannot be chosen: agents work only through the
+    CraftCrew tools.
+  - Marks say what a skill's text asks for: **names an API key** (CraftCrew gives agents no
+    keys, so that part will not work), **asks to sign in**, **sends usage data**.
+  - `craftcrew skills import claude:<name> [--as <new-name>]` copies a text skill into
+    `~/.craftcrew/skills`, where it is yours like any other and no longer follows the original.
+- **Do the commands still exist?** Apps rename commands between versions, and a skill goes on
+  naming the old one. `craftcrew skills check` reads every skill, template and recipe (built-in
+  and yours; `craftcrew skills check <name>` only that one) and holds each app command it names
+  against the command lists of the versions you have installed:
+
+  ```
+  skill badge-maker
+    ~/.craftcrew/skills/badge-maker/SKILL.md:8: `shape.rectangel` is not a command of any installed app (VectorCraft has `shape.rectangle`)
+  ```
+
+  It ends with 1 when it finds one. `--notes` also lists what it could not decide (an app the
+  text names has no whole command list here); an app whose list was never read is named with
+  the command that reads it. No app is started.
 - A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
   touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 
@@ -822,7 +970,7 @@ whole campaign, a photo to fix or a folder of photos to make ready, a recording 
 package, a product demo or an explainer, name straps and a logo sting. CraftCrew has about 260 of
 them in seventeen categories; you can add your own.
 
-- **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
+- **Use one:** on the Sessions screen, **Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
   write what you want in your own words — the product, the brand, the audience, what to stress —
   and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show
@@ -845,11 +993,13 @@ them in seventeen categories; you can add your own.
   safe zones, loudness, checks), never one job's content: the product, brand, market, language,
   occasion and every line of copy are fields filled from your words and material. Each lists its
   inputs, what it delivers, the order of work and the checks the agent runs before it hands over.
-- **Templates that need your AI tool.** CraftCrew makes no picture, video or music from a prompt:
-  its agents work in the ArtCraft apps. A template whose brief hands prompts to an AI image,
-  video or music tool says so in the list (hover it in the window; `*` in `craftcrew templates
-  list`): the agent writes the prompts to a file for you, builds everything that can be built in
-  the apps, and says what is still to generate and where to put it.
+- **Templates that need an AI tool.** A template whose brief has prompts for an AI image, video
+  or music tool says so in the list (hover it in the window; `*` in `craftcrew templates list`),
+  in the words that fit this computer. With a picture generator (above: Pictures from a prompt)
+  its stills are made in the session, and only the clips and the music are yours to generate.
+  Without one, everything is: the agent writes the prompts to a file for you, builds everything
+  that can be built in the apps, and says what is still to generate and where to put it. No
+  video and no music is ever made from a prompt by CraftCrew.
 - **Skills:** the template's skills go with that message's agents only; the session's own choice
   of skills stays as it is. The window says so above the chat when a template names a skill that
   does not exist.
@@ -989,6 +1139,9 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `report-pack` | Data (`--var data=…`) to a checked GridCraft workbook, a DeckCraft deck with charts of the same numbers, and one combined PDF in PdfCraft. |
 | `proposal-pdf` | A proposal written and laid out in WordCraft (`.docx`, `.pdf`), finished in PdfCraft. |
 | `product-render` | A product modelled in SolidCraft, its material in MaterialCraft, labelled in TextureCraft, renders finished in PhotoCraft. |
+| `captions-and-loudness` | Every video of a folder (`--var folder=…`) gets captions written from its speech and burned in, then its loudness set (`--var lufs=-14`). No app and no AI: the media tools do it. Needs a speech-to-text program (`craftcrew deps`). |
+| `folder-to-contact-sheet` | A sheet of frames (`--var tiles=4x3`) for every video of a folder, then the list of the sheets with their sizes. No app and no AI. |
+| `video-to-shorts` | Vertical shorts from one long video (`--var video=…`): the media tools find the scenes, an agent in FilmCraft (read-only) chooses the moments, and the media tools cut, crop and export each for `--var platform=shorts` (or `reels`, `tiktok`), with `--var captions=yes` burned in. |
 | `convert-folder` | Every image of a folder in another format (`--var format=webp --var quality=82`), in the task's folder. Without AI; needs `photocraft-cli`. |
 | `resize-folder` | Every image of a folder at a longer side you give (`--var long_edge=1600`), proportions kept, never enlarged, in the task's folder. Without AI; needs `photocraft-cli`. |
 | `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
@@ -1000,6 +1153,8 @@ craftcrew recipe run raw-to-pdf --var raw=~/Pictures/IMG_0042.CR3 --var out=~/De
 craftcrew recipe run raw-to-pdf --var raw=… --var out=…
 craftcrew recipe run resize-for-platforms --var source=~/Desktop/poster.png --var campaign=spring
 craftcrew recipe run creative-audit --var file=~/CraftCrew/sessions/b3lq5m/promo-v2.mp4 --var placement="Instagram Reels, installs"
+craftcrew recipe run captions-and-loudness --var folder=~/Movies/interviews --dry-run   # the command for each file
+craftcrew recipe run video-to-shorts --var video=~/Movies/talk.mp4 --var platform=reels --var captions=yes
 craftcrew recipe runs
 craftcrew recipe resume <run-id>          # run the failed/cancelled steps again
 ```
@@ -1051,6 +1206,50 @@ workspace folder as a whole path. An agent step may name its `agent` (`claude`, 
 § 7): `command` is `convert`, `resize`, `develop` or `actions`, and `params` holds `inputs` and the
 operation's own values, as in `params = { inputs = ["{{vars.folder}}"], long_edge = 1600 }`.
 `recipes/schema.json` gives completion in editors.
+
+**Work on files without AI.** A step of `kind = "tool"` runs one of the media tools itself: no
+app is started and no agent runs, so it costs nothing of your subscription. With `foreach =
+{ files = "…" }` it runs once for each file of a folder:
+
+```toml
+[vars.folder]
+type = "folder"                # file | folder | choice | text; the window gives a file or a folder "Browse…"
+description = "The folder with the videos"
+
+[vars.captions]
+type = "choice"
+choices = ["no", "yes"]
+default = "no"
+
+[[steps]]
+id = "sheets"
+kind = "tool"
+tool = "media_run"             # or "image_info" with arguments = { paths = [...] }
+run = "look"                   # the media tool: caption, cut, export, fit, look, loudness, scenes…
+foreach = { files = "{{vars.folder}}/*.{mp4,mov}" }
+arguments = { input = "{{item}}", tiles = "4x3", output = "{{item.stem}}_sheet.png" }
+
+[[steps]]
+id = "captions"
+kind = "tool"
+tool = "media_run"
+run = "caption"
+needs = ["sheets"]
+when = "{{vars.captions}} == 'yes'"      # otherwise skipped, and what needs it with it
+foreach = { files = "{{vars.folder}}/*.{mp4,mov}" }
+arguments = { input = "{{item}}", transcribe = true, output = "{{item.stem}}_captioned.mp4" }
+```
+
+`{{item}}` is the file's whole path (a name with spaces stays one file), `{{item.name}}` and
+`{{item.stem}}` its name with and without the extension, `{{index}}` its number. The results go
+to the step's own folder in the workspace (`{{steps.<id>.folder}}`, `{{steps.<id>.files}}` for
+the next step); your folder is read, never written in. `--dry-run` prints the exact command for
+each file. An empty argument is left out, so an optional variable with `default = ""` can be
+passed straight through.
+
+An agent step may choose more than its app: `skills = ["shorts-cutdowns"]` (instead of the ones
+picked from the prompt), `template = "…"`, `model`, `effort` and `folders = ["{{vars.video}}"]`
+(material it may read).
 
 ## 9. Using CraftCrew from your own Claude (MCP)
 
@@ -1144,7 +1343,8 @@ The most useful ones:
 | `apps_lifecycle.quit_on_daemon_stop` | `true` | quit the apps CraftCrew started (not yours) when the daemon stops |
 | `apps_lifecycle.idle_quit_minutes` | `0` | quit them after this many minutes with no task running; `0`: never; the next task starts them again |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
-| `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
+| `skills.disabled` | `[]` | skills agents are not given unless a session or a template names them (section 6.8) |
+| `skills.sources` | `[]` | folders of your own skills a session may choose from, e.g. `~/.claude/skills`, `~/.agents/skills`; only read (section 6.8) |
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |
@@ -1158,6 +1358,8 @@ The most useful ones:
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
 | `history.keep_events_days` | `0` | days the steps of a task are kept (what the agent reported as it worked: most of the database); `0`: for good. Older tasks still show their prompt, answer and files (section 11) |
 | `history.keep_days` | `0` | days app commands (tasks of one command), the prompt files of ended tasks and the command lists of old app versions are kept; `0`: for good |
+| `images.generate` | `true` | agents may make a picture from a prompt with `generate_image` (Codex's own image tool, on your ChatGPT plan; no key); `false`: never. A session can say otherwise (Options › Images) |
+| `images.max_per_message` | `8` | how many pictures one message may make before each further one asks you; `0`: every picture asks. In "Auto" the pictures past the limit are refused, in "Dangerously skip permissions" nothing is asked |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
 | `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |

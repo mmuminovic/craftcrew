@@ -81,7 +81,9 @@ below are examples; they change between versions), and run them with `app_execut
    last frame. The last one, laid over the logo file, matches it exactly.
 6. **Render**: `renderQueue.add` with `format: "h264"` for the video; with `format: "prores"`,
    `proresProfile: "4444"`, `channels: "rgba"` for a version to lay over footage; then
-   `renderQueue.render` (the hub follows the render). The last frame also as a PNG.
+   `renderQueue.render` (the hub follows the render; if the answer says the queue still
+   renders, wait with `app_wait` and `app: "effectcraft"` alone: the queue has no job id to
+   pass, and it is followed as a whole). The last frame also as a PNG.
 7. **Lottie for the web**: `file.exportLottie` with `path` (`.json` or `.lottie`). It carries
    shapes, trims and transforms; effects, pictures and some text do not survive. Keep the Lottie
    version to those, bring it back with `file.importLottie` and compare a frame of it with the

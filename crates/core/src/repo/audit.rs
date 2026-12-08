@@ -89,6 +89,18 @@ fn last_hash(conn: &Connection) -> Result<String, DbError> {
     }
 }
 
+/// How many records of `action` the task `task_id` and the tasks of its message (those that share
+/// `batch_id`: a crew's steps, a run's lanes) have.
+pub fn count_message_audit(conn: &Connection, action: &str, task_id: &str, batch_id: Option<&str>) -> Result<u32, DbError> {
+    let n: i64 = conn
+        .prepare_cached(
+            "SELECT COUNT(*) FROM audit WHERE action = ?1 AND task_id IN \
+             (SELECT id FROM tasks WHERE id = ?2 OR (?3 IS NOT NULL AND (batch_id = ?3 OR id = ?3)))",
+        )?
+        .query_row(params![action, task_id, batch_id], |row| row.get(0))?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
 /// Append a record; returns its ID. The row carries the hash of the row before it and its own,
 /// and `audit_head` is moved to it, all in one transaction (the caller's, or one of its own).
 pub fn insert_audit<T: Serialize + ?Sized>(conn: &Connection, action: &str, task_id: Option<&str>, details: &T) -> Result<i64, DbError> {

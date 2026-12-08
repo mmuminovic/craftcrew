@@ -6,12 +6,18 @@
 //! the composer under it (`prompt_bar`), which sends the next message to the open session or starts
 //! a new one (`sessions.send`); on the right the files of the session's one folder (it folds).
 //!
+//! What a message made is shown in its answer: the pictures as thumbnails (a click enlarges one),
+//! the other files as chips, six at most and "+N more" for the rest, which opens the files. Both
+//! come from the daemon's manifests and a reading of the folder done by the link
+//! ([`crate::files`]): nothing here reads a folder.
+//!
 //! A message continues the agent's own session of the message before, in the same folder, so it
 //! knows what was said and done; another session knows nothing of it. One that started a fresh
 //! agent conversation instead (its context had grown too big, or "Fresh start") says so above it,
 //! and the prompt bar says when the next one will ([`fresh_hint`]).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use craftcrew_proto::ipc::{
     ApprovalInfo, ApprovalRequest, SessionInfo, SessionMessage, SessionSent, SessionSummary, SkillInfo, TaskInfo, TaskSummary,
@@ -21,11 +27,12 @@ use egui::{Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, 
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
 
+use crate::files::{FileEntry, Listing};
 use crate::icons::{self, Icon};
 use crate::kit::{self, Button, Chip, IconButton};
 use crate::shell::{Action, TtsCall};
-use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
-use crate::task_detail::{FileEntry, event_app, list_files, size_text};
+use crate::state::{Screen, StreamLine, UiState, agent_name};
+use crate::task_detail::{event_app, size_text};
 use crate::tasks_screen::{SHOT_SIZE, approval_card, duration, short_tokens};
 use crate::theme::{RADIUS, TOKENS, font, mix};
 use crate::thumbs::{Preview, Thumbnails};
@@ -37,6 +44,16 @@ pub const CHAT_MAX_WIDTH: f32 = 1120.0;
 const FILES_WIDTH: f32 = 272.0;
 /// Below this width of the screen the files fold to a strip by themselves.
 const FOLD_FILES_BELOW: f32 = 900.0;
+/// The most files an answer shows of what its message made; "+N more" stands for the rest.
+pub const RESULTS_SHOWN: usize = 6;
+/// A picture a message made, in its answer.
+const RESULT_SIZE: Vec2 = Vec2::new(168.0, 112.0);
+/// The width a result's thumbnail is decoded at (twice its size, for sharp screens).
+pub const RESULT_PIXELS: usize = 336;
+/// The same for a row of the files panel.
+const ROW_PIXELS: usize = 96;
+/// A row of the files panel.
+const FILE_ROW: f32 = 44.0;
 /// The pending approvals take at most this much of the chat's height; more scroll.
 const APPROVALS_MAX_HEIGHT: f32 = 320.0;
 
@@ -81,6 +98,10 @@ pub struct SessionsState {
     /// The mode of a new session (sent with its first message, like its skills); `None`: the
     /// default one (`sessions.default_mode`).
     pub new_mode: Option<SessionMode>,
+    /// What the new session is for, once a card of the start screen was clicked.
+    pub intent: Option<crate::intents::Intent>,
+    /// "How sessions work" is unfolded on the start screen.
+    pub how_open: bool,
     /// The narrator of a new session (sent with its first message); `None`: the settings'.
     pub new_narrator: Option<Narrator>,
     /// The narrator choices are shown.
@@ -92,8 +113,13 @@ pub struct SessionsState {
     pub query: String,
     /// Which sessions the list shows.
     pub list_filter: ListFilter,
-    /// The files panel is shown on the right (from the session's "More" menu).
+    /// The files panel is shown: on the right, or over the chat on a small window ("Files · N"
+    /// in the session's header, "+N more" under an answer).
     pub files_open: bool,
+    /// The same panel over the chat, on a window too small for it beside the chat.
+    pub files_sheet: bool,
+    /// The screen is too narrow for the files beside the chat (set while it is drawn).
+    pub narrow: bool,
     /// The answers being picked for the quiz of the last message ([`crate::quiz`]).
     pub quiz: Option<crate::quiz::QuizDraft>,
     /// Work in phases: the comment being written, a call on its way ([`crate::phases_view`]).
@@ -104,26 +130,27 @@ pub struct SessionsState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionView {
     pub info: SessionInfo,
-    /// In the session's folder, by name (screenshots apart).
-    pub files: Vec<FileEntry>,
+    /// What its messages made and what else is in its folder, as the link last read them
+    /// ([`crate::link::DaemonLink::scan_session`]); empty until then.
+    pub files: Arc<Listing>,
+    /// The folder changed since: it is to be read again.
+    pub stale: bool,
+    /// A reading is on its way.
+    pub scanning: bool,
 }
 
 impl SessionView {
-    pub fn new(info: SessionInfo) -> Self {
-        let mut view = Self { info, files: Vec::new() };
-        view.rescan();
-        view
+    /// The session as the daemon gave it; its files are still to be read ([`Self::stale`]).
+    pub fn new(mut info: SessionInfo) -> Self {
+        // An hour of a followed job is hundreds of progress reports: one line of each run.
+        for m in &mut info.messages {
+            crate::progress::collapse(&mut m.events);
+        }
+        Self { info, files: Arc::default(), stale: true, scanning: false }
     }
 
     pub fn id(&self) -> &str {
         &self.info.summary.id
-    }
-
-    pub fn rescan(&mut self) {
-        let dir = Path::new(&self.info.summary.workdir);
-        if dir.is_dir() {
-            self.files = list_files(dir);
-        }
     }
 
     fn message_mut(&mut self, task_id: &str) -> Option<&mut SessionMessage> {
@@ -398,6 +425,20 @@ fn shown(item: &Item<'_>, lane: Option<CraftApp>) -> bool {
 }
 
 impl SessionsState {
+    /// Whether the files of the open session are shown.
+    pub fn files_shown(&self) -> bool {
+        if self.narrow { self.files_sheet } else { self.files_open }
+    }
+
+    /// Show or hide them: beside the chat, or over it on a small window.
+    pub fn show_files(&mut self, shown: bool) {
+        if self.narrow {
+            self.files_sheet = shown;
+        } else {
+            self.files_open = shown;
+        }
+    }
+
     /// A session's summary changed (made, renamed, a message): it goes first in the list.
     pub fn summary_changed(&mut self, s: SessionSummary) {
         if let Some(view) = self.view.as_mut().filter(|v| v.id() == s.id) {
@@ -434,7 +475,7 @@ impl SessionsState {
                 let ended = m.task.summary.state != t.state && t.state.is_terminal();
                 m.task.summary = t.clone();
                 if ended {
-                    view.rescan();
+                    view.stale = true;
                     self.reload = true;
                 }
             }
@@ -446,9 +487,17 @@ impl SessionsState {
         let Some(view) = self.view.as_mut() else { return };
         let changed = matches!(event, AgentEvent::Screenshot { .. } | AgentEvent::FileWritten { .. } | AgentEvent::Done { .. });
         let Some(m) = view.message_mut(task_id) else { return };
-        m.events.push(event.clone());
+        crate::progress::push(&mut m.events, event.clone());
         if changed {
-            view.rescan();
+            view.stale = true;
+        }
+    }
+
+    /// The link read the folder of `session`.
+    pub fn listed(&mut self, session: &str, listing: Listing) {
+        if let Some(view) = self.view.as_mut().filter(|v| v.id() == session) {
+            view.files = Arc::new(listing);
+            view.scanning = false;
         }
     }
 
@@ -483,7 +532,13 @@ impl SessionsState {
         match result {
             Ok(info) if self.open.as_deref() == Some(info.summary.id.as_str()) => {
                 self.summary_changed(info.summary.clone());
-                self.view = Some(SessionView::new(info));
+                let mut view = SessionView::new(info);
+                // Loaded again (a message was added or ended): its files stay until read anew.
+                if let Some(old) = self.view.take().filter(|v| v.id() == view.id()) {
+                    view.files = old.files;
+                    view.scanning = old.scanning;
+                }
+                self.view = Some(view);
             }
             Ok(_) => {}
             Err(e) => self.message = Some((false, e)),
@@ -569,9 +624,17 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         .frame(Frame::NONE.fill(t.sidebar).stroke(Stroke::new(1.0, t.line)).inner_margin(Margin { left: 12, right: 12, top: 18, bottom: 8 }))
         .show(ui, |ui| list(ui, state));
     let open = state.sessions.open.clone();
-    // The files on the right, when asked for (the session's "More" menu); never on a small window.
-    let loaded = state.sessions.view.as_ref().filter(|v| open.as_deref() == Some(v.id())).map(|v| (v.files.clone(), v.info.summary.workdir.clone()));
-    if let Some((entries, workdir)) = loaded
+    // The files, when asked for ("Files · N" in the session's header): on the right, or over the
+    // chat on a small window (there only until closed).
+    state.sessions.narrow = narrow;
+    state.sessions.files_sheet &= narrow;
+    let loaded = state
+        .sessions
+        .view
+        .as_ref()
+        .filter(|v| open.as_deref() == Some(v.id()))
+        .map(|v| (Arc::clone(&v.files), v.info.summary.workdir.clone(), v.scanning || v.stale));
+    if let Some((listing, workdir, reading)) = &loaded
         && state.sessions.files_open
         && !narrow
     {
@@ -580,7 +643,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             .size_range(220.0..=480.0)
             .resizable(true)
             .frame(Frame::NONE.fill(t.sidebar).stroke(Stroke::new(1.0, t.line)).inner_margin(Margin { left: 16, right: 16, top: 18, bottom: 12 }))
-            .show(ui, |ui| files(ui, &entries, &workdir, state, actions));
+            .show(ui, |ui| files(ui, listing, workdir, *reading, state, thumbs, actions));
     }
     // The chat and its composer, centred, at most `CHAT_MAX_WIDTH` wide.
     let side = ((ui.available_width() - CHAT_MAX_WIDTH) / 2.0).max(24.0);
@@ -612,6 +675,23 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
         && state.sessions.view.is_none()
     {
         state.sessions.view = Some(v);
+    }
+    if let Some((listing, workdir, reading)) = &loaded
+        && state.sessions.files_sheet
+        && state.viewer.is_none()
+    {
+        let screen = ui.ctx().content_rect().size();
+        let sheet = egui::Modal::new(egui::Id::new("craftcrew-session-files-sheet")).frame(kit::popup().inner_margin(Margin::same(16))).show(
+            ui.ctx(),
+            |ui| {
+                ui.set_width((screen.x - 64.0).clamp(240.0, 420.0));
+                ui.set_height((screen.y - 140.0).max(220.0));
+                files(ui, listing, workdir, *reading, state, thumbs, actions);
+            },
+        );
+        if sheet.should_close() {
+            state.sessions.files_sheet = false;
+        }
     }
     confirm_delete(ui.ctx(), state, actions);
     confirm_retry(ui.ctx(), state, actions);
@@ -810,25 +890,71 @@ fn session_row(ui: &mut egui::Ui, state: &mut UiState, s: &SessionSummary) {
     }
 }
 
+/// What "How sessions work" says, unfolded.
+const HOW: [(Icon, &str); 5] = [
+    (
+        Icon::Spark,
+        "Ask, think an idea through, or say what to make: the agent tells talk from work, and when it is not sure it answers and asks before it starts anything.",
+    ),
+    (Icon::Folder, "The session gets its own folder, and every file it makes is saved there."),
+    (Icon::Message, "Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files."),
+    (Icon::Layers, "Each session is independent of the others."),
+    (
+        Icon::Grid,
+        "The chosen apps are the ones the agent may use: it starts only the ones the task needs. With none chosen it may use any installed app.",
+    ),
+];
+
+/// The start of a session: what it is for (a card sets the apps, the mode and a template, and the
+/// keyboard goes to the composer), the intent's templates one click away, a place to drop the
+/// material, the session's own settings, and how sessions work, folded.
 fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let t = TOKENS;
     egui::ScrollArea::vertical().id_salt("new-session").auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(8.0);
-        ui.label(kit::text("New session", font::title(), t.text));
-        ui.add_space(2.0);
-        ui.label(kit::text("Write the first message below. The session gets its own folder, and every file it makes is saved there.", font::body(), t.muted));
-        ui.add_space(12.0);
-        // Goes with the first message, like the skills and the narrator.
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+        // The title, and what goes with the first message like the skills and the narrator: the
+        // session's mode, its skills, its narrator. Beside the title when there is room, under it
+        // on a narrow column. Their choices open right under, above the cards.
+        // Room for the scroll bar on the right, and no wider than reads well.
+        ui.set_max_width((ui.available_width() - 12.0).min(760.0));
+        let width = ui.available_width();
+        let beside = width >= 680.0;
+        let mode = |ui: &mut egui::Ui, state: &mut UiState| {
             if let Some(mode) = mode_switch(ui, state.session_mode(), true) {
                 state.sessions.new_mode = Some(mode);
             }
+        };
+        let skills = |ui: &mut egui::Ui, state: &mut UiState| {
             let chosen = state.sessions.new_skills.clone();
             skills_button(ui, state, chosen.as_deref());
+        };
+        let narrator = |ui: &mut egui::Ui, state: &mut UiState| {
             let narrator = state.sessions.new_narrator.clone();
             narrator_button(ui, state, narrator.as_ref());
+        };
+        ui.allocate_ui_with_layout(Vec2::new(width, 32.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.label(kit::text("New session", font::title(), t.text));
+            if beside {
+                // From the right edge, so in reverse.
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    narrator(ui, state);
+                    skills(ui, state);
+                    mode(ui, state);
+                });
+            }
         });
+        ui.add_space(2.0);
+        ui.label(kit::text("Pick what you want to do, or just write the first message below.", font::body(), t.muted));
+        if !beside {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                mode(ui, state);
+                skills(ui, state);
+                narrator(ui, state);
+            });
+        }
         if state.sessions.skills_open {
             ui.add_space(8.0);
             let chosen = state.sessions.new_skills.clone();
@@ -843,34 +969,89 @@ fn new_session(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
                 state.sessions.new_narrator = choice;
             }
         }
-        ui.add_space(16.0);
-        kit::card().show(ui, |ui| {
-            ui.set_width(ui.available_width().min(640.0));
-            ui.spacing_mut().item_spacing.y = 10.0;
-            for (icon, text) in [
-                (
-                    Icon::Spark,
-                    "Ask, think an idea through, or say what to make: the agent tells talk from work, and when it is not sure it answers and asks before it starts anything.",
-                ),
-                (Icon::Folder, "The session gets its own folder, and every file it makes is saved there."),
-                (Icon::Message, "Every next message continues the same conversation: the agent remembers what was said and done, and works on the same files."),
-                (Icon::Layers, "Each session is independent of the others."),
-                (
-                    Icon::Grid,
-                    "The chosen apps are the ones the agent may use: it starts only the ones the task needs. With none chosen it may use any installed app.",
-                ),
-            ] {
-                ui.horizontal(|ui| {
-                    icons::show(ui, icon, 16.0, t.accent_text);
-                    ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
-                });
-            }
-        });
+        ui.add_space(12.0);
+        crate::intents::cards(ui, state);
         if let Some((ok, text)) = &state.sessions.message {
             ui.add_space(8.0);
-            ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger }));
+            ui.add(egui::Label::new(kit::text(text, font::small(), if *ok { t.ok } else { t.danger_text })).wrap());
         }
+        crate::intents::suggestions(ui, state);
+        ui.add_space(14.0);
+        drop_zone(ui, state, actions);
+        ui.add_space(10.0);
+        let open = state.sessions.how_open;
+        let fold = ui
+            .add(Button::ghost("How sessions work").small().icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }))
+            .on_hover_text("What a session is, where its files go and what the chosen apps mean.");
+        if fold.clicked() {
+            state.sessions.how_open = !open;
+        }
+        if state.sessions.how_open {
+            ui.add_space(6.0);
+            kit::card().show(ui, |ui| {
+                ui.set_width((ui.available_width()).min(728.0));
+                ui.spacing_mut().item_spacing.y = 10.0;
+                for (icon, text) in HOW {
+                    ui.horizontal(|ui| {
+                        icons::show(ui, icon, 16.0, t.accent_text);
+                        ui.add(egui::Label::new(kit::text(text, font::body(), t.muted)).wrap());
+                    });
+                }
+            });
+        }
+        ui.add_space(8.0);
     });
+}
+
+/// Where the material goes: a click opens the system's chooser, and files or folders dropped
+/// anywhere on the window land here too. Says what is attached.
+fn drop_zone(ui: &mut egui::Ui, state: &UiState, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    let size = Vec2::new(ui.available_width().min(760.0), 64.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let attached = state.prompt.folders.len();
+    let label = match attached {
+        0 => "Drop files or folders here, or click to choose".to_owned(),
+        1 => "1 file or folder attached: drop or choose more".to_owned(),
+        n => format!("{n} files and folders attached: drop or choose more"),
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+    let over = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+    let lit = over || response.hovered();
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(crate::theme::CARD_RADIUS), if lit { mix(t.accent, t.panel, 0.10) } else { t.panel });
+    // A dashed frame: the corners are cut by the dashes, which reads as "drop here".
+    let stroke = Stroke::new(1.0, if lit { t.accent } else { t.line_strong });
+    let r = rect.shrink(0.5);
+    for (a, b) in
+        [(r.left_top(), r.right_top()), (r.right_top(), r.right_bottom()), (r.right_bottom(), r.left_bottom()), (r.left_bottom(), r.left_top())]
+    {
+        painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 6.0, 4.0));
+    }
+    let text = painter.layout_no_wrap(label.clone(), font::body_strong(), t.text);
+    let sub = painter.layout_no_wrap(
+        "Photos, videos, logos, a brief: the agent reads them and the apps open them. Results go to the session's folder.".to_owned(),
+        font::small(),
+        t.faint,
+    );
+    let wide = sub.size().x + 60.0 <= rect.width();
+    let top = rect.center().y - if wide { 17.0 } else { text.size().y / 2.0 };
+    let total = 16.0 + 8.0 + text.size().x;
+    let x = rect.center().x - total / 2.0;
+    icons::paint(
+        painter,
+        Rect::from_min_size(egui::pos2(x, top + 1.0), Vec2::splat(16.0)),
+        Icon::Clip,
+        if lit { t.accent_text } else { t.muted },
+        1.6,
+    );
+    painter.galley(egui::pos2(x + 24.0, top), text, t.text);
+    if wide {
+        painter.galley(egui::pos2(rect.center().x - sub.size().x / 2.0, top + 20.0), sub, t.faint);
+    }
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        actions.push(Action::PickMaterial(crate::shell::Pick::Files));
+    }
 }
 
 fn conversation(
@@ -935,6 +1116,7 @@ fn conversation(
             .show(ui, |ui| approvals(ui, &pending, actions));
     }
     let retry = !view.working() && !state.sessions.retrying && state.connection.shows_content();
+    let (handoff, working) = (view.info.handoff.clone(), view.working());
     egui::ScrollArea::vertical().id_salt(("session", summary.id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
         // Room for the scroll bar on the right.
         ui.set_max_width(ui.available_width() - 12.0);
@@ -945,7 +1127,7 @@ fn conversation(
         }
         let messages = &view.info.messages;
         let lane = state.sessions.lane;
-        let files = view.files.clone();
+        let files = Arc::clone(&view.files);
         let all = items(messages);
         let shown_items: Vec<&Item<'_>> = all.iter().filter(|item| shown(item, lane)).collect();
         // Only the last message's quiz can be answered, and only while nothing works.
@@ -964,17 +1146,24 @@ fn conversation(
                 fresh_divider(ui, &line);
             }
             let project = summary.project.as_deref();
+            // The session's summary tells how far its last message is, while that is open.
+            let progress = summary.progress.as_ref().filter(|_| all.get(last_of_all).is_some_and(|l| std::ptr::eq(l, item)));
             match item {
                 Item::One(m) => {
-                    let ctx = Phased { project, placed: crate::phases_view::part(messages, m, project), workdir: &summary.workdir };
+                    let ctx = Phased { project, placed: crate::phases_view::part(messages, m, project), workdir: &summary.workdir, progress };
                     message(ui, state, m, &files, thumbs, markdown, retry, answerable, &ctx, actions);
                 }
                 Item::Crew(crew) => {
                     let placed = crew.first().and_then(|m| crate::phases_view::part(messages, m, project));
-                    let ctx = Phased { project, placed, workdir: &summary.workdir };
-                    crew_message(ui, state, crew, thumbs, markdown, answerable, &ctx, actions);
+                    let ctx = Phased { project, placed, workdir: &summary.workdir, progress };
+                    crew_message(ui, state, crew, &files, thumbs, markdown, answerable, &ctx, actions);
                 }
             }
+            ui.add_space(8.0);
+        }
+        // The clips the session asked the user for, and which are there.
+        if let Some(handoff) = &handoff {
+            crate::generation_view::handoff(ui, state, &summary, handoff, working, actions);
             ui.add_space(8.0);
         }
     });
@@ -1099,7 +1288,6 @@ fn answer_header(
     role: Option<String>,
     shown: TaskState,
     cancel: Option<&str>,
-    actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
     ui.horizontal(|ui| {
@@ -1117,10 +1305,13 @@ fn answer_header(
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            // Stopping asks first, as the shortcut does: one confirmation, the same dialog.
             if let Some(hint) = cancel
                 && ui.add(IconButton::new(Icon::Stop, "Cancel").size(26.0).color(t.danger)).on_hover_text(hint).clicked()
+                && state.dialog.is_none()
             {
-                actions.push(Action::Cancel(task.id.clone()));
+                let title = task.title.lines().next().unwrap_or_default().to_owned();
+                state.dialog = Some(crate::state::Dialog::StopMessage { task: task.id.clone(), title });
             }
             if ui
                 .add(IconButton::new(Icon::Reveal, "Details").size(26.0))
@@ -1162,11 +1353,18 @@ struct Phased<'a> {
     /// What the message is in work in phases, and whether in the newest one.
     placed: Option<crate::phases_view::Placed>,
     workdir: &'a str,
+    /// What the daemon tells of the message while it is open (the session's last one only).
+    progress: Option<&'a craftcrew_proto::progress::MessageProgress>,
 }
 
 impl Phased<'_> {
     fn part(&self) -> Option<crate::phases_view::Part> {
         self.placed.map(|p| p.part)
+    }
+
+    /// How many phases the message's plan has, once it is known.
+    fn phases(&self) -> Option<usize> {
+        self.project.and_then(|p| p.plan.as_ref()).map(|plan| plan.phases.len()).filter(|n| *n > 0)
     }
 
     /// The message's own project is the one the session shows: its cards can be decided on.
@@ -1228,7 +1426,7 @@ fn message(
     ui: &mut egui::Ui,
     state: &mut UiState,
     m: &SessionMessage,
-    files: &[FileEntry],
+    files: &Listing,
     thumbs: &mut Thumbnails,
     markdown: &mut CommonMarkCache,
     can_retry: bool,
@@ -1246,13 +1444,13 @@ fn message(
         _ => None,
     };
     // A message waiting for the plan's limit can be cancelled too: it holds the session meanwhile.
-    let stop_hint = format!("Stops the agent ({} asks first, then stops it).", crate::platform::keys("."));
+    let stop_hint = format!("Stops the agent, after asking ({} does the same).", crate::platform::keys("."));
     let cancel = busy(task.state).then_some(if task.state == TaskState::Limited {
         "Cancels this message instead of waiting for the limit to reset, so the session can take another one (e.g. to the other agent)."
     } else {
         stop_hint.as_str()
     });
-    answer_header(ui, state, task, label, role, task.state, cancel, actions);
+    answer_header(ui, state, task, label, role, task.state, cancel);
     answer_card(ui, |ui| {
         if let Some(text) = &m.task.final_text {
             // A quick quiz: what the agent says around it, then the questions to answer. Or "shall
@@ -1276,21 +1474,26 @@ fn message(
                 crate::proposal_card::show(ui, state, &task.id, &proposal, answerable, actions);
             }
         } else if busy(task.state) {
-            let doing = match task.state {
-                TaskState::Queued => "Waiting to start…",
-                TaskState::WaitingApproval => "Waiting for your approval (at the bottom of the chat)…",
-                TaskState::Limited => "The plan's limit was reached; it goes on by itself when the limit resets.",
-                _ => "Working…",
+            // What it does now, the steps so far, how long it has run, and how far a followed job
+            // (an export, a render) is when the hub says.
+            let waiting = match task.state {
+                TaskState::Queued => Some("Waiting to start…"),
+                TaskState::WaitingApproval => Some("Waiting for your approval (at the bottom of the chat)…"),
+                TaskState::Limited => Some("The plan's limit was reached; it goes on by itself when the limit resets."),
+                _ => None,
             };
-            ui.horizontal(|ui| {
-                if task.state == TaskState::Running {
-                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
-                }
-                ui.label(kit::text(doing, font::body(), t.muted));
-            });
+            let mut line = crate::progress::Line::of(&m.events, waiting, crate::tasks_screen::duration(task)).told(phased.progress, false);
+            if let (Some(crate::phases_view::Part::Phase { n, .. }), Some(phases)) = (phased.part(), phased.phases()) {
+                let steps = line.steps.take();
+                line.steps = Some([Some(format!("phase {n} of {phases}")), steps].into_iter().flatten().collect::<Vec<_>>().join(" · "));
+            }
+            crate::progress::show(ui, &line);
         }
         phased.card(ui, state, thumbs, &task.id, m.task.final_text.as_deref(), actions);
-        result_files(ui, m, files, actions);
+        // A phase's report lists its files and previews itself.
+        if phased.part().is_none() {
+            results(ui, state, thumbs, &made(files, m), actions);
+        }
         if let Some(error) = &m.task.error
             && task.state != TaskState::Done
             && task.state != TaskState::Limited
@@ -1302,6 +1505,7 @@ fn message(
             });
         }
         activity(ui, m, busy(task.state));
+        crate::generation_view::pictures(ui, state, thumbs, &m.events, actions);
         shots(ui, state, thumbs, m);
         if failed(task.state) && task.phase.is_none() && phased.part().is_none() {
             let session = task.session.clone().unwrap_or_default();
@@ -1331,45 +1535,167 @@ fn message(
     });
 }
 
-/// The files a message wrote that are in the session's folder, as file chips (a click shows the
-/// file in Finder).
-fn result_files(ui: &mut egui::Ui, m: &SessionMessage, files: &[FileEntry], actions: &mut Vec<Action>) {
-    let t = TOKENS;
+/// What a message made, the best to look at first: its manifest's files (the daemon's
+/// `sessions.results`), or, of a message without one, the files of the session's folder it
+/// reported writing or names in its answer.
+pub fn made<'a>(listing: &'a Listing, m: &SessionMessage) -> Vec<&'a FileEntry> {
+    if let Some(files) = listing.made_by(&m.task.summary.id) {
+        return files.iter().collect();
+    }
     let written: Vec<&str> =
         m.events.iter().filter_map(|e| if let AgentEvent::FileWritten { path } = e { Some(path.as_str()) } else { None }).collect();
-    let mut shown: Vec<&FileEntry> =
-        files.iter().filter(|f| !f.dir && written.iter().any(|w| Path::new(w).file_name() == Path::new(&f.path).file_name())).collect();
+    let shown: Vec<&FileEntry> = listing.files.iter().filter(|f| written.iter().any(|w| Path::new(&f.path).ends_with(w))).collect();
     // The answer names its files (**logo.svg**) when the agent did not report writing them.
-    if shown.is_empty()
-        && let Some(text) = &m.task.final_text
-    {
-        shown = files.iter().filter(|f| !f.dir && text.contains(&f.name)).collect();
+    match &m.task.final_text {
+        Some(text) if shown.is_empty() => listing.files.iter().filter(|f| text.contains(&f.name)).collect(),
+        _ => shown,
     }
-    if shown.is_empty() {
+}
+
+/// The files a message made, in its answer: the pictures as thumbnails (a click enlarges one)
+/// and the videos as cards (a click plays one), the sounds as rows with play and stop, the
+/// others as chips (a click shows the file in the file manager); [`RESULTS_SHOWN`] at most, then
+/// "+N more", which opens the session's files.
+fn results(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, made: &[&FileEntry], actions: &mut Vec<Action>) {
+    use crate::files::FileKind;
+    let shown = made.get(..RESULTS_SHOWN).unwrap_or(made);
+    let rest = made.len() - shown.len();
+    let seen = |f: &&FileEntry| f.is_picture() || f.kind == FileKind::Video;
+    if shown.iter().any(seen) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+            for f in shown.iter().copied().filter(seen) {
+                if f.kind == FileKind::Video {
+                    crate::media::video_card(ui, state, thumbs, f, actions);
+                } else {
+                    result_picture(ui, state, thumbs, f, actions);
+                }
+            }
+        });
+    }
+    let heard = |f: &&FileEntry| f.kind == FileKind::Audio;
+    if shown.iter().any(heard) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for f in shown.iter().copied().filter(heard) {
+                crate::media::sound_row(ui, state, f, actions);
+            }
+        });
+    }
+    let others: Vec<&FileEntry> = shown.iter().copied().filter(|f| !seen(f) && !heard(f)).collect();
+    if others.is_empty() && rest == 0 {
         return;
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-        for f in shown.into_iter().take(6) {
-            let r = Frame::NONE
-                .fill(t.raised)
-                .stroke(Stroke::new(1.0, t.line))
-                .corner_radius(CornerRadius::same(RADIUS))
-                .inner_margin(Margin { left: 6, right: 10, top: 4, bottom: 4 })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    kit::file_tile(ui, &f.name, false, 20.0);
-                    ui.label(kit::text(&f.name, font::mono(), t.text));
-                    icons::show(ui, Icon::Reveal, 14.0, t.faint);
-                })
-                .response
-                .interact(Sense::click());
-            if r.on_hover_text(format!("{} — show in {}", f.path, crate::platform::file_manager()))
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
+        for f in others {
+            let hint = format!("{} — show in {}", f.path, crate::platform::file_manager());
+            let chip = file_chip(ui, &f.name, Some(Icon::Reveal)).on_hover_text(hint).on_hover_cursor(egui::CursorIcon::PointingHand);
+            file_menu(&chip, state, f, actions);
+            if chip.clicked() {
                 actions.push(Action::Reveal(f.path.clone()));
             }
+        }
+        if rest > 0 {
+            let more = ui.add(Button::ghost(format!("+{rest} more")).small()).on_hover_text("Shows every file of the session.");
+            if more.clicked() {
+                state.sessions.show_files(true);
+            }
+        }
+    });
+}
+
+/// A picture a message made: the picture, its name under it. A click enlarges it.
+fn result_picture(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, f: &FileEntry, actions: &mut Vec<Action>) {
+    let t = TOKENS;
+    const CAPTION: f32 = 22.0;
+    let (rect, response) = ui.allocate_exact_size(RESULT_SIZE + Vec2::new(0.0, CAPTION), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &f.name));
+    let picture = Rect::from_min_size(rect.min, RESULT_SIZE);
+    let failed = paint_preview(ui, thumbs, &f.path, RESULT_PIXELS, picture, response.hovered(), false);
+    let name = one_line(ui, &f.name, font::small(), rect.width() - 4.0);
+    let at = egui::pos2(rect.left() + 2.0, picture.bottom() + (CAPTION - name.size().y) / 2.0);
+    ui.painter().galley(at, name, if response.hovered() { t.text } else { t.muted });
+    let what = if failed { "cannot be previewed here" } else { "click to enlarge" };
+    let response = response.on_hover_text(format!("{} · {} — {what}", f.rel(), size_text(f.size))).on_hover_cursor(egui::CursorIcon::PointingHand);
+    file_menu(&response, state, f, actions);
+    if response.clicked() {
+        open_picture(state, &f.path);
+    }
+}
+
+/// The thumbnail of `path` in `rect`, in a thin frame: cropped to fill it (`cover`: a small
+/// tile, a screenshot) or whole (a result, which is looked at); a placeholder while it loads or
+/// when it cannot be read. Returns whether it cannot be shown.
+pub(crate) fn paint_preview(ui: &egui::Ui, thumbs: &mut Thumbnails, path: &str, pixels: usize, rect: Rect, hovered: bool, cover: bool) -> bool {
+    let t = TOKENS;
+    let radius = CornerRadius::same(RADIUS);
+    ui.painter().rect(rect, radius, t.bg, Stroke::new(1.0, if hovered { t.accent } else { t.line }), egui::StrokeKind::Inside);
+    match thumbs.preview(ui.ctx(), path, pixels) {
+        Preview::Ready(texture) => {
+            let inner = rect.shrink(1.0);
+            let size = texture.size_vec2();
+            if cover || size.x <= 0.0 || size.y <= 0.0 {
+                let uv = crate::apps_screen::cover_uv(size, inner.size());
+                egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
+            } else {
+                // Whole, as large as fits, in the middle.
+                let scale = (inner.width() / size.x).min(inner.height() / size.y);
+                let fitted = Rect::from_center_size(inner.center(), size * scale);
+                let radius = if fitted.width() >= inner.width() - 1.0 && fitted.height() >= inner.height() - 1.0 { RADIUS - 1 } else { 2 };
+                egui::Image::new((texture.id(), fitted.size())).corner_radius(CornerRadius::same(radius)).paint_at(ui, fitted);
+            }
+            false
+        }
+        Preview::Loading => {
+            crate::thumbs::paint_placeholder(ui.painter(), rect, false);
+            false
+        }
+        Preview::Failed => {
+            crate::thumbs::paint_placeholder(ui.painter(), rect, true);
+            true
+        }
+    }
+}
+
+/// Show the picture at `path` in the viewer, with the pictures beside it for its arrows.
+pub(crate) fn open_picture(state: &mut UiState, path: &str) {
+    crate::viewer::open_path(state, path);
+}
+
+/// A file as a chip: its tile, its name, an icon saying what a click does.
+pub(crate) fn file_chip(ui: &mut egui::Ui, name: &str, trailing: Option<Icon>) -> egui::Response {
+    let t = TOKENS;
+    let room = (ui.available_width() - 80.0).max(120.0);
+    let galley = one_line(ui, name, font::mono(), room.min(320.0));
+    let tail = if trailing.is_some() { 22.0 } else { 0.0 };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(6.0 + 20.0 + 8.0 + galley.size().x + tail + 10.0, 28.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let stroke = Stroke::new(1.0, if response.hovered() { t.line_strong } else { t.line });
+        painter.rect(rect, CornerRadius::same(RADIUS), t.raised, stroke, egui::StrokeKind::Inside);
+        let tile = Rect::from_min_size(egui::pos2(rect.left() + 6.0, rect.center().y - 10.0), Vec2::splat(20.0));
+        kit::paint_file_tile(painter, tile, name, false);
+        painter.galley(egui::pos2(tile.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, t.text);
+        if let Some(icon) = trailing {
+            icons::paint(painter, Rect::from_center_size(egui::pos2(rect.right() - 17.0, rect.center().y), Vec2::splat(14.0)), icon, t.faint, 1.6);
+        }
+    }
+    response
+}
+
+/// What else can be done with a file, on a secondary click.
+pub(crate) fn file_menu(response: &egui::Response, state: &mut UiState, f: &FileEntry, actions: &mut Vec<Action>) {
+    response.context_menu(|ui| {
+        ui.set_min_width(200.0);
+        if ui.add(Button::ghost(crate::platform::in_file_manager("Show")).icon(Icon::Reveal).width(192.0)).clicked() {
+            actions.push(Action::Reveal(f.path.clone()));
+            ui.close();
+        }
+        if ui.add(Button::ghost("Transfer to…").icon(Icon::Swap).width(192.0)).clicked() {
+            crate::transfer_screen::open_with_file(state, &f.path);
+            ui.close();
         }
     });
 }
@@ -1448,7 +1774,7 @@ fn folding_card(
 /// FigCraft · 1 min 15 s".
 fn activity(ui: &mut egui::Ui, m: &SessionMessage, open: bool) {
     let t = TOKENS;
-    let lines: Vec<StreamLine> = m.events.iter().flat_map(stream_lines).collect();
+    let lines = crate::progress::lines(&m.events);
     if lines.is_empty() {
         return;
     }
@@ -1489,11 +1815,13 @@ fn shots(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, m: &Se
 }
 
 /// The session's header: the title (renamed in place) with Rename and the badges of the apps its
-/// agents worked in; on the right the settings icon (the "Session settings" popover), Open folder
-/// and "More" (Rename, the files, Cancel project, Delete).
+/// agents worked in; on the right the settings icon (the "Session settings" popover), "Files · N"
+/// (the session's files, shown and hidden), Open folder and "More" (Rename, Cancel project,
+/// Delete). In a narrow chat "Open folder" is its icon.
 fn header(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &SessionSummary, actions: &mut Vec<Action>) {
     let t = TOKENS;
     let working = view.working();
+    let tight = ui.available_width() < 620.0;
     ui.horizontal(|ui| {
         ui.set_height(36.0);
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -1515,7 +1843,18 @@ fn header(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &
                 }
             }
             None => {
-                let room = (ui.available_width() - 360.0).max(80.0);
+                // The apps its agents worked in.
+                let mut apps: Vec<CraftApp> = Vec::new();
+                for app in summary.agents.iter().map(|a| a.app).chain(view.info.messages.iter().flat_map(|m| apps_used(&m.events))) {
+                    if !apps.contains(&app) {
+                        apps.push(app);
+                    }
+                }
+                apps.truncate(8);
+                // The title takes what the pencil, the apps' tiles and the buttons on the right
+                // (the settings, "Files · N", Open folder or its icon, More) leave.
+                let buttons = if tight { 232.0 } else { 322.0 };
+                let room = (ui.available_width() - buttons - 48.0 - 24.0 * apps.len() as f32).max(80.0);
                 let galley = one_line(ui, &summary.title, font::title(), room);
                 let (rect, r) = ui.allocate_exact_size(galley.size(), Sense::hover());
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &summary.title));
@@ -1524,16 +1863,9 @@ fn header(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &
                 if ui.add(IconButton::new(Icon::Pencil, "Rename").size(28.0)).clicked() {
                     state.sessions.renaming = Some(summary.title.clone());
                 }
-                // The apps its agents worked in.
                 ui.add_space(4.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let mut apps: Vec<CraftApp> = Vec::new();
-                for app in summary.agents.iter().map(|a| a.app).chain(view.info.messages.iter().flat_map(|m| apps_used(&m.events))) {
-                    if !apps.contains(&app) {
-                        apps.push(app);
-                    }
-                }
-                for app in apps.iter().take(8) {
+                for app in &apps {
                     let (rect, r) = ui.allocate_exact_size(Vec2::new(20.0, 18.0), Sense::hover());
                     kit::paint_app_tile(ui.painter(), rect, *app);
                     r.on_hover_text(app.display_name());
@@ -1543,15 +1875,29 @@ fn header(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             more_menu(ui, state, view, summary);
-            if ui.add(Button::secondary("Open folder").icon(Icon::Folder)).on_hover_text(&summary.workdir).clicked() {
+            let folder = if tight {
+                ui.add(IconButton::new(Icon::Folder, "Open folder").secondary().size(32.0))
+            } else {
+                ui.add(Button::secondary("Open folder").icon(Icon::Folder))
+            };
+            if folder.on_hover_text(&summary.workdir).clicked() {
                 actions.push(Action::OpenFolder(summary.workdir.clone()));
+            }
+            let shown = state.sessions.files_shown();
+            let files = ui.add(
+                Button::new(if shown { kit::Kind::Primary } else { kit::Kind::Secondary }, format!("Files · {}", view.files.count()))
+                    .icon(Icon::Panel),
+            );
+            let hint = "What the agents made in this session and what else is in its folder: pictures as thumbnails, Transfer to… and the folder.";
+            if files.on_hover_text(hint).clicked() {
+                state.sessions.show_files(!shown);
             }
             settings_popover(ui, state, summary, working, actions);
         });
     });
 }
 
-/// "More": Rename, the files panel, Cancel project (while the work in phases goes on), Delete.
+/// "More": Rename, Cancel project (while the work in phases goes on), Delete.
 fn more_menu(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary: &SessionSummary) {
     let more = ui.add(IconButton::new(Icon::More, "More").size(32.0));
     let working = view.working();
@@ -1559,15 +1905,6 @@ fn more_menu(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary
         ui.set_min_width(220.0);
         if ui.add(Button::ghost("Rename…").icon(Icon::Pencil).width(208.0)).clicked() {
             state.sessions.renaming = Some(summary.title.clone());
-            ui.close();
-        }
-        let files = if state.sessions.files_open { "Hide files".to_owned() } else { format!("Show files · {}", view.files.len()) };
-        let files_button = ui.add(Button::ghost(files).icon(Icon::Panel).width(208.0)).on_hover_text(format!(
-            "The files of the session's folder, on the right: a tile by type, the size; Transfer to… and {}.",
-            crate::platform::in_file_manager("Show")
-        ));
-        if files_button.clicked() {
-            state.sessions.files_open = !state.sessions.files_open;
             ui.close();
         }
         if summary.project.as_deref().is_some_and(|p| p.state.is_open()) {
@@ -1634,16 +1971,16 @@ fn settings_popover(ui: &mut egui::Ui, state: &mut UiState, summary: &SessionSum
                 actions.push(Action::SetSessionMode(summary.id.clone(), mode));
             }
         });
-        let skills = state.sessions.skills.as_ref().map(|all| effective_skills(all, summary.skills.as_deref()).len());
+        let skills = state.sessions.skills.as_ref().map(|_| crate::skills_view::summary(summary.skills.as_deref()));
         let narrator = narrator_label(state, summary.narrator.as_ref(), false);
         let mut open_skills = false;
         let mut open_narrator = false;
         row(ui, "Skills", &mut |ui| {
-            let label = skills.map_or_else(|| "…".to_owned(), |n| if n == 1 { "1 skill".to_owned() } else { format!("{n} skills") });
+            let label = skills.clone().unwrap_or_else(|| "…".to_owned());
             let link = ui.add(Chip::new(label).trailing(Icon::ChevronRight).height(26.0));
             open_skills = link
                 .on_hover_text(
-                    "How-tos the agent gets in the session's folder; it uses the one a message fits. A change counts from the next message.",
+                    "How-tos the agent gets in the session's folder. Auto: the ones that fit each message. A change counts from the next message.",
                 )
                 .clicked();
         });
@@ -1757,6 +2094,7 @@ fn crew_message(
     ui: &mut egui::Ui,
     state: &mut UiState,
     crew: &Crew<'_>,
+    files: &Listing,
     thumbs: &mut Thumbnails,
     markdown: &mut CommonMarkCache,
     answerable: bool,
@@ -1778,8 +2116,8 @@ fn crew_message(
         v
     });
     let role = if apps.is_empty() { "· coordinator".to_owned() } else { format!("· coordinator of {}", apps.join(", ")) };
-    let cancel = crew.open().then_some("Stops the whole message: the plan, every step, the answer.");
-    answer_header(ui, state, task, label, Some(role), shown_state, cancel, actions);
+    let cancel = crew.open().then_some("Stops the whole message, after asking: the plan, every step, the answer.");
+    answer_header(ui, state, task, label, Some(role), shown_state, cancel);
     let planning = crew.coordinators.last().is_some_and(|c| busy(c.task.summary.state));
     // The plan: a card per step, across the column (after the FigCraft design).
     if crew.questions().is_none() && crew.talk().is_none() && !plan.is_empty() {
@@ -1819,17 +2157,20 @@ fn crew_message(
                 ui.label(kit::text(text, font::body(), t.muted));
             });
         }
-        // The answer.
+        // The answer; while something of the message works, how far it is. A step that runs
+        // again after the answer (resumed, continued) makes the message open once more: the
+        // answer under the line is then the earlier one.
         let answer = crew.merge.and_then(|m| m.task.final_text.as_deref());
+        let working = crew.open() && !planning;
+        if working {
+            crate::progress::show(ui, &crew_line(crew, &plan).told(phased.progress, true));
+        }
         if let Some(text) = answer {
+            if working {
+                ui.label(kit::text(EARLIER_ANSWER, font::small(), t.muted));
+            }
             let said = phased.prose(text);
             ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
-        } else if crew.open() && !planning {
-            let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
-                ui.label(kit::text(doing, font::body(), t.muted));
-            });
         }
         // Why it ended without an answer: its plan or its answer failed, or it was cancelled.
         let ended = crew.merge.or(crew.coordinators.last().copied());
@@ -1857,15 +2198,57 @@ fn crew_message(
                 });
             }
         }
+        // The pictures the crew's agents generated.
+        for m in crew.steps.iter().chain(crew.merge.iter()) {
+            crate::generation_view::pictures(ui, state, thumbs, &m.events, actions);
+        }
         // A phase done by a crew: its report, from the answer.
         if phased.part().is_some() && !crew.open() {
             phased.card(ui, state, thumbs, &task.id, answer, actions);
+        }
+        // What the whole message made (its steps' files are one manifest).
+        if phased.part().is_none()
+            && let Some(made) = files.made_by(&task.id)
+        {
+            results(ui, state, thumbs, &made.iter().collect::<Vec<_>>(), actions);
         }
         if let Some(text) = crew_spent_text(crew) {
             ui.label(kit::text(text, font::caption_regular(), t.faint))
                 .on_hover_text("The plan, every step and the answer together, as the agent CLI reported them; nothing is billed per token.");
         }
     });
+}
+
+/// Above a crew's answer while a step of it works again.
+pub const EARLIER_ANSWER: &str = "A step is working again, so a new answer follows. The answer so far:";
+
+/// The line of a crew's message while its steps run or its answer is written: the step that works
+/// now (its app, and what it does or how far its followed job is), how many steps are done, how
+/// long the whole message has run.
+pub fn crew_line(crew: &Crew<'_>, plan: &[PlanStep]) -> crate::progress::Line {
+    let done = plan.iter().filter(|step| step_state(crew.step(&step.id)) == "done").count();
+    let started = crew.tasks().iter().filter_map(|m| m.task.summary.started_at).min();
+    let elapsed = started.map(|at| crate::task_detail::duration_text(now_ms() - at));
+    let steps = (!plan.is_empty()).then(|| format!("{done} of {} steps done", plan.len()));
+    // The answer is being written, or a step works: the oldest one that does.
+    let running =
+        crew.merge.filter(|m| busy(m.task.summary.state)).or_else(|| crew.steps.iter().copied().find(|m| m.task.summary.state == TaskState::Running));
+    let Some(m) = running else {
+        let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
+        return crate::progress::Line { doing: doing.to_owned(), steps, elapsed, fraction: None, working: true, parts: Vec::new() };
+    };
+    let own = crate::progress::Line::of(&m.events, None, None);
+    let doing = if crew.merge.is_some_and(|merge| std::ptr::eq(merge, m)) {
+        "Writing the answer…".to_owned()
+    } else {
+        // A followed job names its app itself ("FilmCraft: file.exportMedia 42% …").
+        match (m.task.summary.apps.first(), crate::progress::job(&m.events)) {
+            (_, Some(job)) => job.text,
+            (Some(app), None) => format!("{}: {}", app.display_name(), own.doing),
+            (None, None) => own.doing.clone(),
+        }
+    };
+    crate::progress::Line { doing, steps, elapsed, fraction: own.fraction, working: true, parts: Vec::new() }
 }
 
 /// The crew's plan: "⌄ Plan · 3 steps … 2 of 3 done", then a card per step (folded with the
@@ -2028,54 +2411,45 @@ fn run_stats(ui: &mut egui::Ui, task: &TaskInfo) {
 }
 
 pub(crate) fn shot(ui: &mut egui::Ui, thumbs: &mut Thumbnails, path: &str) -> bool {
-    let t = TOKENS;
     let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
     let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        t.bg,
-        Stroke::new(1.0, if response.hovered() { t.accent } else { t.line }),
-        egui::StrokeKind::Inside,
-    );
-    let failed = match thumbs.preview(ui.ctx(), path, crate::thumbs::MAX_WIDTH) {
-        Preview::Ready(texture) => {
-            let inner = rect.shrink(1.0);
-            let uv = crate::apps_screen::cover_uv(texture.size_vec2(), inner.size());
-            egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
-            false
-        }
-        Preview::Loading => {
-            crate::thumbs::paint_placeholder(ui.painter(), rect, false);
-            false
-        }
-        Preview::Failed => {
-            crate::thumbs::paint_placeholder(ui.painter(), rect, true);
-            true
-        }
-    };
+    let failed = paint_preview(ui, thumbs, path, crate::thumbs::MAX_WIDTH, rect, response.hovered(), true);
     let hint = if failed { format!("{name} — cannot be previewed here") } else { format!("{name} — click to enlarge") };
     response.on_hover_text(hint).clicked()
 }
 
-/// The files of the session's folder, on the right: a tile by type, the name cut in the middle,
-/// the size; "Transfer to…" and "Show in Finder" on hover; "Open folder in Finder" at the bottom.
-fn files(ui: &mut egui::Ui, entries: &[FileEntry], workdir: &str, state: &mut UiState, actions: &mut Vec<Action>) {
+/// The files of the session's folder (on the right, or over the chat on a small window): the
+/// results' folders first; a picture as its thumbnail, any other file as a tile by type; the
+/// name cut in the middle, its folder and size; "Transfer to…" and "Show in Finder" on hover;
+/// "Open folder in Finder" at the bottom. Only the rows in sight are drawn (and their pictures
+/// read), however many files there are.
+fn files(
+    ui: &mut egui::Ui,
+    listing: &Listing,
+    workdir: &str,
+    reading: bool,
+    state: &mut UiState,
+    thumbs: &mut Thumbnails,
+    actions: &mut Vec<Action>,
+) {
     let t = TOKENS;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.label(kit::text("Files", font::heading(), t.text));
-        kit::count_pill(ui, entries.len(), false);
+        kit::count_pill(ui, listing.count(), false);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add(IconButton::new(Icon::X, "Hide files").size(28.0)).clicked() {
-                state.sessions.files_open = false;
+                state.sessions.show_files(false);
             }
             if ui.add(IconButton::new(Icon::Reveal, "Open the session's folder").size(28.0)).clicked() {
                 actions.push(Action::OpenFolder(workdir.to_owned()));
             }
         });
     });
+    if listing.more > 0 {
+        ui.label(kit::text(format!("The first {} are listed; the folder has them all.", listing.files.len()), font::caption_regular(), t.faint));
+    }
     ui.add_space(10.0);
     egui::Panel::bottom(egui::Id::new("session-files-bottom"))
         .resizable(false)
@@ -2090,39 +2464,78 @@ fn files(ui: &mut egui::Ui, entries: &[FileEntry], workdir: &str, state: &mut Ui
                 actions.push(Action::OpenFolder(workdir.to_owned()));
             }
         });
-    if entries.is_empty() {
-        kit::empty_state(ui, Icon::Folder, "No files yet", "What the agent makes in this session is saved here.");
+    if listing.files.is_empty() {
+        if reading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.label(kit::text("Reading the folder…", font::body(), t.muted));
+            });
+        } else {
+            kit::empty_state(ui, Icon::Folder, "No files yet", "What the agent makes in this session is saved here.");
+        }
         return;
     }
-    egui::ScrollArea::vertical().id_salt(("session-files", workdir)).auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for f in entries {
-            file_row(ui, f, state, actions);
-        }
-    });
+    ui.spacing_mut().item_spacing.y = 2.0;
+    egui::ScrollArea::vertical().id_salt(("session-files", workdir)).auto_shrink([false, false]).show_rows(
+        ui,
+        FILE_ROW,
+        listing.files.len(),
+        |ui, rows| {
+            for f in listing.files.get(rows).unwrap_or_default() {
+                file_row(ui, f, state, thumbs, actions);
+            }
+        },
+    );
 }
 
-/// One file of the session: its tile, its name cut in the middle, its size; its actions on hover.
-fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, actions: &mut Vec<Action>) {
+/// One file of the session: its picture or its tile, its name cut in the middle, its folder and
+/// size; its actions on hover.
+fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, thumbs: &mut Thumbnails, actions: &mut Vec<Action>) {
     let t = TOKENS;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), FILE_ROW), Sense::hover());
     let hovered = ui.rect_contains_pointer(rect);
     if hovered {
         ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), t.raised);
     }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(8.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
     child.spacing_mut().item_spacing.x = 10.0;
-    kit::file_tile(&mut child, &f.name, f.dir, 28.0);
+    if f.is_picture() {
+        let (tile, r) = child.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Enlarge {}", f.name)));
+        paint_preview(&child, thumbs, &f.path, ROW_PIXELS, tile, r.hovered(), true);
+        if r.on_hover_text("Click to enlarge").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            open_picture(state, &f.path);
+        }
+    } else if f.kind == crate::files::FileKind::Video {
+        crate::media::video_tile(&mut child, state, thumbs, f, 32.0, actions);
+    } else if f.kind == crate::files::FileKind::Audio {
+        let (tile, _) = child.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+        let mut at = child.new_child(egui::UiBuilder::new().max_rect(tile.shrink(2.0)).layout(Layout::left_to_right(Align::Center)));
+        crate::media::sound_button(&mut at, state, f, 28.0, actions);
+    } else {
+        let (tile, _) = child.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+        kit::paint_file_tile(child.painter(), tile.shrink(2.0), &f.name, false);
+    }
     let actions_w = if hovered { 64.0 } else { 0.0 };
     let room = (child.available_width() - actions_w).max(40.0);
     // The name cut in the middle, to the characters that fit.
     let chars = ((room / 7.2).floor() as usize).max(8);
     let name = kit::middle_truncate(&f.name, chars);
+    let length = crate::media::length_of(state, f);
     child.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.set_width(room);
         ui.label(kit::text(name, font::body(), t.text)).on_hover_text(&f.path);
-        let sub = if f.dir { "Folder".to_owned() } else { size_text(f.size) };
+        // A video's and a sound's length before its size.
+        let size = match length.as_deref() {
+            Some(length) => format!("{length} · {}", size_text(f.size)),
+            None => size_text(f.size),
+        };
+        let sub = if f.folder.is_empty() {
+            size
+        } else {
+            format!("{} · {size}", kit::middle_truncate(&f.folder, chars.saturating_sub(size.len() + 3).max(6)))
+        };
         ui.label(kit::text(sub, font::caption_regular(), t.faint));
     });
     if hovered {
@@ -2131,7 +2544,7 @@ fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, actions: &mut
             if ui.add(IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(28.0)).clicked() {
                 actions.push(Action::Reveal(f.path.clone()));
             }
-            if !f.dir && ui.add(IconButton::new(Icon::Swap, "Transfer to…").size(28.0)).clicked() {
+            if ui.add(IconButton::new(Icon::Swap, "Transfer to…").size(28.0)).clicked() {
                 crate::transfer_screen::open_with_file(state, &f.path);
             }
         });
@@ -2201,25 +2614,9 @@ fn confirm_retry(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<Act
     }
 }
 
-/// The skills the agent gets: the chosen ones, or those on by default.
-pub fn effective_skills(all: &[SkillInfo], chosen: Option<&[String]>) -> Vec<String> {
-    match chosen {
-        Some(names) => all.iter().filter(|s| names.contains(&s.name)).map(|s| s.name.clone()).collect(),
-        None => all.iter().filter(|s| s.enabled).map(|s| s.name.clone()).collect(),
-    }
-}
-
-/// "Skills · N": shows or hides the choices.
+/// "Skills · auto" / "Skills · N": shows or hides the choices (`skills_view`).
 fn skills_button(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&[String]>) {
-    let Some(all) = state.sessions.skills.as_ref() else { return };
-    let count = effective_skills(all, chosen).len();
-    let label = format!("Skills · {count}");
-    let hint = "How-tos the agent gets in the session's folder; it uses the one a message fits. A change counts from the next message.";
-    let chip = Chip::new(label).selected(state.sessions.skills_open).height(30.0);
-    if ui.add(chip).on_hover_text(hint).clicked() {
-        state.sessions.skills_open = !state.sessions.skills_open;
-        state.sessions.skills_all = false;
-    }
+    crate::skills_view::chip(ui, state, chosen);
 }
 
 /// What the Narrator button says: the session's narrator, or "default"; shorter when narrow.
@@ -2335,69 +2732,11 @@ fn narrator_panel(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&Narrat
     changed
 }
 
-/// A check box for every skill and "Default skills": `Some(choice)` when it changed (`None` in it:
-/// the default ones).
+/// A session's skill choices: `Some(choice)` when it changed (`None` in it: auto again)
+/// (`skills_view`).
 fn skills_panel(ui: &mut egui::Ui, state: &mut UiState, chosen: Option<&[String]>) -> Option<Option<Vec<String>>> {
-    let t = TOKENS;
-    let all = state.sessions.skills.as_ref()?;
-    let current = effective_skills(all, chosen);
-    // The ones the agent gets; every skill only when asked for, so a long list does not push
-    // the chat away.
-    let every = state.sessions.skills_all || current.is_empty();
-    let shown: Vec<&SkillInfo> = all.iter().filter(|s| every || current.contains(&s.name)).collect();
-    let more = all.len().saturating_sub(current.len());
-    let mut changed = None;
-    let mut toggle_all = false;
-    let mut hide = false;
-    kit::inset().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
-        if all.is_empty() {
-            ui.label(kit::text("No skills.", font::small(), t.muted));
-        }
-        egui::ScrollArea::vertical().id_salt("session-skills").max_height(SKILLS_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for skill in &shown {
-                ui.horizontal(|ui| {
-                    let mut on = current.contains(&skill.name);
-                    if kit::checkbox(ui, &mut on, &skill.name).on_hover_text(&skill.description).changed() {
-                        let mut list: Vec<String> = current.iter().filter(|n| **n != skill.name).cloned().collect();
-                        if on {
-                            list.push(skill.name.clone());
-                        }
-                        changed = Some(Some(list));
-                    }
-                    ui.add(egui::Label::new(kit::text(&skill.description, font::small(), t.faint)).truncate());
-                });
-            }
-        });
-        ui.horizontal(|ui| {
-            let note = if chosen.is_some() { "Chosen for this session." } else { "The default skills (Settings › Skills)." };
-            ui.label(kit::text(note, font::small(), t.muted));
-            if chosen.is_some() && ui.add(Button::ghost("Default skills").small()).on_hover_text("Back to the skills on in Settings.").clicked() {
-                changed = Some(None);
-            }
-            if more > 0 && !current.is_empty() {
-                let label = if state.sessions.skills_all { "Only the ones in use".to_owned() } else { format!("Show all {}", all.len()) };
-                toggle_all = ui.add(Button::ghost(label).small()).clicked();
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                hide = ui.add(Button::ghost("Hide").small()).clicked();
-            });
-        });
-    });
-    if toggle_all {
-        state.sessions.skills_all = !state.sessions.skills_all;
-    }
-    if hide {
-        state.sessions.skills_open = false;
-        state.sessions.skills_all = false;
-    }
-    changed
+    crate::skills_view::panel(ui, state, chosen)
 }
-
-/// The skill choices are at most this tall; more scroll.
-const SKILLS_MAX_HEIGHT: f32 = 200.0;
 
 #[cfg(test)]
 mod tests {

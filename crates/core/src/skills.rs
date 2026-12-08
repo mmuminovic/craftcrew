@@ -35,8 +35,8 @@ pub const MAX_NAME: usize = 64;
 pub const MAX_DESCRIPTION: usize = 1024;
 
 /// Limits for the user's own skills: files per skill and bytes per file.
-const MAX_FILES: usize = 64;
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_FILES: usize = 64;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The built-in skills: name and files (path in the skill's folder → text).
 pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
@@ -292,6 +292,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
+    ("image-generation", &[("SKILL.md", include_str!("../../../skills/image-generation/SKILL.md"))]),
     (
         "ai-commercial",
         &[
@@ -377,10 +378,10 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
     ("spec-ad", &["typography", "motion-direction", "copywriting"]),
-    ("storyboard", &["typography", "copywriting"]),
-    ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction"]),
+    ("storyboard", &["typography", "copywriting", "image-generation"]),
+    ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction", "copywriting"]),
     ("ugc-video", &["typography", "motion-direction", "copywriting"]),
-    ("product-scenes", &["typography"]),
+    ("product-scenes", &["typography", "image-generation"]),
     ("broll-cutaways", &["typography", "motion-direction"]),
     ("talking-head-edit", &["typography", "motion-direction", "captions"]),
     ("captions", &["typography"]),
@@ -397,6 +398,13 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
 
 /// The skills every task gets, whatever its apps, when its session chose none.
 pub const CORE: &[&str] = &["craftcrew-basics"];
+
+/// The everyday work of the apps with the most skills. With no choice of its session a task
+/// gets at most [`DEFAULT_FITTING`] skills for its apps; when the message's words decide nothing
+/// (it is short, or not in English) these come before the narrower ones, so an EffectCraft task
+/// is not given the logo sting and the data video and left without the ad.
+pub const STAPLES: &[&str] =
+    &["graphic-design", "brand-kit", "photo-edit", "ui-screens", "promo-video", "spec-ad", "video-editing", "motion-direction", "captions"];
 
 /// The apps a built-in skill's work is done in. With no choice of its session, a task gets the
 /// skills that share an app with it ([`choose`]). One with no apps is for any app: it comes when
@@ -421,6 +429,7 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("delivery-handoff", &[]),
     ("explainer-video", &[CraftApp::EffectCraft]),
     ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
+    ("image-generation", &[]),
     ("logo-sting", &[CraftApp::EffectCraft]),
     ("lower-thirds", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("marketing-strategy", &[]),
@@ -474,7 +483,10 @@ pub const DEFAULT_MOST: usize = 11;
 const DEFAULT_FITTING: usize = 7;
 
 /// How many skills come along with the ones a session or a template names: the most named.
-const NAMED_COMPANIONS: usize = 4;
+/// Five, because that is what the fullest line of [`COMPANIONS`] needs (`ai-commercial`: the
+/// fonts, the storyboard, the prompts, the motion and the words of the film), and a line whose
+/// skills do not all come is a promise the table does not keep.
+const NAMED_COMPANIONS: usize = 5;
 
 /// What a task is, for choosing its skills ([`choose`]).
 #[derive(Debug, Clone, Copy, Default)]
@@ -559,10 +571,12 @@ pub fn choose(all: &[Skill], request: &Request<'_>) -> Chosen {
             }
         }
         if request.template.is_empty() {
-            // The fit of a built-in skill: the prompt's words in its name and description, the
-            // task's apps it is for, and how few apps it is for (the narrower, the closer). One
-            // for any app needs two words to come at all (one is chance: "plan" in "a floor
-            // plan"), and counts one less than a skill of the task's apps.
+            // The fit of a built-in skill: the prompt's words in its name and description, then
+            // the everyday skills ([`STAPLES`]), the task's apps it is for, and how few apps it
+            // is for (the narrower, the closer). One for any app needs two words to come at all
+            // (one is chance: "plan" in "a floor plan"), and counts one less than a skill of the
+            // task's apps.
+            let staple = |skill: &Skill| STAPLES.contains(&skill.name.as_str());
             let mut fitting: Vec<(&Skill, usize, usize, usize)> = all
                 .iter()
                 .filter(|s| is_builtin_name(&s.name) && enabled(&s.name) && !out.iter().any(|o| o.name == s.name))
@@ -574,7 +588,13 @@ pub fn choose(all: &[Skill], request: &Request<'_>) -> Chosen {
                     (shared > 0 || (apps.is_empty() && hits > 1)).then_some((s, score, shared, apps.len()))
                 })
                 .collect();
-            fitting.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| a.3.cmp(&b.3)).then_with(|| a.0.name.cmp(&b.0.name)));
+            fitting.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| staple(b.0).cmp(&staple(a.0)))
+                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| a.3.cmp(&b.3))
+                    .then_with(|| a.0.name.cmp(&b.0.name))
+            });
             let mut taken = 0;
             for (skill, ..) in fitting {
                 if taken < DEFAULT_FITTING && listing(&out) + length(skill) < LISTING_BUDGET {
@@ -812,7 +832,7 @@ pub fn parse_frontmatter(text: &str) -> Result<(String, String), String> {
 /// belong to the key above them: the text of a folded (`>`) or block (`|`) scalar, the rest of a
 /// plain or quoted value, or a nested map (`metadata:`), whose keys are therefore never taken for
 /// the skill's own. The pieces are joined with single spaces.
-fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     // Whether the last key is still open for indented lines.
     let mut open = false;
@@ -935,13 +955,18 @@ fn read_user_skill(dir: &Path) -> Result<Skill, String> {
     if name != folder {
         return Err(format!("its name is \"{name}\", but the folder is \"{folder}\""));
     }
+    Ok(Skill { name, description, builtin: false, files: read_folder(dir)? })
+}
+
+/// The text files of the skill in `dir`, by their path in it, within the limits.
+pub(crate) fn read_folder(dir: &Path) -> Result<Vec<(String, String)>, String> {
     // Where the skill really is: its folder may itself be a link to a skill kept elsewhere, and a
     // link inside it may point only to something inside it.
     let real = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut files = Vec::new();
     collect_files(&Roots { shown: dir, real: &real }, dir, false, &mut files)?;
     files.sort();
-    Ok(Skill { name, description, builtin: false, files })
+    Ok(files)
 }
 
 /// A skill's folder as the user names it and as it really is (links resolved).
@@ -1008,7 +1033,7 @@ pub fn enabled(skills: Vec<Skill>, disabled: &[String]) -> Vec<Skill> {
 }
 
 /// A path inside a skill's folder that stays inside it.
-fn safe_relative(path: &str) -> Option<&Path> {
+pub(crate) fn safe_relative(path: &str) -> Option<&Path> {
     let p = Path::new(path);
     (!path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))).then_some(p)
 }
@@ -1933,7 +1958,7 @@ mod tests {
         // The two of its list that this task's apps can use, then the ones it names most, the
         // most named first; one for apps the task may not use stays out (`motion-direction` and
         // `voice-over`: FilmCraft, EffectCraft; `music-for-video`: SoundCraft).
-        assert_eq!(names(&given.skills), ["promo-video", "typography", "copywriting", "ad-creative", "graphic-design"]);
+        assert_eq!(names(&given.skills), ["promo-video", "typography", "copywriting", "ad-creative", "graphic-design", "social-formats"]);
         assert_eq!(given.added[0], ("typography".to_owned(), "promo-video".to_owned()));
         // Every skill of the old hand list still brings it.
         for (visual, _) in COMPANIONS {
@@ -2002,6 +2027,109 @@ mod tests {
         let logo = names(&default(&[CraftApp::CADCraft], "Nacrtaj tlocrt radnje").skills).join(" ");
         // (`revision-notes` is named by the basics, for a message that is feedback on a file.)
         assert_eq!(logo, "craftcrew-basics technical-drawing typography revision-notes");
+        // An app with more skills than a task gets: its everyday ones first ([`STAPLES`]), then
+        // the narrower. A message that is not in English still gets the ad and the edit, not
+        // only the logo sting and the slideshow.
+        let fitting = |apps: &[CraftApp]| {
+            let given = default(apps, "Napravi reklamu od 15 sekundi");
+            names(&given.skills).into_iter().skip(1).take(DEFAULT_FITTING).map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(fitting(&[CraftApp::EffectCraft])[..3], ["motion-direction", "promo-video", "spec-ad"]);
+        assert_eq!(fitting(&[CraftApp::FilmCraft])[..4], ["captions", "video-editing", "motion-direction", "promo-video"]);
+        let both = fitting(&[CraftApp::EffectCraft, CraftApp::FilmCraft]);
+        assert_eq!(both[..5], ["motion-direction", "promo-video", "captions", "video-editing", "spec-ad"], "{both:?}");
+        // Words still come first: the sting for a message that asks for one.
+        let sting = default(&[CraftApp::EffectCraft], "An animated logo sting for the intro");
+        assert_eq!(names(&sting.skills)[1], "logo-sting");
+        for staple in STAPLES {
+            assert!(!apps_of(staple).is_empty(), "{staple}: a staple is a skill of some app");
+        }
+    }
+
+    /// A picture is made from a prompt with the hub's `generate_image`: the skill for it names
+    /// only tools the hub has, the skills that plan generated pictures point to it, and no skill
+    /// says any more that CraftCrew cannot make one.
+    #[test]
+    fn the_skills_know_that_a_picture_can_be_generated() {
+        const SKILL: &str = "image-generation";
+        let all = builtin();
+        let tools: Vec<String> = crate::hub::tool_definitions(CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        let own = all.iter().find(|s| s.name == SKILL).expect("the skill is built in");
+        let text = &own.files.iter().find(|(path, _)| path == SKILL_FILE).unwrap().1;
+        // Every tool it tells the agent to call is one the hub offers.
+        for tool in ["generate_image", "render_html", "fetch_file", "image_info"] {
+            assert!(text.contains(&format!("`{tool}`")), "the skill does not name `{tool}`");
+            assert!(tools.iter().any(|t| t == tool), "`{tool}` is not a hub tool: {tools:?}");
+        }
+        // The call as the tool takes it.
+        let tool = crate::hub::tool_definitions(CraftApp::ALL).into_iter().find(|t| t["name"] == "generate_image").unwrap();
+        for argument in ["prompt", "references", "size", "name"] {
+            assert!(tool["inputSchema"]["properties"].get(argument).is_some(), "generate_image has no `{argument}`");
+            assert!(text.contains(&format!("**`{argument}`**")), "the skill does not explain `{argument}`");
+        }
+        assert!(text.contains(&format!("`{}`", crate::generate::LOG)) && text.contains("`assets/generated/<name>.png`"));
+        assert!(text.contains(&format!("{} unless the user chose otherwise", crate::generate::MAX_PER_MESSAGE)), "the limit per message");
+        // What it must say: never a key, no text or logo in the picture, and what to do without a
+        // generator (build it, stock, hand the prompt over).
+        for part in [
+            "\n## Never a key\n",
+            "Never ask the user for an API key",
+            "\n## No text and no logo in the picture\n",
+            "\n## Without a generator\n",
+            "`handoff.md`",
+            "`assets/takes/`",
+            "**the user's real product**",
+            "Only stills.",
+        ] {
+            assert!(text.contains(part), "the skill has no {part:?}");
+        }
+
+        // The skills that plan generated pictures point to it…
+        for name in ["video-prompts", "ai-commercial", "product-scenes", "storyboard", "graphic-design", "ad-creative", "ugc-video"] {
+            let skill = all.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("{name} is not built in"));
+            assert!(companions(skill, &all).iter().any(|(n, _)| n == SKILL), "{name} does not name `{SKILL}`");
+            let body = &skill.files.iter().find(|(path, _)| path == SKILL_FILE).unwrap().1;
+            assert!(body.contains("`generate_image`"), "{name} does not name the tool");
+        }
+        // …and the two whose whole work is generated stills bring it, whatever else they name.
+        let apps = [CraftApp::PhotoCraft, CraftApp::FilmCraft];
+        for name in ["product-scenes", "storyboard"] {
+            let session = strings(&[name]);
+            let given = choose(&all, &Request { session: Some(&session), apps: &apps, ..Default::default() });
+            assert!(names(&given.skills).contains(&SKILL), "{name}: {:?}", names(&given.skills));
+        }
+        // By default it comes with the words of the message, for any app.
+        let asked =
+            choose(&all, &Request { apps: &[CraftApp::PhotoCraft], prompt: "Generate a background picture for our poster", ..Default::default() });
+        assert!(names(&asked.skills).contains(&SKILL), "{:?}", names(&asked.skills));
+        // A template names it like any other skill; turned off, it is not added on its own.
+        let off = strings(&[SKILL]);
+        let given =
+            choose(&all, &Request { apps: &[CraftApp::PhotoCraft], prompt: "Generate a background picture", disabled: &off, ..Default::default() });
+        assert!(!names(&given.skills).contains(&SKILL));
+
+        // No skill says that CraftCrew cannot make a picture. (A clip is another matter.)
+        for skill in &all {
+            for (path, body) in &skill.files {
+                let plain = body.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+                for denial in [
+                    "craftcrew does not generate pictures",
+                    "craftcrew does not generate them",
+                    "craftcrew does not make them",
+                    "craftcrew does not make pictures",
+                    "craftcrew makes no picture",
+                    "craftcrew cannot make a picture",
+                    "craftcrew cannot generate",
+                    "generated outside craftcrew",
+                    "which craftcrew does not drive",
+                ] {
+                    assert!(!plain.contains(denial), "{}/{path} still says \"{denial}\"", skill.name);
+                }
+            }
+        }
     }
 
     /// What the user turned off is not given by default, not even the basics; their own skills
@@ -2198,6 +2326,7 @@ mod tests {
         const WRITE_COPY: &[&str] = &[
             "ad-creative",
             "ad-variants",
+            "ai-commercial",
             "app-store-assets",
             "business-documents",
             "carousel",
@@ -2211,10 +2340,6 @@ mod tests {
             "ugc-video",
             "ui-screens",
         ];
-        // Its line is full: the four of it are as many as come with a skill a session chose
-        // ([`NAMED_COMPANIONS`]). It names `copywriting` in its text instead, which brings it
-        // where the task has room for more.
-        const NAMES_IT: &[&str] = &["ai-commercial"];
         let all = builtin();
         // A task that may use every app: no companion is left out for its apps.
         let chosen = |session: &[&str], disabled: &[&str]| {
@@ -2239,11 +2364,13 @@ mod tests {
         for (skill, companions) in COMPANIONS {
             assert_eq!(companions.contains(&"copywriting"), WRITE_COPY.contains(skill), "{skill}");
         }
-        for skill in NAMES_IT {
-            assert_eq!(listed(skill).len(), NAMED_COMPANIONS, "{skill}: its line has room now, list `copywriting` there");
-            let named = all.iter().find(|s| s.name == *skill).map(|s| companions(s, &all)).unwrap_or_default();
-            assert!(named.iter().any(|(name, times)| name == "copywriting" && *times < LISTED), "{skill}: {named:?}");
-        }
+        // The fullest line is as long as what comes with a skill a session chose, so all of
+        // it comes: the film's fonts, storyboard, prompts, motion and words.
+        assert_eq!(listed("ai-commercial").len(), NAMED_COMPANIONS);
+        let film = chosen(&["ai-commercial"], &[]);
+        let mut with_it: Vec<&str> = film.added.iter().map(|(name, _)| name.as_str()).collect();
+        with_it.sort_unstable();
+        assert_eq!(with_it, ["copywriting", "motion-direction", "storyboard", "typography", "video-prompts"]);
         // A video skill's three come before any it only names.
         let given = chosen(&["promo-video"], &[]);
         assert_eq!(first_added(&given, 3), ["copywriting", "motion-direction", "typography"]);

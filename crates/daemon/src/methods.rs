@@ -209,6 +209,14 @@ struct TemplateParams {
     id: String,
 }
 
+#[derive(Deserialize)]
+struct SkillImportParams {
+    id: String,
+    /// The name of the copy, when the skill's own is taken.
+    #[serde(default)]
+    name: Option<String>,
+}
+
 #[derive(Deserialize, Default)]
 struct SessionParams {
     id: Option<String>,
@@ -819,6 +827,24 @@ pub fn builtin() -> Registry {
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
     r.add("skills.problems", |d, _, _| to_value(crate::runner::skills_problems(d)));
+    r.add("skills.discover", |d, _, _| to_value(crate::skills::discover(d)?));
+    r.add("skills.import", |d, _, p| {
+        let SkillImportParams { id, name } = params("skills.import", p)?;
+        to_value(crate::skills::import(d, &id, name.as_deref())?)
+    });
+    r.add("skills.check", |d, _, p| {
+        #[derive(Default, Deserialize)]
+        struct Params {
+            #[serde(default)]
+            only: Vec<String>,
+        }
+        let Params { only } = if p.is_null() { Params::default() } else { params("skills.check", p)? };
+        to_value(crate::skills::check(d, &only)?)
+    });
+    r.add("skills.preview", |d, _, p| {
+        let p: crate::skills::PreviewParams = if p.is_null() { Default::default() } else { params("skills.preview", p)? };
+        to_value(crate::skills::preview(d, &p)?)
+    });
     r.add("templates.list", |d, _, _| to_value(crate::templates::list(d)));
     r.add("templates.problems", |d, _, _| to_value(crate::templates::problems(d)));
     r.add("templates.get", |d, _, p| {
@@ -981,6 +1007,12 @@ pub fn builtin() -> Registry {
         let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
         to_value(crate::media_info::poster(d, &path, max_px)?)
     });
+    r.add("media.play", |d, _, p| {
+        let craftcrew_proto::playback::MediaPlayRequest { path } = params("media.play", p)?;
+        to_value(crate::media_play::play(d, &path)?)
+    });
+    r.add("media.playing", |d, _, _| to_value(crate::media_play::playing(d)));
+    r.add("media.stop", |d, _, _| to_value(crate::media_play::stop(d)));
     r.add("images.batch", |d, _, p| {
         let req: craftcrew_proto::images::ImagesBatchRequest = params("images.batch", p)?;
         to_value(crate::images::start(d, &req)?)
