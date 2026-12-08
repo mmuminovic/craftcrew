@@ -23,6 +23,13 @@
 //!   done, instead of racing a `FAKE_DELAY_MS`. `{run}` in the path is the two-digit number of
 //!   the `FAKE_FIXTURE_DIR` fixture the run took (`00` without one), so each run can have a file
 //!   of its own.
+//! - `FAKE_WRITE_FILES` (a JSON object `{"<path>": "<source>"}`): before it answers, the run
+//!   "generates" those files, as an agent that made a picture or a clip would. A path is taken
+//!   from the folder the run started in (the task's folder) unless it is absolute; folders on the
+//!   way are made; `{run}` in it is the run's number, as for `FAKE_WAIT_FILE`. A source is the
+//!   name of a media fixture (`image.png`, `clip.mp4`, …: [`crate::media`]), an absolute path of a
+//!   file to copy, or `text:<content>` for a text file. A file that cannot be written fails the
+//!   run (exit 4).
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
 //!
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
@@ -490,6 +497,29 @@ fn next_fixture(dir: &Path) -> Result<PathBuf, String> {
     Err(format!("FAKE_FIXTURE_DIR {}: no fixture left for this run", dir.display()))
 }
 
+/// "Generate" the files of `FAKE_WRITE_FILES` (`{"<path>": "<source>"}`) from the folder `cwd`,
+/// for run `run`: see the module's documentation.
+fn write_files(spec: &str, cwd: &Path, run: &str) -> Result<(), String> {
+    let files: BTreeMap<String, String> =
+        serde_json::from_str(spec).map_err(|e| format!("FAKE_WRITE_FILES: not a JSON object of path and source: {e}"))?;
+    for (to, source) in files {
+        // An absolute path replaces `cwd`.
+        let to = cwd.join(to.replace("{run}", run));
+        let failed = |e: std::io::Error| format!("FAKE_WRITE_FILES {}: {e}", to.display());
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(failed)?;
+        }
+        match source.strip_prefix("text:") {
+            Some(text) => std::fs::write(&to, text).map_err(failed)?,
+            None => {
+                let from = if Path::new(&source).is_absolute() { PathBuf::from(&source) } else { crate::media::media_fixture(&source) };
+                std::fs::copy(&from, &to).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Wait until `file` exists, looking every 10 ms, for at most `max`.
 fn wait_for_file(file: &Path, max: Duration) -> Result<(), String> {
     let started = std::time::Instant::now();
@@ -581,6 +611,12 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         eprintln!("fake-agent: {e}");
         return ExitCode::from(3);
     }
+    if let Some(files) = env("FAKE_WRITE_FILES")
+        && let Err(e) = write_files(&files, Path::new(&cwd), &run_number)
+    {
+        eprintln!("fake-agent: {e}");
+        return ExitCode::from(4);
+    }
     let mut stdout = std::io::stdout().lock();
     for line in lines {
         if let Some(d) = delay {
@@ -603,6 +639,26 @@ mod tests {
 
     fn strings(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_run_writes_the_files_it_generated() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("own.bin");
+        std::fs::write(&own, [1, 2, 3]).unwrap();
+        let elsewhere = dir.path().join("elsewhere/out.wav");
+        let spec = json!({"poster.png": "image.png", "work/run-{run}/notes.txt": "text:two\nlines", "copy.bin": own, elsewhere.to_str().unwrap(): "tone.wav"});
+        let task = dir.path().join("task");
+        std::fs::create_dir(&task).unwrap();
+        write_files(&spec.to_string(), &task, "03").unwrap();
+        assert_eq!(std::fs::read(task.join("poster.png")).unwrap(), std::fs::read(crate::media::media_fixture("image.png")).unwrap());
+        assert_eq!(std::fs::read_to_string(task.join("work/run-03/notes.txt")).unwrap(), "two\nlines");
+        assert_eq!(std::fs::read(task.join("copy.bin")).unwrap(), [1, 2, 3]);
+        assert_eq!(crate::media::MediaKind::of_file(&elsewhere), Some(crate::media::MediaKind::Wav), "an absolute path is used as it is");
+
+        let err = write_files(r#"{"a.png": "no-such-fixture.png"}"#, &task, "01").unwrap_err();
+        assert!(err.starts_with("FAKE_WRITE_FILES ") && err.contains("no-such-fixture.png"), "{err}");
+        assert!(write_files("[1]", &task, "01").unwrap_err().starts_with("FAKE_WRITE_FILES: not a JSON object"));
     }
 
     #[test]

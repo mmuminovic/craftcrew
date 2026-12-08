@@ -23,6 +23,8 @@ pub struct Sandbox {
     curl: PathBuf,
     afconvert: PathBuf,
     afplay: PathBuf,
+    ffmpeg: PathBuf,
+    ffprobe: PathBuf,
 }
 
 impl Sandbox {
@@ -33,8 +35,13 @@ impl Sandbox {
         let curl = craftcrew_testkit::fake_curl(tmp.path()).unwrap();
         let afconvert = craftcrew_testkit::fake_afconvert(tmp.path()).unwrap();
         let afplay = craftcrew_testkit::fake_afplay(tmp.path()).unwrap();
+        // Stand-ins too: a test of media work never needs (or runs) an installed ffmpeg.
+        let media = tmp.path().join("media-bin");
+        fs::create_dir_all(&media).unwrap();
+        let ffmpeg = craftcrew_testkit::fake_ffmpeg(&media).unwrap();
+        let ffprobe = craftcrew_testkit::fake_ffprobe(&media).unwrap();
         craftcrew_testkit::link_fake_agents(&tmp.path().join("agents-bin")).unwrap();
-        Self { tmp, osascript, launchctl, curl, afconvert, afplay }
+        Self { tmp, osascript, launchctl, curl, afconvert, afplay, ffmpeg, ffprobe }
     }
 
     /// How the fake `claude` / `codex` are signed in from now on, also for a daemon that already
@@ -52,6 +59,22 @@ impl Sandbox {
     /// What the stand-in `osascript` / `launchctl` were asked.
     pub fn osascript_log(&self) -> String {
         fs::read_to_string(self.tmp.path().join("osascript.log")).unwrap_or_default()
+    }
+
+    /// The folder of the stand-in `ffmpeg` and `ffprobe` (`CRAFTCREW_FFMPEG`, `CRAFTCREW_FFPROBE`),
+    /// with their logs and what a test scripts for them (`craftcrew_testkit::media::fail_next`).
+    pub fn media_bin(&self) -> PathBuf {
+        self.tmp.path().join("media-bin")
+    }
+
+    /// Every run of the stand-in `ffmpeg`, its arguments.
+    pub fn ffmpeg_calls(&self) -> Vec<Vec<String>> {
+        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffmpeg.log"))
+    }
+
+    /// Every run of the stand-in `ffprobe`, its arguments.
+    pub fn ffprobe_calls(&self) -> Vec<Vec<String>> {
+        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffprobe.log"))
     }
 
     /// One line per `curl` run.
@@ -91,6 +114,8 @@ impl Sandbox {
             ("CRAFTCREW_CURL".into(), path(&self.curl)),
             ("CRAFTCREW_AFCONVERT".into(), path(&self.afconvert)),
             ("CRAFTCREW_AFPLAY".into(), path(&self.afplay)),
+            ("CRAFTCREW_FFMPEG".into(), path(&self.ffmpeg)),
+            ("CRAFTCREW_FFPROBE".into(), path(&self.ffprobe)),
             // Releases are read for a Mac, also when the tests run on Linux; a test may say otherwise.
             ("CRAFTCREW_PLATFORM".into(), "macos-aarch64".into()),
             ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),

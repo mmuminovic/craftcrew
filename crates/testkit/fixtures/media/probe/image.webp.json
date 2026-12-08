@@ -1,0 +1,24 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "webp",
+      "codec_long_name": "WebP",
+      "codec_type": "video",
+      "width": 96,
+      "height": 64,
+      "pix_fmt": "yuv420p",
+      "r_frame_rate": "25/1",
+      "avg_frame_rate": "25/1"
+    }
+  ],
+  "format": {
+    "filename": "@FILE@",
+    "nb_streams": 1,
+    "nb_programs": 0,
+    "nb_stream_groups": 0,
+    "format_name": "webp_pipe",
+    "format_long_name": "piped webp sequence",
+    "size": "1600"
+  }
+}

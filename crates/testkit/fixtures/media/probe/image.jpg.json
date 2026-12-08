@@ -1,0 +1,28 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "mjpeg",
+      "codec_long_name": "Motion JPEG",
+      "codec_type": "video",
+      "width": 96,
+      "height": 64,
+      "pix_fmt": "yuvj444p",
+      "r_frame_rate": "25/1",
+      "avg_frame_rate": "25/1",
+      "duration_ts": 1,
+      "duration": "0.040000"
+    }
+  ],
+  "format": {
+    "filename": "@FILE@",
+    "nb_streams": 1,
+    "nb_programs": 0,
+    "nb_stream_groups": 0,
+    "format_name": "image2",
+    "format_long_name": "image2 sequence",
+    "duration": "0.040000",
+    "size": "3156",
+    "bit_rate": "631200"
+  }
+}
