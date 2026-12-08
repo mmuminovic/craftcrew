@@ -2379,19 +2379,15 @@ mod tests {
             .iter()
             .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
             .collect();
-        // The two media tools are the hub's by contract; they are listed by it once the media
-        // engine is in, and this list is then not needed.
-        let media = ["media_tools", "media_run"];
         let mut named = BTreeSet::new();
         for word in publishing.split('`').skip(1).step_by(2) {
             let name = word.split(' ').next().unwrap_or_default();
             if (name.starts_with("media_") || name.starts_with("image_")) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-                assert!(tools.iter().any(|t| t == name) || media.contains(&name), "publishing.md: `{name}` is not a tool of the hub");
+                assert!(tools.iter().any(|t| t == name), "publishing.md: `{name}` is not a tool of the hub");
                 named.insert(name);
             }
         }
         assert_eq!(named.into_iter().collect::<Vec<_>>(), ["image_info", "media_run", "media_tools"]);
-        assert!(tools.iter().any(|t| t == "image_info"));
         for step in ["tool: \"probe\"", "tool: \"check\""] {
             assert!(publishing.contains(step), "publishing.md: no {step}");
         }
