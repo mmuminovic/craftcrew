@@ -47,7 +47,8 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
    `sizingH`/`sizingV`), instances of the system's components (`instance.create`), only its
    variables and styles. Every text uses one of the system's text styles (`style.apply`), never a
    font, size or weight set on the layer; a role the system lacks is added there first. Real content: names, numbers and copy that fit the product (no lorem
-   ipsum where you can avoid it).
+   ipsum where you can avoid it); headlines, buttons, empty states and errors are written with the
+   skill `copywriting`.
 6. **Every state:** for the screens that have them — empty (first use), loading (skeletons), error
    (what happened, how to fix it), success, long content, no permission, offline (mobile).
 7. **Sizes:** the breakpoints or devices of the product type; re-lay out, do not just scale.

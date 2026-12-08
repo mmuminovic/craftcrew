@@ -545,6 +545,12 @@ through CraftCrew's tools in the apps.
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`;
+  - `copywriting` — the words of any piece (a headline, a page, a caption, a CTA, screen and
+    store text, or an edit of your draft): who reads it, what they believe now and the one action,
+    two complete versions on two frameworks with a recommendation, seven editing sweeps and a
+    self-check of generated-sounding patterns, in the language you wrote in, in `copy.md`; the
+    skills that write text (`ad-creative`, `carousel`, `graphic-design`, `ui-screens`,
+    `pitch-deck`…) bring it along;
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
@@ -628,7 +634,8 @@ through CraftCrew's tools in the apps.
   Simplilearn's course. `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video`,
   `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
-  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). The licenses and sources are in
+  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). `copywriting` adapts marketingskills
+  and founder-skills by Ognjen Gatalo (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 

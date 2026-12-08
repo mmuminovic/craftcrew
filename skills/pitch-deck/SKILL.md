@@ -24,6 +24,8 @@ over it. One message per slide, stated in the title.
    from [reference.md](reference.md), then one line per slide — its title written as the
    message ("Churn fell 40% after onboarding v2", not "Churn"), what proves it (a chart, a
    picture, three points), the speaker note. Cut any slide that does not move the decision.
+   Titles and body text follow the skill `copywriting`: specific, provable, free of generated
+   patterns.
 3. **Set up DeckCraft** (`app_commands` with `"file design slide"` for the parameters):
    `file.new` with `size` in points (16:9 is `[960, 540]`), then `file.properties` with the title.
    Brand colours with `design.colors {colors: {accent1…accent6, dk1, lt1}}` and fonts with

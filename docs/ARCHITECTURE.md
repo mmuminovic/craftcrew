@@ -654,7 +654,10 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
   `## Skills`), not to the session's choice; it is the user's skill of that name when there is
   one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
-  off). The runner logs "skill typography added for promo-video".
+  off). The runner logs "skill typography added for promo-video". The skills that write the words
+  of their piece (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
+  `campaign-pack`, `carousel`, `creative-review`, `graphic-design`, `pitch-deck`, `ui-screens`)
+  bring `copywriting` the same way.
 - `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
   default, the Sessions screen chooses per session ("Skills · N": folded by default and when another
   session opens; open, it lists the skills the agent gets, "Show all N" every skill, at most 200 pt

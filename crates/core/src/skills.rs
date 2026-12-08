@@ -118,6 +118,15 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "copywriting",
+        &[
+            ("SKILL.md", include_str!("../../../skills/copywriting/SKILL.md")),
+            ("tells.md", include_str!("../../../skills/copywriting/tells.md")),
+            ("pages.md", include_str!("../../../skills/copywriting/pages.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
         "graphic-design",
         &[
             ("SKILL.md", include_str!("../../../skills/graphic-design/SKILL.md")),
@@ -277,24 +286,25 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
 ];
 
 /// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
-/// given the one gets the other too ([`with_companions`]).
+/// given the one gets the other too ([`with_companions`]). One that also writes the words of its
+/// piece (headlines, captions, slide and screen text) brings `copywriting` as well.
 pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("social-formats", &["typography"]),
-    ("ad-variants", &["typography"]),
-    ("ad-creative", &["typography"]),
-    ("app-store-assets", &["typography"]),
+    ("ad-variants", &["typography", "copywriting"]),
+    ("ad-creative", &["typography", "copywriting"]),
+    ("app-store-assets", &["typography", "copywriting"]),
     ("product-photo", &["typography"]),
     ("promo-video", &["typography"]),
-    ("campaign-pack", &["typography"]),
+    ("campaign-pack", &["typography", "copywriting"]),
     ("brand-kit", &["typography"]),
-    ("graphic-design", &["typography"]),
-    ("carousel", &["typography"]),
+    ("graphic-design", &["typography", "copywriting"]),
+    ("carousel", &["typography", "copywriting"]),
     ("ui-design-system", &["typography"]),
-    ("ui-screens", &["typography"]),
+    ("ui-screens", &["typography", "copywriting"]),
     ("ux-review", &["typography"]),
-    ("creative-review", &["typography"]),
-    ("pitch-deck", &["typography"]),
-    ("business-documents", &["typography"]),
+    ("creative-review", &["typography", "copywriting"]),
+    ("pitch-deck", &["typography", "copywriting"]),
+    ("business-documents", &["typography", "copywriting"]),
     ("data-report", &["typography"]),
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
@@ -711,6 +721,70 @@ mod tests {
         // Codex is told about it too.
         let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
         assert!(index_text(Path::new("/w"), &given).contains("typography"));
+    }
+
+    /// The skills that write the words of their piece: each brings `copywriting`, after `typography`.
+    #[test]
+    fn a_skill_that_writes_copy_brings_copywriting() {
+        const WRITE_COPY: &[&str] = &[
+            "ad-creative",
+            "ad-variants",
+            "app-store-assets",
+            "business-documents",
+            "campaign-pack",
+            "carousel",
+            "creative-review",
+            "graphic-design",
+            "pitch-deck",
+            "ui-screens",
+        ];
+        let all = builtin();
+        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
+        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+
+        for skill in WRITE_COPY {
+            assert!(companions_of(skill).contains(&"copywriting"), "{skill}");
+            let text = all
+                .iter()
+                .find(|s| s.name == *skill)
+                .and_then(|s| s.files.iter().find(|(p, _)| p == SKILL_FILE))
+                .map(|(_, t)| t.as_str())
+                .unwrap_or_default();
+            assert!(text.contains("`copywriting`"), "{skill}: its SKILL.md does not name the skill it brings");
+        }
+        // Only those: a skill that writes no copy of its own does not bring it.
+        for (skill, companions) in COMPANIONS {
+            assert_eq!(companions.contains(&"copywriting"), WRITE_COPY.contains(skill), "{skill}");
+        }
+        let (given, added) = with_companions(pick(&["carousel"]), &all, &[]);
+        assert_eq!(names(&given), ["carousel", "typography", "copywriting"]);
+        assert_eq!(added, [("typography".to_owned(), "carousel".to_owned()), ("copywriting".to_owned(), "carousel".to_owned())]);
+        // Chosen by two skills, or already chosen: once.
+        let (given, _) = with_companions(pick(&["ad-creative", "carousel"]), &all, &[]);
+        assert_eq!(names(&given).iter().filter(|n| *n == "copywriting").count(), 1);
+        let (given, added) = with_companions(pick(&["copywriting", "typography", "carousel"]), &all, &[]);
+        assert_eq!((given.len(), added.len()), (3, 0));
+        // Turned off: not added, and the other companion still is.
+        let (given, _) = with_companions(pick(&["carousel"]), &all, &["copywriting".to_owned()]);
+        assert_eq!(names(&given), ["carousel", "typography"]);
+        // It brings nothing itself and names no tool: it only writes.
+        assert!(companions_of("copywriting").is_empty());
+        let (_, files) = BUILTIN.iter().find(|(n, _)| *n == "copywriting").unwrap_or_else(|| panic!("no copywriting skill"));
+        let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        for (path, body) in *files {
+            if *path == "NOTICE.md" {
+                continue;
+            }
+            for word in body.split('`').skip(1).step_by(2) {
+                assert!(!tools.iter().any(|t| t == word) && !word.contains("__"), "copywriting/{path}: names the tool `{word}`");
+            }
+        }
+        // Codex is told about it too.
+        let (given, _) = with_companions(pick(&["carousel"]), &all, &[]);
+        assert!(index_text(Path::new("/w"), &given).contains("copywriting"));
     }
 
     /// The skills for a bigger result: each has a `## Phases` table.

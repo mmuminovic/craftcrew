@@ -117,7 +117,9 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
 12. **Copy** for each placement: the headline, the text above or below the image, the CTA, within
    the limits in [copy.md](copy.md), in one voice ([copy.md](copy.md) › Voices; the one in
    `strategy.md` when there is one, and a second voice as a variant worth testing). Front-load: what shows before "more" must work alone. Check
-   every line against [copy.md](copy.md) › Words that read as generated.
+   every line against [copy.md](copy.md) › Words that read as generated. The lines themselves are
+   written and edited by the rules of the skill `copywriting` (its seven sweeps and its self-check
+   of generated patterns); longer copy (a landing page, an email) is that skill's own work.
 13. **Write `concepts.md`** in the session's folder: the strategy, the insight, "Avoid", every
    headline, then one block per concept:
 

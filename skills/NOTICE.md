@@ -291,3 +291,24 @@ Copyright (c) 2026 Every Media, Inc.
 Copyright (c) 2026 NOVO SpA
 Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
 ```
+
+## Copywriting, web images, conversion and launch (MIT)
+
+- `copywriting` adapts the `copywriting` and `copy-editing` skills of **marketingskills** by Corey
+  Haines (https://github.com/coreyhaines31/marketingskills): what was given and how much may
+  change, the three questions for every line, the CTA rules, the page orders and headline shapes,
+  the seven editing sweeps and the list of generated-sounding patterns with its self-check (which
+  itself draws on Profound's **skills-marketing-library**,
+  https://github.com/retieedra-profound/skills-marketing-library); and the `brand-copywriter` skill
+  of **founder-skills** by Ognjen Gatalo (https://github.com/ognjengt/founder-skills): two complete
+  versions on two different frameworks with one recommendation, and the choice of a framework by
+  awareness, length and angle. Rewritten as one skill that names no program, for any language.
+
+They are used under the MIT License (the text is above, under marketingskills), with these
+copyright lines:
+
+```text
+Copyright (c) 2025 Corey Haines
+Copyright (c) 2026 Ognjen Gatalo
+Copyright (c) 2026 Profound
+```

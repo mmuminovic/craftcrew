@@ -12,7 +12,8 @@ say what they accept today: if the user gives other sizes, theirs win; say which
 
 1. **The story.** 5–8 screens, each one benefit, in the order a new user cares: the main promise
    first, then the top features, then trust (ratings, privacy, "free"). One short headline per
-   screen (≤ 6 words, a benefit, not a feature name), optionally a line under it.
+   screen (≤ 6 words, a benefit, not a feature name), optionally a line under it. Write them with
+   the skill `copywriting`: in the store's language, specific, free of generated-sounding phrases.
 2. **The screens.** Real app screens from the material (screenshots or screen recordings in the
    folders the user gave). Never invent UI the app does not have; if a screen is missing, say so.
    No screens in the material and this message may ask: ask in the quick quiz as a `files`

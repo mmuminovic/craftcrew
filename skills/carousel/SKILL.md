@@ -25,7 +25,9 @@ make the next swipe worth it.
 
 3. **Write the slides** in `carousel.md` in the session's folder before designing: slide number,
    the one idea, the text (a title of up to ~8 words and at most ~25 words more), the picture.
-   Cut any slide that repeats another. A number promised on slide 1 is delivered exactly.
+   Cut any slide that repeats another. A number promised on slide 1 is delivered exactly. The
+   slide texts and the caption follow the skill `copywriting`: in the request's language, specific,
+   checked against its list of generated patterns.
 4. **Slide 1 is the thumbnail.** It must stop the scroll alone, without anyone knowing more slides
    follow: the hook as a bold headline (skill `graphic-design` › Big type), a hint to swipe (an
    arrow or "→" at the right edge, small). Write 3–5 slide-1 hooks of different types first (a
