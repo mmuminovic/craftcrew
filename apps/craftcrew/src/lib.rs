@@ -92,6 +92,7 @@ mod daemon_client;
 mod exit;
 mod mcp_bridge;
 mod mcp_control;
+mod mcp_files;
 mod permission_args;
 mod recipe_cmd;
 mod run;

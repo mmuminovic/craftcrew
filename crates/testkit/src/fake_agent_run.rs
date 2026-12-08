@@ -519,7 +519,11 @@ fn write_files(spec: &str, cwd: &Path, run: &str) -> Result<(), String> {
             Some(text) => std::fs::write(&to, text).map_err(failed)?,
             None => {
                 let from = if Path::new(&source).is_absolute() { PathBuf::from(&source) } else { crate::media::media_fixture(&source) };
-                std::fs::copy(&from, &to).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+                // Read and written, not `fs::copy`: on macOS a copy keeps the source's time, and a
+                // file the agent just made is new (a message's results are the files changed since
+                // its task started).
+                let bytes = std::fs::read(&from).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+                std::fs::write(&to, bytes).map_err(failed)?;
             }
         }
     }

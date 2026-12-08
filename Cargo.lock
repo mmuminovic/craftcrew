@@ -903,6 +903,7 @@ dependencies = [
  "craftcrew-recipes",
  "craftcrew-testkit",
  "ctrlc",
+ "image",
  "serde",
  "serde_json",
  "tempfile",

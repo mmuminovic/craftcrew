@@ -423,13 +423,51 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 
 `craftcrew mcp` (without `--task`) serves CraftCrew to the user's own MCP client (Claude Code,
 Claude Desktop): it hands work over and follows it, and CraftCrew's agents do it, so the client's
-conversation stays small. Tools: `apps_status`, `run_task` (prompt, apps or `all_apps`, `folders`,
-`mode`, `agent` incl. `both`, `permission`, `wait_seconds`), `task_status` (waits until the task ends
-or needs an approval, at most 600 s), `task_result` (plus the last screenshot as an image),
-`continue_task`, `cancel_task`, `list_tasks`, `list_recipes`, `run_recipe`, `recipe_status` (with
-a judge's decision), `transfer`, `list_approvals`, `decide_approval`. Everything goes through the
-daemon's IPC (queue, permissions, approvals, audit) — `apps/craftcrew/src/mcp_control.rs`. With
-`--task <id>` it is the hub of that task's agent instead (`mcp_bridge.rs`).
+conversation stays small. Everything goes through the daemon's IPC (queue, permissions, approvals,
+audit) — `apps/craftcrew/src/mcp_control.rs`. With `--task <id>` it is the hub of that task's
+agent instead (`mcp_bridge.rs`).
+
+Every tool (`mcp_control::definitions`; `apps/craftcrew/tests/mcp_files.rs` fails when one is
+missing here or in the guide):
+
+| Tool | What it does | Daemon method |
+|---|---|---|
+| `apps_status` | the apps: installed version, running, control channel | `apps.list` |
+| `run_task` | starts a task: `prompt`, `apps` or `all_apps`, `folders`, `input` (one file copied into the task folder), `mode`, `agent` incl. `both`, `permission`, `max_turns`, `model`/`effort` (`models`/`efforts` per agent), `wait_seconds` | `tasks.enqueue` |
+| `task_status` | state, final text or error, the task's files as full paths with subfolders (at most 300; a session's task: what its message made), screenshots, waiting approvals; waits until it ends or needs an approval, at most 600 s | `tasks.get`, `sessions.results`, `approvals.list` |
+| `task_result` | the same plus images: the newest four result pictures and the last screenshot, each made small (`max_px`) | as `task_status` |
+| `continue_task` | goes on with an ended task in its agent session | `tasks.continue` |
+| `cancel_task` | cancels a queued or running task | `tasks.cancel` |
+| `list_tasks` | the latest tasks | `tasks.list` |
+| `list_recipes`, `run_recipe`, `recipe_status` | recipes, their runs and a judge's decision | `recipes.list`, `recipes.run`, `recipes.get` |
+| `transfer` | a document from one app into another: `from`, `to`, `format`, `as`, `name`, `with_agent`, `agent`, `permission` | `transfer` |
+| `session_send` | a message to a session (none: a new one), answered as one thing | `sessions.send`, `sessions.answer` |
+| `session_message` | a session's message again, waiting for its answer | `sessions.answer` |
+| `session_phases` | a session's work in phases: plan, reports, what is to be decided | `phases.get` |
+| `decide_phase` | approve, improve or decline the plan or a phase; `next` | `phases.decide`, `phases.start_next` |
+| `list_approvals` | risky actions waiting for the user | `approvals.list` |
+| `decide_approval` | `approve`, `deny`, `always` (the rest of that task) or `always_command` (that command from now on) | `approvals.decide` |
+| `list_sessions` | the sessions, the latest first: id, title, folder, messages, state, where its phases stand | `sessions.list` |
+| `session_files` | what a session's messages made, from the results manifests: per message, grouped by app and version (then by folder), each file with full path, kind, bytes and role | `sessions.results` |
+| `get_file` | one file of the workspace in a form the client's model can look at (below) | `media.info`, `media.poster` |
+| `list_templates` | the prompt templates (`search` narrows) | `templates.list` |
+| `list_skills` | the skills: name, description, built-in, enabled | `skills.list` |
+| `narrate` | speaks a text with the narrator: the sound, subtitles, length | `tts.say` |
+| `app_screenshot` | a running app's window, made small | `app.screenshot` |
+| `health` | `doctor` for a model: `ok`, `problems` (settings, agents), agents, installed apps, and every other part of the report as it is (narration, and the programs media work needs once the daemon reports them) | `doctor` |
+
+**Files and pictures** (`apps/craftcrew/src/mcp_files.rs`). A client's model takes only so much
+in one tool result, and a 4K PNG is far over it, so no file is handed over as it is. `get_file`
+reads only inside the workspace (`~/CraftCrew`; the path is made real first, so a link that
+points out is refused) and answers by what the file is: an **image** as an image block, its
+longer side at most `max_px` (64–2048, default 1024), a JPEG (quality 85) or a PNG when it has
+transparency, and made smaller again by a quarter until it is at most 600 KiB (800 KiB as base64);
+a **video** as `media.info` (size, length, frame rate, codecs) and its poster frame
+(`media.poster`) as such a picture — without FFmpeg the answer says so (`media_error`,
+`poster_error`) and still has the path and size; a **sound** as `media.info`; a text file of at
+most 48 KiB (`.md`, `.json`, `.srt`, `.svg`, …) with its text; anything else with path, kind and
+bytes. `task_result` and `app_screenshot` make their pictures small the same way. A picture is
+decoded with the `image` crate in the CLI's process (the daemon and the hub never decode one).
 
 The server (`craftcrew_mcp::Server`, both forms) reads on one thread and runs every `tools/call`
 on its own, so a tool that waits does not hold it: `ping` and other tools are answered meanwhile;

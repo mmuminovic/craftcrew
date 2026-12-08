@@ -951,20 +951,32 @@ Tools your Claude gets:
 | Tool | Use |
 |---|---|
 | `apps_status` | which apps are installed and running |
-| `run_task` | prompt, `apps` or `all_apps`, `folders`, `mode`, `agent` (claude, codex, gemini, both), `permission`, `wait_seconds` |
-| `task_status` | state, final text, files, screenshots, pending approvals; can wait up to 600 s |
-| `task_result` | the same plus the last screenshot as an image |
+| `run_task` | prompt, `apps` or `all_apps`, `folders`, `input` (one file to work on, copied into the task folder), `mode`, `agent` (claude, codex, gemini, both), `permission`, `wait_seconds` |
+| `task_status` | state, final text, files (with subfolders, as full paths), screenshots, pending approvals; can wait up to 600 s |
+| `task_result` | the same plus what it made as images your Claude can look at: the newest result pictures and the last screenshot, made small |
 | `continue_task`, `cancel_task`, `list_tasks` | follow-ups |
 | `list_recipes`, `run_recipe`, `recipe_status` | recipes, including the judge's decision |
-| `transfer` | move a document between apps |
-| `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first) |
+| `transfer` | move a document between apps (`name` for the file, `agent` and `permission` when an agent does it) |
+| `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first): `approve`, `deny`, `always` for the rest of that task, `always_command` for that command from now on |
 | `session_send` | a message to a session (`session`; none: a new one), answered as one thing however many agents did it: `prompt`, `apps`, `folders`, `agent`, `permission`, `template`, `talk` (only answer: nothing is made), `plan_first`, `auto_accept`, `auto_next`, `wait_seconds`. The agent tells talk from work; the result says what to do next: `questions` (a quiz before it starts), `proposed` (it was not sure and offers to start; how to say yes) |
 | `session_message` | a session's message again (`session`, `task`; none: the last), waiting up to `wait_seconds` for its answer |
 | `session_phases` | a session's work in phases: state, plan, each phase's latest report (files and previews as full paths), why an automatic run stopped; can wait up to 600 s |
 | `decide_phase` | `approve`, `improve` (with `comment`) or `decline` the plan (`target: "plan"`) or a phase (its number), `next` to start the next phase; your Claude asks you first unless you told it to decide |
+| `list_sessions` | your sessions, the latest first |
+| `session_files` | what a session made: per message, by app and version, each file with its path, kind and size |
+| `get_file` | look at a file from the CraftCrew folder: an image comes as a small picture (`max_px`, default 1024), a video as its poster frame with size, length and codecs, a text file as text |
+| `list_templates`, `list_skills` | the prompt templates (for `template` of `session_send`) and the skills the agents work with |
+| `narrate` | speak a text with your narrator: a sound file and subtitles |
+| `app_screenshot` | a picture of a running app's window |
+| `health` | what `craftcrew doctor` checks: agents, apps, the settings file, the narrator, the programs media work needs |
 
 Example of what to say to your Claude: *"Use CraftCrew to retouch the photos in
 ~/Pictures/Concert in PhotoCraft and make a contact sheet; wait for it and show me the result."*
+
+Your Claude sees what was made, not just where it is: *"Show me what the last CraftCrew session
+made"* is `list_sessions`, `session_files` and `get_file` for each picture. Pictures are made
+small on the way (a 4K export does not fit in one answer); the files themselves stay as they are
+in `~/CraftCrew`. `get_file` reads only there.
 
 Or, for a big job in phases: *"Ask CraftCrew for a 15-second promo video for the app launch with a
 voice-over, plan first; show me the plan and each phase's report, and ask me before you approve
