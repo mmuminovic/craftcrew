@@ -325,6 +325,14 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[("SKILL.md", include_str!("../../../skills/shorts-cutdowns/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
     ),
     ("youtube-package", &[("SKILL.md", include_str!("../../../skills/youtube-package/SKILL.md"))]),
+    (
+        "product-demo-video",
+        &[("SKILL.md", include_str!("../../../skills/product-demo-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    (
+        "explainer-video",
+        &[("SKILL.md", include_str!("../../../skills/explainer-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
 ];
 
 /// Skills that go with another one besides those its text names ([`companions`]): kept for a
@@ -360,6 +368,8 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("captions", &["typography"]),
     ("shorts-cutdowns", &["typography", "motion-direction", "captions"]),
     ("youtube-package", &["typography"]),
+    ("product-demo-video", &["typography", "motion-direction", "voice-over", "captions"]),
+    ("explainer-video", &["typography", "motion-direction", "voice-over", "captions"]),
     ("video-editing", &["typography", "social-formats", "motion-direction", "captions"]),
 ];
 
@@ -386,6 +396,7 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("creative-review", &[]),
     ("data-report", &[CraftApp::GridCraft, CraftApp::DeckCraft, CraftApp::WordCraft]),
     ("delivery-handoff", &[]),
+    ("explainer-video", &[CraftApp::EffectCraft]),
     ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
     ("marketing-strategy", &[]),
     ("motion-direction", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
@@ -395,6 +406,7 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("photo-edit", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("pitch-deck", &[CraftApp::DeckCraft]),
     ("product-3d", &[CraftApp::SolidCraft, CraftApp::TextureCraft, CraftApp::MaterialCraft]),
+    ("product-demo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("product-photo", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("product-scenes", &[CraftApp::PhotoCraft]),
     ("promo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
@@ -2351,6 +2363,31 @@ mod tests {
         }
     }
 
+    /// A demo is built only from real screens and shows a storyboard and a draft before the finals; an
+    /// explainer takes every scene's length from the narration's files.
+    #[test]
+    fn the_demo_and_the_explainer_keep_their_rules() {
+        let all = builtin();
+        let text = |name: &str| all.iter().find(|s| s.name == name).and_then(|s| s.files.first()).map(|(_, t)| t.clone()).unwrap_or_default();
+        let part = |text: &str, heading: &str| {
+            text.split(&format!("\n## {heading}\n")).nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default().to_owned()
+        };
+        let demo = text("product-demo-video");
+        assert!(part(&demo, "Checklist").contains("**Only real screens**"), "the checklist");
+        assert!(demo.contains("Never draw an interface that does not exist"));
+        let phases: Vec<String> =
+            part(&demo, "Phases").lines().filter_map(|l| l.strip_prefix("| `")).filter_map(|l| l.split('`').next()).map(str::to_owned).collect();
+        assert_eq!(phases, ["plan", "storyboard", "draft", "finals"]);
+        let explainer = text("explainer-video");
+        assert!(part(&explainer, "Checklist").contains("**Every scene's length comes from its narration clip's files**"), "the checklist");
+        for file in ["`.srt`", "`.words.json`", "`timing.md`"] {
+            assert!(part(&explainer, "Narration first: the voice is the clock").contains(file), "{file}");
+        }
+        for skill in ["product-demo-video", "explainer-video"] {
+            assert!(listed(skill).contains(&"motion-direction") && listed(skill).contains(&"voice-over"), "{skill}");
+        }
+    }
+
     /// The skills for a bigger result: each has a `## Phases` table.
     const WITH_PHASES: &[&str] = &[
         "spec-ad",
@@ -2381,6 +2418,8 @@ mod tests {
         "captions",
         "shorts-cutdowns",
         "youtube-package",
+        "product-demo-video",
+        "explainer-video",
     ];
 
     /// A `## Phases` section, when the skill has one, holds a table with the header

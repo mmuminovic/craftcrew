@@ -683,6 +683,11 @@ through CraftCrew's tools in the apps.
     60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
     repeats the title (looked at 320 px wide), chapters from the transcript, the description,
     the end plate and a short sting;
+  - `product-demo-video` — a demo or walkthrough built only from the product's real screens
+    (your screenshots and recordings, or FigCraft frames): a step table, a storyboard, then a
+    device frame, cursor and clicks, zooms, callouts, narration and music;
+  - `explainer-video` — one idea explained in 30–90 s: the script, the narration recorded first,
+    every scene timed from the narration's files, and diagrams that build as they are named;
   - `video-editing` — editing footage you already have in FilmCraft: shortened and cleaned from
     its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
     cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
@@ -699,7 +704,9 @@ through CraftCrew's tools in the apps.
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
   Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit`
   ghost-editor by kurbaitaev (MIT) and `captions` the caption reference of HyperFrames
-  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT). `copywriting` adapts
+  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT);
+  `product-demo-video` video-shotcraft by Vincentwei1021 and `explainer-video` the explainer
+  reference of HyperFrames (Apache 2.0). `copywriting` adapts
   marketingskills and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and
   claude-seo by AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`'
   listing text marketingskills (MIT). The licenses and sources are in `skills/NOTICE.md`.
