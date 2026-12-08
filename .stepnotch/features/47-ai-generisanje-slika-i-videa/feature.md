@@ -2,9 +2,9 @@
 schema_version: 1
 id: cb87abae-76ca-45ac-b936-364556c81492
 slug: ai-generisanje-slika-i-videa
-title: "AI generisanje slika i videa kroz pretplate"
+title: AI generisanje slika i videa kroz pretplate
 order: 47
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

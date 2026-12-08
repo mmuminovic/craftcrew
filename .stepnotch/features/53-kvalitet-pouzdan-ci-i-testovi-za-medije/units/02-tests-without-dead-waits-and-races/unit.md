@@ -2,17 +2,21 @@
 schema_version: 1
 id: 45b1bf2d-763e-4ee4-a084-536653ea15a9
 slug: tests-without-dead-waits-and-races
-title: "Testovi bez mrtvog čekanja, tajminga i naslijeđenih signala"
+title: 'Testovi bez mrtvog čekanja, tajminga i naslijeđenih signala'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`transfer`, `run` i `official_mcp` testovi traju svaki ispod 8 s"
-  - "`(trap '' INT; cargo test -p craftcrew-agents)` prolazi"
-  - "Test faza prolazi 30 puta dok u drugom folderu traje hladna gradnja, ili je navedeno koliko je puta pušten"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - '`transfer`, `run` i `official_mcp` testovi traju svaki ispod 8 s'
+  - '`(trap '''' INT; cargo test -p craftcrew-agents)` prolazi'
+  - >-
+    Test faza prolazi 30 puta dok u drugom folderu traje hladna gradnja, ili je
+    navedeno koliko je puta pušten
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: high
 tags:
   - quality
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-02: testovi plaćaju timeout od 30 s za gašenje aplikacije (40 % vremena; izmjereno 326 → 188 s s kratkim timeoutom). QA-03: dva
 testa agenata padaju svaki put kad se pokrenu s ignorisanim SIGINT (`cmd &`). QA-04: test faza se utrkuje s fiksnih 250 ms lažnog agenta.

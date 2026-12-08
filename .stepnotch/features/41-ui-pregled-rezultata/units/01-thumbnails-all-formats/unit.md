@@ -2,18 +2,24 @@
 schema_version: 1
 id: 008f9664-0c5e-48f6-a99e-445c8b8ffdf5
 slug: thumbnails-all-formats
-title: "Sličice za sve formate slika i uvijek trenutni fajl"
+title: Sličice za sve formate slika i uvijek trenutni fajl
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Unit testovi dekodiraju PNG, JPEG, WebP, GIF, TIFF i BMP"
-  - "Test prepiše fajl i dobije novu sliku; neuspjelo čitanje se oporavi kad se fajl promijeni"
-  - "Keš ostaje ispod granice (test)"
-  - "UI crate i dalje zavisi samo od `craftcrew-proto` i `craftcrew-ipc` iz workspacea"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - 'Unit testovi dekodiraju PNG, JPEG, WebP, GIF, TIFF i BMP'
+  - >-
+    Test prepiše fajl i dobije novu sliku; neuspjelo čitanje se oporavi kad se
+    fajl promijeni
+  - Keš ostaje ispod granice (test)
+  - >-
+    UI crate i dalje zavisi samo od `craftcrew-proto` i `craftcrew-ipc` iz
+    workspacea
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -22,6 +28,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Audit UI-ja (UI-02, UI-04): pregled dekodira samo PNG, keš je po putanji i puni se jednom, pa JPG/WebP nikad nemaju sličicu, a
 fajl koji agent prepiše zadržava staru sliku. Sve vizuelno u ovom planu (rezultati u razgovoru, viewer, galerija) stoji na ovome.

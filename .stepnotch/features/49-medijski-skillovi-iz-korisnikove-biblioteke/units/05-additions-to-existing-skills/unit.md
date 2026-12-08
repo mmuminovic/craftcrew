@@ -2,17 +2,19 @@
 schema_version: 1
 id: 411e4d46-6e48-48f8-b710-56c3431337f8
 slug: additions-to-existing-skills
-title: "Dopune postojećih skillova i mapa zvučnih efekata"
+title: Dopune postojećih skillova i mapa zvučnih efekata
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Svaka dopuna imenuje izvor u izvještaju"
-  - "`creative-review` ima listu i pragove za video"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - Svaka dopuna imenuje izvor u izvještaju
+  - '`creative-review` ima listu i pragove za video'
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: normal
 tags:
   - ext-skills-media
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 45 skillova ocjene C nosi pravila kojih ugrađeni skillovi nemaju; `creative-review` ocjenjuje slike i reklame, a nema listu onoga
 što film čini "mašinskim" ni mjerljive pragove. XSM-11: zvučni efekti nemaju mapu ni tabelu licenci.

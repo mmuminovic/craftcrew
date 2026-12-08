@@ -2,16 +2,20 @@
 schema_version: 1
 id: f94b0de7-615f-4316-86c8-d8fa7a92df8c
 slug: planner-answers-reach-phases
-title: "Odgovori planeru i priloženi materijal stižu do faza"
+title: Odgovori planeru i priloženi materijal stižu do faza
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test: prompt faze 1 ima korisnikov odgovor planeru, a task faze ima priloženi folder"
-  - "Repo test čita nazad promijenjen `brief_json`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - >-
+    Test: prompt faze 1 ima korisnikov odgovor planeru, a task faze ima
+    priloženi folder
+  - Repo test čita nazad promijenjen `brief_json`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: high
 tags:
   - sessions
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-01 (high): `answer_questions` dopiše korisnikov odgovor u `brief.request` i priložene fajlove u `brief.folders`, ali
 `update_project` nema kolonu `brief_json` u svom `UPDATE`. Svaka faza zato dobija zahtjev bez odgovora i bez fajlova.

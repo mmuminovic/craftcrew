@@ -2,17 +2,19 @@
 schema_version: 1
 id: 3b4eba54-06d2-4f13-a512-838682d8455e
 slug: material-read-only-and-secrets
-title: "Originali samo za čitanje, tokeni van dohvata, Dangerous potpun"
+title: 'Originali samo za čitanje, tokeni van dohvata, Dangerous potpun'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi argumenata za sva tri pravila; test tabele dozvola i dalje prolazi"
-  - "U Dangerous režimu nijedan agent ne dobija deny pravilo (test)"
-  - "Docs kažu šta svaki agent dobija"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - Testovi argumenata za sva tri pravila; test tabele dozvola i dalje prolazi
+  - U Dangerous režimu nijedan agent ne dobija deny pravilo (test)
+  - Docs kažu šta svaki agent dobija
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: high
 tags:
   - agents
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 AGT-04 (high, sigurnost): Claude u Standard režimu dobija foldere s materijalom kroz `--add-dir` uz `acceptEdits`, pa su
 originali upisivi bez pitanja. AGT-05: za Antigravity se pravila zabrane pišu i u Dangerous režimu. PLT-05: ništa ne drži Claudea

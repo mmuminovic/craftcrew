@@ -2,16 +2,18 @@
 schema_version: 1
 id: c10f7936-5a65-4221-b348-926bb008edc8
 slug: revision-notes-skill
-title: "Skill `revision-notes` i dimenzije briefa"
+title: Skill `revision-notes` i dimenzije briefa
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Format `revisions.md` je definisan"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-marketing`"
+  - Format `revisions.md` je definisan
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-marketing`
 priority: normal
 tags:
   - ext-skills-marketing
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XMP-10: sesija dobija nejasnu povratnu informaciju ("make it pop") bez metode da je pretvori u izmjenu.
 

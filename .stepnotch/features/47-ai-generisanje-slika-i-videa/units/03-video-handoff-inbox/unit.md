@@ -2,16 +2,18 @@
 schema_version: 1
 id: 2ee2ddb7-87aa-4978-b93c-d377f419533b
 slug: video-handoff-inbox
-title: "Predaja videa: inbox za snimke i stanje čekanja"
+title: 'Predaja videa: inbox za snimke i stanje čekanja'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi: brojanje snimaka, akcija nastavka, sesija bez predaje"
-  - "Svaki `handoff.md` koji skill opisuje imenuje `assets/takes/`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - 'Testovi: brojanje snimaka, akcija nastavka, sesija bez predaje'
+  - Svaki `handoff.md` koji skill opisuje imenuje `assets/takes/`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: normal
 tags:
   - ai-generation
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 GEN-06: nijedan CLI ne generiše video kroz pretplatu, pa video ostaje vani: CraftCrew piše promptove, korisnik ih pušta u svom
 generatoru. Vanjski dio zato mora biti lak: danas nema mjesta gdje se snimci vraćaju ni stanja "čekam tvoje klipove".

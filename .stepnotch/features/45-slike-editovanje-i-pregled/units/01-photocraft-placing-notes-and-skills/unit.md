@@ -2,17 +2,19 @@
 schema_version: 1
 id: 2f9f5561-2353-49bb-af26-e8279abd5c32
 slug: photocraft-placing-notes-and-skills
-title: "Postavljanje u PhotoCraft: bilješka i skillovi koji uče pravi način"
+title: 'Postavljanje u PhotoCraft: bilješka i skillovi koji uče pravi način'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Nijedan ugrađeni skill ne imenuje `file.placeEmbedded`"
-  - "Test bilješke PhotoCrafta sadrži recept i raspon kvaliteta"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - Nijedan ugrađeni skill ne imenuje `file.placeEmbedded`
+  - Test bilješke PhotoCrafta sadrži recept i raspon kvaliteta
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: urgent
 tags:
   - image
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-01 (critical): skillovi i adapter uče `file.placeEmbedded`, koji PhotoCraftova automatizacija odbija (67 od 67 palo). Radi:
 `app.open {path}` → `layer.copyToDocument {document: <cilj>, source: <novi>, center|at}` → `file.close {document: <novi>, save:

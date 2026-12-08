@@ -2,16 +2,20 @@
 schema_version: 1
 id: 38ddb7c1-942b-4c25-bcf0-4f7570b811c9
 slug: web-images-skill
-title: "Skill `web-images`"
+title: Skill `web-images`
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Formati i komande su provjereni naspram instaliranih lista (način u izvještaju)"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-marketing`"
+  - >-
+    Formati i komande su provjereni naspram instaliranih lista (način u
+    izvještaju)
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-marketing`
 priority: normal
 tags:
   - ext-skills-marketing
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XMP-07: ništa ne govori agentu kako isporučiti slike za web, iako PhotoCraft izvozi `webp` i `ico`, a druga aplikacija `avif` i `jxl`.
 

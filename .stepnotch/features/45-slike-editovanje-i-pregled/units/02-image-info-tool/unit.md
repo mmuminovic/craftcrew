@@ -2,17 +2,19 @@
 schema_version: 1
 id: 75013ce2-7d41-4300-a08c-1f1917ab1fc1
 slug: image-info-tool
-title: "Hub alat `image_info`"
+title: Hub alat `image_info`
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Unit testovi na sitnim fixture fajlovima svakog formata"
-  - "Odbijen van dozvoljenih foldera; radi u `read` režimu (test)"
-  - "Alat je u `tools/list`; skillovi za slike ga imenuju u provjeri fajlova"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - Unit testovi na sitnim fixture fajlovima svakog formata
+  - Odbijen van dozvoljenih foldera; radi u `read` režimu (test)
+  - Alat je u `tools/list`; skillovi za slike ga imenuju u provjeri fajlova
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: high
 tags:
   - image
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-02: 486 od 1 309 taskova agenata je koristilo `sips` / PIL / `magick` u shellu (kojeg u Standard režimu nema) da sazna
 dimenzije i profil. Svaki skill za slike završava s "tačna veličina, sRGB, ppi", a nijedan alat to ne može očitati.

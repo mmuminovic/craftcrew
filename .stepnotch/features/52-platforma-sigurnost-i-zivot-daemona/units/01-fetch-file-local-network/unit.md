@@ -2,17 +2,23 @@
 schema_version: 1
 id: 690391f1-ff98-4868-8eae-1eff5484f8e6
 slug: fetch-file-local-network
-title: "Zatvoriti rupe `fetch_file` prema lokalnoj mreži"
+title: Zatvoriti rupe `fetch_file` prema lokalnoj mreži
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Svaki URL iz tabele Security je odbijen s jasnim razlogom (testovi)"
-  - "Test s pravim curlom protiv loopback servera dokazuje odbijanje preusmjerenja na privatnu adresu"
-  - "Licenca s prelomom reda daje jednu liniju; symlinkovan `SOURCES.md` je odbijen; postojeći testovi prolaze"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - Svaki URL iz tabele Security je odbijen s jasnim razlogom (testovi)
+  - >-
+    Test s pravim curlom protiv loopback servera dokazuje odbijanje
+    preusmjerenja na privatnu adresu
+  - >-
+    Licenca s prelomom reda daje jednu liniju; symlinkovan `SOURCES.md` je
+    odbijen; postojeći testovi prolaze
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: urgent
 tags:
   - platform
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-01 (high, sigurnost, potvrđeno na binarnom fajlu): `fetch_file` dopire do ovog računara i privatnih mreža kroz numeričke
 hostove (`2130706433`, `127.1`, `0x7f.0.0.1`), curl globbing (`{a,b}`, `[1-6]`) i preusmjerenja. PLT-02: `SOURCES.md` se otvara kroz

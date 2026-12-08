@@ -2,18 +2,26 @@
 schema_version: 1
 id: 8ecb6dfd-2fe1-4a4b-9525-a9ab194f0a58
 slug: media-engine
-title: "Media engine: `media_tools` i `media_run` u hubu"
+title: 'Media engine: `media_tools` i `media_run` u hubu'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "S lažnim serverom isti poziv je dozvoljen, odbijen ili dozvoljen po tabeli režima, za lažnog Claude, Codex i Gemini agenta (testovi)"
-  - "Izlaz van foldera sesije je odbijen prije poziva servera; server završava s taskom"
-  - "Task bez aplikacija dobija `media_tools` i `media_run` u `tools/list`"
-  - "Izlaz ručne provjere s pravim skillom je u izvještaju, ili piše zašto nije urađena"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    S lažnim serverom isti poziv je dozvoljen, odbijen ili dozvoljen po tabeli
+    režima, za lažnog Claude, Codex i Gemini agenta (testovi)
+  - >-
+    Izlaz van foldera sesije je odbijen prije poziva servera; server završava s
+    taskom
+  - Task bez aplikacija dobija `media_tools` i `media_run` u `tools/list`
+  - >-
+    Izlaz ručne provjere s pravim skillom je u izvještaju, ili piše zašto nije
+    urađena
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: urgent
 tags:
   - ffmpeg-deps
@@ -22,6 +30,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 FFM-02: nijedan agent u default režimu ne može pustiti medijski program: hub nema takav alat, skillovima su programi zabranjeni,
 Claude dobija `--disallowedTools Bash`, a `agy` tiho odbija shell. Ovo je ono što `ffmpeg-skill` čini upotrebljivim za sva tri

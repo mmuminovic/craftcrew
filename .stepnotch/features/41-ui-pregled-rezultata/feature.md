@@ -2,9 +2,9 @@
 schema_version: 1
 id: 49c7d92a-5bc0-4461-9380-f46af629b9fe
 slug: ui-pregled-rezultata
-title: "UI: rezultati se vide u aplikaciji"
+title: 'UI: rezultati se vide u aplikaciji'
 order: 41
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

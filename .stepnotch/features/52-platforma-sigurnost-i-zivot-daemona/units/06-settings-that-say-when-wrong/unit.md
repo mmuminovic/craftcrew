@@ -2,16 +2,20 @@
 schema_version: 1
 id: 3e07b06a-3d18-47e8-8cf8-dce911cc3222
 slug: settings-that-say-when-wrong
-title: "Postavke koje kažu kad su pogrešne"
+title: Postavke koje kažu kad su pogrešne
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`default_permision = \"read\"` daje upozorenje koje imenuje ključ i najbliži poznati (test)"
-  - "Pokvaren fajl se vidi u `doctor` dok taskovi čekaju (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    `default_permision = "read"` daje upozorenje koje imenuje ključ i najbliži
+    poznati (test)
+  - Pokvaren fajl se vidi u `doctor` dok taskovi čekaju (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-21, PLT-25: pogrešno otkucan ključ u `config.toml` se tiho prihvata (`default_permision = "read"` ostavlja Standard); fajl koji
 se ne parsira čini da scheduler izađe bez linije u logu, pa taskovi čekaju zauvijek; `approval_timeout_s` može preći timeout mosta od 660 s.

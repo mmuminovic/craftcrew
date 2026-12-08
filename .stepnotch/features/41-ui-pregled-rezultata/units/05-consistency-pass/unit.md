@@ -2,18 +2,20 @@
 schema_version: 1
 id: e981be7b-68b8-4ca9-b207-42515269d3fd
 slug: consistency-pass
-title: "Dosljednost: brojači, vrijeme, boje, imena"
+title: 'Dosljednost: brojači, vrijeme, boje, imena'
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Brojač Updates broji samo dostupne nadogradnje (test)"
-  - "Audit i historija prikazuju lokalno vrijeme (test)"
-  - "Skip-permissions ima jednu boju na svim mjestima"
-  - "Svaka ispravljena stavka je navedena u izvještaju sa svojim testom"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - Brojač Updates broji samo dostupne nadogradnje (test)
+  - Audit i historija prikazuju lokalno vrijeme (test)
+  - Skip-permissions ima jednu boju na svim mjestima
+  - Svaka ispravljena stavka je navedena u izvještaju sa svojim testom
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -22,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Sitnice iz audita koje zajedno čine aplikaciju nepouzdanom na pogled: UI-15 (Updates 13 dok ekran kaže da je sve ažurno), UI-16
 (pretraga obećava "files"), UI-17 (tri stila vremena, Audit u UTC), UI-18 (recipe run nije na kitu), UI-19 (skip-permissions

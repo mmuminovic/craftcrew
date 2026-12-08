@@ -2,17 +2,19 @@
 schema_version: 1
 id: 72cf0b50-5b5a-47f6-8fc4-2f95faa78484
 slug: narrator-hardening
-title: "Narator: greška s ID-jem procesa, riječi s vremenima, spajanje titlova"
+title: 'Narator: greška s ID-jem procesa, riječi s vremenima, spajanje titlova'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test: `stop_preview` ne signalizira ništa nakon što je player završio"
-  - "SRT test: nijedan titl ispod 1 s osim kad sljedeći počinje"
-  - "`narrate` vraća `words`; `captions_merge` je testiran s dva klipa"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/video`"
+  - 'Test: `stop_preview` ne signalizira ništa nakon što je player završio'
+  - 'SRT test: nijedan titl ispod 1 s osim kad sljedeći počinje'
+  - '`narrate` vraća `words`; `captions_merge` je testiran s dva klipa'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/video`
 priority: high
 tags:
   - video
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 VID-04 (bug): narator pamti ID procesa završenog pregleda glasa i kasnije šalje SIGTERM njegovoj grupi; ako sistem ponovo
 iskoristi ID, signal može pogoditi aplikaciju ili agenta. VID-06: vremena riječi se bacaju. VID-07: titl može trajati 250 ms.

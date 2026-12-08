@@ -2,17 +2,21 @@
 schema_version: 1
 id: 45ec5a74-1505-49f3-9d59-28ffb626e0a2
 slug: right-skills-by-default
-title: "Pravi skillovi po zadatku, a ne svi"
+title: 'Pravi skillovi po zadatku, a ne svi'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Task samo s FilmCraftom dobija manje od 12 skillova i uvijek `craftcrew-basics` (test)"
-  - "Test pada kad skill imenuje drugi koji mu nije pratilac"
-  - "Zbir opisa datih jednom tasku je ispod 6 000 znakova (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - >-
+    Task samo s FilmCraftom dobija manje od 12 skillova i uvijek
+    `craftcrew-basics` (test)
+  - Test pada kad skill imenuje drugi koji mu nije pratilac
+  - Zbir opisa datih jednom tasku je ispod 6 000 znakova (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: high
 tags:
   - skills-engine
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-06, SKL-07: svaki task dobija sva 34 skilla; opisi imaju 18 001 znak, više od budžeta koji Claude Code prikazuje, pa agent dio
 skillova ne vidi. Poslije ovog plana bit će ih preko 50.

@@ -2,16 +2,18 @@
 schema_version: 1
 id: fa3e85e4-45a7-4c82-aaa8-d6a84be88c60
 slug: use-what-the-apps-have
-title: "Koristiti ono što aplikacije već imaju: QR, export u više veličina"
+title: 'Koristiti ono što aplikacije već imaju: QR, export u više veličina'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi skillova i templatea prolaze; provjera recepta prolazi"
-  - "Svaki id postoji u instaliranim listama komandi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - Testovi skillova i templatea prolaze; provjera recepta prolazi
+  - Svaki id postoji u instaliranim listama komandi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: normal
 tags:
   - image
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-08, IMG-09, IMG-14: `object.qrCode`, `document.exportForScreens`, `file.exportBatch` i presetovi exporta postoje u
 aplikacijama, a skillovi i templatei ih ne koriste.

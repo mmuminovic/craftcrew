@@ -2,17 +2,21 @@
 schema_version: 1
 id: 6971c1f7-c893-4b3a-bf9c-996f187e99d2
 slug: xtask-ci-reports-everything
-title: "`cargo xtask ci` koji javlja sve"
+title: '`cargo xtask ci` koji javlja sve'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "S jednim palim testom prolaz ipak stigne do `layers` / `no-api` i završi imenom palog testa i vremenom svakog koraka"
-  - "Drugi puni prolaz pokrenut u međuvremenu čeka (test ili prikazan izlaz)"
-  - "`cargo xtask ci -p craftcrew-core` pušta samo taj crate"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - >-
+    S jednim palim testom prolaz ipak stigne do `layers` / `no-api` i završi
+    imenom palog testa i vremenom svakog koraka
+  - Drugi puni prolaz pokrenut u međuvremenu čeka (test ili prikazan izlaz)
+  - '`cargo xtask ci -p craftcrew-core` pušta samo taj crate'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: high
 tags:
   - quality
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-05, QA-20: `xtask ci` staje na prvom padu, dvije najjeftinije provjere pušta zadnje, ne ispisuje trajanja ni listu palih
 testova. Jedan nestabilan test sakrije sve iza sebe, kao u baselineu. Menadžer ovim provjerava svako spajanje grana.

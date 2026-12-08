@@ -27,7 +27,9 @@ tierovi, oglasi u stilu poruka, kreativni plan). XMP-12: briefovi i tekstovi pon
 ## What to do
 Osvježi `skills/ad-creative/*` jednom, zabilježi upstream verziju u NOTICE; ispravi broj skillova gdje se ponavlja u `docs/` i
 `skills/README.md`; pusti `craftcrew skills check` (ako ga je agent za skillove već spojio) nad svojim skillovima iz oba talasa i
-ispravi što nađe.
+ispravi što nađe. Odluka menadžera na tvoje pitanje iz talasa 1: `promo-video`, `spec-ad`, `ai-commercial`, `ugc-video` i
+`storyboard` takođe donose `copywriting` (svi pišu tekst na ekranu ili scenario): dodaj ga u njihove `COMPANIONS` linije
+(zadrži `motion-direction` koji je tu dodao agent za medijske skillove) i u listu `WRITE_COPY` svog testa.
 
 ## Details
 - Zajedničke provjere za svaki ugrađeni skill: frontmatter `name` i opis u jednoj liniji (najviše 300 znakova, okidač prvi);

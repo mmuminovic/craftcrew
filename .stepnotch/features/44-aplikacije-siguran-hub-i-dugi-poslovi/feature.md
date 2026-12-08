@@ -2,9 +2,9 @@
 schema_version: 1
 id: 3e687e13-ce64-4c8e-a912-0c2d575a9509
 slug: aplikacije-siguran-hub-i-dugi-poslovi
-title: "Aplikacije: siguran hub, ograničeni odgovori i dugi poslovi"
+title: 'Aplikacije: siguran hub, ograničeni odgovori i dugi poslovi'
 order: 44
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

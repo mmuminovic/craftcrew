@@ -2,16 +2,20 @@
 schema_version: 1
 id: 311181a8-16f2-44f5-b50e-42338026b052
 slug: apps-doc-and-notes-video-apps
-title: "`docs/APPS.md` i bilješke za FilmCraft, EffectCraft i SoundCraft"
+title: '`docs/APPS.md` i bilješke za FilmCraft, EffectCraft i SoundCraft'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Dokument imenuje instalirane verzije i nove grupe komandi, svaka tvrdnja s izvorom"
-  - "Test bilješki za tri aplikacije"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/video`"
+  - >-
+    Dokument imenuje instalirane verzije i nove grupe komandi, svaka tvrdnja s
+    izvorom
+  - Test bilješki za tri aplikacije
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/video`
 priority: normal
 tags:
   - video
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 VID-08, VID-11: dokument je 8–9 izdanja iza instaliranih verzija (FilmCraft 0.20.1, EffectCraft 0.25.1, SoundCraft 0.20.1), a
 `APP_NOTES` postoji samo za PhotoCraft, pa agent u video aplikacijama ne zna kako se rade dugi poslovi.

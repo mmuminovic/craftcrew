@@ -2,17 +2,19 @@
 schema_version: 1
 id: 38f96952-ac21-4da8-8a53-e18006b650a4
 slug: generator-smoke
-title: "Smoke: jedna prava slika po generatoru (napisan, ne pokrenut)"
+title: 'Smoke: jedna prava slika po generatoru (napisan, ne pokrenut)'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`cargo xtask smoke --help` navodi `--generate`"
-  - "`docs/SMOKE.md` kaže kako pustiti provjeru i koja četiri odgovora zapisati"
-  - "Izvještaj jasno kaže da provjera nije puštena"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - '`cargo xtask smoke --help` navodi `--generate`'
+  - '`docs/SMOKE.md` kaže kako pustiti provjeru i koja četiri odgovora zapisati'
+  - Izvještaj jasno kaže da provjera nije puštena
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: normal
 tags:
   - ai-generation
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Četiri činjenice na kojima dizajn `generate_image` stoji nisu potvrđene: da li `codex exec` nudi alat u headless radu, vrsta
 događaja, gdje fajl završi, da li se traži dozvola. Provjera troši malo korisnikove pretplate, pa je pušta korisnik, ne agenti.

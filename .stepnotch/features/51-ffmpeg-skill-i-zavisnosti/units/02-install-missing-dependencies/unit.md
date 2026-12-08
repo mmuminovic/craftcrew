@@ -2,18 +2,28 @@
 schema_version: 1
 id: 939b898b-43ff-4af4-8349-8d514f5d812b
 slug: install-missing-dependencies
-title: "Instalacija onoga što nedostaje: `deps.prepare` / `deps.install`"
+title: 'Instalacija onoga što nedostaje: `deps.prepare` / `deps.install`'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Lažni `brew` prevodi `ffmpeg` iz `missing` u `ok` uz najmanje dva pusha napretka i jedan audit red (test)"
-  - "Instalater koji padne ostavlja stanje nepromijenjeno i vraća zadnje linije loga; pogrešan kontrolni zbir ne raspakuje ništa (testovi)"
-  - "Bez Homebrewa plan to kaže i ne otvara instalater sam; ništa se ne pokreće prije `deps.install`"
-  - "S lažnim `whisper-cli` i bez modela red čita `missing`; poslije lažnog preuzimanja `ok`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    Lažni `brew` prevodi `ffmpeg` iz `missing` u `ok` uz najmanje dva pusha
+    napretka i jedan audit red (test)
+  - >-
+    Instalater koji padne ostavlja stanje nepromijenjeno i vraća zadnje linije
+    loga; pogrešan kontrolni zbir ne raspakuje ništa (testovi)
+  - >-
+    Bez Homebrewa plan to kaže i ne otvara instalater sam; ništa se ne pokreće
+    prije `deps.install`
+  - >-
+    S lažnim `whisper-cli` i bez modela red čita `missing`; poslije lažnog
+    preuzimanja `ok`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: urgent
 tags:
   - ffmpeg-deps
@@ -22,6 +32,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 FFM-01, FFM-08: korisnik traži da CraftCrew instalira zavisnosti koje nedostaju (`ffmpeg-full` i druge). Ništa se ne instalira iza
 korisnikovih leđa: prvo plan, pa pristanak, pa rad s vidljivim napretkom.

@@ -2,16 +2,22 @@
 schema_version: 1
 id: 0b68a84c-29d4-411b-8a46-82e0570679ba
 slug: docs-say-what-is-true
-title: "Dokumenti koji govore istinu"
+title: Dokumenti koji govore istinu
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`AGENTS.md` imenuje `--demo` i privremeni home; izvještaj navodi svaku promijenjenu liniju"
-  - "Nijedan korisniku vidljiv red u README i instalateru ne kaže \"Claude Code and Codex\" bez Antigravityja"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - >-
+    `AGENTS.md` imenuje `--demo` i privremeni home; izvještaj navodi svaku
+    promijenjenu liniju
+  - >-
+    Nijedan korisniku vidljiv red u README i instalateru ne kaže "Claude Code
+    and Codex" bez Antigravityja
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: normal
 tags:
   - quality
@@ -20,6 +26,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-14, QA-15: `AGENTS.md` kaže svakom agentu da pokrene aplikaciju s `--control 7990`; bez `--demo` ili privremenog
 `CRAFTCREW_HOME` ta aplikacija gasi korisnikov daemon. Imenuje i verzije aplikacija 0.9.0 / 0.7.0 (instalirano 0.24.1 / 0.23.1) i

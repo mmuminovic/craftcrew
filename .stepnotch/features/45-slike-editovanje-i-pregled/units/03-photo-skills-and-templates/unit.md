@@ -2,17 +2,21 @@
 schema_version: 1
 id: 2657ac97-9b1d-4b72-8198-dccef9c4fb36
 slug: photo-skills-and-templates
-title: "Skillovi `photo-edit` i `photo-batch` i kategorija templatea `13-photo`"
+title: Skillovi `photo-edit` i `photo-batch` i kategorija templatea `13-photo`
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`every_built_in_skill_is_valid` prolazi"
-  - "Svaki imenovani id komande postoji u instaliranim listama (način provjere u izvještaju)"
-  - "Test templatea prolazi; kategorija `13-photo` ima najmanje 5 templatea"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - '`every_built_in_skill_is_valid` prolazi'
+  - >-
+    Svaki imenovani id komande postoji u instaliranim listama (način provjere u
+    izvještaju)
+  - Test templatea prolazi; kategorija `13-photo` ima najmanje 5 templatea
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: normal
 tags:
   - image
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-11, IMG-10, IMG-12: najčešći zahtjevi sa slikama (popravi fotografiju, ukloni pozadinu, obradi folder) nemaju uputstvo; agenti improvizuju.
 

@@ -2,17 +2,21 @@
 schema_version: 1
 id: a14665bc-b89d-496d-81b6-e34ac37b642e
 slug: testkit-media-pack
-title: "Testkit za medije: fixture fajlovi i agent koji \"generiše\" fajlove"
+title: 'Testkit za medije: fixture fajlovi i agent koji "generiše" fajlove'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Primjer testa siječe klip kroz zamjenski ffmpeg i tvrdi argumente i izlazni fajl, bez instaliranog ffmpeg-a"
-  - "Jedan test pokazuje \"generisanu\" sliku koja stiže u folder taska"
-  - "Fixture fajlovi su zajedno ispod 300 KB"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - >-
+    Primjer testa siječe klip kroz zamjenski ffmpeg i tvrdi argumente i izlazni
+    fajl, bez instaliranog ffmpeg-a
+  - Jedan test pokazuje "generisanu" sliku koja stiže u folder taska
+  - Fixture fajlovi su zajedno ispod 300 KB
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: normal
 tags:
   - quality
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-10: testkit nema ništa za medijski rad: jedini medijski fixture je `tiny_png`, a `fake-agent` ne može napisati izlazni fajl.
 U talasu 2 to trebaju `generate_image`, `transcribe`, `images_batch` i MCP alati za medije.

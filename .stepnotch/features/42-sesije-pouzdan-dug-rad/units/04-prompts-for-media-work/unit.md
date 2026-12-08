@@ -2,17 +2,19 @@
 schema_version: 1
 id: 8aa584be-cc09-40ae-aaf3-4263ec91fabf
 slug: prompts-for-media-work
-title: "Promptovi za medijski rad"
+title: Promptovi za medijski rad
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Primjeri u promptovima se i dalje parsiraju (testovi)"
-  - "Primjer planera i `phase.md` se slažu oko pregleda"
-  - "Test tvrdi odjeljak Long work i budžet koraka"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - Primjeri u promptovima se i dalje parsiraju (testovi)
+  - Primjer planera i `phase.md` se slažu oko pregleda
+  - Test tvrdi odjeljak Long work i budžet koraka
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: normal
 tags:
   - sessions
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-21, SES-22, SES-23: promptovi su pisani za slike i kratke poslove. `phase.md` kaže da je pregled PNG ili dokument, a primjer
 planera ima `preview.mp4`; nigdje ne piše gdje ide tekstualni rezultat; ništa ne kaže koliko staje u jedan korak ni kako se radi dug posao.

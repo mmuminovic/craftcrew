@@ -2,17 +2,19 @@
 schema_version: 1
 id: b7dd5286-d429-4612-92d8-63c4b085773f
 slug: youtube-package
-title: "Skill `youtube-package`"
+title: Skill `youtube-package`
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Kontrolna lista ima pravilo 60/40, tri riječi i bez ponovljenih riječi"
-  - "Izlaz poglavlja prolazi tri pravila"
-  - "Test skillova i templatea prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - 'Kontrolna lista ima pravilo 60/40, tri riječi i bez ponovljenih riječi'
+  - Izlaz poglavlja prolazi tri pravila
+  - Test skillova i templatea prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: normal
 tags:
   - ext-skills-media
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XSM-02 i XMP-08 (audit marketinških skillova): YouTube rad staje na veličini thumbnaila; nema uparivanja naslova i thumbnaila,
 opisa, poglavlja ni izbora shortsa. Oba audita su predložila isti skill; radi se jednom, ovdje.

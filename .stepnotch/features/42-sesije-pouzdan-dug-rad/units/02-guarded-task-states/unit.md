@@ -2,18 +2,22 @@
 schema_version: 1
 id: 460497bb-80f2-4896-9f21-5c0ec4d9adc7
 slug: guarded-task-states
-title: "Čuvana stanja taskova i jedan pošiljalac po sesiji"
+title: Čuvana stanja taskova i jedan pošiljalac po sesiji
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Repo testovi za svaki čuvani prelaz"
-  - "Dva `sessions.send` iz dva klijenta u isti mah: tačno jedan je prihvaćen (test)"
-  - "`tasks.cancel_all` s otvorenim crew-om ne ostavlja odgovor u redu (test)"
-  - "Nijedno odobrenje ne ostaje da čeka za završen task (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - Repo testovi za svaki čuvani prelaz
+  - >-
+    Dva `sessions.send` iz dva klijenta u isti mah: tačno jedan je prihvaćen
+    (test)
+  - '`tasks.cancel_all` s otvorenim crew-om ne ostavlja odgovor u redu (test)'
+  - Nijedno odobrenje ne ostaje da čeka za završen task (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: normal
 tags:
   - sessions
@@ -22,6 +26,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-05, SES-06, SES-16, SES-17: `sessions.send` provjeri "zauzeto" i ubaci task bez brave (server ima nit po konekciji);
 `set_task_state` i `finish_task` pišu bez obzira na trenutno stanje, pa otkazan task može krenuti, a task može ostati `running`
