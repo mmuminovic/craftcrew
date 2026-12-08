@@ -24,7 +24,12 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    `claude` (`claude.ai` login — Pro/Max), `codex` ("ChatGPT" login — Plus/Pro) and `agy`
    (Google's Antigravity CLI, signed in with a Google account on Google AI Pro/Ultra; the
    older `gemini` CLI works only with an API key since 18 June 2026 and is not used). Crates
-   for the Anthropic/OpenAI/Gemini APIs and any HTTP call to their APIs are forbidden. Every agent
+   for the Anthropic/OpenAI/Gemini APIs and any HTTP call to their APIs are forbidden. The same
+   holds for services that make pictures, video or speech: generating goes through the apps and
+   the agents' own subscriptions, never a service's API (the narrator's ElevenLabs, with the
+   user's own key, and Edge TTS are the one exception). `cargo xtask no-api` checks it: no API
+   client and no HTTP client crate in the dependency graph, and none of the hosts in
+   `xtask/src/no_api.rs` in any code file, tests included. Every agent
    process gets an environment **without** `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
    `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
    `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
@@ -1257,8 +1262,6 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
   results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
   the open session's running message after asking, Enter sends the message.
-- Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
-  `no-api`.
 
 ## The local protocol's version
 
@@ -1336,17 +1339,21 @@ crates/
   recipes/   craftcrew-recipes  L3  TOML recipes, DAG execution
   daemon/    craftcrew-daemon   L4  craftcrew daemon: holds all app connections and the runner
   ui-egui/   craftcrew-ui-egui  L5  screens and controls; depends ONLY on proto + ipc
-  testkit/   craftcrew-testkit      fake-agent, fake-craft, fixtures
+  testkit/   craftcrew-testkit  test  fake-agent, fake-craft, fixtures; only ever a dev-dependency
 apps/
-  craftcrew/       CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`); the commands are its library `craftcrew_cli`
-  craftcrew-app/   desktop app `craftcrew-app` (eframe); carries `craftcrew_cli`: `craftcrew-app <command>` is `craftcrew <command>`
-xtask/       ci, layers, no-api, record-fixtures, smoke, bundle
+  craftcrew/       craftcrew      L6  CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`); the commands are its library `craftcrew_cli`
+  craftcrew-app/   craftcrew-app  L7  desktop app `craftcrew-app` (eframe); carries `craftcrew_cli`: `craftcrew-app <command>` is `craftcrew <command>`
+xtask/       xtask  tool  ci, layers, no-api, record-fixtures, smoke, bundle; nothing depends on it
 recipes/     built-in recipes (*.toml)
 ```
 
 `cargo xtask layers`: nothing except `craftcrew-ui-egui` and `apps/craftcrew-app` depends on
 egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the workspace
-crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
+crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Every workspace crate has a line in
+the table `LAYERS` (`xtask/src/layers.rs`, the layers above): a crate that is not there fails the
+check, so a new one gets its layer when it is added. A shipped crate depends (normal and build
+dependencies) only on crates of a lower layer; `craftcrew-testkit` is only ever a dev-dependency;
+nothing depends on `xtask`. Crates are added to the
 workspace when some task first needs them. The CLI has been a daemon client from day one
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
 The daemon is shared by the window, `craftcrew` in a terminal and `craftcrew mcp`, so the desktop
@@ -1362,6 +1369,17 @@ It does that through its own program: `craftcrew-app` carries the whole CLI (`cr
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
 the window's build. The window itself still reaches the daemon only through the socket.
+
+**Which build this is.** `craftcrew --version` and `craftcrew-app --version` print the version with
+the commit the program was built from: `craftcrew 0.9.0 (1a2b3c4)`, with `, dirty` when the
+program's sources differed from that commit, and the version alone when it was not built in a git
+checkout (`apps/craftcrew/build.rs` → `craftcrew_cli::VERSION_LONG`). "The program's sources" are
+`src/`, `Cargo.toml` and `build.rs` of the two programs and of the crates under `crates/` but the
+test kit, the built-in `skills/`, `templates/`, `recipes/`, `assets/`, and the workspace's
+`Cargo.toml` and `Cargo.lock`; a change to the docs or to a test alone is not "dirty". The version
+is still the second word, which CraftCrew's own update reads on Windows. (The daemon's build id in
+`hello` is a hash of its sources, `crates/daemon/build.rs`: it tells two builds apart, this says
+where a build comes from.)
 
 **Apps CraftCrew started.** The daemon records in the table `started_apps` (`app`, `pid`, `port`,
 `started_at`; migration 13) every app process it started itself (`apps.start` that did not just

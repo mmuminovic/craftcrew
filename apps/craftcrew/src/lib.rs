@@ -123,6 +123,11 @@ fn apps_after_help() -> String {
     format!("Without a command it shows every app. Apps: {}.", CraftApp::NAMES.join(", "))
 }
 
+/// The version with the commit this program was built from, for `--version`: `0.9.0 (1a2b3c4)`,
+/// `0.9.0 (1a2b3c4, dirty)` when the sources differed from that commit, plain `0.9.0` when it was
+/// not built in a git checkout (`build.rs`).
+pub const VERSION_LONG: &str = env!("CRAFTCREW_VERSION_LONG");
+
 const HELP_TEMPLATE: &str = "{about-with-newline}\nUsage: {usage}\n\n{all-args}{after-help}";
 
 /// CraftCrew: drive the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, DeckCraft and the others:
@@ -131,7 +136,7 @@ const HELP_TEMPLATE: &str = "{about-with-newline}\nUsage: {usage}\n\n{all-args}{
 #[derive(Debug, Parser)]
 #[command(
     name = "craftcrew",
-    version,
+    version = VERSION_LONG,
     help_template = HELP_TEMPLATE,
     after_help = exit::HELP,
     override_usage = "craftcrew [OPTIONS] [COMMAND]",
