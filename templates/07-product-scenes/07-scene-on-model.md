@@ -24,7 +24,7 @@ Make two frames in which a person wears, holds or applies `{{PRODUCT}}` by `{{BR
   - `product/` — sharp photos of the real product in its true color, from the angles it is seen at on the body (required).
   - `label/` — the logo or label as a flat file, for putting the real label back on fabric (required for a flexible product with a label).
   - `model/` — photos of the user's own model with the signed release (optional; without a release, no real face).
-  - `takes/` — the takes the user generates from `prompts.md` (`M1_a.png`, `M2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`M1_a.png`, `M2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -42,7 +42,7 @@ Make two frames in which a person wears, holds or applies `{{PRODUCT}}` by `{{BR
 2. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3).
 3. Write the model description once; it goes word for word into both prompts. The person is fictional and resembles no known person; with the user's released model, their photos are attached instead.
 4. Write the look once, then both prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill), zoomed on face, eyes, teeth, hands and fingers; a changed cut, pocket, seam or strap rejects the take.
 7. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill and product-scenes modes.md › On-model):
    - rigid: the real cut-out over the generated product, lined up at half opacity or in Difference, the stand-in's remains filled, the fingers that hold it masked back over the cut-out, the light matched with clipped adjustment layers, contact shadows where it touches skin or cloth;

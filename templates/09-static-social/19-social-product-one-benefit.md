@@ -56,7 +56,7 @@ Written in `prompts.md` with product-scenes (Lifestyle or Hero mode, its fixed b
 - The scene proves the benefit by contrast or consequence (for example the conditions the product protects against), never by a claim the material does not support.
 - The product keeps its state (what is closed stays closed); anything that shows the benefit happening (steam, light, motion) comes from the scene around it, not from the product changing.
 - The upper third calm and even for the headline; no text, logo or label drawn; no people's faces.
-- 2–4 takes named `benefit_<n>.png` into `{{MATERIAL_FOLDER}}/takes/`.
+- 2–4 takes named `benefit_<n>.png` into `assets/takes/` in the session's folder.
 
 `handoff.md` says which prompt, with which image attached, how many takes, where they go, whether the platform asks for an AI-generated label, and that compositing the real product into the chosen take (product-scenes, steps 5–6) and the final export are the next job.
 

@@ -33,6 +33,7 @@ mod runner;
 mod self_update;
 mod sessions;
 mod settings;
+mod shrink;
 mod started;
 mod templates;
 mod transfer;

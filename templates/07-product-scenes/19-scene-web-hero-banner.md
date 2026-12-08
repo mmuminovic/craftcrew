@@ -24,7 +24,7 @@ Make a web hero for `{{BRAND}}` with `{{PRODUCT}}` that works as a wide desktop 
   - `product/` — a sharp photo of the real product in its true color, three-quarter (required).
   - `layout.png` — a screenshot of the page, to match where the site places the headline (optional).
   - `brand/` — the logo, `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`W1_a.png`, `W2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`W1_a.png`, `W2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -41,7 +41,7 @@ Make a web hero for `{{BRAND}}` with `{{PRODUCT}}` that works as a wide desktop 
 1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there is no photo of the real product, stop here and list what is needed: never let a generated, stock or look-alike product stand in for it.
 2. Read the product from the photo (product-scenes › Steps, step 2) and cut it out in PhotoCraft (step 3).
 3. Write the look once, then both prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-4. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+4. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 5. Judge the takes (step 5 of the skill): the text zone calm and even, the product's angle a real one; note the chosen ones in `prompts.md`.
 6. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the hue; contact and cast shadows from the real silhouette; no halo. On W1, extend the canvas sideways to 2.56:1 with content-aware fill across the calm zone.
 7. Lay out the sizes (**Composition**); export the clean JPEGs through LightCraft, lowering quality toward 70 at most to reach `{{FILE_BUDGET}}`; set the mockups in FigCraft.

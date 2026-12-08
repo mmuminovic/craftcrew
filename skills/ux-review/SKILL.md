@@ -30,16 +30,28 @@ Check every FigCraft command and its parameters with `app_commands` first (or th
    missing. Typography too: hierarchy, line length, text that can grow (Dynamic Type, font
    scaling to about 200 %), and fallback fonts (FigCraft `text.missingFonts {}`; on screenshots,
    the letter shapes, skill `typography`).
-5. **Score** each criterion 1–5 per screen (or for the product), with one line of evidence (screen
+5. **Signs of a generated look.** Go through [signs.md](signs.md) group by group (surfaces and
+   color, type, icons, spacing, copy, components, heroes, pictures, motion) and list each sign you
+   find with where it is. Then state the level: **heavy**, **light** or **none**. At "none" say
+   so and suggest at most two or three refinements with exact values: never change a good screen
+   to make it different. A real brand's color, typeface and logo are not signs.
+6. **Score** each criterion 1–5 per screen (or for the product), with one line of evidence (screen
    and element).
-6. **Problems** ranked by severity (critical, major, minor, cosmetic), each: screen, element, what
+7. **Problems** ranked by severity (critical, major, minor, cosmetic), each: screen, element, what
    is wrong, why it matters (the heuristic or rule), the fix. Concrete: "Checkout › Pay button:
-   gray `#9AA0A6` on white is 2.6:1 — use `primary` with `on-primary` (≥ 4.5:1)".
-7. **Quick wins:** the fixes that take minutes and help most.
-8. **Write `ux-review-<name>.md`** in the session's folder with the reference's template; keep
+   gray `#9AA0A6` on white is 2.6:1 — use `primary` with `on-primary` (≥ 4.5:1)". A sign of a
+   generated look is cosmetic alone; many of them together are one major problem, with the level
+   and the list.
+8. **Quick wins:** the fixes that take minutes and help most.
+9. **Write `ux-review-<name>.md`** in the session's folder with the reference's template; keep
    the screenshots you used in `review/`.
-9. **Do not edit** the design unless the user asks; then make a new version (`-v2`).
+10. **Do not edit** the design unless the user asks; then make a new version (`-v2`). Asked to fix
+    a generated look: the polish pass of the skill `ui-screens`, as far as the level says.
 
 ## At the end
 
-The overall score, the critical and major problems in one line each, and the path of the review.
+The overall score, the critical and major problems in one line each, the level of the generated
+look, and the path of the review.
+
+The signs of a generated look are adapted from unslop by Damir Sokolovsky (CC BY 4.0; the license
+and the changes are in NOTICE.md next to this file).

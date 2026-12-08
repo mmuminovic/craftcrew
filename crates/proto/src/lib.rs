@@ -640,6 +640,15 @@ pub enum AgentEvent {
     FileWritten {
         path: String,
     },
+    /// Long work that is still running (an export, a render the hub follows): `text` says what
+    /// and how far, as a line; `done` of `total` when it can be counted (a percentage: of 100).
+    Progress {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        done: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u64>,
+    },
     /// What the CLI reported at the end of a run. `input_tokens` is everything read, cached or
     /// not; `cache_read_tokens` / `cache_write_tokens` are the parts of it read from / written to
     /// the prompt cache; `context_tokens` is the size of the last request (Claude only). The last
@@ -705,6 +714,19 @@ mod tests {
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);
         round_trips(ApprovalDecision::ALL, &["approved", "denied", "always", "timed_out"]);
+    }
+
+    #[test]
+    fn progress_events() {
+        let e = AgentEvent::Progress { text: "FilmCraft: file.exportMedia 42% (job 3, 35 s)".into(), done: Some(42), total: Some(100) };
+        let json = serde_json::to_string(&e).unwrap();
+        assert_eq!(json, r#"{"type":"progress","text":"FilmCraft: file.exportMedia 42% (job 3, 35 s)","done":42,"total":100}"#);
+        assert_eq!(serde_json::from_str::<AgentEvent>(&json).unwrap(), e);
+        // Without a count: only the text.
+        let e: AgentEvent = serde_json::from_str(r#"{"type":"progress","text":"SoundCraft: file.bounce_mix (95 s)"}"#).unwrap();
+        assert_eq!(e, AgentEvent::Progress { text: "SoundCraft: file.bounce_mix (95 s)".into(), done: None, total: None });
+        assert_eq!(serde_json::to_string(&e).unwrap(), r#"{"type":"progress","text":"SoundCraft: file.bounce_mix (95 s)"}"#);
+        assert_eq!(text::progress_line("FilmCraft: file.exportMedia 42% (job 3, 35 s)"), "… FilmCraft: file.exportMedia 42% (job 3, 35 s)");
     }
 
     #[test]

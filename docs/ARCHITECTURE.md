@@ -103,7 +103,10 @@ You → craftcrew (window) / craftcrew (terminal)
   given up when its task is cancelled. Giving a call up tells the server
   (`notifications/cancelled`); a server that still answers a `ping` within 3 s is kept, one that
   does not is stopped with its group and started again on the next call. A call that carries a
-  listener gets a `progressToken`, and the server's `notifications/progress` reach it.
+  listener gets a `progressToken`, and the server's `notifications/progress` reach it; for a
+  task's call (an official tool, a media tool) they become the task's `AgentEvent::Progress`, at
+  most one every 2 s (`official::report_progress`), and a media tool that writes says so before
+  it starts.
 - **Agents only see the CraftCrew MCP hub** (one MCP server `craftcrew`, limited to the task's
   apps). The hub enforces the permission mode, asks for approvals and logs every call. Claude gets
   it in `~/.craftcrew/prompts/<id>.mcp.json` (`--strict-mcp-config`), Codex with `-c
@@ -150,6 +153,29 @@ You → craftcrew (window) / craftcrew (terminal)
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
   notes (`runner::APP_NOTES`: how PhotoCraft saves files under automation; how FilmCraft's, EffectCraft's and SoundCraft's exports, renders and bounces are followed without `wait: true`) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
+- **The tool list has a size.** An app's official MCP server may offer hundreds of tools; the hub
+  lists a ranked few per app (`[hub]` `official_tools` = 12, `official_tools_kb` = 16) and reaches
+  the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
+  descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
+  permission check (`docs/APPS.md` › `<app>-cli mcp`).
+- **Long work is followed.** An export, a render or a bounce takes longer than any channel waits
+  for one reply. The control client starts it without waiting and follows it by asking
+  (`craftcrew_craft::catalog::Follow`: FilmCraft's jobs, EffectCraft's render queue, the file of a
+  SoundCraft bounce, PhotoCraft's jobs), so `app_execute` and a transfer answer with the finished
+  file and no request is sent twice; a failed or cancelled job is an error. The task gets
+  `AgentEvent::Progress {text, done?, total?}` at each look. A job is followed for `[hub]`
+  `job_minutes` = 60; past that the answer says how to go on, and `app_wait {app, job?, path?,
+  timeout_s?}` follows work that already runs (`docs/APPS.md` › Long jobs).
+- **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
+  (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
+  characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and
+  `screenshot_kb` = 400 kilobytes). A longer reply of an app (or of an official tool) is cut: the answer
+  says so, what the reply holds and where all of it is, `<task>/replies/NN-<app>-<command>.json`.
+  Data an app sends as base64 (`ui.screenshot` or `ui.render` without a path, FigCraft's exports) is
+  written to a file there instead, and a PNG among it is shown. `app_screenshot` saves the whole
+  window in `<task>/screenshots/` and carries a copy scaled to fit (`craftcrew_daemon::shrink`);
+  `region` and `scale` show a part in more detail, and the answer's `shown` says how the copy maps
+  to the saved picture.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.
 
@@ -232,6 +258,27 @@ release without the zip names no command: the release page has the installer.
   (migration 22; exactly one of the two is set). "Always for this task" covers the same action
   of the same subject. "Allow always for this command" (`always_command`) is for an app's
   command and is refused for a tool.
+- **Where a new file goes:** a new file inside `~/CraftCrew` or anywhere a person keeps files
+  (`~/Pictures`, the folder with the user's material) is a plain change. A new file where it
+  changes how the computer or its programs behave is risky like an overwrite: among the home
+  folder's dot-files (`~/.zshrc`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.config`, `~/.craftcrew`),
+  in `~/Library/LaunchAgents`, in CraftCrew's own folder wherever `CRAFTCREW_HOME` puts it, in
+  `/Applications` and in the system's folders (`/System`, `/Library`, `/usr`, `/etc`, `/opt`, …;
+  on Windows the Windows, Program Files and ProgramData folders). Standard asks ("… is among the
+  home folder's dot-files"), Auto refuses, Dangerously skip permissions is unchanged
+  (`craftcrew_core::policy::Policy::sensitive`). A link that leads into such a place counts as
+  the place.
+- **Real input:** `ui.key` and `ui.click` (and the official servers' `key`, `press_key`,
+  `click` tools) do whatever is on the screen, so they are decided by what they stand for. A
+  quit or close shortcut (Cmd+Q, Ctrl+Q, Alt+F4; Cmd+W, Ctrl+W, Ctrl+F4, with Shift or Alt too)
+  is risky as quitting or closing is, and so is a click that names the button that drops unsaved
+  work. Before any other key press or click by coordinates the hub reads `ui.inspect` (Standard
+  and Auto only): while the app's prompt about unsaved changes is open, the input may be its
+  answer, so it is asked about or refused; Escape goes through.
+- **Folders that are not there yet:** before an allowed call is sent, the hub makes the folder
+  of each file it writes inside `~/CraftCrew` (and each folder it writes into). An app does not
+  make folders, and a missing one was the most common failed call. Outside `~/CraftCrew` nothing
+  is made.
 - **New commands not reviewed yet:** a command new in an installed version that the rules take
   for an edit only by default, with a suspicious word in its id or parameters (`delete`,
   `replace`, `load`, `publish`, …; `docs/APPS.md` § How CraftCrew knows what each version can do),
@@ -825,12 +872,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
   session that chose only `promo-video` still gets the font rules (`typography`), how things move
-  (`motion-direction`) and the two others it names most. `skills::COMPANIONS` lists the ones a
+  (`motion-direction`), how its lines are written (`copywriting`) and the one other it names most. `skills::COMPANIONS` lists the ones a
   skill needs whether its text names them or not, and they come before any that is only named:
-  `typography` with every skill that puts text on a piece, `copywriting` with the ten that write
+  `typography` with every skill that puts text on a piece, `copywriting` with the ones that write
   the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
   `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
-  `ui-screens`), `motion-direction` with the video skills (`promo-video`, `spec-ad`,
+  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`
+  and `ugc-video`; `ai-commercial`, whose line is full, names it in its text instead),
+  `motion-direction` with the video skills (`promo-video`, `spec-ad`,
   `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
   `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
   one of them), `captions` with the editing skills. A line there holds at most four, as many as

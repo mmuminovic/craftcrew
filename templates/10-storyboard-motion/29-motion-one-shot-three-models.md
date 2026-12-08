@@ -19,14 +19,14 @@ Write the test shot `{{SHOT}}` once as a neutral motion prompt and then once per
 - Material in `{{MATERIAL_FOLDER}}`:
   - `frames/` — one approved start frame used for every model (required for an image-to-video test; without it, the test is text-to-video and `brief.md` says so).
   - `product/` — a sharp photo of the real product, when it is in the shot.
-  - `takes/` — the user's takes, when there already are some.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's takes, when there already are some.
 
 ## Deliverables
 
 1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap; what the test must show (motion, the product's consistency, speech, sound).
 2. `prompts.md` — the neutral prompt; one version per model in `{{VIDEO_MODEL}}` with its tool, settings and media order; the avoid list; the note for any model not in `reference.md` saying which family's shape it follows.
-3. `handoff.md` — for each model: the prompt, the start frame, the settings, 2 takes, named `{{SLUG}}_model-test_<model>_take-a.mp4` …, into `takes/`.
-4. `review.md` — only when takes are in `takes/`: frames every 0.5 s of every take side by side, a table per model (motion as written, product consistency, faces and hands, sound, faults), and the model recommended for the whole video and why.
+3. `handoff.md` — for each model: the prompt, the start frame, the settings, 2 takes, named `{{SLUG}}_model-test_<model>_take-a.mp4` …, into `assets/takes/`.
+4. `review.md` — only when takes are in `assets/takes/`: frames every 0.5 s of every take side by side, a table per model (motion as written, product consistency, faces and hands, sound, faults), and the model recommended for the whole video and why.
 
 ## Work plan
 
@@ -35,7 +35,7 @@ Write the test shot `{{SHOT}}` once as a neutral motion prompt and then once per
 3. Write the neutral prompt for `{{SHOT}}` (look, what the clip is, timed beats, camera, audio, closing block), or fill the default below.
 4. Rewrite it once per model in that model's shape: the same beats, the same camera move, the same closing block; only the order of elements, the timing marks, the speech and sound marks and the reference tags change.
 5. Write the avoid list and `handoff.md`.
-6. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), put the models side by side, judge motion first and look second, write `review.md`. Check the commands with `app_commands` first.
+6. If takes are in `assets/takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), put the models side by side, judge motion first and look second, write `review.md`. Check the commands with `app_commands` first.
 7. Review the prompts against **Checks** and fix them.
 
 ## Default test shot

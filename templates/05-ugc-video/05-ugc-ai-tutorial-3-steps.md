@@ -23,7 +23,7 @@ Make a 30 s UGC tutorial for `{{PRODUCT}}` by `{{BRAND}}`: `{{RESULT}}` in three
   - `product/` — photos of the real product, its parts and attachments, and a packshot (required).
   - `facts.md` — the instructions step by step, with their source (required), and any other facts with theirs.
   - `footage/` — the user's real phone clips of fine handling (fitting a part, a button, a cap) and of the real result (optional; the only way the product's effect is shown).
-  - `takes/` — the user's generated reference, stills and clips (only after they have generated them).
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's generated reference, stills and clips (only after they have generated them).
 
 ## Deliverables
 
@@ -33,9 +33,9 @@ Always:
 2. `storyboard.md` and its sheets as PNG and PDF, each panel marked generated or the user's footage.
 3. `prompts.md` — the presenter reference, one still per generated shot, one motion prompt per clip, the product lock text.
 4. With `voice-over`: `{{SLUG}}_vo.wav` recorded with the narrator, and its timing in `brief.md`.
-5. `handoff.md` — what to generate, with which prompt, in which order; which close-ups to film for real on a phone and how; where the takes go (`takes/`, `footage/`); the AI-content label each platform needs; that this template is sent again for the edit.
+5. `handoff.md` — what to generate, with which prompt, in which order; which close-ups to film for real on a phone and how; where the takes go (`assets/takes/`, `footage/`); the AI-content label each platform needs; that this template is sent again for the edit.
 
-When the takes are in `takes/`:
+When the takes are in `assets/takes/`:
 
 6. `{{SLUG}}_ugc-tutorial_30s_1080x1920.mp4` and `_1080x1080.mp4`; a poster PNG of each; the FilmCraft project; `review.md` with the checks below.
 
@@ -45,7 +45,7 @@ When the takes are in `takes/`:
 2. Derive the three steps from the instructions in their real order; fold neighbouring small actions together, never add a step the product does not need. Number them across the whole video.
 3. Score at least 5 hooks for `{{PLATFORM}}`; write the beats (below) and the full script in `{{LANGUAGE}}`, true instructions only, heard as `{{SPEECH}}` sets.
 4. Board it (storyboard). Mark every shot with fine handling, a mechanism or the product's effect as the user's footage. Write `prompts.md`; with `voice-over`, record the script with the narrator now.
-5. Write `handoff.md`. If `takes/` is empty, the job ends here.
+5. Write `handoff.md`. If `assets/takes/` is empty, the job ends here.
 6. Otherwise check every take against the reference and the product photos; composite readable labels from the packshot (ai-commercial). Edit in FilmCraft as the skill ugc-video describes (The native edit), with the user's footage in its shots, then the 1:1 reframe.
 7. Export frames at 0, 1, 2 and 3 s, review against **Checks**, fix, export, write `review.md`.
 

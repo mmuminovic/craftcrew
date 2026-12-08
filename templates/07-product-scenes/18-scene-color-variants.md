@@ -21,7 +21,7 @@ Make a color-variant set for `{{PRODUCT}}` by `{{BRAND}}` in `{{VARIANTS}}`: eve
 - Material in `{{MATERIAL_FOLDER}}`:
   - `colors/` — a real photo of every variant from the same angle in the same light, ideally one session on a tripod (required).
   - `brand/` — `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`CV1_a.png`, `CV1_b.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`CV1_a.png`, `CV1_b.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -40,7 +40,7 @@ Make a color-variant set for `{{PRODUCT}}` by `{{BRAND}}` in `{{VARIANTS}}`: eve
 2. Match the series with product-photo in LightCraft: one reference photo with true color, its settings copied to the others; note in `handoff.md` which colors the user should confirm against the real product.
 3. Cut out every variant in PhotoCraft (product-scenes › Steps, step 3).
 4. Write the scene's prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks), with the most neutral variant as the reference. Write `handoff.md`.
-5. The rest needs the take. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds it.
+5. The rest needs the take. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds it.
 6. Judge the takes (step 5 of the skill): neutral light with no color cast; note the chosen one in `prompts.md`.
 7. Composite in PhotoCraft on a master copy of the take (step 6 of the skill): remove the stand-in with content-aware fill to an empty scene; build one contact and one cast shadow from the real silhouette on their own layer; place each variant's cut-out in the same position and size in its own group; match brightness and the light's direction with clipped adjustment layers shared by all groups, never a variant's hue.
 8. Export each variant at 2000 × 2000 through LightCraft; lay out the grid and the carousel (**Formats**).

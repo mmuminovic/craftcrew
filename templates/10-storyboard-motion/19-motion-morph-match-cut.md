@@ -23,14 +23,14 @@ Write the prompts for a visual rhyme from `{{OBJECT_A}}` to `{{OBJECT_B}}`, whic
 - Material in `{{MATERIAL_FOLDER}}`:
   - `product/` — a sharp photo of the real product, when it is one of the objects (Image 1).
   - `frames/` — an approved start frame, if the user already has one (then no start-frame prompt is written).
-  - `takes/` — the user's takes, when there already are some.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's takes, when there already are some.
 
 ## Deliverables
 
 1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap.
 2. `prompts.md` — the prompts for frame A and frame B with their media; the motion prompt for each model in `{{VIDEO_MODEL}}`; the avoid list; tool, model, settings and media order; takes A–C and the one thing each changes.
-3. `handoff.md` — generate frame A and frame B in `{{IMAGE_TOOL}}`; approve them only after the overlay check (the shape at the same place and size); put them in `frames/`; then 2–3 takes per model per clip (or for the morph), from the approved frames, named `{{SLUG}}_rhyme_<model>_take-a.mp4` …, into `takes/`.
-4. `review.md` — only when takes are already in `takes/`: frames every 0.5 s, the verdict per take in one line, the chosen take and why.
+3. `handoff.md` — generate frame A and frame B in `{{IMAGE_TOOL}}`; approve them only after the overlay check (the shape at the same place and size); put them in `frames/`; then 2–3 takes per model per clip (or for the morph), from the approved frames, named `{{SLUG}}_rhyme_<model>_take-a.mp4` …, into `assets/takes/`.
+4. `review.md` — only when takes are already in `assets/takes/`: frames every 0.5 s, the verdict per take in one line, the chosen take and why.
 
 ## Work plan
 
@@ -39,7 +39,7 @@ Write the prompts for a visual rhyme from `{{OBJECT_A}}` to `{{OBJECT_B}}`, whic
 3. Fill both frame prompts below (skip either when `frames/` holds it). Overlay the two approved frames in FigCraft (one over the other at half opacity) to check the shape's place and size.
 4. Fill the match-cut prompts or the morph prompt below, per `{{RHYME_MODE}}`, then write the result once per model in that model's shape: the same beats, camera and closing block; only the layout and tags change.
 5. Write the avoid list, the take plan and `handoff.md`.
-6. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), judge motion first and look second against **Checks**, choose one take, write `review.md`. Check the commands with `app_commands` first.
+6. If takes are in `assets/takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), judge motion first and look second against **Checks**, choose one take, write `review.md`. Check the commands with `app_commands` first.
 7. Review the prompts against **Checks** and fix them.
 
 ## Frames

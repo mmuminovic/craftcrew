@@ -21,7 +21,7 @@ Make one frame in which `{{PRODUCT}}` by `{{BRAND}}` floats in mid-air, slightly
   - `product/` — a photo taken from slightly below, so the base shows, and a front photo (required: the front photo at least).
   - `ingredients.txt` — what the product contains, with its source (for `{{COMPANIONS}}`).
   - `brand/` — the logo and `brand.json`.
-  - `takes/` — the takes the user generates from `prompts.md` (`F1_a.png`, `F1_b.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`F1_a.png`, `F1_b.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -39,7 +39,7 @@ Make one frame in which `{{PRODUCT}}` by `{{BRAND}}` floats in mid-air, slightly
 2. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3). With a photo from below, the frame shows the base and the prompt states only what the base looks like; without one, the camera sits slightly above the product so the base is not seen, and you invent no base.
 3. Check each companion against `ingredients.txt`: an element the product does not contain or go with is left out.
 4. Write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill) and note the chosen one in `prompts.md`.
 7. Composite the real product in PhotoCraft on a master copy of the take (step 6 of the skill): the cut-out rotated to the stand-in's tilt and lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; one soft shadow painted on the surface from the real silhouette, offset from the point below the product, and no contact shadow; companions in front of the product kept in front; the take's grain on the product.
 8. Lay out both sizes from the master; export.
