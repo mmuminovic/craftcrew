@@ -472,3 +472,31 @@ Anthropic skills and Impeccable):
 
 Changes: rewritten as review criteria and as keys of `brand.json`; its connectors, its style-guide
 tables and its questions to the user are left out.
+
+## The refresh of `ad-creative` (MIT)
+
+`ad-creative` was brought up to date once with the `ad-creative` skill of **marketingskills** 2.12.1
+by Corey Haines (https://github.com/coreyhaines31/marketingskills; the version is the `version`
+in that skill's `metadata`), under the MIT License (the text and the copyright line are above,
+under marketingskills). Earlier parts of the skill follow an older version of the same source.
+Taken from 2.12.1:
+
+- its formats.md, from the reference on Meta's creative formats: the question that ranks a format
+  (does it open new audiences or convert people who know the product), the tiers and when to use
+  or skip each. That reference credits the ranking to a public tier list by Dara Denney; the
+  patterns are followed, no description is copied;
+- its message-ads.md, from the reference on chat-reveal video ads: when the format fits, the six
+  angles, the order and timing of the bubbles, the script rules, the order of tests. That
+  reference credits the format to Shiv Sakhuja and the Gooseworks team
+  (https://github.com/gooseworks-ai/gooseworks-ads-skills);
+- its creative-plan.md, from the references on the creative roadmap and the creative review
+  page and from the skill's part on iterating from results: the three signals, concepts ranked by
+  evidence, the two states of an account, the plan sized to capacity with three costs, the
+  monthly look back, and what a slate shown for approval must say about what is real.
+
+Changes: rewritten for CraftCrew's apps and skills, and each format mapped to the template or the
+skill that builds it. Left out: the building of chat videos with programs and a browser, the
+imitation of a phone maker's interface and sounds (the skill asks for a neutral skin instead), the
+web page for approvals, the pulling of numbers from ad accounts, and three references that are
+not used at all (generative tools, which names outside services; motion video ads and short-form
+video specifications, whose subject belongs to the video skills).

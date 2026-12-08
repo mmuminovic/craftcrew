@@ -565,13 +565,17 @@ through CraftCrew's tools in the apps.
     recommendation, prompts for pictures you generate elsewhere (ArtCraft), a layout from a library of proven static templates (founder message, product grid,
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
-    `concepts.md`;
+    `concepts.md`; which format to make first (the ones that open new audiences and the ones that
+    convert), a chat-style ad that reveals the product, and, for an account that already runs
+    ads, a plan of what to test next sized to what can be made, with a monthly look back
+    (`roadmap.md`);
   - `copywriting` — the words of any piece (a headline, a page, a caption, a CTA, screen and
     store text, or an edit of your draft): who reads it, what they believe now and the one action,
     two complete versions on two frameworks with a recommendation, seven editing sweeps and a
     self-check of generated-sounding patterns, in the language you wrote in, in `copy.md`; the
     skills that write text (`ad-creative`, `carousel`, `graphic-design`, `ui-screens`,
-    `pitch-deck`…) bring it along;
+    `pitch-deck`…) and the video skills that write a script or text on screen (`promo-video`,
+    `spec-ad`, `ugc-video`, `storyboard`) bring it along;
   - `web-images` — images for a website: the format per image (WebP, AVIF, JPEG, PNG, SVG), the
     shown size with a 2x file, weight targets, the link preview (`og.jpg`, 1200 × 630), the
     favicon and app icon set, names and alt text, exported from the apps into `web/` with
@@ -695,8 +699,9 @@ through CraftCrew's tools in the apps.
     its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
     cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
     a half-size preview, and every finished file measured (size, rate, length, loudness).
-- `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
-  `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
+- `ad-creative` (refreshed from version 2.12.1), `carousel` and parts of `ad-variants`,
+  `creative-review`, `promo-video` and `social-formats` adapt material from marketingskills by
+  Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
   Impeccable by Paul Bakaus (Apache 2.0). `marketing-strategy`, `campaign-plan` and the marketing
   parts of other skills are built from the training of Alex Cattoni, Joanna Wiebe, Oren John and
