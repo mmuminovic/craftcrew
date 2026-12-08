@@ -152,8 +152,11 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
   downloads the release's built app (`CraftCrew-macos-universal.zip`, on Windows
   `CraftCrew-windows-x64.zip`), checks its SHA256, puts it in place of CraftCrew.app (on Windows
   the programs in CraftCrew's folder) and opens it; tasks still running stop when it opens again, your
-  sessions, tasks and settings stay. A release without a built app shows the command that updates
-  from its source (`install.sh --ref <tag>`).
+  sessions, tasks and settings stay. A release it cannot verify is not installed: one without
+  `SHA256SUMS.txt`, and on a Mac one whose app is not signed by the same developer as the CraftCrew
+  you run. A release without a built app shows the command that updates from its source
+  (`install.sh --ref <tag>`, on a Mac); on Linux you update by hand: download
+  `CraftCrew-linux-x64.tar.gz` from the release page and run its `install.sh`.
 
 ### Prompt bar (Sessions screen only)
 

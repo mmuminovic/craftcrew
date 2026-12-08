@@ -285,6 +285,56 @@ exit 0
     write_script(&dir.join("ffprobe"), &script)
 }
 
+/// A stand-in for macOS' `codesign` in `dir` (`dir/fake-codesign`), for CraftCrew's own update
+/// (`CRAFTCREW_CODESIGN`): an app is "signed" by the team named in its
+/// `Contents/_CodeSignature/team` ([`sign_fake_app`]). It appends its arguments to
+/// `dir/codesign.log` and answers the two calls the update makes, as the real one does:
+///
+/// - `-dv --verbose=2 <app>`: `TeamIdentifier=<team>` on stderr; without the file, "code object is
+///   not signed at all" and exit 1;
+/// - `--verify --deep --strict <app>`: exit 0 for a signed app; exit 1 for one that is not signed,
+///   or whose `Contents/_CodeSignature/broken` exists (a signature that no longer matches).
+pub fn fake_codesign(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let script = format!(
+        r#"#!/bin/sh
+# Stand-in codesign (craftcrew-testkit): an app's team is the text of Contents/_CodeSignature/team.
+echo "$*" >> {log}
+app=""
+for a in "$@"; do app="$a"; done
+sig="$app/Contents/_CodeSignature"
+if [ ! -f "$sig/team" ]; then echo "$app: code object is not signed at all" >&2; exit 1; fi
+case "$1" in
+  --verify)
+    if [ -e "$sig/broken" ]; then echo "$app: invalid signature (code or signature have been modified)" >&2; exit 1; fi
+    exit 0 ;;
+  *)
+    echo "Executable=$app/Contents/MacOS/craftcrew-app" >&2
+    echo "Identifier=com.craftcrew.app" >&2
+    echo "TeamIdentifier=$(cat "$sig/team")" >&2
+    exit 0 ;;
+esac
+"#,
+        log = sh_quote(&dir.join("codesign.log").to_string_lossy()),
+    );
+    write_script(&dir.join("fake-codesign"), &script)
+}
+
+/// The app at `app` is "signed" by `team` for [`fake_codesign`] (`broken`: its signature no longer
+/// verifies).
+pub fn sign_fake_app(app: &Path, team: &str, broken: bool) -> Result<(), TestkitError> {
+    let sig = app.join("Contents/_CodeSignature");
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| TestkitError::Io { path, source }
+    };
+    std::fs::create_dir_all(&sig).map_err(io(&sig))?;
+    std::fs::write(sig.join("team"), team).map_err(io(&sig.join("team")))?;
+    if broken {
+        std::fs::write(sig.join("broken"), "").map_err(io(&sig.join("broken")))?;
+    }
+    Ok(())
+}
+
 fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
     use std::os::unix::fs::PermissionsExt;
     let io = |source| TestkitError::Io { path: path.to_owned(), source };

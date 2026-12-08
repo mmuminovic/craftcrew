@@ -153,14 +153,20 @@ You → craftcrew (window) / craftcrew (terminal)
 after an error), kept in the daemon's memory. Nothing is updated by itself: the window shows
 **Update to <version>** in the top bar only when a newer one is out, and its dialog asks.
 `updates.self_apply` then takes the release's built app for this Mac (`CraftCrew-macos-universal.zip`,
-else `CraftCrew-macos-<arm64|x86_64>.zip`, as `cargo xtask bundle --dist` names them): download,
-SHA256 against `SHA256SUMS.txt`, `ditto -x -k` next to the installed app, its
-`CFBundleShortVersionString` must be the release's, then the installed CraftCrew.app (the bundle the
+else `CraftCrew-macos-<arm64|x86_64>.zip`, as `cargo xtask bundle --dist` names them): the
+release's `SHA256SUMS.txt` first (a release without it, or whose list does not name the package, is
+refused and nothing is downloaded), download, SHA256 against it, `ditto -x -k` next to the installed
+app, its `CFBundleShortVersionString` must be the release's, and when the installed app is signed
+with a Developer ID the new one must pass `codesign --verify --deep --strict` with the same Team ID
+(an unsigned build of one's own has no team to compare with: the log says the signer was not
+checked). Then the installed CraftCrew.app (the bundle the
 daemon runs from; `CRAFTCREW_APP` in tests) is moved aside, the new one moved in, the old one
 removed — and put back if the move fails. `updates.self` reports how far it is meanwhile
 (`progress`). When it is `ready`, the window opens the new app two seconds later (`open -n`, so the
 daemon this window stops on closing is not the new one's) and closes. A release without a built app
-gets `command`: `install.sh --ref <tag>` from that tag, which builds from source (Linux always).
+gets `command`: `install.sh --ref <tag>` from that tag, which builds from source (macOS only: that
+script builds the Mac app). Linux is updated by hand: no command, and `updates.self_apply` answers
+with what to do (`CraftCrew-linux-x64.tar.gz` from the release page, then its own `install.sh`).
 
 On Windows it takes `CraftCrew-windows-x64.zip`: download and SHA256 the same, `tar.exe -x` into
 `.CraftCrew-update\` next to the running program, `craftcrew.exe --version` must say the release's

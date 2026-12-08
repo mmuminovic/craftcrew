@@ -32,8 +32,8 @@ mod spawn;
 use std::path::PathBuf;
 
 pub use bundle::{
-    fake_afconvert, fake_afplay, fake_cargo, fake_curl, fake_ffmpeg, fake_ffprobe, fake_launchctl, fake_osascript, make_fake_app_bundle,
-    make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands,
+    fake_afconvert, fake_afplay, fake_cargo, fake_codesign, fake_curl, fake_ffmpeg, fake_ffprobe, fake_launchctl, fake_osascript,
+    make_fake_app_bundle, make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands, sign_fake_app,
 };
 pub use fake_craft::{fixture_commands, fixture_headless_commands};
 // The probe stand-ins of `media.info` keep their module path: `bundle` has stand-ins of the same names.

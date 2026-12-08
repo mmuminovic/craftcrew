@@ -40,6 +40,8 @@ impl Sandbox {
         fs::create_dir_all(&media).unwrap();
         let ffmpeg = craftcrew_testkit::fake_ffmpeg(&media).unwrap();
         let ffprobe = craftcrew_testkit::fake_ffprobe(&media).unwrap();
+        // CraftCrew's own update asks who signed an app: never the real `codesign`.
+        craftcrew_testkit::fake_codesign(tmp.path()).unwrap();
         craftcrew_testkit::link_fake_agents(&tmp.path().join("agents-bin")).unwrap();
         Self { tmp, osascript, launchctl, curl, afconvert, afplay, ffmpeg, ffprobe }
     }
@@ -116,6 +118,7 @@ impl Sandbox {
             ("CRAFTCREW_AFPLAY".into(), path(&self.afplay)),
             ("CRAFTCREW_FFMPEG".into(), path(&self.ffmpeg)),
             ("CRAFTCREW_FFPROBE".into(), path(&self.ffprobe)),
+            ("CRAFTCREW_CODESIGN".into(), path(&self.tmp.path().join("fake-codesign"))),
             // Releases are read for a Mac, also when the tests run on Linux; a test may say otherwise.
             ("CRAFTCREW_PLATFORM".into(), "macos-aarch64".into()),
             ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),
