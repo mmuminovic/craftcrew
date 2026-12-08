@@ -555,6 +555,10 @@ through CraftCrew's tools in the apps.
     shown size with a 2x file, weight targets, the link preview (`og.jpg`, 1200 × 630), the
     favicon and app icon set, names and alt text, exported from the apps into `web/` with
     `alt.md` and every file measured;
+  - `revision-notes` — what to do with feedback on a delivered file: each note sorted into
+    revision, new request or vague, a vague one ("make it pop") turned into a choice between two
+    concrete changes, only what was asked changed in a new version, and every round logged in
+    `revisions.md`;
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
