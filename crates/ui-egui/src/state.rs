@@ -245,6 +245,8 @@ pub enum LinkEvent {
     },
     /// The answer to the prompt bar's `sessions.send`.
     SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
+    /// What the daemon said about a video or a sound (`media.*`).
+    Media(crate::media::MediaEvent),
     /// `skills.list` (for the Sessions screen).
     Skills(Vec<craftcrew_proto::ipc::SkillInfo>),
     /// `templates.list` (for the composer).
@@ -900,6 +902,8 @@ pub struct UiState {
     /// Where the Sessions screen's composer began in the last frame (its top, in points): the
     /// notices sit above it there.
     pub composer_top: Option<f32>,
+    /// What the daemon said about the videos and sounds on screen, and the sound playing.
+    pub media: crate::media::Media,
     /// From `doctor` (the cache of `updates.list`): the version "Install" offers.
     pub updates: Vec<AppUpdate>,
     /// The last lines of each task's stream, by task id.
@@ -1041,7 +1045,10 @@ impl UiState {
                 self.connection = Connection::Connected { version: hello.version, pid: hello.pid };
                 self.notices.clear();
             }
-            LinkEvent::Unavailable(why) => self.connection = Connection::Unavailable(why),
+            LinkEvent::Unavailable(why) => {
+                self.connection = Connection::Unavailable(why);
+                self.media.disconnected();
+            }
             LinkEvent::Doctor(report) => {
                 self.agents = report.agents;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
@@ -1348,6 +1355,11 @@ impl UiState {
                     self.prompt.take_settings(&info.summary.settings, &installed);
                 }
                 self.sessions.loaded(result);
+            }
+            LinkEvent::Media(event) => {
+                if let Some((text, details)) = self.media.apply(event) {
+                    self.notices.error(text, Some(details));
+                }
             }
             LinkEvent::SessionFiles { session, listing } => self.sessions.listed(&session, *listing),
             LinkEvent::TaskFiles { task_id, found } => {

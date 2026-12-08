@@ -19,6 +19,7 @@ mod fetch;
 mod hub;
 mod install;
 mod media_info;
+mod media_play;
 mod methods;
 mod narration;
 mod official;

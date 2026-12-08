@@ -13,6 +13,7 @@ pub mod captions;
 pub mod ipc;
 pub mod isolation;
 pub mod phases;
+pub mod playback;
 pub mod process;
 pub mod proposal;
 pub mod questions;

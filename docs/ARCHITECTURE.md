@@ -1061,6 +1061,20 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
   them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
   dependency registry (`craftcrew_core::deps`) replaces this lookup.
+- **Hearing a sound: `media.play {path}`** → `MediaPlaying {playing, path}`, **`media.playing`** →
+  `MediaPlaying {playing}` and **`media.stop`** → `MediaStopped {stopped}`
+  (`craftcrew_daemon::media_play`, types in `craftcrew_proto::playback`): the window's play and
+  stop beside a narration or a track. The file is played as a voice preview is (`afplay` in the
+  narrator's one player slot, `CRAFTCREW_AFPLAY` in tests), so one sound is heard at a time: a new
+  one stops the one before, a preview included, and `tts.preview_stop` stops it too. The same
+  files as `media.info` and no others. macOS only for now; elsewhere the answer is an error and the
+  window opens the system's player instead.
+- **In the window** (`craftcrew-ui-egui`, `media.rs`): a video a message made is a card with its
+  poster, its length and a play mark (a click hands the file to the system's player), a sound a
+  row with play, stop and its length; the files panel, a task's files and a phase's report show
+  the same in small. What a file holds is asked for when it is first drawn, four calls at a time,
+  and kept by path and size. An error that says FFmpeg is missing stops the asking for 20 s and
+  turns the card into a plain tile with "Install media tools" (the Settings).
 
 ## References from the web
 

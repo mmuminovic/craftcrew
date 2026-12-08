@@ -410,6 +410,12 @@ coordinator: talk it answers itself, with no plan and no app started.
   as thumbnails with their names (results first; a click enlarges one), its other files as chips
   (a click shows the file in the file manager; a secondary click offers Transfer to…). An answer
   shows six at most; **+N more** opens the session's files.
+- **Videos and sounds.** A video a message made is a card with a frame of it, its length and a
+  play mark: a click plays it in your system's player, the icon beside its name shows it in the
+  file manager. A sound (a narration, a track) is a row with **play** and **stop** and its
+  length; one sound plays at a time. The session's files, a task's files and a phase's report
+  show the same in small. This needs FFmpeg: without it a video is a plain tile that still plays
+  and says **Install media tools**, which opens the Settings.
 - **Files on the right.** **Files · N** in the session's header lists what the agents made and
   everything else in the session's folder, with what is in its subfolders: the results' folders
   first, pictures as thumbnails, each file with its folder and size (Show, Transfer to…). The

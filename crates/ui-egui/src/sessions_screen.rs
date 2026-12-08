@@ -1424,21 +1424,37 @@ pub fn made<'a>(listing: &'a Listing, m: &SessionMessage) -> Vec<&'a FileEntry> 
     }
 }
 
-/// The files a message made, in its answer: the pictures as thumbnails (a click enlarges one),
-/// the others as chips (a click shows the file in the file manager); [`RESULTS_SHOWN`] at most,
-/// then "+N more", which opens the session's files.
+/// The files a message made, in its answer: the pictures as thumbnails (a click enlarges one)
+/// and the videos as cards (a click plays one), the sounds as rows with play and stop, the
+/// others as chips (a click shows the file in the file manager); [`RESULTS_SHOWN`] at most, then
+/// "+N more", which opens the session's files.
 fn results(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, made: &[&FileEntry], actions: &mut Vec<Action>) {
+    use crate::files::FileKind;
     let shown = made.get(..RESULTS_SHOWN).unwrap_or(made);
     let rest = made.len() - shown.len();
-    let (pictures, others): (Vec<&FileEntry>, Vec<&FileEntry>) = shown.iter().copied().partition(|f| f.is_picture());
-    if !pictures.is_empty() {
+    let seen = |f: &&FileEntry| f.is_picture() || f.kind == FileKind::Video;
+    if shown.iter().any(seen) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-            for f in pictures {
-                result_picture(ui, state, thumbs, f, actions);
+            for f in shown.iter().copied().filter(seen) {
+                if f.kind == FileKind::Video {
+                    crate::media::video_card(ui, state, thumbs, f, actions);
+                } else {
+                    result_picture(ui, state, thumbs, f, actions);
+                }
             }
         });
     }
+    let heard = |f: &&FileEntry| f.kind == FileKind::Audio;
+    if shown.iter().any(heard) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for f in shown.iter().copied().filter(heard) {
+                crate::media::sound_row(ui, state, f, actions);
+            }
+        });
+    }
+    let others: Vec<&FileEntry> = shown.iter().copied().filter(|f| !seen(f) && !heard(f)).collect();
     if others.is_empty() && rest == 0 {
         return;
     }
@@ -1542,7 +1558,7 @@ pub(crate) fn file_chip(ui: &mut egui::Ui, name: &str, trailing: Option<Icon>) -
 }
 
 /// What else can be done with a file, on a secondary click.
-fn file_menu(response: &egui::Response, state: &mut UiState, f: &FileEntry, actions: &mut Vec<Action>) {
+pub(crate) fn file_menu(response: &egui::Response, state: &mut UiState, f: &FileEntry, actions: &mut Vec<Action>) {
     response.context_menu(|ui| {
         ui.set_min_width(200.0);
         if ui.add(Button::ghost(crate::platform::in_file_manager("Show")).icon(Icon::Reveal).width(192.0)).clicked() {
@@ -2323,6 +2339,12 @@ fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, thumbs: &mut 
         if r.on_hover_text("Click to enlarge").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             open_picture(state, &f.path);
         }
+    } else if f.kind == crate::files::FileKind::Video {
+        crate::media::video_tile(&mut child, state, thumbs, f, 32.0, actions);
+    } else if f.kind == crate::files::FileKind::Audio {
+        let (tile, _) = child.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+        let mut at = child.new_child(egui::UiBuilder::new().max_rect(tile.shrink(2.0)).layout(Layout::left_to_right(Align::Center)));
+        crate::media::sound_button(&mut at, state, f, 28.0, actions);
     } else {
         let (tile, _) = child.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
         kit::paint_file_tile(child.painter(), tile.shrink(2.0), &f.name, false);
@@ -2332,11 +2354,16 @@ fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, thumbs: &mut 
     // The name cut in the middle, to the characters that fit.
     let chars = ((room / 7.2).floor() as usize).max(8);
     let name = kit::middle_truncate(&f.name, chars);
+    let length = crate::media::length_of(state, f);
     child.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.set_width(room);
         ui.label(kit::text(name, font::body(), t.text)).on_hover_text(&f.path);
-        let size = size_text(f.size);
+        // A video's and a sound's length before its size.
+        let size = match length.as_deref() {
+            Some(length) => format!("{length} · {}", size_text(f.size)),
+            None => size_text(f.size),
+        };
         let sub = if f.folder.is_empty() {
             size
         } else {

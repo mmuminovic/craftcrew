@@ -930,6 +930,12 @@ pub fn builtin() -> Registry {
         let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
         to_value(crate::media_info::poster(d, &path, max_px)?)
     });
+    r.add("media.play", |d, _, p| {
+        let craftcrew_proto::playback::MediaPlayRequest { path } = params("media.play", p)?;
+        to_value(crate::media_play::play(d, &path)?)
+    });
+    r.add("media.playing", |d, _, _| to_value(crate::media_play::playing(d)));
+    r.add("media.stop", |d, _, _| to_value(crate::media_play::stop(d)));
     r.add("shutdown", |d, ctx, p| {
         // Any client of any version may send it without params: then the daemon stops.
         let asked: craftcrew_proto::ipc::ShutdownParams = if p.is_object() { params("shutdown", p)? } else { Default::default() };

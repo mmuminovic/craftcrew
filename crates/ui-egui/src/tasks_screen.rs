@@ -918,12 +918,22 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
                 if r.on_hover_text("Click to enlarge").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     state.zoom = Some(f.path.clone());
                 }
+            } else if f.kind == crate::files::FileKind::Video {
+                crate::media::video_tile(ui, state, thumbs, f, 26.0, actions);
+            } else if f.kind == crate::files::FileKind::Audio {
+                crate::media::sound_button(ui, state, f, 26.0, actions);
             } else {
                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
                 kit::paint_file_tile(ui.painter(), tile.shrink(2.0), &f.name, false);
             }
             let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.min_rect().min, vec2(ui.available_width() + 34.0, 30.0)));
-            let right = if hovered { 64.0 } else { 52.0 };
+            let right = if hovered {
+                64.0
+            } else if f.kind.is_media() && !f.is_picture() {
+                100.0
+            } else {
+                52.0
+            };
             let chars = (((ui.available_width() - right) / 7.0) as usize).max(8);
             ui.label(kit::text(kit::middle_truncate(&f.rel(), chars), font::body(), t.text)).on_hover_text(&f.path);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -940,7 +950,12 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
                         crate::transfer_screen::open_with_file(state, &f.path);
                     }
                 } else {
-                    ui.label(kit::text(size_text(f.size), font::small(), t.faint));
+                    // A video's and a sound's length before its size.
+                    let size = match crate::media::length_of(state, f) {
+                        Some(length) => format!("{length} · {}", size_text(f.size)),
+                        None => size_text(f.size),
+                    };
+                    ui.label(kit::text(size, font::small(), t.faint));
                 }
             });
         });

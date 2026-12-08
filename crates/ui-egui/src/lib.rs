@@ -18,6 +18,7 @@ pub mod history_view;
 pub mod icons;
 pub mod kit;
 pub mod link;
+pub mod media;
 pub mod model_picker;
 pub mod notices;
 pub mod notify;
@@ -66,6 +67,8 @@ struct PendingScreenshot {
 /// How often the releases are asked for while notifications are on.
 const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
 
+/// How often the daemon is asked whether the sound it plays is still heard.
+const PLAYING_EVERY: Duration = Duration::from_millis(500);
 /// The least time between two readings of an open folder.
 const SCAN_EVERY: Duration = Duration::from_millis(700);
 
@@ -98,6 +101,8 @@ pub struct CraftCrewApp {
     /// When the open session's and the open task's folders were last read.
     session_scanned: Option<Instant>,
     task_scanned: Option<Instant>,
+    /// When the daemon was last asked whether a sound still plays.
+    playing_asked: Option<Instant>,
     /// `updates.list` was asked since connecting (once the Updates screen is opened).
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
@@ -146,6 +151,7 @@ impl CraftCrewApp {
             loaded_session: None,
             session_scanned: None,
             task_scanned: None,
+            playing_asked: None,
             updates_asked: false,
             settings_asked: false,
             last_screen: state::Screen::Apps,
@@ -339,6 +345,7 @@ impl CraftCrewApp {
         self.load_open_task();
         self.load_sessions();
         self.scan_folders(&ctx);
+        self.ask_media(&ctx);
         // Dragging files or folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
@@ -604,6 +611,7 @@ impl CraftCrewApp {
                 Action::Reveal(path) => reveal(&self.opener, &path, &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::OpenLink(url) => open_in_finder(&self.opener, &[&url], &mut self.state),
+                Action::Open(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::SelfUpdate => match &self.link {
                     Some(link) => link.self_update(true),
                     None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
@@ -918,6 +926,47 @@ impl CraftCrewApp {
             } else {
                 ctx.request_repaint_after(SCAN_EVERY);
             }
+        }
+    }
+
+    /// What the screens want to know about videos and sounds (`media.info`, `media.poster`), the
+    /// sound to play or stop, and, while one plays, whether it is still heard.
+    fn ask_media(&mut self, ctx: &egui::Context) {
+        if let Some(again) = self.state.media.tick() {
+            ctx.request_repaint_after(again);
+        }
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        for want in self.state.media.take(true) {
+            let (method, params) = want.request();
+            let parsed = |r: Result<serde_json::Value, String>| r;
+            match want {
+                media::Want::Info(path, size) => link.call(method, params, move |r| {
+                    let result = parsed(r).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+                    Some(LinkEvent::Media(media::MediaEvent::Info { path, size, result }))
+                }),
+                media::Want::Poster(path, size) => link.call(method, params, move |r| {
+                    let result = parsed(r).and_then(|v| {
+                        serde_json::from_value::<craftcrew_proto::media::MediaPoster>(v)
+                            .map(|p| p.png_path.display().to_string())
+                            .map_err(|e| e.to_string())
+                    });
+                    Some(LinkEvent::Media(media::MediaEvent::Poster { path, size, result }))
+                }),
+                media::Want::Play(path) => {
+                    link.call(method, params, move |r| r.err().map(|error| LinkEvent::Media(media::MediaEvent::PlayFailed { path, error })));
+                }
+                // Stopping what already ended is no error.
+                media::Want::Stop => link.call(method, params, |_| None),
+            }
+        }
+        // A sound of an unknown length ends when the daemon says nothing is heard any more.
+        let now = Instant::now();
+        if self.state.media.playing.is_some() && self.playing_asked.is_none_or(|at| now.duration_since(at) >= PLAYING_EVERY) {
+            self.playing_asked = Some(now);
+            link.call("media.playing", json!(null), |r| {
+                let heard = r.ok().and_then(|v| v.get("playing").and_then(serde_json::Value::as_bool))?;
+                Some(LinkEvent::Media(media::MediaEvent::Playing(heard)))
+            });
         }
     }
 

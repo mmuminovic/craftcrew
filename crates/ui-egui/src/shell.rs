@@ -72,6 +72,8 @@ pub enum Action {
     Reveal(String),
     /// Open a folder in Finder (`open`).
     OpenFolder(String),
+    /// Open a file with the system's program for it: a video in the player.
+    Open(String),
     /// `updates.list {refresh: true}`: ask GitHub again.
     CheckUpdates,
     /// `config.unset key`: the default applies again.

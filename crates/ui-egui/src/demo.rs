@@ -291,7 +291,8 @@ fn manifests(id: &str) -> (Vec<ResultsManifest>, Vec<FileEntry>) {
             vec![
                 FileEntry::new(PHASES_FOLDER, "plan.md", 3_100, FileRole::Other),
                 FileEntry::new(PHASES_FOLDER, "assets/script.md", 5_800, FileRole::Asset),
-                FileEntry::new(PHASES_FOLDER, "assets/vo_01.wav", 412_000, FileRole::Asset),
+                FileEntry::new(PHASES_FOLDER, VOICE, VOICE_BYTES, FileRole::Asset),
+                FileEntry::new(PHASES_FOLDER, PREVIEW_CLIP, CLIP_BYTES, FileRole::Preview),
                 FileEntry::new(PHASES_FOLDER, PREVIEW_HOOK, 184_300, FileRole::Preview),
                 FileEntry::new(PHASES_FOLDER, PREVIEW_END, 201_900, FileRole::Preview),
             ],
@@ -762,6 +763,7 @@ fn sessions(s: &mut UiState) {
         *kept = vec![phased_info.clone(), crew];
     }
     s.sessions.view = Some(session_view(phased_info));
+    media(s);
     let skill = |name: &str, description: &str, enabled: bool| craftcrew_proto::ipc::SkillInfo {
         name: name.into(),
         description: description.into(),
@@ -865,8 +867,8 @@ fn phases_session(
     let voice = report(
         "Four lines recorded with the session's narrator; 14.2 s in all.",
         &["The last line runs 0.3 s into the end card"],
-        &["assets/vo_01.wav", "assets/vo-script.md"],
-        &[PREVIEW_HOOK, PREVIEW_END],
+        &[VOICE, "assets/vo-script.md"],
+        &[PREVIEW_CLIP, PREVIEW_HOOK, PREVIEW_END],
     );
     let answer = |r: &Value| format!("Done.\n\n```craftcrew-phase\n{r}\n```");
     let prompt = |n: u32, title: &str, id: &str| format!("This is phase {n} of 4 of work in phases the user approved: **{title}** (`{id}`).");
@@ -1220,6 +1222,7 @@ pub fn images() -> Vec<(String, ColorImage)> {
     for (name, image) in [(LOGO_PNG, vectorcraft()), (BADGE_PNG, vectorcraft()), (POSTER_PNG, photocraft()), ("assets/concert.jpg", photocraft())] {
         out.push((FileEntry::new(CREW_FOLDER, name, 0, FileRole::Result).path, image));
     }
+    out.push((CLIP_POSTER.into(), photocraft()));
     // The poster of the demo's finished task.
     out.push((FileEntry::new("~/CraftCrew/tasks/dmo000", "poster.png", 0, FileRole::Result).path, photocraft()));
     out
@@ -1231,6 +1234,49 @@ const LOGO_PNG: &str = "vectorcraft/v1/logo.png";
 const BADGE_PNG: &str = "vectorcraft/v2/badge.png";
 const POSTER_PNG: &str = "photocraft/v1/poster.png";
 const PREVIEW_HOOK: &str = "work/previews/phase-03/frame-0.5s.png";
+/// The same phase's draft clip and its voice-over, with the sizes the files panel shows.
+const PREVIEW_CLIP: &str = "work/previews/phase-03/draft.mp4";
+const CLIP_BYTES: u64 = 2_184_000;
+const CLIP_POSTER: &str = "demo:draft-poster.png";
+const VOICE: &str = "assets/vo_01.wav";
+const VOICE_BYTES: u64 = 412_000;
+
+/// What the daemon would say about the demo's clip and voice-over (`media.info`, `media.poster`),
+/// for both places they are shown: the files (with their sizes) and the phase's report (without).
+fn media(s: &mut UiState) {
+    use craftcrew_proto::media::{MediaInfo, MediaKind};
+    let clip = FileEntry::new(PHASES_FOLDER, PREVIEW_CLIP, CLIP_BYTES, FileRole::Preview).path;
+    let voice = FileEntry::new(PHASES_FOLDER, VOICE, VOICE_BYTES, FileRole::Asset).path;
+    let about_clip = MediaInfo {
+        kind: MediaKind::Video,
+        width: Some(1080),
+        height: Some(1920),
+        duration_s: Some(15.0),
+        fps: Some(30.0),
+        video_codec: Some("h264".into()),
+        audio_codec: Some("aac".into()),
+        channels: Some(2),
+        bytes: CLIP_BYTES,
+    };
+    let about_voice = MediaInfo {
+        kind: MediaKind::Audio,
+        width: None,
+        height: None,
+        duration_s: Some(14.2),
+        fps: None,
+        video_codec: None,
+        audio_codec: Some("pcm_s16le".into()),
+        channels: Some(1),
+        bytes: VOICE_BYTES,
+    };
+    for size in [0, CLIP_BYTES] {
+        s.media.set_info(&clip, size, about_clip.clone());
+        s.media.set_poster(&clip, size, CLIP_POSTER);
+    }
+    for size in [0, VOICE_BYTES] {
+        s.media.set_info(&voice, size, about_voice.clone());
+    }
+}
 const PREVIEW_END: &str = "work/previews/phase-03/frame-14.0s.png";
 
 fn vectorcraft() -> ColorImage {
