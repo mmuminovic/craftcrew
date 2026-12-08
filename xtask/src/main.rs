@@ -121,10 +121,6 @@ fn cmd_smoke(args: &[String]) -> Result<(), String> {
     }
 }
 
-/// `cargo xtask ci` steps run before `layers` and `no-api`.
-const CI_STEPS: &[&[&str]] =
-    &[&["fmt", "--all", "--check"], &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &["test", "--workspace"]];
-
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -273,11 +269,5 @@ mod tests {
         // A mistyped option is an error, not the chain.
         assert!(smoke(&["--generat", "codex"]).unwrap_err().contains("unknown option `--generat`"));
         assert!(SMOKE_USAGE.contains("--generate codex|gemini") && USAGE.contains("smoke --generate codex|gemini"));
-    }
-
-    /// `cargo xtask ci` runs cargo's own checks, then `layers` and `no-api`: never a smoke.
-    #[test]
-    fn ci_never_runs_a_smoke() {
-        assert!(CI_STEPS.iter().all(|step| step.iter().all(|arg| !arg.contains("smoke") && !arg.contains("xtask"))));
     }
 }
