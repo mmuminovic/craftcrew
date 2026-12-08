@@ -24,6 +24,7 @@ mod official;
 mod phases;
 mod probe;
 mod recipes;
+mod render;
 mod reviews;
 mod runner;
 mod self_update;

@@ -90,6 +90,8 @@ macro_rules! named_enum {
 pub mod tts;
 pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
 
+pub mod capabilities;
+
 named_enum! {
     /// Which coding agent runs a task (a local CLI on the user's subscription, never an API).
     pub enum AgentKind ("agent") {

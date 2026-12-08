@@ -19,6 +19,9 @@
 //!   stderr, as the real one).
 //!   `FAKE_MODELS` (a file; `FAKE_MODELS_CODEX`, … for one agent) replaces the answer of `codex
 //!   debug models` / `claude --help` / `agy models`, and `fail` makes it fail (exit 1).
+//! - `codex features list`: [`CODEX_FEATURES`], with the image tool on (`image_generation stable
+//!   true`). `FAKE_FEATURES` (`FAKE_FEATURES_CODEX`): `off` turns that feature off, `fail` makes the
+//!   command fail (exit 1), anything else is a file whose text is the answer.
 //! - `agy --version`: `agy <v>` ([`GEMINI_VERSION`]). `agy` has no sign-in question; with `none`
 //!   a run exits 1 with "Error: authentication required" on stderr and prints nothing.
 //!
@@ -48,6 +51,9 @@ pub const CLAUDE_HELP: &str = include_str!("../fixtures/models/claude-help.txt")
 pub const AGY_MODELS: &str = include_str!("../fixtures/models/agy-models.txt");
 /// The relevant lines of `agy --help` (agy 1.4.3).
 pub const AGY_HELP: &str = include_str!("../fixtures/models/agy-help.txt");
+
+/// The lines around the image tool in `codex features list` (codex-cli 0.171.0).
+pub const CODEX_FEATURES: &str = include_str!("../fixtures/features/codex-features-list.txt");
 
 /// What `agy` says when a run has no sign-in to use.
 pub const GEMINI_AUTH_REQUIRED: &str = "Error: authentication required. Run `agy` in a terminal to sign in.";
@@ -125,6 +131,24 @@ pub struct Call {
     pub anthropic_key: bool,
     /// `FAKE_MODELS`: the text of the model list instead of the fixture, or `fail`.
     pub models: Option<String>,
+    /// `FAKE_FEATURES`: the text of `codex features list` instead of the fixture, `off` or `fail`.
+    pub features: Option<String>,
+}
+
+/// `codex features list`: the fixture, what `FAKE_FEATURES` gave, or a failure.
+fn feature_list(call: &Call) -> Reply {
+    match call.features.as_deref() {
+        Some("fail") => Reply::err("error: unrecognized subcommand 'features'\n".into(), 1),
+        Some("off") => Reply::out(
+            CODEX_FEATURES.replace(
+                "image_generation                         stable             true",
+                "image_generation                         stable             false",
+            ),
+            0,
+        ),
+        Some(text) => Reply::out(text.to_owned(), 0),
+        None => Reply::out(CODEX_FEATURES.to_owned(), 0),
+    }
 }
 
 /// The model list (`fixture`, or what `FAKE_MODELS` gave), or a failure.
@@ -182,6 +206,7 @@ fn codex(call: &Call, args: &[&str]) -> Reply {
     match rest {
         ["--version" | "-V"] => Reply::out(format!("codex-cli {}\n", call.version.as_deref().unwrap_or(CODEX_VERSION)), 0),
         ["debug", "models"] => model_list(call, CODEX_MODELS),
+        ["features", "list"] => feature_list(call),
         ["login", "status"] => match call.auth {
             Auth::Subscription => Reply::err("Logged in using ChatGPT\n".into(), 0),
             Auth::Api if !forced_chatgpt => Reply::err("Logged in using an API key - sk-fake-***12345\n".into(), 0),
@@ -256,7 +281,10 @@ pub fn main() -> ExitCode {
     let models = env(&format!("FAKE_MODELS_{}", agent.to_ascii_uppercase()))
         .or_else(|| env("FAKE_MODELS"))
         .map(|v| if v == "fail" { v } else { std::fs::read_to_string(&v).unwrap_or_default() });
-    let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some(), models };
+    let features = env(&format!("FAKE_FEATURES_{}", agent.to_ascii_uppercase()))
+        .or_else(|| env("FAKE_FEATURES"))
+        .map(|v| if v == "fail" || v == "off" { v } else { std::fs::read_to_string(&v).unwrap_or_default() });
+    let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some(), models, features };
     let r = reply(&call);
     let _ = std::io::stdout().write_all(r.stdout.as_bytes());
     let _ = std::io::stderr().write_all(r.stderr.as_bytes());
@@ -275,6 +303,7 @@ mod tests {
             version: None,
             anthropic_key: false,
             models: None,
+            features: None,
         })
     }
 
@@ -306,8 +335,30 @@ mod tests {
             version: None,
             anthropic_key: false,
             models: Some("fail".into()),
+            features: None,
         });
         assert_eq!(failing.code, 1);
+    }
+
+    #[test]
+    fn the_feature_list() {
+        let ask = |features: Option<&str>| {
+            reply(&Call {
+                agent: "codex".into(),
+                args: ["-c", "forced_login_method=\"chatgpt\"", "features", "list"].iter().map(|a| (*a).to_owned()).collect(),
+                auth: Auth::Subscription,
+                version: None,
+                anthropic_key: false,
+                models: None,
+                features: features.map(str::to_owned),
+            })
+        };
+        assert_eq!((ask(None).code, ask(None).stdout.as_str()), (0, CODEX_FEATURES));
+        assert!(CODEX_FEATURES.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["image_generation", "stable", "true"]));
+        assert!(ask(Some("off")).stdout.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["image_generation", "stable", "false"]));
+        assert_eq!(ask(Some("fail")).code, 1);
+        assert_eq!(ask(Some("???")).stdout, "???");
+        assert_eq!(call("claude", &["features", "list"], Auth::Subscription).code, 2);
     }
 
     #[test]

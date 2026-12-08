@@ -861,6 +861,33 @@ The agent's instructions (`## Material that makes it better`) and the skill `cra
 when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
 never watermarked files, other brands' assets or stock passed off as the user's product.
 
+## AI generation
+
+Pictures and video are only ever made by an agent CLI's own built-in tool, on its subscription
+(hard rule 2): CraftCrew calls no image or video service and holds no key for one.
+
+- **What each agent can make** (`craftcrew_agents::capabilities`, `craftcrew_proto::capabilities`):
+  - Codex has a built-in image tool (`image_gen`, on the ChatGPT plan's limits) behind the feature
+    `image_generation`. `codex features list` prints `<name> <stage> <true|false>` per line (a stage
+    may be several words); that line is the check, asked with the cleaned environment and
+    `forced_login_method="chatgpt"`. On → `image: yes`; off or not listed → `no` with what to do;
+    the command fails or prints nothing recognizable → `unknown`.
+  - `agy` has a `generate_image` tool and no command that says so: installed and signed in with a
+    Google account → `image: yes`, `checked: assumed`.
+  - Claude Code has no image tool: `no`, `checked: known`. It writes SVG and HTML.
+  - `video` is `no` for all three: no agent CLI makes a clip on a subscription. Video stays a
+    hand-off (the prompts are written for the user's own tool).
+- **`agents.capabilities {agent?, refresh?}`** → `Capabilities {agents: [AgentCapabilities {agent,
+  image, video, how, reason, checked: cli|assumed|known, cli_version}], render: [RenderTool {name,
+  path, note}]}`. The sign-in is asked each time; Codex's feature list is kept in
+  `cache/agents/codex-features.json` for a day and for the same CLI version (`refresh` asks again),
+  and only an answer that could be read is kept. `render` lists the programs that turn code into a
+  picture: `chromium` (Chrome, Chromium, Edge or Brave; `CRAFTCREW_BROWSER`, when set, is the only
+  one considered) and `node`.
+- `craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]`; `doctor` carries the
+  same list (`DoctorReport.capabilities`) and prints a line per agent. Nothing is spent: no prompt
+  is sent, only `--version`, the sign-in and `features list` are asked.
+
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,

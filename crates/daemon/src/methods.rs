@@ -164,7 +164,7 @@ struct AgentParams {
     agent: craftcrew_proto::AgentKind,
 }
 
-/// `agents.models`: one agent (or all), read anew with `refresh`.
+/// `agents.models` / `agents.capabilities`: one agent (or all), read anew with `refresh`.
 #[derive(Deserialize, Default)]
 struct ModelsParams {
     agent: Option<craftcrew_proto::AgentKind>,
@@ -476,6 +476,10 @@ pub fn builtin() -> Registry {
     r.add("agents.models", |d, _, p| {
         let ModelsParams { agent, refresh } = params("agents.models", p)?;
         to_value(crate::agent_models::models(d, agent, refresh))
+    });
+    r.add("agents.capabilities", |d, _, p| {
+        let ModelsParams { agent, refresh } = params("agents.capabilities", p)?;
+        to_value(crate::agent_models::capabilities(d, agent, refresh))
     });
     r.add("agents.install", |d, _, p| {
         let AgentParams { agent } = params("agents.install", p)?;

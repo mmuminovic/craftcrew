@@ -71,6 +71,7 @@ fn hello_status_and_permissions() {
     assert_eq!(
         status.methods,
         [
+            "agents.capabilities",
             "agents.install",
             "agents.limits",
             "agents.models",
