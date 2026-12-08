@@ -125,7 +125,7 @@ You → craftcrew (window) / craftcrew (terminal)
   Without a filter the hub (`app_commands`) gives the agent only ids by kind, and descriptions
   and parameters with `filter` (one or more words, at most 60 commands): the full list with
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
-  notes (`runner::APP_NOTES`, e.g. how PhotoCraft saves files under automation) and the turn
+  notes (`runner::APP_NOTES`: how PhotoCraft saves files under automation; how FilmCraft's, EffectCraft's and SoundCraft's exports, renders and bounces are followed without `wait: true`) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.

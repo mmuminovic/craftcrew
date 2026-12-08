@@ -630,13 +630,43 @@ fn cut(text: &str, max: usize) -> String {
 
 /// What the agent should know about saving and opening files in an app, where the usual
 /// commands do not work under automation.
-pub const APP_NOTES: &[(CraftApp, &str)] = &[(
-    CraftApp::PhotoCraft,
-    "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
+/// For the video and sound apps: how their long work (an export, a render, a bounce) is followed.
+pub const APP_NOTES: &[(CraftApp, &str)] = &[
+    (
+        CraftApp::PhotoCraft,
+        "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
      `file.saveACopy`, `file.export.*`, `layer.exportAs`). Open with the `app_call` method `app.open {\"path\": …}`, and save \
      and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
      flattened), with paths in ~/CraftCrew; send to another app with the `transfer` tool.",
-)];
+    ),
+    (
+        CraftApp::FilmCraft,
+        "In FilmCraft an export, a render, proxies, scene detection and a model download are jobs: never send `wait: true`. \
+     `file.exportMedia` (also `export.quick`, and `export.queue.add` with `export.queue.start`) answers at once with `{job, path}`; \
+     CraftCrew follows the job, and `app_wait` with `app: \"filmcraft\"` and the `job` (or the `path`) waits for it. Progress is \
+     in `jobs.list` (`progress`, `etaSeconds`, `finished`, `result`); `export.queue.list` shows only the export queue. When the \
+     wait ends before the job does, the job is still running: call `app_wait` again and never start the same export a second \
+     time; `jobs.cancel` with the `job` stops it. A file that exists is not finished until its job is. An image sequence is \
+     written as numbered files (`a000.png`, …): take `path` from the job's result.",
+    ),
+    (
+        CraftApp::EffectCraft,
+        "In EffectCraft `renderQueue.render` waits by default and a request to the app ends after 60 seconds: send it with \
+     `wait: false`, never with `wait: true`. It answers with the ids being rendered; CraftCrew follows the render, and \
+     `app_wait` with `app: \"effectcraft\"` and the output `path` waits for the file. Progress is in `renderQueue.list` (each \
+     item's status); tracking, stabilizing, Roto Brush and the footage check are in `jobs.list` and in `track.status`, \
+     `warp.status`, `camera.solveStatus`, `roto.status` and `objectMatte.status`. While a render runs a second one is refused, \
+     and edits made meanwhile are not in it. When the wait ends before the render does, it is still running: call `app_wait` \
+     again; `renderQueue.stop` stops it.",
+    ),
+    (
+        CraftApp::SoundCraft,
+        "SoundCraft has no jobs and no `wait`: `file.bounce_mix` and `file.bounce_stems` answer only when the files are written, \
+     with the peak and the loudness in LUFS. A long bounce can outlast the request (the app answers within 90 seconds) and come \
+     back as a timeout while it still runs: do not bounce again; `app_wait` with `app: \"soundcraft\"` and the `path` waits \
+     for the file. Bounce the exact range (`start`, `end`) the video needs, and a new mix to a new file name.",
+    ),
+];
 
 /// The agent's instructions for `task`, which may take `max_turns` turns.
 pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
@@ -1190,6 +1220,41 @@ mod tests {
         let file = folder.join("a0.jpg");
         assert_eq!(listing(&file, 10), "A file (2 KB)\n");
         assert_eq!(material_dirs(&[file, folder.clone(), folder.join("a1.jpg")]), [folder]);
+    }
+
+    /// The video and sound apps: each gets its own note on long work, and only where it is used.
+    #[test]
+    fn notes_for_the_video_and_sound_apps() {
+        use CraftApp::{EffectCraft, FilmCraft, SoundCraft};
+        let note = |app: CraftApp| {
+            let notes: Vec<&str> = APP_NOTES.iter().filter(|(a, _)| *a == app).map(|(_, n)| *n).collect();
+            assert_eq!(notes.len(), 1, "{app}: one note");
+            notes[0]
+        };
+        let (film, effect, sound) = (note(FilmCraft), note(EffectCraft), note(SoundCraft));
+        for (app, text) in [("filmcraft", film), ("effectcraft", effect), ("soundcraft", sound)] {
+            // CraftCrew follows the long work; the agent waits with `app_wait` and never starts it twice.
+            assert!(text.contains(&format!("`app_wait` with `app: \"{app}\"`")), "{text}");
+            assert!(text.contains("still run") && text.contains("again"), "{app}: what to do when the wait ends first: {text}");
+            // `wait: true` is named only to forbid it.
+            for (at, _) in text.match_indices("`wait: true`") {
+                assert!(text[..at].ends_with("never send ") || text[..at].ends_with("never with "), "{app}: {text}");
+            }
+            assert!(!text.contains("  "), "{app}: the line breaks of the source are not in the text: {text:?}");
+        }
+        // Where the progress is read, per app.
+        assert!(film.contains("never send `wait: true`") && film.contains("`jobs.list`") && film.contains("`jobs.cancel`"), "{film}");
+        assert!(effect.contains("`wait: false`") && effect.contains("`renderQueue.list`") && effect.contains("`renderQueue.stop`"), "{effect}");
+        assert!(sound.contains("no jobs and no `wait`") && sound.contains("`file.bounce_mix`"), "{sound}");
+
+        let mut t = task("abc123", Claude, &[FilmCraft, SoundCraft], 0);
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        let notes = text.split_once("## Notes for the apps").map(|(_, n)| n).unwrap_or_default();
+        assert!(notes.contains(&format!("- {film}\n")) && notes.contains(&format!("- {sound}\n")), "{text}");
+        assert!(!notes.contains("renderQueue.render") && !notes.contains("PhotoCraft refuses"), "only the apps of the task: {notes}");
+        t.apps = vec![EffectCraft];
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        assert!(text.contains(&format!("- {effect}\n")) && !text.contains("file.bounce_mix") && !text.contains("jobs.cancel"), "{text}");
     }
 
     #[test]
