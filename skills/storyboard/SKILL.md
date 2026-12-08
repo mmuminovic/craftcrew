@@ -1,6 +1,6 @@
 ---
 name: storyboard
-description: For a storyboard, shot list or animatic sheets, when a promo, ad or explainer video needs its shots planned and signed off, and before motion prompts: storyboard.md with every shot, and numbered sheets in FigCraft or VectorCraft as PNG and PDF. No clip before its panel is approved.
+description: For a storyboard, shot list or animatic sheets, when a promo, ad or explainer video needs its shots planned and signed off, and before motion prompts - storyboard.md with every shot, and numbered sheets in FigCraft or VectorCraft as PNG and PDF. No clip before its panel is approved.
 ---
 
 # Storyboard

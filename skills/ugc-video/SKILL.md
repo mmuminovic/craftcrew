@@ -1,6 +1,6 @@
 ---
 name: ugc-video
-description: For a UGC video, a creator or influencer video, a TikTok-style review, unboxing, try-on, haul, tutorial or talking-head ad: a real creator (brief, shot list, edit in FilmCraft) or a labelled fictional AI presenter; no fake testimonials. Brand commercial: ai-commercial; product footage: promo-video.
+description: For a UGC video, a creator or influencer video, a TikTok-style review, unboxing, try-on, haul, tutorial or talking-head ad - a real creator (brief, shot list, edit in FilmCraft) or a labelled fictional AI presenter; no fake testimonials. A commercial is ai-commercial, product footage promo-video.
 ---
 
 # UGC video

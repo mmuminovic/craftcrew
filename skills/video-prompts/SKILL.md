@@ -1,6 +1,6 @@
 ---
 name: video-prompts
-description: For video or image-to-video prompts, a video with generated shots, and after the storyboard is approved before any clip is made: the motion prompt per clip for the user's own AI video tool (what moves, the camera, pace, audio, what stays still), takes judged and logged in prompts.md.
+description: For video or image-to-video prompts, a video with generated shots, and after the storyboard is approved before any clip is made - the motion prompt per clip for the user's own AI video tool (what moves, the camera, pace, audio, what stays still), takes judged and logged in prompts.md.
 ---
 
 # Video prompts

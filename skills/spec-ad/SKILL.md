@@ -1,6 +1,6 @@
 ---
 name: spec-ad
-description: For a spec ad, brand film, launch spot, product reveal or a "one-take" commercial that should look like a big-brand TV spot: one continuous camera move through a 2.5D world in EffectCraft on a beat grid shared with SoundCraft's music, then 16:9, 9:16, 1:1 and 4:5 from the same scene.
+description: For a spec ad, brand film, launch spot, product reveal or a "one-take" commercial that should look like a big-brand TV spot - one continuous camera move through a 2.5D world in EffectCraft on a beat grid shared with SoundCraft's music, then 16:9, 9:16, 1:1 and 4:5 from the same scene.
 ---
 
 # Spec ad (one-take commercial)

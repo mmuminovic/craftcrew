@@ -1,6 +1,6 @@
 ---
 name: talking-head-edit
-description: Use when the user has a raw recording of someone talking to camera (a reel, a YouTube talk, a founder or expert clip) and wants it edited in FilmCraft - best take per sentence, pauses and fillers out, jump cuts hidden, graphics and cutaways, captions - with the cut list approved before any cut.
+description: For a raw recording of someone talking to camera (a reel, a YouTube talk, a founder or expert clip) to edit in FilmCraft - best take per sentence, pauses and fillers out, jump cuts hidden, graphics and cutaways, captions, with the cut list approved before any cut.
 ---
 
 # Talking-head edit

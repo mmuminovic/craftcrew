@@ -1,6 +1,6 @@
 ---
 name: carousel
-description: For a carousel, swipe post, slides, a LinkedIn document or a multi-image post for Instagram, LinkedIn or TikTok: a slide-by-slide structure, a first slide that works alone, one idea per slide, one CTA at the end, exported as numbered PNGs (a PDF for LinkedIn) with the caption.
+description: For a carousel, swipe post, slides, a LinkedIn document or a multi-image post for Instagram, LinkedIn or TikTok - a slide-by-slide structure, a first slide that works alone, one idea per slide, one CTA at the end, exported as numbered PNGs (a PDF for LinkedIn) with the caption.
 ---
 
 # Carousel

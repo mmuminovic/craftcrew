@@ -1,6 +1,6 @@
 ---
 name: delivery-handoff
-description: For packaging, delivering, handing over, wrapping up or exporting everything, at the end of a campaign or of a job with several deliverables: finals sorted into deliverables/<platform or use>/, sources kept, a contact sheet and a README; nothing deleted or overwritten.
+description: For packaging, delivering, handing over, wrapping up or exporting everything, at the end of a campaign or of a job with several deliverables - finals sorted into deliverables/<platform or use>/, sources kept, a contact sheet and a README; nothing deleted or overwritten.
 ---
 
 # Delivery and hand-over
@@ -19,7 +19,8 @@ Check every command and its parameters with `app_commands` for the installed ver
    placement, print, web, presentation, manufacturing), the formats and sizes from the brief, and
    for each the newest version (`-v3` over `-v2`) unless the user chose another. Write it before
    you export anything, and ask yourself what is missing (a format, a size, a poster). Say what is
-   missing rather than inventing it.
+   missing rather than inventing it. Captions and post texts that go into the pack come from
+   `copy.md` (skill `copywriting`), in the job's language, the same CTA words in every piece.
 2. **Fonts**, once for the whole job: the ones in `brand.json` (skill `brand-kit`, with the name
    for each app in `fonts.<role>.apps.<app>`), else a pair from the skill `typography` reference,
    written into `brand.json`. Every format, platform and app uses the same fonts for the same

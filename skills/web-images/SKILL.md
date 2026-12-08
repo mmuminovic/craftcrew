@@ -1,6 +1,6 @@
 ---
 name: web-images
-description: Use when images go on a website - a hero, content pictures, a link preview (OG image, 1200 x 630), a favicon and app icon set. The format per image (WebP, AVIF, JPEG, PNG, SVG), the display size with a 2x file, weight targets, names and alt text, in web/ with og.jpg, the icons and alt.md.
+description: For images that go on a website (a hero, content pictures, a link preview or OG image at 1200 x 630, a favicon and app icon set) - the format per image (WebP, AVIF, JPEG, PNG, SVG), the display size with a 2x file, weight targets, names and alt text, in web/ with og.jpg, the icons and alt.md.
 ---
 
 # Web images

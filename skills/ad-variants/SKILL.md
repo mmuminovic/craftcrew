@@ -1,6 +1,6 @@
 ---
 name: ad-variants
-description: For ad variants, A/B or split tests, several versions of a creative or options to test: variants from one master, each changing one thing (headline, CTA, color, visual or layout), named consistently and listed in variants.csv with its hypothesis.
+description: For ad variants, A/B or split tests, several versions of a creative or options to test - variants from one master, each changing one thing (headline, CTA, color, visual or layout), named consistently and listed in variants.csv with its hypothesis.
 ---
 
 # Ad variants

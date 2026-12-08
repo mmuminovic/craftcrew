@@ -1,6 +1,6 @@
 ---
 name: craftcrew-basics
-description: For any task that opens, edits, exports or moves files in the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, FigCraft and the others): how to work through the CraftCrew tools, which app makes which deliverable, and how to get better material from the user or the web.
+description: For any task that opens, edits, exports or moves files in the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, FigCraft and the others) - how to work through the CraftCrew tools, which app makes which deliverable, and how to get better material from the user or the web.
 ---
 
 # Working through CraftCrew

@@ -2,10 +2,10 @@
 name: Product Hunt launch kit
 category: Full campaigns
 description: Everything a launch day on Product Hunt needs, planned first and made phase by phase with a review after each: the listing text with counted limits, the thumbnail, the gallery, a 45 s demo from real screen recordings, the link preview, announcement cards, posts and emails, and a run sheet for the day.
-skills: copywriting, marketing-strategy, brand-kit, ad-creative, graphic-design, social-formats, web-images, promo-video, music-for-video, creative-review, campaign-pack
+skills: copywriting, marketing-strategy, brand-kit, ad-creative, graphic-design, social-formats, web-images, promo-video, music-for-video, creative-review, delivery-handoff
 plan_first: true
 ---
-Prepare the Product Hunt launch of `{{PRODUCT}}` by `{{BRAND}}` on `{{LAUNCH_DATE}}`: one promise for `{{AUDIENCE}}`, said the same way in the listing, the gallery, the demo and every announcement, all built from the product's real screens and facts. Use copywriting for every line (and marketing-strategy for the position when none is given); brand-kit for the system; graphic-design and social-formats in FigCraft for the thumbnail, the gallery and the cards; web-images for the link preview of `{{URL}}`; promo-video and music-for-video in FilmCraft or EffectCraft and SoundCraft for the demo; creative-review and campaign-pack for the review and the pack. You prepare the launch; the day itself is the user's, in `handoff.md`.
+Prepare the Product Hunt launch of `{{PRODUCT}}` by `{{BRAND}}` on `{{LAUNCH_DATE}}`: one promise for `{{AUDIENCE}}`, said the same way in the listing, the gallery, the demo and every announcement, all built from the product's real screens and facts. Use copywriting for every line (and marketing-strategy for the position when none is given); brand-kit for the system; graphic-design and social-formats in FigCraft for the thumbnail, the gallery and the cards; web-images for the link preview of `{{URL}}`; promo-video and music-for-video in FilmCraft or EffectCraft and SoundCraft for the demo; creative-review and delivery-handoff for the review and the pack. You prepare the launch; the day itself is the user's, in `handoff.md`.
 
 ## Inputs
 

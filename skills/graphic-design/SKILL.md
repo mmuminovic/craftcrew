@@ -1,6 +1,6 @@
 ---
 name: graphic-design
-description: For every static visual for social media or ads (post, ad, poster, carousel slide, thumbnail, cover, banner): one focal point, a reading order, a grid with margins, a type scale for phones, brand colors, then checked at phone size in two rounds. With social-formats and ad-creative.
+description: For every static visual for social media or ads (post, ad, poster, carousel slide, thumbnail, cover, banner) - one focal point, a reading order, a grid with margins, a type scale for phones, brand colors, then checked at phone size in two rounds. With social-formats and ad-creative.
 ---
 
 # Graphic design

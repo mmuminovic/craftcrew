@@ -1,6 +1,6 @@
 ---
 name: social-formats
-description: For social media posts, stories, reels, thumbnails or covers, or "all formats" of a visual: sizes, safe zones and export settings for Instagram, TikTok, YouTube, Facebook, LinkedIn, X and Pinterest, and how to make every format from one master design or video.
+description: For social media posts, stories, reels, thumbnails or covers, or "all formats" of a visual - sizes, safe zones and export settings for Instagram, TikTok, YouTube, Facebook, LinkedIn, X and Pinterest, and how to make every format from one master design or video.
 ---
 
 # Social formats

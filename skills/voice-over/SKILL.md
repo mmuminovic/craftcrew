@@ -1,6 +1,6 @@
 ---
 name: voice-over
-description: Only when the user asks for a narrator, voice-over, VO or spoken script, never on your own: write and record the narration for a promo, explainer or tutorial video with CraftCrew's narrator (ElevenLabs or Edge TTS) and lay it under the cut in FilmCraft or EffectCraft, with captions from its timing.
+description: Only when the user asks for a narrator, voice-over, VO or spoken script, never on your own - write and record the narration for a promo, explainer or tutorial video with CraftCrew's narrator (ElevenLabs or Edge TTS) and lay it under the cut in FilmCraft or EffectCraft, with captions from its timing.
 ---
 
 # Voice-over

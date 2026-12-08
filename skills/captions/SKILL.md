@@ -1,6 +1,6 @@
 ---
 name: captions
-description: Use when a video needs captions or subtitles - from the transcript to styled captions in FilmCraft with the right page size, placement inside each format's safe zone, the spoken word emphasized when asked, burned in or as a side file, and a check frame per format.
+description: For captions or subtitles on a video - from the transcript to styled captions in FilmCraft with the right page size, placement inside each format's safe zone, the spoken word emphasized when asked, burned in or as a side file, and a check frame per format.
 ---
 
 # Captions

@@ -741,11 +741,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
     that is none.
   - Nothing `[skills] disabled` names is added on CraftCrew's own account, and everything but
     the named ones and the core stops when the descriptions reach 6,000 characters
-    (`skills::LISTING_BUDGET`). Built-in descriptions are at most 300 characters and say first
-    what the skill is for (`skills::MAX_BUILTIN_DESCRIPTION`, a test). Claude's environment gets
-    `SLASH_COMMAND_TOOL_CHAR_BUDGET=16000` unless the user set their own
-    (`craftcrew_agents::env::skill_listing_budget`), so Claude Code lists every skill it was given.
-  - A built-in skill that is not in `skills::APPS` yet counts as one for any app.
+    (`skills::LISTING_BUDGET`). Built-in descriptions are at most 300 characters, say first
+    what the skill is for (`skills::MAX_BUILTIN_DESCRIPTION`) and stand on one line as plain YAML
+    (no `: ` and no ` #` in them: Codex and Claude Code read the frontmatter with a YAML parser);
+    tests keep both. Claude's environment gets `SLASH_COMMAND_TOOL_CHAR_BUDGET=16000` unless the
+    user set their own (`craftcrew_agents::env::skill_listing_budget`), so Claude Code lists every
+    skill it was given.
+  - Every built-in skill has its line in `skills::APPS` (a test); one with no apps there is for
+    any app.
 - **How agents get them:** before an agent starts, the runner copies the chosen skills into the
   working folder — the task's, or the session's for a session
   message — where that agent finds a folder's skills by itself (`skills::install_held`):
@@ -770,18 +773,6 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   licences (`NOTICE.md`) are in a skills folder once: the `NOTICE.md` of each skill that carries
   them is a hard link to `<skills folder>/NOTICE.md` (a file of that name with another text is
   left alone, and the skills then have their own copies).
-  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024, one line); a user's skill that does
-  not parse is left out with a warning.
-- **How agents get them:** before an agent starts, the runner copies the chosen skills (all but
-  `[skills] disabled`) to `<working folder>/.claude/skills/<name>/` — the task's folder, or the
-  session's for a session message — each with the marker `.craftcrew-managed`. Only CraftCrew's own
-  copies are replaced or removed (a skill no longer chosen); a skill the user put there without the
-  marker stays. Claude Code finds them in its working folder by itself and may load them (`Skill`
-  is among its allowed tools in every mode); Codex gets `## Skills` in its instructions (name,
-  description, path of each `SKILL.md`) and reads them itself. Gemini's copies also go to
-  `<working folder>/.agents/skills/<name>/`, where `agy` finds a workspace's skills (same marker and
-  rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
-  that fails is logged.
 - **What else an agent would load, and what `isolate_skills` / `isolate_mcp` (both on by default)
   leave out:**
 
@@ -806,30 +797,28 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   choice counts from the session's next message and may include a skill `skills.disabled` names;
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
-  session that chose only `promo-video` still gets the font rules (`typography`), the sizes
-  (`social-formats`) and the two others it names most. The companion is added to what the agent
-  gets (its folder, Gemini's `## Skills`), not to the session's choice; it is the user's skill of
-  that name when there is one, nothing when there is none, and never one `[skills] disabled`
-  names (the user turned it off). The runner logs "skill typography added for promo-video". A
-  skill that only came along does not make a message one with a voice-over (› Narration).
+  session that chose only `promo-video` still gets the font rules (`typography`), how things move
+  (`motion-direction`) and the two others it names most. `skills::COMPANIONS` lists the ones a
+  skill needs whether its text names them or not, and they come before any that is only named:
+  `typography` with every skill that puts text on a piece, `copywriting` with the ten that write
+  the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
+  `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
+  `ui-screens`), `motion-direction` with the video skills (`promo-video`, `spec-ad`,
+  `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
+  `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
+  one of them), `captions` with the editing skills. A line there holds at most four, as many as
+  come with a session's choice, so every one of a line does come (a test). The companion is
+  added to what the agent gets (its folder, Gemini's `## Skills`), not to the session's choice;
+  it is the user's skill of that name when there is one, nothing when there is none, and never
+  one `[skills] disabled` names (the user turned it off). The runner logs "skill typography
+  added for promo-video". A skill that only came along does not make a message one with a
+  voice-over (› Narration).
 - `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
-  task gets it"); the Settings screen turns each on or off by
-- **Companions** (`skills::COMPANIONS`, `skills::with_companions`): a skill that points to another
-  brings it along. Every visual skill (`social-formats`, `ad-variants`, `ad-creative`,
-  `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
-  `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
-  brings `typography`, so a session that chose only `promo-video` still gets the font rules it
-  refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
-  `## Skills`), not to the session's choice; it is the user's skill of that name when there is
-  one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
-  off). The runner logs "skill typography added for promo-video". The video skills (`promo-video`,
-  `spec-ad`, `ai-commercial`, `ugc-video`, `broll-cutaways`) bring `motion-direction` the same way:
-  how things move (easing by role, durations, reading time, transitions with a cause).
-- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
-  default, the Sessions screen chooses per session ("Skills · N": folded by default and when another
-  session opens; open, it lists the skills the agent gets, "Show all N" every skill, at most 200 pt
-  tall with the rest scrolled, "Hide" folds it); `craftcrew skills list`,
-  `craftcrew session send --skills a,b` (`none`: no skills).
+  task gets it"); the Settings screen turns each on or off by default, the Sessions screen
+  chooses per session ("Skills · N": folded by default and when another session opens; open, it
+  lists the skills the agent gets, "Show all N" every skill, at most 200 pt tall with the rest
+  scrolled, "Hide" folds it); `craftcrew skills list`, `craftcrew session send --skills a,b`
+  (`none`: no skills).
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 - **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
   Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by
@@ -847,7 +836,7 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   nothing invented that can be checked in the real world; where the brief says to wait for the
   user, ask only if the message may ask; copy in the request's language). A crew's steps and the
   phases of work in phases carry it too. The template's skills go with those tasks
-  (`templates::with_skills`), not into the session's choice; an unknown skill is a warning
+  (`daemon::templates::skills_of`, which `skills::choose` takes whole), not into the session's choice; an unknown skill is a warning
   (`SessionSent.warnings`, shown above the chat). `plan_first`: `sessions.send` plans first with
   such a template unless the request says `plan_first: false`. `generator` (the frontmatter's, else
   a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video

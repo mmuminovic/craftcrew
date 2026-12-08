@@ -1,6 +1,6 @@
 ---
 name: business-documents
-description: For a proposal, quote, brief, report, case study, one-pager, letter or any Word document in WordCraft: a clear structure, styles, contents, headers and page numbers, pictures and tables, checked page by page, handed over as .docx and .pdf. More design than text: DesignCraft.
+description: For a proposal, quote, brief, report, case study, one-pager, letter or any Word document in WordCraft - a clear structure, styles, contents, headers and page numbers, pictures and tables, checked page by page, handed over as .docx and .pdf. With more design than text, use DesignCraft.
 ---
 
 # Business documents

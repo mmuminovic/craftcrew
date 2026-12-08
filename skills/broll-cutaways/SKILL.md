@@ -1,6 +1,6 @@
 ---
 name: broll-cutaways
-description: For adding b-roll, cutaways, product shots or overlay clips to a video that is already cut (talking head, UGC ad, testimonial) in FilmCraft: silent cutaways timed to the words from the transcript or SRT while the sound runs on. It never extends, re-cuts or re-voices the base.
+description: For adding b-roll, cutaways, product shots or overlay clips to a video that is already cut (talking head, UGC ad, testimonial) in FilmCraft - silent cutaways timed to the words from the transcript or SRT while the sound runs on. It never extends, re-cuts or re-voices the base.
 ---
 
 # B-roll cutaways

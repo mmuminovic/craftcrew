@@ -1,6 +1,6 @@
 ---
 name: ai-commercial
-description: For an AI commercial, product ad, TV-style spot or brand film from generated stills and clips: a look bible, one presenter reference, the real product composited in PhotoCraft or EffectCraft, the edit in FilmCraft, 6-60 s cuts. A creator's take is ugc-video; real footage is promo-video.
+description: For an AI commercial, product ad, TV-style spot or brand film from generated stills and clips - a look bible, one presenter reference, the real product composited in PhotoCraft or EffectCraft, the edit in FilmCraft, 6-60 s cuts. A creator's take is ugc-video; real footage is promo-video.
 ---
 
 # AI commercial

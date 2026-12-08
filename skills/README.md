@@ -10,22 +10,25 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
 - `SKILL.md` starts with YAML frontmatter: `name` (lowercase letters, digits and hyphens, at most
   64 characters, the folder's name) and `description` (at most 1024 characters: what it does and
   **when to use it**). A built-in one is at most 300 characters on one line and says first what
-  the skill is for ("For a promo, teaser, ad, reel … : …"): the agent reads every description it
+  the skill is for ("For a promo, teaser, ad, reel … - …"): the agent reads every description it
   is given before it opens a skill, and a task's descriptions together stay under 6,000
-  characters. A description written as a folded
-  or block scalar (`description: >`, `|`) or going on over indented lines is read as one line.
-  Only keys at the left edge count: a `description` under `metadata:` is not the skill's.
+  characters. It is plain YAML: no `: ` (colon and space) and no ` #` in it, which a YAML parser
+  takes for a map and a comment (Codex and Claude Code read the frontmatter with one); write
+  ` - ` or a full sentence instead. Tests keep the length, the first words and the YAML. In a
+  user's skill, a description written as a folded or block scalar (`description: >`, `|`), in
+  quotes or going on over indented lines is read as one line. Only keys at the left edge count:
+  a `description` under `metadata:` is not the skill's.
 - English, short and operational: when to use it, the steps, a quality checklist, how to name the
   files, what to say in the summary.
 - **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
   ArtCraft apps only through the CraftCrew MCP tools (`apps_list`, `app_commands`,
   `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `transfer`,
   `workspace_info`, `render_html`, which renders an HTML or SVG file of the session into a PNG,
-  the narrator's `narrate` and `narration_voices`, and `fetch_file`, which
-  `workspace_info`, the narrator's `narrate` and `narration_voices`, `fetch_file`, which
-  saves a reference, stock picture, sound or font found on the web into the references folder
-  with its source and license, and `image_info`, which reads what image files are: pixel size,
-  format, color mode, bits, ppi, color profile, alpha and bytes, in every permission mode) and the apps' official `<app>__…` tools. A voice-over is spoken by CraftCrew's narrator (skill `voice-over`); a skill
+  the narrator's `narrate` and `narration_voices`, `fetch_file`, which saves a reference, stock
+  picture, sound or font found on the web into the references folder with its source and
+  license, and `image_info`, which reads what image files are: pixel size, format, color mode,
+  bits, ppi, color profile, alpha and bytes, in every permission mode) and the apps' official
+  `<app>__…` tools. A voice-over is spoken by CraftCrew's narrator (skill `voice-over`); a skill
   never names a speech service, a program or a key.
 - Material and questions: a skill names what user material would make its result much better and
   what to do without it; the shared rules (the quick quiz, free references from the web, licenses)
@@ -47,16 +50,17 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   CraftApp::FilmCraft])`) names the apps the skill's work is done in. A task whose session chose
   no skills gets the ones that share an app with it; a skill with no apps (`&[]`: strategy,
   typography, review) comes when the message's words fit its name and description, or when a
-  chosen skill names it. A built-in skill without a line counts as one for any app.
+  chosen skill names it. Every built-in skill has its line (a test).
 - **Companions:** a skill that relies on another names it in backticks (`typography`) in its
   text: an agent given the one gets the ones it names most, unless `[skills] disabled` names
   them or they are for apps the task may not use. A test fails when "the skill `x`" is no skill.
-  `COMPANIONS` is only for a companion the text does not name.
+  A line in `COMPANIONS` there is for a companion the skill must get whether its text names it
+  or not, and it comes before the ones that are only named: `typography` with every skill that
+  puts text on a piece, `copywriting` with the ones that write the words of theirs,
+  `motion-direction` with the video skills, `captions` with the editing skills. At most four in
+  a line (as many as come with a skill a session chose).
 - `NOTICE.md` (the licences of adapted material) is listed as a file of every skill that says
   "NOTICE.md next to this file"; a working folder holds it once.
-- A skill that relies on another names it in `COMPANIONS` there (every visual skill brings
-  `typography`, every video skill `motion-direction`): an agent given the one gets the other too,
-  unless `[skills] disabled` names it.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents do not get.

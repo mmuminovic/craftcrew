@@ -1,6 +1,6 @@
 ---
 name: product-scenes
-description: For product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of a product without a photo shoot: prompts for the user's own AI image tool with the real photo as reference, the real packshot composited in PhotoCraft. Real photos: product-photo; 3D: product-3d.
+description: For product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of a product without a photo shoot - prompts for the user's own AI image tool with the real photo as reference, the real packshot composited in PhotoCraft. Real photos are product-photo, 3D product-3d.
 ---
 
 # Product scenes
