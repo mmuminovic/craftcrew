@@ -943,6 +943,9 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `report-pack` | Data (`--var data=…`) to a checked GridCraft workbook, a DeckCraft deck with charts of the same numbers, and one combined PDF in PdfCraft. |
 | `proposal-pdf` | A proposal written and laid out in WordCraft (`.docx`, `.pdf`), finished in PdfCraft. |
 | `product-render` | A product modelled in SolidCraft, its material in MaterialCraft, labelled in TextureCraft, renders finished in PhotoCraft. |
+| `captions-and-loudness` | Every video of a folder (`--var folder=…`) gets captions written from its speech and burned in, then its loudness set (`--var lufs=-14`). No app and no AI: the media tools do it. Needs a speech-to-text program (`craftcrew deps`). |
+| `folder-to-contact-sheet` | A sheet of frames (`--var tiles=4x3`) for every video of a folder, then the list of the sheets with their sizes. No app and no AI. |
+| `video-to-shorts` | Vertical shorts from one long video (`--var video=…`): the media tools find the scenes, an agent in FilmCraft (read-only) chooses the moments, and the media tools cut, crop and export each for `--var platform=shorts` (or `reels`, `tiktok`), with `--var captions=yes` burned in. |
 | `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
 
 ```sh
@@ -952,6 +955,8 @@ craftcrew recipe run raw-to-pdf --var raw=~/Pictures/IMG_0042.CR3 --var out=~/De
 craftcrew recipe run raw-to-pdf --var raw=… --var out=…
 craftcrew recipe run resize-for-platforms --var source=~/Desktop/poster.png --var campaign=spring
 craftcrew recipe run creative-audit --var file=~/CraftCrew/sessions/b3lq5m/promo-v2.mp4 --var placement="Instagram Reels, installs"
+craftcrew recipe run captions-and-loudness --var folder=~/Movies/interviews --dry-run   # the command for each file
+craftcrew recipe run video-to-shorts --var video=~/Movies/talk.mp4 --var platform=reels --var captions=yes
 craftcrew recipe runs
 craftcrew recipe resume <run-id>          # run the failed/cancelled steps again
 ```
@@ -1000,6 +1005,50 @@ workspace folder as a whole path. An agent step may name its `agent` (`claude`, 
 `gemini`), work `headless = true` (no app windows, on copies in its task folder) and take an
 `input` file to work on a copy of; any step may carry a `fail_message` for the user.
 `recipes/schema.json` gives completion in editors.
+
+**Work on files without AI.** A step of `kind = "tool"` runs one of the media tools itself: no
+app is started and no agent runs, so it costs nothing of your subscription. With `foreach =
+{ files = "…" }` it runs once for each file of a folder:
+
+```toml
+[vars.folder]
+type = "folder"                # file | folder | choice | text; the window gives a file or a folder "Browse…"
+description = "The folder with the videos"
+
+[vars.captions]
+type = "choice"
+choices = ["no", "yes"]
+default = "no"
+
+[[steps]]
+id = "sheets"
+kind = "tool"
+tool = "media_run"             # or "image_info" with arguments = { paths = [...] }
+run = "look"                   # the media tool: caption, cut, export, fit, look, loudness, scenes…
+foreach = { files = "{{vars.folder}}/*.{mp4,mov}" }
+arguments = { input = "{{item}}", tiles = "4x3", output = "{{item.stem}}_sheet.png" }
+
+[[steps]]
+id = "captions"
+kind = "tool"
+tool = "media_run"
+run = "caption"
+needs = ["sheets"]
+when = "{{vars.captions}} == 'yes'"      # otherwise skipped, and what needs it with it
+foreach = { files = "{{vars.folder}}/*.{mp4,mov}" }
+arguments = { input = "{{item}}", transcribe = true, output = "{{item.stem}}_captioned.mp4" }
+```
+
+`{{item}}` is the file's whole path (a name with spaces stays one file), `{{item.name}}` and
+`{{item.stem}}` its name with and without the extension, `{{index}}` its number. The results go
+to the step's own folder in the workspace (`{{steps.<id>.folder}}`, `{{steps.<id>.files}}` for
+the next step); your folder is read, never written in. `--dry-run` prints the exact command for
+each file. An empty argument is left out, so an optional variable with `default = ""` can be
+passed straight through.
+
+An agent step may choose more than its app: `skills = ["shorts-cutdowns"]` (instead of the ones
+picked from the prompt), `template = "…"`, `model`, `effort` and `folders = ["{{vars.video}}"]`
+(material it may read).
 
 ## 9. Using CraftCrew from your own Claude (MCP)
 

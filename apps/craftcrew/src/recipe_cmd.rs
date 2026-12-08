@@ -23,7 +23,7 @@ use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{AppStatus, Push, RecipeRunInfo, RecipeRunRequest, RecipeRunSummary, RecipeStepInfo};
 use craftcrew_proto::{CraftApp, PermissionMode, RecipeStepState, RunMode, TaskState};
 use craftcrew_recipes::catalog::{BUILTIN, Entry, catalog, find};
-use craftcrew_recipes::resolve::{Env, instances, placeholders, resolve_vars};
+use craftcrew_recipes::resolve::{Env, instances, path_vars, placeholders, resolve_vars, when_holds};
 use craftcrew_recipes::{Foreach, Recipe, StepKind, check, skips};
 use serde_json::json;
 
@@ -114,7 +114,30 @@ fn kind_label(kind: StepKind) -> &'static str {
         StepKind::App => "app command",
         StepKind::Transfer => "transfer",
         StepKind::Summary => "summary",
+        StepKind::Tool => "tool",
     }
+}
+
+/// The values of `given` for the recipe's `file` and `folder` variables as whole paths: one
+/// written from the folder the command runs in (`--var folder=clips`) or from the home folder
+/// (`~/clips`) is made whole here, since the daemon does not know either.
+fn whole_paths(recipe: &Recipe, mut given: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    for name in recipe.vars.iter().filter(|(_, v)| v.kind.is_path()).map(|(name, _)| name) {
+        let Some(value) = given.get_mut(name) else { continue };
+        let written = value.trim();
+        if written.is_empty() {
+            continue;
+        }
+        let path = match written.strip_prefix("~/") {
+            Some(rest) => std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(rest)),
+            None if std::path::Path::new(written).is_absolute() => None,
+            None => std::env::current_dir().ok().map(|dir| dir.join(written)),
+        };
+        if let Some(path) = path {
+            *value = path.display().to_string();
+        }
+    }
+    given
 }
 
 /// The recipe of `query`, read and checked: its errors refuse it.
@@ -146,7 +169,12 @@ pub fn show(query: &str) -> Result<(), String> {
         for (name, var) in &recipe.vars {
             let value = var.default.as_deref().map_or_else(|| "required".to_owned(), |d| format!("default \"{d}\""));
             let what = var.description.as_deref().map(|d| format!(" — {d}")).unwrap_or_default();
-            outln!("  {name}: {value}{what}");
+            let kind = match var.kind {
+                craftcrew_recipes::VarKind::Text => String::new(),
+                craftcrew_recipes::VarKind::Choice => format!(" (one of: {})", var.choices.join(", ")),
+                other => format!(" ({})", other.as_str()),
+            };
+            outln!("  {name}{kind}: {value}{what}");
         }
     }
     outln!("\nSteps:");
@@ -157,7 +185,7 @@ pub fn show(query: &str) -> Result<(), String> {
             StepKind::Agent => s.apps.clone(),
             StepKind::App => s.app.clone().into_iter().collect(),
             StepKind::Transfer => vec![format!("{} → {}", s.from.as_deref().unwrap_or("?"), s.to.as_deref().unwrap_or("?"))],
-            StepKind::Summary => Vec::new(),
+            StepKind::Summary | StepKind::Tool => Vec::new(),
         };
         if !apps.is_empty() {
             head.push_str(&format!(" · {}", apps.join(", ")));
@@ -166,6 +194,7 @@ pub fn show(query: &str) -> Result<(), String> {
             Some(Foreach::Apps(list)) => head.push_str(&format!(" · for each: {}", list.iter().map(|a| a.as_str()).collect::<Vec<_>>().join(", "))),
             Some(Foreach::Every(_)) => head.push_str(" · for each installed"),
             Some(Foreach::Values(list)) => head.push_str(&format!(" · for each value: {list}")),
+            Some(Foreach::Files(of)) => head.push_str(&format!(" · for each file: {}", of.files)),
             None => {}
         }
         if let Some(p) = s.permission {
@@ -174,6 +203,27 @@ pub fn show(query: &str) -> Result<(), String> {
         out(if s.permission.is_some_and(PermissionMode::is_dangerous) { RED } else { BOLD }, &head);
         if !s.needs.is_empty() {
             outln!("   depends on: {}", s.needs.join(", "));
+        }
+        if let Some(when) = &s.when {
+            outln!("   only when: {when}");
+        }
+        if let Some(tool) = &s.tool {
+            let run = s.run.as_deref().map(|r| format!(" {r}")).unwrap_or_default();
+            let arguments = s.arguments.as_ref().map(|a| serde_json::Value::Object(a.clone()).to_string()).unwrap_or_default();
+            outln!("   tool: {tool}{run} {arguments}");
+        }
+        let chosen: Vec<String> = [
+            (!s.skills.is_empty()).then(|| format!("skills {}", s.skills.join(", "))),
+            s.template.as_ref().map(|t| format!("template {t}")),
+            s.model.as_ref().map(|m| format!("model {m}")),
+            s.effort.as_ref().map(|e| format!("effort {e}")),
+            (!s.folders.is_empty()).then(|| format!("material {}", s.folders.join(", "))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !chosen.is_empty() {
+            outln!("   with: {}", chosen.join(" · "));
         }
         if let Some(p) = &s.prompt {
             outln!("   prompt: {}", p.replace('\n', "\n           "));
@@ -214,8 +264,9 @@ fn installed(client: &Client) -> Result<BTreeSet<CraftApp>, String> {
 
 pub fn run(client: &Client, a: &RunArgs) -> Result<(), String> {
     let (entry, recipe, _) = load(&a.query)?;
-    let given = parse_vars(&a.vars)?;
+    let given = whole_paths(&recipe, parse_vars(&a.vars)?);
     let vars = resolve_vars(&recipe, &given)?;
+    path_vars(&recipe, &vars)?;
     if a.dry_run {
         return dry_run(client, &entry, &recipe, &vars, a.permission);
     }
@@ -275,6 +326,19 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
             outln!("   file: ‹first task's folder›/summary.md (without AI)");
             continue;
         }
+        // A condition on the variables is known now; one on an earlier step's output is not.
+        match when_holds(s, &env) {
+            Ok(Some((false, made))) if !made.contains('‹') => {
+                out(YELLOW, &format!("   skipped: `when` does not hold ({made})"));
+                continue;
+            }
+            Ok(Some(_)) => outln!("   only when: {}", s.when.as_deref().unwrap_or_default()),
+            Ok(None) => {}
+            Err(e) => {
+                out(RED, &format!("   cannot run: {e}"));
+                continue;
+            }
+        }
         let list = match instances(s, &env) {
             Ok(list) if list.is_empty() => {
                 out(YELLOW, "   skipped: `foreach` has no values");
@@ -291,7 +355,11 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
             let (mode, source) = resolve_permission(explicit, s.permission.or(recipe.permission), &i.apps, &config);
             let mode_text = format!("mode: {} ({})", mode.label(), source.label());
             let each = i.item.as_ref().map(|v| format!("[{v}] ")).unwrap_or_default();
-            outln!("   {each}apps: {}", apps.join(", "));
+            if s.kind == StepKind::Tool {
+                outln!("   {each}no app, no AI");
+            } else {
+                outln!("   {each}apps: {}", apps.join(", "));
+            }
             out(if mode.is_dangerous() { RED } else { DIM }, &format!("   {mode_text}"));
             match s.kind {
                 StepKind::Agent => {
@@ -301,6 +369,19 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
                         RunMode::PerApp => "agent per app",
                     };
                     outln!("   agent: {agent} ({how})");
+                    let chosen: Vec<String> = [
+                        (!s.skills.is_empty()).then(|| format!("skills {}", s.skills.join(", "))),
+                        s.template.as_ref().map(|t| format!("template {t}")),
+                        s.model.as_ref().map(|m| format!("model {m}")),
+                        s.effort.as_ref().map(|e| format!("effort {e}")),
+                        (!i.folders.is_empty()).then(|| format!("material {}", i.folders.join(", "))),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                    if !chosen.is_empty() {
+                        outln!("   with: {}", chosen.join(" · "));
+                    }
                     outln!("   prompt:");
                     for line in i.prompt.as_deref().unwrap_or_default().lines() {
                         outln!("     {line}");
@@ -315,6 +396,7 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
                     let how = s.as_.unwrap_or(craftcrew_proto::TransferAs::Place).label();
                     outln!("   transfer: {from} → {to}, {}, {how}", i.format.as_deref().unwrap_or("?"));
                 }
+                StepKind::Tool => outln!("   tool: {}", i.call_text()),
                 StepKind::Summary => {}
             }
         }

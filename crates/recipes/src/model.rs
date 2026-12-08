@@ -42,7 +42,54 @@ pub struct Var {
     /// The value when none is given; without it the variable must be given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// What its value is: `text` (the default), `file` or `folder` (a path that must exist; the
+    /// window offers "Browse…", and the recipe's tool steps may read it) or `choice` (one of
+    /// `choices`).
+    #[serde(default, rename = "type", skip_serializing_if = "VarKind::is_text")]
+    pub kind: VarKind,
+    /// [choice] The values to choose from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
+
+/// What a variable's value is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum VarKind {
+    /// Any text.
+    #[default]
+    Text,
+    /// The path of a file that exists.
+    File,
+    /// The path of a folder that exists.
+    Folder,
+    /// One of the variable's `choices`.
+    Choice,
+}
+
+impl VarKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::File => "file",
+            Self::Folder => "folder",
+            Self::Choice => "choice",
+        }
+    }
+
+    pub fn is_text(&self) -> bool {
+        *self == Self::Text
+    }
+
+    /// A path on this Mac.
+    pub const fn is_path(self) -> bool {
+        matches!(self, Self::File | Self::Folder)
+    }
+}
+
+/// The hub tools a `tool` step may call: the ones that work on files without an app and
+/// without AI.
+pub const STEP_TOOLS: &[&str] = &["media_run", "image_info"];
 
 /// What a step does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -57,6 +104,9 @@ pub enum StepKind {
     /// A summary of the steps in `needs`, without AI: `summary.md` with a table (app, state,
     /// screenshots, last screenshot, final text) in the folder of the run's first task.
     Summary,
+    /// One call of a CraftCrew tool that needs no app and no AI: `tool` (`media_run` with `run`,
+    /// the media tool, or `image_info`) and `arguments`.
+    Tool,
 }
 
 impl StepKind {
@@ -66,16 +116,18 @@ impl StepKind {
             Self::App => "app",
             Self::Transfer => "transfer",
             Self::Summary => "summary",
+            Self::Tool => "tool",
         }
     }
 
     /// The step's own fields; any other kind's field is an error.
     pub const fn fields(self) -> &'static [&'static str] {
         match self {
-            Self::Agent => &["apps", "mode", "agent", "prompt", "headless", "input"],
+            Self::Agent => &["apps", "mode", "agent", "prompt", "headless", "input", "skills", "template", "model", "effort", "folders"],
             Self::App => &["app", "command", "params"],
             Self::Transfer => &["from", "to", "format", "as"],
             Self::Summary => &[],
+            Self::Tool => &["tool", "run", "arguments", "folders"],
         }
     }
 }
@@ -91,7 +143,8 @@ pub enum OnFail {
     Continue,
 }
 
-/// What a step runs for, once each: apps (`{{app}}` set to the app) or values (`{{item}}`).
+/// What a step runs for, once each: apps (`{{app}}` set to the app), values or files
+/// (`{{item}}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Foreach {
@@ -100,8 +153,21 @@ pub enum Foreach {
     /// `"installed"`: every installed app.
     Every(Installed),
     /// A list in text, usually a variable (`"{{vars.sizes}}"` → `1, 2`): one instance per
-    /// value, `{{item}}`.
+    /// value, `{{item}}`. What a step passed on (`"{{steps.cut.files}}"`) is one value a line,
+    /// so a file named `My clip 1.mp4` stays one.
     Values(String),
+    /// `{ files = "<folder>/*.mp4" }`: one instance per file the pattern names, `{{item}}` its
+    /// whole path.
+    Files(FilesOf),
+}
+
+/// The files a step runs for: a folder (every file in it), or a folder and a pattern for the
+/// file names (`*`, `?`, `{mp4,mov}`; letter case is not told apart). Hidden files are left out,
+/// folders inside are not opened, and the files come in the order of their names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesOf {
+    pub files: String,
 }
 
 /// The word `installed`.
@@ -118,25 +184,26 @@ impl JsonSchema for Foreach {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "The step runs once for each value: a list of apps or \"installed\" (every installed app; `{{app}}`, the ones not installed are skipped), or a text of values separated by commas, usually a variable (\"{{vars.sizes}}\"; `{{item}}`).",
+            "description": "The step runs once for each value: a list of apps or \"installed\" (every installed app; `{{app}}`, the ones not installed are skipped), a text of values separated by commas, usually a variable (\"{{vars.sizes}}\"; `{{item}}`; what a step passed on, \"{{steps.cut.files}}\", is one value a line), or { files = \"<folder>/*.mp4\" } (one for each file; `{{item}}` is its path, `{{item.name}}` and `{{item.stem}}` its name with and without the extension).",
             "anyOf": [
                 {"type": "array", "items": {"type": "string", "enum": CraftApp::NAMES}, "uniqueItems": true},
                 {"const": "installed"},
                 {"type": "string"},
+                {"type": "object", "properties": {"files": {"type": "string", "description": "A folder (every file in it), or a folder and a pattern for the file names: `*`, `?`, `{mp4,mov}`."}}, "required": ["files"], "additionalProperties": false},
             ],
         })
     }
 }
 
 /// One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,
-/// `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`, `{{item}}`, `{{workspace}}`) work in
-/// every text.
+/// `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{steps.<id>.folder}}`, `{{app}}`, `{{item}}`,
+/// `{{item.name}}`, `{{item.stem}}`, `{{index}}`, `{{workspace}}`) work in every text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     /// The step's unique id (letters, digits, `_`, `-`), for `needs` and `{{steps.<id>.…}}`.
     pub id: String,
-    /// `agent`, `app`, `transfer` or `summary`.
+    /// `agent`, `app`, `transfer`, `summary` or `tool`.
     pub kind: StepKind,
     /// [agent] The agent's apps (with `foreach` the default is `["{{app}}"]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -161,6 +228,38 @@ pub struct Step {
     /// [agent] A file copied into the task folder, so the agent works on the copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// [agent] The skills the agent gets, in place of the default ones for its apps and prompt
+    /// (`craftcrew skills list`); the skills those rely on come along.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    /// [agent] The prompt template the step is sent with (`craftcrew template list`): its brief
+    /// and its skills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// [agent] The model (default: the agent's own in Settings).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// [agent] The effort (default: the agent's own in Settings).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// [agent, tool] Files and folders with the material to work from (whole paths). A tool
+    /// step may read the recipe's `file` and `folder` variables without naming them here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
+    /// [tool] The CraftCrew tool to call: `media_run` (one media tool, named by `run`) or
+    /// `image_info` (what image files are).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "tool_schema")]
+    pub tool: Option<String>,
+    /// [tool] With `media_run`: the media tool (`probe`, `look`, `cut`, `caption`, `loudness`,
+    /// `export`…; the hub's `media_tools` lists them with their arguments).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// [tool] The arguments: the media tool's, or `{ paths = [...] }` for `image_info`. A path
+    /// that is not whole is taken from the step's own folder, where its results go. An argument
+    /// that is one template and fills in to nothing is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<serde_json::Map<String, Value>>,
     /// [app] The app (with `foreach` the default is `{{app}}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "app_schema")]
@@ -186,9 +285,15 @@ pub struct Step {
     #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "as_schema")]
     pub as_: Option<TransferAs>,
-    /// Once for each of these apps, with `{{app}}`, or for each value of a text, with `{{item}}`.
+    /// Once for each of these apps, with `{{app}}`, or for each value of a text or each file of a
+    /// folder, with `{{item}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreach: Option<Foreach>,
+    /// A condition: the step runs only when it holds, otherwise it is skipped, and with it the
+    /// steps that need it. `<text> != '<text>'` or `<text> == '<text>'`, e.g.
+    /// `{{vars.language}} != ''`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
     /// This step's permission mode (replaces the recipe's); `dangerous` = Dangerously skip permissions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "permission_schema")]
@@ -219,6 +324,14 @@ impl Step {
             "prompt" => self.prompt.is_some(),
             "headless" => self.headless,
             "input" => self.input.is_some(),
+            "skills" => !self.skills.is_empty(),
+            "template" => self.template.is_some(),
+            "model" => self.model.is_some(),
+            "effort" => self.effort.is_some(),
+            "folders" => !self.folders.is_empty(),
+            "tool" => self.tool.is_some(),
+            "run" => self.run.is_some(),
+            "arguments" => self.arguments.is_some(),
             "app" => self.app.is_some(),
             "command" => self.command.is_some(),
             "params" => self.params.is_some(),
@@ -242,6 +355,8 @@ impl Step {
             ("from", &self.from),
             ("to", &self.to),
             ("format", &self.format),
+            ("run", &self.run),
+            ("when", &self.when),
         ] {
             if let Some(v) = value {
                 out.push((key.to_owned(), v));
@@ -250,12 +365,17 @@ impl Step {
         for app in &self.apps {
             out.push(("apps".to_owned(), app));
         }
-        if let Some(Foreach::Values(list)) = &self.foreach {
-            out.push(("foreach".to_owned(), list));
+        for folder in &self.folders {
+            out.push(("folders".to_owned(), folder));
         }
-        if let Some(params) = &self.params {
-            for (k, v) in params {
-                strings(v, &format!("params.{k}"), &mut out);
+        match &self.foreach {
+            Some(Foreach::Values(list)) => out.push(("foreach".to_owned(), list)),
+            Some(Foreach::Files(of)) => out.push(("foreach".to_owned(), &of.files)),
+            Some(Foreach::Apps(_) | Foreach::Every(_)) | None => {}
+        }
+        for (key, map) in [("params", &self.params), ("arguments", &self.arguments)] {
+            for (k, v) in map.iter().flatten() {
+                strings(v, &format!("{key}.{k}"), &mut out);
             }
         }
         out
@@ -299,6 +419,10 @@ fn mode_schema(_: &mut SchemaGenerator) -> Schema {
 
 fn agent_schema(_: &mut SchemaGenerator) -> Schema {
     named(AgentKind::NAMES, "claude or codex.")
+}
+
+fn tool_schema(_: &mut SchemaGenerator) -> Schema {
+    named(STEP_TOOLS, "media_run: one media tool (`run`) on files; image_info: what image files are.")
 }
 
 fn as_schema(_: &mut SchemaGenerator) -> Schema {

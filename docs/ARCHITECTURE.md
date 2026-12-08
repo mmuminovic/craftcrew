@@ -425,6 +425,37 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
   fails doesn't stop the others.
+- `kind = "tool"` (no AI, no app) calls one of the hub's tools for files, `STEP_TOOLS`: `tool = "media_run"` with
+  `run` (the media tool: `caption`, `cut`, `export`, `look`…) and `arguments` (that tool's own, as its reference
+  names them), or `tool = "image_info"` with `arguments = { paths = [...] }`. A step is one task (`AppCommand`, no
+  apps, no agent) in the run's mode; the instances of its `foreach` are called one after another through that
+  task's hub (`hub::for_task`), so the mode, the folders and the audit are the ones an agent's call would get, and
+  one media server serves them all. The task reads its own folder, the workspace, the run's `file` and `folder`
+  variables and the step's `folders`; it writes only in its own folder, so an `output` that is a bare name lands
+  there and the user's files are never changed. An argument that is one template and fills to nothing is left
+  out (`language = "{{vars.language}}"` with an empty variable), and one that fills to a number is sent as a
+  number. A call that fails does not stop the others: the step fails with `<file>: <reason>` for each, and its
+  folder and files are still passed on (`on_fail = "continue"`). A call that would need an approval is refused,
+  as there is no agent to wait for it.
+- `when = "{{…}} == 'text'"` (or `!=`) on any step: two texts compared after the templates are filled, quotes
+  optional. When it does not hold the step ends as skipped ("`when` does not hold (…)"), and the steps that need
+  it are skipped with it, as after any skipped step. It may read `vars` and the steps in `needs`; not `{{item}}`.
+- `foreach = { files = "<folder>/<pattern>" }`: one instance for each file, `{{item}}` its whole path,
+  `{{item.name}}` and `{{item.stem}}` its name with and without the extension, `{{index}}` its number from 1
+  (`craftcrew_recipes::files`: `*`, `?` and `{a,b}` in the file's name only, letter case ignored, hidden files
+  left out, not into subfolders, in the order a person counts: `clip 2` before `clip 10`). A folder alone is all
+  its files. No file: the step is skipped. A `foreach` text that reads what a step passed on
+  (`{{steps.<id>.files}}`, `{{steps.<id>.output}}`) is cut into lines only, so `My clip 1.mp4` stays one value; a
+  list the recipe or a variable writes is cut at commas and spaces as before.
+- Variables have a `type`: `text` (the default), `file`, `folder` (a whole path that must be there, checked
+  before the run starts and in the dry run: `resolve::path_vars`; the CLI makes a relative one whole) or `choice`
+  with `choices` (the value must be one of them). `recipes.list` gives `kind` and `choices` with each variable
+  (`RecipeVarInfo`), and the window offers "Browse…" or the choices by them.
+- An agent step may also name `skills` (given as a session's choice is: `recipes::step_skills`, read by the
+  runner's `selected_skills` through the run), `template` (stored as the task's template, so its note and skills
+  come with it), `model`, `effort` and `folders` (material it may read). A skill or template that does not exist
+  is said before the run starts. These go to the queue through `runner::submit_for` and
+  `core::runner::enqueue_for_step`, which ties the new tasks to their step in the same transaction.
 - Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`,
   `logo-everywhere`, `better-of-two`, `resize-for-platforms`, `creative-audit`, and for delivery `pitch-deck`
   (DeckCraft → PdfCraft), `report-pack` (GridCraft → DeckCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft) and
@@ -432,8 +463,11 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   agent which skill to follow, but say enough to work without it; their steps are agents, one app each, and pass files
   through `{{steps.<id>.files}}`). A step is skipped when one of its apps is not installed, so these use one app per step
   (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
-  earlier steps' files, and writes only in its task folder.
-- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
+  earlier steps' files, and writes only in its task folder. For media flows: `captions-and-loudness` and
+  `folder-to-contact-sheet` (tool steps only) and `video-to-shorts` (tool steps around one agent step in FilmCraft,
+  read-only, which answers with the ranges to cut).
+- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`,
+  `{{steps.<id>.folder}}` (the folder of the step's first task, where a tool step's results are)
   (the step must be in `needs`, directly or through another step), `{{app}}` (only with a
   `foreach` over apps), `{{item}}` (the value of a `foreach`; over apps it is the app) and
   `{{workspace}}` (the workspace folder as an absolute path: apps need whole paths). `{{app}}`
@@ -447,7 +481,8 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   - a step starts as soon as its `needs` are done, unless one of its apps already has
     `concurrency.per_app` steps of this run;
   - an agent step goes into the task queue, an app step is the hub's `app_execute` (policy and
-    approvals), and a transfer step is a transfer;
+    approvals), a transfer step is a transfer, and a tool step is the hub's `media_run` or
+    `image_info` for a task of its own;
   - a mode chosen for the run replaces all steps, otherwise the step's or recipe's mode applies
     (the "recipe step" level), then the default;
   - a task waiting for approval holds the whole recipe in `waiting_approval`;

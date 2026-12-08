@@ -44,7 +44,7 @@
   ],
   "$defs": {
     "Foreach": {
-      "description": "The step runs once for each value: a list of apps or \"installed\" (every installed app; `{{app}}`, the ones not installed are skipped), or a text of values separated by commas, usually a variable (\"{{vars.sizes}}\"; `{{item}}`).",
+      "description": "The step runs once for each value: a list of apps or \"installed\" (every installed app; `{{app}}`, the ones not installed are skipped), a text of values separated by commas, usually a variable (\"{{vars.sizes}}\"; `{{item}}`; what a step passed on, \"{{steps.cut.files}}\", is one value a line), or { files = \"<folder>/*.mp4\" } (one for each file; `{{item}}` is its path, `{{item.name}}` and `{{item.stem}}` its name with and without the extension).",
       "anyOf": [
         {
           "type": "array",
@@ -76,6 +76,19 @@
         },
         {
           "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "A folder (every file in it), or a folder and a pattern for the file names: `*`, `?`, `{mp4,mov}`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "files"
+          ]
         }
       ]
     },
@@ -95,7 +108,7 @@
       ]
     },
     "Step": {
-      "description": "One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,\n`{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`, `{{item}}`, `{{workspace}}`) work in\nevery text.",
+      "description": "One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,\n`{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{steps.<id>.folder}}`, `{{app}}`, `{{item}}`,\n`{{item.name}}`, `{{item.stem}}`, `{{index}}`, `{{workspace}}`) work in every text.",
       "type": "object",
       "properties": {
         "agent": {
@@ -170,6 +183,14 @@
             ]
           }
         },
+        "arguments": {
+          "description": "[tool] The arguments: the media tool's, or `{ paths = [...] }` for `image_info`. A path\nthat is not whole is taken from the step's own folder, where its results go. An argument\nthat is one template and fills in to nothing is left out.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
         "as": {
           "description": "[transfer] `place` (place into the document) or `open` (open as new).",
           "type": "string",
@@ -185,6 +206,13 @@
             "null"
           ]
         },
+        "effort": {
+          "description": "[agent] The effort (default: the agent's own in Settings).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "fail_message": {
           "description": "A message to the user when this step fails (the reason follows it), e.g. \"Open the logo\nin VectorCraft and run again\".",
           "type": [
@@ -192,8 +220,15 @@
             "null"
           ]
         },
+        "folders": {
+          "description": "[agent, tool] Files and folders with the material to work from (whole paths). A tool\nstep may read the recipe's `file` and `folder` variables without naming them here.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "foreach": {
-          "description": "Once for each of these apps, with `{{app}}`, or for each value of a text, with `{{item}}`.",
+          "description": "Once for each of these apps, with `{{app}}`, or for each value of a text or each file of a\nfolder, with `{{item}}`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Foreach"
@@ -256,7 +291,7 @@
           ]
         },
         "kind": {
-          "description": "`agent`, `app`, `transfer` or `summary`.",
+          "description": "`agent`, `app`, `transfer`, `summary` or `tool`.",
           "$ref": "#/$defs/StepKind"
         },
         "mode": {
@@ -265,6 +300,13 @@
           "enum": [
             "per_app",
             "single"
+          ]
+        },
+        "model": {
+          "description": "[agent] The model (default: the agent's own in Settings).",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "needs": {
@@ -303,6 +345,27 @@
             "null"
           ]
         },
+        "run": {
+          "description": "[tool] With `media_run`: the media tool (`probe`, `look`, `cut`, `caption`, `loudness`,\n`export`…; the hub's `media_tools` lists them with their arguments).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skills": {
+          "description": "[agent] The skills the agent gets, in place of the default ones for its apps and prompt\n(`craftcrew skills list`); the skills those rely on come along.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "template": {
+          "description": "[agent] The prompt template the step is sent with (`craftcrew template list`): its brief\nand its skills.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "to": {
           "description": "[transfer] The app it goes to.",
           "anyOf": [
@@ -331,6 +394,21 @@
               "type": "string",
               "pattern": "\\{\\{.*\\}\\}"
             }
+          ]
+        },
+        "tool": {
+          "description": "[tool] The CraftCrew tool to call: `media_run` (one media tool, named by `run`) or\n`image_info` (what image files are).",
+          "type": "string",
+          "enum": [
+            "media_run",
+            "image_info"
+          ]
+        },
+        "when": {
+          "description": "A condition: the step runs only when it holds, otherwise it is skipped, and with it the\nsteps that need it. `<text> != '<text>'` or `<text> == '<text>'`, e.g.\n`{{vars.language}} != ''`.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
@@ -362,6 +440,11 @@
           "description": "A summary of the steps in `needs`, without AI: `summary.md` with a table (app, state,\nscreenshots, last screenshot, final text) in the folder of the run's first task.",
           "type": "string",
           "const": "summary"
+        },
+        {
+          "description": "One call of a CraftCrew tool that needs no app and no AI: `tool` (`media_run` with `run`,\nthe media tool, or `image_info`) and `arguments`.",
+          "type": "string",
+          "const": "tool"
         }
       ]
     },
@@ -369,6 +452,13 @@
       "description": "A variable of the recipe, given at run time (`--var name=value`).",
       "type": "object",
       "properties": {
+        "choices": {
+          "description": "[choice] The values to choose from.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "default": {
           "description": "The value when none is given; without it the variable must be given.",
           "type": [
@@ -382,9 +472,38 @@
             "string",
             "null"
           ]
+        },
+        "type": {
+          "description": "What its value is: `text` (the default), `file` or `folder` (a path that must exist; the\nwindow offers \"Browse…\", and the recipe's tool steps may read it) or `choice` (one of\n`choices`).",
+          "$ref": "#/$defs/VarKind"
         }
       },
       "additionalProperties": false
+    },
+    "VarKind": {
+      "description": "What a variable's value is.",
+      "oneOf": [
+        {
+          "description": "Any text.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "The path of a file that exists.",
+          "type": "string",
+          "const": "file"
+        },
+        {
+          "description": "The path of a folder that exists.",
+          "type": "string",
+          "const": "folder"
+        },
+        {
+          "description": "One of the variable's `choices`.",
+          "type": "string",
+          "const": "choice"
+        }
+      ]
     }
   }
 }

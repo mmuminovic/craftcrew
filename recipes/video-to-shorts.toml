@@ -1,0 +1,94 @@
+#:schema ./schema.json
+name = "Video to shorts"
+description = "Vertical shorts from one long video: the media tools find its scenes, an agent chooses the moments, and the media tools cut each one, crop it to 9:16 and export it for the platform, with captions if you ask for them."
+permission = "standard"
+
+[vars.video]
+type = "file"
+description = "The long video"
+
+[vars.count]
+description = "How many shorts"
+default = "3"
+
+[vars.seconds]
+description = "About how long each short is, in seconds"
+default = "30"
+
+[vars.platform]
+type = "choice"
+choices = ["shorts", "reels", "tiktok"]
+description = "Where the shorts go: the frame, the loudness and the safe areas are that platform's"
+default = "shorts"
+
+[vars.captions]
+type = "choice"
+choices = ["no", "yes"]
+description = "Burn captions written from the speech into each short"
+default = "no"
+
+[vars.language]
+description = "The language spoken, as a code (en, de, bs…); empty: found from the sound"
+default = ""
+
+# Without AI: the scenes of the video and the ranges the tool proposes (the loudest part of
+# each scene). A proposal for the agent, not a judgement of what is said.
+[[steps]]
+id = "scenes"
+kind = "tool"
+tool = "media_run"
+run = "scenes"
+arguments = { input = "{{vars.video}}", highlights = "{{vars.count}}" }
+
+# The one step with an agent: the choice. It reads and looks; it changes nothing.
+[[steps]]
+id = "choose"
+kind = "agent"
+apps = ["filmcraft"]
+needs = ["scenes"]
+permission = "read"
+skills = ["shorts-cutdowns"]
+folders = ["{{vars.video}}"]
+fail_message = "The moments could not be chosen"
+prompt = """
+Choose the {{vars.count}} best moments of the video {{vars.video}} for vertical shorts of about {{vars.seconds}} seconds each.
+
+The scene detection proposes these ranges (by loudness and scene length: a proposal, not a judgement of what is said):
+{{steps.scenes.output}}
+
+Look before you decide: `media_run` with the tool `look` shows frames of the video (`at` for a moment, `tiles` for a sheet), `probe` its length. Each short must stand alone: it starts on a whole thought, gives a reason to keep watching in its first two seconds, and ends on a finished sentence or action. Move a proposed start or end when that is what makes the moment whole, and take a moment the detection did not propose when it is better.
+
+Change nothing and write no file. Your whole answer is the ranges and nothing else, one in each line, as START-END in seconds (for example 12.5-41): no sentence before or after, no numbering. The next step cuts one short for each line of your answer.
+"""
+
+# One cut for each line of the agent's answer.
+[[steps]]
+id = "cut"
+kind = "tool"
+tool = "media_run"
+run = "cut"
+needs = ["choose"]
+foreach = "{{steps.choose.output}}"
+arguments = { input = "{{vars.video}}", segments = "{{item}}", accurate = true, output = "short_{{index}}.mp4" }
+fail_message = "A line of the chosen moments is not a range like 12.5-41"
+
+[[steps]]
+id = "export"
+kind = "tool"
+tool = "media_run"
+run = "export"
+needs = ["cut"]
+foreach = { files = "{{steps.cut.folder}}/short_*.mp4" }
+arguments = { input = "{{item}}", preset = "{{vars.platform}}", fit = "crop", output = "{{item.stem}}_{{vars.platform}}.mp4" }
+
+# Only when captions were asked for: a captioned copy beside each exported short.
+[[steps]]
+id = "captions"
+kind = "tool"
+tool = "media_run"
+run = "caption"
+needs = ["export"]
+when = "{{vars.captions}} == 'yes'"
+foreach = { files = "{{steps.export.folder}}/short_*.mp4" }
+arguments = { input = "{{item}}", transcribe = true, language = "{{vars.language}}", platform = "{{vars.platform}}", output = "{{item.stem}}_captioned.mp4" }
+fail_message = "Captions are written from the speech by a speech-to-text program on this Mac: `craftcrew deps` shows whether one is installed"

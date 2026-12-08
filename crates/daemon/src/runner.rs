@@ -175,6 +175,11 @@ pub(crate) fn push_task(d: &Daemon, id: &str) {
 
 /// `tasks.enqueue`.
 pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
+    submit_for(d, spec, None)
+}
+
+/// [`submit`]; with `step`, for that step of a recipe run (`crate::recipes`).
+pub(crate) fn submit_for(d: &Daemon, spec: &TaskSpec, step: Option<&craftcrew_core::runner::StepOrigin<'_>>) -> Result<Vec<TaskSummary>, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let folders = material(d, spec)?;
     let spec = &TaskSpec { folders: folders.clone(), ..spec.clone() };
@@ -189,7 +194,14 @@ pub fn submit(d: &Daemon, spec: &TaskSpec) -> Result<Vec<TaskSummary>, String> {
     {
         return Err(format!("{}: not a file", input.display()));
     }
-    let tasks = d.db.with(|c| Ok(enqueue(c, spec, &config))).map_err(|e| e.to_string())??;
+    let tasks =
+        d.db.with(|c| {
+            Ok(match step {
+                Some(origin) => craftcrew_core::runner::enqueue_for_step(c, spec, &config, origin),
+                None => enqueue(c, spec, &config),
+            })
+        })
+        .map_err(|e| e.to_string())??;
     // Each task works on its own copy of the input, in its folder.
     if let Some(input) = &spec.input {
         for t in &tasks {
@@ -791,6 +803,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
 pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> craftcrew_core::skills::Chosen {
     let session =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
+    // A recipe's agent step names its skills as a session does.
+    let session = session.or_else(|| crate::recipes::step_skills(d, task));
     // A message sent with a template gets the template's skills, whatever the session chose.
     let template = crate::templates::skills_of(d, task);
     // A session with a narrator has voice-overs to make.

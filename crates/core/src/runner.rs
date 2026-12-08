@@ -120,6 +120,30 @@ pub fn enqueue(conn: &Connection, spec: &TaskSpec, config: &Config) -> Result<Ve
     Ok(tasks)
 }
 
+/// The recipe step an agent's tasks are for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepOrigin<'a> {
+    pub run_id: &'a str,
+    pub step_id: &'a str,
+    /// The prompt template the step is sent with (`tasks.template`).
+    pub template: Option<&'a str>,
+}
+
+/// [`enqueue`] for a recipe's agent step: the tasks are noted on their step and get its
+/// template in the same breath, before the queue can start one of them (what the agent is given
+/// is read from both when it starts).
+pub fn enqueue_for_step(conn: &Connection, spec: &TaskSpec, config: &Config, origin: &StepOrigin<'_>) -> Result<Vec<Task>, String> {
+    let mut tasks = enqueue(conn, spec, config)?;
+    for task in &mut tasks {
+        crate::repo::add_step_task(conn, origin.run_id, origin.step_id, &task.id).map_err(|e| e.to_string())?;
+        if let Some(template) = origin.template {
+            crate::repo::set_task_template(conn, &task.id, template).map_err(|e| e.to_string())?;
+            task.template = Some(template.to_owned());
+        }
+    }
+    Ok(tasks)
+}
+
 /// `--model` / `--effort` (`what`) for a run of `agents`: with "Both" each agent its own
 /// (`claude=…`), never one for both; otherwise one, or `<agent>=…` for that very agent.
 fn check_choice(what: &str, value: Option<&AgentValue>, agents: &[AgentKind], both: bool) -> Result<(), String> {
