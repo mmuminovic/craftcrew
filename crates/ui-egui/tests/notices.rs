@@ -50,7 +50,7 @@ fn failed(method: &str, error: &str) -> LinkEvent {
 #[test]
 fn two_failures_are_two_notices_with_details_and_a_confirmation_leaves() {
     let mut state = UiState::default();
-    state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+    state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1, ..Default::default() }));
     let mut h = harness(CraftCrewApp::new(state));
     h.run_steps(3);
     h.state_mut().state.apply(failed("sessions.rename", "no session \"abc\""));

@@ -23,11 +23,16 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
     }
     // From the sign-ins just checked; Codex's feature list is kept a day (`agents.capabilities`).
     let capabilities = agents.iter().map(|a| crate::agent_models::capabilities_of(d, a, false)).collect();
+    // With settings that cannot be used the apps cannot be looked for; the report still comes,
+    // and says why.
+    let settings = crate::settings::health(d);
+    let broken = settings.error.is_some();
     Ok(DoctorReport {
         capabilities,
         agents,
-        apps: apps?,
-        updates: crate::updates::cached(d)?,
+        apps: if broken { apps.unwrap_or_default() } else { apps? },
+        updates: if broken { crate::updates::cached(d).unwrap_or_default() } else { crate::updates::cached(d)? },
+        settings,
         shell_api_vars: api_vars(client_env.iter().map(String::as_str)),
         daemon_api_vars: api_vars(process_env().iter().map(|(name, _)| name.as_str())),
         narration: crate::narration::health(d),

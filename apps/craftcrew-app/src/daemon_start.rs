@@ -1,9 +1,18 @@
-//! The daemon's life follows the window's: it is stopped when the app opens (a daemon left from an
-//! older build would not know the newer methods) and when it closes, and started when the window finds
-//! none. All through this very program, which carries the CLI (`craftcrew-app daemon`, `main.rs`):
-//! one program, so the daemon is always of the window's build. `craftcrew-app daemon` returns once
-//! the daemon answers; the daemon runs on in its own process group. `craftcrew-app daemon --stop`
-//! returns once it has let go of its lock.
+//! The window and the daemon. The daemon is shared: `craftcrew` in a terminal and `craftcrew mcp`
+//! use the same one, and their tasks must not end because a window opened or closed.
+//!
+//! - **When the window opens** a running daemon stays if it is this program's build (`hello`
+//!   carries the build id) and is replaced only if it is another: one left from an older build
+//!   would not know the newer methods. Tasks it was running are interrupted and can be resumed
+//!   (`craftcrew resume <id>`).
+//! - **When the window closes** the daemon is stopped only if nothing works; with tasks or recipes
+//!   going on it stays and finishes them.
+//! - The window starts the daemon when it finds none.
+//!
+//! All through this very program, which carries the CLI (`craftcrew-app daemon`, `main.rs`): one
+//! program, so a daemon the window starts is always of the window's build. `craftcrew-app daemon`
+//! returns once the daemon answers; the daemon runs on in its own process group. `craftcrew-app
+//! daemon --stop` returns once it has let go of its lock.
 
 use std::process::{Command, Stdio};
 
@@ -13,9 +22,16 @@ pub fn start() -> Result<(), String> {
     daemon(&[])
 }
 
-/// Stop the daemon, when one is running (nothing to do otherwise).
-pub fn stop() -> Result<(), String> {
-    daemon(&["--stop"])
+/// When the window opens: stop a running daemon that is another build than this program (the
+/// link then starts this one's); a daemon of this build, and the work it does, is left alone.
+pub fn stop_other_build() -> Result<(), String> {
+    daemon(&["--stop", "--other-build"])
+}
+
+/// When the window closes: stop the daemon unless tasks or recipes are working; then it stays
+/// and finishes them.
+pub fn stop_if_idle() -> Result<(), String> {
+    daemon(&["--stop", "--if-idle"])
 }
 
 /// `craftcrew-app daemon <args>`, waiting for it to end. Its errors go to

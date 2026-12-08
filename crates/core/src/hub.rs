@@ -724,7 +724,8 @@ impl Hub {
                 crate::fetch::check_url(&url)?;
                 let given = text("name");
                 let name = crate::fetch::file_name(given.as_deref(), &url)?;
-                let opt = |key: &str| text(key).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                // One line each: they are written into `SOURCES.md`.
+                let opt = |key: &str| text(key).and_then(|s| crate::fetch::clean_field(&s));
                 HubCall::Fetch(FetchArgs { url, name, source: opt("source"), license: opt("license") })
             }
             "image_info" => {
@@ -853,7 +854,7 @@ impl Hub {
         let status = backend.app_status(app)?;
         let name = app.display_name();
         match status.state {
-            AppState::NotInstalled => Err(format!("{name} is not installed on this Mac.")),
+            AppState::NotInstalled => Err(format!("{name} is not installed on this computer.")),
             AppState::NotRunning => {
                 log::info!("hub: starting {name} with its channel for task {}", self.task.id);
                 backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))

@@ -435,16 +435,29 @@ struct KeyValue {
 /// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
-    r.add(HELLO, |_, ctx, p| {
+    // Never refused over the version: the reply says which protocol the daemon speaks and the
+    // client compares. A connection that said another one is then answered only `status` and
+    // `shutdown` (`Service::handle`).
+    r.add(HELLO, |d, ctx, p| {
         let hello: Hello = params(HELLO, p)?;
-        if hello.protocol != PROTOCOL_VERSION {
-            return Err(format!(
-                "client \"{}\" speaks protocol {}, but the daemon speaks {PROTOCOL_VERSION}; stop the daemon with `craftcrew daemon --stop`",
-                hello.client, hello.protocol
-            ));
+        ctx.protocol = Some(hello.protocol);
+        if hello.protocol == PROTOCOL_VERSION {
+            log::debug!("connection {}: {}", ctx.connection, hello.client);
+        } else {
+            log::warn!(
+                "connection {}: \"{}\" speaks protocol {}, the daemon {PROTOCOL_VERSION}; it may only ask for `status` and `shutdown`",
+                ctx.connection,
+                hello.client,
+                hello.protocol
+            );
         }
-        log::debug!("connection {}: {}", ctx.connection, hello.client);
-        to_value(HelloReply { protocol: PROTOCOL_VERSION, version: VERSION.to_owned(), pid: std::process::id() })
+        to_value(HelloReply {
+            protocol: PROTOCOL_VERSION,
+            version: VERSION.to_owned(),
+            pid: std::process::id(),
+            build: crate::build_id(),
+            methods: d.methods().to_vec(),
+        })
     });
     r.add("status", |d, _, _| status(d));
     r.add("config.path", |d, _, _| {
@@ -504,7 +517,8 @@ pub fn builtin() -> Registry {
         config::set(&d.paths, &key, &value).map_err(|e| e.to_string())?;
         let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
         log::info!("config.set {key} = {}", shown.as_deref().unwrap_or(""));
-        Ok(json!({"value": shown}))
+        // What else is in the file: a setting typed wrong by hand is said here too.
+        Ok(json!({"value": shown, "unknown": config::unknown_settings(&d.paths).unwrap_or_default()}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
     r.add("audit.list", |d, _, p| {
@@ -916,10 +930,19 @@ pub fn builtin() -> Registry {
         let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
         to_value(crate::media_info::poster(d, &path, max_px)?)
     });
-    r.add("shutdown", |_, ctx, _| {
+    r.add("shutdown", |d, ctx, p| {
+        // Any client of any version may send it without params: then the daemon stops.
+        let asked: craftcrew_proto::ipc::ShutdownParams = if p.is_object() { params("shutdown", p)? } else { Default::default() };
+        if asked.if_idle {
+            let reply = crate::runner::working(d);
+            if !reply.stopping {
+                log::info!("asked to stop if idle (connection {}): staying, still working: {}", ctx.connection, reply.working());
+                return to_value(reply);
+            }
+        }
         log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();
-        Ok(json!({"stopping": true}))
+        to_value(craftcrew_proto::ipc::ShutdownReply { stopping: true, ..Default::default() })
     });
     r
 }
@@ -1128,6 +1151,7 @@ fn status(d: &Daemon) -> Result<Value, String> {
         pid: std::process::id(),
         version: VERSION.to_owned(),
         protocol: PROTOCOL_VERSION,
+        build: crate::build_id(),
         started_at: d.started_at,
         uptime_ms: now_ms() - d.started_at,
         socket: d.paths.socket().display().to_string(),

@@ -280,6 +280,12 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Why a task the daemon stopped under ended, and how to go on with it.
+fn interrupted(id: &str, has_session: bool) -> String {
+    let resumable = if has_session { format!(" The agent's session is saved: `craftcrew resume {id}` goes on with it.") } else { String::new() };
+    format!("interrupted: the CraftCrew daemon stopped while the task was running.{resumable}")
+}
+
 /// Tasks found running when the daemon starts: the daemon went down under them.
 pub fn recover(d: &Daemon) {
     let mut found = Vec::new();
@@ -287,11 +293,10 @@ pub fn recover(d: &Daemon) {
         found.extend(d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(state), ..TaskFilter::default() })).unwrap_or_default());
     }
     for t in found {
-        let resumable = if t.session_id.is_some() { " The agent's session is saved: `tasks.resume` resumes it." } else { "" };
         let outcome = TaskOutcome {
             state: TaskState::Failed,
             final_text: None,
-            error: Some(format!("interrupted: the CraftCrew daemon stopped while the task was running.{resumable}")),
+            error: Some(interrupted(&t.id, t.session_id.is_some())),
             usage: t.usage.clone(),
         };
         crate::sessions::journal(d, &t.id, &outcome);
@@ -338,6 +343,11 @@ pub fn spawn_scheduler(d: Arc<Daemon>) -> Option<std::thread::JoinHandle<()>> {
 }
 
 /// Agent tasks in `state`, in the order they were added.
+/// How many agent tasks wait to start.
+pub(crate) fn waiting(d: &Daemon) -> u32 {
+    u32::try_from(agent_tasks(d, TaskState::Queued).len() + agent_tasks(d, TaskState::Limited).len()).unwrap_or(u32::MAX)
+}
+
 fn agent_tasks(d: &Daemon, state: TaskState) -> Vec<Task> {
     let mut tasks: Vec<Task> =
         d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(state), ..TaskFilter::default() }))
@@ -378,7 +388,9 @@ fn schedule(d: &Arc<Daemon>) {
             }
         }
     }
-    let Ok(config) = load_config(&d.paths) else { return };
+    // A file that cannot be used starts nothing; `settings::load` says so (log, push, `doctor`)
+    // instead of the tasks waiting without a word, and they start when the file is fixed.
+    let Some(config) = crate::settings::load(d) else { return };
     let mut waiting = agent_tasks(d, TaskState::Queued);
     waiting.extend(agent_tasks(d, TaskState::Limited));
     let mut active = agent_tasks(d, TaskState::Running);
@@ -484,6 +496,12 @@ fn run_task(d: &Daemon, id: &str) {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
         Ended::Limited(raw, usage) => (TaskState::Limited, None, Some(raw), usage),
+        // The daemon stops and takes its agents with it (`stop_all`): nobody cancelled the task, so
+        // it ends as interrupted, the same as one found running at the next start (`recover`).
+        Ended::Cancelled(usage) if d.server.is_stopping() && !cancelled(d, id) => {
+            let has_session = d.db.with(|c| get_task(c, id)).ok().flatten().is_some_and(|t| t.session_id.is_some());
+            (TaskState::Failed, None, Some(interrupted(id, has_session)), usage)
+        }
         Ended::Cancelled(usage) => (TaskState::Cancelled, None, Some("cancelled".into()), usage),
     };
     // A coordinator's plan that is still not valid fails its message.
@@ -986,6 +1004,18 @@ pub fn cancel_all(d: &Daemon) -> Result<Vec<TaskSummary>, String> {
     Ok(out)
 }
 
+/// What works now, for `shutdown {if_idle}`: the agent tasks that are queued, running or waiting
+/// for an approval, and the recipe runs in those states. `stopping` says that there are none.
+pub fn working(d: &Daemon) -> craftcrew_proto::ipc::ShutdownReply {
+    let mut running = Vec::new();
+    let mut recipes = Vec::new();
+    for state in [TaskState::Running, TaskState::WaitingApproval, TaskState::Queued] {
+        running.extend(agent_tasks(d, state).iter().map(summary));
+        recipes.extend(d.db.with(|c| craftcrew_core::repo::runs_in(c, state)).unwrap_or_default().into_iter().map(|r| r.summary.id));
+    }
+    craftcrew_proto::ipc::ShutdownReply { stopping: running.is_empty() && recipes.is_empty(), running, recipes }
+}
+
 /// `tasks.resume`: back in the queue, to resume its session. A message of a session goes back
 /// only while the session works on nothing else: its conversations go one message at a time.
 pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
@@ -1019,7 +1049,8 @@ pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     Ok(summary(&read()?))
 }
 
-/// The daemon is stopping: its agents stop too (the tasks are marked at the next start).
+/// The daemon is stopping: its agents stop too. Each task is ended as interrupted by its own
+/// thread (`run_task`); one whose thread does not get that far is marked at the next start (`recover`).
 fn stop_all(d: &Daemon) {
     let cancellers: Vec<Canceller> =
         d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).values().filter_map(|r| r.canceller.clone()).collect();

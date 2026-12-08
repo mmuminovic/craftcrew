@@ -178,7 +178,11 @@ fn hello_status_and_permissions() {
 
     let e = c.request("nope", Value::Null).unwrap_err();
     assert_eq!(e.to_string(), "unknown method \"nope\"");
-    let e = c.request("hello", json!({"protocol": 99, "client": "future"})).unwrap_err();
+    // `hello` is never refused over the version: the reply says which one the daemon speaks.
+    let future = Client::connect(&d.paths.socket()).unwrap();
+    let said = future.request("hello", json!({"protocol": 99, "client": "future"})).unwrap();
+    assert_eq!(said["protocol"], PROTOCOL_VERSION);
+    let e = future.request("config.get", json!({"key": "default_agent"})).unwrap_err();
     assert!(e.to_string().contains("speaks protocol 99"), "{e}");
     let e = c.request("config.get", json!({})).unwrap_err();
     assert!(e.to_string().starts_with("invalid params for config.get"), "{e}");
@@ -387,4 +391,82 @@ fn apps_list_scans_and_records_the_installed_apps() {
     let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
     assert!(!all[0].installed);
     assert!(db.with(list_apps).unwrap().is_empty(), "an app that is gone leaves the table");
+}
+
+/// `hello` says which build runs and what it answers, so a client can tell its own build from
+/// another and look for a method before calling it.
+#[test]
+fn hello_names_the_build_and_the_methods() {
+    let mut d = Running::start();
+    let c = d.client();
+    let hello = c.hello("test").unwrap();
+    assert_eq!(hello.build, craftcrew_daemon::build_id());
+    let (version, hash) = hello.build.split_once('+').unwrap();
+    assert_eq!(version, craftcrew_daemon::VERSION);
+    assert!(hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()), "{}", hello.build);
+    let status: DaemonStatus = c.call("status", &json!({})).unwrap();
+    assert_eq!(hello.methods, status.methods);
+    assert_eq!(status.build, hello.build);
+    assert!(hello.has_method("shutdown") && hello.has_method("tasks.list") && !hello.has_method("no.such"));
+    d.stop().unwrap();
+}
+
+/// A client of another protocol version gets a protocol error at once (not a timeout), is
+/// answered only `status` and `shutdown`, and can stop the daemon.
+#[test]
+fn a_client_of_another_protocol_version_can_see_and_stop_the_daemon() {
+    let mut d = Running::start();
+    let c = Client::connect(&d.paths.socket()).unwrap().with_timeout(Duration::from_secs(20));
+    let started = Instant::now();
+    let e = c.hello_as("craftcrew 99.0.0", PROTOCOL_VERSION + 1).unwrap_err();
+    assert!(matches!(e, craftcrew_ipc::IpcError::Protocol { daemon, client } if daemon == PROTOCOL_VERSION && client == PROTOCOL_VERSION + 1), "{e}");
+    assert!(started.elapsed() < Duration::from_secs(5), "an answer, not a timeout");
+    assert!(e.to_string().contains("craftcrew daemon --stop"), "{e}");
+
+    // Everything else could mean something different to it: refused, with what to do.
+    let e = c.request("config.get", json!({"key": "default_permission"})).unwrap_err().to_string();
+    assert!(e.contains(&format!("speaks protocol {}", PROTOCOL_VERSION + 1)) && e.contains("only `status` and `shutdown`"), "{e}");
+    let e = c.request("config.set", json!({"key": "default_permission", "value": "dangerous"})).unwrap_err().to_string();
+    assert!(e.contains("different versions"), "{e}");
+
+    // Another connection, of this version, is not touched by it.
+    assert!(d.client().request("config.get", json!({"key": "default_permission"})).is_ok());
+
+    let status = c.request("status", Value::Null).unwrap();
+    assert_eq!((status["pid"].as_u64(), status["protocol"].as_u64()), (Some(u64::from(std::process::id())), Some(u64::from(PROTOCOL_VERSION))));
+    assert_eq!(c.request("shutdown", Value::Null).unwrap(), json!({"stopping": true}));
+    d.thread.take().unwrap().join().unwrap().unwrap();
+    assert!(!d.paths.socket().exists(), "the daemon stopped");
+    // As above: a child another test thread starts at this moment can hold the lock for an instant.
+    let start = Instant::now();
+    while lock_state(&d.paths) != LockState::Free {
+        assert!(start.elapsed() < Duration::from_secs(2), "lock still held");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A request longer than a line may be is answered with an error that names the limit; the
+/// connection and the daemon go on.
+#[test]
+fn an_overlong_request_gets_an_error() {
+    use std::io::{BufRead, BufReader, Write};
+    let mut d = Running::start();
+    let mut raw = std::os::unix::net::UnixStream::connect(d.paths.socket()).unwrap();
+    let mut lines = BufReader::new(raw.try_clone().unwrap());
+    let mut big = br#"{"id":5,"method":"config.set","params":{"key":"default_agent","value":""#.to_vec();
+    big.extend(std::iter::repeat_n(b'a', (32 << 20) + 16));
+    big.extend_from_slice(b"\"}}\n");
+    raw.write_all(&big).unwrap();
+    let mut line = String::new();
+    lines.read_line(&mut line).unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(answer["id"], 5);
+    assert!(answer["error"]["message"].as_str().unwrap().contains("the request is longer than 32 MiB"), "{answer}");
+
+    raw.write_all(b"{\"id\":6,\"method\":\"status\"}\n").unwrap();
+    line.clear();
+    lines.read_line(&mut line).unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!((answer["id"].as_u64(), answer["result"]["pid"].as_u64()), (Some(6), Some(u64::from(std::process::id()))));
+    d.stop().unwrap();
 }

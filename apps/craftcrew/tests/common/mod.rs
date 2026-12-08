@@ -151,6 +151,15 @@ impl Sandbox {
         String::from_utf8(out.stdout).unwrap()
     }
 
+    /// Runs `craftcrew`, which must end with exit code 6: the work it followed stopped for the user
+    /// (a plan or a phase waits for a decision). Returns stdout.
+    pub fn waits(&self, args: &[&str]) -> String {
+        let out = self.craftcrew(args);
+        assert_eq!(out.status.code(), Some(6), "craftcrew {args:?}: {out:?}");
+        assert!(out.stderr.is_empty() || !String::from_utf8_lossy(&out.stderr).contains("error:"), "craftcrew {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
     /// The pid `craftcrew daemon --status` reports, if the daemon runs.
     pub fn daemon_pid(&self) -> Option<u32> {
         let out = self.craftcrew(&["daemon", "--status"]);

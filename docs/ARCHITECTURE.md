@@ -1079,11 +1079,17 @@ The hub's `fetch_file {url, name?, source?, license?}` (`craftcrew_core::fetch`,
 `craftcrew_daemon::fetch`): an agent that found a reference, template, mock-up, stock photo or video,
 texture, sound or font saves it into `references/` of the assets folder (a session's
 `assets/references/`), to open and edit in the apps. Only `http(s)`, never `localhost`, `*.local` or
-an IP of this computer or a private network (the apps' channels listen there); the system `curl`
-(`--proto =http,https`, at most 5 redirects, 180 s, 200 MB) writes a hidden `.part`; its first bytes
+an IP of this computer or a private network (the apps' channels listen there). The host must be a
+plain name or an address written the usual way: `2130706433`, `127.1`, `0x7f.0.0.1` and hosts with
+`{…}` or `[…]` are refused. The daemon resolves the name itself, refuses it unless every address is
+public, and runs the system `curl` pinned to those addresses (`--resolve`, `-g`, `--proto
+=http,https`, 180 s, 200 MB, no `-L`): a redirect comes back to the daemon and passes the same check,
+at most 5 times. curl writes a hidden `.part`; its first bytes
 (the `Content-Type` only for SVG) must be an image, audio, video, font or PDF, or it is removed ("the
 address is a web page…"); then it gets `<name>.<ext>` (never over a file: `-2`, …), a line in
-`SOURCES.md` there (address, page, license) and an audit entry (`fetch_file`). Refused in `read` mode.
+`SOURCES.md` there (address, page, license; always one line, `source` and `license` without control
+characters) and an audit entry (`fetch_file`). `references/` and `SOURCES.md` are never written
+through a symbolic link: a linked folder or list is refused before the download. Refused in `read` mode.
 The agent's instructions (`## Material that makes it better`) and the skill `craftcrew-basics` say
 when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
 never watermarked files, other brands' assets or stock passed off as the user's product.
@@ -1203,6 +1209,16 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
   build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `cache/` (downloads, voice lists, and `posters/`: the pictures `media.poster` makes of videos), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
+- `config.toml` says when it is wrong (`craftcrew_proto::settings::SettingsHealth`, the daemon's
+  `settings` module). A setting it does not know is accepted (a newer version may have written
+  it) but named, with the nearest known one (`config::unknown_settings`, `config::nearest_key`):
+  in `doctor` (`DoctorReport::settings`), in the daemon's log once per change, and in the answer
+  of `config.set` (`unknown`). A file that cannot be used (it does not parse, or a known setting
+  has an invalid value) starts no task: the scheduler says so once (log, `Push::Settings`),
+  `doctor` carries the reason and the number of tasks that wait, and the tasks start when the
+  file is fixed (the scheduler looks every 500 ms). A task's bridge (`craftcrew mcp --task`)
+  waits for one tool call `approval_timeout_s` plus the 11 minutes an app call may take, read
+  when the bridge starts.
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It
@@ -1248,6 +1264,33 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   the open session's running message after asking, Enter sends the message.
 - Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
   `no-api`.
+
+## The local protocol's version
+
+`craftcrew_proto::ipc::PROTOCOL_VERSION` (1) is the version of the JSON-lines protocol between the
+daemon and its clients; the build id (`craftcrew_daemon::build_id`, the version and a hash of the
+source the daemon is built from, made by `crates/daemon/build.rs`) says which build of the daemon runs.
+
+- **When the number goes up**: a client or daemon built before the change would misread one built
+  after it: a method or field removed or renamed; a field with another type, unit or meaning; an
+  optional param made required; a method that does something else under the same name; a new value
+  of an enum that existing messages already carry and older code cannot parse.
+- **When it stays**: a new method, a new optional param or result field (`#[serde(default)]`), a new
+  kind of push (a client skips a line it does not understand).
+- **`hello`** is never refused over the version. Its reply carries the daemon's `protocol`,
+  `version`, `pid`, `build` and `methods` (sorted); the client compares
+  (`craftcrew_ipc::Client::hello` → `IpcError::Protocol`). A daemon from before this (it refused in
+  words) is recognised through `status`.
+- **A connection that said another number** is answered only `hello`, `status` and `shutdown`
+  (`ANY_VERSION_METHODS`; their params and the fields `pid`, `version`, `protocol` never change), so
+  `craftcrew daemon --status` and `craftcrew daemon --stop` of any version work on any daemon. Every
+  other method is refused with the two numbers and what to do. `craftcrew` never starts a second
+  daemon beside one of another version (`daemon_client::find`).
+- **One line holds at most 32 MiB** (`craftcrew_ipc::frame::MAX_LINE`). The writer refuses a longer
+  message before any of it is sent (`IpcError::TooLong`); the daemon answers a longer request with an
+  error under the request's id (read from how the line starts), logs it, skips the line and keeps the
+  connection; an answer that would be longer goes out as an error for that id; a push that would be
+  longer is sent to nobody and logged.
 
 ## Platforms
 
@@ -1311,10 +1354,16 @@ egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the
 crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
 workspace when some task first needs them. The CLI has been a daemon client from day one
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
-The desktop app owns the daemon's life while its window is open: it stops a running daemon when it
-opens (one left from an older build would not know newer methods), starts its own, and stops it
-when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`). It does that
-through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
+The daemon is shared by the window, `craftcrew` in a terminal and `craftcrew mcp`, so the desktop
+app does not end other clients' work: when it opens it stops a running daemon only if that one is
+another build (`craftcrew daemon --stop --other-build`, by the build id in `hello`; one left from an
+older build would not know newer methods) and starts its own when none runs; when it quits it stops
+the daemon only if nothing works (`craftcrew daemon --stop --if-idle` → `shutdown {if_idle: true}`,
+which answers `{stopping: false, running: [tasks], recipes: [ids]}` and stays while a task is queued,
+running or waiting for an approval or a recipe runs; `apps/craftcrew-app/src/daemon_start.rs`). A task
+that was running when a daemon did stop is failed as "interrupted" at the next start and names
+`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session.
+It does that through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
 the window's build. The window itself still reaches the daemon only through the socket.
@@ -1326,8 +1375,8 @@ writes `app_stop` to `audit`. A row holds while its pid still runs the app's exe
 otherwise; `AppStatus.started_by_craftcrew` carries it to the CLI and the window
 (`crates/daemon/src/started.rs`; `docs/APPS.md` › Apps CraftCrew started).
 `[apps_lifecycle]` decides when the daemon does it by itself: `quit_on_daemon_stop` (default `true`)
-when it stops, after the scheduler has stopped the tasks (so closing the desktop app, which runs
-`craftcrew daemon --stop`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
+when it stops, after the scheduler has stopped the tasks (so closing the desktop app with nothing
+working, which runs `craftcrew daemon --stop --if-idle`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
 (default `0`, never) from the scheduler's tick, once no task is queued, running or waiting for an
 approval, no job runs, and nothing started an app for that long; the next task starts them again
 through the hub. They are asked at once and given `STOP_TIMEOUT` (30 s) together; one still asking

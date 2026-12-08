@@ -1320,6 +1320,9 @@ impl UiState {
             }
             LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
+            // `config.toml` became unusable or got unknown settings: `doctor` carries the same
+            // (`DoctorReport::settings`); nothing shows the push yet.
+            LinkEvent::Push(Push::Settings(_)) => {}
             LinkEvent::Sessions(list) => {
                 self.sessions.list = Some(list);
                 self.sessions.list_error = None;
@@ -2029,6 +2032,7 @@ mod tests {
             gemini_user_mcp_servers: vec![],
             codex_user: Default::default(),
             capabilities: vec![],
+            settings: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report));
         let b = s.badges();
@@ -2048,6 +2052,7 @@ mod tests {
             gemini_user_mcp_servers: vec![],
             codex_user: Default::default(),
             capabilities: vec![],
+            settings: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report.clone()));
         assert_eq!(s.badges().len(), 2, "`agy` is not installed: no badge");
@@ -2081,7 +2086,7 @@ mod tests {
         assert_eq!(s.to_json()["notices"][0]["tone"], "error");
         s.apply(LinkEvent::Notice("Tasks stopped: 2.".into()));
         assert_eq!(s.notices.last().map(|n| n.tone), Some(crate::notices::NoticeTone::Ok));
-        s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7 }));
+        s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7, ..Default::default() }));
         assert!(s.connection.is_connected() && s.notices.is_empty());
         assert_eq!(s.to_json()["daemon"]["message"], "Connected to daemon 0.1.0 (pid 7)");
     }

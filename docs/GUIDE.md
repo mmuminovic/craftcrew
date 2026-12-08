@@ -105,7 +105,7 @@ scripts/build-windows-linux.sh --linux     # only one of them (--windows / --lin
    `%LOCALAPPDATA%\Programs\CraftCrew`, adds it to the Start menu and the desktop, and puts the
    folder on your PATH, so `craftcrew` works in a new Command Prompt. Settings › Apps uninstalls
    it (your data in `%USERPROFILE%\.craftcrew` stays). Or unzip `CraftCrew-windows-x64.zip` and
-   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and stops it when it
+   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and, unless tasks are still working, stops it when it
    closes. The installer is built with makensis (`brew install makensis`). With a code signing
    certificate (`CRAFTCREW_WINDOWS_CERT=<.pfx>`, `CRAFTCREW_WINDOWS_CERT_PASSWORD`, and
    `brew install osslsigncode`) the programs, the installer and its uninstaller are signed, so
@@ -830,6 +830,32 @@ craftcrew continue <id> "Now a square version"
 craftcrew open <id>                       # its folder in Finder
 ```
 
+**From a script**
+
+Every command that lists or shows something takes `--json`. How a command ended is in its exit
+code, so a script does not have to read the text:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done. |
+| 1 | Failed (anything not named below). |
+| 2 | Wrong usage: an unknown command or option, a missing or invalid argument. |
+| 3 | The daemon is not available: it does not run and cannot be started, does not answer, or is another version. |
+| 4 | Not found: no task, session, recipe, recipe run, template, skill or approval with that name. |
+| 5 | The work the command followed failed or was cancelled (`run`, `continue`, `resume`, `attach`, `session send`, `recipe run`, work in phases). |
+| 6 | The work the command followed stopped for you: a plan or a phase waits for your decision, or the agent asked questions (or "shall I start?") instead of working. What waits is printed; this is not an error. |
+| 130 | Left with a second Ctrl+C. |
+
+With `--json` an error is one JSON object on stdout, where the script reads, and nothing on
+stderr: `{"error": "no task \"ab12\"", "kind": "not_found", "exit_code": 4}` (`kind`: `failed`,
+`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Output that nobody
+reads is dropped quietly: `craftcrew tasks --json | head -1` ends with 0.
+
+```sh
+craftcrew session send --plan-first --app vectorcraft "A fox logo"; code=$?
+[ "$code" = 6 ] && echo "the plan waits for a decision"
+```
+
 ## 8. Recipes
 
 A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
@@ -948,7 +974,16 @@ anything."* Your Claude calls `session_send` with `plan_first`, shows you the pl
 ## 10. Settings
 
 Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or in
-`~/.craftcrew/config.toml` (comments are kept). The most useful ones:
+`~/.craftcrew/config.toml` (comments are kept).
+
+A mistake in the file is said, not swallowed. A setting CraftCrew does not know (a name typed
+wrong, like `default_permision`) changes nothing, so the setting you meant keeps its default:
+`craftcrew doctor`, the daemon's log (once) and the next `craftcrew config set` name it, with the
+known setting that is closest. A file that cannot be read at all (it does not parse, or a setting
+has a value that is not allowed) starts no task: `craftcrew doctor` says why and how many tasks
+wait, and they start by themselves when the file is fixed.
+
+The most useful ones:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -961,6 +996,9 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
 | `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers: Claude Code with `--strict-mcp-config`, Codex with each server of `~/.codex/config.toml` turned off for the run (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
 | `isolate_skills` | `true` | agents get only CraftCrew's skills (and the CLI's built-in ones), none of your own. Claude Code: none from `~/.claude`; your settings, `CLAUDE.md` and plugins there stay out too (`--setting-sources project,local`). Codex: none from `~/.agents/skills` and `~/.codex/skills`, and no plugins (their skills, hooks and MCP servers); its own skills such as `imagegen` stay. Gemini has no such switch. `craftcrew doctor` says what a Codex task leaves out or loads |
+| `approval_timeout_s` | `300` | seconds to wait for your approval (a task's connection to the apps waits this long on top of the app's own time, however high you set it; a task that is running takes a change with its next start) |
+| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
+| `isolate_skills` | `true` | Claude Code agents get only CraftCrew's skills (and Claude Code's built-in ones), none of your own from `~/.claude`; your `~/.claude` settings, `CLAUDE.md` and plugins stay out too (`--setting-sources project,local`). Codex and Gemini read no `~/.claude` skills |
 | `concurrency.global` / `per_app` / `claude` / `codex` / `gemini` | 3 / 1 / 2 / 2 / 1 | how many tasks at once |
 | `apps.<app>.default_permission` | — | a mode for one app only |
 | `apps.<app>.automation_read_roots` | your home | where VectorCraft/PhotoCraft may read files |
@@ -1033,4 +1071,6 @@ craftcrew config set max_turns 100
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
-| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. |
+| Tasks stay queued and nothing starts | `craftcrew doctor`: if it starts with "Settings (config.toml) … the settings cannot be used", fix the line it names in `~/.craftcrew/config.toml`; the tasks start by themselves. |
+| A setting you changed in `config.toml` has no effect | Its name may be typed wrong: `craftcrew doctor` lists settings it does not know, with the one you probably meant. |
+| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. For a more detailed daemon log, start it with `CRAFTCREW_LOG=debug craftcrew daemon` (after `craftcrew daemon --stop`). |
