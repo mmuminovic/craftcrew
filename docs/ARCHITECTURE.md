@@ -1319,6 +1319,18 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     browser, no run of it has been made, and the capabilities say "not confirmed by a run".
   - Tests use the stand-in `codex` (`craftcrew_testkit::fake_image`, `FAKE_IMAGE`): it writes a
     fixture where the real CLI is said to save and prints the events as they are expected.
+- **In the window** (`crates/ui-egui/src/generation_view.rs`; the screens only call it):
+  `pictures` draws a card per `AgentEvent::Generated` of a message (and of a crew's steps), with
+  "Use as material" (`viewer::use_as_material`) and the viewer on a click; `options` is "Images"
+  in the composer's Options (`PromptState.generate_images` / `images_per_message`, sent as the
+  `sessions.send` params of the same names only once chosen, taken back from
+  `SessionSettings`; the defaults are `images.generate` and `images.max_per_message`);
+  `approval_title` words the approval of action `generate_image`; `capability` is the row of an
+  agent in Settings › Subscriptions; `handoff` is the card of `SessionInfo.handoff`, whose
+  "Continue with these takes" sends `continue_message` as `{id, prompt}` (the daemon keeps the
+  session's agent, apps and mode). `generation_view::maker` says who makes the pictures: the
+  daemon runs Codex unless Codex's row says no (`UiState.capabilities`, from
+  `DoctorReport.capabilities`); another agent's "yes" is shown in its row and never used.
 - **The texts follow the probe.** Nothing an agent or the user reads says that CraftCrew cannot
   make a picture where it can, or that it can where it cannot:
   - `daemon::generate::maker` is who makes pictures now (`None` with `images.generate = false`);
