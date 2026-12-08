@@ -637,8 +637,9 @@ pub const APP_NOTES: &[(CraftApp, &str)] = &[
         "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
      `file.saveACopy`, `file.export.*`, `layer.exportAs`, `file.placeEmbedded`, `file.placeLinked`). Open with the `app_call` \
      method `app.open {\"path\": …}`, and save and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
-     flattened; a JPEG's `quality` is 0–12, Photoshop's scale with 12 the best, not 0–100). To place an image into a \
-     document: `app.open` the image (it opens as a document of its own), copy it over with `layer.copyToDocument \
+     flattened; a JPEG's `quality` is 0–12, Photoshop's scale with 12 the best, not 0–100). To place an image into the \
+     active document, call `transfer` with `from_file`, `to_app: \"photocraft\"` and `as: \"place\"` (one call, centred, a new layer). \
+     By hand: `app.open` the image (it opens as a document of its own), copy it over with `layer.copyToDocument \
      {\"document\": <the target's index>, \"source\": <the opened image's index>, \"center\": true}` (or `\"at\": [x, y]`), \
      then close the opened image with `file.close {\"document\": <its index>, \"save\": \"discard\"}` (the file itself is \
      untouched; closing may ask for approval); `app_inspect` lists the open documents and their indexes. The official tools \

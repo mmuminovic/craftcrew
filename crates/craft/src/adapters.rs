@@ -7,12 +7,16 @@
 //!   action unsupported, never an error;
 //! - a **method** of the channel (`app.open`, `app.save`, `app.export`): part of the app's
 //!   protocol, not listed in `engine.commands`; only those the document's summary table gives the
-//!   app are used ([`METHODS`]).
+//!   app are used ([`METHODS`]);
+//! - a **look at the open documents** (`ui.inspect`), for a plan that works with two of them:
+//!   placing into PhotoCraft opens the file as a document of its own, copies its layers into the
+//!   one that was active and closes it again, and each of those requests names a document by its
+//!   index ([`Call::Documents`], [`Docs`]).
 //!
 //! | app | new | open | export | import / place | save as |
 //! |---|---|---|---|---|---|
 //! | VectorCraft | `file.new` | `document.open` | `document.export {format}` | `file.place` | `file.saveAs` |
-//! | PhotoCraft | `file.new` | method `app.open` | method `app.save` (format by extension) | — (automation refuses `file.place*`) | method `app.save` |
+//! | PhotoCraft | `file.new` | method `app.open` | method `app.save` (format by extension) | method `app.open`, `layer.copyToDocument`, `file.close` (automation refuses `file.place*`) | method `app.save` |
 //! | LightCraft | `app.newLibrary {path}` | `app.openLibrary` | `app.export {path, format}` | `library.import {mode: copy}` | — (no save: every change is written at once) |
 //! | DesignCraft | `file.new` | `file.open` | `file.exportPdf` / `exportEpub` / `exportIdml` / `exportHtml` / `exportText`, method `app.export` (PNG/JPEG) | `file.place` | `file.saveAs` |
 //! | EffectCraft | `file.newProject` + `comp.new` | `file.open` | `comp.saveFrameAs*` (a frame), `renderQueue.add` + `renderQueue.render` (video), `file.exportLottie` | `file.import` | `file.saveAs` |
@@ -68,6 +72,17 @@ pub enum Call {
     Command { id: &'static str, params: Value },
     /// A method of the channel (`app.open`, `app.save`, `app.export`).
     Method { name: &'static str, params: Value },
+    /// `ui.inspect`, read for the open documents: the index of the active one is kept as `keep`
+    /// for the requests after it, whose params name it with [`Doc::param`] ([`Docs`]). `file`:
+    /// the file that document must be (the one the plan just opened), so that a document the
+    /// user switched to meanwhile is never taken for it.
+    Documents { keep: Doc, file: Option<String> },
+    /// An engine command on the document the plan itself opened from a file and did not change
+    /// (closing it loses nothing): decided as a change, whatever the app's risky list says.
+    Own { id: &'static str, params: Value },
+    /// An engine command sent only when the installed version has it ([`check`] leaves it out
+    /// otherwise).
+    Optional { id: &'static str, params: Value },
 }
 
 impl Call {
@@ -79,12 +94,171 @@ impl Call {
         Call::Method { name, params }
     }
 
-    /// The method and params as sent.
+    /// The method and params as sent; a document kept while the plan runs is still its
+    /// placeholder ([`Self::request_with`] fills it in).
     pub fn request(&self) -> (&'static str, Value) {
         match self {
-            Call::Command { id, params } => ("engine.execute", json!({"command": id, "params": params})),
+            Call::Command { id, params } | Call::Own { id, params } | Call::Optional { id, params } => {
+                ("engine.execute", json!({"command": id, "params": params}))
+            }
             Call::Method { name, params } => (name, params.clone()),
+            Call::Documents { .. } => ("ui.inspect", json!({})),
         }
+    }
+
+    /// The method and params as sent, with the documents `docs` has kept so far.
+    pub fn request_with(&self, docs: &Docs) -> Result<(&'static str, Value), String> {
+        let (method, params) = self.request();
+        Ok((method, docs.fill(&params)?))
+    }
+
+    /// The engine command's id.
+    pub fn command_id(&self) -> Option<&'static str> {
+        match self {
+            Call::Command { id, .. } | Call::Own { id, .. } | Call::Optional { id, .. } => Some(id),
+            Call::Method { .. } | Call::Documents { .. } => None,
+        }
+    }
+
+    /// For a message: the command's id or the method's name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Call::Method { name, .. } => name,
+            Call::Documents { .. } => "ui.inspect",
+            Call::Command { id, .. } | Call::Own { id, .. } | Call::Optional { id, .. } => id,
+        }
+    }
+}
+
+/// A document a plan works with, known by its index only while the plan runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doc {
+    /// The one that was active when the plan began: where the file is placed.
+    Target,
+    /// The one the plan opened from the file.
+    Opened,
+}
+
+impl Doc {
+    const KEY: &'static str = "$document";
+
+    const fn word(self) -> &'static str {
+        match self {
+            Doc::Target => "target",
+            Doc::Opened => "opened",
+        }
+    }
+
+    /// What stands for this document's index in a request's params until it is known.
+    pub fn param(self) -> Value {
+        json!({Self::KEY: self.word()})
+    }
+}
+
+/// The documents a plan has read so far ([`Call::Documents`]): indexes of the app's tabs, counted
+/// from zero as the app's commands take them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Docs {
+    target: Option<u64>,
+    opened: Option<u64>,
+    /// How many documents were open at the last look.
+    count: usize,
+}
+
+impl Docs {
+    /// Keep the active document of `inspect` (a `ui.inspect` reply of `app`) as `keep`. An error
+    /// says why the plan cannot go on: no document to place into, the file did not open as a
+    /// document of its own, or another document is active than the one just opened.
+    pub fn keep(&mut self, app: CraftApp, keep: Doc, file: Option<&str>, inspect: &Value) -> Result<(), String> {
+        let name = app.display_name();
+        let (list, active) = open_documents(inspect);
+        let active = active.filter(|a| (*a as usize) < list.len());
+        match keep {
+            Doc::Target => {
+                let Some(active) = active else {
+                    return Err(format!("{name} has no open document to place into: open or make one first"));
+                };
+                (self.target, self.count) = (Some(active), list.len());
+            }
+            Doc::Opened => {
+                let what = file.unwrap_or("the file");
+                let (Some(target), Some(active)) = (self.target, active) else {
+                    return Err(format!("{name} did not open {what} as a document of its own; nothing was copied"));
+                };
+                if list.len() != self.count + 1 {
+                    return Err(format!(
+                        "{name} did not open {what} as a document of its own ({} open before, {} after); nothing was copied",
+                        self.count,
+                        list.len()
+                    ));
+                }
+                // A tab that appeared at or before the target moved the target one up.
+                let target = if active <= target { target + 1 } else { target };
+                let entry = list.get(active as usize);
+                if let (Some(entry), Some(file)) = (entry, file)
+                    && !is_file(entry, file)
+                {
+                    let title = ["name", "title"].iter().find_map(|k| entry.get(*k).and_then(Value::as_str)).unwrap_or("another document");
+                    return Err(format!(
+                        "the active document of {name} is \"{title}\", not {file}, which was just opened: the documents were switched meanwhile. \
+                         Nothing was copied and nothing closed; {file} may still be open as a document of its own"
+                    ));
+                }
+                (self.target, self.opened, self.count) = (Some(target), Some(active), list.len());
+            }
+        }
+        Ok(())
+    }
+
+    /// The index kept for `doc`.
+    pub fn index(&self, doc: Doc) -> Option<u64> {
+        match doc {
+            Doc::Target => self.target,
+            Doc::Opened => self.opened,
+        }
+    }
+
+    /// `params` with every [`Doc::param`] replaced by its index. An error for one not kept yet.
+    pub fn fill(&self, params: &Value) -> Result<Value, String> {
+        match params {
+            Value::Object(map) => {
+                if map.len() == 1
+                    && let Some(word) = map.get(Doc::KEY).and_then(Value::as_str)
+                {
+                    let doc = [Doc::Target, Doc::Opened].into_iter().find(|d| d.word() == word);
+                    return doc.and_then(|d| self.index(d)).map(Value::from).ok_or_else(|| format!("the {word} document's index is not known yet"));
+                }
+                map.iter().map(|(k, v)| Ok((k.clone(), self.fill(v)?))).collect::<Result<serde_json::Map<_, _>, String>>().map(Value::Object)
+            }
+            Value::Array(items) => items.iter().map(|v| self.fill(v)).collect::<Result<Vec<_>, _>>().map(Value::Array),
+            other => Ok(other.clone()),
+        }
+    }
+}
+
+/// The open documents of a `ui.inspect` reply and the index of the active one: PhotoCraft's
+/// `session.documents` with `session.active`, the others' `documents` with `activeDocument`.
+fn open_documents(inspect: &Value) -> (&[Value], Option<u64>) {
+    let session = inspect.get("session");
+    if let Some(list) = session.and_then(|s| s.get("documents")).and_then(Value::as_array) {
+        return (list, session.and_then(|s| s.get("active")).and_then(Value::as_u64));
+    }
+    match inspect.get("documents").and_then(Value::as_array) {
+        Some(list) => (list, inspect.get("activeDocument").and_then(Value::as_u64)),
+        None => (&[], None),
+    }
+}
+
+/// Is the document `entry` (of a `ui.inspect` reply) the file at `file`? By its `path` when it
+/// says one, else by its name; an entry that says neither is taken for it.
+fn is_file(entry: &Value, file: &str) -> bool {
+    if let Some(path) = entry.get("path").and_then(Value::as_str) {
+        return path == file;
+    }
+    let wanted = Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or(file);
+    match ["name", "title"].iter().find_map(|k| entry.get(*k).and_then(Value::as_str)) {
+        Some(name) => name == wanted || Path::new(name).file_stem() == Path::new(wanted).file_stem(),
+        None => true,
     }
 }
 
@@ -108,7 +282,8 @@ impl Plan {
         let Plan::Calls(calls) = self else { return None };
         calls.iter().find_map(|call| {
             let params = match call {
-                Call::Command { params, .. } | Call::Method { params, .. } => params,
+                Call::Command { params, .. } | Call::Method { params, .. } | Call::Own { params, .. } | Call::Optional { params, .. } => params,
+                Call::Documents { .. } => return None,
             };
             let path = params.get("path").or_else(|| params.get("output")).or_else(|| params.get("paths").and_then(|p| p.get(0)));
             path.and_then(Value::as_str).map(PathBuf::from)
@@ -262,11 +437,19 @@ impl CraftAdapter for PhotoCraft {
         // The desktop channel has no `format`: the extension says it.
         Plan::Calls(vec![Call::method("app.save", json!({"path": p(&with_ext(path, format))}))])
     }
-    fn import_or_place(&self, _path: &Path) -> Plan {
-        Plan::Unsupported(
-            "PhotoCraft automation refuses file.placeEmbedded, file.placeLinked and file.import.*, and there is no other way; an agent does the placing"
-                .into(),
-        )
+    fn import_or_place(&self, path: &Path) -> Plan {
+        // Automation refuses `file.placeEmbedded`, `file.placeLinked` and `file.import.*` (they
+        // read a path). What works: the file opened as a document of its own, its layers copied
+        // into the document that was active (centred on its canvas), that document made active
+        // again, and the opened one closed (unchanged, so nothing is lost; the file stays).
+        Plan::Calls(vec![
+            Call::Documents { keep: Doc::Target, file: None },
+            Call::method("app.open", json!({"path": p(path)})),
+            Call::Documents { keep: Doc::Opened, file: Some(p(path)) },
+            Call::command("layer.copyToDocument", json!({"document": Doc::Target.param(), "source": Doc::Opened.param(), "center": true})),
+            Call::Optional { id: "document.activate", params: json!({"document": Doc::Target.param()}) },
+            Call::Own { id: "file.close", params: json!({"document": Doc::Opened.param(), "save": "discard"}) },
+        ])
     }
     fn save_as(&self, path: &Path) -> Plan {
         // `app.save {path}` is Save As (`file.saveAs` is refused).
@@ -871,7 +1054,7 @@ pub fn check(app: CraftApp, plan: Plan, commands: &BTreeSet<String>) -> Plan {
     let Plan::Calls(calls) = plan else { return plan };
     for call in &calls {
         match call {
-            Call::Command { id, .. } if !commands.contains(*id) => {
+            Call::Command { id, .. } | Call::Own { id, .. } if !commands.contains(*id) => {
                 return Plan::Unsupported(format!("{} has no command `{id}` in this version", app.display_name()));
             }
             Call::Method { name, .. } if !has_method(app, name) => {
@@ -880,7 +1063,7 @@ pub fn check(app: CraftApp, plan: Plan, commands: &BTreeSet<String>) -> Plan {
             _ => {}
         }
     }
-    Plan::Calls(calls)
+    Plan::Calls(calls.into_iter().filter(|call| !matches!(call, Call::Optional { id, .. } if !commands.contains(*id))).collect())
 }
 
 /// What the installed version supports, action by action (export: each format), from its
@@ -916,13 +1099,14 @@ pub fn run(client: &mut ControlClient, plan: &Plan) -> Result<Vec<Value>, Adapte
         Plan::Unsupported(why) => return Err(AdapterError::Unsupported(why.clone())),
     };
     let mut replies = Vec::with_capacity(calls.len());
+    let mut docs = Docs::default();
     for call in calls {
-        let (method, params) = call.request();
-        let name = match call {
-            Call::Command { id, .. } => (*id).to_owned(),
-            Call::Method { name, .. } => (*name).to_owned(),
-        };
-        replies.push(client.call(method, params).map_err(|source| AdapterError::Call { request: name, source })?);
+        let (method, params) = call.request_with(&docs).map_err(AdapterError::Unsupported)?;
+        let reply = client.call(method, params).map_err(|source| AdapterError::Call { request: call.name().to_owned(), source })?;
+        if let Call::Documents { keep, file } = call {
+            docs.keep(client.app(), *keep, file.as_deref(), &reply).map_err(AdapterError::Unsupported)?;
+        }
+        replies.push(reply);
     }
     Ok(replies)
 }

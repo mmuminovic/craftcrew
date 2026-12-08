@@ -181,6 +181,77 @@ pub const READ_TOOLS: &[&str] = &[
     "probe",
 ];
 
+/// Official tools that work only in a headless session, per app, with what to call instead when
+/// the app is used with its window. In bridge mode PhotoCraft's send `file.*` commands, which the
+/// desktop's automation filter refuses because they read or write a path ("uses ambient
+/// filesystem paths and is disabled"): every call of them in a window task failed
+/// (`docs/APPS.md` › PhotoCraft › Official MCP).
+const HEADLESS_ONLY_TOOLS: &[(CraftApp, &str, &str)] = &[
+    (
+        CraftApp::PhotoCraft,
+        "doc_place",
+        "`transfer` with `from_file`, `to_app: \"photocraft\"` and `as: \"place\"` places a file into the active document (or: `app_call` `app.open`, then `app_execute` `layer.copyToDocument {document, source, center: true}` and `file.close {document, save: \"discard\"}`)",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_select",
+        "`app_execute` `document.activate {document: <index>}` makes a document the active one; `app_inspect` lists them",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_close",
+        "`app_execute` `file.close {document: <index>, save: \"discard\"}` closes a document (it may need the user's approval)",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_export_layers",
+        "save each layer with `app_call` `app.save {path}` after showing only that layer, or do it in a headless task",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_replace_smart_object",
+        "place the new picture with `transfer` (`from_file`, `as: \"place\"`) and delete the old layer, or do it in a headless task",
+    ),
+];
+
+/// Arguments of official tools that work only in a headless session: with the window the tool
+/// itself works, these do not (PhotoCraft's `app.save` takes the format from the extension).
+const HEADLESS_ONLY_ARGUMENTS: &[(CraftApp, &str, &[&str])] =
+    &[(CraftApp::PhotoCraft, "doc_save", WINDOW_SAVE_LACKS), (CraftApp::PhotoCraft, "doc_export", WINDOW_SAVE_LACKS)];
+
+/// What PhotoCraft's bridge does not forward of `doc_save` (`docs/APPS.md` › `photocraft-cli mcp`).
+const WINDOW_SAVE_LACKS: &[&str] = &["format", "quality", "tiffLayers", "dpxBits", "index"];
+
+/// What to call instead of the official tool `tool` of `app` when the app runs with its window:
+/// `Some` for a tool that works only headless.
+pub fn headless_only_tool(app: CraftApp, tool: &str) -> Option<&'static str> {
+    HEADLESS_ONLY_TOOLS.iter().find(|(a, name, _)| *a == app && *name == tool).map(|(_, _, instead)| *instead)
+}
+
+/// The official tools of `app` as a task with the app's window is offered them: without the
+/// tools that work only headless, and without the arguments that do.
+pub fn tools_for_window(app: CraftApp, tools: Vec<Value>) -> Vec<Value> {
+    let name = |t: &Value| t.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    tools
+        .into_iter()
+        .filter(|t| headless_only_tool(app, &name(t)).is_none())
+        .map(|mut t| {
+            let tool = name(&t);
+            if let Some((_, _, arguments)) = HEADLESS_ONLY_ARGUMENTS.iter().find(|(a, n, _)| *a == app && *n == tool)
+                && let Some(schema) = t.get_mut("inputSchema")
+            {
+                if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.retain(|key, _| !arguments.contains(&key.as_str()));
+                }
+                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|key| !key.as_str().is_some_and(|k| arguments.contains(&k)));
+                }
+            }
+            t
+        })
+        .collect()
+}
+
 /// Classify a tool of an official MCP server for the permission policy, from its definition
 /// (`{name, annotations}`):
 /// 1. a risky word in its name (quit, close, discard, revert, delete, remove, save, export,
@@ -1118,6 +1189,31 @@ pub fn diff(app: CraftApp, old_version: &str, old: &Value, new_version: &str, ne
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window task is not offered PhotoCraft's tools that work only headless, nor the
+    /// arguments of `doc_save` the bridge does not forward; other apps' lists are untouched.
+    #[test]
+    fn the_window_gets_no_headless_only_tools() {
+        let tool = |name: &str, props: Value, required: Value| json!({"name": name, "inputSchema": {"type": "object", "properties": props, "required": required}});
+        let all = vec![
+            tool("command_run", json!({"id": {}}), json!(["id"])),
+            tool("doc_place", json!({"path": {}}), json!(["path"])),
+            tool("doc_select", json!({"index": {}}), json!(["index"])),
+            tool("doc_close", json!({}), json!([])),
+            tool("doc_export_layers", json!({"dir": {}}), json!(["dir"])),
+            tool("doc_replace_smart_object", json!({"path": {}}), json!(["path"])),
+            tool("doc_save", json!({"path": {}, "format": {}, "quality": {}, "index": {}, "tgaBits": {}}), json!(["path", "format"])),
+        ];
+        let window = tools_for_window(CraftApp::PhotoCraft, all.clone());
+        let names: Vec<&str> = window.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, ["command_run", "doc_save"]);
+        assert_eq!(window[1]["inputSchema"], json!({"type": "object", "properties": {"path": {}, "tgaBits": {}}, "required": ["path"]}));
+        assert_eq!(window[0], all[0]);
+        // Only PhotoCraft's: a tool of that name in another app stays.
+        assert_eq!(tools_for_window(CraftApp::PdfCraft, all.clone()), all);
+        assert!(headless_only_tool(CraftApp::PhotoCraft, "doc_place").unwrap().contains("`transfer` with `from_file`"));
+        assert_eq!((headless_only_tool(CraftApp::PhotoCraft, "doc_save"), headless_only_tool(CraftApp::PdfCraft, "doc_close")), (None, None));
+    }
 
     #[test]
     fn quit_and_close_shortcuts_in_every_spelling() {

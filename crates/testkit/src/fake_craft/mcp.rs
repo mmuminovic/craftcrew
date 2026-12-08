@@ -226,6 +226,7 @@ fn headless_tools(app: CraftApp) -> Value {
         return Value::Array(tools);
     };
     tools.extend(rest);
+    tools.extend(document_tools(app));
     // The tools of long calls, for a test that reaches them through the hub (which forwards only
     // what a server lists).
     if std::env::var_os("FAKE_CRAFT_TEST_TOOLS").is_some_and(|v| !v.is_empty()) {
@@ -295,6 +296,21 @@ impl Headless {
             "doc_inspect" => Ok(
                 json!({"documents": [{"title": self.path.as_deref().and_then(|p| Path::new(p).file_name()?.to_str()).unwrap_or("Untitled"), "path": self.path}], "activeDocument": 0, "ran": self.ran}),
             ),
+            // PhotoCraft's document tools work in a session of its own.
+            "doc_place" => match path {
+                Some(p) => Self::inside(&self.read_root, &p, "read").map(|()| {
+                    self.ran.push("file.placeEmbedded".to_owned());
+                    json!({"placed": p})
+                }),
+                None => Err("missing `path`".into()),
+            },
+            "doc_save" => match path {
+                Some(p) => self.write(&p).map(|()| json!({"path": p, "format": args.get("format")})),
+                None => Err("missing `path`".into()),
+            },
+            "doc_select" | "doc_close" | "doc_export_layers" | "doc_replace_smart_object" if self.app == CraftApp::PhotoCraft => {
+                Ok(json!({"tool": name, "arguments": args}))
+            }
             "open_file" => match path {
                 Some(p) => Self::inside(&self.read_root, &p, "read").map(|()| {
                     self.path = Some(p.clone());
@@ -365,7 +381,10 @@ fn handle(app: CraftApp, channel: &Channel, msg: &Value) -> Option<Value> {
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match call_tool(channel, name, &args).or_else(|| call_extra(app, channel, name, &args)) {
+            match call_tool(channel, name, &args)
+                .or_else(|| call_extra(app, channel, name, &args))
+                .or_else(|| call_document(app, channel, name, &args))
+            {
                 Some(result) => ok(result),
                 None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
             }
@@ -441,7 +460,49 @@ fn all_tools(app: CraftApp) -> Value {
     if let (Some(count), Some(list)) = (tool_count(), all.as_array_mut()) {
         list.extend(extra_tools(app, count));
     }
+    if let Some(list) = all.as_array_mut() {
+        list.extend(document_tools(app));
+    }
     all
+}
+
+/// PhotoCraft's document tools, as its real server lists them in both modes. With the window
+/// (`--connect`) the ones that send a `file.*` command are refused by the app's automation
+/// filter, as the real ones are; headless they work.
+fn document_tools(app: CraftApp) -> Vec<Value> {
+    if app != CraftApp::PhotoCraft {
+        return Vec::new();
+    }
+    let object = |props: Value, required: &[&str]| json!({"type": "object", "properties": props, "required": required});
+    let text = || json!({"type": "string"});
+    let number = || json!({"type": "integer"});
+    vec![
+        json!({"name": "doc_place", "description": "Place a file into the document (file.placeEmbedded).", "inputSchema": object(json!({"path": text()}), &["path"])}),
+        json!({"name": "doc_select", "description": "Make a document the active one.", "inputSchema": object(json!({"index": number()}), &["index"]), "annotations": {"destructiveHint": true}}),
+        json!({"name": "doc_close", "description": "Close a document.", "inputSchema": object(json!({"index": number()}), &[]), "annotations": {"destructiveHint": true}}),
+        json!({"name": "doc_export_layers", "description": "Each layer as a file.", "inputSchema": object(json!({"dir": text()}), &["dir"]), "annotations": {"destructiveHint": true}}),
+        json!({"name": "doc_replace_smart_object", "description": "Replace a smart object's contents.", "inputSchema": object(json!({"path": text()}), &["path"]), "annotations": {"destructiveHint": true}}),
+        json!({"name": "doc_save", "description": "Save the document.",
+               "inputSchema": object(json!({"path": text(), "format": text(), "quality": number(), "index": number()}), &["path"]), "annotations": {"destructiveHint": true}}),
+    ]
+}
+
+/// A document tool of PhotoCraft with the window: `doc_save` goes through `app.save`; the others
+/// send a command the desktop refuses.
+fn call_document(app: CraftApp, channel: &Channel, name: &str, args: &Value) -> Option<Value> {
+    document_tools(app).iter().find(|t| t["name"] == name)?;
+    let result = match name {
+        "doc_save" if args.get("format").is_none() && args.get("quality").is_none() && args.get("index").is_none() => {
+            channel.call("app.save", json!({"path": args.get("path")}))
+        }
+        "doc_save" => Err("automation command `file.saveAs` uses ambient filesystem paths and is disabled".to_owned()),
+        "doc_place" => Err("automation command `file.placeEmbedded` uses ambient filesystem paths and is disabled".to_owned()),
+        other => Err(format!("`{other}` is not available through the desktop bridge")),
+    };
+    Some(match result {
+        Ok(v) => text_result(v, false),
+        Err(e) => text_result(Value::String(e), true),
+    })
 }
 
 /// A tool of a large server: the mirror of a fixture command runs it, any other answers what it

@@ -560,12 +560,13 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1,
                              "description": "Image files, or folders (every image in them, subfolders included). At most 500 files in one answer."}}), &["paths"]),
                "annotations": {"readOnlyHint": true}}),
-        json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
+        json!({"name": "transfer", "description": "Move the active document of one app (from_app), or a file (from_file: a picture you fetched, generated or made), into another app in one step. A document is exported into ~/CraftCrew/exchange as `<document>-<time>.<format>` and a file is copied there (a new file, never over another); then it is placed into the destination's active document (as: place) or opened there as a new document (as: open). Returns the file and a screenshot of the destination. Placing a picture into a PhotoCraft document goes this way. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
-                   "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
+                   "from_file": {"type": "string", "description": "Instead of from_app: a file inside ~/CraftCrew or the task's material (absolute, or relative to the task folder). Its extension is the format."},
+                   "format": {"type": "string", "description": "With from_app: the export format, as the source app names it (png, jpg, svg, pdf, …)."},
                    "as": {"type": "string", "enum": ["place", "open"]},
                    "name": {"type": "string", "description": "A file name in exchange instead of the generated one; writing over an existing file is risky (needs the user's approval or is refused)."}}),
-                   &["from_app", "to_app", "format", "as"])}),
+                   &["to_app", "as"])}),
     ]
     .into_iter()
     .chain(crate::media::definitions())
@@ -874,6 +875,13 @@ impl Hub {
                 };
                 let definition = tools.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(tool.as_str()));
                 let Some(definition) = definition else {
+                    // A tool that works only headless is not offered with the window: say what is.
+                    if let Some(instead) = craftcrew_craft::capabilities::headless_only_tool(app, &tool) {
+                        return Err(format!(
+                            "{app}__{tool} works only in a headless task, not with {}'s window; nothing was sent. Instead: {instead}.",
+                            app.display_name()
+                        ));
+                    }
                     return Err(format!("{}'s official MCP server has no tool `{tool}` (app_tools lists them)", app.display_name()));
                 };
                 // Decided as what it does on the channel, where that is known.
@@ -903,7 +911,19 @@ impl Hub {
                 let result = backend.official_call(app, &tool, &arguments)?;
                 Ok(self.bounded_result(backend, app, &tool, result))
             }
-            HubCall::Transfer(t) => {
+            HubCall::Transfer(mut t) => {
+                // A file is read only from where the task may read: the workspace and its material.
+                if let Some(file) = &t.file {
+                    if backend.mode(t.to) == PermissionMode::Read {
+                        return Err(format!(
+                            "A transfer changes {}'s document; this task is read only (permission mode \"Read only\"). Tell the user.",
+                            t.to.display_name()
+                        ));
+                    }
+                    let mut roots = vec![self.task.workspace.clone()];
+                    roots.extend(backend.material_folders());
+                    t.file = Some(transfer_source(Path::new(file), &roots)?.display().to_string());
+                }
                 let done = crate::transfer::run(self, backend, &t).map_err(|e| e.to_string())?;
                 let mut result = json_text(&json!({
                     "file": done.file, "document": done.document, "screenshot": done.screenshot, "summary": done.summary_text(&t),
@@ -1225,11 +1245,23 @@ impl Hub {
                     Ok(app)
                 };
                 let as_ = need("as")?.parse::<craftcrew_proto::TransferAs>().map_err(|e| e.to_string())?;
+                // One source: an app's active document, or a file (checked where it is run).
+                let file = text("from_file").map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
+                let (from, file, format) = match (args.get("from_app").is_some_and(|v| !v.is_null()), file) {
+                    (true, Some(_)) => return Err("`transfer` takes `from_app` or `from_file`, not both".into()),
+                    (false, None) => return Err("`transfer` needs a source: `from_app` (its active document) or `from_file` (a file)".into()),
+                    (true, None) => (Some(mine("from_app")?), None, need("format")?),
+                    (false, Some(file)) => {
+                        let path = Path::new(&file);
+                        let path = if path.is_absolute() { path.to_path_buf() } else { self.task.workdir.join(path) };
+                        (None, Some(path.display().to_string()), String::new())
+                    }
+                };
                 HubCall::Transfer(craftcrew_proto::ipc::TransferRequest {
-                    from: Some(mine("from_app")?),
-                    file: None,
+                    from,
+                    file,
                     to: mine("to_app")?,
-                    format: need("format")?,
+                    format,
                     as_,
                     name: text("name").filter(|n| !n.trim().is_empty()),
                     with_agent: false,
@@ -1974,6 +2006,23 @@ fn outline(value: &Value) -> Value {
     size(value, 2)
 }
 
+/// The file a `transfer` starts from, with links resolved: an existing file inside one of `roots`
+/// (the workspace, the task's material). The error says which it is not.
+fn transfer_source(file: &Path, roots: &[PathBuf]) -> Result<PathBuf, String> {
+    let real = file.canonicalize().map_err(|_| format!("{}: there is no such file", file.display()))?;
+    if !real.is_file() {
+        return Err(format!("{}: not a file (a transfer moves one file)", file.display()));
+    }
+    let roots: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+    if !roots.iter().any(|r| real.starts_with(r)) {
+        return Err(format!(
+            "{} is outside ~/CraftCrew and this task's material: `transfer` reads only files there. Copy it into the task folder first (fetch_file for a link).",
+            file.display()
+        ));
+    }
+    Ok(real)
+}
+
 /// The output file of every item of a render queue (`renderQueue.list`: `{items: [{output, …}]}`;
 /// also a bare list, and `queue` / `renderQueue` for `items`, `path` / `outputPath` / `file` for
 /// `output`). `None`: no items, or an item without an output: what the render writes is not known.
@@ -2207,6 +2256,24 @@ mod tests {
                 .contains("PhotoCraft is not one of this task's apps")
         );
         assert!(hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "x"})).is_err());
+        // A file instead of an app's document: one source, a relative path from the task folder.
+        let file = |args: Value| match hub.parse("transfer", &args) {
+            Ok(HubCall::Transfer(t)) => Ok((t.from, t.file, t.format)),
+            Ok(_) => Err("not a transfer".to_owned()),
+            Err(e) => Err(e),
+        };
+        assert_eq!(
+            file(json!({"from_file": "assets/references/hero.png", "to_app": "vectorcraft", "as": "place"})),
+            Ok((None, Some("/w/tasks/t/assets/references/hero.png".to_owned()), String::new()))
+        );
+        assert_eq!(file(json!({"from_file": "/w/x.svg", "to_app": "vectorcraft", "as": "open"})).unwrap().1.as_deref(), Some("/w/x.svg"));
+        assert!(
+            file(json!({"from_file": "/w/x.svg", "from_app": "vectorcraft", "format": "svg", "to_app": "vectorcraft", "as": "open"}))
+                .unwrap_err()
+                .contains("not both")
+        );
+        assert!(file(json!({"to_app": "vectorcraft", "as": "open"})).unwrap_err().contains("needs a source"));
+        assert!(file(json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "as": "open"})).unwrap_err().contains("`format`"));
         assert!(matches!(
             hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "open", "name": " "})).unwrap(),
             HubCall::Transfer(t) if t.name.is_none() && t.as_ == craftcrew_proto::TransferAs::Open

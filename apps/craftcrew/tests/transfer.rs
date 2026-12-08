@@ -118,18 +118,78 @@ fn photocraft_into_vectorcraft_without_ai() {
     assert_eq!(tasks(&s)[1].state, TaskState::Done);
 }
 
+/// Placing into PhotoCraft without an agent: its automation refuses the Place commands, so the
+/// exported file is opened as a document of its own, copied into the document that was active
+/// and closed again. One transfer task, no agent's.
+#[test]
+fn a_picture_is_placed_into_the_active_photocraft_document_without_an_agent() {
+    let s = with_apps();
+    let out = s.ok(&["transfer", "vectorcraft", "photocraft", "--format", "png", "--as", "place"]);
+    assert!(out.contains("placed into the active document"), "{out}");
+    let all = tasks(&s);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!((all[0].kind, all[0].state, all[0].agent), (TaskKind::Transfer, TaskState::Done, None), "{:?}", all[0].error);
+    let files = exchange(&s);
+    assert_eq!(files.len(), 1, "{files:?}");
+    let file = files[0].display().to_string();
+    let done = done_in_apps(&s);
+    let ids: Vec<&str> = done.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["document.export", "app.open", "layer.copyToDocument", "document.activate", "file.close"]);
+    assert_eq!(done[0].1, json!({"path": file, "format": "png", "scale": 1}), "a picture says its size");
+    assert_eq!(done[1].1, json!({"path": file}));
+    // The document that was active is the target, the one opened from the file the source.
+    assert_eq!(done[2].1, json!({"document": 0, "source": 1, "center": true}));
+    assert_eq!(done[3].1, json!({"document": 0}));
+    assert_eq!(done[4].1, json!({"document": 1, "save": "discard"}));
+    // Closing the document the transfer itself opened asked nobody (Standard mode).
+    assert!(db(&s).with(|c| list_approvals(c, &all[0].id)).unwrap().is_empty());
+    assert!(s.workspace().join("tasks").join(&all[0].id).join("screenshots/01-photocraft.png").is_file());
+
+    // A file a task made, the same way: placed, and the document it was opened as is gone.
+    let made = s.workspace().join("tasks/abc123/hero.png");
+    std::fs::create_dir_all(made.parent().unwrap()).unwrap();
+    std::fs::write(&made, "png").unwrap();
+    let c = craftcrew_ipc::Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let started: craftcrew_proto::ipc::TransferStarted = c.call("transfer", &json!({"file": made, "to": "photocraft", "as": "place"})).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while tasks(&s).iter().any(|t| !t.state.is_terminal()) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let t = tasks(&s).into_iter().find(|t| t.id == started.task.id).unwrap();
+    assert_eq!((t.kind, t.state), (TaskKind::Transfer, TaskState::Done), "{:?}", t.error);
+    assert_eq!(tasks(&s).len(), 2, "no agent's task");
+    let inspect: Value = serde_json::from_str(&s.ok(&["app", "photocraft", "inspect"])).unwrap();
+    let session = &inspect["session"];
+    assert_eq!(session["active"], 0, "{session}");
+    let layers: Vec<&str> = session["documents"][0]["layers"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+    assert_eq!(session["documents"].as_array().unwrap().len(), 1, "{session}");
+    assert_eq!(layers.len(), 3, "{layers:?}");
+    assert!(layers[2].starts_with("Background of hero-") && layers[2].ends_with(".png"), "{layers:?}");
+}
+
 #[test]
 fn an_agent_does_what_cannot_be_done_without_ai() {
-    let s = with_apps();
-    // PhotoCraft's automation cannot place: found out once the apps are asked, so the transfer
-    // task hands it to an agent, which `craftcrew transfer` follows next.
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // A PhotoCraft from before `layer.copyToDocument`: nothing places a file into its document.
+    let old = make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let commands: Vec<Value> =
+        craftcrew_testkit::fixture_commands(CraftApp::PhotoCraft).into_iter().filter(|c| c["id"] != "layer.copyToDocument").collect();
+    craftcrew_testkit::set_fake_bundle_commands(&old, &commands).unwrap();
+    s.ok(&["daemon", "--stop"]); // the next start gets FAKE_CRAFT_LOG
+    // That is found out once the apps are asked, so the transfer task hands it to an agent, which
+    // `craftcrew transfer` follows next.
     let out = s.ok(&["transfer", "vectorcraft", "photocraft", "--format", "png", "--as", "place"]);
     let all = tasks(&s);
     assert_eq!(all.len(), 2, "{all:?}");
     let (transfer, agent) = (&all[0], &all[1]);
     assert_eq!((transfer.kind, transfer.state), (TaskKind::Transfer, TaskState::Failed));
     let error = transfer.error.as_deref().unwrap();
-    assert!(error.contains("an agent does the placing") && error.contains(&format!("an agent continues in task {}", agent.id)), "{error}");
+    assert!(
+        error.contains("PhotoCraft has no command `layer.copyToDocument` in this version")
+            && error.contains(&format!("an agent continues in task {}", agent.id)),
+        "{error}"
+    );
     assert_eq!((agent.kind, agent.mode, agent.agent), (TaskKind::Agent, Some(RunMode::Single), Some(AgentKind::Claude)));
     assert_eq!(agent.apps, [CraftApp::VectorCraft, CraftApp::PhotoCraft]);
     assert_eq!(agent.parent_task_id.as_deref(), Some(transfer.id.as_str()));
@@ -186,6 +246,10 @@ fn the_policy_holds_for_transfers() {
 }
 
 fn hub_task(s: &Sandbox, permission: PermissionMode) -> String {
+    hub_task_in(s, permission, &[CraftApp::PhotoCraft, CraftApp::VectorCraft])
+}
+
+fn hub_task_in(s: &Sandbox, permission: PermissionMode, apps: &[CraftApp]) -> String {
     s.ok(&["daemon"]);
     db(s)
         .with(|c| {
@@ -195,7 +259,7 @@ fn hub_task(s: &Sandbox, permission: PermissionMode) -> String {
                     batch_id: None,
                     kind: TaskKind::Agent,
                     mode: Some(RunMode::Single),
-                    apps: vec![CraftApp::PhotoCraft, CraftApp::VectorCraft],
+                    apps: apps.to_vec(),
                     agent: Some(AgentKind::Claude),
                     permission,
                     permission_source: Some("explicit".into()),
@@ -222,7 +286,7 @@ fn the_hub_tool() {
     let mut c = StdioClient::start(Path::new(BIN), ["mcp", "--task", &task], &s.env(), Duration::from_secs(60)).unwrap();
     let tools = c.list_tools().unwrap();
     let transfer = tools.iter().find(|t| t["name"] == "transfer").unwrap();
-    assert_eq!(transfer["inputSchema"]["required"], json!(["from_app", "to_app", "format", "as"]));
+    assert_eq!(transfer["inputSchema"]["required"], json!(["to_app", "as"]));
 
     let args = json!({"from_app": "photocraft", "to_app": "vectorcraft", "format": "png", "as": "place", "name": "logo"});
     let r = c.call_tool("transfer", args.clone()).unwrap();
@@ -262,6 +326,79 @@ fn the_hub_tool() {
     let events = events(&s, &yolo);
     assert_eq!(events.first().unwrap()["name"], "transfer");
     assert!(events.iter().any(|e| e["type"] == "tool_call" && e["name"] == "app_call" && e["input"]["method"] == "app.save"));
+}
+
+/// A file the task has (a picture it fetched into `assets/references/`) goes into an app in one
+/// call of the hub's `transfer`: copied into the exchange folder, then placed.
+#[test]
+fn a_file_of_the_task_is_placed_in_one_call() {
+    let (s, apps, _) = sandbox_with_apps();
+    for (app, version) in [(CraftApp::VectorCraft, "0.9.0"), (CraftApp::FigCraft, "0.5.0"), (CraftApp::PhotoCraft, "0.7.0")] {
+        make_fake_app_bundle(&apps, app, version).unwrap();
+    }
+    s.ok(&["daemon", "--stop"]); // the next start gets FAKE_CRAFT_LOG
+    let all = [CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::PhotoCraft];
+    let task = hub_task_in(&s, PermissionMode::Standard, &all);
+    let mut c = StdioClient::start(Path::new(BIN), ["mcp", "--task", &task], &s.env(), Duration::from_secs(60)).unwrap();
+    let info: Value = serde_json::from_str(&text(&c.call_tool("workspace_info", json!({})).unwrap())).unwrap();
+    let references = PathBuf::from(info["assets"].as_str().unwrap()).join("references");
+    std::fs::create_dir_all(&references).unwrap();
+    let hero = references.join("hero.png");
+    std::fs::write(&hero, craftcrew_testkit::png::tiny_png(8, 8, [200, 30, 30, 255])).unwrap();
+
+    let placed = |app: &str, command: &str| -> Vec<Value> {
+        done_in_apps(&s).into_iter().filter(|(id, _)| id == command).map(|(_, p)| p).inspect(|p| assert!(p.is_object(), "{app}")).collect()
+    };
+    // VectorCraft and FigCraft: one call each, their own command for placing.
+    for (app, command) in [("vectorcraft", "file.place"), ("figcraft", "file.import")] {
+        let r = c.call_tool("transfer", json!({"from_file": hero, "to_app": app, "as": "place"})).unwrap();
+        assert!(!r.is_error, "{app}: {}", text(&r));
+        let done: Value = serde_json::from_str(&text(&r)).unwrap();
+        let file = PathBuf::from(done["file"].as_str().unwrap());
+        assert_eq!(file.parent(), Some(s.workspace().join("exchange").as_path()), "{done}");
+        assert!(file.file_name().unwrap().to_str().unwrap().starts_with("hero-") && file.extension().unwrap() == "png", "{done}");
+        assert_eq!(std::fs::read(&file).unwrap(), std::fs::read(&hero).unwrap(), "a copy of the file");
+        assert_eq!((done["document"].as_str(), done["screenshot"].is_string()), (Some("hero.png"), true), "{done}");
+        assert_eq!(placed(app, command), [json!({"path": file})], "{app}");
+        assert!(r.content.iter().any(|c| c["type"] == "image"), "{app}: the destination, as an image");
+    }
+    // PhotoCraft: opened, copied into the active document, closed; a path relative to the task folder.
+    let workdir = PathBuf::from(info["task_folder"].as_str().unwrap());
+    let relative = hero.strip_prefix(&workdir).map(Path::to_path_buf).unwrap_or_else(|_| hero.clone());
+    let r = c.call_tool("transfer", json!({"from_file": relative, "to_app": "photocraft", "as": "place"})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_eq!(placed("photocraft", "layer.copyToDocument"), [json!({"document": 0, "source": 1, "center": true})]);
+    assert_eq!(placed("photocraft", "file.close"), [json!({"document": 1, "save": "discard"})]);
+    assert!(db(&s).with(|c| list_approvals(c, &task)).unwrap().is_empty(), "nothing was asked");
+    assert_eq!(exchange(&s).len(), 3);
+
+    // Only from where the task may read; one source; an existing file.
+    let outside = s.home().join("secret.png");
+    std::fs::write(&outside, "png").unwrap();
+    for (args, why) in [
+        (json!({"from_file": outside, "to_app": "vectorcraft", "as": "place"}), "is outside ~/CraftCrew and this task's material"),
+        (json!({"from_file": references.join("none.png"), "to_app": "vectorcraft", "as": "place"}), "there is no such file"),
+        (json!({"from_file": references, "to_app": "vectorcraft", "as": "place"}), "not a file"),
+        (json!({"from_file": hero, "from_app": "figcraft", "format": "png", "to_app": "vectorcraft", "as": "place"}), "not both"),
+        (json!({"to_app": "vectorcraft", "as": "place"}), "needs a source"),
+    ] {
+        let r = c.call_tool("transfer", args.clone()).unwrap();
+        assert!(r.is_error && text(&r).contains(why), "{args}: {}", text(&r));
+    }
+    // A link in the task folder that leads outside is outside.
+    std::os::unix::fs::symlink(&outside, references.join("link.png")).unwrap();
+    let r = c.call_tool("transfer", json!({"from_file": references.join("link.png"), "to_app": "vectorcraft", "as": "place"})).unwrap();
+    assert!(r.is_error && text(&r).contains("is outside ~/CraftCrew"), "{}", text(&r));
+    assert_eq!(exchange(&s).len(), 3, "nothing was copied");
+    c.close();
+
+    // A read-only task changes no document and copies nothing.
+    let read = hub_task_in(&s, PermissionMode::Read, &all);
+    let mut c = StdioClient::start(Path::new(BIN), ["mcp", "--task", &read], &s.env(), Duration::from_secs(60)).unwrap();
+    let r = c.call_tool("transfer", json!({"from_file": hero, "to_app": "vectorcraft", "as": "place"})).unwrap();
+    assert!(r.is_error && text(&r).contains("this task is read only"), "{}", text(&r));
+    assert_eq!(exchange(&s).len(), 3);
+    c.close();
 }
 
 fn aged(path: &Path, days: u64) {
@@ -312,7 +449,7 @@ fn what_the_transfer_screen_is_offered_and_a_file_as_the_source() {
         pc.documents.is_empty() && pc.documents_note.as_deref().unwrap().contains("PhotoCraft is not running; the transfer starts it."),
         "{pc:?}"
     );
-    assert!(pc.place_unsupported.is_some() && pc.open_unsupported.is_none() && pc.formats.contains(&"png".to_owned()));
+    assert!(pc.place_unsupported.is_none() && pc.open_unsupported.is_none() && pc.formats.contains(&"png".to_owned()));
     assert!(s.app_requests().is_empty(), "nothing was asked of an app");
     // Running: its documents (`ui.inspect`), checked against its version's commands.
     s.ok(&["apps", "start", "vectorcraft"]);

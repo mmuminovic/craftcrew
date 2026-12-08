@@ -406,7 +406,21 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   and is logged as an event, and at the end a screenshot of the target is taken into
   `tasks/<id>/screenshots/`. A given name (`--name`) that already exists is risky (saving over an
   existing file, also inside `~/CraftCrew`).
-- `--with-agent`, or a step the app can't do without AI (e.g. placing into PhotoCraft, a format
+- **From a file:** the IPC `transfer {file, to, as}` and the hub tool's `from_file` start from a
+  file instead of an app's document: it is copied into `exchange/` as `<name>-<time>.<ext>` and
+  placed or opened. The hub takes only a file inside the workspace or the task's material folders
+  (links resolved; a path relative to the task folder is allowed), and refuses in a read-only task
+  before anything is copied.
+- **Placing into PhotoCraft**, whose automation refuses the Place commands, is a plan of six
+  requests (`craftcrew_craft::adapters`): `ui.inspect` (the active document is the target),
+  `app.open {path}`, `ui.inspect` again (the active one must now be that file: its index is the
+  source, and the target's moves up if the new tab landed before it), `layer.copyToDocument
+  {document, source, center: true}`, `document.activate {document}` where the version has it, and
+  `file.close {document: <source>, save: "discard"}`. The close is of the plan's own, unchanged
+  document, so it is decided as a change and nobody is asked. When the file did not open as a
+  document of its own, or another document is active than the one just opened, nothing is copied
+  and nothing closed. A PhotoCraft without `layer.copyToDocument` cannot place: an agent does it.
+- `--with-agent`, or a step the app can't do without AI (a format
   it doesn't export, a command that version doesn't have), gives a "one agent for all" agent
   task for both apps, with transfer instructions and checking with screenshots. When this only
   becomes known during the work, the transfer ends as failed and the agent continues it

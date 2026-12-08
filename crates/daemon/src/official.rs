@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use craftcrew_core::hub::Official;
 use craftcrew_core::repo::{get_capabilities, put_tools};
-use craftcrew_craft::capabilities::classify_tool;
+use craftcrew_craft::capabilities::{classify_tool, tools_for_window};
 use craftcrew_craft::catalog::{McpMode, TokenStyle, entry};
 use craftcrew_mcp::{CallOptions, McpError, McpProcess, Progress, ServerSpec, ToolResult};
 use craftcrew_proto::ipc::AppState;
@@ -181,8 +181,10 @@ fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialS
     Ok(fresh)
 }
 
-/// The official tools of `app`, without starting it: stored for its version, or asked from its
-/// server (and stored) when the app already runs with its channel. An app that does not run yet offers its official tools from the
+/// The official tools of `app` with its window, without starting it: stored for its version, or asked from its
+/// server (and stored) when the app already runs with its channel. Tools and arguments that work
+/// only in a headless session are left out (`craftcrew_craft::capabilities::tools_for_window`);
+/// what is stored is the server's whole list. An app that does not run yet offers its official tools from the
 /// first task that used it (the hub starts it then).
 pub fn known_tools(d: &Daemon, app: CraftApp) -> Official {
     let (cli, _, version) = match cli(d, app) {
@@ -192,14 +194,14 @@ pub fn known_tools(d: &Daemon, app: CraftApp) -> Official {
     if let Ok(Some(caps)) = d.db.with(|c| get_capabilities(c, app, &version))
         && let Some(Value::Array(tools)) = caps.tools
     {
-        return Official::Tools(tools.into_iter().map(strip).collect());
+        return Official::Tools(tools_for_window(app, tools.into_iter().map(strip).collect()));
     }
     let running = crate::app_calls::status(d, app).map(|status| status.state);
     if running != Ok(AppState::RunningWithChannel) {
         return Official::Unavailable(format!("{} is not running yet; it starts when it is first used", app.display_name()));
     }
     match ask_tools(d, app, cli, &version) {
-        Ok(tools) => Official::Tools(tools),
+        Ok(tools) => Official::Tools(tools_for_window(app, tools)),
         Err(e) => {
             log::warn!("{}: official MCP: {e}", app.display_name());
             Official::Unavailable(e)

@@ -295,12 +295,17 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
 ### 6.6 Transfers
 
 A transfer exports the active document of one app to `~/CraftCrew/exchange/` and places it into
-(or opens it in) another app. *Without AI* uses the apps' own commands; if a step cannot be done
-that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
-screenshot of the target.
+(or opens it in) another app; it can also start from a file (one a task made, fetched or
+generated), which is copied there first. *Without AI* uses the apps' own commands; if a step
+cannot be done that way (a format the app does not export, a command its version lacks), an
+agent does it. Every transfer is a task with a screenshot of the target. An agent has the same
+as its `transfer` tool: `from_app` and `format`, or `from_file` for a file inside `~/CraftCrew`
+or the task's material.
 
 **Placing an image into PhotoCraft.** With its window, PhotoCraft refuses the Place commands
-(Place Embedded, Place Linked) under automation, so an image is placed in three calls: `app.open
+(Place Embedded, Place Linked) under automation. A transfer with *place* does it without AI
+(and without asking about the close, since the document it closes is the one it opened): the
+image lands centred in the active document as a new layer. By hand it is three calls: `app.open
 {path}` opens it as a document of its own; `layer.copyToDocument {document: <the target's index>,
 source: <the opened image's index>, center: true}` (or `at: [x, y]`) copies it into the target as
 a new layer; `file.close {document: <the opened image's index>, save: "discard"}` closes the
